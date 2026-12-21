@@ -9,6 +9,7 @@
 | [research/tsx-ui-compiler-2026-12.md](research/tsx-ui-compiler-2026-12.md) | Главное исследование: диалект TS, порт ядра, генерация Compose/DOM, проверки, Q1–Q6 |
 | [research/css-catalog-2026-12.md](research/css-catalog-2026-12.md) | Проект каталога CSS по макетам и отраслевым данным, на согласовании |
 | [research/kiln-practice-2026-12.md](research/kiln-practice-2026-12.md) | Практика UI-компиляторов и рантаймов, проба tsrs/Oxc, варианты архитектуры |
+| [research/syntax-2026-12.md](research/syntax-2026-12.md) | Solid 2.0, варианты синтаксиса Kiln и пример главной Plasma для обсуждения |
 | [research/multiplatform-2026-12.md](research/multiplatform-2026-12.md) | Платформы и стеки: почему единая кодовая база UI и почему не RN/Flutter/WebView |
 | [research/ui-runtime-overhead-2026-12.md](research/ui-runtime-overhead-2026-12.md) | Накладные расходы рантаймов UI |
 | [research/font-2026-12.md](research/font-2026-12.md) | Сравнение шрифтов для общего рендеринга Kiln; [образцы](research/font-specimens/index.html) |
