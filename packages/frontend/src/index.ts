@@ -1,0 +1,239 @@
+import { readFileSync, statSync } from "node:fs";
+import { basename, dirname, resolve } from "node:path";
+import { API, DiagnosticCategory, SymbolFlags, type Diagnostic as TsDiagnostic, type Symbol as TsSymbol } from "tsrs/sync";
+import * as ast from "tsrs/ast";
+import { serverFS } from "tsrs/fs";
+import { compareText, irVersion, primitives } from "@plasma-media/kiln-ir";
+import type { Component, JsxNode, Module, ProjectIr, Span } from "@plasma-media/kiln-ir";
+import { contains, filesBelow, readConfig, relativePath } from "./config.ts";
+
+export { contains, readConfig, relativePath };
+
+export interface Diagnostic {
+  code: "KFR0001" | "KFR0002" | "KFR0003" | "KFR0004" | "KFR0005";
+  level: "error" | "warning";
+  file: string;
+  line: number;
+  column: number;
+  message: string;
+  span?: Span;
+}
+
+export interface FrontendResult {
+  ir: ProjectIr;
+  diagnostics: Diagnostic[];
+  inputFiles: string[];
+}
+
+function portableMessage(message: string, directory: string): string {
+  return message.replaceAll(directory + "/", "").replace(
+    /(?:[A-Za-z]:[\\/]|(?<![.\w])\/)[^\s"'`]+/g,
+    path => basename(path)
+  );
+}
+
+export function analyze(configPath: string): FrontendResult {
+  const result: FrontendResult = { ir: { version: irVersion, modules: [] }, diagnostics: [], inputFiles: [] };
+  const { diagnostics } = result;
+  let config: ReturnType<typeof readConfig>;
+  try {
+    config = readConfig(configPath);
+  } catch (error) {
+    diagnostics.push({
+      code: "KFR0002", level: "error", file: basename(configPath), line: 1, column: 1,
+      message: `Invalid Kiln configuration: ${portableMessage((error as Error).message, dirname(resolve(configPath)))}`,
+    });
+    return result;
+  }
+
+  const { directory, sourceRoot, tsconfig, routeRoot, translations } = config;
+  const sourceTree = filesBelow(sourceRoot);
+  const sourceFiles = sourceTree.filter(file => /\.(?:[cm]?ts|tsx)$/.test(file));
+  const inputs = new Set([config.config, tsconfig, ...sourceFiles]);
+  for (const file of sourceTree) {
+    if (file.endsWith(".module.css")) inputs.add(file);
+  }
+  if (routeRoot) for (const file of filesBelow(routeRoot)) inputs.add(file);
+  if (translations) for (const file of filesBelow(translations)) inputs.add(file);
+  const fileName = (file: string) => relativePath(sourceRoot, file);
+  const api = new API({
+    cwd: directory,
+    fs: {
+      readFile(file) {
+        if (!file.endsWith(".json") || file.split("/").includes("node_modules")) return serverFS.useOS;
+        try {
+          const content = readFileSync(file, "utf8");
+          inputs.add(file);
+          return content;
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === "ENOENT") return serverFS.useOS;
+          throw error;
+        }
+      },
+      directoryExists: serverFS.useOS,
+      fileExists: serverFS.useOS,
+      getAccessibleEntries: serverFS.useOS,
+      realpath: serverFS.useOS,
+      stat: serverFS.useOS,
+      writeFile: serverFS.error,
+      removeFile: serverFS.error,
+    },
+  });
+  try {
+    const snapshot = api.createSnapshot({ openProjects: [tsconfig] });
+    try {
+      const project = snapshot.getConfiguredProject(tsconfig);
+      if (!project) {
+        diagnostics.push({
+          code: "KFR0002", level: "error", file: fileName(tsconfig), line: 1, column: 1,
+          message: "Invalid Kiln configuration: cannot open the TypeScript project.",
+        });
+        return result;
+      }
+
+      const { program, checker } = project;
+      function collect(list: readonly TsDiagnostic[]) {
+        for (const diagnostic of list) {
+          const isError = diagnostic.category === DiagnosticCategory.Error;
+          if (!isError && diagnostic.category !== DiagnosticCategory.Warning) continue;
+          const position = diagnostic.startPosition;
+          const file = fileName(diagnostic.fileName ?? tsconfig);
+          diagnostics.push({
+            code: isError ? "KFR0001" : "KFR0005",
+            level: isError ? "error" : "warning",
+            file,
+            line: (position?.line ?? 0) + 1,
+            column: (position?.character ?? 0) + 1,
+            message: `TS${diagnostic.code}: ${portableMessage(diagnostic.text, directory)}`,
+            ...(position ? { span: { file, start: diagnostic.pos, end: diagnostic.end } } : {}),
+          });
+        }
+      }
+
+      collect(program.getConfigFileParsingDiagnostics().filter(diagnostic => diagnostic.code !== 18003));
+      collect(program.getProgramDiagnostics());
+      collect(program.getGlobalDiagnostics());
+
+      const applicationFiles = new Map([...program.getSourceFileNames()].sort(compareText).flatMap(file => {
+        const source = program.getSourceFile(file);
+        return source && !program.isSourceFileFromExternalLibrary(source) && !program.isSourceFileDefaultLibrary(source)
+          ? [[String(file), source] as const] : [];
+      }));
+      for (const file of sourceFiles.sort(compareText)) {
+        if (!applicationFiles.has(file)) {
+          diagnostics.push({
+            code: "KFR0003", level: "error", file: fileName(file), line: 1, column: 1,
+            message: "Source file is missing from the TypeScript project.",
+          });
+        }
+      }
+
+      for (const [file, source] of applicationFiles) {
+        inputs.add(file);
+        collect(program.getSyntacticDiagnostics(file));
+        collect(program.getSemanticDiagnostics(file));
+        if (!contains(sourceRoot, file)) continue;
+        const module: Module = { file: fileName(file), imports: [], cssModules: [], components: [] };
+        result.ir.modules.push(module);
+        const span = (node: ast.Node): Span => ({
+          file: module.file, start: node.getStart(source), end: node.getEnd(),
+        });
+        const moduleSymbol = checker.getSymbolAtLocation(source);
+        const exports = moduleSymbol ? checker.getExportsOfModule(moduleSymbol) : [];
+        const unalias = (symbol: TsSymbol) =>
+          symbol.flags & SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+
+        function collectJsx(node: ast.Node, roots: JsxNode[]) {
+          if (!ast.isJsxElement(node) && !ast.isJsxSelfClosingElement(node) && !ast.isJsxFragment(node)) {
+            node.forEachChild(child => collectJsx(child, roots));
+            return;
+          }
+          const tag = ast.isJsxElement(node) ? node.openingElement : ast.isJsxSelfClosingElement(node) ? node : null;
+          const symbol = tag && checker.getSymbolAtLocation(tag.tagName);
+          const name = tag?.tagName.getText(source) ?? "";
+          const canonicalName = symbol ? unalias(symbol).name : name;
+          const primitive = primitives.find(candidate => candidate === canonicalName);
+          const entry: JsxNode = {
+            kind: tag ? primitive ? "primitive" : "component" : "fragment",
+            name: primitive ?? name,
+            span: span(node),
+            attributes: tag?.attributes.properties.map(attribute => ast.isJsxAttribute(attribute)
+              ? { name: attribute.name.getText(source), value: attribute.initializer?.getText(source) ?? null, span: span(attribute) }
+              : { name: "...", value: attribute.expression.getText(source), span: span(attribute) }) ?? [],
+            children: [],
+          };
+          roots.push(entry);
+          if (!ast.isJsxSelfClosingElement(node)) {
+            for (const child of node.children) collectJsx(child, entry.children);
+          }
+        }
+
+        function addComponent(
+          name: ast.Identifier | undefined,
+          declaration: ast.FunctionDeclaration | ast.ArrowFunction | ast.FunctionExpression,
+          defaultExport = false,
+        ) {
+          const symbol = name && checker.getSymbolAtLocation(name);
+          const exported = symbol ? exports.find(item => unalias(item).id === symbol.id) : undefined;
+          if ((!exported && !defaultExport) || !declaration.body) return;
+          const roots: JsxNode[] = [];
+          collectJsx(declaration.body, roots);
+          if (!roots.length) return;
+          const parameter = declaration.parameters[0];
+          const props: Component["props"] = parameter ? checker.getPropertiesOfType(checker.getTypeAtLocation(parameter))
+            .map(prop => ({
+              name: prop.name,
+              type: checker.typeToString(checker.getTypeOfSymbolAtLocation(prop, parameter))
+                .replace(/import\("([^"]+)"\)/g, (text, path: string) =>
+                  path.startsWith("/") ? `import("${fileName(path)}")` : text),
+              optional: Boolean(prop.flags & SymbolFlags.Optional),
+            }))
+            .sort((a, b) => compareText(a.name, b.name)) : [];
+          module.components.push({ name: name?.text ?? "default", span: span(declaration), props, roots });
+        }
+
+        source.forEachChild(node => {
+          if (ast.isImportDeclaration(node) || ast.isExportDeclaration(node)) {
+            const specifier = node.moduleSpecifier;
+            if (!specifier || !ast.isStringLiteral(specifier)) return;
+            const reference = specifier.text;
+            if (reference.startsWith(".") && reference.endsWith(".module.css")) {
+              const css = resolve(dirname(file), reference);
+              if (statSync(css, { throwIfNoEntry: false })?.isFile()) {
+                inputs.add(css);
+                module.cssModules.push(fileName(css));
+              } else {
+                const { line, character } = source.getLineAndCharacterOfPosition(specifier.getStart(source));
+                diagnostics.push({
+                  code: "KFR0004", level: "error", file: module.file, line: line + 1, column: character + 1,
+                  message: `CSS module ${reference} does not exist.`,
+                  span: span(specifier),
+                });
+              }
+              return;
+            }
+            const resolved = program.getResolvedModuleFromModuleSpecifier(specifier, file);
+            module.imports.push({ specifier: reference, file: resolved ? fileName(resolved.resolvedFileName) : null });
+          } else if (ast.isFunctionDeclaration(node)) {
+            addComponent(node.name, node, node.modifiers?.some(m => m.kind === ast.SyntaxKind.DefaultKeyword));
+          } else if (ast.isVariableStatement(node)) {
+            for (const declaration of node.declarationList.declarations) {
+              const value = declaration.initializer;
+              if (value && ast.isIdentifier(declaration.name) && (ast.isArrowFunction(value) || ast.isFunctionExpression(value))) {
+                addComponent(declaration.name, value);
+              }
+            }
+          }
+        });
+      }
+    } finally {
+      snapshot.dispose();
+    }
+  } finally {
+    api.close();
+  }
+  result.inputFiles = [...inputs].sort(compareText);
+  result.diagnostics = [...new Map(diagnostics.map(d => [JSON.stringify(d), d])).values()]
+    .sort((a, b) => compareText(a.file, b.file) || a.line - b.line || a.column - b.column || compareText(a.message, b.message));
+  return result;
+}

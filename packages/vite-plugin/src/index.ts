@@ -1,0 +1,96 @@
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { Manifest } from "@plasma-media/kiln";
+import type { Plugin, ResolvedConfig, ViteDevServer } from "vite";
+
+const cli = fileURLToPath(import.meta.resolve("@plasma-media/kiln/package.json"));
+const virtualEntry = "virtual:kiln/screens";
+
+function contains(root: string, file: string) {
+  const path = relative(root, file);
+  return path !== ".." && !path.startsWith(".." + sep) && !isAbsolute(path);
+}
+
+interface KilnOptions {
+  config: string;
+  out?: string;
+}
+
+export function kiln(options: KilnOptions): Plugin {
+  let vite: ResolvedConfig;
+  let server: ViteDevServer | undefined;
+  let config: string;
+  let out: string;
+  let entry: string;
+  let failure: Error | undefined;
+  let inputs = new Set<string>();
+
+  function build() {
+    const execution = spawnSync(process.execPath, [
+      resolve(dirname(cli), "bin/kiln.mjs"), "build", "--config", config, "--target", "dom", "--out", out,
+    ], { encoding: "utf8" });
+    if (execution.error || execution.status !== 0) {
+      throw new Error(execution.stderr?.trim() || execution.error?.message || `Kiln stopped: ${execution.signal}`);
+    }
+    if (execution.stderr.trim()) vite.logger.warn(execution.stderr.trim());
+    const manifest = JSON.parse(readFileSync(resolve(out, "manifest.json"), "utf8")) as Manifest;
+    inputs = new Set(Object.keys(manifest.inputs).map(file => resolve(dirname(config), file)));
+    server?.watcher.add([...inputs]);
+  }
+
+  function showError(error: Error) {
+    server?.ws.send({ type: "error", err: { message: error.message, stack: "", plugin: "kiln" } });
+  }
+
+  function rebuild() {
+    try {
+      build();
+      failure = undefined;
+      if (server) {
+        server.environments.client.moduleGraph.invalidateAll();
+        server.ws.send({ type: "full-reload" });
+      }
+    } catch (error) {
+      failure = error as Error;
+      vite.logger.error(failure.message);
+      showError(failure);
+    }
+  }
+
+  return {
+    name: "kiln",
+    enforce: "pre",
+    configResolved(resolved) {
+      vite = resolved;
+      config = resolve(vite.root, options.config);
+      out = resolve(vite.root, options.out ?? "build/kiln/dom");
+      entry = resolve(out, "index.tsx");
+    },
+    buildStart() {
+      if (vite.command === "build") build();
+      else rebuild();
+    },
+    resolveId(id) {
+      // Return a physical .tsx id so the Solid transform and Vite maps see it.
+      if (id === virtualEntry) return entry;
+    },
+    configureServer(devServer) {
+      server = devServer;
+      devServer.watcher.add(dirname(config));
+      const staging = resolve(dirname(out), `.${basename(out)}.kiln-lock`);
+      devServer.watcher.on("all", (event, file) => {
+        if (!["add", "change", "unlink"].includes(event)) return;
+        const path = resolve(file);
+        if (contains(out, path) || contains(staging, path)) return;
+        if (path === config || inputs.has(path) || (contains(dirname(config), path) && /\.(?:[cm]?ts|tsx|css|json)$/.test(path))) {
+          rebuild();
+        }
+      });
+      devServer.ws.on("connection", () => {
+        if (failure) showError(failure);
+      });
+    },
+  };
+}

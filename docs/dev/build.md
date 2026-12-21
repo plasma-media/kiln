@@ -1,0 +1,58 @@
+# Сборка Kiln
+
+> **Цель:** собрать каркас Kiln и подключить сгенерированные экраны к Android и вебу.
+> **Статус:** действует
+> **Обновлено:** 2026-12-21 · **Решения:** 2026-12-19, 2026-12-21
+> **Связанные:** [архитектура](../architecture.md), [решения](../decisions.md)
+
+## Инструменты
+
+Используйте Node из [`.nvmrc`](../../.nvmrc), pnpm 12.5.1 и JDK 21. Для Android нужен SDK Platform 37.0 и Build Tools 37.0.0. Gradle 9.9.1 загружает wrapper. Хостовый SDK задаётся через `ANDROID_HOME` или локальный `local.properties` в Android-фикстуре.
+
+Из корня репозитория выполните:
+
+```sh
+pnpm install --frozen-lockfile
+pnpm typecheck
+pnpm test
+```
+
+CLI запускается из checkout через Node с поддержкой удаления аннотаций TypeScript. Проверку типов выполняет tsrs.
+
+## Входы и выходы
+
+Конфиг [базовой фикстуры](../../fixtures/basic/kiln.config.json) задаёт пути относительно своего каталога. `sourceRoot` указывает корень исходников. `tsconfig` выбирает проект tsrs, по умолчанию `tsconfig.json`. В `tsconfig` задаются `include` и `paths`. Необязательные `routeRoot` и `translations` добавляют входы маршрутов и переводов, `translations` принимает файл или каталог.
+
+```sh
+node packages/cli/bin/kiln.mjs build --config fixtures/basic/kiln.config.json --target compose --out build/kiln/compose
+node packages/cli/bin/kiln.mjs build --config fixtures/basic/kiln.config.json --target dom --out build/kiln/dom
+```
+
+Каждый каталог вывода содержит `ir.json` и `manifest.json`. В manifest записываются версии форматов и CLI, цель, SHA-256 входов по путям относительно конфига и список выходов. Диапазоны IR используют полуоткрытые смещения UTF-16, пути указаны от `sourceRoot`. CLI печатает ошибки в формате `файл:строка:колонка: severity код: сообщение`, строка и колонка считаются с единицы. Компилятор формирует Kotlin в `compose/`, Solid TSX в `dom/` и точку входа веба `index.tsx`. Заглушка отображает имя экспортированного компонента и число его JSX-узлов.
+
+Выделите отдельный каталог для каждого target. При следующей сборке CLI заменяет файлы из предыдущего manifest и сохраняет остальные файлы. Ошибка анализа или записи оставляет последнюю опубликованную сборку. CLI переносит подготовленный каталог под блокировкой и возвращает предыдущий каталог при ошибке переноса. После принудительного завершения процесса проверьте соседний каталог `.<имя>.kiln-lock`. Если в нём остался `previous/`, он содержит предыдущий вывод.
+
+## Интеграции
+
+| Пакет | Роль |
+| --- | --- |
+| [frontend](../../packages/frontend/src/index.ts) | Проект tsrs, статические импорты и re-export, типы props, JSX и диагностика |
+| [ir](../../packages/ir/src/index.ts) | Версионированный формат и стабильная JSON-сериализация |
+| [cli](../../packages/cli/src/index.ts) | Команда `kiln build`, manifest, заглушки и публикация |
+| [gradle-plugin](../../packages/gradle-plugin/build.gradle.kts) | `compileKiln<Variant>`, входы Gradle и регистрация Kotlin через AGP |
+| [vite-plugin](../../packages/vite-plugin/src/index.ts) | Prebuild, `virtual:kiln/screens` и пересборка в dev |
+| [runtime-compose](../../packages/runtime-compose/build.gradle.kts), [runtime-web](../../packages/runtime-web/src/index.ts) | Экспорт версии рантайма |
+
+```sh
+./gradlew -p fixtures/android-app assembleDebug
+pnpm --dir fixtures/web-app build
+pnpm --dir fixtures/web-app dev
+```
+
+Android-фикстура подключает два included build и регистрирует вывод в `fixtures/android-app/build/generated/kiln/debug/`. Если входы проекта находятся вне каталога с конфигом, добавьте их в `kiln.compilerInputs` вместе с файлами CLI и lockfile. Веб-фикстура пишет файлы Kiln в `fixtures/web-app/build/kiln/dom/`, Vite собирает бандл в `fixtures/web-app/dist/`. Dev-сервер после правки пересобирает экран и перезагружает страницу. Ошибка показывает overlay, опубликованные файлы остаются доступны.
+
+Для проверки диагностики запустите CLI с [ошибочной фикстурой](../../fixtures/broken/kiln.config.json) или выполните `KILN_CONFIG=../broken/kiln.config.json pnpm --dir fixtures/web-app build`. Обе команды завершаются ненулевым кодом и указывают на `Broken.tsx:1:42`.
+
+## Открытые вопросы
+
+Нет.

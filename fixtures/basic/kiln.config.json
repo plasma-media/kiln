@@ -1,0 +1,6 @@
+{
+  "sourceRoot": "src",
+  "routeRoot": "src/routes",
+  "translations": "locale",
+  "tsconfig": "tsconfig.json"
+}
