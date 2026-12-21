@@ -42,7 +42,19 @@ export function readConfig(path: string) {
     locales = values;
   }
   const tokens = raw.tokens === undefined ? undefined : projectPath(raw.tokens, "tokens");
-  return { config, directory, sourceRoot, tsconfig, routeRoot, translations, locales, tokens };
+  let logic: string[] | undefined;
+  if (raw.logic !== undefined) {
+    if (!Array.isArray(raw.logic) || !raw.logic.every(item => typeof item === "string" && item.length > 0)) {
+      throw new Error("Expected an array of sourceRoot-relative paths in logic.");
+    }
+    logic = raw.logic.map(item => {
+      if (isAbsolute(item)) throw new Error("Expected a sourceRoot-relative path in logic.");
+      const resolved = resolve(sourceRoot, item);
+      if (!contains(sourceRoot, resolved)) throw new Error("Expected a sourceRoot-relative path in logic.");
+      return resolved;
+    });
+  }
+  return { config, directory, sourceRoot, tsconfig, routeRoot, translations, locales, tokens, logic };
 }
 
 export function filesBelow(root: string): string[] {

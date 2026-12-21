@@ -7,6 +7,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { analyze, contains, readConfig, relativePath, type Diagnostic, type FrontendResult } from "@plasma-media/kiln-frontend";
 import { compareText, serialize, type JsxNode, type ProjectIr } from "@plasma-media/kiln-ir";
 import { cssSpecUrls, emitCssWithMap } from "@plasma-media/kiln-css-compiler";
+import { emitJsModule, emitKotlinModule } from "@plasma-media/kiln-logic";
 import { emitRoutes } from "./routes.ts";
 import { emitTranslations } from "./translations.ts";
 import cliPackage from "../package.json" with { type: "json" };
@@ -174,7 +175,7 @@ export function publish(out: string, outputs: ReadonlyMap<string, string>): void
 }
 
 export function build(options: BuildOptions): { diagnostics: Diagnostic[]; manifest?: Manifest } {
-  const { ir, diagnostics, inputFiles, css, cssSources, translations, routes } = analyze(options.config);
+  const { ir, diagnostics, inputFiles, css, cssSources, translations, routes, logic, logicSources } = analyze(options.config);
   if (diagnostics.some(diagnostic => diagnostic.level === "error")) return { diagnostics };
   const config = readConfig(options.config);
   const out = resolve(options.out);
@@ -184,6 +185,25 @@ export function build(options: BuildOptions): { diagnostics: Diagnostic[]; manif
   }
 
   const outputs = generate(ir, options.target, css, cssSources);
+  if (logic?.modules.length) {
+    outputs.set("logic-ir.json", serialize(logic));
+    for (const mod of logic.modules) {
+      if (options.target === "compose") {
+        const kt = emitKotlinModule(mod);
+        const dir = `compose/${kt.packageName.replaceAll(".", "/")}`;
+        outputs.set(`${dir}/${kt.fileName}`, kt.code);
+        outputs.set(`${dir}/${kt.fileName}.map.json`, serialize(kt.sourceMap));
+      } else {
+        const js = emitJsModule(mod, {
+          sourcePath: mod.file,
+          sourceContent: logicSources?.[mod.file],
+        });
+        const outPath = `dom/logic/${js.fileName}`;
+        outputs.set(outPath, js.code + `//# sourceMappingURL=${basename(js.fileName)}.map\n`);
+        outputs.set(`${outPath}.map`, serialize(js.sourceMap));
+      }
+    }
+  }
   if (translations?.locales.length) emitTranslations(translations, options.target, outputs);
   if (routes?.length) emitRoutes(routes, options.target, outputs, component => {
     const module = ir.modules.find(module => module.file === component.file);

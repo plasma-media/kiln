@@ -1546,14 +1546,16 @@ function analyzeSingleModule(
             span: spanOf(expr),
           };
         }
-        if (
-          baseType.kind === "map" ||
-          baseType.kind === "set" ||
-          isStringType(baseType) ||
-          baseType.kind === "abortController" ||
-          baseType.kind === "abortSignal"
-        ) {
-          const receiverKind = isStringType(baseType) ? "string" : baseType.kind;
+        const receiverKind: "map" | "set" | "string" | "abortController" | "abortSignal" | null =
+          isStringType(baseType)
+            ? "string"
+            : baseType.kind === "map" ||
+                baseType.kind === "set" ||
+                baseType.kind === "abortController" ||
+                baseType.kind === "abortSignal"
+              ? baseType.kind
+              : null;
+        if (receiverKind !== null) {
           const canThrow = receiverKind === "abortSignal" && method === "throwIfAborted";
           return {
             kind: "methodCall",

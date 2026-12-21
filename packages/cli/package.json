@@ -10,6 +10,7 @@
   "dependencies": {
     "@plasma-media/kiln-css-compiler": "workspace:*",
     "@plasma-media/kiln-frontend": "workspace:*",
-    "@plasma-media/kiln-ir": "workspace:*"
+    "@plasma-media/kiln-ir": "workspace:*",
+    "@plasma-media/kiln-logic": "workspace:*"
   }
 }

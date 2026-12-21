@@ -7,6 +7,7 @@ import { compareText, irVersion, primitives } from "@plasma-media/kiln-ir";
 import type { Component, JsxNode, Module, ProjectIr, Span } from "@plasma-media/kiln-ir";
 import { cascade, compileCss, cssDiagnostic, defaultTheme, readTheme } from "@plasma-media/kiln-css-compiler";
 import type { CssDiagnostic, CssInput, CssIr } from "@plasma-media/kiln-css-compiler";
+import { analyzeLogicProject, type LogicDiagnostic, type LogicProjectIr, type LogicSourceInput } from "@plasma-media/kiln-logic";
 import { contains, filesBelow, readConfig, relativePath } from "./config.ts";
 
 import { compileRoutes, type RouteCode, type RouteDefinition } from "./routes.ts";
@@ -15,7 +16,7 @@ import { readTranslations, type TranslationCatalog, type TranslationCode } from 
 export { contains, readConfig, relativePath };
 
 export interface Diagnostic {
-  code: "KFR0001" | "KFR0002" | "KFR0003" | "KFR0004" | "KFR0005" | CssDiagnostic["code"] | TranslationCode | RouteCode;
+  code: "KFR0001" | "KFR0002" | "KFR0003" | "KFR0004" | "KFR0005" | CssDiagnostic["code"] | TranslationCode | RouteCode | LogicDiagnostic["code"];
   level: "error" | "warning";
   file: string;
   line: number;
@@ -32,6 +33,8 @@ export interface FrontendResult {
   translations?: TranslationCatalog;
   routes?: RouteDefinition[];
   cssSources?: Record<string, string>;
+  logic?: LogicProjectIr;
+  logicSources?: Record<string, string>;
 }
 
 function portableMessage(message: string, directory: string): string {
@@ -415,6 +418,70 @@ export function analyze(configPath: string): FrontendResult {
           const terms = ast.isArrayLiteralExpression(expression) ? expression.elements : [expression];
           if (terms.every(ast.isPropertyAccessExpression)) staticClasses.set(attribute, terms.length);
         }
+      }
+
+      // Collect logic modules: explicit config.logic + value-imported .ts files under sourceRoot
+      // reachable from screens (.tsx) and routes (routeRoot).
+      const logicQueue: string[] = [];
+      const logicSelected = new Set<string>();
+      const isLogicCandidate = (absFile: string) =>
+        contains(sourceRoot, absFile) &&
+        /\.ts$/.test(absFile) &&
+        !absFile.endsWith(".d.ts") &&
+        !(routeRoot && contains(routeRoot, absFile)) &&
+        applicationFiles.has(absFile);
+
+      const enqueueLogic = (absFile: string) => {
+        if (isLogicCandidate(absFile) && !logicSelected.has(absFile)) {
+          logicSelected.add(absFile);
+          logicQueue.push(absFile);
+        }
+      };
+
+      for (const explicit of config.logic ?? []) {
+        if (applicationFiles.has(explicit)) enqueueLogic(explicit);
+      }
+
+      const collectValueImports = (fromFile: string, source: ast.SourceFile) => {
+        source.forEachChild(node => {
+          if (ast.isImportDeclaration(node) && node.moduleSpecifier && ast.isStringLiteral(node.moduleSpecifier)) {
+            if (node.importClause?.phaseModifier === ast.SyntaxKind.TypeKeyword) return;
+            const resolved = program.getResolvedModuleFromModuleSpecifier(node.moduleSpecifier, fromFile);
+            if (resolved) enqueueLogic(resolved.resolvedFileName);
+          } else if (ast.isExportDeclaration(node) && node.moduleSpecifier && ast.isStringLiteral(node.moduleSpecifier)) {
+            if (node.isTypeOnly) return;
+            const resolved = program.getResolvedModuleFromModuleSpecifier(node.moduleSpecifier, fromFile);
+            if (resolved) enqueueLogic(resolved.resolvedFileName);
+          }
+        });
+      };
+
+      for (const [file, source] of applicationFiles) {
+        const isScreenOrRoute =
+          (contains(sourceRoot, file) && file.endsWith(".tsx")) ||
+          Boolean(routeRoot && contains(routeRoot, file));
+        if (isScreenOrRoute) collectValueImports(file, source);
+      }
+      while (logicQueue.length > 0) {
+        const nextFile = logicQueue.shift()!;
+        const sf = applicationFiles.get(nextFile);
+        if (sf) collectValueImports(nextFile, sf);
+      }
+
+      if (logicSelected.size > 0) {
+        const logicInputs: LogicSourceInput[] = [...logicSelected]
+          .sort(compareText)
+          .map(absFile => ({
+            file: fileName(absFile),
+            absoluteFile: absFile,
+            source: applicationFiles.get(absFile)!,
+          }));
+        const logicResult = analyzeLogicProject(program, checker, logicInputs, fileName);
+        diagnostics.push(...logicResult.diagnostics);
+        result.logic = logicResult.ir;
+        result.logicSources = Object.fromEntries(
+          logicInputs.map(item => [item.file, item.source.getFullText()]),
+        );
       }
     } finally {
       snapshot.dispose();

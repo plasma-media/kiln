@@ -211,6 +211,9 @@ importers:
       '@plasma-media/kiln-ir':
         specifier: workspace:*
         version: link:../ir
+      '@plasma-media/kiln-logic':
+        specifier: workspace:*
+        version: link:../logic
 
   packages/css-compiler: {}
 
@@ -222,6 +225,9 @@ importers:
       '@plasma-media/kiln-ir':
         specifier: workspace:*
         version: link:../ir
+      '@plasma-media/kiln-logic':
+        specifier: workspace:*
+        version: link:../logic
       tsrs:
         specifier: 7.1.0
         version: 7.1.0
