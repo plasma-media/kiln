@@ -4,6 +4,7 @@
   "diagnostics": [
     {
       "code": "KCSS0003",
+      "position": {"line": 1, "column": 13},
       "args": {
         "unit": "vw",
         "property": "width"

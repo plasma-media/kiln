@@ -4,6 +4,7 @@
   "diagnostics": [
     {
       "code": "KCSS0007",
+      "position": {"line": 1, "column": 9},
       "args": {
         "rule": "orientation"
       },
