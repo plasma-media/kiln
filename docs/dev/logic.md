@@ -22,7 +22,7 @@
 | Массивы (`map`, `filter`, `reduce` с seed, `find`, `findLast`, `findIndex`, `findLastIndex`, `at`, `some`, `every`, `flatMap`, `slice`, `concat`, `includes`, `indexOf`, `lastIndexOf`, `join`, `sort`/`toSorted` с компаратором, `toReversed`) | `MutableList<T>`, `kilnArraySort`/`kilnArrayToSorted` (стабильный TimSort, `NaN` → `0`), `kilnSameValueZero` для `includes`, `kilnStrictEq` для `indexOf` | `Array`, `kilnArraySort`/`kilnArrayToSorted`, нормализация `undefined` → `null` |
 | `Object.keys`/`values`/`entries`/`fromEntries` | Порядок объявления полей для записей и `LinkedHashMap` для `Record<string, V>` | `Object.keys`/`values`/`entries`/`fromEntries` |
 | `Map<K, V>` / `Set<T>` | `LinkedHashMap` / `LinkedHashSet` с нормализацией ключа `-0.0 → 0.0`, `entries()`/`keys()`/`values()` | `Map` / `Set` |
-| `number`, `Math.*`, `Number.*` | `Double` (IEEE 754, кратчайшая запись ECMAScript в `kilnFormatNumber`, точный `kilnMathRound`, `floor`/`ceil`/`trunc`/`abs`/`min`/`max`/`sign`/`sqrt`/`pow`/`log`/`exp`/`clz32`, `kilnParseInt`/`kilnParseFloat`) | JS `number`, `Math.*`, `Number.*` |
+| `number`, `Math.*`, `Number.*` | `Double` (IEEE 754, кратчайшая запись ECMAScript в `kilnFormatNumber` через порт Schubfach `DoubleFormatter` из Rhino, без `BigDecimal`; точный `kilnMathRound`, `floor`/`ceil`/`trunc`/`abs`/`min`/`max`/`sign`/`sqrt`/`pow`/`log`/`exp`/`clz32`, `kilnParseInt`/`kilnParseFloat`) | JS `number`, `Math.*`, `Number.*` |
 | Явный `Int` (`import { int, intAdd, type Int } from "@kiln/logic"`) | `kotlin.Int` + `kilnIntAdd`/`Sub`/`Mul`/`Div`/`Mod`/`Neg`; вывод `Int` для `+ - *` над двумя `Int` с проверкой переполнения и расширением в `Double` при ожидании `number` | Бренд-тип `Int` + проверка `[-2147483648, 2147483647]` (в т. ч. для `a + b`, `a - b`, `a * b` над двумя `Int`) |
 | `JSON` (`jsonDecode<T>`, `jsonEncode<T>` из `@kiln/logic`) | Типизированный декодер из `LogicType` поверх pure-Kotlin парсера `KilnJsonParser` (без отражения и без утечки payload в ошибки) | `kilnJsonDecode` с валидатором из `LogicType` с теми же кодами ошибок |
 | `async` / `await`, `Promise.all`/`race`/`allSettled`, `AbortSignal` | `suspend fun`, `kilnPromiseAll`/`Race`/`AllSettled` с `CoroutineStart.UNDISPATCHED` и отменой проигравших, двусторонний `KilnAbortController`/`KilnAbortSignal` | `async`/`await`, `kilnPromiseAll`/`Race`/`AllSettled`, `AbortController` |
@@ -145,7 +145,7 @@ fun nextPage(p: Int): Int {
 
 ## 5. Карты исходников
 
-- **JS:** стандартный Source Map v3 (`*.mjs.map`, относительные пути в `sources`, VLQ `mappings`, `//# sourceMappingURL=...`).
+- **JS:** стандартный Source Map v3 (`*.mjs.map`, относительные пути в `sources`, VLQ `mappings` через `@jridgewell/gen-mapping`, `//# sourceMappingURL=...`).
 - **Kotlin:** sidecar-карта (`*.kt.map.json`, формат `version: 1`, с полем `packageName`) с сопоставлением 1-based строки Kotlin → `{ sourceFile, sourceLine, sourceColumn }` в исходном `.ts`. Хелпер `resolveKotlinStackTrace` различает одноимённые файлы из разных пакетов по полному имени класса в кадре стектрейса JVM (`at pkg.CalcLogicKt.fn(CalcLogic.kt:12)`).
 
 ## 6. Интеграция в сборку

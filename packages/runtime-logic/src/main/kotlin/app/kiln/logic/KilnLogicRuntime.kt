@@ -18,7 +18,6 @@ import kotlinx.coroutines.yield
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.coroutineContext
-import java.math.BigDecimal
 import java.util.Collections
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
@@ -122,40 +121,7 @@ fun kilnIntToNumber(a: Int): Double = a.toDouble()
 // JS Number formatting & equality
 // ---------------------------------------------------------------------------
 
-fun kilnFormatNumber(n: Double): String {
-    if (n.isNaN()) return "NaN"
-    if (n == Double.POSITIVE_INFINITY) return "Infinity"
-    if (n == Double.NEGATIVE_INFINITY) return "-Infinity"
-    if (n == 0.0) return "0"
-    if (n < 0.0) return "-" + kilnFormatPositive(-n)
-    return kilnFormatPositive(n)
-}
-
-private fun kilnFormatPositive(x: Double): String {
-    val bd = BigDecimal(x.toString()).stripTrailingZeros()
-    var s = bd.unscaledValue().toString()
-    var e = bd.precision() - bd.scale() - 1
-    if (s.length > 1) {
-        val shorter = BigDecimal(s).movePointLeft(1).setScale(0, java.math.RoundingMode.HALF_EVEN)
-        val candStr = "${shorter.toPlainString()}e${e - s.length + 2}"
-        if (candStr.toDoubleOrNull() == x) {
-            val bd2 = BigDecimal(candStr).stripTrailingZeros()
-            s = bd2.unscaledValue().toString()
-            e = bd2.precision() - bd2.scale() - 1
-        }
-    }
-    return if (e in -6..20) {
-        when {
-            e >= s.length - 1 -> s + "0".repeat(e - s.length + 1)
-            e >= 0 -> s.substring(0, e + 1) + "." + s.substring(e + 1)
-            else -> "0." + "0".repeat(-e - 1) + s
-        }
-    } else {
-        val mantissa = if (s.length == 1) s else "${s[0]}.${s.substring(1)}"
-        val exp = if (e >= 0) "e+$e" else "e$e"
-        mantissa + exp
-    }
-}
+fun kilnFormatNumber(n: Double): String = DoubleFormatter.toString(n)
 
 fun kilnToString(value: Any?): String = when (value) {
     null -> "null"
