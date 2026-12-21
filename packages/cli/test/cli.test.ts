@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
 
 const fixture = resolve(import.meta.dirname, "../../../fixtures/basic");
@@ -25,7 +25,7 @@ function contents(directory: string) {
     .filter(entry => entry.isFile())
     .map(entry => join(entry.parentPath, entry.name))
     .sort()
-    .map(file => [file, readFileSync(file)]);
+    .map(file => [relative(directory, file), readFileSync(file)]);
 }
 
 test("a write failure during staging leaves every previous file intact", context => {
@@ -72,6 +72,12 @@ test("the same input yields byte-identical IR and manifests across builds", cont
   const second = compile("dom");
   assert.equal(second.status, 0, second.stderr);
   assert.deepEqual(contents(out), before);
+  const originalOut = join(out, "..", "original");
+  const original = spawnSync(process.execPath, [
+    bin, "build", "--target", "dom", "--config", join(fixture, "kiln.config.json"), "--out", originalOut,
+  ], { encoding: "utf8" });
+  assert.equal(original.status, 0, original.stderr);
+  assert.deepEqual(contents(originalOut), before);
 });
 
 test("CSS and theme are build inputs and DOM output maps back to authored CSS", context => {
