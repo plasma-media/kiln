@@ -10,6 +10,7 @@
 | [research/kiln-practice-2026-12.md](research/kiln-practice-2026-12.md) | Практика UI-компиляторов и рантаймов, проба tsrs/Oxc, варианты архитектуры |
 | [research/multiplatform-2026-12.md](research/multiplatform-2026-12.md) | Платформы и стеки: почему единая кодовая база UI и почему не RN/Flutter/WebView |
 | [research/ui-runtime-overhead-2026-12.md](research/ui-runtime-overhead-2026-12.md) | Накладные расходы рантаймов UI |
+| [research/font-2026-12.md](research/font-2026-12.md) | Сравнение шрифтов для общего рендеринга Kiln; [образцы](research/font-specimens/index.html) |
 | [evidence/ui-proto/TV-RUN.md](evidence/ui-proto/TV-RUN.md) | Замеры на Google TV, 4K HDR: Compose / Web / Flutter / NTV / nsh |
 | [evidence/ui-proto/CONTRACT.md](evidence/ui-proto/CONTRACT.md) | Контракт прототипов и метрики замера (харнесс `experiments/ui-proto` в plasma-tv) |
 | [evidence/tsx-spike/README.md](evidence/tsx-spike/README.md) | Итог PoC 199e/199f: TSX → Compose (diff 0) и → DOM |
