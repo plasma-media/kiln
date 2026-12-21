@@ -94,3 +94,40 @@ test("CLI rejects forbidden constructs in imported logic module with file:line:c
   assert.match(res.stderr, /calc\.ts:2:10: error KLOG0013/);
   assert.equal(existsSync(out), false);
 });
+
+test("CLI emits portable data operations from a screen's logic module", context => {
+  const dir = createProject(context, `
+import { QueryClient, invoke } from "@kiln/logic";
+export function doubleVal(x: number): number { return x * 2; }
+export async function run(url: string): Promise<string> {
+  const client = new QueryClient();
+  try {
+    const result = await client.fetchQuery({
+      queryKey: ["catalog", 1],
+      queryFn: async () => {
+        const response = await fetch(url);
+        return await response.text();
+      },
+    });
+    const saved = await invoke<string, string, string>("catalog.save", result);
+    return saved.tag;
+  } finally {
+    client.close();
+  }
+}
+`);
+  for (const target of ["compose", "dom"]) {
+    const out = join(dir, "out-" + target);
+    const result = spawnSync(process.execPath,
+      [bin, "build", "--target", target, "--config", join(dir, "kiln.config.json"), "--out", out],
+      { encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+    const generated = target === "compose"
+      ? "compose/kiln/generated/logic/m_calc/CalcLogic.kt"
+      : "dom/logic/calc.mjs";
+    const code = readFileSync(join(out, generated), "utf8");
+    for (const symbol of ["KilnQueryClient", "kilnFetch", "kilnInvoke"]) {
+      assert.ok(code.includes(symbol), `${target}: missing ${symbol}`);
+    }
+  }
+});

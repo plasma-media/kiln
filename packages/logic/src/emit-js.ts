@@ -278,6 +278,33 @@ export function emitJsModule(
               case "objectValues": return `Object.values(${args[0]})`;
               case "objectEntries": return `Object.entries(${args[0]})`;
               case "objectFromEntries": return `Object.fromEntries(${args[0]})`;
+              case "newQueryClient": return `new ${helper("KilnQueryClient")}()`;
+              case "queryOptions": case "infiniteQueryOptions": case "mutationOptions":
+                return args[0];
+              case "queryMethod": {
+                const client = emitExpr(e.callee);
+                switch (e.method) {
+                  case "close": return `${client}.clear()`;
+                  case "getQueryData": return `(${client}.getQueryData(${args[0]}) ?? null)`;
+                  case "executeMutation":
+                    return `${helper("kilnExecuteMutation")}(${client}, ${args.join(", ")}, ${sigExpr ?? "null"})`;
+                  case "fetchQuery": case "prefetchQuery": case "fetchInfiniteQuery": case "prefetchInfiniteQuery": case "fetchNextPage": {
+                    const op = e.method === "fetchNextPage"
+                      ? `${helper("kilnFetchNextPage")}(__client, __options)`
+                      : `__client.${e.method}(__options)`;
+                    return `((__client, __options) => ${helper("kilnRunQuery")}(__client, __options.queryKey, () => ${op}, ${sigExpr ?? "null"}))(${client}, ${args[0]})`;
+                  }
+                  default: return `${client}.${e.method}(${args.join(", ")})`;
+                }
+              }
+              case "invoke":
+                return `${helper("kilnInvoke")}(${args[0]}, () => ${helper("kilnJsonEncode")}(${args[1]}), (__jv) => ${emitJsJsonDecoder(e.typeArgs[1], "__jv", '"$"')}, (__jv) => ${emitJsJsonDecoder(e.typeArgs[2], "__jv", '"$"')}, ${sigExpr ?? "null"})`;
+              case "fetch":
+                return `${helper("kilnFetch")}(${args[0]}, ${args[1] ?? "null"}, ${sigExpr ?? "null"})`;
+              case "fetchText":
+                return `${args[0]}.text()`;
+              case "fetchJson":
+                return `${helper("kilnFetchJson")}(${args[0]}, (__jv) => ${emitJsJsonDecoder(e.typeArgs[0], "__jv", '"$"')})`;
               case "jsonDecode": {
                 const targetTy = e.typeArgs[0] ?? (e.type.kind === "jsonResult" ? e.type.value : { kind: "unknown" as const });
                 return `${helper("kilnJsonDecode")}(${args[0]}, (__jv) => ${emitJsJsonDecoder(targetTy, "__jv", '"$"')})`;
@@ -397,7 +424,11 @@ export function emitJsModule(
         for (const f of e.fields) {
           parts.push(`${JSON.stringify(f.name)}: ${emitExpr(f.value)}`);
         }
-        return `({ ${parts.join(", ")} })`;
+        const value = `({ ${parts.join(", ")} })`;
+        const option = e.recordId === "KilnQueryOptions" ? "kilnQueryOptions"
+          : e.recordId === "KilnInfiniteOptions" ? "kilnInfiniteQueryOptions"
+          : e.recordId === "KilnMutationOptions" ? "kilnMutationOptions" : undefined;
+        return option ? `${helper(option)}(${value})` : value;
       }
       case "arrayLiteral": {
         const parts = e.elements.map(el => (el.spread ? `...${emitExpr(el.value)}` : emitExpr(el.value)));

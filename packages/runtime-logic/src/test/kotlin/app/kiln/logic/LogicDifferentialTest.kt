@@ -1,6 +1,10 @@
 package app.kiln.logic
 
 import app.kiln.logic.diff.LogicDiffRunner
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -9,7 +13,30 @@ import java.io.File
 class LogicDifferentialTest {
     @Test
     fun allDifferentialFixturesMatchExpectedOnJvm() {
-        val results = LogicDiffRunner.runAll()
+        val results = MockWebServer().use { server ->
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse = when (request.url.encodedPath) {
+                    "/catalog" -> MockResponse.Builder().addHeader("X-Row", "trending")
+                        .body("{\"title\":\"catalog\",\"received\":" +
+                            kilnJsonQuoteString(request.headers["x-fixture"] + ":" + request.body?.utf8()) + "}")
+                        .build()
+                    "/row" -> MockResponse.Builder().body("catalog data").build()
+                    else -> MockResponse.Builder().code(404).body("missing").build()
+                }
+            }
+            server.start()
+            KilnCommands.register("catalog.rows") { args ->
+                val row = kilnJsonExpectString(kilnJsonExpectField(kilnJsonExpectObject(args, "$"), "row", "$"), "$")
+                when (row) {
+                    "disabled" -> KilnInvokeResult_error(KilnJsonObj(linkedMapOf("code" to KilnJsonStr("disabled"))))
+                    "invalid" -> KilnInvokeResult_ok(KilnJsonBool(false))
+                    "failure" -> error("fixture handler failure")
+                    else -> KilnInvokeResult_ok(KilnJsonObj(linkedMapOf("title" to KilnJsonStr("Trending"))))
+                }
+            }.use {
+                LogicDiffRunner.runAll(server.url("/").toString().removeSuffix("/"))
+            }
+        }
         assertTrue("Expected at least 125 fixtures, got ${results.size}", results.size >= 125)
 
         val outDir = System.getProperty("kiln.logic.diff.out")

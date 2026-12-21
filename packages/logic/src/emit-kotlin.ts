@@ -236,6 +236,7 @@ export function emitKotlinModule(
         return "Nothing";
       case "null":
         return "Any?";
+      case "queryKeyPart":
       case "unknown":
         return "Any?";
       case "error":
@@ -504,6 +505,17 @@ export function emitKotlinModule(
           if (e.narrowedRecordId === "KilnJsonErr") {
             return `(${base} as KilnJsonErr)`;
           }
+          const declared = e.symbolId === undefined ? undefined : mod.symbols[e.symbolId]?.type;
+          const union = declared?.kind === "nullable" ? declared.inner : declared;
+          if (union?.kind === "union" && union.id === "KilnInvokeResult") {
+            const variants: Record<string, string> = {
+              KilnInvokeResult__ok: `KilnInvokeResult_ok<${emitType(union.typeArgs[0])}>`,
+              KilnInvokeResult__error: `KilnInvokeResult_error<${emitType(union.typeArgs[1])}>`,
+              "KilnInvokeResult__bridge-error": "KilnInvokeResult_bridge_error",
+            };
+            const variant = variants[e.narrowedRecordId];
+            if (variant) return `(${base} as ${variant})`;
+          }
           const rec = recordById.get(e.narrowedRecordId);
           if (rec) return `(${base} as ${ktIdent(rec.name)})`;
         }
@@ -672,6 +684,22 @@ export function emitKotlinModule(
               }
               case "objectFromEntries":
                 return `kilnObjectFromEntries(${args[0]})`;
+              case "newQueryClient": return "KilnQueryClient()";
+              case "queryOptions": case "infiniteQueryOptions": case "mutationOptions":
+                return `${e.builtin}(${args[0]})`;
+              case "queryMethod": {
+                const client = emitExpr(e.callee, { ...ctx, directAwait: false });
+                const typeArgs = e.typeArgs.length ? `<${e.typeArgs.map(t => emitType(t)).join(", ")}>` : "";
+                return `${client}.${e.method}${typeArgs}(${args.join(", ")})`;
+              }
+              case "invoke":
+                return `kilnInvoke(${args[0]}, { ${emitKtJsonEncoder(e.typeArgs[0], args[1])} }, { __jv -> ${emitKtJsonDecoder(e.typeArgs[1], "__jv", '"$"')} }, { __jv -> ${emitKtJsonDecoder(e.typeArgs[2], "__jv", '"$"')} })`;
+              case "fetch":
+                return `kilnFetch(${args.join(", ")})`;
+              case "fetchText":
+                return `${args[0]}.text()`;
+              case "fetchJson":
+                return `kilnFetchJson(${args[0]}) { __jv -> ${emitKtJsonDecoder(e.typeArgs[0], "__jv", '"$"')} }`;
               case "jsonDecode": {
                 const targetTy = e.typeArgs[0] ?? (e.type.kind === "jsonResult" ? e.type.value : { kind: "unknown" as const });
                 return `kilnJsonDecode(${args[0]}) { __jv -> ${emitKtJsonDecoder(targetTy, "__jv", '"$"')} }`;
@@ -1101,7 +1129,8 @@ export function emitKotlinModule(
                 : c.variantRecordName === "KilnJsonOk"
                   ? "KilnJsonOk<*>"
                   : ktIdent(c.variantRecordName);
-            pendingPatterns.push(`is ${pat}`);
+            const genericInvoke = pat === "KilnInvokeResult_ok" || pat === "KilnInvokeResult_error";
+            pendingPatterns.push(`is ${pat}${genericInvoke ? "<*>" : ""}`);
           } else {
             pendingPatterns.push(emitExpr(c.test, { ...ctx, directAwait: false }));
           }

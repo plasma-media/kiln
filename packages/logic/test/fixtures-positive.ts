@@ -1,8 +1,10 @@
+import { POSITIVE_FIXTURES_07 } from "./fixtures-positive-07.ts";
 import { POSITIVE_FIXTURES_06B } from "./fixtures-positive-06b.ts";
 
 export interface PositiveFixture {
   id: string;
   async?: boolean;
+  http?: boolean;
   source: string;
   extraFiles?: Record<string, string>;
   expected: string;
@@ -1688,4 +1690,5 @@ export function run(): string {
 `,
     expected: "1|-1|0|-1|1",
   },
+  ...POSITIVE_FIXTURES_07,
 ];

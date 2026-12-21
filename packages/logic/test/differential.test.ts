@@ -3,10 +3,12 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { SourceMap } from "node:module";
+import { createServer } from "node:http";
+import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { setClock, resetClock, isKilnAbortError } from "@plasma-media/kiln-runtime-web";
+import { setClock, resetClock, isKilnAbortError, registerKilnCommand } from "@plasma-media/kiln-runtime-web";
 import {
   analyzeLogicSources,
   emitJsModule,
@@ -27,7 +29,7 @@ import {
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../../..");
 
-describe("logic compiler negative profile fixtures (65)", () => {
+describe("logic compiler negative profile fixtures", () => {
   it("rejects every forbidden construct with expected diagnostic code and UTF-16 position", () => {
     assert.ok(NEGATIVE_FIXTURES.length >= 65);
     for (const fx of NEGATIVE_FIXTURES) {
@@ -44,8 +46,8 @@ describe("logic compiler negative profile fixtures (65)", () => {
   });
 });
 
-describe("logic compiler differential suite (149 positive fixtures)", () => {
-  it("executes all 149 fixtures in Node and matches expected outputs", async () => {
+describe("logic compiler differential suite", () => {
+  it("executes all fixtures in Node and matches expected outputs", async () => {
     assert.ok(POSITIVE_FIXTURES.length >= 149);
     const workDir = mkdtempSync(join(tmpdir(), "kiln-diff-node-"));
     try {
@@ -55,13 +57,42 @@ describe("logic compiler differential suite (149 positive fixtures)", () => {
 
       setClock({ now: () => 1700000000000, monotonicNow: () => 1234.5 });
       const nodeResults: Record<string, string> = {};
+      const server = createServer(async (request, response) => {
+        if (request.url === "/catalog") {
+          const body: Buffer[] = [];
+          for await (const chunk of request) body.push(chunk);
+          response.setHeader("X-Row", "trending");
+          response.end(JSON.stringify({
+            title: "catalog", received: request.headers["x-fixture"] + ":" + Buffer.concat(body).toString(),
+          }));
+        } else if (request.url === "/row") {
+          response.end("catalog data");
+        } else {
+          response.statusCode = 404;
+          response.end("missing");
+        }
+      });
+      server.listen(0, "127.0.0.1");
+      await once(server, "listening");
+      const address = server.address();
+      assert.ok(address && typeof address === "object");
+      const baseUrl = `http://127.0.0.1:${address.port}`;
+      const unregister = registerKilnCommand("catalog.rows", async args => {
+        const row = (args as { row: string }).row;
+        switch (row) {
+          case "disabled": return { tag: "error", error: { code: "disabled" } };
+          case "invalid": return { tag: "ok", value: false };
+          case "failure": throw new Error("fixture handler failure");
+          default: return { tag: "ok", value: { title: "Trending" } };
+        }
+      });
       try {
         for (const fx of POSITIVE_FIXTURES) {
           const modUrl = pathToFileURL(join(jsOut, `${fx.id}.mjs`)).href;
-          const mod = (await import(modUrl)) as { run: () => string | Promise<string> };
+          const mod = (await import(modUrl)) as { run: (base?: string) => string | Promise<string> };
           let actual: string;
           try {
-            actual = await mod.run();
+            actual = await mod.run(fx.http ? baseUrl : undefined);
           } catch (err) {
             if (isKilnAbortError(err)) {
               actual = "__CANCELLED__";
@@ -73,6 +104,8 @@ describe("logic compiler differential suite (149 positive fixtures)", () => {
           assert.equal(actual, fx.expected, `Node fixture ${fx.id} mismatch`);
         }
       } finally {
+        unregister();
+        server.close();
         resetClock();
       }
 
