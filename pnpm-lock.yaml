@@ -200,6 +200,9 @@ importers:
 
   packages/cli:
     dependencies:
+      '@plasma-media/kiln-css-compiler':
+        specifier: workspace:*
+        version: link:../css-compiler
       '@plasma-media/kiln-frontend':
         specifier: workspace:*
         version: link:../frontend
@@ -207,8 +210,13 @@ importers:
         specifier: workspace:*
         version: link:../ir
 
+  packages/css-compiler: {}
+
   packages/frontend:
     dependencies:
+      '@plasma-media/kiln-css-compiler':
+        specifier: workspace:*
+        version: link:../css-compiler
       '@plasma-media/kiln-ir':
         specifier: workspace:*
         version: link:../ir

@@ -10,6 +10,7 @@ export interface CssValue {
   css: string;
   measurements: Measurement[];
   tokens: string[];
+  position: { line: number; column: number };
   cost: "normal" | "expensive";
   span: Range;
 }

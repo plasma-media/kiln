@@ -14,7 +14,12 @@ export interface JsxNode {
   kind: "primitive" | "component" | "fragment";
   name: string;
   span: Span;
-  attributes: { name: string; value: string | null; span: Span }[];
+  attributes: {
+    name: string;
+    value: string | null;
+    span: Span;
+    cssClasses?: { module: string; name: string; scoped: string; span: Span }[];
+  }[];
   children: JsxNode[];
 }
 

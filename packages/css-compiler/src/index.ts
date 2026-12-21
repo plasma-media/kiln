@@ -1,15 +1,15 @@
 import { createHash } from "node:crypto";
-import { catalog, cssSpecUrls, diagnostics, dialect, properties } from "./spec.ts";
+import { catalog, cssSpecUrls, defaultTheme, diagnostics, dialect, properties } from "./spec.ts";
 import { interpolable, keyword, matches, validBackground } from "./grammar.ts";
 import { display, expand, measurements } from "./normalize.ts";
 import { cssIrVersion, motion, presenceState, statePriority, type CssIr, type CssModule,
   type CssValue, type Keyframes, type MediaCondition, type Selector, type StyleRule } from "./model.ts";
 import { position, rangeOf, rules, split, SyntaxErrorAt, tokenize, type Range, type Rule, type Token } from "./syntax.ts";
 
-export { cssSpecUrls, position };
+export { cssSpecUrls, defaultTheme, position };
 export { cascade, cssIrVersion, motion } from "./model.ts";
 export type { CssIr, CssModule } from "./model.ts";
-export { emitCss } from "./emit.ts";
+export { emitCss, emitCssWithMap } from "./emit.ts";
 
 type CssCode = Extract<keyof typeof diagnostics, `KCSS${string}`>;
 export interface CssDiagnostic {
@@ -38,6 +38,9 @@ export function readTheme(source: string): Theme {
     Object.entries(value.tokens).some(([name, content]) => !name.startsWith("--") ||
       !matches("<custom-token-name>", tokenize(name)) || (content !== null && typeof content !== "string"))) {
     throw new Error("Expected a version 1 token file.");
+  }
+  for (const content of Object.values(value.tokens)) {
+    if (typeof content === "string" && !tokenize(content).length) throw new Error("Empty CSS token value.");
   }
   return value.tokens;
 }
@@ -199,7 +202,7 @@ export function compileCss(inputs: CssInput[], theme: Theme = {}): { ir: CssIr; 
         if (spec.cost === "expensive") report("KCSS0011", { property }, name);
         for (const [longhand, css] of Object.entries(expand(property, spec, resolved))) {
           output[longhand] = { css, measurements: measurements(longhand, css, properties[longhand].grammar.includes("nonnegative-")),
-            tokens: [...refs], cost: spec.cost === "expensive" ? "expensive" : "normal", span: range };
+            tokens: [...refs], cost: spec.cost === "expensive" ? "expensive" : "normal", span: range, position: position(input.source, range.start) };
         }
       }
       if (clamp.size && clamp.size !== 3) {

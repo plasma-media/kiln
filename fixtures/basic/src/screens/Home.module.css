@@ -1,1 +1,16 @@
-.root { display: flex; }
+.root {
+  display: flex;
+  width: var(--poster-width);
+  transition: width var(--poster-motion) ease-out;
+  border: 2px solid transparent;
+}
+.expanded { width: var(--poster-expanded-width); }
+.root:focus-visible { border-color: var(--focus-rim); }
+.root:hover { opacity: 0.9; }
+.root:disabled { opacity: 0.5; }
+@media (min-width: 600px) {
+  .root { width: var(--poster-expanded-width); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .root { transition-duration: 0ms; }
+}

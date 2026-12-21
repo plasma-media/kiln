@@ -1,4 +1,5 @@
 {
+  "tokens": "theme.json",
   "sourceRoot": "src",
   "routeRoot": "src/routes",
   "translations": "locale",

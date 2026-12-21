@@ -29,7 +29,13 @@ test("resolves paths, re-exports and props through the checker", () => {
   const attrStart = source.indexOf("class=");
   assert.equal(node.attributes[0].value, '"Ё😀"');
   assert.equal(node.attributes[1].span.start, attrStart);
-  assert.equal(source.slice(attrStart, node.attributes[1].span.end), "class={styles.root}");
+  assert.equal(source.slice(attrStart, node.attributes[1].span.end),
+    "class={[styles.root, { [styles.expanded]: Boolean(props.label) }]}");
+  assert.deepEqual(node.attributes[1].cssClasses?.map(({ module, name, span }) =>
+    [module, name, source.slice(span.start, span.end)]), [
+    ["screens/Home.module.css", "root", "root"],
+    ["screens/Home.module.css", "expanded", "expanded"],
+  ]);
   assert.notEqual(attrStart, Buffer.byteLength(source.slice(0, attrStart)));
 });
 

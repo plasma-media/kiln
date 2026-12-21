@@ -5,12 +5,14 @@ import * as ast from "tsrs/ast";
 import { serverFS } from "tsrs/fs";
 import { compareText, irVersion, primitives } from "@plasma-media/kiln-ir";
 import type { Component, JsxNode, Module, ProjectIr, Span } from "@plasma-media/kiln-ir";
+import { compileCss, cssDiagnostic, defaultTheme, readTheme } from "@plasma-media/kiln-css-compiler";
+import type { CssDiagnostic, CssInput, CssIr } from "@plasma-media/kiln-css-compiler";
 import { contains, filesBelow, readConfig, relativePath } from "./config.ts";
 
 export { contains, readConfig, relativePath };
 
 export interface Diagnostic {
-  code: "KFR0001" | "KFR0002" | "KFR0003" | "KFR0004" | "KFR0005";
+  code: "KFR0001" | "KFR0002" | "KFR0003" | "KFR0004" | "KFR0005" | CssDiagnostic["code"];
   level: "error" | "warning";
   file: string;
   line: number;
@@ -23,6 +25,8 @@ export interface FrontendResult {
   ir: ProjectIr;
   diagnostics: Diagnostic[];
   inputFiles: string[];
+  css?: CssIr;
+  cssSources?: Record<string, string>;
 }
 
 function portableMessage(message: string, directory: string): string {
@@ -46,7 +50,7 @@ export function analyze(configPath: string): FrontendResult {
     return result;
   }
 
-  const { directory, sourceRoot, tsconfig, routeRoot, translations } = config;
+  const { directory, sourceRoot, tsconfig, routeRoot, translations, tokens } = config;
   const sourceTree = filesBelow(sourceRoot);
   const sourceFiles = sourceTree.filter(file => /\.(?:[cm]?ts|tsx)$/.test(file));
   const inputs = new Set([config.config, tsconfig, ...sourceFiles]);
@@ -56,6 +60,20 @@ export function analyze(configPath: string): FrontendResult {
   if (routeRoot) for (const file of filesBelow(routeRoot)) inputs.add(file);
   if (translations) for (const file of filesBelow(translations)) inputs.add(file);
   const fileName = (file: string) => relativePath(sourceRoot, file);
+  const cssInputs = new Map<string, CssInput>();
+  const cssReferences: {
+    module: string; name: string; attribute: JsxNode["attributes"][number]; span: Span; source: string;
+  }[] = [];
+  let theme = defaultTheme as ReturnType<typeof readTheme>;
+  if (tokens) {
+    inputs.add(tokens);
+    try {
+      theme = readTheme(readFileSync(tokens, "utf8"));
+    } catch {
+      diagnostics.push({ code: "KFR0002", level: "error", file: fileName(tokens), line: 1, column: 1,
+        message: "Invalid Kiln configuration: expected a readable version 1 token file." });
+    }
+  }
   const api = new API({
     cwd: directory,
     fs: {
@@ -145,6 +163,9 @@ export function analyze(configPath: string): FrontendResult {
         const unalias = (symbol: TsSymbol) =>
           symbol.flags & SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
 
+        const cssBindings = new Map<number, string>();
+        const classExpressions: { expression: ast.Expression; attribute: JsxNode["attributes"][number] }[] = [];
+
         function collectJsx(node: ast.Node, roots: JsxNode[]) {
           if (!ast.isJsxElement(node) && !ast.isJsxSelfClosingElement(node) && !ast.isJsxFragment(node)) {
             node.forEachChild(child => collectJsx(child, roots));
@@ -164,6 +185,12 @@ export function analyze(configPath: string): FrontendResult {
               : { name: "...", value: attribute.expression.getText(source), span: span(attribute) }) ?? [],
             children: [],
           };
+          tag?.attributes.properties.forEach((attribute, index) => {
+            if (ast.isJsxAttribute(attribute) && attribute.name.getText(source) === "class" &&
+                attribute.initializer && ast.isJsxExpression(attribute.initializer) && attribute.initializer.expression) {
+              classExpressions.push({ expression: attribute.initializer.expression, attribute: entry.attributes[index] });
+            }
+          });
           roots.push(entry);
           if (!ast.isJsxSelfClosingElement(node)) {
             for (const child of node.children) collectJsx(child, entry.children);
@@ -203,7 +230,13 @@ export function analyze(configPath: string): FrontendResult {
               const css = resolve(dirname(file), reference);
               if (statSync(css, { throwIfNoEntry: false })?.isFile()) {
                 inputs.add(css);
-                module.cssModules.push(fileName(css));
+                const name = fileName(css);
+                if (!module.cssModules.includes(name)) module.cssModules.push(name);
+                if (!cssInputs.has(name)) cssInputs.set(name, { file: name, source: readFileSync(css, "utf8") });
+                if (ast.isImportDeclaration(node) && node.importClause?.name) {
+                  const binding = checker.getSymbolAtLocation(node.importClause.name);
+                  if (binding) cssBindings.set(binding.id, name);
+                }
               } else {
                 const { line, character } = source.getLineAndCharacterOfPosition(specifier.getStart(source));
                 diagnostics.push({
@@ -232,12 +265,43 @@ export function analyze(configPath: string): FrontendResult {
             }
           }
         });
+        for (const { expression, attribute } of classExpressions) {
+          function collectReferences(node: ast.Node) {
+            if (ast.isPropertyAccessExpression(node) && ast.isIdentifier(node.expression)) {
+              const symbol = checker.getSymbolAtLocation(node.expression);
+              const css = symbol && cssBindings.get(symbol.id);
+              if (css) cssReferences.push({ module: css, name: node.name.text,
+                attribute, span: span(node.name), source: source.getFullText() });
+            }
+            node.forEachChild(collectReferences);
+          }
+          collectReferences(expression);
+        }
       }
     } finally {
       snapshot.dispose();
     }
   } finally {
     api.close();
+  }
+  if (cssInputs.size) {
+    const compiled = compileCss([...cssInputs.values()], theme);
+    result.css = compiled.ir;
+    result.cssSources = Object.fromEntries([...cssInputs].map(([file, input]) => [file, input.source]));
+    diagnostics.push(...compiled.diagnostics);
+    const modules = new Map(compiled.ir.modules.map(module => [module.file, module]));
+    const invalidModules = new Set(compiled.diagnostics.filter(item => item.level === "error").map(item => item.file));
+    for (const reference of cssReferences) {
+      const scoped = modules.get(reference.module)?.classes[reference.name];
+      if (scoped) {
+        (reference.attribute.cssClasses ??= []).push({
+          module: reference.module, name: reference.name, scoped, span: reference.span,
+        });
+      } else if (!invalidModules.has(reference.module)) {
+        diagnostics.push(cssDiagnostic("KCSS0013", { name: reference.name, path: reference.module },
+          reference.span.file, reference.source, reference.span));
+      }
+    }
   }
   result.inputFiles = [...inputs].sort(compareText);
   result.diagnostics = [...new Map(diagnostics.map(d => [JSON.stringify(d), d])).values()]

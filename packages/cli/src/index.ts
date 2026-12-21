@@ -2,9 +2,11 @@ import { createHash } from "node:crypto";
 import {
   cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmdirSync, rmSync, writeFileSync,
 } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
-import { analyze, contains, readConfig, relativePath, type Diagnostic } from "@plasma-media/kiln-frontend";
+import { analyze, contains, readConfig, relativePath, type Diagnostic, type FrontendResult } from "@plasma-media/kiln-frontend";
 import { compareText, serialize, type JsxNode, type ProjectIr } from "@plasma-media/kiln-ir";
+import { cssSpecUrls, emitCssWithMap } from "@plasma-media/kiln-css-compiler";
 import cliPackage from "../package.json" with { type: "json" };
 
 export type Target = "compose" | "dom";
@@ -15,6 +17,8 @@ export interface Manifest {
   irVersion: number;
   target: Target;
   inputs: Record<string, string>;
+  compilerInputs?: Record<string, string>;
+  cssIr?: string;
   outputs: string[];
 }
 
@@ -38,9 +42,18 @@ function countNodes(roots: JsxNode[]): number {
   return roots.reduce((count, node) => count + 1 + countNodes(node.children), 0);
 }
 
-function generate(ir: ProjectIr, target: Target): Map<string, string> {
+function generate(ir: ProjectIr, target: Target, css?: FrontendResult["css"], sources?: FrontendResult["cssSources"]): Map<string, string> {
   const outputs = new Map<string, string>([["ir.json", serialize(ir)]]);
   const imports: string[] = [];
+  if (css) {
+    outputs.set("css-ir.json", serialize(css));
+    if (target === "dom") {
+      const emitted = emitCssWithMap(css, sources);
+      outputs.set("styles.css", emitted.css + "/*# sourceMappingURL=styles.css.map */\n");
+      outputs.set("styles.css.map", serialize(emitted.map));
+      imports.push('import "./styles.css";');
+    }
+  }
   const entries: string[] = [];
   for (const module of ir.modules) {
     for (const component of module.components) {
@@ -159,7 +172,7 @@ export function publish(out: string, outputs: ReadonlyMap<string, string>): void
 }
 
 export function build(options: BuildOptions): { diagnostics: Diagnostic[]; manifest?: Manifest } {
-  const { ir, diagnostics, inputFiles } = analyze(options.config);
+  const { ir, diagnostics, inputFiles, css, cssSources } = analyze(options.config);
   if (diagnostics.some(diagnostic => diagnostic.level === "error")) return { diagnostics };
   const config = readConfig(options.config);
   const out = resolve(options.out);
@@ -168,7 +181,8 @@ export function build(options: BuildOptions): { diagnostics: Diagnostic[]; manif
     throw new Error("Kiln output overlaps project inputs.");
   }
 
-  const outputs = generate(ir, options.target);
+  const outputs = generate(ir, options.target, css, cssSources);
+  const checkout = fileURLToPath(new URL("../../../", import.meta.url));
   const manifest: Manifest = {
     version: 1,
     cliVersion: cliPackage.version,
@@ -177,6 +191,9 @@ export function build(options: BuildOptions): { diagnostics: Diagnostic[]; manif
     inputs: Object.fromEntries(inputFiles.map(file => [
       relativePath(config.directory, file), createHash("sha256").update(readFileSync(file)).digest("hex"),
     ])),
+    ...(css ? { cssIr: "css-ir.json", compilerInputs: Object.fromEntries(cssSpecUrls.map(url => [
+      relativePath(checkout, fileURLToPath(url)), createHash("sha256").update(readFileSync(url)).digest("hex"),
+    ])) } : {}),
     outputs: [...outputs.keys(), "manifest.json"].sort(compareText),
   };
   outputs.set("manifest.json", serialize(manifest));

@@ -73,7 +73,7 @@ test("theme fallback, preserved references, expensive properties and scoped stat
   assert.deepEqual(ir.modules[0].rules[0].declarations.width.tokens, ["--local", "--a"]);
   assert.equal(ir.modules[0].rules[0].declarations.filter.cost, "expensive");
   assert.match(emitCss(ir), /:hover:where\(:not\(\[data-kiln-leaving\]\)\)/);
-  assert.match(emitCss(ir), /@media \(max-width: 0px\) \{\n@starting-style/);
+  assert.match(emitCss(ir), /@media \(max-width: 0px\) \{\n\s+@starting-style/);
 });
 
 test("Unicode strings and comments preserve UTF-16 diagnostics across CRLF", () => {

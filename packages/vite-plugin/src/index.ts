@@ -37,6 +37,7 @@ export function kiln(options: KilnOptions): Plugin {
     if (execution.stderr.trim()) vite.logger.warn(execution.stderr.trim());
     const manifest = JSON.parse(readFileSync(resolve(out, "manifest.json"), "utf8")) as Manifest;
     inputs = new Set(Object.keys(manifest.inputs).map(file => resolve(dirname(config), file)));
+    for (const file of Object.keys(manifest.compilerInputs ?? {})) inputs.add(resolve(dirname(cli), "../..", file));
     server?.watcher.add([...inputs]);
   }
 

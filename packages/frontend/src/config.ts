@@ -27,7 +27,8 @@ export function readConfig(path: string) {
   const tsconfig = projectPath(raw.tsconfig ?? "tsconfig.json", "tsconfig");
   const routeRoot = raw.routeRoot === undefined ? undefined : projectPath(raw.routeRoot, "routeRoot");
   const translations = raw.translations === undefined ? undefined : projectPath(raw.translations, "translations");
-  return { config, directory, sourceRoot, tsconfig, routeRoot, translations };
+  const tokens = raw.tokens === undefined ? undefined : projectPath(raw.tokens, "tokens");
+  return { config, directory, sourceRoot, tsconfig, routeRoot, translations, tokens };
 }
 
 export function filesBelow(root: string): string[] {
