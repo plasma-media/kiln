@@ -20,6 +20,7 @@ import {
   type LogicExpr,
   type LogicFunctionDecl,
   type LogicImportDecl,
+  type LogicExportDecl,
   type LogicModule,
   type LogicParam,
   type LogicProjectIr,
@@ -156,6 +157,7 @@ function analyzeSingleModule(
   const records: LogicRecordDecl[] = [];
   const unions: LogicUnionDecl[] = [];
   const imports: LogicImportDecl[] = [];
+  const exports: LogicExportDecl[] = [];
   const vars: LogicTopVarDecl[] = [];
   const functions: LogicFunctionDecl[] = [];
 
@@ -2419,13 +2421,90 @@ function analyzeSingleModule(
     }
 
     if (ast.isExportDeclaration(stmt)) {
-      // Allow re-exports of local modules or type exports; check external npm specifiers
+      let specifier: string | undefined;
+      let resolvedFile: string | null = null;
       if (stmt.moduleSpecifier && ast.isStringLiteral(stmt.moduleSpecifier)) {
-        const spec = stmt.moduleSpecifier.text;
+        specifier = stmt.moduleSpecifier.text;
         const resolved = program.getResolvedModuleFromModuleSpecifier(stmt.moduleSpecifier, absoluteFile);
-        if (!ALLOWED_KILN_IMPORTS.has(spec) && !spec.startsWith(".") && !(resolved && !resolved.isExternalLibraryImport)) {
-          report("KLOG0011", stmt.moduleSpecifier, `Importing external npm package ${spec} is not supported in the Kiln logic profile.`);
+        const resolvedPath = resolved?.resolvedFileName ?? "";
+        const isNodeModules = resolvedPath.includes("/node_modules/") || resolvedPath.includes("\\node_modules\\");
+        const isDts = /\.d\.[cm]?ts$/.test(resolvedPath);
+        if (!ALLOWED_KILN_IMPORTS.has(specifier) && ((!specifier.startsWith(".") && !(resolved && !resolved.isExternalLibraryImport)) || isNodeModules || (!stmt.isTypeOnly && isDts))) {
+          report("KLOG0011", stmt.moduleSpecifier, `Importing external npm package ${specifier} is not supported in the Kiln logic profile.`);
+          continue;
         }
+        resolvedFile = resolved ? fileNameForPath(resolved.resolvedFileName) : null;
+      }
+      if (stmt.exportClause && ast.isNamedExports(stmt.exportClause)) {
+        const names: LogicExportDecl["names"] = [];
+        for (const el of stmt.exportClause.elements) {
+          const local = (el.propertyName ?? el.name).text;
+          const exported = el.name.text;
+          const isTypeOnly = Boolean(stmt.isTypeOnly || el.isTypeOnly);
+          const rawSym = checker.getExportSpecifierLocalTargetSymbol(el) ?? checker.getSymbolAtLocation(el.name);
+          const targetSym = rawSym ? unalias(rawSym) : undefined;
+          let targetKind: "function" | "var" | "type" = isTypeOnly ? "type" : "var";
+          let fnSignature: LogicExportDecl["names"][number]["fnSignature"];
+          let varType: LogicType | undefined;
+          let typeParams: TypeParam[] | undefined;
+
+          if (targetSym) {
+            const decl = targetSym.declarations[0]?.resolve();
+            const targetPath = decl?.getSourceFile().fileName ?? "";
+            if (targetPath.includes("/node_modules/") || targetPath.includes("\\node_modules\\")) {
+              report("KLOG0011", el, `Importing external npm package ${specifier ?? local} is not supported in the Kiln logic profile.`);
+              continue;
+            }
+            if (isTypeOnly || (targetSym.flags & (SymbolFlags.TypeAlias | SymbolFlags.Interface) && !(targetSym.flags & SymbolFlags.Value))) {
+              targetKind = "type";
+              if (decl && (ast.isTypeAliasDeclaration(decl) || ast.isInterfaceDeclaration(decl)) && decl.typeParameters?.length) {
+                typeParams = lowerTypeParams(decl.typeParameters);
+              }
+            } else {
+              const tsType = checker.getTypeOfSymbolAtLocation(targetSym, el);
+              const sigs = tsType.getCallSignatures();
+              if (sigs.length > 0 && (targetSym.flags & SymbolFlags.Function || decl && ast.isFunctionDeclaration(decl))) {
+                targetKind = "function";
+                const sig = sigs[0];
+                const retTs = checker.getReturnTypeOfSignature(sig);
+                const rawRet = resolveType(retTs, el);
+                const isAsync = rawRet.kind === "promise";
+                const sigTps = decl && ast.isFunctionDeclaration(decl) ? lowerTypeParams(decl.typeParameters) : [];
+                const sigParams = sig.getParameters().map(p => ({
+                  name: p.name,
+                  type: resolveType(checker.getTypeOfSymbolAtLocation(p, el), el),
+                  optional: Boolean(p.flags & SymbolFlags.Optional),
+                }));
+                fnSignature = {
+                  typeParams: sigTps,
+                  params: sigParams,
+                  returnType: isAsync ? rawRet.value : rawRet,
+                  async: isAsync,
+                };
+              } else {
+                targetKind = "var";
+                varType = resolveType(tsType, el);
+              }
+            }
+          }
+          names.push({
+            local,
+            exported,
+            isTypeOnly: isTypeOnly || targetKind === "type",
+            targetKind,
+            ...(fnSignature ? { fnSignature } : {}),
+            ...(varType ? { varType } : {}),
+            ...(typeParams ? { typeParams } : {}),
+          });
+        }
+        exports.push({
+          ...(specifier ? { specifier } : {}),
+          resolvedFile,
+          names,
+          span: spanOf(stmt),
+        });
+      } else {
+        report("KLOG0014", stmt, "Construct star re-export (export * from ...) is not supported; use named exports.");
       }
       continue;
     }
@@ -2438,6 +2517,7 @@ function analyzeSingleModule(
   return {
     file,
     imports,
+    exports,
     records,
     unions,
     vars,

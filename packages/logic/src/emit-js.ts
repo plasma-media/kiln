@@ -367,6 +367,21 @@ export function emitJsModule(
     pushLine("");
   }
 
+  for (const exp of mod.exports) {
+    const valueNames = exp.names.filter(n => !n.isTypeOnly);
+    if (valueNames.length === 0) continue;
+    const specs = valueNames
+      .map(n => (n.local === n.exported ? n.exported : `${n.local} as ${n.exported}`))
+      .join(", ");
+    if (exp.specifier) {
+      const spec = exp.specifier.replace(/\.(?:[cm]?ts|tsx)$/, ".mjs");
+      const targetSpec = spec.endsWith(".mjs") ? spec : `${spec}.mjs`;
+      pushLine(`export { ${specs} } from ${JSON.stringify(targetSpec)};`, exp.span);
+    } else {
+      pushLine(`export { ${specs} };`, exp.span);
+    }
+  }
+
   function emitFunction(fn: LogicFunctionDecl): void {
     const exp = fn.exported ? "export " : "";
     const asyncKw = fn.effects.async ? "async " : "";

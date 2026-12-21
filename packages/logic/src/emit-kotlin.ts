@@ -910,6 +910,39 @@ export function emitKotlinModule(
     pushLine("");
   }
 
+  // Re-exports (forwarding declarations)
+  for (const exp of mod.exports) {
+    const targetPkg = exp.resolvedFile ? `${kotlinPackageForModule(exp.resolvedFile, options.basePackage)}.` : "";
+    for (const n of exp.names) {
+      if (n.targetKind === "type") {
+        const tps = n.typeParams?.length ? emitTypeParams(n.typeParams) : "";
+        const tpNames = n.typeParams?.length ? `<${n.typeParams.map(tp => tp.name).join(", ")}>` : "";
+        if (targetPkg || n.exported !== n.local) {
+          pushLine(`typealias ${ktIdent(n.exported)}${tps} = ${targetPkg}${ktIdent(n.local)}${tpNames}`, exp.span);
+        }
+      } else if (n.targetKind === "function" && n.fnSignature) {
+        if (!targetPkg && n.exported === n.local) continue;
+        const sig = n.fnSignature;
+        const suspendKw = sig.async ? "suspend " : "";
+        const tps = emitTypeParams(sig.typeParams);
+        const tpSpace = tps ? `${tps} ` : "";
+        const params = sig.params
+          .map(p => `${ktIdent(p.name)}: ${emitType(p.type)}${p.optional ? " = null" : ""}`)
+          .join(", ");
+        const callArgs = sig.params.map(p => ktIdent(p.name)).join(", ");
+        const retTy = emitType(sig.returnType, true);
+        pushLine(
+          `${suspendKw}fun ${tpSpace}${ktIdent(n.exported)}(${params}): ${retTy} = ${targetPkg}${ktIdent(n.local)}(${callArgs})`,
+          exp.span,
+        );
+      } else if (n.targetKind === "var" && n.varType) {
+        if (!targetPkg && n.exported === n.local) continue;
+        pushLine(`val ${ktIdent(n.exported)}: ${emitType(n.varType)} get() = ${targetPkg}${ktIdent(n.local)}`, exp.span);
+      }
+    }
+    if (exp.names.length) pushLine("");
+  }
+
   function emitUnion(u: LogicUnionDecl): void {
     const tps = emitTypeParams(u.typeParams);
     const firstVariant = u.variants[0] ? recordById.get(u.variants[0].recordId) : undefined;

@@ -158,6 +158,25 @@ export interface LogicTopVarDecl {
   span: Span;
 }
 
+export interface LogicExportDecl {
+  specifier?: string;
+  resolvedFile: string | null;
+  names: {
+    local: string;
+    exported: string;
+    isTypeOnly: boolean;
+    targetKind?: "function" | "var" | "type";
+    fnSignature?: {
+      typeParams: TypeParam[];
+      params: { name: string; type: LogicType; optional: boolean; rest?: boolean }[];
+      returnType: LogicType;
+      async: boolean;
+    };
+    varType?: LogicType;
+    typeParams?: TypeParam[];
+  }[];
+  span: Span;
+}
 export interface LogicImportDecl {
   specifier: string;
   resolvedFile: string | null;
@@ -349,6 +368,7 @@ export type LogicExpr =
 export interface LogicModule {
   file: string;
   imports: LogicImportDecl[];
+  exports: LogicExportDecl[];
   records: LogicRecordDecl[];
   unions: LogicUnionDecl[];
   vars: LogicTopVarDecl[];
