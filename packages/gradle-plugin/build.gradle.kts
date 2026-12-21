@@ -20,10 +20,11 @@ gradlePlugin {
 
 dependencies {
     testImplementation(gradleTestKit())
-    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.testng:testng:7.10.2")
 }
 
 tasks.test {
+    useTestNG()
     systemProperty("kiln.root", project.projectDir.resolve("../..").canonicalPath)
     maxHeapSize = "512m"
 }

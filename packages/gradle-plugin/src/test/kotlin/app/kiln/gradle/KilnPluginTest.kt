@@ -4,8 +4,8 @@ import java.io.File
 import java.nio.file.Files
 import org.gradle.testkit.runner.GradleRunner
 import org.gradle.testkit.runner.TaskOutcome
-import org.junit.Assert.*
-import org.junit.Test
+import org.testng.Assert.*
+import org.testng.annotations.Test
 
 class KilnPluginTest {
     private val root = File(System.getProperty("kiln.root"))
@@ -54,14 +54,14 @@ class KilnPluginTest {
             config.appendText("\n")
             assertEquals(TaskOutcome.SUCCESS, outcome())
             val generated = File(dir, "build/generated/kiln/debug/compose/m_screens/m_Home_2e_tsx/Screen_Home.kt")
-            assertTrue("generated screen missing: $generated", generated.isFile)
+            assertTrue(generated.isFile, "generated screen missing: $generated")
             assertTrue(source.delete())
             assertEquals(TaskOutcome.SUCCESS, outcome())
             assertFalse(generated.exists())
             source.writeText("export function Home() { const invalid: string = 123; return <Box />; }\n")
             val result = run(dir, fail = true)
             assertEquals(TaskOutcome.FAILED, result.task(":compileKilnDebug")!!.outcome)
-            assertTrue(result.output, Regex("screens/Home\\.tsx:\\d+:\\d+: error KFR0001").containsMatchIn(result.output))
+            assertTrue(Regex("screens/Home\\.tsx:\\d+:\\d+: error KFR0001").containsMatchIn(result.output), result.output)
         } finally { temp.deleteRecursively() }
     }
 
