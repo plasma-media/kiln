@@ -88,8 +88,10 @@ function Page(props) {
     <button id="back" onClick={() => router.back()}>Back</button>
     <button id="clear-rail" onClick={() => setRail(false)}>Reset rail</button>
     <button id="settings" onClick={() => router.navigate({ to: "/settings", replace: true })}>Settings</button>
+    <button id="settings-push" onClick={() => router.navigate({ to: "/settings" })}>Settings push</button>
     <button id="search" onClick={() => router.navigate({ to: "/search" })}>Search</button>
     <button id="player" onClick={() => router.navigate({ to: "/player" })}>Player</button>
+    <button id="player-replace" onClick={() => router.navigate({ to: "/player", replace: true })}>Player replace</button>
     <button id="home" onClick={() => router.navigate({ to: "/" })}>Home</button>
     <button id="count" onClick={() => setCount(Number(panel.dataset.count))}>Set count</button>
     <button id="locale" onClick={() => setLocale(panel.dataset.locale)}>Set locale</button>

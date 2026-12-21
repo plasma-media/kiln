@@ -32,6 +32,8 @@ type Handler = () => boolean;
 type Layer = { onBack?: Handler; close: () => void };
 type Marker = { owner: string; index: number; id: string };
 
+const DECIMAL_NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+
 function validField(value: unknown, kind: string): value is SearchValue {
   return typeof value === kind && (typeof value !== "number" || Number.isFinite(value));
 }
@@ -95,7 +97,8 @@ export function matchRoute(routes: readonly RouteSpec[], url: URL): Destination 
       if (!values.length && field.optional) continue;
       const raw = values[0];
       if (values.length !== 1) return;
-      const value = field.kind === "number" ? raw.trim() ? Number(raw) : NaN
+      const trimmed = raw.trim();
+      const value = field.kind === "number" ? (DECIMAL_NUMBER.test(trimmed) ? Number(trimmed) : NaN)
         : field.kind === "boolean" ? raw === "true" ? true : raw === "false" ? false : undefined : raw;
       if (!validField(value, field.kind)) return;
       search[key] = value;
@@ -261,9 +264,14 @@ export function createBrowserRouter(routes: readonly RouteSpec[], browser: Windo
     },
     back() {
       if (traversal || handleBack()) return true;
-      if (!active.index) return options.onExit?.() ?? false;
-      go(active.index - 1);
-      return true;
+      for (let target = active.index - 1; target >= 0; target--) {
+        const entry = entries.get(target);
+        if (entry && !isTransient(entry)) {
+          go(target);
+          return true;
+        }
+      }
+      return options.onExit?.() ?? false;
     },
     dispose() {
       closeLayers();

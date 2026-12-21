@@ -1,16 +1,23 @@
 package app.kiln.runtime
 
+import android.os.Bundle
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.ui.NavDisplay
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.net.URI
 import java.net.URLDecoder
 
@@ -47,12 +54,15 @@ private fun validField(value: Any?, kind: SearchKind): Boolean = when (kind) {
 
 private fun validSegment(value: String) = value.isNotEmpty() && value != "." && value != ".."
 
+private val DECIMAL_NUMBER = Regex("^[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?$")
+
 private fun decode(value: String, query: Boolean = false): String =
     URLDecoder.decode(if (query) value else value.replace("+", "%2B"), "UTF-8")
 
 fun matchRoute(routes: List<RouteSpec>, url: String): Destination? = runCatching {
     val uri = URI(url)
-    val path = uri.rawPath.split('/').map { decode(it) }
+    val rawPath = uri.rawPath.orEmpty().ifEmpty { "/" }
+    val path = rawPath.split('/').map { decode(it) }
     val query = uri.rawQuery.orEmpty().split('&').filter(String::isNotEmpty).groupBy(
         { decode(it.substringBefore('='), query = true) },
         { decode(it.substringAfter('=', ""), query = true) },
@@ -75,7 +85,11 @@ fun matchRoute(routes: List<RouteSpec>, url: String): Destination? = runCatching
             val raw = values?.singleOrNull() ?: return null
             val value: Any = when (field.kind) {
                 SearchKind.String -> raw
-                SearchKind.Number -> raw.trim().toDoubleOrNull()?.takeIf(Double::isFinite) ?: return null
+                SearchKind.Number -> {
+                    val trimmed = raw.trim()
+                    if (!DECIMAL_NUMBER.matches(trimmed)) return null
+                    trimmed.toDoubleOrNull()?.takeIf(Double::isFinite) ?: return null
+                }
                 SearchKind.Boolean -> raw.toBooleanStrictOrNull() ?: return null
             }
             put(key, value)
@@ -92,7 +106,7 @@ class KilnRouter(
 ) {
     private val specs = routes.associateBy(RouteSpec::path)
     private var sequence = 0
-    private data class State(val timeline: List<RouteEntry>, val index: Int, val transient: RouteEntry? = null)
+    private data class State(val timeline: List<RouteEntry>, val index: Int)
     private data class Screen(val entry: String, val depth: Int, val handle: () -> Boolean)
     private data class Layer(val close: () -> Unit, val handle: () -> Boolean)
     private var state by mutableStateOf(State(listOf(newEntry(initial)), 0))
@@ -101,10 +115,27 @@ class KilnRouter(
     private val screens = mutableListOf<Screen>()
     private val layers = mutableListOf<Layer>()
 
-    val current: RouteEntry get() = state.transient ?: state.timeline[state.index]
+    val current: RouteEntry get() = state.timeline[state.index]
     val backStack: List<RouteEntry> get() = displayStack
 
-    private fun newEntry(destination: Destination): RouteEntry {
+    private fun isTransient(entry: RouteEntry): Boolean = !specs.getValue(entry.destination.to).history
+
+    private fun visibleStack(next: State): List<RouteEntry> =
+        next.timeline.take(next.index + 1).filterIndexed { i, entry -> i == next.index || !isTransient(entry) }
+
+    private fun findTarget(from: Int, step: Int): Int? {
+        var cursor = from + step
+        while (cursor in state.timeline.indices) {
+            if (!isTransient(state.timeline[cursor])) return cursor
+            cursor += step
+        }
+        return null
+    }
+
+    private fun normalizeSearch(search: Map<String, Any>): Map<String, Any> =
+        search.mapValues { (_, value) -> if (value is Number) value.toDouble() else value }
+
+    private fun validateDestination(destination: Destination): Destination {
         val spec = requireNotNull(specs[destination.to]) { "Unknown route" }
         require(destination.params.keys == spec.params.toSet() && destination.params.values.all(::validSegment))
         require(destination.search.keys.all(spec.search::containsKey))
@@ -112,7 +143,103 @@ class KilnRouter(
             val value = destination.search[key]
             (value == null && field.optional) || validField(value, field.kind)
         })
-        return RouteEntry("route-${++sequence}", destination.copy(params = destination.params.toMap(), search = destination.search.toMap()))
+        return destination.copy(params = destination.params.toMap(), search = normalizeSearch(destination.search))
+    }
+
+    private fun newEntry(destination: Destination): RouteEntry =
+        RouteEntry("route-${++sequence}", validateDestination(destination))
+
+    fun saveState(): Bundle {
+        val bundle = Bundle()
+        val entries = state.timeline.toMutableList()
+        var currentIndex = state.index
+        while (entries.size > MAX_SAVED_ENTRIES) {
+            if (currentIndex > 0) {
+                entries.removeAt(0)
+                currentIndex--
+            } else {
+                entries.removeAt(entries.lastIndex)
+            }
+        }
+        var bytes = encodeState(entries, currentIndex, sequence, includeContext = true)
+        while (bytes.size > MAX_SAVED_BYTES && entries.size > 1) {
+            if (currentIndex > 0) {
+                entries.removeAt(0)
+                currentIndex--
+            } else {
+                entries.removeAt(entries.lastIndex)
+            }
+            bytes = encodeState(entries, currentIndex, sequence, includeContext = true)
+        }
+        if (bytes.size > MAX_SAVED_BYTES) {
+            bytes = encodeState(entries, currentIndex, sequence, includeContext = false)
+        }
+        if (bytes.size <= MAX_SAVED_BYTES) {
+            bundle.putByteArray(SAVED_STATE_KEY, bytes)
+        }
+        return bundle
+    }
+
+    private fun encodeState(
+        entries: List<RouteEntry>,
+        index: Int,
+        seq: Int,
+        includeContext: Boolean,
+    ): ByteArray {
+        val output = ByteArrayOutputStream()
+        DataOutputStream(output).use { out ->
+            out.writeInt(FORMAT_VERSION)
+            out.writeInt(seq)
+            out.writeInt(index)
+            out.writeInt(entries.size)
+            for (entry in entries) {
+                out.writeUTF(entry.id)
+                out.writeUTF(entry.destination.to)
+                out.writeBoolean(specs.getValue(entry.destination.to).history)
+                out.writeInt(entry.destination.params.size)
+                for ((key, value) in entry.destination.params) {
+                    out.writeUTF(key)
+                    out.writeUTF(value)
+                }
+                out.writeInt(entry.destination.search.size)
+                for ((key, value) in entry.destination.search) {
+                    out.writeUTF(key)
+                    when (value) {
+                        is String -> {
+                            out.writeByte(SEARCH_TAG_STRING)
+                            out.writeUTF(value)
+                        }
+                        is Number -> {
+                            out.writeByte(SEARCH_TAG_NUMBER)
+                            out.writeDouble(value.toDouble())
+                        }
+                        is Boolean -> {
+                            out.writeByte(SEARCH_TAG_BOOLEAN)
+                            out.writeBoolean(value)
+                        }
+                        else -> error("Unsupported search value: $value")
+                    }
+                }
+                val ctx = if (includeContext) contexts[entry.id] else null
+                out.writeBoolean(ctx?.scrollAnchor != null)
+                ctx?.scrollAnchor?.let(out::writeUTF)
+                out.writeBoolean(ctx?.focusKey != null)
+                ctx?.focusKey?.let(out::writeUTF)
+            }
+        }
+        return output.toByteArray()
+    }
+
+    private fun applyRestored(
+        restoredTimeline: List<RouteEntry>,
+        restoredIndex: Int,
+        restoredSequence: Int,
+        restoredContexts: Map<String, PageContext>,
+    ) {
+        sequence = maxOf(restoredSequence, restoredTimeline.size)
+        contexts.clear()
+        contexts.putAll(restoredContexts)
+        switch(State(restoredTimeline, restoredIndex))
     }
 
     fun saveContext(context: PageContext) {
@@ -130,30 +257,26 @@ class KilnRouter(
     private fun switch(next: State) {
         while (layers.isNotEmpty()) layers.removeAt(layers.lastIndex).close()
         val retained = next.timeline.mapTo(mutableSetOf(), RouteEntry::id)
-        next.transient?.let { retained.add(it.id) }
         contexts.keys.retainAll(retained)
         Snapshot.withMutableSnapshot {
             state = next
             displayStack.clear()
-            displayStack.addAll(next.timeline.take(next.index + 1))
-            next.transient?.let(displayStack::add)
+            displayStack.addAll(visibleStack(next))
         }
     }
 
     fun navigate(destination: Destination, replace: Boolean = false) {
         val entry = newEntry(destination)
-        val prefix = state.timeline.take(state.index + 1)
-        val replacing = state.transient == null && (replace || !specs.getValue(current.destination.to).history)
-        val keep = if (replacing) prefix.dropLast(1) else prefix
-        val history = specs.getValue(destination.to).history
-        if (replace && state.transient == null && history) {
+        val replacing = replace || isTransient(current)
+        val next = if (replacing) {
             val timeline = state.timeline.toMutableList()
             timeline[state.index] = entry
-            switch(State(timeline, state.index))
-            return
+            State(timeline, state.index)
+        } else {
+            val prefix = state.timeline.take(state.index + 1)
+            State(prefix + entry, prefix.size)
         }
-        switch(if (history || keep.isEmpty()) State(keep + entry, keep.size)
-            else State(keep, keep.lastIndex, entry))
+        switch(next)
     }
 
     fun openDirect(url: String): Boolean {
@@ -163,8 +286,8 @@ class KilnRouter(
     }
 
     fun forward(): Boolean {
-        if (state.transient != null || state.index >= state.timeline.lastIndex) return false
-        switch(state.copy(index = state.index + 1))
+        val target = findTarget(state.index, 1) ?: return false
+        switch(state.copy(index = target))
         return true
     }
 
@@ -179,8 +302,8 @@ class KilnRouter(
             return true
         }
         if (screens.filter { it.entry == current.id }.sortedByDescending(Screen::depth).any { it.handle() }) return true
-        if (state.transient != null) switch(state.copy(transient = null))
-        else if (state.index > 0) switch(state.copy(index = state.index - 1))
+        val target = findTarget(state.index, -1)
+        if (target != null) switch(state.copy(index = target))
         else return onExit()
         return true
     }
@@ -195,6 +318,122 @@ class KilnRouter(
         val layer = Layer(close, handle)
         layers.add(layer)
         return { if (layers.remove(layer)) close() }
+    }
+
+    companion object {
+        const val SAVED_STATE_KEY = "kiln_router_state"
+        const val MAX_SAVED_ENTRIES = 50
+        const val MAX_SAVED_BYTES = 32 * 1024
+        private const val FORMAT_VERSION = 1
+        private const val SEARCH_TAG_STRING = 0
+        private const val SEARCH_TAG_NUMBER = 1
+        private const val SEARCH_TAG_BOOLEAN = 2
+
+        fun restore(
+            routes: List<RouteSpec>,
+            initial: Destination,
+            savedState: Bundle?,
+            systemBack: () -> Boolean = { false },
+            onExit: () -> Boolean = { false },
+        ): KilnRouter {
+            val router = KilnRouter(routes, initial, systemBack, onExit)
+            val bytes = savedState?.getByteArray(SAVED_STATE_KEY) ?: return router
+            if (bytes.size > MAX_SAVED_BYTES) return router
+            val decoded = runCatching {
+                val specs = routes.associateBy(RouteSpec::path)
+                DataInputStream(ByteArrayInputStream(bytes)).use { input ->
+                    val version = input.readInt()
+                    if (version != FORMAT_VERSION) return@runCatching null
+                    val savedSequence = input.readInt()
+                    val savedIndex = input.readInt()
+                    val count = input.readInt()
+                    if (count !in 1..MAX_SAVED_ENTRIES || savedIndex !in 0 until count) return@runCatching null
+                    val timeline = mutableListOf<RouteEntry>()
+                    val restoredContexts = mutableMapOf<String, PageContext>()
+                    val seenIds = mutableSetOf<String>()
+                    var adjustedIndex = -1
+                    for (i in 0 until count) {
+                        val id = input.readUTF()
+                        val to = input.readUTF()
+                        val history = input.readBoolean()
+                        val paramCount = input.readInt()
+                        if (paramCount < 0) return@runCatching null
+                        val params = buildMap(paramCount) {
+                            repeat(paramCount) { put(input.readUTF(), input.readUTF()) }
+                        }
+                        val searchCount = input.readInt()
+                        if (searchCount < 0) return@runCatching null
+                        val search = buildMap<String, Any>(searchCount) {
+                            repeat(searchCount) {
+                                val key = input.readUTF()
+                                val value: Any = when (input.readByte().toInt()) {
+                                    SEARCH_TAG_STRING -> input.readUTF()
+                                    SEARCH_TAG_NUMBER -> input.readDouble()
+                                    SEARCH_TAG_BOOLEAN -> input.readBoolean()
+                                    else -> return@runCatching null
+                                }
+                                put(key, value)
+                            }
+                        }
+                        val scrollAnchor = if (input.readBoolean()) input.readUTF() else null
+                        val focusKey = if (input.readBoolean()) input.readUTF() else null
+                        val spec = specs[to]
+                        val destination = if (spec != null && spec.history == history && id.isNotEmpty() && seenIds.add(id)) {
+                            runCatching { router.validateDestination(Destination(to, params, search)) }.getOrNull()
+                        } else null
+                        if (destination != null) {
+                            if (i == savedIndex) adjustedIndex = timeline.size
+                            timeline.add(RouteEntry(id, destination))
+                            if (scrollAnchor != null || focusKey != null) {
+                                restoredContexts[id] = PageContext(scrollAnchor = scrollAnchor, focusKey = focusKey)
+                            }
+                        }
+                    }
+                    if (timeline.isEmpty()) return@runCatching null
+                    val finalIndex = if (adjustedIndex in timeline.indices) adjustedIndex else timeline.lastIndex
+                    Triple(timeline, finalIndex, savedSequence to restoredContexts)
+                }
+            }.getOrNull() ?: return router
+            val (timeline, finalIndex, meta) = decoded
+            router.applyRestored(timeline, finalIndex, meta.first, meta.second)
+            return router
+        }
+
+        fun saver(
+            routes: List<RouteSpec>,
+            initial: Destination,
+            systemBack: () -> Boolean = { false },
+            onExit: () -> Boolean = { false },
+        ): Saver<KilnRouter, Bundle> = Saver(
+            save = { it.saveState() },
+            restore = { restore(routes, initial, it, systemBack, onExit) },
+        )
+    }
+}
+
+@Composable
+fun rememberKilnRouter(
+    routes: List<RouteSpec>,
+    initial: Destination,
+    systemBack: () -> Boolean = { false },
+    onExit: () -> Boolean = { false },
+): KilnRouter {
+    val latestSystemBack by rememberUpdatedState(systemBack)
+    val latestOnExit by rememberUpdatedState(onExit)
+    return rememberSaveable(
+        saver = KilnRouter.saver(
+            routes = routes,
+            initial = initial,
+            systemBack = { latestSystemBack() },
+            onExit = { latestOnExit() },
+        ),
+    ) {
+        KilnRouter(
+            routes = routes,
+            initial = initial,
+            systemBack = { latestSystemBack() },
+            onExit = { latestOnExit() },
+        )
     }
 }
 

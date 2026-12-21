@@ -228,16 +228,20 @@ export function analyze(configPath: string): FrontendResult {
               checkLiteral(candidate.whenTrue);
               checkLiteral(candidate.whenFalse);
             } else if (ast.isBinaryExpression(candidate)) {
-              if ([ast.SyntaxKind.BarBarToken, ast.SyntaxKind.QuestionQuestionToken].includes(candidate.operatorToken.kind)) {
+              if ([ast.SyntaxKind.BarBarToken, ast.SyntaxKind.QuestionQuestionToken, ast.SyntaxKind.PlusToken].includes(candidate.operatorToken.kind)) {
                 checkLiteral(candidate.left);
                 checkLiteral(candidate.right);
               } else if (candidate.operatorToken.kind === ast.SyntaxKind.AmpersandAmpersandToken) {
                 checkLiteral(candidate.right);
               }
-            } else if ((ast.isStringLiteral(candidate) || ast.isNoSubstitutionTemplateLiteral(candidate)) && candidate.text.trim() ||
-                       ast.isTemplateExpression(candidate) &&
-                       (candidate.head.text.trim() || candidate.templateSpans.some(part => part.literal.text.trim()))) {
+            } else if ((ast.isStringLiteral(candidate) || ast.isNoSubstitutionTemplateLiteral(candidate)) && candidate.text.trim()) {
               issue("KI18N0008", candidate, "Use a translation for text in markup.");
+            } else if (ast.isTemplateExpression(candidate)) {
+              if (candidate.head.text.trim() || candidate.templateSpans.some(part => part.literal.text.trim())) {
+                issue("KI18N0008", candidate, "Use a translation for text in markup.");
+              } else {
+                for (const part of candidate.templateSpans) checkLiteral(part.expression);
+              }
             }
           }
           function visit(node: ast.Node) {

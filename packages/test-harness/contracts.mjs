@@ -60,7 +60,13 @@ try {
   await click("#inner");
   await page.evaluate(() => history.back());
   await page.waitForFunction(() => !document.querySelector("#panel").dataset.inner);
+  await text("#rail", "false");
   assert.equal(await route("/title/$id"), detail);
+  // Both outer (depth=0, rail) and inner (depth=1) were active; now the next Back hits outer.
+  await page.evaluate(() => history.back());
+  await text("#rail", "true");
+  assert.equal(await route("/title/$id"), detail);
+  await click("#clear-rail");
   // Re-enter the detail from its same URL as a clean instance.
   const directUrl = page.url();
   const direct = await browser.newPage();
@@ -126,6 +132,47 @@ try {
   await rootPage.locator("#back").click();
   await rootPage.locator("#back").click();
   assert.equal(await rootPage.locator("#exit").textContent(), "1");
+  await rootPage.close();
+  // Browser History API parity: replace:true on a history:false route preserves forward history.
+  const transientPage = await browser.newPage();
+  await transientPage.goto(url);
+  const tRoute = async path => {
+    await transientPage.waitForFunction(expected => document.querySelector("section")?.dataset.route === expected, path, { timeout: 5000 });
+    return transientPage.locator("section").getAttribute("data-entry");
+  };
+  const tHome = await tRoute("/");
+  await transientPage.locator("#settings-push").click();
+  await tRoute("/settings");
+  await transientPage.locator("#search").click();
+  const tSearch = await tRoute("/search");
+  await transientPage.locator("#panel").evaluate(node => { node.dataset.history = "true"; });
+  await transientPage.evaluate(() => history.back());
+  await tRoute("/settings");
+  await transientPage.locator("#player-replace").click();
+  await tRoute("/player");
+  await transientPage.locator("#panel").evaluate(node => { node.dataset.history = "true"; });
+  await transientPage.evaluate(() => history.back());
+  assert.equal(await tRoute("/"), tHome);
+  await transientPage.evaluate(() => history.forward());
+  assert.equal(await tRoute("/search"), tSearch);
+  await transientPage.locator("#panel").evaluate(node => { node.dataset.history = "true"; });
+  await transientPage.evaluate(() => history.back());
+  assert.equal(await tRoute("/"), tHome);
+  // Normal navigate from a replaced transient entry also preserves forward history.
+  await transientPage.locator("#settings-push").click();
+  await tRoute("/settings");
+  await transientPage.locator("#search").click();
+  const tSearch2 = await tRoute("/search");
+  await transientPage.locator("#panel").evaluate(node => { node.dataset.history = "true"; });
+  await transientPage.evaluate(() => history.back());
+  await tRoute("/settings");
+  await transientPage.locator("#player-replace").click();
+  await tRoute("/player");
+  await transientPage.locator("#home").click();
+  await tRoute("/");
+  await transientPage.evaluate(() => history.forward());
+  assert.equal(await tRoute("/search"), tSearch2);
+  await transientPage.close();
   assert.deepEqual(errors, []);
   console.log("Chromium: four plural rules, reactive locale, direct URL, replace, player exclusion, browser history, Back, and entry context");
 } finally {

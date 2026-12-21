@@ -27,6 +27,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -204,13 +205,47 @@ class ContractsTest {
             assertFalse(router.openDirect("/title/abc?page=NaN"))
             router.navigate(Routes.to_search())
             screenOwnsBack = true
+            inner = true
             compose.waitForIdle()
+            // Both outer (depth=0) and inner (depth=1) handlers are active simultaneously; inner must run first.
+            systemBack()
+            assertEquals("inner", calls.last())
             systemBack()
             assertEquals("rail", calls.last())
             systemBack()
             assertEquals("home", calls.last())
             systemBack()
             assertEquals("exit from home", calls.last())
+            // Browser History API parity: replace:true on a history:false route preserves forward history.
+            main {
+                screenOwnsBack = false
+                router.openDirect("/")
+            }
+            val startHome = router.current
+            router.navigate(Routes.to_settings())
+            router.navigate(Routes.to_search())
+            val forwardSearch = router.current
+            assertTrue(router.back())
+            assertEquals("/settings", router.current.destination.to)
+            router.navigate(Routes.to_player(), replace = true)
+            assertEquals("/player", router.current.destination.to)
+            assertTrue(router.back())
+            assertEquals(startHome, router.current)
+            assertTrue(router.forward())
+            assertEquals(forwardSearch, router.current)
+            assertTrue(router.back())
+            assertEquals(startHome, router.current)
+            // Normal navigate from a replaced transient entry also replaces its slot and preserves forward history.
+            router.openDirect("/")
+            router.navigate(Routes.to_settings())
+            router.navigate(Routes.to_search())
+            val keptSearch = router.current
+            assertTrue(router.back())
+            router.navigate(Routes.to_player(), replace = true)
+            router.navigate(Routes.to_title_2f__24_id("next"))
+            assertEquals("/title/\$id", router.current.destination.to)
+            assertTrue(router.forward())
+            assertEquals(keptSearch, router.current)
             // Direct Home has one stack entry; unhandled Back reaches the application's exit callback.
             main {
                 screenOwnsBack = false
@@ -218,6 +253,53 @@ class ContractsTest {
             }
             systemBack()
             assertEquals("exit", calls.last())
+        }
+    }
+
+    @Test
+    fun matchRouteHandlesPlusEncodingHexAndEmptyPath() {
+        val router = KilnRouter(routes, Routes.root())
+        // Literal '+' in path segment must stay '+' (not space), matching web decodeURIComponent.
+        assertEquals("a+b", matchRoute(routes, "/title/a+b")?.params?.get("id"))
+        assertTrue(router.openDirect("/title/a+b"))
+        assertEquals("a+b", router.current.destination.params["id"])
+        // Encoded '+', '%', space, Cyrillic, and '/' in path vs '+' as space in query.
+        val complex = matchRoute(routes, "/title/%D1%8F%20%2B%2F%25?from=a+b&page=2&preview=true")
+        assertNotNull(complex)
+        assertEquals("я +/%", complex?.params?.get("id"))
+        assertEquals("a b", complex?.search?.get("from"))
+        assertEquals(2.0, complex?.search?.get("page"))
+        assertEquals(true, complex?.search?.get("preview"))
+        assertEquals("a+b", matchRoute(routes, "/title/x?from=a%2Bb")?.search?.get("from"))
+        // Root URL without trailing slash normalizes empty rawPath to "/".
+        assertEquals(Destination("/"), matchRoute(routes, "https://example.com"))
+        // Invalid numbers, hex literals, empty values, invalid booleans, and duplicate search params are rejected.
+        for (invalid in listOf(
+            "https://example.com/title/abc?page=NaN",
+            "https://example.com/title/abc?page=Infinity",
+            "https://example.com/title/abc?page=-Infinity",
+            "https://example.com/title/abc?page=1e309",
+            "https://example.com/title/abc?page=",
+            "https://example.com/title/abc?page=%20%20",
+            "https://example.com/title/abc?page=0x10",
+            "https://example.com/title/abc?page=0b10",
+            "https://example.com/title/abc?page=0o10",
+            "https://example.com/title/abc?page=1.0d",
+            "https://example.com/title/abc?preview=yes",
+            "https://example.com/title/abc?page=1&page=2",
+        )) {
+            assertNull(invalid, matchRoute(routes, invalid))
+        }
+        // Valid decimal and scientific numbers match web parsing.
+        for ((raw, expected) in listOf(
+            "16" to 16.0,
+            "-3.5" to -3.5,
+            ".5" to 0.5,
+            "5." to 5.0,
+            "1e2" to 100.0,
+            "%2042%20" to 42.0,
+        )) {
+            assertEquals(raw, expected, matchRoute(routes, "/title/abc?page=$raw")?.search?.get("page"))
         }
     }
 }

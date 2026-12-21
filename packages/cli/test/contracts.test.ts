@@ -75,3 +75,37 @@ test("translation and route problems report the authored source position", conte
     assert.ok(errors.some(error => expected.test(error)), errors.join("\n"));
   }
 });
+
+test("KI18N0008 flags string concatenation and template literals in JSX at the literal position", context => {
+  const { root, app } = prepare(context);
+  const screenPath = join(app, "app/domain/Screens.tsx");
+  const extra = [
+    "",
+    "export function ConcatBad(props: { name: string }) {",
+    '  return <Text>{"Привет " + props.name}</Text>;',
+    "}",
+    "export function ConcatRightBad(props: { name: string }) {",
+    '  return <Text>{props.name + " готово"}</Text>;',
+    "}",
+    "export function TemplateBad(props: { name: string }) {",
+    "  return <Text>{`Привет ${props.name}`}</Text>;",
+    "}",
+    "export function ConcatSpaceOk(props: { a: string; b: string }) {",
+    '  return <Text>{props.a + " " + props.b}</Text>;',
+    "}",
+    "",
+  ].join("\n");
+  const baseLines = readFileSync(screenPath, "utf8").split("\n").length;
+  writeFileSync(screenPath, readFileSync(screenPath, "utf8") + extra);
+  const result = build({ config: join(app, config), target: "dom" satisfies Target, out: join(root, "out") });
+  const i18n = result.diagnostics.filter(d => d.code === "KI18N0008");
+  assert.equal(i18n.length, 3, i18n.map(formatDiagnostic).join("\n"));
+  assert.deepEqual(
+    i18n.map(d => [d.line - baseLines, d.column]),
+    [
+      [2, 17], // "Привет " starts at column 17
+      [5, 30], // " готово" starts at column 30
+      [8, 17], // `Привет ${props.name}` starts at column 17
+    ],
+  );
+});
