@@ -236,6 +236,9 @@ importers:
 
   packages/logic:
     dependencies:
+      '@jridgewell/gen-mapping':
+        specifier: 0.3.13
+        version: 0.3.13
       '@plasma-media/kiln-ir':
         specifier: workspace:*
         version: link:../ir

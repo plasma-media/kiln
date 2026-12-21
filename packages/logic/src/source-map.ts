@@ -1,3 +1,5 @@
+import { GenMapping, addSegment, setSourceContent, toEncodedMap } from "@jridgewell/gen-mapping";
+
 export interface SourceMapV3 {
   version: 3;
   file: string;
@@ -32,20 +34,6 @@ export function offsetToLineCol(lineStarts: readonly number[], offset: number): 
   return { line: low + 1, column: offset - lineStarts[low] + 1 };
 }
 
-const BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-export function encodeVlq(value: number): string {
-  let vlq = value < 0 ? ((-value) << 1) + 1 : value << 1;
-  let out = "";
-  do {
-    let digit = vlq & 31;
-    vlq >>>= 5;
-    if (vlq > 0) digit |= 32;
-    out += BASE64[digit];
-  } while (vlq > 0);
-  return out;
-}
-
 export interface LineMapping {
   genLine: number; // 0-based
   genCol: number; // 0-based
@@ -61,44 +49,32 @@ export function buildSourceMapV3(
   totalGenLines: number,
   sourcesContent?: string[],
 ): SourceMapV3 {
-  const byLine: LineMapping[][] = Array.from({ length: totalGenLines }, () => []);
+  const map = new GenMapping({ file });
+  if (sourcesContent) {
+    for (let i = 0; i < sources.length; i++) {
+      if (sourcesContent[i] !== undefined) {
+        setSourceContent(map, sources[i], sourcesContent[i]);
+      }
+    }
+  }
   for (const m of mappings) {
     if (m.genLine >= 0 && m.genLine < totalGenLines) {
-      byLine[m.genLine].push(m);
+      const source = sources[m.sourceIndex];
+      if (source !== undefined) {
+        addSegment(map, m.genLine, m.genCol, source, m.srcLine, m.srcCol);
+      }
     }
   }
-
-  let prevSource = 0;
-  let prevSrcLine = 0;
-  let prevSrcCol = 0;
-
-  const lines: string[] = [];
-  for (let lineIdx = 0; lineIdx < totalGenLines; lineIdx++) {
-    const segs = byLine[lineIdx].sort((a, b) => a.genCol - b.genCol);
-    let prevGenCol = 0;
-    const encoded: string[] = [];
-    for (const seg of segs) {
-      const part =
-        encodeVlq(seg.genCol - prevGenCol) +
-        encodeVlq(seg.sourceIndex - prevSource) +
-        encodeVlq(seg.srcLine - prevSrcLine) +
-        encodeVlq(seg.srcCol - prevSrcCol);
-      encoded.push(part);
-      prevGenCol = seg.genCol;
-      prevSource = seg.sourceIndex;
-      prevSrcLine = seg.srcLine;
-      prevSrcCol = seg.srcCol;
-    }
-    lines.push(encoded.join(","));
-  }
-
+  const encoded = toEncodedMap(map);
   return {
     version: 3,
-    file,
-    sources,
-    ...(sourcesContent ? { sourcesContent } : {}),
-    names: [],
-    mappings: lines.join(";"),
+    file: encoded.file ?? file,
+    sources: encoded.sources.length > 0 ? encoded.sources.map(s => s ?? "") : sources,
+    ...(sourcesContent
+      ? { sourcesContent: encoded.sourcesContent?.map(c => c ?? "") ?? sourcesContent }
+      : {}),
+    names: [...encoded.names],
+    mappings: encoded.mappings,
   };
 }
 

@@ -8,6 +8,7 @@
     "test:diff": "KILN_DIFF_JVM=1 node --test test/differential.test.ts"
   },
   "dependencies": {
+    "@jridgewell/gen-mapping": "0.3.13",
     "@plasma-media/kiln-ir": "workspace:*"
   },
   "devDependencies": {
