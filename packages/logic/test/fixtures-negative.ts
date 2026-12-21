@@ -42,4 +42,5 @@ export const NEGATIVE_FIXTURES: NegativeFixture[] = [
   { id: "33_reduce_no_init", source: `export function f(a: number[]) {\n  return a.reduce((x, y) => x + y);\n}`, code: "KLOG0015", line: 2, column: 10 },
   { id: "34_non_exhaustive_switch", source: `type S = { kind: "a"; x: number } | { kind: "b"; y: string };\nexport function f(s: S): number {\n  switch (s.kind) {\n    case "a": return s.x;\n  }\n  return 0;\n}`, code: "KLOG0016", line: 3, column: 3 },
   { id: "35_return_in_finally", source: `export function f(): number {\n  try {\n    return 1;\n  } finally {\n    return 2;\n  }\n}`, code: "KLOG0017", line: 5, column: 5 },
+  { id: "36_switch_fallthrough", source: `export function f(x: number): number {\n  let n = 0;\n  switch (x) {\n    case 1: n += 1;\n    case 2: n += 2; break;\n    default: break;\n  }\n  return n;\n}`, code: "KLOG0014", line: 4, column: 5 },
 ];

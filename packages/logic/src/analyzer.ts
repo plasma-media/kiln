@@ -1072,13 +1072,13 @@ function analyzeSingleModule(
           }
           // Reject non-empty fallthrough (except on last clause)
           if (stmts.length > 0 && ci < clauses.length - 1) {
-            const last = stmts[stmts.length - 1];
-            const terminates =
-              last.kind === "break" ||
-              last.kind === "return" ||
-              last.kind === "throw" ||
-              last.kind === "continue";
-            if (!terminates) {
+            const stmtTerminates = (s: LogicStmt): boolean => {
+              if (s.kind === "break" || s.kind === "return" || s.kind === "throw" || s.kind === "continue") return true;
+              if (s.kind === "block" && s.statements.length > 0) return stmtTerminates(s.statements[s.statements.length - 1]);
+              if (s.kind === "if" && s.elseBranch) return stmtTerminates(s.thenBranch) && stmtTerminates(s.elseBranch);
+              return false;
+            };
+            if (!stmtTerminates(stmts[stmts.length - 1])) {
               report("KLOG0014", clause, "Construct switch case fallthrough is not supported in the Kiln logic profile.");
             }
           }
