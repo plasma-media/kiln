@@ -1,0 +1,126 @@
+package app.kiln.runtime
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.ParagraphIntrinsics
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontSynthesis
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.createFontFamilyResolver
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.LayoutDirection as ComposeDirection
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.sp
+import kotlin.math.ceil
+import kotlin.math.roundToInt
+
+enum class KilnWhiteSpace { Normal, Nowrap, PreLine }
+enum class KilnWordBreak { Normal, BreakAll, KeepAll }
+
+data class KilnText(
+    val value: String,
+    val size: Float,
+    val weight: Int = 400,
+    val lineHeight: Float? = null,
+    val letterSpacing: Float = 0f,
+    val color: Color = Color.Black,
+    val align: TextAlign = TextAlign.Start,
+    val whiteSpace: KilnWhiteSpace = KilnWhiteSpace.Normal,
+    val ellipsis: Boolean = false,
+    val maxLines: Int? = null,
+    val wordBreak: KilnWordBreak = KilnWordBreak.Normal,
+    val wrapAnywhere: Boolean = false,
+    val italic: Boolean = false,
+    val tabular: Boolean = false,
+    val underline: Boolean = false,
+    val uppercase: Boolean = false,
+)
+
+internal data class PreparedText(val intrinsic: LayoutIntrinsic, val modifier: Modifier)
+
+private val collapsible = Regex("[ \\t\\r\\n\\u000c]+")
+private val lineBreaks = Regex("\\r\\n?|\\n")
+
+@Composable
+internal fun KilnText.prepare(direction: ComposeDirection, clip: Boolean, interactive: Boolean): PreparedText {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val fontFamily = remember(context.assets) {
+        FontFamily(
+            Font("inter/inter_regular.ttf", context.assets, FontWeight.Normal),
+            Font("inter/inter_medium.ttf", context.assets, FontWeight.Medium),
+            Font("inter/inter_semibold.ttf", context.assets, FontWeight.SemiBold),
+            Font("inter/inter_bold.ttf", context.assets, FontWeight.Bold),
+        )
+    }
+    val resolver = remember(context) { createFontFamilyResolver(context) }
+    val measurer = rememberTextMeasurer(cacheSize = 16)
+    return remember(this, direction, clip, interactive, fontFamily, resolver, measurer, density) {
+        val collapsed = if (whiteSpace == KilnWhiteSpace.PreLine) {
+            value.split(lineBreaks).joinToString("\n") { it.replace(collapsible, " ").trim(' ') }
+        } else value.replace(collapsible, " ").trim(' ')
+        val input = AnnotatedString(if (uppercase) collapsed.uppercase() else collapsed)
+        val style = TextStyle(
+            fontFamily = fontFamily, fontWeight = FontWeight(weight), fontSize = size.sp,
+            fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal,
+            fontSynthesis = FontSynthesis.Style, lineHeight = lineHeight?.sp ?: TextUnit.Unspecified,
+            letterSpacing = letterSpacing.sp, color = color, textAlign = align,
+            fontFeatureSettings = if (tabular) "tnum" else null,
+            textDecoration = if (underline) TextDecoration.Underline else TextDecoration.None,
+            lineBreak = if (wordBreak == KilnWordBreak.KeepAll) {
+                LineBreak.Simple.copy(wordBreak = LineBreak.WordBreak.Phrase)
+            } else LineBreak.Simple,
+            platformStyle = PlatformTextStyle(includeFontPadding = false),
+            lineHeightStyle = LineHeightStyle(
+                LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None, LineHeightStyle.Mode.Fixed,
+            ),
+        )
+        val softWrap = whiteSpace != KilnWhiteSpace.Nowrap
+        val paragraph = ParagraphIntrinsics(input.text, style, annotations = emptyList(), density = density, fontFamilyResolver = resolver)
+        val limit = maxLines ?: Int.MAX_VALUE
+        val truncation = if ((clip || maxLines != null) && ellipsis) TextOverflow.Ellipsis else TextOverflow.Visible
+        fun measure(width: Int?) = measurer.measure(
+            input, style, overflow = truncation, softWrap = softWrap, maxLines = limit,
+            constraints = if (width == null) Constraints() else Constraints(maxWidth = width),
+            layoutDirection = direction,
+        )
+        fun measureDp(width: Double?) = measure(width?.let { (it * density.density).roundToInt().coerceIn(0, 262142) })
+        val min = when {
+            !softWrap -> paragraph.maxIntrinsicWidth
+            wrapAnywhere || wordBreak == KilnWordBreak.BreakAll ->
+                input.text.codePoints().toArray().maxOfOrNull {
+                    measurer.measure(String(Character.toChars(it)), style).size.width.toFloat()
+                } ?: 0f
+            else -> paragraph.minIntrinsicWidth
+        }
+        val intrinsic = LayoutIntrinsic(
+            min.toDouble() / density.density, paragraph.maxIntrinsicWidth.toDouble() / density.density,
+            { width -> measureDp(width).size.height.toDouble() / density.density },
+            { width -> measureDp(width).firstBaseline.toDouble() / density.density },
+        )
+        val semantics = if (interactive) Modifier.semantics { text = input } else Modifier
+        PreparedText(intrinsic, semantics.drawWithCache {
+            val result = measure(ceil(size.width).toInt())
+            onDrawBehind { drawText(result) }
+        })
+    }
+}

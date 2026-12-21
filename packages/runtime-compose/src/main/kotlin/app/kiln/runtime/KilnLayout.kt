@@ -7,6 +7,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.AlignmentLine
+import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Constraints
@@ -26,8 +28,14 @@ class LayoutNode(
     val children: List<LayoutNode> = emptyList(),
     val intrinsic: LayoutIntrinsic? = null,
     val modifier: Modifier = Modifier,
+    val text: KilnText? = null,
     val content: @Composable () -> Unit = {},
-)
+) {
+    constructor(
+        key: Any, style: LayoutStyle, children: List<LayoutNode>, intrinsic: LayoutIntrinsic?,
+        modifier: Modifier, leafContent: @Composable () -> Unit,
+    ) : this(key, style, children, intrinsic, modifier, null, leafContent)
+}
 
 /**
  * Lays out one CSS tree. Keys are unique within this tree. Supply paint and semantics through
@@ -36,11 +44,12 @@ class LayoutNode(
 @Composable
 fun KilnLayout(root: LayoutNode, modifier: Modifier = Modifier) {
     val direction = LocalLayoutDirection.current
-    val nodes = paintOrder(root, direction)
+    val preparedRoot = prepareText(root, direction)
+    val nodes = paintOrder(preparedRoot, direction)
     SubcomposeLayout(modifier = modifier) { constraints ->
         fun dp(px: Int) = px.toDouble() / density
         fun px(dp: Double) = (dp * density).roundToInt()
-        val engine = FlexLayout(root, constraints.maxWidth.takeIf { constraints.hasBoundedWidth }?.let(::dp),
+        val engine = FlexLayout(preparedRoot, constraints.maxWidth.takeIf { constraints.hasBoundedWidth }?.let(::dp),
             constraints.maxHeight.takeIf { constraints.hasBoundedHeight }?.let(::dp), direction == ComposeDirection.Rtl)
         val bounds = engine.solve()
         fun paddingBox(node: LayoutNode): BoxRect {
@@ -103,17 +112,38 @@ fun KilnLayout(root: LayoutNode, modifier: Modifier = Modifier) {
     }
 }
 
+@Composable
+private fun prepareText(node: LayoutNode, inherited: ComposeDirection): LayoutNode {
+    if (node.style.display == LayoutDisplay.None) return node
+    val direction = nodeDirection(node, inherited)
+    val text = node.text?.prepare(direction, node.style.overflow == LayoutOverflow.Hidden, true)
+    val children = node.children.map { child ->
+        androidx.compose.runtime.key(child.key) { prepareText(child, direction) }
+    }
+    if (text == null && children.zip(node.children).all { (a, b) -> a === b }) return node
+    return LayoutNode(node.key, node.style, children, text?.intrinsic ?: node.intrinsic, node.modifier,
+        if (text == null) node.content else ({
+            Layout(content = {}, modifier = text.modifier) { _, constraints ->
+                val baseline = text.intrinsic.baseline
+                    ?.invoke(constraints.maxWidth.toDouble() / density)
+                    ?.let { mapOf<AlignmentLine, Int>(FirstBaseline to (it * density).roundToInt()) }.orEmpty()
+                layout(constraints.maxWidth, constraints.maxHeight, baseline) {}
+            }
+        }))
+}
+
+private fun nodeDirection(node: LayoutNode, inherited: ComposeDirection) = when (node.style.layoutDirection) {
+    LayoutDirection.Ltr -> ComposeDirection.Ltr
+    LayoutDirection.Rtl -> ComposeDirection.Rtl
+    null -> inherited
+}
+
 private data class Placement(val placeable: androidx.compose.ui.layout.Placeable, val x: Int, val y: Int, val clip: ClipShape?)
 private data class PaintEntry(val node: LayoutNode, val clips: List<LayoutNode>, val direction: ComposeDirection)
 private data class PaintLayer(val entry: PaintEntry, val z: Int, val phase: Int, val contents: List<PaintLayer>)
 
 private fun paintOrder(root: LayoutNode, hostDirection: ComposeDirection): List<PaintEntry> {
     if (root.style.display == LayoutDisplay.None) return emptyList()
-    fun direction(node: LayoutNode, inherited: ComposeDirection) = when (node.style.layoutDirection) {
-        LayoutDirection.Ltr -> ComposeDirection.Ltr
-        LayoutDirection.Rtl -> ComposeDirection.Rtl
-        null -> inherited
-    }
     fun layers(parent: LayoutNode, clips: List<LayoutNode>, absoluteClips: List<LayoutNode>,
                positioned: Boolean, inheritedDirection: ComposeDirection): List<PaintLayer> {
         val inherited = if (parent.style.overflow == LayoutOverflow.Hidden) clips + parent else clips
@@ -134,7 +164,7 @@ private fun paintOrder(root: LayoutNode, hostDirection: ComposeDirection): List<
                 isPositioned || positioned || style.zIndex != null -> 1
                 else -> 0
             }
-            val childDirection = direction(child, inheritedDirection)
+            val childDirection = nodeDirection(child, inheritedDirection)
             val descendants = layers(child, childClips, containingClips, isPositioned || positioned, childDirection)
             val stacking = style.zIndex != null && (isPositioned || flex)
             val own = PaintLayer(PaintEntry(child, childClips, childDirection), z, phase, if (stacking) descendants else emptyList())
@@ -143,7 +173,7 @@ private fun paintOrder(root: LayoutNode, hostDirection: ComposeDirection): List<
     }
     fun flatten(layers: List<PaintLayer>): List<PaintEntry> =
         layers.sortedWith(compareBy({ it.phase }, { it.z })).flatMap { listOf(it.entry) + flatten(it.contents) }
-    val rootDirection = direction(root, hostDirection)
+    val rootDirection = nodeDirection(root, hostDirection)
     val positioned = root.style.position != LayoutPosition.Static
     val rootEntry = PaintEntry(root, emptyList(), rootDirection)
     val descendants = layers(root, emptyList(), emptyList(), positioned, rootDirection)

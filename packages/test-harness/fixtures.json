@@ -2428,5 +2428,268 @@
         20
       ]
     ]
+  },
+  {
+    "name": "text-hero-title",
+    "viewport": [
+      960,
+      540
+    ],
+    "root": {
+      "id": "label",
+      "style": {
+        "display": "block",
+        "width": "520px",
+        "overflow": "hidden"
+      },
+      "text": {
+        "value": "Первому игроку приготовиться",
+        "size": 34,
+        "lineHeight": 40,
+        "weight": 700,
+        "letterSpacing": -0.17,
+        "maxLines": 2,
+        "ellipsis": true
+      }
+    }
+  },
+  {
+    "name": "text-hero-body",
+    "viewport": [
+      960,
+      540
+    ],
+    "root": {
+      "id": "label",
+      "style": {
+        "display": "block",
+        "width": "320px",
+        "overflow": "hidden"
+      },
+      "text": {
+        "value": "Мир будущего ждёт. Ёж и щука – в главной роли.",
+        "size": 15,
+        "lineHeight": 22,
+        "weight": 400
+      }
+    }
+  },
+  {
+    "name": "text-poster-2-lines",
+    "viewport": [
+      960,
+      540
+    ],
+    "root": {
+      "id": "label",
+      "style": {
+        "display": "block",
+        "width": "112px",
+        "overflow": "hidden"
+      },
+      "text": {
+        "value": "Первому игроку приготовиться",
+        "size": 12,
+        "lineHeight": 15,
+        "weight": 500,
+        "maxLines": 2,
+        "ellipsis": true
+      }
+    }
+  },
+  {
+    "name": "text-poster-1-line",
+    "viewport": [
+      960,
+      540
+    ],
+    "root": {
+      "id": "label",
+      "style": {
+        "display": "block",
+        "width": "112px",
+        "overflow": "hidden"
+      },
+      "text": {
+        "value": "Первому игроку приготовиться",
+        "size": 12,
+        "lineHeight": 15,
+        "weight": 500,
+        "whiteSpace": "nowrap",
+        "ellipsis": true
+      }
+    }
+  },
+  {
+    "name": "text-rail-label",
+    "viewport": [
+      960,
+      540
+    ],
+    "root": {
+      "id": "label",
+      "style": {
+        "display": "block",
+        "width": "200px",
+        "overflow": "hidden"
+      },
+      "text": {
+        "value": "Моя коллекция",
+        "size": 14,
+        "lineHeight": 18,
+        "weight": 600
+      }
+    }
+  },
+  {
+    "name": "text-button-primary",
+    "viewport": [
+      960,
+      540
+    ],
+    "root": {
+      "id": "label",
+      "style": {
+        "display": "block",
+        "width": "142px",
+        "overflow": "hidden"
+      },
+      "text": {
+        "value": "Смотреть",
+        "size": 14,
+        "lineHeight": 18,
+        "weight": 600,
+        "align": "center"
+      }
+    }
+  },
+  {
+    "name": "text-detail-title",
+    "viewport": [
+      960,
+      540
+    ],
+    "root": {
+      "id": "label",
+      "style": {
+        "display": "block",
+        "width": "520px",
+        "overflow": "hidden"
+      },
+      "text": {
+        "value": "Первому игроку приготовиться",
+        "size": 40,
+        "lineHeight": 46,
+        "weight": 700,
+        "letterSpacing": -0.2
+      }
+    }
+  },
+  {
+    "name": "text-metadata",
+    "viewport": [
+      960,
+      540
+    ],
+    "root": {
+      "id": "label",
+      "style": {
+        "display": "block",
+        "width": "280px",
+        "overflow": "hidden"
+      },
+      "text": {
+        "value": "TMDB 8.0 · 2 ч 53 мин",
+        "size": 13,
+        "lineHeight": 18,
+        "weight": 400
+      }
+    }
+  },
+  {
+    "name": "text-section-title",
+    "viewport": [
+      960,
+      540
+    ],
+    "root": {
+      "id": "label",
+      "style": {
+        "display": "block",
+        "width": "320px",
+        "overflow": "hidden"
+      },
+      "text": {
+        "value": "Продолжить просмотр",
+        "size": 18,
+        "lineHeight": 24,
+        "weight": 600
+      }
+    }
+  },
+  {
+    "name": "text-caption",
+    "viewport": [
+      960,
+      540
+    ],
+    "root": {
+      "id": "label",
+      "style": {
+        "display": "block",
+        "width": "78px",
+        "overflow": "hidden"
+      },
+      "text": {
+        "value": "4K HDR",
+        "size": 12,
+        "lineHeight": 16,
+        "weight": 500,
+        "letterSpacing": 0.48
+      }
+    }
+  },
+  {
+    "name": "text-explicit-break",
+    "viewport": [
+      960,
+      540
+    ],
+    "root": {
+      "id": "label",
+      "style": {
+        "display": "block",
+        "width": "320px",
+        "overflow": "hidden"
+      },
+      "text": {
+        "value": "Первая  строка\nВторая   строка",
+        "size": 15,
+        "lineHeight": 22,
+        "weight": 400,
+        "whiteSpace": "pre-line"
+      }
+    }
+  },
+  {
+    "name": "text-whitespace-collapse",
+    "viewport": [
+      960,
+      540
+    ],
+    "root": {
+      "id": "label",
+      "style": {
+        "display": "block",
+        "width": "142px",
+        "overflow": "hidden"
+      },
+      "text": {
+        "value": "  Найти\n   фильм  ",
+        "size": 14,
+        "lineHeight": 18,
+        "weight": 600
+      }
+    }
   }
 ]
