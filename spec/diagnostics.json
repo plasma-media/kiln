@@ -156,6 +156,33 @@
         "en": "Measure the cost of filter on TV."
       }
     },
+    "KCSS0012": {
+      "level": "error",
+      "message": {
+        "ru": "Некорректный синтаксис CSS.",
+        "en": "Invalid CSS syntax."
+      },
+      "example": {
+        "args": {},
+        "ru": "Некорректный синтаксис CSS.",
+        "en": "Invalid CSS syntax."
+      }
+    },
+    "KCSS0013": {
+      "level": "error",
+      "message": {
+        "ru": "Класс {name} отсутствует в модуле CSS {path}.",
+        "en": "Class {name} does not exist in CSS module {path}."
+      },
+      "example": {
+        "args": {
+          "name": "poster",
+          "path": "./Screen.module.css"
+        },
+        "ru": "Класс poster отсутствует в модуле CSS ./Screen.module.css.",
+        "en": "Class poster does not exist in CSS module ./Screen.module.css."
+      }
+    },
     "KFOC0001": {
       "level": "error",
       "message": {
