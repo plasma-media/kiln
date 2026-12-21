@@ -1184,7 +1184,13 @@ export function emitKotlinModule(
   pushLine("import kotlinx.coroutines.coroutineScope");
   for (const imp of mod.imports) {
     if (imp.kind === "local" && imp.resolvedFile) {
-      pushLine(`import ${kotlinPackageForModule(imp.resolvedFile, options.basePackage)}.*`);
+      const pkg = kotlinPackageForModule(imp.resolvedFile, options.basePackage);
+      pushLine(`import ${pkg}.*`);
+      for (const n of imp.names) {
+        if (n.imported !== n.local) {
+          pushLine(`import ${pkg}.${ktIdent(n.imported)} as ${ktIdent(n.local)}`);
+        }
+      }
     }
   }
   pushLine("");
@@ -1260,8 +1266,13 @@ export function emitKotlinModule(
   }
 
   function emitRecord(r: LogicRecordDecl): void {
-    const tps = emitTypeParams(r.typeParams);
-    const superClause = r.unionId ? ` : ${ktIdent(r.unionId)}` : "";
+    const parentUnion = r.unionId ? unionById.get(r.unionId) : undefined;
+    const effectiveTps = r.typeParams.length > 0 ? r.typeParams : (parentUnion?.typeParams ?? []);
+    const tps = emitTypeParams(effectiveTps);
+    const parentTpArgs = parentUnion?.typeParams.length
+      ? `<${parentUnion.typeParams.map(tp => tp.name).join(", ")}>`
+      : "";
+    const superClause = r.unionId ? ` : ${ktIdent(r.unionId)}${parentTpArgs}` : "";
     if (r.fields.length === 0) {
       pushLine(`class ${ktIdent(r.name)}${tps}${superClause} {`, r.span);
       pushLine(`    override fun equals(other: Any?): Boolean = other is ${ktIdent(r.name)}`);

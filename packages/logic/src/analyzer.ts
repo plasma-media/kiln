@@ -127,6 +127,67 @@ export function analyzeLogicProject(
     modules.push(mod);
   }
 
+  // Detect cyclic value imports/re-exports across modules
+  const modByFile = new Map(modules.map(m => [m.file, m]));
+  const adj = new Map<string, { target: string; span: Span; line: number; column: number }[]>();
+  for (const mod of modules) {
+    const edges: { target: string; span: Span; line: number; column: number }[] = [];
+    const pushEdge = (target: string | null, span: Span) => {
+      if (!target || !modByFile.has(target)) return;
+      const loc = (() => {
+        let low = 0;
+        let high = mod.lineStarts.length - 1;
+        while (low < high) {
+          const mid = (low + high + 1) >> 1;
+          if (mod.lineStarts[mid] <= span.start) low = mid;
+          else high = mid - 1;
+        }
+        return { line: low + 1, column: span.start - mod.lineStarts[low] + 1 };
+      })();
+      edges.push({ target, span, line: loc.line, column: loc.column });
+    };
+    for (const imp of mod.imports) {
+      if (imp.kind === "local" && imp.names.some(n => !n.isTypeOnly)) {
+        pushEdge(imp.resolvedFile, imp.span);
+      }
+    }
+    for (const exp of mod.exports) {
+      if (exp.specifier && exp.names.some(n => !n.isTypeOnly)) {
+        pushEdge(exp.resolvedFile, exp.span);
+      }
+    }
+    adj.set(mod.file, edges);
+  }
+  const color = new Map<string, 0 | 1 | 2>(); // 0=unvisited, 1=visiting, 2=done
+  const stack: string[] = [];
+  const dfsCycle = (u: string): void => {
+    color.set(u, 1);
+    stack.push(u);
+    for (const edge of adj.get(u) ?? []) {
+      const c = color.get(edge.target) ?? 0;
+      if (c === 1) {
+        const idx = stack.indexOf(edge.target);
+        const cycle = [...stack.slice(idx), edge.target].join(" -> ");
+        diagnostics.push({
+          code: "KLOG0014",
+          level: "error",
+          file: u,
+          line: edge.line,
+          column: edge.column,
+          message: `Construct cyclic module import (${cycle}) is not supported in the Kiln logic profile.`,
+          span: edge.span,
+        });
+      } else if (c === 0) {
+        dfsCycle(edge.target);
+      }
+    }
+    stack.pop();
+    color.set(u, 2);
+  };
+  for (const mod of modules) {
+    if ((color.get(mod.file) ?? 0) === 0) dfsCycle(mod.file);
+  }
+
   // Deduplicate and sort diagnostics deterministically
   const unique = [...new Map(diagnostics.map(d => [JSON.stringify(d), d])).values()].sort(
     (a, b) =>
@@ -297,11 +358,19 @@ function analyzeSingleModule(
     return undefined;
   }
 
+  function isDeclaredInCurrentFile(tsType: TsType): boolean {
+    const sym = tsType.getAliasSymbol() ?? tsType.getSymbol();
+    if (!sym) return true;
+    const decl = sym.declarations[0]?.resolve();
+    if (!decl) return true;
+    return decl.getSourceFile().fileName === absoluteFile;
+  }
+
   function registerRecord(
     tsType: TsType,
     node: ast.Node,
     overrideName?: string,
-    extra?: { unionId?: string; discriminantField?: string; discriminantValue?: string | number | boolean; exported?: boolean },
+    extra?: { unionId?: string; discriminantField?: string; discriminantValue?: string | number | boolean; exported?: boolean; external?: boolean },
     visiting = new Set<number>(),
   ): LogicRecordDecl {
     const props = checker.getPropertiesOfType(tsType);
@@ -322,6 +391,7 @@ function analyzeSingleModule(
       const id = extra?.unionId ? `${extra.unionId}__${String(extra.discriminantValue)}` : symName;
       const existing = recordById.get(id);
       if (existing) return existing;
+      const isExternal = extra?.external ?? (!extra?.unionId && !isDeclaredInCurrentFile(tsType));
       const decl: LogicRecordDecl = {
         id,
         name: extra?.unionId ? `${symName}` : symName,
@@ -333,7 +403,7 @@ function analyzeSingleModule(
         span: spanOf(node),
       };
       recordById.set(id, decl);
-      records.push(decl);
+      if (!isExternal) records.push(decl);
       return decl;
     }
 
@@ -692,6 +762,7 @@ function analyzeSingleModule(
         if (valid) {
           const unionName = getSymbolName(unionTs) ?? `Union_${unions.length + 1}`;
           const unionId = unionName;
+          const isExternalUnion = !isDeclaredInCurrentFile(unionTs);
           let decl = unionById.get(unionId);
           if (!decl) {
             const variants: LogicUnionDecl["variants"] = [];
@@ -703,7 +774,7 @@ function analyzeSingleModule(
                 nonNull[i],
                 node,
                 variantName,
-                { unionId, discriminantField: fieldName, discriminantValue: tagVal },
+                { unionId, discriminantField: fieldName, discriminantValue: tagVal, external: isExternalUnion },
                 visiting,
               );
               variants.push({ tagValue: tagVal, recordId: rec.id, recordName: rec.name });
@@ -718,7 +789,7 @@ function analyzeSingleModule(
               span: spanOf(node),
             };
             unionById.set(unionId, decl);
-            unions.push(decl);
+            if (!isExternalUnion) unions.push(decl);
           }
           const aliasArgs = unionTs.getAliasTypeArguments().map(a => resolveType(a, node, visiting));
           const uType: LogicType = {
