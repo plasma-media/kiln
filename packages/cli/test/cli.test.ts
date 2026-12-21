@@ -55,6 +55,13 @@ test("deleting a source removes its outputs and keeps unrelated files", context 
   assert.equal(existsSync(join(out, oldScreen)), false);
   assert.deepEqual(JSON.parse(readFileSync(manifest, "utf8")).outputs, ["ir.json", "manifest.json"]);
   assert.equal(readFileSync(join(out, "note.txt"), "utf8"), "user file");
+
+  rmSync(join(inputs, "src/model"), { recursive: true });
+  rmSync(join(inputs, "src/routes"), { recursive: true });
+  rmSync(join(inputs, "src/primitives.d.ts"));
+  const empty = compile();
+  assert.equal(empty.status, 0, empty.stderr);
+  assert.deepEqual(JSON.parse(readFileSync(join(out, "ir.json"), "utf8")).modules, []);
 });
 
 test("the same input yields byte-identical IR and manifests across builds", context => {

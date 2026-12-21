@@ -94,6 +94,8 @@ export function analyze(configPath: string): FrontendResult {
       const { program, checker } = project;
       function collect(list: readonly TsDiagnostic[]) {
         for (const diagnostic of list) {
+          // Removing the last screen must still publish an empty project.
+          if (diagnostic.code === 18003 && sourceFiles.length === 0) continue;
           const isError = diagnostic.category === DiagnosticCategory.Error;
           if (!isError && diagnostic.category !== DiagnosticCategory.Warning) continue;
           const position = diagnostic.startPosition;
@@ -110,7 +112,7 @@ export function analyze(configPath: string): FrontendResult {
         }
       }
 
-      collect(program.getConfigFileParsingDiagnostics().filter(diagnostic => diagnostic.code !== 18003));
+      collect(program.getConfigFileParsingDiagnostics());
       collect(program.getProgramDiagnostics());
       collect(program.getGlobalDiagnostics());
 
@@ -216,6 +218,11 @@ export function analyze(configPath: string): FrontendResult {
             module.imports.push({ specifier: reference, file: resolved ? fileName(resolved.resolvedFileName) : null });
           } else if (ast.isFunctionDeclaration(node)) {
             addComponent(node.name, node, node.modifiers?.some(m => m.kind === ast.SyntaxKind.DefaultKeyword));
+          } else if (ast.isExportAssignment(node) && !node.isExportEquals) {
+            let value = node.expression;
+            while (ast.isParenthesizedExpression(value)) value = value.expression;
+            if (ast.isArrowFunction(value)) addComponent(undefined, value, true);
+            if (ast.isFunctionExpression(value)) addComponent(value.name, value, true);
           } else if (ast.isVariableStatement(node)) {
             for (const declaration of node.declarationList.declarations) {
               const value = declaration.initializer;
