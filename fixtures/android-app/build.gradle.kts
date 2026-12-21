@@ -24,7 +24,7 @@ kotlin { jvmToolchain(21) }
 kiln {
     config.set(layout.projectDirectory.file("../basic/kiln.config.json"))
     cli.set(layout.projectDirectory.file("../../packages/cli/bin/kiln.mjs"))
-    compilerInputs.from(layout.projectDirectory.files("../../pnpm-lock.yaml"))
+    compilerInputs.from(layout.projectDirectory.files("../../.nvmrc", "../../pnpm-lock.yaml"))
     compilerInputs.from(fileTree("../../packages") {
         include("cli/src/**", "frontend/src/**", "ir/src/**", "*/package.json")
     })
