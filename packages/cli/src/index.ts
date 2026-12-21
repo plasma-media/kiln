@@ -43,7 +43,7 @@ function countNodes(roots: JsxNode[]): number {
 }
 
 function generate(ir: ProjectIr, target: Target, css?: FrontendResult["css"], sources?: FrontendResult["cssSources"],
-  views: NonNullable<FrontendResult["ui"]> = [], logicFiles = new Set<string>()): Map<string, string> {
+  views: NonNullable<FrontendResult["ui"]> = [], logicFiles = new Set<string>(), contractsPackage = "kiln.generated.contracts"): Map<string, string> {
   const outputs = new Map<string, string>([["ir.json", serialize(ir)]]);
   const imports: string[] = [];
   if (css) {
@@ -57,7 +57,7 @@ function generate(ir: ProjectIr, target: Target, css?: FrontendResult["css"], so
   }
   const entries: string[] = [];
   for (const view of views) {
-    if (target === "compose") emitComposeUi(view, views, css, logicFiles, outputs);
+    if (target === "compose") emitComposeUi(view, views, css, logicFiles, outputs, contractsPackage);
     else emitDomUi(view, css, outputs);
   }
   for (const module of ir.modules) {
@@ -196,7 +196,7 @@ export function build(options: BuildOptions): { diagnostics: Diagnostic[]; manif
     throw new Error("Kiln output overlaps project inputs.");
   }
 
-  const outputs = generate(ir, options.target, css, cssSources, ui, new Set(logic?.modules.map(module => module.file)));
+  const outputs = generate(ir, options.target, css, cssSources, ui, new Set(logic?.modules.map(module => module.file)), config.contractsPackage);
   if (logic?.modules.length) {
     outputs.set("logic-ir.json", serialize(logic));
     for (const mod of logic.modules) {
@@ -216,13 +216,13 @@ export function build(options: BuildOptions): { diagnostics: Diagnostic[]; manif
       }
     }
   }
-  if (translations?.locales.length) emitTranslations(translations, options.target, outputs);
+  if (translations?.locales.length) emitTranslations(translations, options.target, outputs, config.contractsPackage);
   if (routes?.length) emitRoutes(routes, options.target, outputs, component => {
     const module = ir.modules.find(module => module.file === component.file);
     const screen = module?.components.find(item => item.name === component.name);
     if (!module || !screen) return undefined;
     return `${uiPackage(module.file)}.Screen_${identifier(screen.name)}`;
-  });
+  }, config.contractsPackage);
   if (options.target === "dom") {
     if (translations?.locales.length) outputs.set("index.tsx", outputs.get("index.tsx")! + 'export * from "./translations.mjs";\n');
     if (routes?.length) outputs.set("index.tsx", outputs.get("index.tsx")! + 'export * from "./routes.mjs";\nexport { RouteLink, RouteOutlet } from "./route-components.tsx";\n');

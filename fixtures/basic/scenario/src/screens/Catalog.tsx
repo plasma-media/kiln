@@ -87,14 +87,17 @@ export function Catalog(props: CatalogProps) {
               overscan={2}
               prefetch={2}
               anchorKey={routeCtx.scrollAnchor() ?? undefined}
-              onAnchorChange={(key: string) => {
-                props.onLog?.("anchor", key);
+              onAnchorChange={(key: string, _offset: number) => {
+                const log = props.onLog;
+                if (log !== undefined) log("anchor", key);
               }}
               onVisibleKeys={(keys: readonly string[]) => {
-                props.onLog?.("visible", keys.join(","));
+                const log = props.onLog;
+                if (log !== undefined) log("visible", keys.join(","));
               }}
               onReachEnd={() => {
-                props.onLog?.("reachEnd", String(items().length));
+                const log = props.onLog;
+                if (log !== undefined) log("reachEnd", String(items().length));
                 query().fetchNextPage();
               }}
               fallback={<Text id="catalog-empty">{t("empty")}</Text>}
@@ -111,7 +114,8 @@ export function Catalog(props: CatalogProps) {
                     onFocus={() => {
                       setFocusedId(item().id);
                       routeCtx.save(item().id, item().id);
-                      props.onLog?.("focus", item().id);
+                      const log = props.onLog;
+                      if (log !== undefined) log("focus", item().id);
                     }}
                     onClick={() => {
                       routeCtx.save(item().id, item().id);

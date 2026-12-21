@@ -446,7 +446,7 @@ export function analyze(configPath: string): FrontendResult {
         }
         if (file.endsWith(".tsx") && !file.endsWith(".d.ts")) {
           const view = lowerUi(program, checker, { file: module.file, absoluteFile: file, source },
-            fileName, uiDeclarations, cssBindings, diagnostics);
+            fileName, uiDeclarations, cssBindings, diagnostics, config.contractsPackage);
           if (view) (result.ui ??= []).push(view);
         }
 

@@ -7,6 +7,7 @@ type Routes = NonNullable<FrontendResult["routes"]>;
 export function emitRoutes(
   routes: Routes, target: "compose" | "dom", outputs: Map<string, string>,
   screenFor: (component: Routes[number]["component"]) => string | undefined,
+  contractsPackage = "kiln.generated.contracts",
 ) {
   outputs.set("routes.json", serialize(routes));
   if (target === "dom") {
@@ -115,8 +116,9 @@ export function RouteOutlet(props: { router: Router }) {
       "    )",
     ].join("\n");
   });
-  outputs.set("compose/contracts/Routes.kt", [
-    "package kiln.generated.contracts", "",
+  const ktDir = contractsPackage === "kiln.generated.contracts" ? "compose/contracts" : `compose/${contractsPackage.replaceAll(".", "/")}`;
+  outputs.set(`${ktDir}/Routes.kt`, [
+    `package ${contractsPackage}`, "",
     "import androidx.compose.runtime.Composable",
     "import app.kiln.runtime.Destination",
     "import app.kiln.runtime.KilnNavDisplay",

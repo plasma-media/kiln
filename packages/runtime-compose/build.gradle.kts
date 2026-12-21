@@ -76,9 +76,21 @@ val generateUiTestSources = tasks.register<GenerateContracts>("generateUiTestSou
         "--config", uiFixture.file("ui.kiln.config.json").asFile, "--target", "compose", "--out", uiOutput.get().asFile)
 }
 
+val scenarioOutput = layout.buildDirectory.dir("generated/scenario-tests")
+val generateScenarioTestSources = tasks.register<GenerateContracts>("generateScenarioTestSources") {
+    inputs.files(fileTree(uiFixture) { exclude("node_modules/**") }, fileTree("../primitives"))
+    inputs.files(fileTree("../cli/src"), fileTree("../frontend/src"), fileTree("../ir/src"), fileTree("../logic/src"),
+        fileTree("../css-compiler/src"), fileTree("../../spec"))
+    inputs.file(contractCompiler.file("bin/kiln.mjs"))
+    destination.set(scenarioOutput)
+    commandLine("node", contractCompiler.file("bin/kiln.mjs").asFile, "build",
+        "--config", uiFixture.file("scenario.kiln.config.json").asFile, "--target", "compose", "--out", scenarioOutput.get().asFile)
+}
+
 androidComponents.onVariants { variant ->
     variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]?.sources?.kotlin?.let { kt ->
         kt.addGeneratedSourceDirectory(generateContractTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateUiTestSources, GenerateContracts::destination)
+        kt.addGeneratedSourceDirectory(generateScenarioTestSources, GenerateContracts::destination)
     }
 }

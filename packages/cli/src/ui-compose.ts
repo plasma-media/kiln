@@ -12,11 +12,14 @@ const string = (value: string) => JSON.stringify(value).replaceAll("$", "\\$");
 const getter = (name: string) => ktIdent(`__kiln_prop_${name}`);
 
 export function emitComposeUi(module: UiModule, modules: UiModule[], css: CssIr | undefined,
-  logicFiles: Set<string>, outputs: Map<string, string>) {
+  logicFiles: Set<string>, outputs: Map<string, string>, contractsPackage = "kiln.generated.contracts") {
   const first = module.components.find(component => component.exported) ?? module.components[0];
   const fileName = `Screen_${identifier(first.name)}.kt`;
   const packageName = uiPackage(module.file);
   const imports = ["app.kiln.runtime.*", "androidx.compose.runtime.*"];
+  const usesTranslation = module.imports.some(entry => entry.specifier === "@plasma-media/kiln-primitives" &&
+    entry.names.some(name => !name.typeOnly && name.imported === "useTranslation"));
+  if (usesTranslation) imports.push(`${contractsPackage}.*`);
   for (const entry of module.imports) {
     if (!entry.file || !logicFiles.has(entry.file)) continue;
     const pkg = kotlinPackageForModule(entry.file);
@@ -308,7 +311,8 @@ export function emitComposeUi(module: UiModule, modules: UiModule[], css: CssIr 
       for (const kf of keyframes) {
         const frames = kf.frames.map(f => {
           const decls = Object.entries(f.declarations).map(([k, v]) => `${string(k)} to ${string(v.css)}`);
-          return `${f.offset} to mapOf(${decls.join(", ")})`;
+          const normalized = f.offset > 1 ? f.offset / 100 : f.offset;
+          return `${normalized.toFixed(4)} to mapOf(${decls.join(", ")})`;
         });
         line("    ", `${string(kf.scoped)} to listOf(${frames.join(", ")}),`);
         if (kf.name !== kf.scoped) line("    ", `${string(kf.name)} to listOf(${frames.join(", ")}),`);
@@ -321,7 +325,7 @@ export function emitComposeUi(module: UiModule, modules: UiModule[], css: CssIr 
         return component.props.map(prop => {
           if (prop.name === "children") return `${getters ? getter(prop.name) : "children"}: @Composable () -> List<LayoutNode> = { emptyList() }`;
           const type = writer.type(prop.type);
-          const nullable = prop.optional && !type.endsWith("?") ? type + "?" : type;
+          const nullable = prop.optional && !type.endsWith("?") ? (type.includes("->") ? `(${type})?` : type + "?") : type;
           return getters
             ? `${getter(prop.name)}: () -> ${nullable}${prop.optional ? " = { null }" : ""}`
             : `${ktIdent(prop.name)}: ${nullable}${prop.optional ? " = null" : ""}`;

@@ -163,7 +163,7 @@ fun <T> kilnUiVirtualList(
     anchorKey: Any? = null,
     onAnchorChange: ((String, Double) -> Unit)? = null,
     onReachEnd: (() -> Unit)? = null,
-    onVisibleKeys: ((List<String>) -> Unit)? = null,
+    onVisibleKeys: ((MutableList<String>) -> Unit)? = null,
     rules: List<KilnUiRule> = emptyList(),
     classes: List<String> = emptyList(),
     id: String? = null,
@@ -235,7 +235,7 @@ fun <T> kilnUiVirtualList(
                 val mounted = if (activeFocusKey != null && activeFocusKey in currentKeys && activeFocusKey !in visibleKeyList) {
                     visibleKeyList + activeFocusKey!!
                 } else visibleKeyList
-                latestOnVisibleKeys?.invoke(mounted)
+                latestOnVisibleKeys?.invoke(mounted.toMutableList())
 
                 val lastVisible = visibleIndices.maxOrNull() ?: -1
                 val threshold = (total - 1 - prefetchCount.coerceAtLeast(1)).coerceAtLeast(0)

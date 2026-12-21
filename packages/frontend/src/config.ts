@@ -54,7 +54,9 @@ export function readConfig(path: string) {
       return resolved;
     });
   }
-  return { config, directory, sourceRoot, tsconfig, routeRoot, translations, locales, tokens, logic };
+  const contractsPackage = typeof raw.contractsPackage === "string" && /^[a-zA-Z_][a-zA-Z0-9_.]*$/.test(raw.contractsPackage)
+    ? raw.contractsPackage : "kiln.generated.contracts";
+  return { config, directory, sourceRoot, tsconfig, routeRoot, translations, locales, tokens, logic, contractsPackage };
 }
 
 export function filesBelow(root: string): string[] {

@@ -229,6 +229,13 @@ export function VirtualList(props) {
   const [version, setVersion] = createSignal(0);
   let container;
   let reachEndForSize = -1;
+  let detachContainer;
+  const itemObservers = new Set();
+  onCleanup(() => {
+    detachContainer?.();
+    for (const ro of itemObservers) ro.disconnect();
+    itemObservers.clear();
+  });
   const bump = () => setVersion(v => v + 1);
   createEffect(() => props.items, items => {
     engine.setItems(items ?? []);
@@ -251,6 +258,7 @@ export function VirtualList(props) {
     }
   });
   const mount = el => {
+    detachContainer?.();
     container = el;
     const updateViewport = () => {
       const size = horizontal ? el.clientWidth : el.clientHeight;
@@ -275,10 +283,10 @@ export function VirtualList(props) {
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(updateViewport) : null;
     ro?.observe(el);
     updateViewport();
-    onCleanup(() => {
+    detachContainer = () => {
       el.removeEventListener("scroll", onScroll);
       ro?.disconnect();
-    });
+    };
   };
   const slot = untrack(() => props.children);
   return <div data-kiln-ui="virtual-list" id={props.id} class={props.class} ref={mount}
@@ -289,17 +297,18 @@ export function VirtualList(props) {
       <SolidFor each={snap().items} keyed={entry => entry.key}>{entry => {
         const item = () => entry().item;
         const index = () => entry().index;
+        let itemRo;
+        onCleanup(() => { if (itemRo) { itemRo.disconnect(); itemObservers.delete(itemRo); } });
         return <div data-kiln-item-key={entry().key} data-kiln-content-type={entry().contentType}
           onFocusIn={() => engine.setFocusRetention(entry().key)}
           ref={node => {
             if (props.itemSize) return;
-            const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => {
+            itemRo = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => {
               const rect = node.getBoundingClientRect();
               const measured = horizontal ? rect.width : rect.height;
               if (engine.measure(entry().key, measured)) bump();
             }) : null;
-            ro?.observe(node);
-            onCleanup(() => ro?.disconnect());
+            if (itemRo) { itemObservers.add(itemRo); itemRo.observe(node); }
           }}>{slot(item, index)}</div>;
       }}</SolidFor>
       <div data-kiln-spacer="after" style={horizontal ? { minWidth: snap().afterSpacer + "px", flexShrink: 0 } : { minHeight: snap().afterSpacer + "px", flexShrink: 0 }} />
@@ -307,14 +316,18 @@ export function VirtualList(props) {
   </div>;
 }
 export function useQuery(options) {
-  const sub = createKilnQuerySubscription(options, next => setState(next));
-  const [state, setState] = createSignal(sub.initial);
+  let setState;
+  const sub = createKilnQuerySubscription(options, next => setState?.(next));
+  const [state, set] = createSignal(sub.initial);
+  setState = set;
   onCleanup(sub.unsubscribe);
   return state;
 }
 export function useInfiniteQuery(options) {
-  const sub = createKilnInfiniteQuerySubscription(options, next => setState(next));
-  const [state, setState] = createSignal(sub.initial);
+  let setState;
+  const sub = createKilnInfiniteQuerySubscription(options, next => setState?.(next));
+  const [state, set] = createSignal(sub.initial);
+  setState = set;
   onCleanup(sub.unsubscribe);
   return state;
 }

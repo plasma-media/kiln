@@ -347,19 +347,21 @@ internal fun textStyle(text: KilnText, values: Map<String, String>) = text.copy(
     size = values["font-size"].number(text.size.toDouble()).toFloat(),
     weight = values["font-weight"]?.toIntOrNull() ?: text.weight,
     color = values["color"].color(text.color),
-    lineHeight = values["line-height"].length()?.dp?.toFloat(),
-    letterSpacing = values["letter-spacing"].number().toFloat(),
+    lineHeight = values["line-height"].length()?.dp?.toFloat() ?: text.lineHeight,
+    letterSpacing = values["letter-spacing"].number(text.letterSpacing.toDouble()).toFloat(),
     align = when (values["text-align"]) {
         "center" -> TextAlign.Center
         "end", "right" -> TextAlign.End
-        else -> TextAlign.Start
+        "start", "left" -> TextAlign.Start
+        else -> text.align
     },
-    maxLines = values["max-lines"]?.toIntOrNull(),
-    ellipsis = values["text-overflow"] == "ellipsis",
+    maxLines = values["max-lines"]?.toIntOrNull() ?: text.maxLines,
+    ellipsis = if (values.containsKey("text-overflow")) values["text-overflow"] == "ellipsis" else text.ellipsis,
     whiteSpace = when (values["white-space"]) {
         "nowrap" -> KilnWhiteSpace.Nowrap
         "pre-line" -> KilnWhiteSpace.PreLine
-        else -> KilnWhiteSpace.Normal
+        "normal" -> KilnWhiteSpace.Normal
+        else -> text.whiteSpace
     },
 )
 

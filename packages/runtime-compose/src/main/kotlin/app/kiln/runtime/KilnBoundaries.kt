@@ -107,13 +107,9 @@ fun kilnUiErrored(
         }
         fallback(effectiveError, reset)
     } else {
-        var result: List<LayoutNode> = emptyList()
         key(boundary.resetEpoch) {
-            CompositionLocalProvider(LocalKilnErrorBoundary provides boundary) {
-                result = content()
-            }
+            content()
         }
-        result
     }
 }
 
@@ -163,12 +159,8 @@ fun kilnUiShowPresence(
 
     return when {
         visible -> content()
-        keepLeaving -> {
-            var leavingNodes: List<LayoutNode> = emptyList()
-            CompositionLocalProvider(LocalKilnLeaving provides true) {
-                leavingNodes = content()
-            }
-            leavingNodes
+        keepLeaving -> content().map { node ->
+            LayoutNode(node.key, node.style, node.children, node.intrinsic, node.modifier, node.text, node.paint, false, node.content)
         }
         else -> fallback()
     }

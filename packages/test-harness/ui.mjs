@@ -59,8 +59,59 @@ try {
   await page.evaluate(() => window.kilnUiFocus());
   await page.keyboard.press("ArrowRight");
   await page.waitForFunction(() => document.activeElement?.id === "noise");
+  // Verify kiln-activate activates the focused button via controller (kills M-D2).
+  await page.keyboard.press("Enter");
   assert.deepEqual((await entries()).slice(1), expected.focus);
   await page.evaluate(() => window.kilnUiFocusDispose());
+
+  // F6 runtime duplicate keys in For and VirtualList render fallback and log K201 (kills M-D1).
+  await page.reload();
+  await trace("initial", 1);
+  const dupResult = await page.evaluate(async () => {
+    window.kilnUiDispose();
+    document.getElementById("app").innerHTML = "";
+    const res = await window.kilnUiMountDuplicates();
+    return {
+      errors: res.errors,
+      forFb: document.getElementById("for-dup-fb")?.textContent ?? null,
+      vlistFb: document.getElementById("vlist-dup-fb")?.textContent ?? null,
+    };
+  });
+  assert.equal(dupResult.forFb, "for-fallback");
+  assert.equal(dupResult.vlistFb, "vlist-fallback");
+  assert.ok(dupResult.errors.some(e => e.includes("K201")));
+
+  // Loading keepPrevious and Errored reset in DOM.
+  await page.reload();
+  await trace("initial", 1);
+  await page.evaluate(async () => {
+    window.kilnUiDispose();
+    document.getElementById("app").innerHTML = "";
+    await window.kilnUiMountBoundaries();
+  });
+  assert.equal(await page.locator("#dom-loading-fb").count(), 1);
+  await page.evaluate(() => window.kilnBoundarySetLoading(false));
+  assert.equal(await page.locator("#dom-loaded-body").count(), 1);
+  await page.evaluate(() => window.kilnBoundarySetLoading(true));
+  assert.equal(await page.locator("#dom-loaded-body").count(), 1, "Loading keepPrevious retains previous DOM");
+  await page.evaluate(() => { window.kilnBoundarySetLoading(false); window.kilnBoundarySetErr("boom"); });
+  assert.equal(await page.locator("#dom-err-reset").count(), 1);
+  await page.locator("#dom-err-reset").click();
+  assert.equal(await page.locator("#dom-loaded-body").count(), 1);
+  assert.equal(await page.evaluate(() => window.kilnBoundaryResets()), 1);
+
+  // Input onSubmit on Enter (kills M-D3).
+  await page.reload();
+  await trace("initial", 1);
+  await page.evaluate(async () => {
+    window.kilnUiDispose();
+    document.getElementById("app").innerHTML = "";
+    await window.kilnUiMountInput();
+  });
+  await page.locator("#dom-input").focus();
+  await page.keyboard.press("Enter");
+  assert.deepEqual(await page.evaluate(() => window.kilnInputSubmitted), ["hello"]);
+
   await page.reload();
   await trace("initial", 1);
   await activate("#async");
@@ -78,7 +129,8 @@ try {
   const sourceColumns = new Set([...sourceLines[sourceRow].matchAll(/props\.label/g)].map(match => match.index));
   const matches = compiled.code.split("\n").flatMap((line, row) => [...line.matchAll(/props\.label/g)].map(match =>
     map.findEntry(row, match.index)));
-  assert.ok(matches.some(position => position.originalSource?.endsWith("screens/Home.tsx") &&
+  assert.ok(matches.some(position => position.originalSource?.endsWith("Home.tsx") &&
+    !position.originalSource.includes("screens/screens/") &&
     position.originalLine === sourceRow && sourceColumns.has(position.originalColumn)));
   assert.deepEqual(errors, []);
   console.log("UI trace: DOM equals shared fixture");

@@ -74,6 +74,7 @@ export function lowerUi(
   declarations: { name: string; exported: boolean; exportName?: string; declaration: ComponentDecl }[],
   cssBindings: Map<number, string>,
   diagnostics: Diagnostic[],
+  contractsPackage = "kiln.generated.contracts",
 ): UiModule | undefined {
   if (!declarations.length) return;
   const { file, source, absoluteFile } = input;
@@ -310,14 +311,15 @@ export function lowerUi(
                   }
                 }
                 const range = span(stmt);
-                const keyIdent: LogicExpr = { kind: "ident", name: `kiln.generated.contracts.Key_${kotlinId(ns)}`, type: unknown, span: span(nsArg) };
+                const nsType: LogicType = { kind: "record", id: `Namespace_${kotlinId(ns)}`, name: `Namespace_${kotlinId(ns)}`, typeArgs: [], fields: [] };
+                const keyIdent: LogicExpr = { kind: "ident", name: `Key_${kotlinId(ns)}`, type: unknown, span: span(nsArg) };
                 return [{
                   kind: "varDecl",
                   name: varName,
                   symbolId: trSymbolId,
                   mutable: false,
-                  type: unknown,
-                  init: call("kiln.generated.contracts.useTranslation", [keyIdent], unknown, span(init)),
+                  type: nsType,
+                  init: call("useTranslation", [keyIdent], nsType, span(init)),
                   span: range,
                 }];
               }
@@ -325,6 +327,10 @@ export function lowerUi(
           }
         }
         const lowered = lowering.statement(stmt);
+        if (lowered?.kind === "varDecl" && lowered.init.kind === "call" && lowered.init.callee.kind === "ident" &&
+            (lowered.init.callee.name === "kilnUi_useQuery" || lowered.init.callee.name === "kilnUi_useInfiniteQuery")) {
+          return [{ ...lowered, type: lowered.init.type }];
+        }
         return lowered ? [lowered] : [];
       }),
       body: tree(last.expression, lowering),
@@ -446,7 +452,6 @@ export function lowerUi(
       if (tr) {
         const keyArg = node.arguments[0];
         if (keyArg && ast.isStringLiteral(keyArg)) {
-          const methodName = `${tr.varName}.t_${kotlinId(keyArg.text)}`;
           const argsObj = node.arguments[1];
           const loweredArgs: LogicExpr[] = [];
           if (argsObj && ast.isObjectLiteralExpression(argsObj)) {
@@ -461,7 +466,7 @@ export function lowerUi(
             entries.sort((a, b) => a[0].localeCompare(b[0]));
             for (const [, expr] of entries) loweredArgs.push(expr);
           }
-          return call(methodName, loweredArgs, { kind: "string" }, range);
+          return memberCall(tr.varName, `t_${kotlinId(keyArg.text)}`, loweredArgs, { kind: "string" }, range);
         }
       }
       const name = sym?.name;
@@ -490,10 +495,15 @@ export function lowerUi(
                 span: span(fields.get("queryKey")!),
               }
             : getField("queryKey");
+          const tArg: LogicType = node.typeArguments?.[0] ? lowering.typeFor(checker.getTypeFromTypeNode(node.typeArguments[0]), node.typeArguments[0]) : unknown;
+          const retType: LogicType = {
+            kind: "function", typeParams: [], params: [], async: false,
+            returnType: { kind: "record", id: "KilnUiQueryResult", name: "KilnUiQueryResult", typeArgs: [tArg], fields: [] },
+          };
           return call("kilnUi_useQuery", [
             queryKeyExpr, getField("queryFn"),
             getField("staleTime"), getField("gcTime"), getField("enabled"), getField("retry"), getField("retryDelay"),
-          ], lowering.type(node), range);
+          ], retType, range);
         }
         if (name === "useInfiniteQuery" && node.arguments[0] && ast.isObjectLiteralExpression(node.arguments[0])) {
           const fields = new Map<string, ast.Expression>();
@@ -516,10 +526,19 @@ export function lowerUi(
                 span: span(fields.get("queryKey")!),
               }
             : getField("queryKey");
+          const tArg: LogicType = node.typeArguments?.[0] ? lowering.typeFor(checker.getTypeFromTypeNode(node.typeArguments[0]), node.typeArguments[0]) : unknown;
+          const pArg: LogicType = node.typeArguments?.[1] ? lowering.typeFor(checker.getTypeFromTypeNode(node.typeArguments[1]), node.typeArguments[1]) : unknown;
+          const retType: LogicType = {
+            kind: "function", typeParams: [], params: [], async: false,
+            returnType: { kind: "record", id: "KilnUiInfiniteQueryResult", name: "KilnUiInfiniteQueryResult", typeArgs: [tArg, pArg], fields: [] },
+          };
           return call("kilnUi_useInfiniteQuery", [
             queryKeyExpr, getField("initialPageParam"), getField("queryFn"), getField("getNextPageParam"),
             getField("staleTime"), getField("gcTime"), getField("enabled"), getField("retry"), getField("retryDelay"),
-          ], lowering.type(node), range);
+          ], retType, range);
+        }
+        if (name === "useNavigate") {
+          return call("kilnUi_useNavigate", [], { kind: "record", id: "KilnUiNavigator", name: "KilnUiNavigator", typeArgs: [], fields: [] }, range);
         }
         return call(`kilnUi_${name}`, node.arguments.map(lowering.expression), lowering.type(node), range);
       }
@@ -530,7 +549,6 @@ export function lowerUi(
       if (tr) {
         const keyArg = node.arguments[0];
         if (keyArg && ast.isStringLiteral(keyArg)) {
-          const methodName = `${tr.varName}.t_${kotlinId(keyArg.text)}`;
           const argsObj = node.arguments[1];
           const loweredArgs: LogicExpr[] = [];
           if (argsObj && ast.isObjectLiteralExpression(argsObj)) {
@@ -545,7 +563,7 @@ export function lowerUi(
             entries.sort((a, b) => a[0].localeCompare(b[0]));
             for (const [, expr] of entries) loweredArgs.push(expr);
           }
-          return call(methodName, loweredArgs, { kind: "string" }, range);
+          return memberCall(tr.varName, `t_${kotlinId(keyArg.text)}`, loweredArgs, { kind: "string" }, range);
         }
       }
     }
@@ -557,6 +575,9 @@ export function lowerUi(
     }
     if (fromPrims && alias.name === "RouteContextHandle") {
       return { kind: "record", id: "KilnUiRouteContext", name: "KilnUiRouteContext", typeArgs: [], fields: [] };
+    }
+    if (fromPrims && alias.name === "RouteNavigateFn") {
+      return { kind: "record", id: "KilnUiNavigator", name: "KilnUiNavigator", typeArgs: [], fields: [] };
     }
     if (fromPrims && alias.name === "Translator") {
       return unknown;
@@ -575,4 +596,23 @@ export function lowerUi(
 
 function call(name: string, args: LogicExpr[], type: LogicType, span: Span): LogicExpr {
   return { kind: "call", callee: { kind: "ident", name, type: unknown, span }, args, typeArgs: [], effects: sync, type, span };
+}
+
+function memberCall(obj: string, property: string, args: LogicExpr[], type: LogicType, span: Span): LogicExpr {
+  return {
+    kind: "call",
+    callee: {
+      kind: "member",
+      object: { kind: "ident", name: obj, type: unknown, span },
+      property,
+      optional: false,
+      type: unknown,
+      span,
+    },
+    args,
+    typeArgs: [],
+    effects: sync,
+    type,
+    span,
+  };
 }

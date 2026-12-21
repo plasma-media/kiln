@@ -137,20 +137,54 @@ fun <T, P> kilnUi_useInfiniteQuery(
     }
 }
 
+class KilnUiNavigator internal constructor(
+    private val call: (String, Map<String, String>, Map<String, Any>, Boolean) -> Unit,
+) {
+    operator fun invoke(
+        to: String,
+        params: Map<String, String> = emptyMap(),
+        search: Map<String, Any> = emptyMap(),
+        replace: Boolean = false,
+    ) = call(to, params, search, replace)
+}
+
 @Composable
-fun kilnUi_useNavigate(): (to: String, params: Map<String, String>, search: Map<String, Any>, replace: Boolean) -> Unit {
+fun <T, P> kilnUi_useInfiniteQuery(
+    queryKey: List<Any?>,
+    initialPageParam: P,
+    queryFn: suspend (P) -> T,
+    getNextPageParam: (T) -> P?,
+    staleTime: Double? = null,
+    gcTime: Double? = null,
+    enabled: Boolean? = null,
+    retry: Double? = null,
+    retryDelay: Double? = null,
+): () -> KilnUiInfiniteQueryResult<T, P> = kilnUi_useInfiniteQuery(
+    queryKey = queryKey,
+    initialPageParam = initialPageParam,
+    queryFn = queryFn,
+    getNextPageParam = { last, _, _, _ -> getNextPageParam(last) },
+    staleTime = staleTime,
+    gcTime = gcTime,
+    enabled = enabled,
+    retry = retry,
+    retryDelay = retryDelay,
+)
+
+@Composable
+fun kilnUi_useNavigate(): KilnUiNavigator {
     val router = LocalKilnRouter.current
     return remember(router) {
-        { to, params, search, replace ->
+        KilnUiNavigator { to, params, search, replace ->
             router?.navigate(Destination(to, params, search), replace = replace)
         }
     }
 }
 
 @Composable
-fun kilnUi_useGoBack(): () -> Boolean {
+fun kilnUi_useGoBack(): () -> Unit {
     val router = LocalKilnRouter.current
-    return remember(router) { { router?.back() ?: false } }
+    return remember(router) { { router?.back() } }
 }
 
 @Composable
@@ -161,10 +195,10 @@ fun kilnUi_useBackHandler(handler: () -> Boolean, depth: Double = 0.0) {
 }
 
 @Composable
-fun kilnUi_useRouteParams(): () -> Map<String, String> {
+fun kilnUi_useRouteParams(): () -> LinkedHashMap<String, String> {
     val router = LocalKilnRouter.current
     val entry = LocalKilnRouteEntry.current ?: router?.current
-    return { entry?.destination?.params ?: emptyMap() }
+    return { LinkedHashMap(entry?.destination?.params ?: emptyMap()) }
 }
 
 @Composable

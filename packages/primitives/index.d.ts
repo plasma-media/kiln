@@ -145,8 +145,9 @@ export interface RouteDestinationInput {
   search?: Readonly<Record<string, string | number | boolean>>;
   replace?: boolean;
 }
-export function useNavigate(): (destination: RouteDestinationInput) => void;
-export function useGoBack(): () => boolean;
+export type RouteNavigateFn = (destination: RouteDestinationInput) => void;
+export function useNavigate(): RouteNavigateFn;
+export function useGoBack(): () => void;
 export function useBackHandler(handler: () => boolean, depth?: number): void;
 export function useRouteParams(): Accessor<Readonly<Record<string, string>>>;
 export function useRouteContext(): RouteContextHandle;

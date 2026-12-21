@@ -12,7 +12,7 @@ export function Details() {
   const { t } = useTranslation("catalog");
   const params = useRouteParams();
   const goBack = useGoBack();
-  const itemId = () => params().id ?? "";
+  const itemId = () => params()["id"] ?? "";
 
   return (
     <Box id="details-screen" class={styles.page}>
