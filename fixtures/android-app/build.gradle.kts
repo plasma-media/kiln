@@ -41,3 +41,23 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("app.kiln:kiln-runtime-compose:0.1.0")
 }
+
+val scenarioOutput = layout.buildDirectory.dir("generated/kiln-scenario")
+abstract class GenerateScenario : Exec() {
+    @get:OutputDirectory
+    abstract val destination: DirectoryProperty
+}
+val generateScenarioSources = tasks.register<GenerateScenario>("generateScenarioSources") {
+    inputs.files(fileTree("../basic/scenario"), file("../basic/scenario.kiln.config.json"), file("../basic/theme.json"))
+    inputs.file(file("../../packages/cli/bin/kiln.mjs"))
+    destination.set(scenarioOutput)
+    commandLine(
+        "node", file("../../packages/cli/bin/kiln.mjs"), "build",
+        "--config", file("../basic/scenario.kiln.config.json"),
+        "--target", "compose",
+        "--out", scenarioOutput.get().asFile,
+    )
+}
+androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
+    variant.sources.kotlin?.addGeneratedSourceDirectory(generateScenarioSources, GenerateScenario::destination)
+}
