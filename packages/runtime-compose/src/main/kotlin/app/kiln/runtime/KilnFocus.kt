@@ -1,0 +1,407 @@
+package app.kiln.runtime
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlin.math.abs
+
+enum class FocusDirection { Left, Right, Up, Down }
+enum class FocusModality { Dpad, Pointer, Touch }
+enum class FocusKind { Shelf, Grid, Rail, Modal, Anchor, Spatial }
+
+fun focusId(route: String, zone: String, key: String, control: String): String =
+    listOf(route, zone, key, control).onEach { require(it.isNotEmpty() && '/' !in it) }.joinToString("/")
+
+data class FocusGroup(
+    val route: String,
+    val scope: String,
+    val kind: FocusKind,
+    val targets: List<String>,
+    val edges: Map<FocusDirection, String> = emptyMap(),
+    val entry: String? = null,
+    val fallback: String? = null,
+    val rtl: Boolean = false,
+)
+
+data class FocusTarget(
+    val id: String,
+    val zone: String,
+    val centerX: Double = 0.0,
+    val disabled: Boolean = false,
+    val leaving: Boolean = false,
+    val hidden: Boolean = false,
+    val centerY: Double = 0.0,
+)
+
+data class FocusRequest(val target: String, val epoch: Int, val revision: Int, val generation: Int)
+data class FocusPosition(val id: String, val index: Int)
+
+class KilnFocus(
+    val groups: Map<String, FocusGroup>,
+    targets: List<FocusTarget>,
+    route: String,
+    private val clearFocus: () -> Unit,
+    private val activate: (String, Boolean) -> Unit = { _, _ -> },
+    private val materialize: (FocusRequest, Int) -> (() -> Unit)? = { _, _ -> null },
+) {
+    private val targets = targets.associateBy { it.id }.toMutableMap()
+    private val mounted = mutableMapOf<String, () -> Unit>()
+    private val anchors = mutableMapOf<Pair<String, String?>, FocusPosition>()
+    private val content = mutableMapOf<Pair<String, String?>, FocusPosition>()
+    private val layers = mutableListOf<Pair<String?, FocusPosition?>>()
+    internal val rows = groups.mapValues { it.value.targets }.toMutableMap()
+    internal val memory = mutableMapOf<String, FocusPosition>()
+    var route = route
+        private set
+    var scope by mutableStateOf<String?>("page")
+        private set
+    var focus by mutableStateOf<String?>(null)
+        private set
+    var modality by mutableStateOf(FocusModality.Dpad)
+        private set
+    var pending: FocusRequest? = null
+        private set
+    private var waitingPosition: FocusPosition? = null
+    private var stopMaterialization: (() -> Unit)? = null
+    private var explicitVisible by mutableStateOf<String?>(null)
+    var column = 0
+        private set
+    var epoch = 1
+        private set
+    var revision = 0
+        private set
+    var hover by mutableStateOf<String?>(null)
+        private set
+    var active by mutableStateOf<String?>(null)
+        private set
+    var scrollAnchor: String? = null
+        private set
+    private var generation = 0
+    private var direction: FocusDirection? = null
+    private var pressSource: FocusModality? = null
+    private var okHeld = false
+    private var availability by mutableStateOf(0)
+
+    init {
+        require(this.targets.size == targets.size) { "KFOC0001: duplicate focus target" }
+    }
+
+    private val scopeKey get() = route to scope
+    val dpadAnchor get() = anchors[scopeKey]?.id
+    val focusVisible get() = focus?.let {
+        (modality == FocusModality.Dpad || explicitVisible == it) && usable(it, true) && group(it)?.kind != FocusKind.Anchor
+    } ?: false
+
+    private fun group(id: String) = targets[id]?.let { groups[it.zone] }
+
+    fun usable(id: String, live: Boolean = false): Boolean {
+        // Invalidate modifier availability when publication or target flags change.
+        availability
+        val target = targets[id] ?: return false
+        val group = groups.getValue(target.zone)
+        return !target.disabled && !target.leaving && !target.hidden && group.route == route &&
+            group.scope == scope && id in rows[target.zone].orEmpty() && (!live || id in mounted)
+    }
+
+    fun mount(id: String, request: () -> Unit): () -> Unit {
+        require(id in targets) { "Unknown focus target: $id" }
+        check(id !in mounted) { "KFOC0001: $id" }
+        mounted[id] = request
+        return {
+            if (mounted.remove(id) != null) {
+                if (active == id) cancelPress()
+                if (focus == id) confirm(null)
+            }
+        }
+    }
+
+    internal fun initialize(modality: FocusModality, scope: String?, epoch: Int, revision: Int) {
+        this.modality = modality
+        this.scope = scope
+        this.epoch = epoch
+        this.revision = revision
+    }
+
+    fun position(id: String?): FocusPosition? = targets[id]?.let {
+        FocusPosition(it.id, rows[it.zone].orEmpty().indexOf(it.id).coerceAtLeast(0))
+    }
+
+    private fun atIndex(ids: List<String>, index: Int): String? {
+        if (ids.isEmpty()) return null
+        val clamped = index.coerceIn(ids.indices)
+        return ids.withIndex().filter { usable(it.value) }.minByOrNull { abs(it.index - clamped) }?.value
+    }
+
+    fun resolve(position: FocusPosition?): String? {
+        position ?: return null
+        if (usable(position.id)) return position.id
+        val zone = targets[position.id]?.zone ?: return null
+        return atIndex(rows[zone].orEmpty(), position.index) ?: groups[zone]?.fallback?.takeIf { usable(it) }
+    }
+
+    private fun enter(zone: String, index: Int? = null, from: String? = null): String? {
+        val group = groups[zone] ?: return null
+        val ids = rows[zone].orEmpty()
+        if (group.kind == FocusKind.Anchor) return null
+        if (group.kind == FocusKind.Grid && index != null) return atIndex(ids, index)
+        if (group.kind == FocusKind.Shelf && zone in memory) return resolve(memory[zone])
+        group.entry?.takeIf { usable(it) }?.let { return it }
+        val origin = targets[from]
+        if (group.kind == FocusKind.Spatial && origin != null) {
+            return ids.filter { usable(it) }.minByOrNull { abs(targets.getValue(it).centerX - origin.centerX) }
+        }
+        return ids.firstOrNull { usable(it) }
+    }
+
+    private fun first(anchor: Boolean): String? = targets.keys.firstOrNull {
+        (group(it)?.kind == FocusKind.Anchor) == anchor && usable(it, live = anchor)
+    }
+
+    private fun apply(id: String?) {
+        when {
+            id == null -> clearFocus()
+            id == focus -> confirm(id)
+            else -> mounted[id]?.invoke()
+        }
+    }
+
+    fun showFocus(id: String?) {
+        explicitVisible = id.takeIf { it == focus }
+    }
+
+    private fun wait(position: FocusPosition?): FocusRequest? {
+        val stop = stopMaterialization
+        stopMaterialization = null
+        waitingPosition = position
+        pending = position?.let { FocusRequest(it.id, epoch, revision, ++generation) }
+        stop?.invoke()
+        return pending
+    }
+
+    fun request(id: String?, rescue: Boolean = false) {
+        val target = id?.takeIf { usable(it) } ?: first(false) ?: first(true)
+        if (target == null || usable(target, true)) {
+            wait(null)
+            apply(target)
+        }
+        if (target != null && target != focus) {
+            val position = position(target)!!
+            val next = wait(position)!!
+            if (rescue && focus?.let { usable(it, true) } != true) apply(first(true))
+            val stop = materialize(next, position.index)
+            if (pending === next) stopMaterialization = stop else stop?.invoke()
+        }
+    }
+
+    fun placed(request: FocusRequest): Boolean {
+        if (pending != request || !usable(request.target, true)) return false
+        request(request.target)
+        return true
+    }
+
+    fun confirm(id: String?) {
+        if (id != null && !usable(id, true)) return
+        if (focus != id) {
+            cancelPress()
+            explicitVisible = null
+        }
+        focus = id
+        if (id == pending?.target) wait(null)
+        if (id != null && modality == FocusModality.Dpad && group(id)?.kind != FocusKind.Anchor) {
+            val position = position(id)!!
+            val zone = targets.getValue(id).zone
+            column = position.index
+            memory[zone] = position
+            anchors[scopeKey] = position
+            scrollAnchor = id
+            if (groups.getValue(zone).kind != FocusKind.Rail) content[scopeKey] = position
+        }
+    }
+
+    private fun navigateFrom(id: String, direction: FocusDirection): String? {
+        val zone = targets.getValue(id).zone
+        val group = groups.getValue(zone)
+        val ids = rows[zone].orEmpty()
+        val index = ids.indexOf(id)
+        val horizontal = direction == FocusDirection.Left || direction == FocusDirection.Right
+        if (group.kind == FocusKind.Spatial) {
+            val origin = targets.getValue(id)
+            val sign = if (direction == FocusDirection.Right || direction == FocusDirection.Down) 1 else -1
+            var best: String? = null
+            var distance = Double.POSITIVE_INFINITY
+            for (candidate in ids) {
+                if (candidate == id || !usable(candidate)) continue
+                val target = targets.getValue(candidate)
+                val dx = target.centerX - origin.centerX
+                val dy = target.centerY - origin.centerY
+                val squared = dx * dx + dy * dy
+                if ((if (horizontal) dx else dy) * sign > 0 && squared < distance) {
+                    distance = squared
+                    best = candidate
+                }
+            }
+            if (best != null) return best
+        } else if ((group.kind == FocusKind.Rail) != horizontal) {
+            val forward = direction == FocusDirection.Down ||
+                (horizontal && ((direction == FocusDirection.Right) != group.rtl))
+            val indices = if (forward) index + 1 until ids.size else index - 1 downTo 0
+            indices.firstOrNull { usable(ids[it]) }?.let { return ids[it] }
+        }
+        val edge = group.edges[direction] ?: return null
+        val destination = groups[edge] ?: return null
+        if (destination.route != route || destination.scope != scope) return null
+        if (group.kind == FocusKind.Rail && direction == FocusDirection.Right) {
+            return resolve(content[scopeKey]) ?: enter(edge)
+        }
+        return enter(edge, index, id)
+    }
+
+    fun arrow(direction: FocusDirection, repeat: Boolean = false) {
+        val wasSpatial = modality == FocusModality.Dpad
+        changeModality(FocusModality.Dpad)
+        val from = pending?.target ?: dpadAnchor?.takeIf { !wasSpatial && usable(it) } ?: focus
+        val changed = this.direction != direction
+        this.direction = direction
+        val next = if (from != null && usable(from) && group(from)?.kind != FocusKind.Anchor) {
+            navigateFrom(from, direction)
+        } else first(false)
+        when {
+            next != null -> request(next)
+            pending != null && !changed && repeat -> request(pending?.target)
+            changed -> {
+                wait(null)
+                focus?.takeIf { usable(it, true) }?.let(::confirm)
+            }
+        }
+    }
+
+    fun arrowUp(direction: FocusDirection) {
+        if (this.direction == direction) this.direction = null
+    }
+
+    fun changeModality(next: FocusModality) {
+        if (next == modality) return
+        modality = next
+        cancelPress()
+        if (next != FocusModality.Pointer) hover = null
+        if (next != FocusModality.Dpad) wait(null)
+    }
+
+    fun pointerMove(id: String?) {
+        changeModality(FocusModality.Pointer)
+        hover = id?.takeIf { usable(it, true) }
+    }
+
+    fun press(id: String?, source: FocusModality) {
+        changeModality(source)
+        active = id?.takeIf { usable(it, true) && group(it)?.kind != FocusKind.Anchor }
+        pressSource = source.takeIf { active != null }
+    }
+
+    fun cancelPress() {
+        active = null
+        pressSource = null
+    }
+
+    fun release(id: String?, source: FocusModality) {
+        val deliver = id != null && id == active && source == pressSource && usable(id, true)
+        if (source == pressSource) cancelPress()
+        if (deliver) activate(id, false)
+    }
+
+    fun resetInput() {
+        okHeld = false
+        direction = null
+        cancelPress()
+    }
+
+    fun okDown(repeat: Boolean = false, long: Boolean = false) {
+        if (okHeld || repeat) {
+            val id = active
+            if (long && okHeld && id != null && pressSource == FocusModality.Dpad && usable(id, true)) {
+                cancelPress()
+                activate(id, true)
+            }
+            return
+        }
+        okHeld = true
+        press(focus, FocusModality.Dpad)
+    }
+
+    fun okUp() {
+        if (!okHeld) return
+        okHeld = false
+        release(focus, FocusModality.Dpad)
+    }
+
+    fun open(scope: String, entry: String? = null) {
+        layers += this.scope to position(focus ?: dpadAnchor)
+        this.scope = scope
+        cancelPress()
+        request(entry, rescue = true)
+    }
+
+    fun back(
+        system: () -> Boolean = { false },
+        layer: () -> Boolean = { false },
+        screen: () -> Boolean = { false },
+        history: () -> Boolean = { false },
+    ): Boolean {
+        if (system()) return true
+        if (layers.isNotEmpty()) {
+            if (layer()) return true
+            val (previous, opener) = layers.removeAt(layers.lastIndex)
+            scope = previous
+            cancelPress()
+            request(resolve(opener), rescue = true)
+            return true
+        }
+        return screen() || history()
+    }
+
+    fun switchRoute(route: String, entry: String?, modality: FocusModality = this.modality, revision: Int = this.revision) {
+        this.route = route
+        this.modality = modality
+        this.revision = revision
+        scope = "page"
+        layers.clear()
+        epoch++
+        generation = 0
+        direction = null
+        hover = null
+        cancelPress()
+        column = position(entry)?.index ?: 0
+        request(entry, rescue = true)
+    }
+
+    fun exit() {
+        scope = null
+        wait(null)
+        apply(null)
+    }
+
+    fun publish(rows: Map<String, List<String>>, revision: Int, loading: Boolean = false) {
+        if (revision < this.revision) return
+        val old = waitingPosition ?: position(focus)
+        this.revision = revision
+        this.rows.putAll(rows)
+        availability++
+        if (active?.let { !usable(it, true) } == true) cancelPress()
+        if (old != null && loading && !usable(old.id)) {
+            wait(old)
+            if (focus?.let { usable(it, true) } != true) apply(first(true))
+        } else if (old != null && (pending != null || !usable(old.id, true))) {
+            request(resolve(old), rescue = true)
+        }
+    }
+
+    fun updateTarget(target: FocusTarget) {
+        val old = position(target.id) ?: error("Unknown focus target: ${target.id}")
+        targets[target.id] = target
+        availability++
+        if (active == target.id && !usable(target.id, true)) cancelPress()
+        if ((focus == target.id || pending?.target == target.id) && !usable(target.id)) {
+            request(resolve(old), rescue = true)
+        }
+    }
+}

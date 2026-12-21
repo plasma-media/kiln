@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "id": "insert-above-focus",
   "description": "Вставка выше фокуса откладывается до выхода из контента.",
   "sources": [

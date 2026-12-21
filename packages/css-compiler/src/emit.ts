@@ -62,8 +62,11 @@ export function emitCssWithMap(ir: CssIr, sourcesContent: Record<string, string>
     }
     for (const rule of module.rules) {
       for (const selector of rule.selectors) {
+        const managed = selector.state === "focus-visible"
+          ? `:is([data-kiln-${selector.state}], :${selector.state}:where(:not([data-kiln-focus-target])))`
+          : `:${selector.state}`;
         const suffix = selector.state === "base" ? "" : selector.state === presenceState
-          ? "[data-kiln-leaving]" : `:${selector.state}:where(:not([data-kiln-leaving]))`;
+          ? "[data-kiln-leaving]" : `${managed}:where(:not([data-kiln-leaving]))`;
         const wrappers = [`@layer ${layer(selector.state, rule.phase)}`];
         if (rule.media.length) wrappers.push(
           `@media ${rule.media.map(({ feature, value }) => `(${feature}: ${value === "0" ? "0px" : value})`).join(" and ")}`);
