@@ -1,0 +1,12 @@
+{
+  "home": "Главная",
+  "search": "Поиск",
+  "player": "Плеер",
+  "settings": "Настройки",
+  "results": {
+    "count_one": "{{name}}: {{count}} результат",
+    "count_few": "{{name}}: {{count}} результата",
+    "count_many": "{{name}}: {{count}} результатов",
+    "count_other": "{{name}}: {{count}} результата"
+  }
+}
