@@ -69,6 +69,7 @@ export type LogicType =
   | { kind: "map"; key: LogicType; value: LogicType }
   | { kind: "set"; element: LogicType }
   | { kind: "settledResult"; value: LogicType }
+  | { kind: "jsonResult"; value: LogicType }
   | { kind: "promise"; value: LogicType }
   | { kind: "typeParam"; name: string }
   | { kind: "record"; id: string; name: string; typeArgs: LogicType[]; fields: RecordField[] }
@@ -106,6 +107,8 @@ export interface LogicRecordDecl {
   exported: boolean;
   typeParams: TypeParam[];
   fields: RecordField[];
+  /** Original declaration order of field names (for Object.keys/values/entries) */
+  declFieldOrder?: string[];
   unionId?: string;
   discriminantField?: string;
   discriminantValue?: string | number | boolean;
@@ -297,7 +300,7 @@ export type LogicExpr =
       callee: LogicExpr;
       typeArgs: LogicType[];
       args: LogicExpr[];
-      builtin?: "int" | "intAdd" | "intSub" | "intMul" | "intDiv" | "intMod" | "intNeg" | "intToNumber" | "now" | "monotonicNow" | "delay" | "withAbort" | "withScopeAbort" | "arrayFrom" | "numberIsNaN" | "numberIsFinite" | "numberIsInteger" | "mathFloor" | "mathCeil" | "mathRound" | "mathAbs" | "mathMin" | "mathMax" | "mathTrunc" | "stringFrom" | "errorMessage" | "promiseAll" | "promiseRace" | "promiseAllSettled";
+      builtin?: "int" | "intAdd" | "intSub" | "intMul" | "intDiv" | "intMod" | "intNeg" | "intToNumber" | "now" | "monotonicNow" | "delay" | "withAbort" | "withScopeAbort" | "arrayFrom" | "numberIsNaN" | "numberIsFinite" | "numberIsInteger" | "parseInt" | "parseFloat" | "mathFloor" | "mathCeil" | "mathRound" | "mathAbs" | "mathMin" | "mathMax" | "mathTrunc" | "mathSign" | "mathSqrt" | "mathPow" | "mathLog" | "mathExp" | "mathClz32" | "stringFrom" | "errorMessage" | "promiseAll" | "promiseRace" | "promiseAllSettled" | "objectKeys" | "objectValues" | "objectEntries" | "objectFromEntries" | "jsonDecode" | "jsonEncode";
       effects: CallEffects;
       type: LogicType;
       span: Span;

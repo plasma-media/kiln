@@ -64,6 +64,8 @@ const KILN_BUILTINS: Record<
   withAbort: { builtin: "withAbort", async: true, canThrow: true, cancellable: true },
   withScopeAbort: { builtin: "withScopeAbort", async: true, canThrow: true, cancellable: true },
   errorMessage: { builtin: "errorMessage" },
+  jsonDecode: { builtin: "jsonDecode", canThrow: false },
+  jsonEncode: { builtin: "jsonEncode", canThrow: false },
 };
 
 export interface LogicSourceInput {
@@ -312,6 +314,7 @@ function analyzeSingleModule(
         optional: Boolean(prop.flags & SymbolFlags.Optional),
       });
     }
+    const declFieldOrder = fields.map(f => f.name);
     fields.sort((a, b) => compareText(a.name, b.name));
 
     const symName = overrideName ?? getSymbolName(tsType);
@@ -325,6 +328,7 @@ function analyzeSingleModule(
         exported: extra?.exported ?? false,
         typeParams: [],
         fields,
+        declFieldOrder,
         ...(extra?.unionId ? { unionId: extra.unionId, discriminantField: extra.discriminantField, discriminantValue: extra.discriminantValue } : {}),
         span: spanOf(node),
       };
@@ -344,6 +348,7 @@ function analyzeSingleModule(
       exported: false,
       typeParams: [],
       fields,
+      declFieldOrder,
       span: spanOf(node),
     };
     anonRecordByShape.set(shapeKey, decl);
@@ -420,6 +425,10 @@ function analyzeSingleModule(
         }
         if (name === "FunctionConstructor") {
           report("KLOG0009", node, "Dynamic code evaluation (Function) is not supported.");
+          return { kind: "unknown" };
+        }
+        if (name === "RegExp" || name === "RegExpConstructor") {
+          report("KLOG0014", node, "Construct RegExp is not supported in the Kiln logic profile.");
           return { kind: "unknown" };
         }
         if (name === "Window" || name === "typeof globalThis") {
@@ -568,6 +577,59 @@ function analyzeSingleModule(
         });
       }
       const resType: LogicType = { kind: "settledResult", value: valType };
+      return isNullable ? { kind: "nullable", inner: resType } : resType;
+    }
+
+    // Built-in JsonResult<T> from jsonDecode<T>
+    if (getSymbolName(unionTs) === "JsonResult") {
+      const aliasArgs = unionTs.getAliasTypeArguments();
+      const valType = aliasArgs[0] ? resolveType(aliasArgs[0], node, visiting) : { kind: "unknown" as const };
+      const jsonResId = "KilnJsonResult";
+      if (!unionById.has(jsonResId)) {
+        const okRec: LogicRecordDecl = {
+          id: "KilnJsonOk",
+          name: "KilnJsonOk",
+          exported: false,
+          typeParams: [],
+          fields: [
+            { name: "ok", type: { kind: "literal", value: true }, optional: false },
+            { name: "value", type: valType, optional: false },
+          ],
+          unionId: jsonResId,
+          discriminantField: "ok",
+          discriminantValue: true,
+          span: spanOf(node),
+        };
+        const errRec: LogicRecordDecl = {
+          id: "KilnJsonErr",
+          name: "KilnJsonErr",
+          exported: false,
+          typeParams: [],
+          fields: [
+            { name: "ok", type: { kind: "literal", value: false }, optional: false },
+            { name: "error", type: { kind: "string" }, optional: false },
+          ],
+          unionId: jsonResId,
+          discriminantField: "ok",
+          discriminantValue: false,
+          span: spanOf(node),
+        };
+        recordById.set(okRec.id, okRec);
+        recordById.set(errRec.id, errRec);
+        unionById.set(jsonResId, {
+          id: jsonResId,
+          name: jsonResId,
+          exported: false,
+          typeParams: [],
+          discriminant: "ok",
+          variants: [
+            { tagValue: true, recordId: okRec.id, recordName: okRec.name },
+            { tagValue: false, recordId: errRec.id, recordName: errRec.name },
+          ],
+          span: spanOf(node),
+        });
+      }
+      const resType: LogicType = { kind: "jsonResult", value: valType };
       return isNullable ? { kind: "nullable", inner: resType } : resType;
     }
 
@@ -952,7 +1014,22 @@ function analyzeSingleModule(
     }
   }
 
-  function detectDiscriminantIfCheck(cond: ast.Expression): { symId: number; recordId: string; recordName: string } | null {
+  function detectDiscriminantIfCheck(cond: ast.Expression): { symId: number; recordId: string; recordName: string; elseRecordId?: string; elseRecordName?: string } | null {
+    // Handle `if (res.ok)` / `if (!res.ok)` for JsonResult<T>
+    if (ast.isPropertyAccessExpression(cond) && cond.name.text === "ok" && ast.isIdentifier(cond.expression)) {
+      const tsSym = checker.getSymbolAtLocation(cond.expression);
+      const symId = tsSym ? tsSymbolToLogicSymbol.get(tsSym.id) : undefined;
+      if (symId !== undefined && unwrapNullable(symbols[symId].type).kind === "jsonResult") {
+        return { symId, recordId: "KilnJsonOk", recordName: "KilnJsonOk", elseRecordId: "KilnJsonErr", elseRecordName: "KilnJsonErr" };
+      }
+    }
+    if (ast.isPrefixUnaryExpression(cond) && cond.operator === ast.SyntaxKind.ExclamationToken && ast.isPropertyAccessExpression(cond.operand) && cond.operand.name.text === "ok" && ast.isIdentifier(cond.operand.expression)) {
+      const tsSym = checker.getSymbolAtLocation(cond.operand.expression);
+      const symId = tsSym ? tsSymbolToLogicSymbol.get(tsSym.id) : undefined;
+      if (symId !== undefined && unwrapNullable(symbols[symId].type).kind === "jsonResult") {
+        return { symId, recordId: "KilnJsonErr", recordName: "KilnJsonErr", elseRecordId: "KilnJsonOk", elseRecordName: "KilnJsonOk" };
+      }
+    }
     if (!ast.isBinaryExpression(cond) || cond.operatorToken.kind !== ast.SyntaxKind.EqualsEqualsEqualsToken) return null;
     let propAccess: ast.PropertyAccessExpression | null = null;
     let litNode: ast.Expression | null = null;
@@ -975,7 +1052,9 @@ function analyzeSingleModule(
         ? baseType.id
         : baseType.kind === "settledResult" && propAccess.name.text === "status"
           ? "KilnSettledResult"
-          : null;
+          : baseType.kind === "jsonResult" && propAccess.name.text === "ok"
+            ? "KilnJsonResult"
+            : null;
     if (!unionId) return null;
     const unionDecl = unionById.get(unionId);
     if (!unionDecl) return null;
@@ -987,7 +1066,13 @@ function analyzeSingleModule(
     if (litVal === undefined) return null;
     const variant = unionDecl.variants.find(v => v.tagValue === litVal);
     if (!variant) return null;
-    return { symId, recordId: variant.recordId, recordName: variant.recordName };
+    const other = unionDecl.variants.length === 2 ? unionDecl.variants.find(v => v.recordId !== variant.recordId) : undefined;
+    return {
+      symId,
+      recordId: variant.recordId,
+      recordName: variant.recordName,
+      ...(other ? { elseRecordId: other.recordId, elseRecordName: other.recordName } : {}),
+    };
   }
 
   function lowerStmt(stmt: ast.Statement): LogicStmt | null {
@@ -1069,7 +1154,18 @@ function analyzeSingleModule(
       } else {
         thenBranch = lowerStmt(stmt.thenStatement) ?? { kind: "block", scopeId: currentScopeId, statements: [], span: spanOf(stmt.thenStatement) };
       }
-      const elseBranch = stmt.elseStatement ? (lowerStmt(stmt.elseStatement) ?? undefined) : undefined;
+      let elseBranch: LogicStmt | undefined;
+      if (stmt.elseStatement) {
+        if (narrowed?.elseRecordId && narrowed.elseRecordName) {
+          const prev = narrowedSymbols.get(narrowed.symId);
+          narrowedSymbols.set(narrowed.symId, { recordId: narrowed.elseRecordId, recordName: narrowed.elseRecordName });
+          elseBranch = lowerStmt(stmt.elseStatement) ?? undefined;
+          if (prev) narrowedSymbols.set(narrowed.symId, prev);
+          else narrowedSymbols.delete(narrowed.symId);
+        } else {
+          elseBranch = lowerStmt(stmt.elseStatement) ?? undefined;
+        }
+      }
       return { kind: "if", condition, thenBranch, ...(elseBranch ? { elseBranch } : {}), span: spanOf(stmt) };
     }
 
@@ -1098,6 +1194,17 @@ function analyzeSingleModule(
             unionId: "KilnSettledResult",
             unionName: "KilnSettledResult",
             discriminantField: "status",
+          };
+          if (ast.isIdentifier(stmt.expression.expression)) {
+            const tsSym = checker.getSymbolAtLocation(stmt.expression.expression);
+            if (tsSym) switchTargetSymId = tsSymbolToLogicSymbol.get(tsSym.id);
+          }
+        } else if (baseObjType.kind === "jsonResult" && stmt.expression.name.text === "ok") {
+          unionSwitch = {
+            targetExpr: objExpr,
+            unionId: "KilnJsonResult",
+            unionName: "KilnJsonResult",
+            discriminantField: "ok",
           };
           if (ast.isIdentifier(stmt.expression.expression)) {
             const tsSym = checker.getSymbolAtLocation(stmt.expression.expression);
@@ -1488,6 +1595,11 @@ function analyzeSingleModule(
       return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
     }
 
+    if (ast.isRegularExpressionLiteral(expr)) {
+      report("KLOG0014", expr, "Construct RegExp is not supported in the Kiln logic profile.");
+      return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+    }
+
     if (ast.isNumericLiteral(expr)) {
       return { kind: "numberLiteral", value: Number(expr.text), type: { kind: "number" }, span: spanOf(expr) };
     }
@@ -1745,7 +1857,16 @@ function analyzeSingleModule(
       } else {
         whenTrue = lowerExpr(expr.whenTrue);
       }
-      const whenFalse = lowerExpr(expr.whenFalse);
+      let whenFalse: LogicExpr;
+      if (narrowed?.elseRecordId && narrowed.elseRecordName) {
+        const prev = narrowedSymbols.get(narrowed.symId);
+        narrowedSymbols.set(narrowed.symId, { recordId: narrowed.elseRecordId, recordName: narrowed.elseRecordName });
+        whenFalse = lowerExpr(expr.whenFalse);
+        if (prev) narrowedSymbols.set(narrowed.symId, prev);
+        else narrowedSymbols.delete(narrowed.symId);
+      } else {
+        whenFalse = lowerExpr(expr.whenFalse);
+      }
       const type = resolveType(checker.getTypeAtLocation(expr), expr);
       return { kind: "conditional", condition, whenTrue, whenFalse, type, span: spanOf(expr) };
     }
@@ -1802,6 +1923,10 @@ function analyzeSingleModule(
         report("KLOG0013", expr, "Date and Date.parse are not supported; use the Kiln time API.");
         return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
       }
+      if (targetName === "RegExp" || isGlobalSymbol(tsSym, "RegExp")) {
+        report("KLOG0014", expr, "Construct RegExp is not supported in the Kiln logic profile.");
+        return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+      }
       if (targetName === "Map") {
         const resType = resolveType(checker.getTypeAtLocation(expr), expr);
         const keyType = resType.kind === "map" ? resType.key : { kind: "string" as const };
@@ -1842,6 +1967,25 @@ function analyzeSingleModule(
           report("KLOG0009", expr, `Dynamic code evaluation (${expr.expression.text}) is not supported.`);
           return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
         }
+        if (isGlobalSymbol(tsSym, "RegExp")) {
+          report("KLOG0014", expr, "Construct RegExp is not supported in the Kiln logic profile.");
+          return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+        }
+        // Global parseInt / parseFloat
+        if (isGlobalSymbol(tsSym, "parseInt") || isGlobalSymbol(tsSym, "parseFloat")) {
+          const args = expr.arguments.map(a => lowerExpr(a));
+          const builtin = expr.expression.text === "parseInt" ? "parseInt" : "parseFloat";
+          return {
+            kind: "call",
+            callee: { kind: "ident", name: expr.expression.text, type: { kind: "unknown" }, span: spanOf(expr.expression) },
+            typeArgs: [],
+            args,
+            builtin,
+            effects: { async: false, canThrow: false, cancellable: false },
+            type: { kind: "number" },
+            span: spanOf(expr),
+          };
+        }
         // Global String(x)
         if (isGlobalSymbol(tsSym, "String")) {
           const args = expr.arguments.map(a => lowerExpr(a));
@@ -1869,11 +2013,19 @@ function analyzeSingleModule(
             if (isAbortWrapper && isCallback) abortScopeDepth--;
             return lowered;
           });
+          const sig = checker.getResolvedSignature(expr);
+          const inferredTypeArgs = checker.getTypeArgumentsForResolvedSignature(sig).map(t => resolveType(t, expr));
+          if (info.builtin === "jsonDecode") {
+            const targetTy = inferredTypeArgs[0];
+            if (!targetTy || targetTy.kind === "unknown" || targetTy.kind === "function" || targetTy.kind === "map" || targetTy.kind === "set" || targetTy.kind === "abortSignal" || targetTy.kind === "abortController" || targetTy.kind === "promise") {
+              report("KLOG0015", expr, `Operation jsonDecode() is not supported for type ${targetTy?.kind ?? "unknown"}.`);
+            }
+          }
           const retType = resolveType(checker.getTypeAtLocation(expr), expr);
           return {
             kind: "call",
             callee: lowerExpr(expr.expression),
-            typeArgs: [],
+            typeArgs: inferredTypeArgs,
             args,
             builtin: info.builtin,
             effects: {
@@ -1942,7 +2094,77 @@ function analyzeSingleModule(
             span: spanOf(expr),
           };
         }
+        if (nsName === "JSON" && isGlobalSymbol(nsSym, "JSON")) {
+          if (methodName === "parse") {
+            report("KLOG0015", expr, "Operation JSON.parse() is not supported for type JSON; use jsonDecode<T>(text) from @kiln/logic.");
+            return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+          }
+          if (methodName === "stringify") {
+            const args = expr.arguments.map(a => lowerExpr(a));
+            return {
+              kind: "call",
+              callee: { kind: "ident", name: "JSON.stringify", type: { kind: "unknown" }, span: spanOf(expr.expression) },
+              typeArgs: args[0] ? [args[0].type] : [],
+              args,
+              builtin: "jsonEncode",
+              effects: { async: false, canThrow: false, cancellable: false },
+              type: { kind: "string" },
+              span: spanOf(expr),
+            };
+          }
+          report("KLOG0015", expr, `Operation JSON.${methodName}() is not supported for type JSON.`);
+          return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+        }
+        if (nsName === "Object" && isGlobalSymbol(nsSym, "Object")) {
+          const objMap: Record<string, "objectKeys" | "objectValues" | "objectEntries" | "objectFromEntries"> = {
+            keys: "objectKeys",
+            values: "objectValues",
+            entries: "objectEntries",
+            fromEntries: "objectFromEntries",
+          };
+          const builtin = objMap[methodName];
+          if (builtin) {
+            const args = expr.arguments.map(a => lowerExpr(a));
+            let retType = resolveType(checker.getTypeAtLocation(expr), expr);
+            if (builtin === "objectFromEntries" && retType.kind === "record" && retType.fields.length === 0) {
+              // Infer dict value type from entries argument
+              const a0 = args[0]?.type;
+              const valTy: LogicType =
+                a0?.kind === "array" && a0.element.kind === "tuple" && a0.element.elements[1]
+                  ? a0.element.elements[1]
+                  : a0?.kind === "map"
+                    ? a0.value
+                    : { kind: "unknown" };
+              retType = { kind: "dict", value: valTy };
+            }
+            return {
+              kind: "call",
+              callee: { kind: "ident", name: `Object.${methodName}`, type: { kind: "unknown" }, span: spanOf(expr.expression) },
+              typeArgs: [],
+              args,
+              builtin,
+              effects: { async: false, canThrow: false, cancellable: false },
+              type: retType,
+              span: spanOf(expr),
+            };
+          }
+          report("KLOG0015", expr, `Operation Object.${methodName}() is not supported for type Object.`);
+          return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+        }
         if (nsName === "Number" && isGlobalSymbol(nsSym, "Number")) {
+          if (methodName === "parseInt" || methodName === "parseFloat") {
+            const args = expr.arguments.map(a => lowerExpr(a));
+            return {
+              kind: "call",
+              callee: { kind: "ident", name: `Number.${methodName}`, type: { kind: "unknown" }, span: spanOf(expr.expression) },
+              typeArgs: [],
+              args,
+              builtin: methodName,
+              effects: { async: false, canThrow: false, cancellable: false },
+              type: { kind: "number" },
+              span: spanOf(expr),
+            };
+          }
           const map: Record<string, "numberIsNaN" | "numberIsFinite" | "numberIsInteger"> = {
             isNaN: "numberIsNaN",
             isFinite: "numberIsFinite",
@@ -1964,7 +2186,7 @@ function analyzeSingleModule(
           }
         }
         if (nsName === "Math" && isGlobalSymbol(nsSym, "Math")) {
-          const map: Record<string, "mathFloor" | "mathCeil" | "mathRound" | "mathAbs" | "mathMin" | "mathMax" | "mathTrunc"> = {
+          const map: Record<string, "mathFloor" | "mathCeil" | "mathRound" | "mathAbs" | "mathMin" | "mathMax" | "mathTrunc" | "mathSign" | "mathSqrt" | "mathPow" | "mathLog" | "mathExp" | "mathClz32"> = {
             floor: "mathFloor",
             ceil: "mathCeil",
             round: "mathRound",
@@ -1972,6 +2194,12 @@ function analyzeSingleModule(
             min: "mathMin",
             max: "mathMax",
             trunc: "mathTrunc",
+            sign: "mathSign",
+            sqrt: "mathSqrt",
+            pow: "mathPow",
+            log: "mathLog",
+            exp: "mathExp",
+            clz32: "mathClz32",
           };
           const builtin = map[methodName];
           if (builtin) {
@@ -2000,8 +2228,8 @@ function analyzeSingleModule(
         const retType = resolveType(checker.getTypeAtLocation(expr), expr);
 
         if (baseType.kind === "array") {
-          if (method === "sort" && args.length === 0) {
-            report("KLOG0015", expr, "Operation sort() without comparator is not supported for type Array.");
+          if ((method === "sort" || method === "toSorted") && args.length === 0) {
+            report("KLOG0015", expr, `Operation ${method}() without comparator is not supported for type Array.`);
           }
           if (method === "reduce" && args.length < 2) {
             report("KLOG0015", expr, "Operation reduce() without initial value is not supported for type Array.");
@@ -2075,6 +2303,30 @@ function analyzeSingleModule(
           report("KLOG0014", expr, `Construct ${expr.expression.text}.${prop} is not supported in the Kiln logic profile.`);
         }
         return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+      }
+      if (ast.isIdentifier(expr.expression) && expr.expression.text === "Math") {
+        const mathConsts: Record<string, number> = {
+          PI: Math.PI,
+          E: Math.E,
+          LN2: Math.LN2,
+          LN10: Math.LN10,
+          SQRT2: Math.SQRT2,
+        };
+        if (Object.hasOwn(mathConsts, expr.name.text)) {
+          return { kind: "numberLiteral", value: mathConsts[expr.name.text], type: { kind: "number" }, span: spanOf(expr) };
+        }
+      }
+      if (ast.isIdentifier(expr.expression) && expr.expression.text === "Number") {
+        const numConsts: Record<string, number> = {
+          MAX_SAFE_INTEGER: Number.MAX_SAFE_INTEGER,
+          MIN_SAFE_INTEGER: Number.MIN_SAFE_INTEGER,
+          POSITIVE_INFINITY: Number.POSITIVE_INFINITY,
+          NEGATIVE_INFINITY: Number.NEGATIVE_INFINITY,
+          NaN: Number.NaN,
+        };
+        if (Object.hasOwn(numConsts, expr.name.text)) {
+          return { kind: "numberLiteral", value: numConsts[expr.name.text], type: { kind: "number" }, span: spanOf(expr) };
+        }
       }
       const object = lowerExpr(expr.expression);
       const property = expr.name.text;

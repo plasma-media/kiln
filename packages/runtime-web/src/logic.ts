@@ -205,3 +205,103 @@ export async function kilnPromiseAllSettled<T>(
 ): Promise<PromiseSettledResult<T>[]> {
   return await Promise.allSettled(promises);
 }
+
+export function kilnArrayToSorted<T>(arr: readonly T[], cmp: (a: T, b: T) => number): T[] {
+  return kilnArraySort([...arr], cmp);
+}
+
+export function kilnLocaleCompare(a: string, b: string): number {
+  const al = a.toLowerCase();
+  const bl = b.toLowerCase();
+  if (al < bl) return -1;
+  if (al > bl) return 1;
+  if (a < b) return -1;
+  if (a > b) return 1;
+  return 0;
+}
+
+export type JsonResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; error: string };
+
+export class KilnJsonValidationError extends Error {
+  readonly code: string;
+  constructor(code: string) {
+    super(code);
+    this.code = code;
+  }
+}
+
+export function kilnJsonDecode<T>(text: string, validate: (raw: unknown) => T): JsonResult<T> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { ok: false, error: "invalid_json" };
+  }
+  try {
+    return { ok: true, value: validate(parsed) };
+  } catch (e) {
+    if (e instanceof KilnJsonValidationError) {
+      return { ok: false, error: e.code };
+    }
+    return { ok: false, error: "validation_failed" };
+  }
+}
+
+export function kilnJsonExpectString(v: unknown, path: string): string {
+  if (typeof v !== "string") throw new KilnJsonValidationError(`expected_string:${path}`);
+  return v;
+}
+
+export function kilnJsonExpectNumber(v: unknown, path: string): number {
+  if (typeof v !== "number" || !Number.isFinite(v)) throw new KilnJsonValidationError(`expected_number:${path}`);
+  return v;
+}
+
+export function kilnJsonExpectInt(v: unknown, path: string): Int {
+  if (typeof v !== "number" || !Number.isInteger(v) || v < INT32_MIN || v > INT32_MAX) {
+    throw new KilnJsonValidationError(`expected_int:${path}`);
+  }
+  return (v === 0 ? 0 : v) as Int;
+}
+
+export function kilnJsonExpectBoolean(v: unknown, path: string): boolean {
+  if (typeof v !== "boolean") throw new KilnJsonValidationError(`expected_boolean:${path}`);
+  return v;
+}
+
+export function kilnJsonExpectObject(v: unknown, path: string): Record<string, unknown> {
+  if (v === null || typeof v !== "object" || Array.isArray(v)) {
+    throw new KilnJsonValidationError(`expected_object:${path}`);
+  }
+  return v as Record<string, unknown>;
+}
+
+export function kilnJsonExpectArray<T>(v: unknown, path: string, item: (el: unknown, p: string) => T): T[] {
+  if (!Array.isArray(v)) throw new KilnJsonValidationError(`expected_array:${path}`);
+  return v.map((el, i) => item(el, `${path}[${i}]`));
+}
+
+export function kilnJsonExpectDict<V>(v: unknown, path: string, item: (el: unknown, p: string) => V): Record<string, V> {
+  const obj = kilnJsonExpectObject(v, path);
+  const out: Record<string, V> = {};
+  for (const [k, val] of Object.entries(obj)) {
+    out[k] = item(val, `${path}.${k}`);
+  }
+  return out;
+}
+
+export function kilnJsonExpectField(obj: Record<string, unknown>, field: string, path: string): unknown {
+  if (!Object.hasOwn(obj, field)) throw new KilnJsonValidationError(`missing_field:${path}`);
+  return obj[field];
+}
+
+export function kilnJsonExpectLiteral<T extends string | number | boolean>(v: unknown, expected: T, path: string): T {
+  if (v !== expected) throw new KilnJsonValidationError(`expected_literal:${path}`);
+  return v as T;
+}
+
+export function kilnJsonEncode(value: unknown): string {
+  return JSON.stringify(value);
+}

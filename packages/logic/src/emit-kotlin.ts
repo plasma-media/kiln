@@ -62,7 +62,146 @@ export function emitKotlinModule(
   let tempCounter = 0;
 
   const recordById = new Map<string, LogicRecordDecl>(mod.records.map(r => [r.id, r]));
+  const unionById = new Map<string, LogicUnionDecl>(mod.unions.map(u => [u.id, u]));
   const capturedSymbols = new Set<number>();
+
+  function emitKtJsonDecoder(t: LogicType, vExpr: string, pathExpr: string): string {
+    switch (t.kind) {
+      case "string":
+        return `kilnJsonExpectString(${vExpr}, ${pathExpr})`;
+      case "number":
+        return `kilnJsonExpectNumber(${vExpr}, ${pathExpr})`;
+      case "int":
+        return `kilnJsonExpectInt(${vExpr}, ${pathExpr})`;
+      case "boolean":
+        return `kilnJsonExpectBoolean(${vExpr}, ${pathExpr})`;
+      case "null":
+        return `if (${vExpr} is KilnJsonNull) null else throw KilnJsonValidationException("expected_null:" + ${pathExpr})`;
+      case "literal":
+        if (typeof t.value === "string") return `kilnJsonExpectLiteralStr(${vExpr}, ${escapeString(t.value)}, ${pathExpr})`;
+        if (typeof t.value === "number") return `kilnJsonExpectLiteralNum(${vExpr}, ${formatDoubleLiteral(t.value)}, ${pathExpr})`;
+        return `kilnJsonExpectLiteralBool(${vExpr}, ${t.value ? "true" : "false"}, ${pathExpr})`;
+      case "literalUnion": {
+        const tmp = `__jlu_${++tempCounter}`;
+        if (t.base === "string") {
+          const allowed = t.values.map(v => escapeString(String(v))).join(", ");
+          return `run { val ${tmp} = kilnJsonExpectString(${vExpr}, ${pathExpr}); if (${tmp} !in setOf(${allowed})) throw KilnJsonValidationException("expected_literal:" + ${pathExpr}); ${tmp} }`;
+        }
+        if (t.base === "number") {
+          const allowed = t.values.map(v => formatDoubleLiteral(Number(v))).join(", ");
+          return `run { val ${tmp} = kilnJsonExpectNumber(${vExpr}, ${pathExpr}); if (${tmp} !in setOf(${allowed})) throw KilnJsonValidationException("expected_literal:" + ${pathExpr}); ${tmp} }`;
+        }
+        return `kilnJsonExpectBoolean(${vExpr}, ${pathExpr})`;
+      }
+      case "nullable": {
+        const tmp = `__jn_${++tempCounter}`;
+        return `run { val ${tmp} = ${vExpr}; if (${tmp} is KilnJsonNull) null else ${emitKtJsonDecoder(t.inner, tmp, pathExpr)} }`;
+      }
+      case "array": {
+        const elVar = `__je_${++tempCounter}`;
+        const pVar = `__jp_${++tempCounter}`;
+        return `kilnJsonExpectArray(${vExpr}, ${pathExpr}) { ${elVar}, ${pVar} -> ${emitKtJsonDecoder(t.element, elVar, pVar)} }`;
+      }
+      case "dict": {
+        const elVar = `__jd_${++tempCounter}`;
+        const pVar = `__jp_${++tempCounter}`;
+        return `kilnJsonExpectDict(${vExpr}, ${pathExpr}) { ${elVar}, ${pVar} -> ${emitKtJsonDecoder(t.value, elVar, pVar)} }`;
+      }
+      case "record": {
+        const rec = recordById.get(t.id);
+        const fields = rec?.fields ?? t.fields;
+        const objVar = `__jo_${++tempCounter}`;
+        const args = fields.map(f => {
+          const fPath = `(${pathExpr} + ${escapeString("." + f.name)})`;
+          if (f.optional) {
+            const fTmp = `__jf_${++tempCounter}`;
+            const innerTy = f.type.kind === "nullable" ? f.type.inner : f.type;
+            return `${ktIdent(f.name)} = run { val ${fTmp} = ${objVar}[${escapeString(f.name)}]; if (${fTmp} == null || ${fTmp} is KilnJsonNull) null else ${emitKtJsonDecoder(innerTy, fTmp, fPath)} }`;
+          }
+          const rawField = `kilnJsonExpectField(${objVar}, ${escapeString(f.name)}, ${fPath})`;
+          return `${ktIdent(f.name)} = ${emitKtJsonDecoder(f.type, rawField, fPath)}`;
+        });
+        return `run { val ${objVar} = kilnJsonExpectObject(${vExpr}, ${pathExpr}); ${ktIdent(t.name)}(${args.join(", ")}) }`;
+      }
+      case "union": {
+        const u = unionById.get(t.id);
+        if (!u) return `throw KilnJsonValidationException("unknown_variant:" + ${pathExpr})`;
+        const objVar = `__ju_${++tempCounter}`;
+        const tagVar = `__jt_${++tempCounter}`;
+        const discPath = `(${pathExpr} + ${escapeString("." + u.discriminant)})`;
+        const firstTag = u.variants[0]?.tagValue;
+        const tagExtract =
+          typeof firstTag === "string"
+            ? `kilnJsonExpectString(kilnJsonExpectField(${objVar}, ${escapeString(u.discriminant)}, ${discPath}), ${discPath})`
+            : typeof firstTag === "number"
+              ? `kilnJsonExpectNumber(kilnJsonExpectField(${objVar}, ${escapeString(u.discriminant)}, ${discPath}), ${discPath})`
+              : `kilnJsonExpectBoolean(kilnJsonExpectField(${objVar}, ${escapeString(u.discriminant)}, ${discPath}), ${discPath})`;
+        const branches = u.variants.map(v => {
+          const vLit =
+            typeof v.tagValue === "string"
+              ? escapeString(v.tagValue)
+              : typeof v.tagValue === "number"
+                ? formatDoubleLiteral(v.tagValue)
+                : v.tagValue ? "true" : "false";
+          const rec = recordById.get(v.recordId);
+          const recTy: LogicType = { kind: "record", id: v.recordId, name: v.recordName, typeArgs: t.typeArgs, fields: rec?.fields ?? [] };
+          return `${vLit} -> ${emitKtJsonDecoder(recTy, vExpr, pathExpr)}`;
+        });
+        return `run { val ${objVar} = kilnJsonExpectObject(${vExpr}, ${pathExpr}); val ${tagVar} = ${tagExtract}; when (${tagVar}) { ${branches.join("; ")}; else -> throw KilnJsonValidationException("unknown_variant:" + ${discPath}) } }`;
+      }
+      default:
+        return `throw KilnJsonValidationException("unsupported_type:" + ${pathExpr})`;
+    }
+  }
+
+  function emitKtJsonEncoder(t: LogicType, vExpr: string): string {
+    switch (t.kind) {
+      case "string":
+      case "number":
+      case "int":
+      case "boolean":
+      case "null":
+      case "literal":
+      case "literalUnion":
+        return `kilnJsonEncodePrimitive(${vExpr})`;
+      case "nullable": {
+        const tmp = `__jen_${++tempCounter}`;
+        return `run { val ${tmp} = ${vExpr}; if (${tmp} == null) "null" else ${emitKtJsonEncoder(t.inner, tmp)} }`;
+      }
+      case "array": {
+        const elVar = `__jea_${++tempCounter}`;
+        return `("[" + (${vExpr}).joinToString(",") { ${elVar} -> ${emitKtJsonEncoder(t.element, elVar)} } + "]")`;
+      }
+      case "dict": {
+        const kvVar = `__jed_${++tempCounter}`;
+        return `("{" + (${vExpr}).entries.joinToString(",") { ${kvVar} -> kilnJsonQuoteString(${kvVar}.key) + ":" + ${emitKtJsonEncoder(t.value, `${kvVar}.value`)} } + "}")`;
+      }
+      case "record": {
+        const rec = recordById.get(t.id);
+        const order = rec?.declFieldOrder ?? t.fields.map(f => f.name);
+        const fieldMap = new Map((rec?.fields ?? t.fields).map(f => [f.name, f]));
+        const tmp = `__jer_${++tempCounter}`;
+        const parts = order.map(name => {
+          const f = fieldMap.get(name)!;
+          return `${escapeString(`"${name}":`)} + ${emitKtJsonEncoder(f.type, `${tmp}.${ktIdent(name)}`)}`;
+        });
+        return `run { val ${tmp} = ${vExpr}; "{" + listOf(${parts.join(", ")}).joinToString(",") + "}" }`;
+      }
+      case "union": {
+        const u = unionById.get(t.id);
+        if (!u) return `"null"`;
+        const tmp = `__jeu_${++tempCounter}`;
+        const branches = u.variants.map(v => {
+          const rec = recordById.get(v.recordId);
+          const recTy: LogicType = { kind: "record", id: v.recordId, name: v.recordName, typeArgs: t.typeArgs, fields: rec?.fields ?? [] };
+          return `is ${ktIdent(v.recordName)} -> ${emitKtJsonEncoder(recTy, tmp)}`;
+        });
+        return `run { val ${tmp} = ${vExpr}; when (${tmp}) { ${branches.join("; ")} } }`;
+      }
+      default:
+        return `kilnJsonEncodePrimitive(${vExpr})`;
+    }
+  }
   for (const sc of mod.scopes) {
     for (const symId of sc.captures) capturedSymbols.add(symId);
   }
@@ -130,6 +269,8 @@ export function emitKotlinModule(
         return `LinkedHashSet<${emitType(t.element)}>`;
       case "settledResult":
         return `KilnSettledResult<${emitType(t.value)}>`;
+      case "jsonResult":
+        return `KilnJsonResult<${emitType(t.value)}>`;
       case "promise":
         return inPromise ? emitType(t.value) : `kotlinx.coroutines.Deferred<${emitType(t.value)}>`;
       case "typeParam":
@@ -343,6 +484,15 @@ export function emitKotlinModule(
           if (e.narrowedRecordId === "KilnSettledRejected") {
             return `(${base} as KilnSettledRejected)`;
           }
+          if (e.narrowedRecordId === "KilnJsonOk") {
+            const declType = e.symbolId !== undefined ? mod.symbols[e.symbolId]?.type : undefined;
+            const jsonType = e.type.kind === "jsonResult" ? e.type : declType?.kind === "jsonResult" ? declType : undefined;
+            const valTy = jsonType ? emitType(jsonType.value) : "Any?";
+            return `(${base} as KilnJsonOk<${valTy}>)`;
+          }
+          if (e.narrowedRecordId === "KilnJsonErr") {
+            return `(${base} as KilnJsonErr)`;
+          }
           const rec = recordById.get(e.narrowedRecordId);
           if (rec) return `(${base} as ${ktIdent(rec.name)})`;
         }
@@ -447,14 +597,70 @@ export function emitKotlinModule(
               case "numberIsNaN": return `kilnNumberIsNaN(${args[0]})`;
               case "numberIsFinite": return `kilnNumberIsFinite(${args[0]})`;
               case "numberIsInteger": return `kilnNumberIsInteger(${args[0]})`;
+              case "parseInt": return `kilnParseInt(${args.join(", ")})`;
+              case "parseFloat": return `kilnParseFloat(${args[0]})`;
               case "mathFloor": return `kilnMathFloor(${args[0]})`;
               case "mathCeil": return `kilnMathCeil(${args[0]})`;
               case "mathRound": return `kilnMathRound(${args[0]})`;
               case "mathAbs": return `kilnMathAbs(${args[0]})`;
               case "mathTrunc": return `kilnMathTrunc(${args[0]})`;
+              case "mathSign": return `kilnMathSign(${args[0]})`;
+              case "mathSqrt": return `kilnMathSqrt(${args[0]})`;
+              case "mathPow": return `kilnMathPow(${args[0]}, ${args[1]})`;
+              case "mathLog": return `kilnMathLog(${args[0]})`;
+              case "mathExp": return `kilnMathExp(${args[0]})`;
+              case "mathClz32": return `kilnMathClz32(${args[0]})`;
               case "mathMin": return `kilnMathMin(${args.join(", ")})`;
               case "mathMax": return `kilnMathMax(${args.join(", ")})`;
               case "stringFrom": return `kilnToString(${args[0]})`;
+              case "objectKeys": {
+                const a0 = e.args[0];
+                const a0Ty = a0 ? (a0.type.kind === "nullable" ? a0.type.inner : a0.type) : undefined;
+                if (a0Ty?.kind === "dict") return `(${args[0]}).keys.toMutableList()`;
+                if (a0Ty?.kind === "record") {
+                  const rec = recordById.get(a0Ty.id);
+                  const order = rec?.declFieldOrder ?? a0Ty.fields.map(f => f.name);
+                  return `mutableListOf<String>(${order.map(k => escapeString(k)).join(", ")})`;
+                }
+                return `mutableListOf<String>()`;
+              }
+              case "objectValues": {
+                const a0 = e.args[0];
+                const a0Ty = a0 ? (a0.type.kind === "nullable" ? a0.type.inner : a0.type) : undefined;
+                if (a0Ty?.kind === "dict") return `(${args[0]}).values.toMutableList()`;
+                if (a0Ty?.kind === "record") {
+                  const rec = recordById.get(a0Ty.id);
+                  const order = rec?.declFieldOrder ?? a0Ty.fields.map(f => f.name);
+                  const elemTy = e.type.kind === "array" ? emitType(e.type.element) : "Any?";
+                  const tmp = `__ov_${++tempCounter}`;
+                  const vals = order.map(k => `${tmp}.${ktIdent(k)}`).join(", ");
+                  return `run { val ${tmp} = ${args[0]}; mutableListOf<${elemTy}>(${vals}) }`;
+                }
+                return `mutableListOf<Any?>()`;
+              }
+              case "objectEntries": {
+                const a0 = e.args[0];
+                const a0Ty = a0 ? (a0.type.kind === "nullable" ? a0.type.inner : a0.type) : undefined;
+                if (a0Ty?.kind === "dict") return `(${args[0]}).entries.map { Pair(it.key, it.value) }.toMutableList()`;
+                if (a0Ty?.kind === "record") {
+                  const rec = recordById.get(a0Ty.id);
+                  const order = rec?.declFieldOrder ?? a0Ty.fields.map(f => f.name);
+                  const tmp = `__oe_${++tempCounter}`;
+                  const pairs = order.map(k => `Pair(${escapeString(k)}, ${tmp}.${ktIdent(k)})`).join(", ");
+                  return `run { val ${tmp} = ${args[0]}; mutableListOf(${pairs}) }`;
+                }
+                return `mutableListOf()`;
+              }
+              case "objectFromEntries":
+                return `kilnObjectFromEntries(${args[0]})`;
+              case "jsonDecode": {
+                const targetTy = e.typeArgs[0] ?? (e.type.kind === "jsonResult" ? e.type.value : { kind: "unknown" as const });
+                return `kilnJsonDecode(${args[0]}) { __jv -> ${emitKtJsonDecoder(targetTy, "__jv", '"$"')} }`;
+              }
+              case "jsonEncode": {
+                const targetTy = e.typeArgs[0] ?? e.args[0]?.type ?? { kind: "unknown" as const };
+                return emitKtJsonEncoder(targetTy, args[0]);
+              }
               case "promiseAll":
               case "promiseRace":
               case "promiseAllSettled": {
@@ -545,16 +751,30 @@ export function emitKotlinModule(
             }
             case "find":
               return `${obj}${dot}firstOrNull(${args[0]})`;
+            case "findLast":
+              return `${obj}${dot}lastOrNull(${args[0]})`;
+            case "findIndex":
+              return `${obj}${dot}indexOfFirst(${args[0]}).toDouble()`;
+            case "findLastIndex":
+              return `${obj}${dot}indexOfLast(${args[0]}).toDouble()`;
+            case "at":
+              return `kilnArrayAt(${obj}, ${args[0]})`;
             case "sort":
               return `kilnArraySort(${obj}, ${args[0]})`;
+            case "toSorted":
+              return `kilnArrayToSorted(${obj}, ${args[0]})`;
+            case "toReversed":
+              return `${obj}${dot}asReversed()${dot}toMutableList()`;
             case "some":
               return `${obj}${dot}any(${args[0]})`;
             case "every":
               return `${obj}${dot}all(${args[0]})`;
             case "includes":
-              return `${obj}${dot}any { kilnSameValueZero(it, ${args[0]}) }`;
+              return `kilnArrayIncludes(${obj}, ${args.join(", ")})`;
             case "indexOf":
-              return `${obj}${dot}indexOfFirst { kilnStrictEq(it, ${args[0]}) }.toDouble()`;
+              return `kilnArrayIndexOf(${obj}, ${args.join(", ")})`;
+            case "lastIndexOf":
+              return `kilnArrayLastIndexOf(${obj}, ${args.join(", ")})`;
             case "push":
               return `run { ${obj}.add(${args[0]}); ${obj}.size.toDouble() }`;
             case "pop":
@@ -562,7 +782,7 @@ export function emitKotlinModule(
             case "slice":
               return `kilnArraySlice(${obj}${args.length ? ", " + args.join(", ") : ""})`;
             case "concat":
-              return `(${obj} + ${args[0]}).toMutableList()`;
+              return `kilnArrayConcat(${obj}${args.length ? ", " + args.join(", ") : ""})`;
             case "join":
               return `kilnArrayJoin(${obj}${args.length ? ", " + args[0] : ""})`;
             case "forEach":
@@ -580,6 +800,7 @@ export function emitKotlinModule(
             case "clear": return `${obj}${dot}clear()`;
             case "keys": return `${obj}${dot}keys.toMutableList()`;
             case "values": return `${obj}${dot}values.toMutableList()`;
+            case "entries": return `${obj}${dot}entries.map { Pair(it.key, it.value) }.toMutableList()`;
           }
         }
         if (e.receiverKind === "set") {
@@ -593,15 +814,26 @@ export function emitKotlinModule(
         }
         if (e.receiverKind === "string") {
           switch (e.method) {
-            case "trim": return `${obj}${dot}trim()`;
-            case "toLowerCase": return `${obj}${dot}lowercase()`;
-            case "toUpperCase": return `${obj}${dot}uppercase()`;
-            case "startsWith": return `${obj}${dot}startsWith(${args[0]})`;
-            case "endsWith": return `${obj}${dot}endsWith(${args[0]})`;
-            case "includes": return `${obj}${dot}contains(${args[0]})`;
-            case "indexOf": return `${obj}${dot}indexOf(${args[0]}).toDouble()`;
+            case "trim": return `kilnStringTrim(${obj})`;
+            case "trimStart": return `kilnStringTrimStart(${obj})`;
+            case "trimEnd": return `kilnStringTrimEnd(${obj})`;
+            case "toLowerCase": return `kilnStringToLowerCase(${obj})`;
+            case "toUpperCase": return `kilnStringToUpperCase(${obj})`;
+            case "startsWith": return `kilnStringStartsWith(${obj}, ${args.join(", ")})`;
+            case "endsWith": return `kilnStringEndsWith(${obj}, ${args.join(", ")})`;
+            case "includes": return `kilnStringIncludes(${obj}, ${args.join(", ")})`;
+            case "indexOf": return `kilnStringIndexOf(${obj}, ${args.join(", ")})`;
+            case "lastIndexOf": return `kilnStringLastIndexOf(${obj}, ${args.join(", ")})`;
             case "slice": return `kilnStringSlice(${obj}${args.length ? ", " + args.join(", ") : ""})`;
-            case "split": return `kilnStringSplit(${obj}, ${args[0]})`;
+            case "substring": return `kilnStringSubstring(${obj}, ${args.join(", ")})`;
+            case "split": return `kilnStringSplit(${obj}, ${args.join(", ")})`;
+            case "replace": return `kilnStringReplace(${obj}, ${args[0]}, ${args[1]})`;
+            case "replaceAll": return `kilnStringReplaceAll(${obj}, ${args[0]}, ${args[1]})`;
+            case "padStart": return `kilnStringPadStart(${obj}, ${args.join(", ")})`;
+            case "padEnd": return `kilnStringPadEnd(${obj}, ${args.join(", ")})`;
+            case "at": return `kilnStringAt(${obj}, ${args[0]})`;
+            case "repeat": return `kilnStringRepeat(${obj}, ${args[0]})`;
+            case "localeCompare": return `kilnLocaleCompare(${obj}, ${args[0]})`;
           }
         }
         if (e.receiverKind === "abortController" && e.method === "abort") {
@@ -803,7 +1035,12 @@ export function emitKotlinModule(
           if (c.test === null) {
             pendingHasDefault = true;
           } else if (stmt.unionSwitch && c.variantRecordName) {
-            const pat = c.variantRecordName === "KilnSettledFulfilled" ? "KilnSettledFulfilled<*>" : ktIdent(c.variantRecordName);
+            const pat =
+              c.variantRecordName === "KilnSettledFulfilled"
+                ? "KilnSettledFulfilled<*>"
+                : c.variantRecordName === "KilnJsonOk"
+                  ? "KilnJsonOk<*>"
+                  : ktIdent(c.variantRecordName);
             pendingPatterns.push(`is ${pat}`);
           } else {
             pendingPatterns.push(emitExpr(c.test, { ...ctx, directAwait: false }));

@@ -12,14 +12,20 @@ import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.math.BigDecimal
 import java.util.Collections
+import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.exp
 import kotlin.math.floor
+import kotlin.math.ln
+import kotlin.math.pow
 import kotlin.math.round
+import kotlin.math.sign
+import kotlin.math.sqrt
 import kotlin.math.truncate
 
 /** Typed wrapper for any profile value thrown via TS `throw expr`. */
@@ -197,6 +203,116 @@ fun kilnMathRound(v: Double): Double {
 }
 fun kilnMathAbs(v: Double): Double = abs(v)
 fun kilnMathTrunc(v: Double): Double = truncate(v)
+fun kilnMathSign(v: Double): Double = when {
+    v.isNaN() -> Double.NaN
+    v == 0.0 -> v // preserves +0.0 and -0.0
+    v > 0.0 -> 1.0
+    else -> -1.0
+}
+fun kilnMathSqrt(v: Double): Double = sqrt(v)
+fun kilnMathPow(base: Double, exponent: Double): Double {
+    if (exponent.isNaN()) return Double.NaN
+    if (exponent == 0.0) return 1.0
+    if (base.isNaN()) return Double.NaN
+    if (abs(base) == 1.0 && exponent.isInfinite()) return Double.NaN
+    return base.pow(exponent)
+}
+fun kilnMathLog(v: Double): Double = ln(v)
+fun kilnMathExp(v: Double): Double = exp(v)
+fun kilnMathClz32(v: Double): Double {
+    val u = if (v.isNaN() || v.isInfinite() || v == 0.0) 0 else v.toLong().toInt()
+    return Integer.numberOfLeadingZeros(u).toDouble()
+}
+
+private fun isJsWhitespace(ch: Char): Boolean = when (ch) {
+    '\u0009', '\u000A', '\u000B', '\u000C', '\u000D', ' ',
+    '\u00A0', '\u1680', '\u2000', '\u2001', '\u2002', '\u2003',
+    '\u2004', '\u2005', '\u2006', '\u2007', '\u2008', '\u2009',
+    '\u200A', '\u2028', '\u2029', '\u202F', '\u205F', '\u3000', '\uFEFF' -> true
+    else -> false
+}
+
+fun kilnParseInt(s: String, radixArg: Double? = null): Double {
+    var i = 0
+    val len = s.length
+    while (i < len && isJsWhitespace(s[i])) i++
+    if (i >= len) return Double.NaN
+    var sign = 1.0
+    if (s[i] == '-') {
+        sign = -1.0
+        i++
+    } else if (s[i] == '+') {
+        i++
+    }
+    var r = if (radixArg == null || radixArg.isNaN() || radixArg.isInfinite()) 0 else (radixArg.toLong().toInt())
+    var stripPrefix = true
+    if (r != 0) {
+        if (r < 2 || r > 36) return Double.NaN
+        if (r != 16) stripPrefix = false
+    } else {
+        r = 10
+    }
+    if (stripPrefix && i + 1 < len && s[i] == '0' && (s[i + 1] == 'x' || s[i + 1] == 'X')) {
+        r = 16
+        i += 2
+    }
+    var acc = 0.0
+    var hasDigit = false
+    while (i < len) {
+        val c = s[i]
+        val d = when (c) {
+            in '0'..'9' -> c - '0'
+            in 'a'..'z' -> c - 'a' + 10
+            in 'A'..'Z' -> c - 'A' + 10
+            else -> -1
+        }
+        if (d < 0 || d >= r) break
+        hasDigit = true
+        acc = acc * r + d
+        i++
+    }
+    if (!hasDigit) return Double.NaN
+    return if (acc == 0.0 && sign < 0.0) -0.0 else sign * acc
+}
+
+fun kilnParseFloat(s: String): Double {
+    var i = 0
+    val len = s.length
+    while (i < len && isJsWhitespace(s[i])) i++
+    if (i >= len) return Double.NaN
+    val start = i
+    var sign = 1.0
+    if (s[i] == '-') {
+        sign = -1.0
+        i++
+    } else if (s[i] == '+') {
+        i++
+    }
+    if (s.startsWith("Infinity", i)) return sign * Double.POSITIVE_INFINITY
+    var hasDigits = false
+    while (i < len && s[i] in '0'..'9') {
+        hasDigits = true
+        i++
+    }
+    if (i < len && s[i] == '.') {
+        i++
+        while (i < len && s[i] in '0'..'9') {
+            hasDigits = true
+            i++
+        }
+    }
+    if (!hasDigits) return Double.NaN
+    var end = i
+    if (i < len && (s[i] == 'e' || s[i] == 'E')) {
+        var j = i + 1
+        if (j < len && (s[j] == '+' || s[j] == '-')) j++
+        val expStart = j
+        while (j < len && s[j] in '0'..'9') j++
+        if (j > expStart) end = j
+    }
+    val sub = s.substring(start, end)
+    return sub.toDoubleOrNull() ?: Double.NaN
+}
 fun kilnMathMin(vararg values: Double): Double {
     if (values.isEmpty()) return Double.POSITIVE_INFINITY
     var acc = values[0]
@@ -502,7 +618,485 @@ fun kilnStringSlice(s: String, start: Double? = null, end: Double? = null): Stri
     return if (from >= to) "" else s.substring(from, to)
 }
 
-fun kilnStringSplit(s: String, sep: String): MutableList<String> {
-    if (sep.isEmpty()) return s.map { it.toString() }.toMutableList()
-    return s.split(sep).toMutableList()
+fun kilnStringSubstring(s: String, start: Double, end: Double? = null): String {
+    val len = s.length
+    val sInt = if (start.isNaN()) 0 else start.toInt().coerceIn(0, len)
+    val eInt = if (end == null) len else if (end.isNaN()) 0 else end.toInt().coerceIn(0, len)
+    val from = minOf(sInt, eInt)
+    val to = maxOf(sInt, eInt)
+    return s.substring(from, to)
+}
+
+fun kilnStringSplit(s: String, sep: String, limit: Double? = null): MutableList<String> {
+    val lim = if (limit == null) Int.MAX_VALUE else if (limit.isNaN() || limit <= 0.0) 0 else limit.toLong().coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    if (lim == 0) return mutableListOf()
+    if (sep.isEmpty()) {
+        val count = minOf(s.length, lim)
+        val out = ArrayList<String>(count)
+        for (i in 0 until count) out.add(s[i].toString())
+        return out
+    }
+    val parts = s.split(sep)
+    return if (parts.size > lim) parts.subList(0, lim).toMutableList() else parts.toMutableList()
+}
+
+fun kilnStringTrim(s: String): String {
+    var start = 0
+    var end = s.length
+    while (start < end && isJsWhitespace(s[start])) start++
+    while (end > start && isJsWhitespace(s[end - 1])) end--
+    return s.substring(start, end)
+}
+
+fun kilnStringTrimStart(s: String): String {
+    var start = 0
+    val end = s.length
+    while (start < end && isJsWhitespace(s[start])) start++
+    return s.substring(start, end)
+}
+
+fun kilnStringTrimEnd(s: String): String {
+    var end = s.length
+    while (end > 0 && isJsWhitespace(s[end - 1])) end--
+    return s.substring(0, end)
+}
+
+fun kilnStringReplace(s: String, search: String, replacement: String): String {
+    if (search.isEmpty()) return replacement + s
+    val idx = s.indexOf(search)
+    if (idx < 0) return s
+    return s.substring(0, idx) + replacement + s.substring(idx + search.length)
+}
+
+fun kilnStringReplaceAll(s: String, search: String, replacement: String): String {
+    if (search.isEmpty()) {
+        val sb = StringBuilder(s.length + replacement.length * (s.length + 1))
+        sb.append(replacement)
+        for (i in s.indices) {
+            sb.append(s[i])
+            sb.append(replacement)
+        }
+        return sb.toString()
+    }
+    return s.replace(search, replacement)
+}
+
+fun kilnStringStartsWith(s: String, search: String, position: Double? = null): Boolean {
+    val pos = if (position == null || position.isNaN()) 0 else position.toInt().coerceIn(0, s.length)
+    return s.startsWith(search, startIndex = pos)
+}
+
+fun kilnStringEndsWith(s: String, search: String, endPosition: Double? = null): Boolean {
+    val end = if (endPosition == null) s.length else if (endPosition.isNaN()) 0 else endPosition.toInt().coerceIn(0, s.length)
+    val start = end - search.length
+    if (start < 0) return false
+    return s.regionMatches(start, search, 0, search.length)
+}
+
+fun kilnStringIncludes(s: String, search: String, position: Double? = null): Boolean {
+    val pos = if (position == null || position.isNaN()) 0 else position.toInt().coerceIn(0, s.length)
+    return s.indexOf(search, startIndex = pos) >= 0
+}
+
+fun kilnStringIndexOf(s: String, search: String, position: Double? = null): Double {
+    val pos = if (position == null || position.isNaN()) 0 else position.toInt().coerceIn(0, s.length)
+    return s.indexOf(search, startIndex = pos).toDouble()
+}
+
+fun kilnStringLastIndexOf(s: String, search: String, position: Double? = null): Double {
+    if (position == null || position.isNaN()) return s.lastIndexOf(search).toDouble()
+    val pos = position.toInt().coerceIn(0, s.length)
+    return s.lastIndexOf(search, startIndex = pos).toDouble()
+}
+
+fun kilnStringPadStart(s: String, targetLength: Double, padString: String = " "): String {
+    val target = if (targetLength.isNaN() || targetLength <= s.length) return s else targetLength.toInt()
+    if (padString.isEmpty()) return s
+    val needed = target - s.length
+    val sb = StringBuilder(target)
+    while (sb.length < needed) {
+        val rem = needed - sb.length
+        if (rem >= padString.length) sb.append(padString) else sb.append(padString, 0, rem)
+    }
+    sb.append(s)
+    return sb.toString()
+}
+
+fun kilnStringPadEnd(s: String, targetLength: Double, padString: String = " "): String {
+    val target = if (targetLength.isNaN() || targetLength <= s.length) return s else targetLength.toInt()
+    if (padString.isEmpty()) return s
+    val sb = StringBuilder(target)
+    sb.append(s)
+    while (sb.length < target) {
+        val rem = target - sb.length
+        if (rem >= padString.length) sb.append(padString) else sb.append(padString, 0, rem)
+    }
+    return sb.toString()
+}
+
+fun kilnStringAt(s: String, index: Double): String? {
+    val raw = if (index.isNaN()) 0 else index.toInt()
+    val idx = if (raw < 0) s.length + raw else raw
+    return if (idx in 0 until s.length) s[idx].toString() else null
+}
+
+fun kilnStringRepeat(s: String, count: Double): String {
+    if (count.isNaN() || count == 0.0) return ""
+    if (count < 0.0 || count.isInfinite()) throw KilnThrownException(KilnError("RangeError: Invalid count value"))
+    return s.repeat(count.toInt())
+}
+
+fun kilnStringToLowerCase(s: String): String = s.lowercase(Locale.ROOT)
+fun kilnStringToUpperCase(s: String): String = s.uppercase(Locale.ROOT)
+
+fun kilnLocaleCompare(a: String, b: String): Double {
+    val al = a.lowercase(Locale.ROOT)
+    val bl = b.lowercase(Locale.ROOT)
+    val cmpLower = al.compareTo(bl)
+    if (cmpLower != 0) return if (cmpLower < 0) -1.0 else 1.0
+    val cmpExact = a.compareTo(b)
+    return when {
+        cmpExact < 0 -> -1.0
+        cmpExact > 0 -> 1.0
+        else -> 0.0
+    }
+}
+
+fun <T> kilnArrayAt(list: List<T>, index: Double): T? {
+    val raw = if (index.isNaN()) 0 else index.toInt()
+    val idx = if (raw < 0) list.size + raw else raw
+    return if (idx in 0 until list.size) list[idx] else null
+}
+
+fun <T> kilnArrayIncludes(list: List<T>, value: T, fromIndex: Double? = null): Boolean {
+    val len = list.size
+    val raw = if (fromIndex == null || fromIndex.isNaN()) 0 else fromIndex.toInt()
+    val start = (if (raw < 0) len + raw else raw).coerceAtLeast(0)
+    for (i in start until len) {
+        if (kilnSameValueZero(list[i], value)) return true
+    }
+    return false
+}
+
+fun <T> kilnArrayIndexOf(list: List<T>, value: T, fromIndex: Double? = null): Double {
+    val len = list.size
+    val raw = if (fromIndex == null || fromIndex.isNaN()) 0 else fromIndex.toInt()
+    val start = (if (raw < 0) len + raw else raw).coerceAtLeast(0)
+    for (i in start until len) {
+        if (kilnStrictEq(list[i], value)) return i.toDouble()
+    }
+    return -1.0
+}
+
+fun <T> kilnArrayLastIndexOf(list: List<T>, value: T, fromIndex: Double? = null): Double {
+    val len = list.size
+    if (len == 0) return -1.0
+    val raw = if (fromIndex == null) len - 1 else if (fromIndex.isNaN()) 0 else fromIndex.toInt()
+    val start = (if (raw < 0) len + raw else raw).coerceAtMost(len - 1)
+    for (i in start downTo 0) {
+        if (kilnStrictEq(list[i], value)) return i.toDouble()
+    }
+    return -1.0
+}
+
+fun <T> kilnArrayToSorted(list: List<T>, cmp: (T, T) -> Double): MutableList<T> =
+    kilnArraySort(list.toMutableList(), cmp)
+
+fun <T> kilnArrayConcat(base: List<T>, vararg others: List<T>): MutableList<T> {
+    val out = base.toMutableList()
+    for (other in others) out.addAll(other)
+    return out
+}
+
+fun <V> kilnObjectFromEntries(entries: Iterable<Pair<String, V>>): LinkedHashMap<String, V> {
+    val out = LinkedHashMap<String, V>()
+    for ((k, v) in entries) out[k] = v
+    return out
+}
+
+fun <V> kilnObjectFromEntries(map: Map<String, V>): LinkedHashMap<String, V> {
+    val out = LinkedHashMap<String, V>()
+    for ((k, v) in map) out[k] = v
+    return out
+}
+
+// ---------------------------------------------------------------------------
+// Typed Schema JSON Decoder / Encoder (zero external dependencies, no payload leaks)
+// ---------------------------------------------------------------------------
+
+sealed interface KilnJsonResult<out T> {
+    val ok: Boolean
+}
+
+data class KilnJsonOk<T>(val value: T, override val ok: Boolean = true) : KilnJsonResult<T>
+data class KilnJsonErr(val error: String, override val ok: Boolean = false) : KilnJsonResult<Nothing>
+
+class KilnJsonValidationException(val code: String) : RuntimeException(code)
+
+sealed interface KilnJsonValue
+data object KilnJsonNull : KilnJsonValue
+data class KilnJsonBool(val value: Boolean) : KilnJsonValue
+data class KilnJsonNum(val value: Double) : KilnJsonValue
+data class KilnJsonStr(val value: String) : KilnJsonValue
+data class KilnJsonArr(val items: List<KilnJsonValue>) : KilnJsonValue
+data class KilnJsonObj(val fields: LinkedHashMap<String, KilnJsonValue>) : KilnJsonValue
+
+private class KilnJsonParser(private val text: String) {
+    private var pos = 0
+
+    fun parse(): KilnJsonValue {
+        skipWs()
+        val v = parseValue()
+        skipWs()
+        if (pos != text.length) throw KilnJsonValidationException("invalid_json")
+        return v
+    }
+
+    private fun skipWs() {
+        while (pos < text.length) {
+            val c = text[pos]
+            if (c == ' ' || c == '\t' || c == '\n' || c == '\r') pos++ else break
+        }
+    }
+
+    private fun parseValue(): KilnJsonValue {
+        if (pos >= text.length) throw KilnJsonValidationException("invalid_json")
+        return when (text[pos]) {
+            '{' -> parseObject()
+            '[' -> parseArray()
+            '"' -> KilnJsonStr(parseString())
+            't' -> {
+                if (!text.startsWith("true", pos)) throw KilnJsonValidationException("invalid_json")
+                pos += 4
+                KilnJsonBool(true)
+            }
+            'f' -> {
+                if (!text.startsWith("false", pos)) throw KilnJsonValidationException("invalid_json")
+                pos += 5
+                KilnJsonBool(false)
+            }
+            'n' -> {
+                if (!text.startsWith("null", pos)) throw KilnJsonValidationException("invalid_json")
+                pos += 4
+                KilnJsonNull
+            }
+            '-', in '0'..'9' -> KilnJsonNum(parseNumber())
+            else -> throw KilnJsonValidationException("invalid_json")
+        }
+    }
+
+    private fun parseObject(): KilnJsonObj {
+        pos++ // '{'
+        val map = LinkedHashMap<String, KilnJsonValue>()
+        skipWs()
+        if (pos < text.length && text[pos] == '}') {
+            pos++
+            return KilnJsonObj(map)
+        }
+        while (true) {
+            skipWs()
+            if (pos >= text.length || text[pos] != '"') throw KilnJsonValidationException("invalid_json")
+            val key = parseString()
+            skipWs()
+            if (pos >= text.length || text[pos] != ':') throw KilnJsonValidationException("invalid_json")
+            pos++
+            skipWs()
+            map[key] = parseValue()
+            skipWs()
+            if (pos >= text.length) throw KilnJsonValidationException("invalid_json")
+            when (text[pos]) {
+                ',' -> pos++
+                '}' -> {
+                    pos++
+                    return KilnJsonObj(map)
+                }
+                else -> throw KilnJsonValidationException("invalid_json")
+            }
+        }
+    }
+
+    private fun parseArray(): KilnJsonArr {
+        pos++ // '['
+        val list = ArrayList<KilnJsonValue>()
+        skipWs()
+        if (pos < text.length && text[pos] == ']') {
+            pos++
+            return KilnJsonArr(list)
+        }
+        while (true) {
+            skipWs()
+            list.add(parseValue())
+            skipWs()
+            if (pos >= text.length) throw KilnJsonValidationException("invalid_json")
+            when (text[pos]) {
+                ',' -> pos++
+                ']' -> {
+                    pos++
+                    return KilnJsonArr(list)
+                }
+                else -> throw KilnJsonValidationException("invalid_json")
+            }
+        }
+    }
+
+    private fun parseString(): String {
+        pos++ // '"'
+        val sb = StringBuilder()
+        while (pos < text.length) {
+            val c = text[pos++]
+            when (c) {
+                '"' -> return sb.toString()
+                '\\' -> {
+                    if (pos >= text.length) throw KilnJsonValidationException("invalid_json")
+                    when (val esc = text[pos++]) {
+                        '"' -> sb.append('"')
+                        '\\' -> sb.append('\\')
+                        '/' -> sb.append('/')
+                        'b' -> sb.append('\b')
+                        'f' -> sb.append('\u000C')
+                        'n' -> sb.append('\n')
+                        'r' -> sb.append('\r')
+                        't' -> sb.append('\t')
+                        'u' -> {
+                            if (pos + 4 > text.length) throw KilnJsonValidationException("invalid_json")
+                            val hex = text.substring(pos, pos + 4)
+                            val code = hex.toIntOrNull(16) ?: throw KilnJsonValidationException("invalid_json")
+                            sb.append(code.toChar())
+                            pos += 4
+                        }
+                        else -> throw KilnJsonValidationException("invalid_json")
+                    }
+                }
+                else -> {
+                    if (c.code < 0x20) throw KilnJsonValidationException("invalid_json")
+                    sb.append(c)
+                }
+            }
+        }
+        throw KilnJsonValidationException("invalid_json")
+    }
+
+    private fun parseNumber(): Double {
+        val start = pos
+        if (text[pos] == '-') pos++
+        if (pos >= text.length) throw KilnJsonValidationException("invalid_json")
+        if (text[pos] == '0') {
+            pos++
+        } else if (text[pos] in '1'..'9') {
+            while (pos < text.length && text[pos] in '0'..'9') pos++
+        } else {
+            throw KilnJsonValidationException("invalid_json")
+        }
+        if (pos < text.length && text[pos] == '.') {
+            pos++
+            if (pos >= text.length || text[pos] !in '0'..'9') throw KilnJsonValidationException("invalid_json")
+            while (pos < text.length && text[pos] in '0'..'9') pos++
+        }
+        if (pos < text.length && (text[pos] == 'e' || text[pos] == 'E')) {
+            pos++
+            if (pos < text.length && (text[pos] == '+' || text[pos] == '-')) pos++
+            if (pos >= text.length || text[pos] !in '0'..'9') throw KilnJsonValidationException("invalid_json")
+            while (pos < text.length && text[pos] in '0'..'9') pos++
+        }
+        val num = text.substring(start, pos).toDoubleOrNull() ?: throw KilnJsonValidationException("invalid_json")
+        if (!num.isFinite()) throw KilnJsonValidationException("invalid_json")
+        return num
+    }
+}
+
+fun <T> kilnJsonDecode(text: String, validate: (KilnJsonValue) -> T): KilnJsonResult<T> {
+    val parsed = try {
+        KilnJsonParser(text).parse()
+    } catch (_: KilnJsonValidationException) {
+        return KilnJsonErr("invalid_json")
+    }
+    return try {
+        KilnJsonOk(validate(parsed))
+    } catch (e: KilnJsonValidationException) {
+        KilnJsonErr(e.code)
+    }
+}
+
+fun kilnJsonExpectString(v: KilnJsonValue, path: String): String =
+    (v as? KilnJsonStr)?.value ?: throw KilnJsonValidationException("expected_string:$path")
+
+fun kilnJsonExpectNumber(v: KilnJsonValue, path: String): Double {
+    val n = (v as? KilnJsonNum)?.value ?: throw KilnJsonValidationException("expected_number:$path")
+    if (!n.isFinite()) throw KilnJsonValidationException("expected_number:$path")
+    return n
+}
+
+fun kilnJsonExpectInt(v: KilnJsonValue, path: String): Int {
+    val n = (v as? KilnJsonNum)?.value ?: throw KilnJsonValidationException("expected_int:$path")
+    if (!n.isFinite() || n != truncate(n) || n < Int.MIN_VALUE.toDouble() || n > Int.MAX_VALUE.toDouble()) {
+        throw KilnJsonValidationException("expected_int:$path")
+    }
+    return n.toInt()
+}
+
+fun kilnJsonExpectBoolean(v: KilnJsonValue, path: String): Boolean =
+    (v as? KilnJsonBool)?.value ?: throw KilnJsonValidationException("expected_boolean:$path")
+
+fun kilnJsonExpectObject(v: KilnJsonValue, path: String): LinkedHashMap<String, KilnJsonValue> =
+    (v as? KilnJsonObj)?.fields ?: throw KilnJsonValidationException("expected_object:$path")
+
+fun <T> kilnJsonExpectArray(v: KilnJsonValue, path: String, item: (KilnJsonValue, String) -> T): MutableList<T> {
+    val arr = (v as? KilnJsonArr)?.items ?: throw KilnJsonValidationException("expected_array:$path")
+    return arr.mapIndexed { i, el -> item(el, "$path[$i]") }.toMutableList()
+}
+
+fun <V> kilnJsonExpectDict(v: KilnJsonValue, path: String, item: (KilnJsonValue, String) -> V): LinkedHashMap<String, V> {
+    val obj = kilnJsonExpectObject(v, path)
+    val out = LinkedHashMap<String, V>()
+    for ((k, valItem) in obj) {
+        out[k] = item(valItem, "$path.$k")
+    }
+    return out
+}
+
+fun kilnJsonExpectField(obj: LinkedHashMap<String, KilnJsonValue>, field: String, path: String): KilnJsonValue =
+    obj[field] ?: throw KilnJsonValidationException("missing_field:$path")
+
+fun kilnJsonExpectLiteralStr(v: KilnJsonValue, expected: String, path: String): String {
+    val s = (v as? KilnJsonStr)?.value
+    if (s != expected) throw KilnJsonValidationException("expected_literal:$path")
+    return s
+}
+
+fun kilnJsonExpectLiteralNum(v: KilnJsonValue, expected: Double, path: String): Double {
+    val n = (v as? KilnJsonNum)?.value
+    if (n != expected) throw KilnJsonValidationException("expected_literal:$path")
+    return n
+}
+
+fun kilnJsonExpectLiteralBool(v: KilnJsonValue, expected: Boolean, path: String): Boolean {
+    val b = (v as? KilnJsonBool)?.value
+    if (b != expected) throw KilnJsonValidationException("expected_literal:$path")
+    return b
+}
+
+fun kilnJsonQuoteString(s: String): String = buildString(s.length + 2) {
+    append('"')
+    for (c in s) {
+        when (c) {
+            '"' -> append("\\\"")
+            '\\' -> append("\\\\")
+            '\b' -> append("\\b")
+            '\u000C' -> append("\\f")
+            '\n' -> append("\\n")
+            '\r' -> append("\\r")
+            '\t' -> append("\\t")
+            else -> if (c.code < 0x20) append("\\u%04x".format(Locale.ROOT, c.code)) else append(c)
+        }
+    }
+    append('"')
+}
+
+fun kilnJsonEncodePrimitive(v: Any?): String = when (v) {
+    null -> "null"
+    is String -> kilnJsonQuoteString(v)
+    is Boolean -> if (v) "true" else "false"
+    is Int -> v.toString()
+    is Double -> if (v.isFinite()) kilnFormatNumber(v) else "null"
+    else -> kilnJsonQuoteString(kilnToString(v))
 }

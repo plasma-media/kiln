@@ -18,5 +18,10 @@ export const KILN_LOGIC_DTS = `declare module "@kiln/logic" {
   export function withAbort<T>(signal: AbortSignal, fn: () => Promise<T>): Promise<T>;
   export function withScopeAbort<T>(fn: (signal: AbortSignal) => Promise<T>): Promise<T>;
   export function errorMessage(value: unknown): string;
+  export type JsonResult<T> =
+    | { ok: true; value: T }
+    | { ok: false; error: string };
+  export function jsonDecode<T>(text: string): JsonResult<T>;
+  export function jsonEncode<T>(value: T): string;
 }
 `;

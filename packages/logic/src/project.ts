@@ -35,7 +35,7 @@ export function analyzeLogicSources(
             strict: true,
             noEmit: true,
             skipLibCheck: true,
-            lib: ["es2022", "dom"],
+            lib: ["es2023", "dom"],
           },
           include: ["kiln-logic.d.ts", "src/**/*.ts"],
         },

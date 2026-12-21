@@ -32,7 +32,88 @@ export function emitJsModule(
   const lines: string[] = [];
   const mappings: LineMapping[] = [];
   const usedHelpers = new Set<string>();
+  const recordById = new Map(mod.records.map(r => [r.id, r]));
+  const unionById = new Map(mod.unions.map(u => [u.id, u]));
   let tempCounter = 0;
+
+  function emitJsJsonDecoder(t: import("./ir.ts").LogicType, vExpr: string, pathExpr: string): string {
+    switch (t.kind) {
+      case "string":
+        return `${helper("kilnJsonExpectString")}(${vExpr}, ${pathExpr})`;
+      case "number":
+        return `${helper("kilnJsonExpectNumber")}(${vExpr}, ${pathExpr})`;
+      case "int":
+        return `${helper("kilnJsonExpectInt")}(${vExpr}, ${pathExpr})`;
+      case "boolean":
+        return `${helper("kilnJsonExpectBoolean")}(${vExpr}, ${pathExpr})`;
+      case "null":
+        return `(${vExpr} === null ? null : (() => { throw new ${helper("KilnJsonValidationError")}(\`expected_null:\${${pathExpr}}\`); })())`;
+      case "literal":
+        return `${helper("kilnJsonExpectLiteral")}(${vExpr}, ${JSON.stringify(t.value)}, ${pathExpr})`;
+      case "literalUnion": {
+        const tmp = `__jlu_${++tempCounter}`;
+        const checkFn = t.base === "string" ? helper("kilnJsonExpectString") : t.base === "number" ? helper("kilnJsonExpectNumber") : helper("kilnJsonExpectBoolean");
+        const allowed = JSON.stringify(t.values);
+        return `((${tmp}) => { if (!${allowed}.includes(${tmp})) throw new ${helper("KilnJsonValidationError")}(\`expected_literal:\${${pathExpr}}\`); return ${tmp}; })(${checkFn}(${vExpr}, ${pathExpr}))`;
+      }
+      case "nullable": {
+        const tmp = `__jn_${++tempCounter}`;
+        return `((${tmp}) => (${tmp} === null ? null : ${emitJsJsonDecoder(t.inner, tmp, pathExpr)}))(${vExpr})`;
+      }
+      case "array": {
+        const elVar = `__je_${++tempCounter}`;
+        const pVar = `__jp_${++tempCounter}`;
+        return `${helper("kilnJsonExpectArray")}(${vExpr}, ${pathExpr}, (${elVar}, ${pVar}) => ${emitJsJsonDecoder(t.element, elVar, pVar)})`;
+      }
+      case "dict": {
+        const elVar = `__jd_${++tempCounter}`;
+        const pVar = `__jp_${++tempCounter}`;
+        return `${helper("kilnJsonExpectDict")}(${vExpr}, ${pathExpr}, (${elVar}, ${pVar}) => ${emitJsJsonDecoder(t.value, elVar, pVar)})`;
+      }
+      case "record": {
+        const rec = recordById.get(t.id);
+        const order = rec?.declFieldOrder ?? t.fields.map(f => f.name);
+        const fieldMap = new Map((rec?.fields ?? t.fields).map(f => [f.name, f]));
+        const objVar = `__jo_${++tempCounter}`;
+        const props = order.map(name => {
+          const f = fieldMap.get(name)!;
+          const fPath = `(${pathExpr} + ${JSON.stringify("." + name)})`;
+          if (f.optional) {
+            const innerTy = f.type.kind === "nullable" ? f.type.inner : f.type;
+            const fTmp = `__jf_${++tempCounter}`;
+            return `${JSON.stringify(name)}: ((${fTmp}) => (${fTmp} === undefined || ${fTmp} === null ? null : ${emitJsJsonDecoder(innerTy, fTmp, fPath)}))(${objVar}[${JSON.stringify(name)}])`;
+          }
+          const rawField = `${helper("kilnJsonExpectField")}(${objVar}, ${JSON.stringify(name)}, ${fPath})`;
+          return `${JSON.stringify(name)}: ${emitJsJsonDecoder(f.type, rawField, fPath)}`;
+        });
+        return `((${objVar}) => ({ ${props.join(", ")} }))(${helper("kilnJsonExpectObject")}(${vExpr}, ${pathExpr}))`;
+      }
+      case "union": {
+        const u = unionById.get(t.id);
+        if (!u) return `(() => { throw new ${helper("KilnJsonValidationError")}(\`unknown_variant:\${${pathExpr}}\`); })()`;
+        const objVar = `__ju_${++tempCounter}`;
+        const tagVar = `__jt_${++tempCounter}`;
+        const discPath = `(${pathExpr} + ${JSON.stringify("." + u.discriminant)})`;
+        const firstTag = u.variants[0]?.tagValue;
+        const expectTag =
+          typeof firstTag === "string"
+            ? helper("kilnJsonExpectString")
+            : typeof firstTag === "number"
+              ? helper("kilnJsonExpectNumber")
+              : helper("kilnJsonExpectBoolean");
+        const branches = u.variants
+          .map(v => {
+            const rec = recordById.get(v.recordId);
+            const recTy: import("./ir.ts").LogicType = { kind: "record", id: v.recordId, name: v.recordName, typeArgs: t.typeArgs, fields: rec?.fields ?? [] };
+            return `if (${tagVar} === ${JSON.stringify(v.tagValue)}) return ${emitJsJsonDecoder(recTy, objVar, pathExpr)};`;
+          })
+          .join(" ");
+        return `((${objVar}) => { const ${tagVar} = ${expectTag}(${helper("kilnJsonExpectField")}(${objVar}, ${JSON.stringify(u.discriminant)}, ${discPath}), ${discPath}); ${branches} throw new ${helper("KilnJsonValidationError")}(\`unknown_variant:\${${discPath}}\`); })(${helper("kilnJsonExpectObject")}(${vExpr}, ${pathExpr}))`;
+      }
+      default:
+        return `(() => { throw new ${helper("KilnJsonValidationError")}(\`unsupported_type:\${${pathExpr}}\`); })()`;
+    }
+  }
 
   function pushLine(text: string, span?: { file: string; start: number }): void {
     const genLine = lines.length;
@@ -144,14 +225,32 @@ export function emitJsModule(
             case "numberIsNaN": return `Number.isNaN(${args[0]})`;
             case "numberIsFinite": return `Number.isFinite(${args[0]})`;
             case "numberIsInteger": return `Number.isInteger(${args[0]})`;
+            case "parseInt": return `Number.parseInt(${args.join(", ")})`;
+            case "parseFloat": return `Number.parseFloat(${args[0]})`;
             case "mathFloor": return `Math.floor(${args[0]})`;
             case "mathCeil": return `Math.ceil(${args[0]})`;
             case "mathRound": return `Math.round(${args[0]})`;
             case "mathAbs": return `Math.abs(${args[0]})`;
             case "mathTrunc": return `Math.trunc(${args[0]})`;
+            case "mathSign": return `Math.sign(${args[0]})`;
+            case "mathSqrt": return `Math.sqrt(${args[0]})`;
+            case "mathPow": return `Math.pow(${args[0]}, ${args[1]})`;
+            case "mathLog": return `Math.log(${args[0]})`;
+            case "mathExp": return `Math.exp(${args[0]})`;
+            case "mathClz32": return `Math.clz32(${args[0]})`;
             case "mathMin": return `Math.min(${args.join(", ")})`;
             case "mathMax": return `Math.max(${args.join(", ")})`;
             case "stringFrom": return `String(${args[0]})`;
+            case "objectKeys": return `Object.keys(${args[0]})`;
+            case "objectValues": return `Object.values(${args[0]})`;
+            case "objectEntries": return `Object.entries(${args[0]})`;
+            case "objectFromEntries": return `Object.fromEntries(${args[0]})`;
+            case "jsonDecode": {
+              const targetTy = e.typeArgs[0] ?? (e.type.kind === "jsonResult" ? e.type.value : { kind: "unknown" as const });
+              return `${helper("kilnJsonDecode")}(${args[0]}, (__jv) => ${emitJsJsonDecoder(targetTy, "__jv", '"$"')})`;
+            }
+            case "jsonEncode":
+              return `${helper("kilnJsonEncode")}(${args[0]})`;
             case "promiseAll": return `${helper("kilnPromiseAll")}(${args[0]})`;
             case "promiseRace": return `${helper("kilnPromiseRace")}(${args[0]})`;
             case "promiseAllSettled": return `${helper("kilnPromiseAllSettled")}(${args[0]})`;
@@ -166,14 +265,26 @@ export function emitJsModule(
         if (e.receiverKind === "array" && e.method === "sort") {
           return `${helper("kilnArraySort")}(${obj}, ${args[0]})`;
         }
-        if (e.receiverKind === "array" && e.method === "find") {
-          return `(${obj}${dot}find(${args[0]}) ?? null)`;
+        if (e.receiverKind === "array" && e.method === "toSorted") {
+          return `${helper("kilnArrayToSorted")}(${obj}, ${args[0]})`;
+        }
+        if (e.receiverKind === "array" && (e.method === "find" || e.method === "findLast" || e.method === "at")) {
+          return `(${obj}${dot}${e.method}(${args.join(", ")}) ?? null)`;
         }
         if (e.receiverKind === "array" && e.method === "pop") {
           return `(${obj}${dot}pop() ?? null)`;
         }
         if (e.receiverKind === "map" && e.method === "get") {
           return `(${obj}${dot}get(${args[0]}) ?? null)`;
+        }
+        if (e.receiverKind === "map" && e.method === "entries") {
+          return `Array.from(${obj}${dot}entries())`;
+        }
+        if (e.receiverKind === "string" && e.method === "at") {
+          return `(${obj}${dot}at(${args[0]}) ?? null)`;
+        }
+        if (e.receiverKind === "string" && e.method === "localeCompare") {
+          return `${helper("kilnLocaleCompare")}(${obj}, ${args[0]})`;
         }
         if (e.receiverKind === "abortSignal" && e.method === "throwIfAborted") {
           return `${helper("kilnThrowIfAborted")}(${obj})`;
