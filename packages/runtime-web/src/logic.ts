@@ -185,3 +185,23 @@ export function kilnDeferred<T>(promise: Promise<T>): Promise<T> {
   });
   return promise;
 }
+
+export async function kilnPromiseAll<T>(promises: readonly Promise<T>[]): Promise<T[]> {
+  for (const p of promises) {
+    p.catch(() => {});
+  }
+  return await Promise.all(promises);
+}
+
+export async function kilnPromiseRace<T>(promises: readonly Promise<T>[]): Promise<T> {
+  for (const p of promises) {
+    p.catch(() => {});
+  }
+  return await Promise.race(promises);
+}
+
+export async function kilnPromiseAllSettled<T>(
+  promises: readonly Promise<T>[],
+): Promise<PromiseSettledResult<T>[]> {
+  return await Promise.allSettled(promises);
+}

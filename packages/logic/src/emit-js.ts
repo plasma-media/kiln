@@ -152,6 +152,9 @@ export function emitJsModule(
             case "mathMin": return `Math.min(${args.join(", ")})`;
             case "mathMax": return `Math.max(${args.join(", ")})`;
             case "stringFrom": return `String(${args[0]})`;
+            case "promiseAll": return `${helper("kilnPromiseAll")}(${args[0]})`;
+            case "promiseRace": return `${helper("kilnPromiseRace")}(${args[0]})`;
+            case "promiseAllSettled": return `${helper("kilnPromiseAllSettled")}(${args[0]})`;
           }
         }
         return `${emitExpr(e.callee)}(${args.join(", ")})`;

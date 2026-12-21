@@ -976,24 +976,25 @@ async function work(signal: AbortSignal, log: string[]): Promise<string> {
   }
 }
 
+async function triggerAbort(ms: number, ac: AbortController): Promise<string> {
+  await delay(ms);
+  ac.abort("cancel");
+  return "triggered";
+}
+
 export async function run(): Promise<string> {
   const log: string[] = [];
   const ac = new AbortController();
-  const job = work(ac.signal, log);
-  await delay(15);
-  ac.abort("cancel");
-  let cancelled = false;
-  try {
-    await job;
-  } catch (_e) {
-    // outer catch also rethrows cancellation; use withScopeAbort / separate guard
-    cancelled = false;
-  }
-  // Never reached if cancellation propagates; wait - test with separate inner check:
-  return \`\${cancelled}:\${log.join(",")}\`;
+  const settled = await Promise.allSettled([
+    work(ac.signal, log),
+    triggerAbort(15, ac),
+  ]);
+  const s0 = settled[0].status;
+  const s1 = settled[1].status;
+  return \`\${s0}|\${s1}|\${log.join(",")}\`;
 }
 `,
-    expected: "__CANCELLED__",
+    expected: "rejected|fulfilled|start,finally",
   },
   {
     id: "58_async_preaborted",
@@ -1007,18 +1008,21 @@ export async function run(): Promise<string> {
   ac.abort("pre");
   const b2 = ac.signal.aborted;
   let ranFinally = false;
+  let status = "";
   try {
     if (ac.signal.aborted) {
-      return \`\${b1}|\${b2}|aborted\`;
+      status = "aborted";
+    } else {
+      await delay(10, ac.signal);
+      status = "unreachable";
     }
-    await delay(10, ac.signal);
-    return "unreachable";
   } finally {
     ranFinally = true;
   }
+  return \`\${b1}|\${b2}|\${status}|\${ranFinally}\`;
 }
 `,
-    expected: "false|true|aborted",
+    expected: "false|true|aborted|true",
   },
   {
     id: "59_async_race_abort_first",
@@ -1037,17 +1041,23 @@ async function slowRequest(name: string, ms: number, signal: AbortSignal, log: s
   }
 }
 
+async function abortSoon(ms: number, ac: AbortController): Promise<string> {
+  await delay(ms);
+  ac.abort("superseded");
+  return "aborted";
+}
+
 export async function run(): Promise<string> {
   const log: string[] = [];
   const c1 = new AbortController();
   const c2 = new AbortController();
-  const p1 = slowRequest("first", 500, c1.signal, log);
-  const p2 = slowRequest("second", 20, c2.signal, log);
-  await delay(5);
-  c1.abort("superseded");
-  const winner = await p2;
-  // Wait briefly so first's finally completes deterministically
-  await delay(10);
+  const settled = await Promise.allSettled([
+    slowRequest("first", 500, c1.signal, log),
+    slowRequest("second", 20, c2.signal, log),
+    abortSoon(5, c1),
+  ]);
+  const r2 = settled[1];
+  const winner = r2.status === "fulfilled" ? r2.value : "none";
   const firstAborted = c1.signal.aborted;
   const secondAborted = c2.signal.aborted;
   return \`winner=\${winner}|c1=\${firstAborted}|c2=\${secondAborted}|fin1=\${log.includes("fin:first")}|done1=\${log.includes("done:first")}|done2=\${log.includes("done:second")}\`;

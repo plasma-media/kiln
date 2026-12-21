@@ -68,6 +68,7 @@ export type LogicType =
   | { kind: "dict"; value: LogicType }
   | { kind: "map"; key: LogicType; value: LogicType }
   | { kind: "set"; element: LogicType }
+  | { kind: "settledResult"; value: LogicType }
   | { kind: "promise"; value: LogicType }
   | { kind: "typeParam"; name: string }
   | { kind: "record"; id: string; name: string; typeArgs: LogicType[]; fields: RecordField[] }
@@ -296,7 +297,7 @@ export type LogicExpr =
       callee: LogicExpr;
       typeArgs: LogicType[];
       args: LogicExpr[];
-      builtin?: "int" | "intAdd" | "intSub" | "intMul" | "intDiv" | "intMod" | "intNeg" | "intToNumber" | "now" | "monotonicNow" | "delay" | "withAbort" | "withScopeAbort" | "arrayFrom" | "numberIsNaN" | "numberIsFinite" | "numberIsInteger" | "mathFloor" | "mathCeil" | "mathRound" | "mathAbs" | "mathMin" | "mathMax" | "mathTrunc" | "stringFrom" | "errorMessage";
+      builtin?: "int" | "intAdd" | "intSub" | "intMul" | "intDiv" | "intMod" | "intNeg" | "intToNumber" | "now" | "monotonicNow" | "delay" | "withAbort" | "withScopeAbort" | "arrayFrom" | "numberIsNaN" | "numberIsFinite" | "numberIsInteger" | "mathFloor" | "mathCeil" | "mathRound" | "mathAbs" | "mathMin" | "mathMax" | "mathTrunc" | "stringFrom" | "errorMessage" | "promiseAll" | "promiseRace" | "promiseAllSettled";
       effects: CallEffects;
       type: LogicType;
       span: Span;

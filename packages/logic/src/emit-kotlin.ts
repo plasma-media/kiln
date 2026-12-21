@@ -128,6 +128,8 @@ export function emitKotlinModule(
         return `LinkedHashMap<${emitType(t.key)}, ${emitType(t.value)}>`;
       case "set":
         return `LinkedHashSet<${emitType(t.element)}>`;
+      case "settledResult":
+        return `KilnSettledResult<${emitType(t.value)}>`;
       case "promise":
         return inPromise ? emitType(t.value) : `kotlinx.coroutines.Deferred<${emitType(t.value)}>`;
       case "typeParam":
@@ -332,6 +334,13 @@ export function emitKotlinModule(
         const renamed = e.symbolId !== undefined ? ctx.renames.get(e.symbolId) : undefined;
         const base = renamed ?? ktIdent(e.name);
         if (e.narrowedRecordId) {
+          if (e.narrowedRecordId === "KilnSettledFulfilled") {
+            const valTy = e.type.kind === "settledResult" ? emitType(e.type.value) : "Any?";
+            return `(${base} as KilnSettledFulfilled<${valTy}>)`;
+          }
+          if (e.narrowedRecordId === "KilnSettledRejected") {
+            return `(${base} as KilnSettledRejected)`;
+          }
           const rec = recordById.get(e.narrowedRecordId);
           if (rec) return `(${base} as ${ktIdent(rec.name)})`;
         }
@@ -444,6 +453,41 @@ export function emitKotlinModule(
               case "mathMin": return `kilnMathMin(${args.join(", ")})`;
               case "mathMax": return `kilnMathMax(${args.join(", ")})`;
               case "stringFrom": return `kilnToString(${args[0]})`;
+              case "promiseAll":
+              case "promiseRace":
+              case "promiseAllSettled": {
+                const ktFn =
+                  e.builtin === "promiseAll"
+                    ? "kilnPromiseAll"
+                    : e.builtin === "promiseRace"
+                      ? "kilnPromiseRace"
+                      : "kilnPromiseAllSettled";
+                const arg0 = e.args[0];
+                const taskElemType = (() => {
+                  if (e.builtin === "promiseAll" && e.type.kind === "promise" && e.type.value.kind === "array") {
+                    return emitType(e.type.value.element);
+                  }
+                  if (e.builtin === "promiseRace" && e.type.kind === "promise") {
+                    return emitType(e.type.value);
+                  }
+                  if (e.builtin === "promiseAllSettled" && e.type.kind === "promise" && e.type.value.kind === "array" && e.type.value.element.kind === "settledResult") {
+                    return emitType(e.type.value.element.value);
+                  }
+                  return "Any?";
+                })();
+                if (arg0?.kind === "arrayLiteral") {
+                  const taskLambdas = arg0.elements.map(el => `{ ${emitExpr(el.value, { ...ctx, directAwait: true })} }`);
+                  return `${ktFn}(listOf<suspend () -> ${taskElemType}>(${taskLambdas.join(", ")}))`;
+                }
+                if (arg0?.kind === "methodCall" && arg0.receiverKind === "array" && arg0.method === "map" && arg0.args[0]?.kind === "arrowFn") {
+                  const arrStr = emitExpr(arg0.object, { ...ctx, directAwait: false });
+                  const fnArg = arg0.args[0];
+                  const p0 = fnArg.params[0] ? ktIdent(fnArg.params[0].name) : "_";
+                  const bodyStr = emitArrowBodyInline(fnArg, { ...ctx, directAwait: true });
+                  return `${ktFn}(${arrStr}.map<_, suspend () -> ${taskElemType}> { ${p0} -> { ${bodyStr} } })`;
+                }
+                return `${ktFn}(${args[0]})`;
+              }
             }
           }
           const calleeStr = emitExpr(e.callee, { ...ctx, directAwait: false });
@@ -451,7 +495,7 @@ export function emitKotlinModule(
         })();
 
         if (e.type.kind === "promise" && !ctx.directAwait && ctx.inCoroutineScope) {
-          return `async { ${callStr} }`;
+          return `async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { ${callStr} }`;
         }
         return callStr;
       }
@@ -753,7 +797,8 @@ export function emitKotlinModule(
           if (c.test === null) {
             pendingHasDefault = true;
           } else if (stmt.unionSwitch && c.variantRecordName) {
-            pendingPatterns.push(`is ${ktIdent(c.variantRecordName)}`);
+            const pat = c.variantRecordName === "KilnSettledFulfilled" ? "KilnSettledFulfilled<*>" : ktIdent(c.variantRecordName);
+            pendingPatterns.push(`is ${pat}`);
           } else {
             pendingPatterns.push(emitExpr(c.test, { ...ctx, directAwait: false }));
           }

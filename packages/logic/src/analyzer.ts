@@ -517,6 +517,59 @@ function analyzeSingleModule(
 
     if (nonNull.length === 0) return { kind: "null" };
 
+    // Built-in PromiseSettledResult<T> from Promise.allSettled (reason is typed `any` in TS lib)
+    if (getSymbolName(unionTs) === "PromiseSettledResult") {
+      const aliasArgs = unionTs.getAliasTypeArguments();
+      const valType = aliasArgs[0] ? resolveType(aliasArgs[0], node, visiting) : { kind: "unknown" as const };
+      const settledId = "KilnSettledResult";
+      if (!unionById.has(settledId)) {
+        const fulRec: LogicRecordDecl = {
+          id: "KilnSettledFulfilled",
+          name: "KilnSettledFulfilled",
+          exported: false,
+          typeParams: [],
+          fields: [
+            { name: "status", type: { kind: "literal", value: "fulfilled" }, optional: false },
+            { name: "value", type: valType, optional: false },
+          ],
+          unionId: settledId,
+          discriminantField: "status",
+          discriminantValue: "fulfilled",
+          span: spanOf(node),
+        };
+        const rejRec: LogicRecordDecl = {
+          id: "KilnSettledRejected",
+          name: "KilnSettledRejected",
+          exported: false,
+          typeParams: [],
+          fields: [
+            { name: "status", type: { kind: "literal", value: "rejected" }, optional: false },
+            { name: "reason", type: { kind: "unknown" }, optional: false },
+          ],
+          unionId: settledId,
+          discriminantField: "status",
+          discriminantValue: "rejected",
+          span: spanOf(node),
+        };
+        recordById.set(fulRec.id, fulRec);
+        recordById.set(rejRec.id, rejRec);
+        unionById.set(settledId, {
+          id: settledId,
+          name: settledId,
+          exported: false,
+          typeParams: [],
+          discriminant: "status",
+          variants: [
+            { tagValue: "fulfilled", recordId: fulRec.id, recordName: fulRec.name },
+            { tagValue: "rejected", recordId: rejRec.id, recordName: rejRec.name },
+          ],
+          span: spanOf(node),
+        });
+      }
+      const resType: LogicType = { kind: "settledResult", value: valType };
+      return isNullable ? { kind: "nullable", inner: resType } : resType;
+    }
+
     // Collapse `true | false` to `boolean`
     const allBoolLit = nonNull.every(m => Boolean(m.flags & TypeFlags.BooleanLiteral));
     if (allBoolLit) {
@@ -916,8 +969,14 @@ function analyzeSingleModule(
     if (symId === undefined) return null;
     const sym = symbols[symId];
     const baseType = unwrapNullable(sym.type);
-    if (baseType.kind !== "union" || baseType.discriminant !== propAccess.name.text) return null;
-    const unionDecl = unionById.get(baseType.id);
+    const unionId =
+      baseType.kind === "union" && baseType.discriminant === propAccess.name.text
+        ? baseType.id
+        : baseType.kind === "settledResult" && propAccess.name.text === "status"
+          ? "KilnSettledResult"
+          : null;
+    if (!unionId) return null;
+    const unionDecl = unionById.get(unionId);
     if (!unionDecl) return null;
     let litVal: string | number | boolean | undefined;
     if (ast.isStringLiteral(litNode) || ast.isNoSubstitutionTemplateLiteral(litNode)) litVal = litNode.text;
@@ -951,6 +1010,9 @@ function analyzeSingleModule(
           continue;
         }
         const init = lowerExpr(d.initializer);
+        if (unwrapNullable(init.type).kind === "promise") {
+          report("KLOG0014", d, "Construct storing Promise without immediate await is not supported in the Kiln logic profile.");
+        }
         if (!ast.isIdentifier(d.name)) {
           lowerBindingPattern(d.name, init, !isConst, decls);
           continue;
@@ -974,7 +1036,11 @@ function analyzeSingleModule(
     }
 
     if (ast.isExpressionStatement(stmt)) {
-      return { kind: "expr", expr: lowerExpr(stmt.expression), span: spanOf(stmt) };
+      const lowered = lowerExpr(stmt.expression);
+      if (unwrapNullable(lowered.type).kind === "promise") {
+        report("KLOG0014", stmt, "Construct unawaited Promise statement is not supported in the Kiln logic profile.");
+      }
+      return { kind: "expr", expr: lowered, span: spanOf(stmt) };
     }
 
     if (ast.isReturnStatement(stmt)) {
@@ -1017,6 +1083,17 @@ function analyzeSingleModule(
             unionId: baseObjType.id,
             unionName: baseObjType.name,
             discriminantField: baseObjType.discriminant,
+          };
+          if (ast.isIdentifier(stmt.expression.expression)) {
+            const tsSym = checker.getSymbolAtLocation(stmt.expression.expression);
+            if (tsSym) switchTargetSymId = tsSymbolToLogicSymbol.get(tsSym.id);
+          }
+        } else if (baseObjType.kind === "settledResult" && stmt.expression.name.text === "status") {
+          unionSwitch = {
+            targetExpr: objExpr,
+            unionId: "KilnSettledResult",
+            unionName: "KilnSettledResult",
+            discriminantField: "status",
           };
           if (ast.isIdentifier(stmt.expression.expression)) {
             const tsSym = checker.getSymbolAtLocation(stmt.expression.expression);
@@ -1549,6 +1626,9 @@ function analyzeSingleModule(
       if (assignOp) {
         const target = lowerExpr(expr.left);
         const value = lowerExpr(expr.right);
+        if (unwrapNullable(value.type).kind === "promise") {
+          report("KLOG0014", expr, "Construct storing Promise without immediate await is not supported in the Kiln logic profile.");
+        }
         const isInt = isIntType(target.type) && isIntType(value.type);
         if (assignOp === "+=" && isStringType(target.type) && !isStringType(value.type) && value.type.kind !== "unknown") {
           report("KLOG0005", expr, "Implicit type coercion is not supported: string += non-string.");
@@ -1644,7 +1724,17 @@ function analyzeSingleModule(
     if (ast.isConditionalExpression(expr)) {
       const condition = lowerExpr(expr.condition);
       checkBooleanCondition(condition, expr.condition, "?:");
-      const whenTrue = lowerExpr(expr.whenTrue);
+      const narrowed = detectDiscriminantIfCheck(expr.condition);
+      let whenTrue: LogicExpr;
+      if (narrowed) {
+        const prev = narrowedSymbols.get(narrowed.symId);
+        narrowedSymbols.set(narrowed.symId, { recordId: narrowed.recordId, recordName: narrowed.recordName });
+        whenTrue = lowerExpr(expr.whenTrue);
+        if (prev) narrowedSymbols.set(narrowed.symId, prev);
+        else narrowedSymbols.delete(narrowed.symId);
+      } else {
+        whenTrue = lowerExpr(expr.whenTrue);
+      }
       const whenFalse = lowerExpr(expr.whenFalse);
       const type = resolveType(checker.getTypeAtLocation(expr), expr);
       return { kind: "conditional", condition, whenTrue, whenFalse, type, span: spanOf(expr) };
@@ -1757,6 +1847,30 @@ function analyzeSingleModule(
         if (nsName === "Date" && isGlobalSymbol(nsSym, "Date")) {
           report("KLOG0013", expr, "Date and Date.parse are not supported; use the Kiln time API.");
           return { kind: "numberLiteral", value: 0, type: { kind: "number" }, span: spanOf(expr) };
+        }
+        if (nsName === "Promise" && isGlobalSymbol(nsSym, "Promise")) {
+          const pMap: Record<string, "promiseAll" | "promiseRace" | "promiseAllSettled"> = {
+            all: "promiseAll",
+            race: "promiseRace",
+            allSettled: "promiseAllSettled",
+          };
+          const builtin = pMap[methodName];
+          if (builtin) {
+            const args = expr.arguments.map(a => lowerExpr(a));
+            const retType = resolveType(checker.getTypeAtLocation(expr), expr);
+            return {
+              kind: "call",
+              callee: { kind: "ident", name: `Promise.${methodName}`, type: { kind: "unknown" }, span: spanOf(expr.expression) },
+              typeArgs: [],
+              args,
+              builtin,
+              effects: { async: true, canThrow: true, cancellable: true },
+              type: retType,
+              span: spanOf(expr),
+            };
+          }
+          report("KLOG0015", expr, `Operation Promise.${methodName}() is not supported for type Promise.`);
+          return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
         }
         if (nsName === "Array" && methodName === "from" && isGlobalSymbol(nsSym, "Array")) {
           const args = expr.arguments.map(a => lowerExpr(a));
@@ -2001,9 +2115,17 @@ function analyzeSingleModule(
           }
           spread = lowerExpr(prop.expression);
         } else if (ast.isPropertyAssignment(prop) && (ast.isIdentifier(prop.name) || ast.isStringLiteral(prop.name))) {
-          fields.push({ name: prop.name.text, value: lowerExpr(prop.initializer) });
+          const val = lowerExpr(prop.initializer);
+          if (unwrapNullable(val.type).kind === "promise") {
+            report("KLOG0014", prop, "Construct storing Promise in object field is not supported in the Kiln logic profile.");
+          }
+          fields.push({ name: prop.name.text, value: val });
         } else if (ast.isShorthandPropertyAssignment(prop) && ast.isIdentifier(prop.name)) {
-          fields.push({ name: prop.name.text, value: lowerExpr(prop.name) });
+          const val = lowerExpr(prop.name);
+          if (unwrapNullable(val.type).kind === "promise") {
+            report("KLOG0014", prop, "Construct storing Promise in object field is not supported in the Kiln logic profile.");
+          }
+          fields.push({ name: prop.name.text, value: val });
         }
       }
 
