@@ -1019,7 +1019,10 @@ function analyzeSingleModule(
           continue;
         }
         const tsType = d.type ? checker.getTypeFromTypeNode(d.type) : checker.getTypeAtLocation(d.name);
-        const type = resolveType(tsType, d.type ?? d);
+        let type = resolveType(tsType, d.type ?? d);
+        if (!d.type && init.type.kind === "array" && type.kind === "tuple") {
+          type = init.type;
+        }
         const tsSym = checker.getSymbolAtLocation(d.name);
         const symbolId = declareSymbol(d.name.text, isConst ? "const" : "let", !isConst, type, d, tsSym);
         decls.push({
@@ -1534,7 +1537,10 @@ function analyzeSingleModule(
       if (symId !== undefined) recordCapture(symId);
       let narrowed = symId !== undefined ? narrowedSymbols.get(symId) : undefined;
       const tsType = checker.getTypeAtLocation(expr);
-      const type = resolveType(tsType, expr);
+      let type = resolveType(tsType, expr);
+      if (symId !== undefined && symbols[symId].type.kind === "array" && type.kind === "tuple") {
+        type = symbols[symId].type;
+      }
       if (!narrowed && symId !== undefined) {
         const declared = unwrapNullable(symbols[symId].type);
         if (declared.kind === "union" && isObjectLikeTsType(tsType)) {
@@ -1774,7 +1780,10 @@ function analyzeSingleModule(
         };
         checkAwaitedCall(inner, expr);
       }
-      const type = resolveType(checker.getTypeAtLocation(expr), expr);
+      let type = resolveType(checker.getTypeAtLocation(expr), expr);
+      if (inner.type.kind === "promise" && inner.type.value.kind === "array" && type.kind === "tuple") {
+        type = inner.type.value;
+      }
       return { kind: "await", expr: inner, type, span: spanOf(expr) };
     }
 
@@ -1896,7 +1905,15 @@ function analyzeSingleModule(
           const builtin = pMap[methodName];
           if (builtin) {
             const args = expr.arguments.map(a => lowerExpr(a));
-            const retType = resolveType(checker.getTypeAtLocation(expr), expr);
+            let retType = resolveType(checker.getTypeAtLocation(expr), expr);
+            // Normalize homogeneous tuple result of Promise.all / Promise.allSettled to array
+            if ((builtin === "promiseAll" || builtin === "promiseAllSettled") && retType.kind === "promise" && retType.value.kind === "tuple" && retType.value.elements.length > 0) {
+              const first = retType.value.elements[0];
+              const allSame = retType.value.elements.every(el => JSON.stringify(el) === JSON.stringify(first));
+              if (allSame) {
+                retType = { kind: "promise", value: { kind: "array", element: first } };
+              }
+            }
             return {
               kind: "call",
               callee: { kind: "ident", name: `Promise.${methodName}`, type: { kind: "unknown" }, span: spanOf(expr.expression) },
@@ -2569,9 +2586,15 @@ function analyzeSingleModule(
           continue;
         }
         checkTypeNode(d.type);
-        const tsType = d.type ? checker.getTypeFromTypeNode(d.type) : checker.getTypeAtLocation(d.name);
-        const type = resolveType(tsType, d.type ?? d);
         const init = lowerExpr(d.initializer);
+        if (unwrapNullable(init.type).kind === "promise") {
+          report("KLOG0014", d, "Construct storing Promise without immediate await is not supported in the Kiln logic profile.");
+        }
+        const tsType = d.type ? checker.getTypeFromTypeNode(d.type) : checker.getTypeAtLocation(d.name);
+        let type = resolveType(tsType, d.type ?? d);
+        if (!d.type && init.type.kind === "array" && type.kind === "tuple") {
+          type = init.type;
+        }
         const tsSym = checker.getSymbolAtLocation(d.name);
         const symbolId = declareSymbol(d.name.text, isConst ? "const" : "let", !isConst, type, d, tsSym);
         vars.push({

@@ -1128,4 +1128,230 @@ export function run(): string {
 `,
     expected: "1700000000000|1234.5",
   },
+
+  // === KILN-06-R1 Review Regression Fixtures (14 + M6 optional-index OOB) ===
+  {
+    id: "r1_format",
+    source: `
+export function run(): string {
+  return [String(1e21), String(1e-7), String(-0), String(0 / 0), String(0.1 + 0.2), String(9007199254740993)].join("|");
+}
+`,
+    expected: "1e+21|1e-7|0|NaN|0.30000000000000004|9007199254740992",
+  },
+  {
+    id: "r1_shortest",
+    source: `
+export function run(): string {
+  return String(5e-324) + "|" + String(1000000000000000100);
+}
+`,
+    expected: "5e-324|1000000000000000100",
+  },
+  {
+    id: "r1_round",
+    source: `
+export function run(): string {
+  return [String(-7 % 3), String(7 % -3), String(Math.round(-1.5)), String(Math.round(2.5)), String(1 / Math.round(-0.5)), String(Math.round(0.49999999999999994)), String(Math.round(4503599627370497))].join("|");
+}
+`,
+    expected: "-1|1|-1|3|-Infinity|0|4503599627370497",
+  },
+  {
+    id: "r1_nan",
+    source: `
+export function run(): string {
+  const n = 0 / 0;
+  return [String(n === n), String(n !== n), String(n < 0), String([n].includes(n)), String([n].indexOf(n))].join("|");
+}
+`,
+    expected: "false|true|false|true|-1",
+  },
+  {
+    id: "r1_int",
+    source: `
+import { int, intAdd, intSub, intMul, intDiv, intToNumber, errorMessage } from "@kiln/logic";
+export function run(): string {
+  const out: string[] = [];
+  try { intAdd(int(2147483647), int(1)); } catch (e) { out.push(errorMessage(e)); }
+  try { intSub(int(-2147483648), int(1)); } catch (e) { out.push(errorMessage(e)); }
+  try { intMul(int(2147483647), int(2147483647)); } catch (e) { out.push(errorMessage(e)); }
+  try { intDiv(int(-2147483648), int(-1)); } catch (e) { out.push(errorMessage(e)); }
+  try { intDiv(int(1), int(0)); } catch (e) { out.push(errorMessage(e)); }
+  try { int(1.5); } catch (e) { out.push(errorMessage(e)); }
+  out.push(String(intToNumber(intDiv(int(-7), int(3)))));
+  return out.join("|");
+}
+`,
+    expected: "IntOverflow: 2147483648|IntOverflow: -2147483649|IntOverflow: 4611686014132420600|IntOverflow: -2147483648 / -1|IntDivideByZero|IntOverflow: 1.5|-2",
+  },
+  {
+    id: "r1_spread",
+    source: `
+type Row = { x: number; y: number };
+export function run(): string {
+  const a: Row = { x: 1, y: 2 };
+  const b: Row = { ...a, y: 5 };
+  return String(b.x) + "|" + String(b.y);
+}
+`,
+    expected: "1|5",
+  },
+  {
+    id: "r1_bindings",
+    source: `
+export function run(): string {
+  const f: (() => number)[] = [];
+  for (let i = 0; i < 3; i++) {
+    let n = i;
+    f.push(() => n + i);
+    n += 10;
+  }
+  return f.map(g => g()).join("|");
+}
+`,
+    expected: "10|12|14",
+  },
+  {
+    id: "r1_sort",
+    source: `
+export function run(): string {
+  const n: string[] = ["b1", "a1", "b2", "a2"];
+  n.sort((a, b) => a[0] === b[0] ? 0 / 0 : a < b ? -0.5 : 0.5);
+  return n.join("|");
+}
+`,
+    expected: "a1|a2|b1|b2",
+  },
+  {
+    id: "r1_collections",
+    source: `
+export function run(): string {
+  const m = new Map<string, number>();
+  const s = new Set<string>();
+  m.set("a", 1);
+  m.set("b", 2);
+  m.delete("a");
+  m.set("a", 3);
+  s.add("y");
+  s.add("x");
+  s.delete("y");
+  s.add("y");
+  const out: string[] = [];
+  for (const [k, v] of m) { out.push(k + String(v)); }
+  for (const x of s) { out.push(x); }
+  return out.join("");
+}
+`,
+    expected: "b2a3xy",
+  },
+  {
+    id: "r1_nullish",
+    source: `
+type Row = { x: number; s: string; b: boolean };
+function get(x: number, s: string, b: boolean): Row | null { return { x: x, s: s, b: b }; }
+export function run(): string {
+  const r: Row | null = get(0, "", false);
+  return String(r?.x ?? 9) + "|" + (r?.s ?? "bad") + "|" + String(r?.b ?? true);
+}
+`,
+    expected: "0||false",
+  },
+  {
+    id: "r1_names",
+    source: `
+export function run(): string {
+  const val = 1;
+  const when = 2;
+  const object = 3;
+  const fun = 4;
+  const is = 5;
+  const $x = 6;
+  const _x = 7;
+  return [val, when, object, fun, is, $x, _x].join("|");
+}
+`,
+    expected: "1|2|3|4|5|6|7",
+  },
+  {
+    id: "r1_sealed",
+    source: `
+type V = { kind: "a"; x: number } | { kind: "b"; y: string };
+function name(v: V): string {
+  switch (v.kind) {
+    case "a": return String(v.x);
+    case "b": return v.y;
+  }
+}
+export function run(): string {
+  return name({ kind: "a", x: 2 }) + "|" + name({ kind: "b", y: "b" });
+}
+`,
+    expected: "2|b",
+  },
+  {
+    id: "r1_microtasks_undispatched",
+    async: true,
+    source: `
+import { delay } from "@kiln/logic";
+async function step(tag: string, ms: number, log: string[]): Promise<string> {
+  log.push("start:" + tag);
+  await delay(ms);
+  log.push("resume:" + tag);
+  return tag;
+}
+export async function run(): Promise<string> {
+  const log: string[] = [];
+  const res = await Promise.all([step("a", 5, log), step("b", 15, log)]);
+  return res.join(",") + "|" + log.join(",");
+}
+`,
+    expected: "a,b|start:a,start:b,resume:a,resume:b",
+  },
+  {
+    id: "r1_late_abort",
+    async: true,
+    source: `
+import { delay, withAbort } from "@kiln/logic";
+async function work(s: AbortSignal, log: string[]): Promise<string> {
+  return await withAbort<string>(s, async (): Promise<string> => {
+    try {
+      log.push("start");
+      await delay(60, s);
+      log.push("late");
+      return "late";
+    } catch (_e) {
+      log.push("caught");
+      return "caught";
+    } finally {
+      log.push("finally");
+    }
+  });
+}
+async function abortLater(c: AbortController): Promise<string> {
+  await delay(10);
+  c.abort("now");
+  return "aborted";
+}
+export async function run(): Promise<string> {
+  const a: string[] = [];
+  const c = new AbortController();
+  const settled = await Promise.allSettled([work(c.signal, a), abortLater(c)]);
+  return settled[0].status + "|" + a.join("|");
+}
+`,
+    expected: "rejected|start|finally",
+  },
+  {
+    id: "r1_optional_index_oob",
+    source: `
+export function run(): string {
+  const xs: string[] = ["a", "b"];
+  const hit = xs?.[1] ?? "none";
+  const miss = xs?.[5] ?? "none";
+  return hit + "|" + miss;
+}
+`,
+    expected: "b|none",
+  },
 ];

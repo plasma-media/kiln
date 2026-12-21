@@ -335,7 +335,9 @@ export function emitKotlinModule(
         const base = renamed ?? ktIdent(e.name);
         if (e.narrowedRecordId) {
           if (e.narrowedRecordId === "KilnSettledFulfilled") {
-            const valTy = e.type.kind === "settledResult" ? emitType(e.type.value) : "Any?";
+            const declType = e.symbolId !== undefined ? mod.symbols[e.symbolId]?.type : undefined;
+            const settledType = e.type.kind === "settledResult" ? e.type : declType?.kind === "settledResult" ? declType : undefined;
+            const valTy = settledType ? emitType(settledType.value) : "Any?";
             return `(${base} as KilnSettledFulfilled<${valTy}>)`;
           }
           if (e.narrowedRecordId === "KilnSettledRejected") {
@@ -477,6 +479,10 @@ export function emitKotlinModule(
                 })();
                 if (arg0?.kind === "arrayLiteral") {
                   const taskLambdas = arg0.elements.map(el => `{ ${emitExpr(el.value, { ...ctx, directAwait: true })} }`);
+                  return `${ktFn}(listOf<suspend () -> ${taskElemType}>(${taskLambdas.join(", ")}))`;
+                }
+                if (arg0?.kind === "tupleLiteral") {
+                  const taskLambdas = arg0.elements.map(el => `{ ${emitExpr(el, { ...ctx, directAwait: true })} }`);
                   return `${ktFn}(listOf<suspend () -> ${taskElemType}>(${taskLambdas.join(", ")}))`;
                 }
                 if (arg0?.kind === "methodCall" && arg0.receiverKind === "array" && arg0.method === "map" && arg0.args[0]?.kind === "arrowFn") {
