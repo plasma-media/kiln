@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { catalog, cssSpecUrls, defaultTheme, diagnostics, dialect, properties } from "./spec.ts";
 import { interpolable, keyword, matches, validBackground } from "./grammar.ts";
 import { display, expand, measurements } from "./normalize.ts";
-import { cssIrVersion, motion, presenceState, statePriority, type CssIr, type CssModule,
+import { cascade, cssIrVersion, motion, presenceState, statePriority, type CssIr, type CssModule,
   type CssValue, type Keyframes, type MediaCondition, type Selector, type StyleRule } from "./model.ts";
 import { position, rangeOf, rules, split, SyntaxErrorAt, tokenize, type Range, type Rule, type Token } from "./syntax.ts";
 
@@ -331,9 +331,41 @@ export function compileCss(inputs: CssInput[], theme: Theme = {}): { ir: CssIr; 
     for (const rule of module.rules) {
       if (!Object.keys(rule.declarations).some(name => /^(?:transition|animation)-/.test(name))) continue;
       rule.motion = motion(rule.declarations, module.keyframes);
-      if (rule.selectors.some(selector => selector.state === presenceState) &&
-        rule.motion.animations.some(animation => animation.iterations === "infinite")) {
-        report("KCSS0008", { property: "animation-iteration-count", reason: "infinite-leaving" }, rule.span);
+    }
+    const leavingClasses = new Map<string, Range>();
+    for (const rule of module.rules) {
+      for (const selector of rule.selectors) {
+        if (selector.state === presenceState && !leavingClasses.has(selector.className)) {
+          leavingClasses.set(selector.className, rule.span);
+        }
+      }
+    }
+    for (const [className, fallbackSpan] of leavingClasses) {
+      const contexts: { classes: string[]; leaving: true; width?: number; height?: number }[] = [
+        { classes: [className], leaving: true },
+      ];
+      for (const rule of module.rules) {
+        if (!rule.media.length || !rule.selectors.some(s => s.className === className &&
+          (s.state === "base" || s.state === presenceState))) continue;
+        if (rule.media.some(m => m.feature === "prefers-reduced-motion" && m.value === "reduce")) continue;
+        const context: { classes: string[]; leaving: true; width?: number; height?: number } = {
+          classes: [className], leaving: true,
+        };
+        for (const m of rule.media) {
+          if (m.feature.endsWith("width")) context.width = Number.parseFloat(m.value);
+          else if (m.feature.endsWith("height")) context.height = Number.parseFloat(m.value);
+        }
+        contexts.push(context);
+      }
+      const reported = new Set<string>();
+      for (const context of contexts) {
+        const computed = cascade(module, context);
+        if (!motion(computed, module.keyframes).animations.some(animation => animation.iterations === "infinite")) continue;
+        const span = computed["animation-iteration-count"]?.span ?? fallbackSpan;
+        const key = `${span.start}:${span.end}`;
+        if (reported.has(key)) continue;
+        reported.add(key);
+        report("KCSS0008", { property: "animation-iteration-count", reason: "infinite-leaving" }, span);
       }
     }
     return module;
