@@ -23,6 +23,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalWindowInfo
 
@@ -80,7 +81,7 @@ fun Modifier.kilnFocusHost(
 fun Modifier.kilnFocusTarget(focus: KilnFocus, id: String): Modifier {
     val requester = remember(focus, id) { FocusRequester() }
     DisposableEffect(focus, id, requester) {
-        val unmount = focus.mount(id) { requester.requestFocus() }
+        val unmount = focus.mount(id) { runCatching { requester.requestFocus() } }
         onDispose(unmount)
     }
     return onFocusChanged { state ->
@@ -95,8 +96,11 @@ fun Modifier.kilnFocusTarget(focus: KilnFocus, id: String): Modifier {
                 while (true) {
                     val event = awaitPointerEvent()
                     if (event.type == PointerEventType.Exit) focus.pointerMove(null)
-                    if ((event.type == PointerEventType.Move || event.type == PointerEventType.Enter) &&
-                        event.changes.any { it.type == PointerType.Mouse && it.position != it.previousPosition }
+                    if (event.changes.any {
+                            it.type == PointerType.Mouse &&
+                                (event.type == PointerEventType.Enter ||
+                                    (event.type == PointerEventType.Move && it.position != it.previousPosition))
+                        }
                     ) focus.pointerMove(id)
                 }
             }
@@ -104,6 +108,9 @@ fun Modifier.kilnFocusTarget(focus: KilnFocus, id: String): Modifier {
         .pointerInput(focus, id) {
             awaitEachGesture {
                 val down = awaitFirstDown()
+                val isPrimaryPointer = currentEvent.changes.firstOrNull()?.id == down.id
+                val isPrimaryButton = down.type == PointerType.Touch || currentEvent.buttons.isPrimaryPressed
+                if (!isPrimaryPointer || !isPrimaryButton) return@awaitEachGesture
                 val source = if (down.type == PointerType.Touch) FocusModality.Touch else FocusModality.Pointer
                 focus.press(id, source)
                 val up = waitForUpOrCancellation()
