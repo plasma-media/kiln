@@ -121,12 +121,12 @@ fun nextPage(p: Int): Int {
 | `KLOG0013` | `Date`, `new Date()`, `Date.parse` |
 | `KLOG0014` | Неподдержанные конструкции (`var`, `for..in`, `with`, `delete`, `in`, `arguments`, `yield`, `enum`, вычисляемые ключи, `RegExp`, `globalThis`, fallthrough в `switch`, `export *`, циклические импорты значений) |
 | `KLOG0015` | Неподдержанные вызовы (`sort()`/`toSorted()` без компаратора, `reduce()` без начального значения, нетипизированный `JSON.parse`, цепочки `Promise.then`/`.catch`/`.finally`, неподдержанные методы `Object`/`Promise`) |
-| `KLOG0020` | Операция Fetch API вне переносимого профиля |
-| `KLOG0021` | Для `invoke` нужны три явных JSON-совместимых типа |
 | `KLOG0016` | Неисчерпывающий `switch` по discriminated union или literal union |
 | `KLOG0017` | `return` внутри `finally` |
 | `KLOG0018` | Неподдержанные типы (`symbol`, `bigint`, несовместимые пересечения) |
 | `KLOG0019` | Умолчание в деструктуризации (объект/массив) или параметре функции для типа, допускающего `null` (подсказка `?? <default>`) |
+| `KLOG0020` | Операция Fetch API вне переносимого профиля |
+| `KLOG0021` | Для `invoke` нужны три явных JSON-совместимых типа |
 
 ## 3. IR логики и пакет `packages/logic`
 
