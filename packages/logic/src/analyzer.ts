@@ -2240,26 +2240,50 @@ function analyzeSingleModule(
       const isKiln = ALLOWED_KILN_IMPORTS.has(specifier);
       const resolved = program.getResolvedModuleFromModuleSpecifier(spec, absoluteFile);
       const isRelative = specifier.startsWith(".");
-      const isProjectInternal = resolved && !resolved.isExternalLibraryImport;
+      const resolvedPath = resolved?.resolvedFileName ?? "";
+      const isNodeModules = resolvedPath.includes("/node_modules/") || resolvedPath.includes("\\node_modules\\");
+      const isDts = /\.d\.[cm]?ts$/.test(resolvedPath);
+      const isProjectInternal = Boolean(resolved && !resolved.isExternalLibraryImport && !isNodeModules);
 
-      if (!isKiln && !isRelative && !isProjectInternal) {
+      if (!isKiln && (!isProjectInternal && !isRelative || isNodeModules)) {
         report("KLOG0011", spec, `Importing external npm package ${specifier} is not supported in the Kiln logic profile.`);
         continue;
       }
 
       const names: LogicImportDecl["names"] = [];
       const clause = stmt.importClause;
+      let hasExternalReexport = false;
       if (clause?.namedBindings && ast.isNamedImports(clause.namedBindings)) {
         for (const el of clause.namedBindings.elements) {
           const imported = (el.propertyName ?? el.name).text;
           const local = el.name.text;
           const isTypeOnly = Boolean(clause.phaseModifier === ast.SyntaxKind.TypeKeyword || el.isTypeOnly);
           const tsSym = checker.getSymbolAtLocation(el.name);
+          if (!isKiln && tsSym) {
+            const targetSym = unalias(tsSym);
+            const targetDecl = targetSym.declarations[0]?.resolve();
+            const targetPath = targetDecl?.getSourceFile().fileName ?? "";
+            const targetIsNodeModules =
+              targetPath.includes("/node_modules/") || targetPath.includes("\\node_modules\\");
+            if (targetIsNodeModules || (!isTypeOnly && (isDts || /\.d\.[cm]?ts$/.test(targetPath)))) {
+              report("KLOG0011", el, `Importing external npm package ${specifier} is not supported in the Kiln logic profile.`);
+              hasExternalReexport = true;
+              continue;
+            }
+          } else if (!isKiln && !isTypeOnly && isDts) {
+            report("KLOG0011", el, `Importing external npm package ${specifier} is not supported in the Kiln logic profile.`);
+            hasExternalReexport = true;
+            continue;
+          }
           const type = isTypeOnly ? ({ kind: "void" } as LogicType) : resolveType(checker.getTypeAtLocation(el.name), el);
           const symbolId = declareSymbol(local, "import", false, type, el, tsSym);
           if (isKiln) kilnImportedNames.set(symbolId, imported);
           names.push({ imported, local, symbolId, isTypeOnly });
         }
+      }
+      if (!isKiln && !hasExternalReexport && isDts && (!clause || clause.phaseModifier !== ast.SyntaxKind.TypeKeyword) && names.length === 0) {
+        report("KLOG0011", spec, `Importing external npm package ${specifier} is not supported in the Kiln logic profile.`);
+        continue;
       }
       imports.push({
         specifier,
