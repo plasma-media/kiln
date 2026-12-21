@@ -1,0 +1,80 @@
+{
+  "version": 1,
+  "id": "phone-tap",
+  "description": "Тап по основной кнопке на телефоне выполняет одно действие без D-pad канта.",
+  "sources": [
+    "../../../docs/design/plasma-design-system.md#2-сетка-и-единицы",
+    "../../../docs/design/plasma-design-system.md#62-токены-фокуса-v2",
+    "../../../docs/design/plasma-Tokens.kt",
+    "plasma-tv:docs/design/design/screens/phone-details.html (ширина холста 780 и поля 40+40, высота Primary 96; /2, начало блока по Y нормализовано к 0)"
+  ],
+  "screen": {
+    "units": "dp",
+    "geometry": "Прямоугольники нормализованных сцен. Начало контента 112 dp и верх 28 dp (ДС §2); шаг X = ширина + CardGap; шаг Y = PosterHeight + PosterCaptionGap + CaptionHeight + CardGap. Прямоугольник постера здесь — область layout/hit-test картинки; внешний запас для K2 из RowEdgeH/V, проверка paint отдельно.",
+    "zones": {
+      "actions": {
+        "route": "phone",
+        "scope": "page",
+        "kind": "shelf",
+        "targets": [
+          "phone/actions/play/button"
+        ],
+        "edges": {}
+      }
+    },
+    "targets": [
+      {
+        "id": "phone/actions/play/button",
+        "route": "phone",
+        "zone": "actions",
+        "key": "play",
+        "control": "button",
+        "rect": [
+          20,
+          0,
+          350,
+          48
+        ]
+      }
+    ]
+  },
+  "initial": {
+    "focus": null,
+    "modality": "touch",
+    "focusVisible": false,
+    "scope": "page",
+    "actions": []
+  },
+  "steps": [
+    {
+      "event": {
+        "type": "touchDown",
+        "target": "phone/actions/play/button"
+      },
+      "expect": {
+        "focus": null,
+        "modality": "touch",
+        "focusVisible": false,
+        "scope": "page",
+        "active": "phone/actions/play/button",
+        "actions": []
+      }
+    },
+    {
+      "event": {
+        "type": "touchUp",
+        "target": "phone/actions/play/button"
+      },
+      "expect": {
+        "focus": null,
+        "modality": "touch",
+        "focusVisible": false,
+        "scope": "page",
+        "active": null,
+        "actions": [
+          "phone/actions/play/button"
+        ]
+      }
+    }
+  ]
+}

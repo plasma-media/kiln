@@ -1,0 +1,8 @@
+.control { color: #0a0a0f; padding: 0 12px; border: 2px solid #f4f3f8; }
+.control:focus { color: #f4f3f8; }
+.control:focus-visible { color: #ffffff; }
+.control:disabled { color: #8a889c; }
+.control:active { color: #4d3f9e; }
+.control:hover { color: #64647a; }
+.control:focus { color: #c7b6f7; }
+.control { padding-left: 18px; border-top-color: #0a0a0f; }

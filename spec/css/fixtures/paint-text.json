@@ -1,0 +1,365 @@
+{
+  "version": 1,
+  "css": "paint-text.css",
+  "covers": [
+    "z-index",
+    "overflow",
+    "visibility",
+    "object-fit",
+    "pointer-events",
+    "outline",
+    "background-color",
+    "background-image",
+    "background-position",
+    "background-size",
+    "background-repeat",
+    "background",
+    "border-top-color",
+    "border-top",
+    "border-bottom",
+    "border-left",
+    "border",
+    "border-width",
+    "border-style",
+    "border-color",
+    "border-radius",
+    "box-shadow",
+    "clip-path",
+    "filter",
+    "color",
+    "font-size",
+    "font-weight",
+    "font-family",
+    "font-style",
+    "line-height",
+    "letter-spacing",
+    "text-align",
+    "white-space",
+    "text-overflow",
+    "overflow-wrap",
+    "word-break",
+    "font-variant-numeric",
+    "text-decoration",
+    "text-transform",
+    "font",
+    "transform",
+    "transform-origin",
+    "opacity"
+  ],
+  "rules": [
+    {
+      "selector": ".z-index",
+      "declarations": {
+        "z-index": "1"
+      }
+    },
+    {
+      "selector": ".overflow",
+      "declarations": {
+        "overflow": "hidden"
+      }
+    },
+    {
+      "selector": ".visibility",
+      "declarations": {
+        "visibility": "hidden"
+      }
+    },
+    {
+      "selector": ".object-fit",
+      "declarations": {
+        "object-fit": "cover"
+      }
+    },
+    {
+      "selector": ".pointer-events",
+      "declarations": {
+        "pointer-events": "none"
+      }
+    },
+    {
+      "selector": ".outline",
+      "declarations": {
+        "outline": "none"
+      }
+    },
+    {
+      "selector": ".background-color",
+      "declarations": {
+        "background-color": "#0a0a0f"
+      }
+    },
+    {
+      "selector": ".background-image",
+      "declarations": {
+        "background-image": "linear-gradient(90deg, transparent, #0a0a0f)"
+      }
+    },
+    {
+      "selector": ".background-position",
+      "declarations": {
+        "background-position": "center center"
+      }
+    },
+    {
+      "selector": ".background-size",
+      "declarations": {
+        "background-size": "cover"
+      }
+    },
+    {
+      "selector": ".background-repeat",
+      "declarations": {
+        "background-repeat": "no-repeat"
+      }
+    },
+    {
+      "selector": ".background",
+      "declarations": {
+        "background-color": "#121219",
+        "background-image": "linear-gradient(90deg, transparent, #0a0a0f)",
+        "background-position": "0% 0%",
+        "background-size": "auto auto",
+        "background-repeat": "repeat"
+      }
+    },
+    {
+      "selector": ".border-top-color",
+      "declarations": {
+        "border-top-color": "#f4f3f8"
+      }
+    },
+    {
+      "selector": ".border-top",
+      "declarations": {
+        "border-top-width": "2px",
+        "border-top-style": "solid",
+        "border-top-color": "#f4f3f8"
+      }
+    },
+    {
+      "selector": ".border-bottom",
+      "declarations": {
+        "border-bottom-width": "2px",
+        "border-bottom-style": "solid",
+        "border-bottom-color": "#f4f3f8"
+      }
+    },
+    {
+      "selector": ".border-left",
+      "declarations": {
+        "border-left-width": "2px",
+        "border-left-style": "solid",
+        "border-left-color": "#f4f3f8"
+      }
+    },
+    {
+      "selector": ".border",
+      "declarations": {
+        "border-top-width": "medium",
+        "border-top-style": "none",
+        "border-top-color": "currentColor",
+        "border-right-width": "medium",
+        "border-right-style": "none",
+        "border-right-color": "currentColor",
+        "border-bottom-width": "medium",
+        "border-bottom-style": "none",
+        "border-bottom-color": "currentColor",
+        "border-left-width": "medium",
+        "border-left-style": "none",
+        "border-left-color": "currentColor"
+      }
+    },
+    {
+      "selector": ".border-width",
+      "declarations": {
+        "border-top-width": "2px",
+        "border-right-width": "2px",
+        "border-bottom-width": "2px",
+        "border-left-width": "2px"
+      }
+    },
+    {
+      "selector": ".border-style",
+      "declarations": {
+        "border-top-style": "solid",
+        "border-right-style": "solid",
+        "border-bottom-style": "solid",
+        "border-left-style": "solid"
+      }
+    },
+    {
+      "selector": ".border-color",
+      "declarations": {
+        "border-top-color": "#f4f3f8",
+        "border-right-color": "#f4f3f8",
+        "border-bottom-color": "#f4f3f8",
+        "border-left-color": "#f4f3f8"
+      }
+    },
+    {
+      "selector": ".border-radius",
+      "declarations": {
+        "border-top-left-radius": "8px",
+        "border-top-right-radius": "0",
+        "border-bottom-right-radius": "8px",
+        "border-bottom-left-radius": "0"
+      }
+    },
+    {
+      "selector": ".box-shadow",
+      "declarations": {
+        "box-shadow": "inset 0 0 0 2px #f4f3f8"
+      }
+    },
+    {
+      "selector": ".clip-path",
+      "declarations": {
+        "clip-path": "polygon(0 0, 100% 0%, 100% 100%)"
+      }
+    },
+    {
+      "selector": ".filter",
+      "declarations": {
+        "filter": "brightness(1) saturate(100%)"
+      }
+    },
+    {
+      "selector": ".color",
+      "declarations": {
+        "color": "#ffffff"
+      }
+    },
+    {
+      "selector": ".font-size",
+      "declarations": {
+        "font-size": "12px"
+      }
+    },
+    {
+      "selector": ".font-weight",
+      "declarations": {
+        "font-weight": "600"
+      }
+    },
+    {
+      "selector": ".font-family",
+      "declarations": {
+        "font-family": "Inter, sans-serif"
+      }
+    },
+    {
+      "selector": ".font-style",
+      "declarations": {
+        "font-style": "italic"
+      }
+    },
+    {
+      "selector": ".line-height",
+      "declarations": {
+        "line-height": "15px"
+      }
+    },
+    {
+      "selector": ".letter-spacing",
+      "declarations": {
+        "letter-spacing": "-0.02em"
+      }
+    },
+    {
+      "selector": ".text-align",
+      "declarations": {
+        "text-align": "center"
+      }
+    },
+    {
+      "selector": ".white-space",
+      "declarations": {
+        "white-space": "nowrap"
+      }
+    },
+    {
+      "selector": ".text-overflow",
+      "declarations": {
+        "text-overflow": "ellipsis"
+      }
+    },
+    {
+      "selector": ".overflow-wrap",
+      "declarations": {
+        "overflow-wrap": "anywhere"
+      }
+    },
+    {
+      "selector": ".word-break",
+      "declarations": {
+        "word-break": "break-all"
+      }
+    },
+    {
+      "selector": ".font-variant-numeric",
+      "declarations": {
+        "font-variant-numeric": "tabular-nums"
+      }
+    },
+    {
+      "selector": ".text-decoration",
+      "declarations": {
+        "text-decoration": "underline"
+      }
+    },
+    {
+      "selector": ".text-transform",
+      "declarations": {
+        "text-transform": "uppercase"
+      }
+    },
+    {
+      "selector": ".font",
+      "declarations": {
+        "font-style": "normal",
+        "font-weight": "600",
+        "font-size": "12px",
+        "line-height": "15px",
+        "font-family": "Inter, sans-serif",
+        "font-variant-numeric": "normal"
+      }
+    },
+    {
+      "selector": ".transform",
+      "declarations": {
+        "transform": "translateY(-4px) scale(1.04)"
+      }
+    },
+    {
+      "selector": ".transform-origin",
+      "declarations": {
+        "transform-origin": "50% 50%"
+      }
+    },
+    {
+      "selector": ".opacity",
+      "declarations": {
+        "opacity": "0.55"
+      }
+    }
+  ],
+  "diagnostics": [
+    {
+      "code": "KCSS0011",
+      "args": {
+        "property": "clip-path"
+      },
+      "ru": "Свойство clip-path требует замера стоимости на ТВ.",
+      "en": "Measure the cost of clip-path on TV."
+    },
+    {
+      "code": "KCSS0011",
+      "args": {
+        "property": "filter"
+      },
+      "ru": "Свойство filter требует замера стоимости на ТВ.",
+      "en": "Measure the cost of filter on TV."
+    }
+  ]
+}

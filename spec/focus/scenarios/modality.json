@@ -1,0 +1,222 @@
+{
+  "version": 1,
+  "id": "modality",
+  "description": "Движение мыши и тап скрывают кант. D-pad продолжает с сохранённого якоря.",
+  "sources": [
+    "../../../docs/design/plasma-design-system.md#2-сетка-и-единицы",
+    "../../../docs/design/plasma-design-system.md#62-токены-фокуса-v2",
+    "../../../docs/design/plasma-Tokens.kt"
+  ],
+  "screen": {
+    "units": "dp",
+    "geometry": "Прямоугольники нормализованных сцен. Начало контента 112 dp и верх 28 dp (ДС §2); шаг X = ширина + CardGap; шаг Y = PosterHeight + PosterCaptionGap + CaptionHeight + CardGap. Прямоугольник постера здесь — область layout/hit-test картинки; внешний запас для K2 из RowEdgeH/V, проверка paint отдельно.",
+    "zones": {
+      "rail": {
+        "route": "home",
+        "scope": "page",
+        "kind": "rail",
+        "targets": [
+          "home/rail/home/button"
+        ],
+        "edges": {
+          "right": "first"
+        }
+      },
+      "first": {
+        "route": "home",
+        "scope": "page",
+        "kind": "shelf",
+        "targets": [
+          "home/first/a/poster",
+          "home/first/b/poster",
+          "home/first/c/poster"
+        ],
+        "edges": {
+          "left": "rail",
+          "down": "next"
+        }
+      },
+      "next": {
+        "route": "home",
+        "scope": "page",
+        "kind": "shelf",
+        "targets": [
+          "home/next/d/poster",
+          "home/next/e/poster"
+        ],
+        "edges": {
+          "left": "rail",
+          "up": "first"
+        }
+      }
+    },
+    "targets": [
+      {
+        "id": "home/rail/home/button",
+        "route": "home",
+        "zone": "rail",
+        "key": "home",
+        "control": "button",
+        "rect": [
+          0,
+          28,
+          72,
+          40
+        ]
+      },
+      {
+        "id": "home/first/a/poster",
+        "route": "home",
+        "zone": "first",
+        "key": "a",
+        "control": "poster",
+        "rect": [
+          112,
+          28,
+          112,
+          168
+        ]
+      },
+      {
+        "id": "home/first/b/poster",
+        "route": "home",
+        "zone": "first",
+        "key": "b",
+        "control": "poster",
+        "rect": [
+          242,
+          28,
+          112,
+          168
+        ]
+      },
+      {
+        "id": "home/first/c/poster",
+        "route": "home",
+        "zone": "first",
+        "key": "c",
+        "control": "poster",
+        "rect": [
+          372,
+          28,
+          112,
+          168
+        ]
+      },
+      {
+        "id": "home/next/d/poster",
+        "route": "home",
+        "zone": "next",
+        "key": "d",
+        "control": "poster",
+        "rect": [
+          112,
+          252,
+          112,
+          168
+        ]
+      },
+      {
+        "id": "home/next/e/poster",
+        "route": "home",
+        "zone": "next",
+        "key": "e",
+        "control": "poster",
+        "rect": [
+          242,
+          252,
+          112,
+          168
+        ]
+      }
+    ]
+  },
+  "initial": {
+    "focus": "home/first/a/poster",
+    "modality": "dpad",
+    "focusVisible": true,
+    "scope": "page"
+  },
+  "steps": [
+    {
+      "event": {
+        "type": "pointerMove",
+        "target": "home/first/b/poster"
+      },
+      "expect": {
+        "focus": "home/first/a/poster",
+        "modality": "pointer",
+        "focusVisible": false,
+        "scope": "page",
+        "hover": "home/first/b/poster",
+        "dpadAnchor": "home/first/a/poster"
+      }
+    },
+    {
+      "event": {
+        "type": "pointerDown",
+        "target": "home/first/b/poster"
+      },
+      "expect": {
+        "focus": "home/first/a/poster",
+        "modality": "pointer",
+        "focusVisible": false,
+        "scope": "page",
+        "hover": "home/first/b/poster",
+        "active": "home/first/b/poster",
+        "dpadAnchor": "home/first/a/poster"
+      }
+    },
+    {
+      "event": {
+        "type": "touchDown",
+        "target": "home/first/c/poster"
+      },
+      "expect": {
+        "focus": "home/first/a/poster",
+        "modality": "touch",
+        "focusVisible": false,
+        "scope": "page",
+        "hover": null,
+        "active": "home/first/c/poster",
+        "dpadAnchor": "home/first/a/poster"
+      }
+    },
+    {
+      "event": {
+        "type": "touchUp",
+        "target": "home/first/c/poster"
+      },
+      "expect": {
+        "focus": "home/first/a/poster",
+        "modality": "touch",
+        "focusVisible": false,
+        "scope": "page",
+        "hover": null,
+        "active": null,
+        "dpadAnchor": "home/first/a/poster",
+        "actions": [
+          "home/first/c/poster"
+        ]
+      }
+    },
+    {
+      "event": {
+        "type": "arrow",
+        "direction": "right"
+      },
+      "expect": {
+        "focus": "home/first/b/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "hover": null,
+        "active": null,
+        "dpadAnchor": "home/first/b/poster",
+        "actions": [
+          "home/first/c/poster"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "css": "bad-token-cycle.css",
+  "diagnostics": [
+    {
+      "code": "KCSS0009",
+      "args": {
+        "token": "--loop"
+      },
+      "ru": "Циклическая ссылка на токен --loop.",
+      "en": "Cyclic reference to token --loop."
+    }
+  ]
+}

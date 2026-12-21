@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "css": "bad-media-feature.css",
+  "diagnostics": [
+    {
+      "code": "KCSS0007",
+      "args": {
+        "rule": "orientation"
+      },
+      "ru": "Условие или at-правило orientation не поддерживается.",
+      "en": "Condition or at-rule orientation is unsupported."
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "css": "bad-unit.css",
+  "diagnostics": [
+    {
+      "code": "KCSS0003",
+      "args": {
+        "unit": "vw",
+        "property": "width"
+      },
+      "ru": "Единица vw недопустима для width.",
+      "en": "Unit vw is invalid for width."
+    }
+  ]
+}

@@ -1,0 +1,1778 @@
+{
+  "version": 1,
+  "source": "../../docs/research/css-catalog-2026-12.md",
+  "properties": {
+    "align-content": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "start | end | center | stretch | space-between | space-around | space-evenly | flex-start | flex-end",
+      "units": [],
+      "initial": "stretch",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "flex-Layout",
+      "cost": "normal",
+      "source": "catalog:align-content"
+    },
+    "align-items": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "start | end | center | stretch | baseline | flex-start | flex-end",
+      "units": [],
+      "initial": "stretch",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "flex-Layout",
+      "cost": "normal",
+      "source": "catalog:align-items"
+    },
+    "align-self": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "auto | start | end | center | stretch | baseline | flex-start | flex-end",
+      "units": [],
+      "initial": "auto",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "flex-Layout",
+      "cost": "normal",
+      "source": "catalog:align-self"
+    },
+    "animation": {
+      "tier": 2,
+      "kind": "shorthand",
+      "grammar": "none | <animation-item>#",
+      "expandsTo": [
+        "animation-name",
+        "animation-duration",
+        "animation-delay",
+        "animation-timing-function",
+        "animation-iteration-count",
+        "animation-direction",
+        "animation-fill-mode",
+        "animation-play-state"
+      ],
+      "expansion": "animation",
+      "units": [
+        "ms",
+        "s"
+      ],
+      "initial": {
+        "animation-name": "none",
+        "animation-duration": "0ms",
+        "animation-delay": "0ms",
+        "animation-timing-function": "ease",
+        "animation-iteration-count": "1",
+        "animation-direction": "normal",
+        "animation-fill-mode": "none",
+        "animation-play-state": "running"
+      },
+      "inherits": false,
+      "animation": "per-longhand",
+      "compose": "animation",
+      "cost": "normal",
+      "source": "catalog:animation"
+    },
+    "animation-delay": {
+      "tier": 2,
+      "kind": "longhand",
+      "grammar": "<signed-time>#",
+      "units": [
+        "ms",
+        "s"
+      ],
+      "initial": "0ms",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "animation",
+      "cost": "normal",
+      "source": "catalog:animation-delay"
+    },
+    "animation-direction": {
+      "tier": 2,
+      "kind": "longhand",
+      "grammar": "[normal | reverse | alternate | alternate-reverse]#",
+      "units": [],
+      "initial": "normal",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "animation",
+      "cost": "normal",
+      "source": "catalog:animation-direction"
+    },
+    "animation-duration": {
+      "tier": 2,
+      "kind": "longhand",
+      "grammar": "<time>#",
+      "units": [
+        "ms",
+        "s"
+      ],
+      "initial": "0ms",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "animation",
+      "cost": "normal",
+      "source": "catalog:animation-duration"
+    },
+    "animation-fill-mode": {
+      "tier": 2,
+      "kind": "longhand",
+      "grammar": "[none | forwards | backwards | both]#",
+      "units": [],
+      "initial": "none",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "animation",
+      "cost": "normal",
+      "source": "catalog:animation-fill-mode"
+    },
+    "animation-iteration-count": {
+      "tier": 2,
+      "kind": "longhand",
+      "grammar": "[<nonnegative-number> | infinite]#",
+      "units": [],
+      "initial": "1",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "animation",
+      "cost": "normal",
+      "source": "catalog:animation-iteration-count"
+    },
+    "animation-name": {
+      "tier": 2,
+      "kind": "longhand",
+      "grammar": "[none | <keyframes-name>]#",
+      "units": [],
+      "initial": "none",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "animation",
+      "cost": "normal",
+      "source": "catalog:animation-name"
+    },
+    "animation-play-state": {
+      "tier": 2,
+      "kind": "longhand",
+      "grammar": "[running | paused]#",
+      "units": [],
+      "initial": "running",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "animation",
+      "cost": "normal",
+      "source": "catalog:animation-play-state"
+    },
+    "animation-timing-function": {
+      "tier": 2,
+      "kind": "longhand",
+      "grammar": "<easing>#",
+      "units": [],
+      "initial": "ease",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "animation",
+      "cost": "normal",
+      "source": "catalog:animation-timing-function"
+    },
+    "aspect-ratio": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "auto | <positive-number> | <positive-number> / <positive-number>",
+      "units": [],
+      "initial": "auto",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "flex-Layout",
+      "cost": "normal",
+      "source": "catalog:aspect-ratio"
+    },
+    "background": {
+      "tier": 1,
+      "kind": "shorthand",
+      "grammar": "<background-layer>#",
+      "expandsTo": [
+        "background-color",
+        "background-image",
+        "background-position",
+        "background-size",
+        "background-repeat"
+      ],
+      "expansion": "background",
+      "units": [
+        "deg",
+        "%",
+        "px"
+      ],
+      "initial": {
+        "background-color": "transparent",
+        "background-image": "none",
+        "background-position": "0% 0%",
+        "background-size": "auto auto",
+        "background-repeat": "repeat"
+      },
+      "inherits": false,
+      "animation": "per-longhand",
+      "compose": "draw",
+      "cost": "normal",
+      "source": "catalog:background"
+    },
+    "background-color": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "<color>",
+      "units": [],
+      "initial": "transparent",
+      "inherits": false,
+      "animation": "color",
+      "compose": "draw",
+      "cost": "normal",
+      "source": "catalog:background-color"
+    },
+    "background-image": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "<image-layer>#",
+      "units": [
+        "px",
+        "deg",
+        "%"
+      ],
+      "initial": "none",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "draw",
+      "cost": "normal",
+      "source": "catalog:background-image"
+    },
+    "background-position": {
+      "tier": 2,
+      "kind": "longhand",
+      "grammar": "<position>#",
+      "units": [
+        "px",
+        "%"
+      ],
+      "initial": "0% 0%",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "draw",
+      "cost": "normal",
+      "source": "catalog:background-position"
+    },
+    "background-repeat": {
+      "tier": 2,
+      "kind": "longhand",
+      "grammar": "[repeat | no-repeat]#",
+      "units": [],
+      "initial": "repeat",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "draw",
+      "cost": "normal",
+      "source": "catalog:background-repeat"
+    },
+    "background-size": {
+      "tier": 2,
+      "kind": "longhand",
+      "grammar": "<background-size>#",
+      "units": [
+        "px",
+        "%"
+      ],
+      "initial": "auto auto",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "draw",
+      "cost": "normal",
+      "source": "catalog:background-size"
+    },
+    "border": {
+      "tier": 1,
+      "kind": "shorthand",
+      "grammar": "<border-triple>",
+      "expandsTo": [
+        "border-top-width",
+        "border-top-style",
+        "border-top-color",
+        "border-right-width",
+        "border-right-style",
+        "border-right-color",
+        "border-bottom-width",
+        "border-bottom-style",
+        "border-bottom-color",
+        "border-left-width",
+        "border-left-style",
+        "border-left-color"
+      ],
+      "expansion": "border",
+      "units": [
+        "px"
+      ],
+      "initial": {
+        "border-top-width": "medium",
+        "border-top-style": "none",
+        "border-top-color": "currentColor",
+        "border-right-width": "medium",
+        "border-right-style": "none",
+        "border-right-color": "currentColor",
+        "border-bottom-width": "medium",
+        "border-bottom-style": "none",
+        "border-bottom-color": "currentColor",
+        "border-left-width": "medium",
+        "border-left-style": "none",
+        "border-left-color": "currentColor"
+      },
+      "inherits": false,
+      "animation": "per-longhand",
+      "compose": "draw",
+      "cost": "normal",
+      "source": "catalog:border"
+    },
+    "border-bottom": {
+      "tier": 1,
+      "kind": "shorthand",
+      "grammar": "<border-triple>",
+      "expandsTo": [
+        "border-bottom-width",
+        "border-bottom-style",
+        "border-bottom-color"
+      ],
+      "expansion": "border",
+      "units": [
+        "px"
+      ],
+      "initial": {
+        "border-bottom-width": "medium",
+        "border-bottom-style": "none",
+        "border-bottom-color": "currentColor"
+      },
+      "inherits": false,
+      "animation": "per-longhand",
+      "compose": "draw",
+      "cost": "normal",
+      "source": "catalog:border-bottom"
+    },
+    "border-color": {
+      "tier": 1,
+      "kind": "shorthand",
+      "grammar": "[<color>]{1,4}",
+      "expandsTo": [
+        "border-top-color",
+        "border-right-color",
+        "border-bottom-color",
+        "border-left-color"
+      ],
+      "expansion": "trbl",
+      "units": [],
+      "initial": {
+        "border-top-color": "currentColor",
+        "border-right-color": "currentColor",
+        "border-bottom-color": "currentColor",
+        "border-left-color": "currentColor"
+      },
+      "inherits": false,
+      "animation": "per-longhand",
+      "compose": "draw",
+      "cost": "normal",
+      "source": "catalog:border-color"
+    },
+    "border-left": {
+      "tier": 1,
+      "kind": "shorthand",
+      "grammar": "<border-triple>",
+      "expandsTo": [
+        "border-left-width",
+        "border-left-style",
+        "border-left-color"
+      ],
+      "expansion": "border",
+      "units": [
+        "px"
+      ],
+      "initial": {
+        "border-left-width": "medium",
+        "border-left-style": "none",
+        "border-left-color": "currentColor"
+      },
+      "inherits": false,
+      "animation": "per-longhand",
+      "compose": "draw",
+      "cost": "normal",
+      "source": "catalog:border-left"
+    },
+    "border-radius": {
+      "tier": 1,
+      "kind": "shorthand",
+      "grammar": "[<nonnegative-length-percent>]{1,4}",
+      "expandsTo": [
+        "border-top-left-radius",
+        "border-top-right-radius",
+        "border-bottom-right-radius",
+        "border-bottom-left-radius"
+      ],
+      "expansion": "corners",
+      "units": [
+        "px",
+        "%"
+      ],
+      "initial": {
+        "border-top-left-radius": "0",
+        "border-top-right-radius": "0",
+        "border-bottom-right-radius": "0",
+        "border-bottom-left-radius": "0"
+      },
+      "inherits": false,
+      "animation": "per-longhand",
+      "compose": "draw",
+      "cost": "normal",
+      "source": "catalog:border-radius"
+    },
+    "border-style": {
+      "tier": 1,
+      "kind": "shorthand",
+      "grammar": "[none | solid | dashed]{1,4}",
+      "expandsTo": [
+        "border-top-style",
+        "border-right-style",
+        "border-bottom-style",
+        "border-left-style"
+      ],
+      "expansion": "trbl",
+      "units": [],
+      "initial": {
+        "border-top-style": "none",
+        "border-right-style": "none",
+        "border-bottom-style": "none",
+        "border-left-style": "none"
+      },
+      "inherits": false,
+      "animation": "per-longhand",
+      "compose": "draw",
+      "cost": "normal",
+      "source": "catalog:border-style"
+    },
+    "border-top": {
+      "tier": 1,
+      "kind": "shorthand",
+      "grammar": "<border-triple>",
+      "expandsTo": [
+        "border-top-width",
+        "border-top-style",
+        "border-top-color"
+      ],
+      "expansion": "border",
+      "units": [
+        "px"
+      ],
+      "initial": {
+        "border-top-width": "medium",
+        "border-top-style": "none",
+        "border-top-color": "currentColor"
+      },
+      "inherits": false,
+      "animation": "per-longhand",
+      "compose": "draw",
+      "cost": "normal",
+      "source": "catalog:border-top"
+    },
+    "border-top-color": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "<color>",
+      "units": [],
+      "initial": "currentColor",
+      "inherits": false,
+      "animation": "color",
+      "compose": "draw",
+      "cost": "normal",
+      "source": "catalog:border-top-color"
+    },
+    "border-width": {
+      "tier": 1,
+      "kind": "shorthand",
+      "grammar": "[<nonnegative-length>]{1,4}",
+      "expandsTo": [
+        "border-top-width",
+        "border-right-width",
+        "border-bottom-width",
+        "border-left-width"
+      ],
+      "expansion": "trbl",
+      "units": [
+        "px"
+      ],
+      "initial": {
+        "border-top-width": "medium",
+        "border-right-width": "medium",
+        "border-bottom-width": "medium",
+        "border-left-width": "medium"
+      },
+      "inherits": false,
+      "animation": "per-longhand",
+      "compose": "draw",
+      "cost": "normal",
+      "source": "catalog:border-width"
+    },
+    "bottom": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "auto | <length-percent-calc>",
+      "units": [
+        "px",
+        "%"
+      ],
+      "initial": "auto",
+      "inherits": false,
+      "animation": "numeric",
+      "compose": "flex-Layout",
+      "cost": "normal",
+      "source": "catalog:bottom"
+    },
+    "box-shadow": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "none | <shadow>#",
+      "units": [
+        "px"
+      ],
+      "initial": "none",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "draw",
+      "cost": "normal",
+      "source": "catalog:box-shadow"
+    },
+    "box-sizing": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "border-box | content-box",
+      "units": [],
+      "initial": "border-box",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "flex-Layout",
+      "cost": "normal",
+      "source": "catalog:box-sizing"
+    },
+    "clip-path": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "none | polygon(<polygon-coordinate> <polygon-coordinate>, <polygon-coordinate> <polygon-coordinate>, <polygon-coordinate> <polygon-coordinate> [, <polygon-coordinate> <polygon-coordinate>]*)",
+      "units": [
+        "%"
+      ],
+      "initial": "none",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "draw",
+      "cost": "expensive",
+      "source": "catalog:clip-path"
+    },
+    "color": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "<color>",
+      "units": [],
+      "initial": "#f4f3f8",
+      "inherits": true,
+      "animation": "color",
+      "compose": "text style",
+      "cost": "normal",
+      "source": "catalog:color"
+    },
+    "column-gap": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "<nonnegative-length>",
+      "units": [
+        "px"
+      ],
+      "initial": "0",
+      "inherits": false,
+      "animation": "numeric",
+      "compose": "flex-Layout",
+      "cost": "normal",
+      "source": "catalog:column-gap"
+    },
+    "display": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "flex | inline-flex | block | inline-block | none",
+      "units": [],
+      "initial": "flex",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "flex-Layout",
+      "cost": "normal",
+      "source": "catalog:display"
+    },
+    "filter": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "none | [brightness(<nonnegative-number-or-percent>) | saturate(<nonnegative-number-or-percent>)]+",
+      "units": [
+        "%"
+      ],
+      "initial": "none",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "graphicsLayer",
+      "cost": "expensive",
+      "source": "catalog:filter"
+    },
+    "flex": {
+      "tier": 1,
+      "kind": "shorthand",
+      "grammar": "none | auto | <nonnegative-number> [<nonnegative-number>] [auto | <nonnegative-length-percent-calc>] | auto | <nonnegative-length-percent-calc>",
+      "expandsTo": [
+        "flex-grow",
+        "flex-shrink",
+        "flex-basis"
+      ],
+      "expansion": "flex",
+      "units": [
+        "px",
+        "%"
+      ],
+      "initial": {
+        "flex-grow": "0",
+        "flex-shrink": "1",
+        "flex-basis": "auto"
+      },
+      "inherits": false,
+      "animation": "per-longhand",
+      "compose": "flex-Layout",
+      "cost": "normal",
+      "source": "catalog:flex"
+    },
+    "flex-basis": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "auto | <nonnegative-length-percent-calc>",
+      "units": [
+        "px",
+        "%"
+      ],
+      "initial": "auto",
+      "inherits": false,
+      "animation": "numeric",
+      "compose": "flex-Layout",
+      "cost": "normal",
+      "source": "catalog:flex-basis"
+    },
+    "flex-direction": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "row | column",
+      "units": [],
+      "initial": "row",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "flex-Layout",
+      "cost": "normal",
+      "source": "catalog:flex-direction"
+    },
+    "flex-grow": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "<nonnegative-number>",
+      "units": [],
+      "initial": "0",
+      "inherits": false,
+      "animation": "numeric",
+      "compose": "flex-Layout",
+      "cost": "normal",
+      "source": "catalog:flex-grow"
+    },
+    "flex-shrink": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "<nonnegative-number>",
+      "units": [],
+      "initial": "1",
+      "inherits": false,
+      "animation": "numeric",
+      "compose": "flex-Layout",
+      "cost": "normal",
+      "source": "catalog:flex-shrink"
+    },
+    "flex-wrap": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "nowrap | wrap",
+      "units": [],
+      "initial": "nowrap",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "flex-Layout",
+      "cost": "normal",
+      "source": "catalog:flex-wrap"
+    },
+    "font": {
+      "tier": 1,
+      "kind": "shorthand",
+      "grammar": "[normal | italic] [normal | bold | <font-weight-number>] <nonnegative-text-length> [/ normal | / <nonnegative-text-length> | / <nonnegative-number>] <font-family-list>",
+      "expandsTo": [
+        "font-style",
+        "font-weight",
+        "font-size",
+        "line-height",
+        "font-family",
+        "font-variant-numeric"
+      ],
+      "expansion": "font",
+      "units": [
+        "px",
+        "em",
+        "rem"
+      ],
+      "initial": {
+        "font-style": "normal",
+        "font-weight": "400",
+        "font-size": "16px",
+        "line-height": "normal",
+        "font-family": "Inter",
+        "font-variant-numeric": "normal"
+      },
+      "inherits": true,
+      "animation": "per-longhand",
+      "compose": "text style",
+      "cost": "normal",
+      "source": "catalog:font"
+    },
+    "font-family": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "<font-family-list>",
+      "units": [],
+      "initial": "Inter",
+      "inherits": true,
+      "animation": "discrete",
+      "compose": "text style",
+      "cost": "normal",
+      "source": "catalog:font-family"
+    },
+    "font-size": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "<nonnegative-text-length>",
+      "units": [
+        "px",
+        "em",
+        "rem"
+      ],
+      "initial": "16px",
+      "inherits": true,
+      "animation": "numeric",
+      "compose": "text style",
+      "cost": "normal",
+      "source": "catalog:font-size"
+    },
+    "font-style": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "normal | italic",
+      "units": [],
+      "initial": "normal",
+      "inherits": true,
+      "animation": "discrete",
+      "compose": "text style",
+      "cost": "normal",
+      "source": "catalog:font-style"
+    },
+    "font-variant-numeric": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "normal | tabular-nums",
+      "units": [],
+      "initial": "normal",
+      "inherits": true,
+      "animation": "discrete",
+      "compose": "text style",
+      "cost": "normal",
+      "source": "catalog:font-variant-numeric"
+    },
+    "font-weight": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "normal | bold | <font-weight-number>",
+      "units": [],
+      "initial": "400",
+      "inherits": true,
+      "animation": "discrete",
+      "compose": "text style",
+      "cost": "normal",
+      "source": "catalog:font-weight"
+    },
+    "gap": {
+      "tier": 1,
+      "kind": "shorthand",
+      "grammar": "<nonnegative-length>{1,2}",
+      "expandsTo": [
+        "row-gap",
+        "column-gap"
+      ],
+      "expansion": "pair",
+      "units": [
+        "px"
+      ],
+      "initial": {
+        "row-gap": "0",
+        "column-gap": "0"
+      },
+      "inherits": false,
+      "animation": "per-longhand",
+      "compose": "flex-Layout",
+      "cost": "normal",
+      "source": "catalog:gap"
+    },
+    "height": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "auto | <nonnegative-length-percent-calc>",
+      "units": [
+        "px",
+        "%"
+      ],
+      "initial": "auto",
+      "inherits": false,
+      "animation": "numeric",
+      "compose": "flex-Layout",
+      "cost": "normal",
+      "source": "catalog:height"
+    },
+    "inset": {
+      "tier": 1,
+      "kind": "shorthand",
+      "grammar": "[auto | <length-percent-calc>]{1,4}",
+      "expandsTo": [
+        "top",
+        "right",
+        "bottom",
+        "left"
+      ],
+      "expansion": "trbl",
+      "units": [
+        "px",
+        "%"
+      ],
+      "initial": {
+        "top": "auto",
+        "right": "auto",
+        "bottom": "auto",
+        "left": "auto"
+      },
+      "inherits": false,
+      "animation": "per-longhand",
+      "compose": "flex-Layout",
+      "cost": "normal",
+      "source": "catalog:inset"
+    },
+    "justify-content": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "start | end | center | space-between | space-around | space-evenly | flex-start | flex-end",
+      "units": [],
+      "initial": "start",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "flex-Layout",
+      "cost": "normal",
+      "source": "catalog:justify-content"
+    },
+    "left": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "auto | <length-percent-calc>",
+      "units": [
+        "px",
+        "%"
+      ],
+      "initial": "auto",
+      "inherits": false,
+      "animation": "numeric",
+      "compose": "flex-Layout",
+      "cost": "normal",
+      "source": "catalog:left"
+    },
+    "letter-spacing": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "normal | <text-length>",
+      "units": [
+        "px",
+        "em",
+        "rem"
+      ],
+      "initial": "normal",
+      "inherits": true,
+      "animation": "numeric",
+      "compose": "text style",
+      "cost": "normal",
+      "source": "catalog:letter-spacing"
+    },
+    "line-height": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "normal | <nonnegative-text-length> | <nonnegative-number>",
+      "units": [
+        "px",
+        "em",
+        "rem"
+      ],
+      "initial": "normal",
+      "inherits": true,
+      "animation": "numeric",
+      "compose": "text style",
+      "cost": "normal",
+      "source": "catalog:line-height"
+    },
+    "margin": {
+      "tier": 1,
+      "kind": "shorthand",
+      "grammar": "[auto | <length>]{1,4}",
+      "expandsTo": [
+        "margin-top",
+        "margin-right",
+        "margin-bottom",
+        "margin-left"
+      ],
+      "expansion": "trbl",
+      "units": [
+        "px"
+      ],
+      "initial": {
+        "margin-top": "0",
+        "margin-right": "0",
+        "margin-bottom": "0",
+        "margin-left": "0"
+      },
+      "inherits": false,
+      "animation": "per-longhand",
+      "compose": "flex-Layout",
+      "cost": "normal",
+      "source": "catalog:margin"
+    },
+    "margin-block": {
+      "tier": 1,
+      "kind": "shorthand",
+      "grammar": "[auto | <length>]{1,2}",
+      "expandsTo": [
+        "margin-top",
+        "margin-bottom"
+      ],
+      "expansion": "pair",
+      "units": [
+        "px"
+      ],
+      "initial": {
+        "margin-top": "0",
+        "margin-bottom": "0"
+      },
+      "inherits": false,
+      "animation": "per-longhand",
+      "compose": "flex-Layout",
+      "cost": "normal",
+      "source": "catalog:margin-block"
+    },
+    "margin-bottom": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "auto | <length>",
+      "units": [
+        "px"
+      ],
+      "initial": "0",
+      "inherits": false,
+      "animation": "numeric",
+      "compose": "flex-Layout",
+      "cost": "normal",
+      "source": "catalog:margin-bottom"
+    },
+    "margin-left": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "auto | <length>",
+      "units": [
+        "px"
+      ],
+      "initial": "0",
+      "inherits": false,
+      "animation": "numeric",
+      "compose": "flex-Layout",
+      "cost": "normal",
+      "source": "catalog:margin-left"
+    },
+    "margin-right": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "auto | <length>",
+      "units": [
+        "px"
+      ],
+      "initial": "0",
+      "inherits": false,
+      "animation": "numeric",
+      "compose": "flex-Layout",
+      "cost": "normal",
+      "source": "catalog:margin-right"
+    },
+    "margin-top": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "auto | <length>",
+      "units": [
+        "px"
+      ],
+      "initial": "0",
+      "inherits": false,
+      "animation": "numeric",
+      "compose": "flex-Layout",
+      "cost": "normal",
+      "source": "catalog:margin-top"
+    },
+    "max-height": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "none | auto | <nonnegative-length-percent-calc>",
+      "units": [
+        "px",
+        "%"
+      ],
+      "initial": "none",
+      "inherits": false,
+      "animation": "numeric",
+      "compose": "flex-Layout",
+      "cost": "normal",
+      "source": "catalog:max-height"
+    },
+    "max-width": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "none | auto | <nonnegative-length-percent-calc>",
+      "units": [
+        "px",
+        "%"
+      ],
+      "initial": "none",
+      "inherits": false,
+      "animation": "numeric",
+      "compose": "flex-Layout",
+      "cost": "normal",
+      "source": "catalog:max-width"
+    },
+    "min-height": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "auto | <nonnegative-length-percent-calc>",
+      "units": [
+        "px",
+        "%"
+      ],
+      "initial": "auto",
+      "inherits": false,
+      "animation": "numeric",
+      "compose": "flex-Layout",
+      "cost": "normal",
+      "source": "catalog:min-height"
+    },
+    "min-width": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "auto | <nonnegative-length-percent-calc>",
+      "units": [
+        "px",
+        "%"
+      ],
+      "initial": "auto",
+      "inherits": false,
+      "animation": "numeric",
+      "compose": "flex-Layout",
+      "cost": "normal",
+      "source": "catalog:min-width"
+    },
+    "object-fit": {
+      "tier": 2,
+      "kind": "longhand",
+      "grammar": "cover | contain",
+      "units": [],
+      "initial": "contain",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "modifier",
+      "cost": "normal",
+      "source": "catalog:object-fit"
+    },
+    "opacity": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "<fraction>",
+      "units": [],
+      "initial": "1",
+      "inherits": false,
+      "animation": "numeric",
+      "compose": "graphicsLayer",
+      "cost": "normal",
+      "source": "catalog:opacity"
+    },
+    "outline": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "0 | none",
+      "units": [],
+      "initial": "none",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "draw",
+      "cost": "normal",
+      "source": "catalog:outline"
+    },
+    "overflow": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "hidden | visible",
+      "units": [],
+      "initial": "visible",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "modifier",
+      "cost": "normal",
+      "source": "catalog:overflow"
+    },
+    "overflow-wrap": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "normal | anywhere",
+      "units": [],
+      "initial": "normal",
+      "inherits": true,
+      "animation": "discrete",
+      "compose": "text style",
+      "cost": "normal",
+      "source": "catalog:overflow-wrap"
+    },
+    "padding": {
+      "tier": 1,
+      "kind": "shorthand",
+      "grammar": "[<nonnegative-length-percent>]{1,4}",
+      "expandsTo": [
+        "padding-top",
+        "padding-right",
+        "padding-bottom",
+        "padding-left"
+      ],
+      "expansion": "trbl",
+      "units": [
+        "px",
+        "%"
+      ],
+      "initial": {
+        "padding-top": "0",
+        "padding-right": "0",
+        "padding-bottom": "0",
+        "padding-left": "0"
+      },
+      "inherits": false,
+      "animation": "per-longhand",
+      "compose": "flex-Layout",
+      "cost": "normal",
+      "source": "catalog:padding"
+    },
+    "padding-bottom": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "<nonnegative-length-percent>",
+      "units": [
+        "px",
+        "%"
+      ],
+      "initial": "0",
+      "inherits": false,
+      "animation": "numeric",
+      "compose": "flex-Layout",
+      "cost": "normal",
+      "source": "catalog:padding-bottom"
+    },
+    "padding-left": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "<nonnegative-length-percent>",
+      "units": [
+        "px",
+        "%"
+      ],
+      "initial": "0",
+      "inherits": false,
+      "animation": "numeric",
+      "compose": "flex-Layout",
+      "cost": "normal",
+      "source": "catalog:padding-left"
+    },
+    "padding-right": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "<nonnegative-length-percent>",
+      "units": [
+        "px",
+        "%"
+      ],
+      "initial": "0",
+      "inherits": false,
+      "animation": "numeric",
+      "compose": "flex-Layout",
+      "cost": "normal",
+      "source": "catalog:padding-right"
+    },
+    "padding-top": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "<nonnegative-length-percent>",
+      "units": [
+        "px",
+        "%"
+      ],
+      "initial": "0",
+      "inherits": false,
+      "animation": "numeric",
+      "compose": "flex-Layout",
+      "cost": "normal",
+      "source": "catalog:padding-top"
+    },
+    "pointer-events": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "auto | none",
+      "units": [],
+      "initial": "auto",
+      "inherits": true,
+      "animation": "discrete",
+      "compose": "modifier",
+      "cost": "normal",
+      "source": "catalog:pointer-events"
+    },
+    "position": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "static | relative | absolute",
+      "units": [],
+      "initial": "static",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "flex-Layout",
+      "cost": "normal",
+      "source": "catalog:position"
+    },
+    "right": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "auto | <length-percent-calc>",
+      "units": [
+        "px",
+        "%"
+      ],
+      "initial": "auto",
+      "inherits": false,
+      "animation": "numeric",
+      "compose": "flex-Layout",
+      "cost": "normal",
+      "source": "catalog:right"
+    },
+    "row-gap": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "<nonnegative-length>",
+      "units": [
+        "px"
+      ],
+      "initial": "0",
+      "inherits": false,
+      "animation": "numeric",
+      "compose": "flex-Layout",
+      "cost": "normal",
+      "source": "catalog:row-gap"
+    },
+    "text-align": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "left | right | center | start | end",
+      "units": [],
+      "initial": "start",
+      "inherits": true,
+      "animation": "discrete",
+      "compose": "text style",
+      "cost": "normal",
+      "source": "catalog:text-align"
+    },
+    "text-decoration": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "none | underline",
+      "units": [],
+      "initial": "none",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "text style",
+      "cost": "normal",
+      "source": "catalog:text-decoration"
+    },
+    "text-overflow": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "clip | ellipsis",
+      "units": [],
+      "initial": "clip",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "text style",
+      "cost": "normal",
+      "source": "catalog:text-overflow"
+    },
+    "text-transform": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "none | uppercase",
+      "units": [],
+      "initial": "none",
+      "inherits": true,
+      "animation": "discrete",
+      "compose": "text style",
+      "cost": "normal",
+      "source": "catalog:text-transform"
+    },
+    "top": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "auto | <length-percent-calc>",
+      "units": [
+        "px",
+        "%"
+      ],
+      "initial": "auto",
+      "inherits": false,
+      "animation": "numeric",
+      "compose": "flex-Layout",
+      "cost": "normal",
+      "source": "catalog:top"
+    },
+    "transform": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "none | <transform-function>+",
+      "units": [
+        "px",
+        "%",
+        "deg"
+      ],
+      "initial": "none",
+      "inherits": false,
+      "animation": "transform",
+      "compose": "graphicsLayer",
+      "cost": "normal",
+      "source": "catalog:transform"
+    },
+    "transform-origin": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "<position>",
+      "units": [
+        "px",
+        "%"
+      ],
+      "initial": "50% 50%",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "graphicsLayer",
+      "cost": "normal",
+      "source": "catalog:transform-origin"
+    },
+    "transition": {
+      "tier": 1,
+      "kind": "shorthand",
+      "grammar": "none | <transition-item>#",
+      "expandsTo": [
+        "transition-property",
+        "transition-duration",
+        "transition-delay",
+        "transition-timing-function"
+      ],
+      "expansion": "transition",
+      "units": [
+        "ms",
+        "s"
+      ],
+      "initial": {
+        "transition-property": "none",
+        "transition-duration": "0ms",
+        "transition-delay": "0ms",
+        "transition-timing-function": "ease"
+      },
+      "inherits": false,
+      "animation": "per-longhand",
+      "compose": "animation",
+      "cost": "normal",
+      "source": "catalog:transition"
+    },
+    "transition-delay": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "<signed-time>#",
+      "units": [
+        "ms",
+        "s"
+      ],
+      "initial": "0ms",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "animation",
+      "cost": "normal",
+      "source": "catalog:transition-delay"
+    },
+    "transition-duration": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "<time>#",
+      "units": [
+        "ms",
+        "s"
+      ],
+      "initial": "0ms",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "animation",
+      "cost": "normal",
+      "source": "catalog:transition-duration"
+    },
+    "transition-property": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "none | <interpolable-property>#",
+      "units": [],
+      "initial": "none",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "animation",
+      "cost": "normal",
+      "source": "catalog:transition-property"
+    },
+    "transition-timing-function": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "<easing>#",
+      "units": [],
+      "initial": "ease",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "animation",
+      "cost": "normal",
+      "source": "catalog:transition-timing-function"
+    },
+    "visibility": {
+      "tier": 2,
+      "kind": "longhand",
+      "grammar": "visible | hidden",
+      "units": [],
+      "initial": "visible",
+      "inherits": true,
+      "animation": "discrete",
+      "compose": "modifier",
+      "cost": "normal",
+      "source": "catalog:visibility"
+    },
+    "white-space": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "normal | nowrap | pre-line",
+      "units": [],
+      "initial": "normal",
+      "inherits": true,
+      "animation": "discrete",
+      "compose": "text style",
+      "cost": "normal",
+      "source": "catalog:white-space"
+    },
+    "width": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "auto | <nonnegative-length-percent-calc>",
+      "units": [
+        "px",
+        "%"
+      ],
+      "initial": "auto",
+      "inherits": false,
+      "animation": "numeric",
+      "compose": "flex-Layout",
+      "cost": "normal",
+      "source": "catalog:width"
+    },
+    "word-break": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "normal | break-all | keep-all",
+      "units": [],
+      "initial": "normal",
+      "inherits": true,
+      "animation": "discrete",
+      "compose": "text style",
+      "cost": "normal",
+      "source": "catalog:word-break"
+    },
+    "z-index": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "auto | <integer>",
+      "units": [],
+      "initial": "auto",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "modifier",
+      "cost": "normal",
+      "source": "catalog:z-index"
+    }
+  },
+  "internalLonghands": {
+    "border-bottom-color": {
+      "kind": "longhand",
+      "grammar": "<color>",
+      "units": [],
+      "initial": "currentColor",
+      "inherits": false,
+      "animation": "color",
+      "compose": "draw",
+      "cost": "normal",
+      "source": "catalog:border"
+    },
+    "border-bottom-left-radius": {
+      "kind": "longhand",
+      "grammar": "<nonnegative-length-percent>",
+      "units": [
+        "px",
+        "%"
+      ],
+      "initial": "0",
+      "inherits": false,
+      "animation": "numeric",
+      "compose": "draw",
+      "cost": "normal",
+      "source": "catalog:border-radius"
+    },
+    "border-bottom-right-radius": {
+      "kind": "longhand",
+      "grammar": "<nonnegative-length-percent>",
+      "units": [
+        "px",
+        "%"
+      ],
+      "initial": "0",
+      "inherits": false,
+      "animation": "numeric",
+      "compose": "draw",
+      "cost": "normal",
+      "source": "catalog:border-radius"
+    },
+    "border-bottom-style": {
+      "kind": "longhand",
+      "grammar": "none | solid | dashed",
+      "units": [],
+      "initial": "none",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "draw",
+      "cost": "normal",
+      "source": "catalog:border"
+    },
+    "border-bottom-width": {
+      "kind": "longhand",
+      "grammar": "<nonnegative-length>",
+      "units": [
+        "px"
+      ],
+      "initial": "medium",
+      "inherits": false,
+      "animation": "numeric",
+      "compose": "draw",
+      "cost": "normal",
+      "source": "catalog:border"
+    },
+    "border-left-color": {
+      "kind": "longhand",
+      "grammar": "<color>",
+      "units": [],
+      "initial": "currentColor",
+      "inherits": false,
+      "animation": "color",
+      "compose": "draw",
+      "cost": "normal",
+      "source": "catalog:border"
+    },
+    "border-left-style": {
+      "kind": "longhand",
+      "grammar": "none | solid | dashed",
+      "units": [],
+      "initial": "none",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "draw",
+      "cost": "normal",
+      "source": "catalog:border"
+    },
+    "border-left-width": {
+      "kind": "longhand",
+      "grammar": "<nonnegative-length>",
+      "units": [
+        "px"
+      ],
+      "initial": "medium",
+      "inherits": false,
+      "animation": "numeric",
+      "compose": "draw",
+      "cost": "normal",
+      "source": "catalog:border"
+    },
+    "border-right-color": {
+      "kind": "longhand",
+      "grammar": "<color>",
+      "units": [],
+      "initial": "currentColor",
+      "inherits": false,
+      "animation": "color",
+      "compose": "draw",
+      "cost": "normal",
+      "source": "catalog:border"
+    },
+    "border-right-style": {
+      "kind": "longhand",
+      "grammar": "none | solid | dashed",
+      "units": [],
+      "initial": "none",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "draw",
+      "cost": "normal",
+      "source": "catalog:border"
+    },
+    "border-right-width": {
+      "kind": "longhand",
+      "grammar": "<nonnegative-length>",
+      "units": [
+        "px"
+      ],
+      "initial": "medium",
+      "inherits": false,
+      "animation": "numeric",
+      "compose": "draw",
+      "cost": "normal",
+      "source": "catalog:border"
+    },
+    "border-top-left-radius": {
+      "kind": "longhand",
+      "grammar": "<nonnegative-length-percent>",
+      "units": [
+        "px",
+        "%"
+      ],
+      "initial": "0",
+      "inherits": false,
+      "animation": "numeric",
+      "compose": "draw",
+      "cost": "normal",
+      "source": "catalog:border-radius"
+    },
+    "border-top-right-radius": {
+      "kind": "longhand",
+      "grammar": "<nonnegative-length-percent>",
+      "units": [
+        "px",
+        "%"
+      ],
+      "initial": "0",
+      "inherits": false,
+      "animation": "numeric",
+      "compose": "draw",
+      "cost": "normal",
+      "source": "catalog:border-radius"
+    },
+    "border-top-style": {
+      "kind": "longhand",
+      "grammar": "none | solid | dashed",
+      "units": [],
+      "initial": "none",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "draw",
+      "cost": "normal",
+      "source": "catalog:border"
+    },
+    "border-top-width": {
+      "kind": "longhand",
+      "grammar": "<nonnegative-length>",
+      "units": [
+        "px"
+      ],
+      "initial": "medium",
+      "inherits": false,
+      "animation": "numeric",
+      "compose": "draw",
+      "cost": "normal",
+      "source": "catalog:border"
+    }
+  },
+  "deferred": {
+    "grid-template-columns": "Решение 2026-12-21 откладывает Grid и выравнивание ячеек.",
+    "grid-template-rows": "Решение 2026-12-21 откладывает Grid и выравнивание ячеек.",
+    "grid-column": "Решение 2026-12-21 откладывает Grid и выравнивание ячеек.",
+    "justify-self": "Решение 2026-12-21 откладывает Grid и выравнивание ячеек.",
+    "place-items": "Решение 2026-12-21 откладывает Grid и выравнивание ячеек.",
+    "display:grid": "Решение 2026-12-21 откладывает Grid и выравнивание ячеек."
+  },
+  "rejected": {
+    "float": "Решение 2026-12-21 исключает этот способ позиционирования.",
+    "position:sticky": "Решение 2026-12-21 исключает этот способ позиционирования.",
+    "::before": "Используйте явный элемент.",
+    "::after": "Используйте явный элемент.",
+    "list-style": "Решение 2026-12-21 исключает свойство из каталога.",
+    "hyphens": "Решение 2026-12-21 исключает свойство из каталога."
+  },
+  "inventoryTokens": [
+    "--bg",
+    "--surface1",
+    "--surface2",
+    "--surface3",
+    "--surface4",
+    "--stroke",
+    "--text",
+    "--secondary",
+    "--tertiary",
+    "--focus",
+    "--focus-rim",
+    "--on-focus",
+    "--on-focus-secondary",
+    "--plasma",
+    "--plasma-text",
+    "--plasma-container",
+    "--success",
+    "--title",
+    "--row",
+    "--body",
+    "--label",
+    "--caption"
+  ],
+  "vendorRules": {
+    "line-clamp": {
+      "properties": [
+        "-webkit-line-clamp",
+        "-webkit-box-orient"
+      ],
+      "selectorValue": "display:-webkit-box",
+      "requires": {
+        "display": "-webkit-box",
+        "-webkit-box-orient": "vertical",
+        "-webkit-line-clamp": "<positive-integer>"
+      },
+      "compose": "Text(maxLines, ellipsis)",
+      "dom": "Эмитировать три декларации вместе с overflow: hidden."
+    }
+  },
+  "dialect": "dialect.json"
+}

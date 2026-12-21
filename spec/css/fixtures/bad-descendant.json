@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "css": "bad-descendant.css",
+  "diagnostics": [
+    {
+      "code": "KCSS0004",
+      "args": {
+        "selector": ".a .b"
+      },
+      "ru": "Селектор .a .b не поддерживается.",
+      "en": "Selector .a .b is unsupported."
+    }
+  ]
+}

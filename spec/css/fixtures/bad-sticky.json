@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "css": "bad-sticky.css",
+  "diagnostics": [
+    {
+      "code": "KCSS0002",
+      "args": {
+        "value": "sticky",
+        "property": "position"
+      },
+      "ru": "Значение sticky недопустимо для position.",
+      "en": "Value sticky is invalid for position."
+    }
+  ]
+}

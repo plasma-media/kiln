@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "css": "bad-unknown-token.css",
+  "diagnostics": [
+    {
+      "code": "KCSS0006",
+      "args": {
+        "token": "--missing"
+      },
+      "ru": "Токен --missing не объявлен.",
+      "en": "Token --missing is undeclared."
+    }
+  ]
+}

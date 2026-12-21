@@ -1,0 +1,407 @@
+{
+  "version": 1,
+  "tokens": {
+    "bg": {
+      "value": "#0A0A0F",
+      "type": "color",
+      "source": "../../docs/design/plasma-design-system.md#3-цвет-только-тёмная-тема",
+      "css": "--bg"
+    },
+    "surface3": {
+      "value": "#24242F",
+      "type": "color",
+      "source": "../../docs/design/plasma-design-system.md#3-цвет-только-тёмная-тема",
+      "css": "--surface3"
+    },
+    "surface4": {
+      "value": "#2F2F3B",
+      "type": "color",
+      "source": "../../docs/design/plasma-design-system.md#3-цвет-только-тёмная-тема",
+      "css": "--surface4"
+    },
+    "textPrimary": {
+      "value": "#F4F3F8",
+      "type": "color",
+      "source": "../../docs/design/plasma-design-system.md#3-цвет-только-тёмная-тема",
+      "css": "--text-primary"
+    },
+    "plasma": {
+      "value": "#C7B6F7",
+      "type": "color",
+      "source": "../../docs/design/plasma-design-system.md#3-цвет-только-тёмная-тема",
+      "css": "--plasma"
+    },
+    "plasmaText": {
+      "value": "#CDBFF8",
+      "type": "color",
+      "source": "../../docs/design/plasma-design-system.md#3-цвет-только-тёмная-тема",
+      "css": "--plasma-text"
+    },
+    "plasmaContainer": {
+      "value": "#2B2645",
+      "type": "color",
+      "source": "../../docs/design/plasma-design-system.md#3-цвет-только-тёмная-тема",
+      "css": "--plasma-container"
+    },
+    "focusPlate": {
+      "value": "#64647A",
+      "type": "color",
+      "source": "../../docs/design/plasma-design-system.md#3-цвет-только-тёмная-тема",
+      "css": "--focus-plate"
+    },
+    "focusRim": {
+      "value": "#F4F3F8",
+      "type": "color",
+      "source": "../../docs/design/plasma-design-system.md#3-цвет-только-тёмная-тема",
+      "css": "--focus-rim"
+    },
+    "onFocusPlate": {
+      "value": "#FFFFFF",
+      "type": "color",
+      "source": "../../docs/design/plasma-design-system.md#3-цвет-только-тёмная-тема",
+      "css": "--on-focus-plate"
+    },
+    "onFocusPlateSecondary": {
+      "value": "#E6E4EE",
+      "type": "color",
+      "source": "../../docs/design/plasma-design-system.md#3-цвет-только-тёмная-тема",
+      "css": "--on-focus-plate-secondary"
+    },
+    "plasmaFocus": {
+      "value": "#F4F3F8",
+      "type": "color",
+      "source": "../../docs/design/plasma-design-system.md#62-токены-фокуса-v2",
+      "css": "--plasma-focus"
+    },
+    "onPlasmaFocus": {
+      "value": "#4D3F9E",
+      "type": "color",
+      "source": "../../docs/design/plasma-design-system.md#62-токены-фокуса-v2",
+      "css": "--on-plasma-focus"
+    },
+    "plasmaFocusRim": {
+      "value": "#4D3F9E",
+      "type": "color",
+      "source": "../../docs/design/plasma-design-system.md#62-токены-фокуса-v2",
+      "css": "--plasma-focus-rim"
+    },
+    "success": {
+      "value": "#46D39A",
+      "type": "color",
+      "source": "../../docs/design/plasma-design-system.md#3-цвет-только-тёмная-тема",
+      "css": "--success"
+    },
+    "focusRimWidth": {
+      "value": "2px",
+      "type": "length",
+      "source": "../../docs/design/plasma-design-system.md#62-токены-фокуса-v2",
+      "css": "--focus-rim-width"
+    },
+    "posterInnerRimWidth": {
+      "value": "1px",
+      "type": "length",
+      "source": "../../docs/design/plasma-design-system.md#62-токены-фокуса-v2",
+      "css": "--poster-inner-rim-width"
+    },
+    "posterInnerRimAlpha": {
+      "value": "0.55",
+      "type": "number",
+      "source": "../../docs/design/plasma-design-system.md#62-токены-фокуса-v2",
+      "css": "--poster-inner-rim-alpha"
+    },
+    "focusLiftY": {
+      "value": "4px",
+      "type": "length",
+      "source": "../../docs/design/plasma-design-system.md#62-токены-фокуса-v2",
+      "css": "--focus-lift-y"
+    },
+    "focusTranslateY": {
+      "value": "-4px",
+      "type": "length",
+      "source": "../../docs/design/plasma-design-system.md#62-токены-фокуса-v2",
+      "css": "--focus-translate-y"
+    },
+    "posterFocusScale": {
+      "value": "1.04",
+      "type": "number",
+      "source": "../../docs/design/plasma-design-system.md#62-токены-фокуса-v2",
+      "css": "--poster-focus-scale"
+    },
+    "expandedFocusScale": {
+      "value": "1.025",
+      "type": "number",
+      "source": "../../docs/design/plasma-design-system.md#62-токены-фокуса-v2",
+      "css": "--expanded-focus-scale"
+    },
+    "plateInsetV": {
+      "value": "4px",
+      "type": "length",
+      "source": "../../docs/design/plasma-design-system.md#62-токены-фокуса-v2",
+      "css": "--plate-inset-v"
+    },
+    "rowTitleGap": {
+      "value": "16px",
+      "type": "length",
+      "source": "../../docs/design/plasma-design-system.md#62-токены-фокуса-v2",
+      "css": "--row-title-gap"
+    },
+    "posterCaptionGap": {
+      "value": "8px",
+      "type": "length",
+      "source": "../../docs/design/plasma-design-system.md#62-токены-фокуса-v2",
+      "css": "--poster-caption-gap"
+    },
+    "captionLines": {
+      "value": "2",
+      "type": "integer",
+      "source": "../../docs/design/plasma-design-system.md#62-токены-фокуса-v2",
+      "css": "--caption-lines"
+    },
+    "captionHeight": {
+      "value": "30px",
+      "type": "length",
+      "source": "../../docs/design/plasma-design-system.md#62-токены-фокуса-v2",
+      "css": "--caption-height"
+    },
+    "cardGap": {
+      "value": "18px",
+      "type": "length",
+      "source": "../../docs/design/plasma-design-system.md#62-токены-фокуса-v2",
+      "css": "--card-gap"
+    },
+    "gridGap": {
+      "value": "20px",
+      "type": "length",
+      "source": "../../docs/design/plasma-design-system.md#62-токены-фокуса-v2",
+      "css": "--grid-gap"
+    },
+    "rowEdgeH": {
+      "value": "12px",
+      "type": "length",
+      "source": "../../docs/design/plasma-design-system.md#62-токены-фокуса-v2",
+      "css": "--row-edge-h"
+    },
+    "rowEdgeV": {
+      "value": "12px",
+      "type": "length",
+      "source": "../../docs/design/plasma-design-system.md#62-токены-фокуса-v2",
+      "css": "--row-edge-v"
+    },
+    "neighborClearance": {
+      "value": "8px",
+      "type": "length",
+      "source": "../../docs/design/plasma-design-system.md#62-токены-фокуса-v2",
+      "css": "--neighbor-clearance"
+    },
+    "posterInnerRim": {
+      "value": "rgba(10, 10, 15, 0.55)",
+      "type": "color",
+      "source": "../../docs/design/plasma-design-system.md#62-токены-фокуса-v2",
+      "css": "--poster-inner-rim"
+    },
+    "motionFast": {
+      "value": "150ms",
+      "type": "time",
+      "source": "../../docs/design/plasma-design-system.md#6-движение-и-фокус",
+      "css": "--motion-fast"
+    },
+    "motionMedium": {
+      "value": "200ms",
+      "type": "time",
+      "source": "../../docs/design/plasma-design-system.md#6-движение-и-фокус",
+      "css": "--motion-medium"
+    },
+    "posterDwell": {
+      "value": "1500ms",
+      "type": "time",
+      "source": "../../docs/design/plasma-design-system.md#6-движение-и-фокус",
+      "css": "--poster-dwell"
+    },
+    "heroFade": {
+      "value": "400ms",
+      "type": "time",
+      "source": "../../docs/design/plasma-design-system.md#6-движение-и-фокус",
+      "css": "--hero-fade"
+    },
+    "easeStandard": {
+      "value": "cubic-bezier(0.2, 0, 0, 1)",
+      "type": "easing",
+      "source": "../../docs/design/plasma-design-system.md#6-движение-и-фокус",
+      "css": "--ease-standard"
+    },
+    "posterWidth": {
+      "value": "112px",
+      "type": "length",
+      "source": "../../docs/design/plasma-Tokens.kt",
+      "key": "PlasmaSize",
+      "css": "--poster-width"
+    },
+    "posterHeight": {
+      "value": "168px",
+      "type": "length",
+      "source": "../../docs/design/plasma-Tokens.kt",
+      "key": "PlasmaSize",
+      "css": "--poster-height"
+    },
+    "expandedPosterWidth": {
+      "value": "299px",
+      "type": "length",
+      "source": "../../docs/design/plasma-Tokens.kt",
+      "key": "PlasmaSize",
+      "css": "--expanded-poster-width"
+    },
+    "posterRimTotal": {
+      "value": "3px",
+      "type": "length",
+      "source": "../../docs/design/plasma-design-system.md#62-токены-фокуса-v2",
+      "css": "--poster-rim-total",
+      "key": "2dp + 1dp"
+    }
+  },
+  "variants": {
+    "K2": {
+      "target": "poster art",
+      "selector": ".poster-art:focus-visible",
+      "css": "transform: translateY(var(--focus-translate-y)) scale(var(--poster-focus-scale)); box-shadow: inset 0 0 0 var(--focus-rim-width) var(--focus-rim), inset 0 0 0 var(--poster-rim-total) var(--poster-inner-rim);",
+      "variants": {
+        "expanded": {
+          "selector": ".wide-poster-art:focus-visible",
+          "transform": "translateY(var(--focus-translate-y)) scale(var(--expanded-focus-scale))"
+        }
+      },
+      "caption": {
+        "title": "textPrimary",
+        "secondary": "onFocusPlateSecondary"
+      }
+    },
+    "C1": {
+      "target": "button",
+      "selector": ".button:focus-visible",
+      "css": "background-color: var(--focus-plate); color: var(--on-focus-plate); box-shadow: inset 0 0 0 var(--focus-rim-width) var(--focus-rim);",
+      "secondary": "onFocusPlateSecondary"
+    },
+    "A3": {
+      "target": "selected or accent button",
+      "selector": ".accent-button:focus-visible",
+      "css": "background-color: var(--plasma-focus); color: var(--on-plasma-focus); box-shadow: inset 0 0 0 var(--focus-rim-width) var(--plasma-focus-rim);"
+    }
+  },
+  "invariants": [
+    {
+      "test": "contains",
+      "outer": "reservedTargetRect",
+      "inner": "focusPaintRect",
+      "variants": [
+        "K2",
+        "C1",
+        "A3"
+      ]
+    },
+    {
+      "test": "identical",
+      "before": "targetLayoutRect",
+      "after": "targetLayoutRect",
+      "variants": [
+        "K2",
+        "C1",
+        "A3"
+      ],
+      "when": "focus-only-change"
+    },
+    {
+      "test": "identical",
+      "before": "captionRect",
+      "after": "captionRect",
+      "variants": [
+        "K2"
+      ]
+    },
+    {
+      "test": "gapsAtLeast",
+      "fromRect": "posterPaintRect",
+      "toRects": [
+        "captionRect",
+        "rowHeadingRect",
+        "adjacentPosterPaintRects"
+      ],
+      "token": "neighborClearance",
+      "variants": [
+        "K2"
+      ]
+    },
+    {
+      "test": "excludesColors",
+      "paint": [
+        "rim",
+        "plate"
+      ],
+      "tokens": [
+        "plasma",
+        "plasmaText",
+        "plasmaContainer"
+      ],
+      "variants": [
+        "K2",
+        "C1",
+        "A3"
+      ]
+    },
+    {
+      "test": "computed",
+      "variant": "C1",
+      "equals": {
+        "background-color": "focusPlate",
+        "color": "onFocusPlate",
+        "rim-color": "focusRim",
+        "rim-width": "focusRimWidth",
+        "rim-kind": "inset"
+      }
+    },
+    {
+      "test": "computed",
+      "variant": "A3",
+      "equals": {
+        "background-color": "plasmaFocus",
+        "color": "onPlasmaFocus",
+        "rim-color": "plasmaFocusRim",
+        "rim-width": "focusRimWidth",
+        "rim-kind": "inset"
+      }
+    },
+    {
+      "test": "computed",
+      "variant": "K2",
+      "equals": {
+        "rim-color": "focusRim",
+        "rim-width": "focusRimWidth",
+        "inner-rim-color": "posterInnerRim",
+        "inner-rim-width": "posterInnerRimWidth",
+        "rim-kind": "inset",
+        "plate": "absent"
+      }
+    },
+    {
+      "test": "textInsets",
+      "horizontal": "cornerRadius",
+      "verticalToken": "plateInsetV",
+      "roundIconCornerInsetToken": "plateInsetV",
+      "variants": [
+        "C1",
+        "A3"
+      ]
+    },
+    {
+      "test": "reducedMotion",
+      "equals": {
+        "transform": "none",
+        "durationMs": 0,
+        "rim": "preserved"
+      },
+      "variants": [
+        "K2",
+        "C1",
+        "A3"
+      ]
+    }
+  ]
+}

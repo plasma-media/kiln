@@ -1,0 +1,133 @@
+{
+  "version": 1,
+  "css": "motion.css",
+  "covers": [
+    "transition-property",
+    "transition-duration",
+    "transition-delay",
+    "transition-timing-function",
+    "animation-name",
+    "animation-duration",
+    "animation-delay",
+    "animation-timing-function",
+    "animation-iteration-count",
+    "animation-direction",
+    "animation-fill-mode",
+    "animation-play-state",
+    "transition",
+    "animation",
+    "opacity"
+  ],
+  "rules": [
+    {
+      "selector": ".transition-property",
+      "declarations": {
+        "transition-property": "width, opacity"
+      }
+    },
+    {
+      "selector": ".transition-duration",
+      "declarations": {
+        "transition-duration": "200ms"
+      }
+    },
+    {
+      "selector": ".transition-delay",
+      "declarations": {
+        "transition-delay": "150ms"
+      }
+    },
+    {
+      "selector": ".transition-timing-function",
+      "declarations": {
+        "transition-timing-function": "cubic-bezier(0.2, 0, 0, 1)"
+      }
+    },
+    {
+      "selector": ".animation-name",
+      "declarations": {
+        "animation-name": "pulse"
+      }
+    },
+    {
+      "selector": ".animation-duration",
+      "declarations": {
+        "animation-duration": "400ms"
+      }
+    },
+    {
+      "selector": ".animation-delay",
+      "declarations": {
+        "animation-delay": "150ms"
+      }
+    },
+    {
+      "selector": ".animation-timing-function",
+      "declarations": {
+        "animation-timing-function": "linear"
+      }
+    },
+    {
+      "selector": ".animation-iteration-count",
+      "declarations": {
+        "animation-iteration-count": "infinite"
+      }
+    },
+    {
+      "selector": ".animation-direction",
+      "declarations": {
+        "animation-direction": "alternate"
+      }
+    },
+    {
+      "selector": ".animation-fill-mode",
+      "declarations": {
+        "animation-fill-mode": "both"
+      }
+    },
+    {
+      "selector": ".animation-play-state",
+      "declarations": {
+        "animation-play-state": "paused"
+      }
+    },
+    {
+      "selector": ".transition",
+      "declarations": {
+        "transition-property": "width",
+        "transition-duration": "200ms",
+        "transition-delay": "0ms",
+        "transition-timing-function": "cubic-bezier(0.2, 0, 0, 1)"
+      }
+    },
+    {
+      "selector": ".animation",
+      "declarations": {
+        "animation-name": "pulse",
+        "animation-duration": "400ms",
+        "animation-delay": "150ms",
+        "animation-timing-function": "linear",
+        "animation-iteration-count": "infinite",
+        "animation-direction": "alternate",
+        "animation-fill-mode": "both",
+        "animation-play-state": "paused"
+      }
+    }
+  ],
+  "keyframes": {
+    "pulse": [
+      {
+        "offset": 0,
+        "declarations": {
+          "opacity": "0"
+        }
+      },
+      {
+        "offset": 1,
+        "declarations": {
+          "opacity": "1"
+        }
+      }
+    ]
+  }
+}
