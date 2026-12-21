@@ -1,0 +1,8 @@
+packages:
+  - 'packages/*'
+  - 'fixtures/*'
+minimumReleaseAgeExclude:
+  - vite@8.4.5
+
+overrides:
+  vite@8.4.5>lightningcss: "-"

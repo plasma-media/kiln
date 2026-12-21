@@ -1,0 +1,185 @@
+import { createHash } from "node:crypto";
+import {
+  cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmdirSync, rmSync, writeFileSync,
+} from "node:fs";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { analyze, contains, readConfig, relativePath, type Diagnostic } from "@plasma-media/kiln-frontend";
+import { compareText, serialize, type JsxNode, type ProjectIr } from "@plasma-media/kiln-ir";
+import cliPackage from "../package.json" with { type: "json" };
+
+export type Target = "compose" | "dom";
+
+export interface Manifest {
+  version: 1;
+  cliVersion: string;
+  irVersion: number;
+  target: Target;
+  inputs: Record<string, string>;
+  outputs: string[];
+}
+
+interface BuildOptions {
+  config: string;
+  target: Target;
+  out: string;
+}
+
+export function formatDiagnostic(diagnostic: Diagnostic): string {
+  const { file, line, column, level, code, message } = diagnostic;
+  return `${file}:${line}:${column}: ${level} ${code}: ${message}`;
+}
+
+function identifier(name: string): string {
+  return Array.from(name, char => /^[A-Za-z0-9]$/.test(char)
+    ? char : `_${char.codePointAt(0)!.toString(16)}_`).join("");
+}
+
+function countNodes(roots: JsxNode[]): number {
+  return roots.reduce((count, node) => count + 1 + countNodes(node.children), 0);
+}
+
+function generate(ir: ProjectIr, target: Target): Map<string, string> {
+  const outputs = new Map<string, string>([["ir.json", serialize(ir)]]);
+  const imports: string[] = [];
+  const entries: string[] = [];
+  for (const module of ir.modules) {
+    for (const component of module.components) {
+      const name = `Screen_${identifier(component.name)}`;
+      const namespace = module.file.split("/").map(segment => "m_" + identifier(segment));
+      const text = JSON.stringify(`${component.name} (${countNodes(component.roots)} IR nodes)`);
+      if (target === "compose") {
+        outputs.set(`compose/${namespace.join("/")}/${name}.kt`, [
+          `package kiln.generated.${namespace.join(".")}`,
+          "",
+          "import androidx.compose.material3.Text",
+          "import androidx.compose.runtime.Composable",
+          "",
+          "@Composable",
+          `fun ${name}() {`,
+          `    Text(${text.replaceAll("$", "\\$")})`,
+          "}",
+          "",
+        ].join("\n"));
+      } else {
+        const file = `dom/${namespace.join("/")}/${name}.tsx`;
+        outputs.set(file, `export default function ${name}() {\n  return <span>{${text}}</span>;\n}\n`);
+        const binding = `screen${entries.length}`;
+        imports.push(`import ${binding} from "./${file}";`);
+        entries.push(`  ${JSON.stringify(`${module.file}#${component.name}`)}: ${binding},`);
+      }
+    }
+  }
+  if (target === "dom") {
+    outputs.set("index.tsx", [...imports, "", "export const screens = {", ...entries, "};", ""].join("\n"));
+  }
+  return outputs;
+}
+
+function priorOutputs(out: string): Set<string> {
+  const file = join(out, "manifest.json");
+  if (!existsSync(file)) {
+    if (existsSync(out) && readdirSync(out).length) {
+      throw new Error("Output directory is nonempty and has no Kiln manifest.");
+    }
+    return new Set();
+  }
+  const manifest = JSON.parse(readFileSync(file, "utf8")) as Manifest;
+  if (manifest.version !== 1 || !Array.isArray(manifest.outputs) || !manifest.outputs.every(name =>
+    typeof name === "string" && !isAbsolute(name) && !name.includes("\\")
+    && name.split("/").every(segment => segment && segment !== "." && segment !== ".."))) {
+    throw new Error("Invalid previous Kiln manifest.");
+  }
+  return new Set(manifest.outputs);
+}
+
+export function publish(out: string, outputs: ReadonlyMap<string, string>): void {
+  const parent = dirname(out);
+  mkdirSync(parent, { recursive: true });
+  const lock = join(parent, `.${basename(out)}.kiln-lock`);
+  try {
+    mkdirSync(lock);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new Error("Kiln output is locked by another build.");
+    throw error;
+  }
+  try {
+    if (lstatSync(out, { throwIfNoEntry: false })?.isSymbolicLink()) {
+      throw new Error("Kiln output must be a directory, not a symbolic link.");
+    }
+    const owned = priorOutputs(out);
+    const staging = mkdtempSync(join(lock, "staging-"));
+    const backup = join(lock, "previous");
+    if (existsSync(out)) {
+      for (const entry of readdirSync(out)) {
+        cpSync(join(out, entry), join(staging, entry), {
+          recursive: true,
+          verbatimSymlinks: true,
+          filter: source => !owned.has(relativePath(out, source)),
+        });
+      }
+    }
+    const oldDirectories = new Set<string>();
+    for (const name of owned) {
+      for (let directory = dirname(name); directory !== "."; directory = dirname(directory)) {
+        oldDirectories.add(directory);
+      }
+    }
+    for (const name of [...oldDirectories].sort((a, b) => b.length - a.length)) {
+      const directory = join(staging, name);
+      if (lstatSync(directory, { throwIfNoEntry: false })?.isDirectory() && readdirSync(directory).length === 0) {
+        rmdirSync(directory);
+      }
+    }
+    for (const [name, content] of outputs) {
+      const path = join(staging, name);
+      const segments = name.split("/");
+      let directory = staging;
+      for (const segment of segments.slice(0, -1)) {
+        directory = join(directory, segment);
+        if (!existsSync(directory)) mkdirSync(directory);
+        if (!lstatSync(directory).isDirectory()) {
+          throw new Error(`Generated directory conflicts with an existing entry: ${name}`);
+        }
+      }
+      writeFileSync(path, content, { flag: "wx" });
+    }
+
+    if (existsSync(out)) renameSync(out, backup);
+    try {
+      renameSync(staging, out);
+    } catch (error) {
+      if (existsSync(backup)) renameSync(backup, out);
+      throw error;
+    }
+    rmSync(backup, { recursive: true, force: true });
+  } finally {
+    // A failed rollback leaves the previous tree available for recovery.
+    if (!existsSync(join(lock, "previous"))) rmSync(lock, { recursive: true, force: true });
+  }
+}
+
+export function build(options: BuildOptions): { diagnostics: Diagnostic[]; manifest?: Manifest } {
+  const { ir, diagnostics, inputFiles } = analyze(options.config);
+  if (diagnostics.some(diagnostic => diagnostic.level === "error")) return { diagnostics };
+  const config = readConfig(options.config);
+  const out = resolve(options.out);
+  if (inputFiles.some(file => contains(out, file)) ||
+      [config.sourceRoot, config.routeRoot, config.translations].some(root => root && contains(root, out))) {
+    throw new Error("Kiln output overlaps project inputs.");
+  }
+
+  const outputs = generate(ir, options.target);
+  const manifest: Manifest = {
+    version: 1,
+    cliVersion: cliPackage.version,
+    irVersion: ir.version,
+    target: options.target,
+    inputs: Object.fromEntries(inputFiles.map(file => [
+      relativePath(config.directory, file), createHash("sha256").update(readFileSync(file)).digest("hex"),
+    ])),
+    outputs: [...outputs.keys(), "manifest.json"].sort(compareText),
+  };
+  outputs.set("manifest.json", serialize(manifest));
+  publish(out, outputs);
+  return { diagnostics, manifest };
+}

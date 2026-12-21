@@ -1,0 +1,14 @@
+{
+  "name": "@plasma-media/kiln",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts", "./package.json": "./package.json" },
+  "bin": {
+    "kiln": "./bin/kiln.mjs"
+  },
+  "dependencies": {
+    "@plasma-media/kiln-frontend": "workspace:*",
+    "@plasma-media/kiln-ir": "workspace:*"
+  }
+}

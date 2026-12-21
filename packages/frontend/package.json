@@ -1,0 +1,11 @@
+{
+  "name": "@plasma-media/kiln-frontend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@plasma-media/kiln-ir": "workspace:*",
+    "tsrs": "7.1.0"
+  }
+}

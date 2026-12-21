@@ -212,6 +212,76 @@
         "ru": "Цели в списке posters нужен стабильный ключ.",
         "en": "Focus targets in list posters require a stable key."
       }
+    },
+    "KFR0001": {
+      "level": "error",
+      "message": {
+        "ru": "TS{code}: {message}",
+        "en": "TS{code}: {message}"
+      },
+      "example": {
+        "args": {
+          "code": "2322",
+          "message": "Type mismatch"
+        },
+        "ru": "TS2322: Type mismatch",
+        "en": "TS2322: Type mismatch"
+      }
+    },
+    "KFR0002": {
+      "level": "error",
+      "message": {
+        "ru": "Неверная конфигурация Kiln: {reason}",
+        "en": "Invalid Kiln configuration: {reason}"
+      },
+      "example": {
+        "args": {
+          "reason": "sourceRoot"
+        },
+        "ru": "Неверная конфигурация Kiln: sourceRoot",
+        "en": "Invalid Kiln configuration: sourceRoot"
+      }
+    },
+    "KFR0003": {
+      "level": "error",
+      "message": {
+        "ru": "Исходный файл отсутствует в проекте TypeScript.",
+        "en": "Source file is missing from the TypeScript project."
+      },
+      "example": {
+        "args": {},
+        "ru": "Исходный файл отсутствует в проекте TypeScript.",
+        "en": "Source file is missing from the TypeScript project."
+      }
+    },
+    "KFR0004": {
+      "level": "error",
+      "message": {
+        "ru": "Модуль CSS {path} не найден.",
+        "en": "CSS module {path} does not exist."
+      },
+      "example": {
+        "args": {
+          "path": "./Screen.module.css"
+        },
+        "ru": "Модуль CSS ./Screen.module.css не найден.",
+        "en": "CSS module ./Screen.module.css does not exist."
+      }
+    },
+    "KFR0005": {
+      "level": "warning",
+      "message": {
+        "ru": "TS{code}: {message}",
+        "en": "TS{code}: {message}"
+      },
+      "example": {
+        "args": {
+          "code": "2322",
+          "message": "Type mismatch"
+        },
+        "ru": "TS2322: Type mismatch",
+        "en": "TS2322: Type mismatch"
+      }
     }
   }
 }

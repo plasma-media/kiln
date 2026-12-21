@@ -1,0 +1,38 @@
+plugins {
+    id("com.android.application") version "9.5.1"
+    id("org.jetbrains.kotlin.plugin.compose") version "2.4.21"
+    id("app.kiln.android")
+}
+
+android {
+    namespace = "app.kiln.fixture"
+    compileSdk = 37
+    defaultConfig {
+        applicationId = "app.kiln.fixture"
+        minSdk = 28
+        targetSdk = 36
+    }
+    buildFeatures { compose = true }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
+    }
+}
+
+kotlin { jvmToolchain(21) }
+
+kiln {
+    config.set(layout.projectDirectory.file("../basic/kiln.config.json"))
+    cli.set(layout.projectDirectory.file("../../packages/cli/bin/kiln.mjs"))
+    compilerInputs.from(layout.projectDirectory.files("../../.nvmrc", "../../pnpm-lock.yaml"))
+    compilerInputs.from(fileTree("../../packages") {
+        include("cli/src/**", "frontend/src/**", "ir/src/**", "*/package.json")
+    })
+}
+
+dependencies {
+    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("app.kiln:kiln-runtime-compose:0.1.0")
+}

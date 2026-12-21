@@ -1,0 +1,16 @@
+{
+  "name": "kiln-web-fixture",
+  "private": true,
+  "type": "module",
+  "scripts": { "dev": "vite", "build": "vite build" },
+  "dependencies": {
+    "@plasma-media/kiln-runtime-web": "workspace:*",
+    "@solidjs/web": "2.0.6",
+    "solid-js": "2.0.6"
+  },
+  "devDependencies": {
+    "@plasma-media/kiln-vite-plugin": "workspace:*",
+    "@solidjs/vite-plugin": "3.0.1",
+    "vite": "8.4.5"
+  }
+}

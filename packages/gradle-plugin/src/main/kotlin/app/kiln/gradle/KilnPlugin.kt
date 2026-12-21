@@ -1,0 +1,42 @@
+package app.kiln.gradle
+
+import com.android.build.api.variant.ApplicationAndroidComponentsExtension
+import org.gradle.api.Plugin
+import org.gradle.api.Project
+import org.gradle.api.file.ConfigurableFileCollection
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.Property
+
+abstract class KilnExtension {
+    abstract val config: RegularFileProperty
+    abstract val cli: RegularFileProperty
+    abstract val nodeExecutable: Property<String>
+    abstract val compilerInputs: ConfigurableFileCollection
+}
+
+class KilnPlugin : Plugin<Project> {
+    override fun apply(project: Project) {
+        val kiln = project.extensions.create("kiln", KilnExtension::class.java)
+        kiln.nodeExecutable.convention("node")
+        project.pluginManager.withPlugin("com.android.application") {
+            val android = project.extensions.getByType(ApplicationAndroidComponentsExtension::class.java)
+            android.onVariants { variant ->
+                val suffix = variant.name.replaceFirstChar { it.uppercaseChar() }
+                val generate = project.tasks.register("compileKiln$suffix", KilnTask::class.java) { task ->
+                    task.config.set(kiln.config)
+                    task.cli.set(kiln.cli)
+                    task.nodeExecutable.set(kiln.nodeExecutable)
+                    task.compilerInputs.from(kiln.compilerInputs)
+                    task.projectInputs.from(kiln.config.map { config ->
+                        project.fileTree(config.asFile.parentFile) { tree ->
+                            tree.exclude("**/node_modules/**", "**/build/**", "**/dist/**", "**/.git/**")
+                        }
+                    })
+                    task.generatedDirectory.set(project.layout.buildDirectory.dir("generated/kiln/${variant.name}"))
+                }
+                checkNotNull(variant.sources.kotlin) { "Kiln requires AGP built-in Kotlin." }
+                    .addGeneratedSourceDirectory(generate, KilnTask::generatedDirectory)
+            }
+        }
+    }
+}
