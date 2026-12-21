@@ -21,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
@@ -259,7 +260,11 @@ fun <T> kilnUiVirtualList(
         LayoutNode(nodeKey, style, emptyList(), modifier = modifier, paint = paint) {
             val listModifier = Modifier.fillMaxSize()
             if (horizontal) {
-                LazyRow(state = listState, modifier = listModifier) {
+                LazyRow(
+                    state = listState,
+                    modifier = listModifier,
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(style.columnGap.dp),
+                ) {
                     itemsIndexed(
                         items = list,
                         key = { index, _ -> keys[index] },
@@ -273,7 +278,11 @@ fun <T> kilnUiVirtualList(
                     }
                 }
             } else {
-                LazyColumn(state = listState, modifier = listModifier) {
+                LazyColumn(
+                    state = listState,
+                    modifier = listModifier,
+                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(style.rowGap.dp),
+                ) {
                     itemsIndexed(
                         items = list,
                         key = { index, _ -> keys[index] },

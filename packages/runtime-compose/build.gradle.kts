@@ -33,6 +33,8 @@ dependencies {
     testImplementation("androidx.compose.ui:ui-test-manifest:1.12.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16.1")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.82.0")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.82.0")
 }
 
 tasks.withType<Test>().configureEach {
@@ -42,6 +44,7 @@ tasks.withType<Test>().configureEach {
     inputs.file(fixtureDir.file("focus/paint.json"))
     inputs.file(fixtureDir.file("ui-trace.json"))
     systemProperty("kiln.layout.fixtures", fixtureDir.asFile.absolutePath)
+    systemProperty("kiln.evidence.dir", layout.projectDirectory.dir("../../docs/evidence/kiln-08b").asFile.absolutePath)
     providers.gradleProperty("layoutTolerance").orNull?.let { systemProperty("kiln.layout.tolerance", it) }
     testLogging.showStandardStreams = true
 }
