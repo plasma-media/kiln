@@ -11,6 +11,7 @@
 | [research/kiln-practice-2026-12.md](research/kiln-practice-2026-12.md) | Практика UI-компиляторов и рантаймов, проба tsrs/Oxc, варианты архитектуры |
 | [research/routes-2026-12.md](research/routes-2026-12.md) | Единые маршруты Compose и веба: инвентарь Plasma и варианты для обсуждения |
 | [research/syntax-2026-12.md](research/syntax-2026-12.md) | Solid 2.0, варианты синтаксиса Kiln и пример главной Plasma для обсуждения |
+| [research/data-layer-2026-12.md](research/data-layer-2026-12.md) | Логика UI и запросов, граница с модулями Plasma, профиль TS→Kotlin и варианты слоя данных |
 | [research/multiplatform-2026-12.md](research/multiplatform-2026-12.md) | Платформы и стеки: почему единая кодовая база UI и почему не RN/Flutter/WebView |
 | [research/ui-runtime-overhead-2026-12.md](research/ui-runtime-overhead-2026-12.md) | Накладные расходы рантаймов UI |
 | [research/font-2026-12.md](research/font-2026-12.md) | Сравнение шрифтов для общего рендеринга Kiln; [образцы](research/font-specimens/index.html) |
