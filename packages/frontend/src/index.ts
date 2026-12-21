@@ -5,7 +5,7 @@ import * as ast from "tsrs/ast";
 import { serverFS } from "tsrs/fs";
 import { compareText, irVersion, primitives } from "@plasma-media/kiln-ir";
 import type { Component, JsxNode, Module, ProjectIr, Span } from "@plasma-media/kiln-ir";
-import { compileCss, cssDiagnostic, defaultTheme, readTheme } from "@plasma-media/kiln-css-compiler";
+import { cascade, compileCss, cssDiagnostic, defaultTheme, readTheme } from "@plasma-media/kiln-css-compiler";
 import type { CssDiagnostic, CssInput, CssIr } from "@plasma-media/kiln-css-compiler";
 import { contains, filesBelow, readConfig, relativePath } from "./config.ts";
 
@@ -64,6 +64,8 @@ export function analyze(configPath: string): FrontendResult {
   const cssReferences: {
     module: string; name: string; attribute: JsxNode["attributes"][number]; span: Span; source: string;
   }[] = [];
+  const staticClasses = new Map<JsxNode["attributes"][number], number>();
+  const directChildren = new Map<JsxNode, JsxNode[]>();
   let theme = defaultTheme as ReturnType<typeof readTheme>;
   if (tokens) {
     inputs.add(tokens);
@@ -193,7 +195,15 @@ export function analyze(configPath: string): FrontendResult {
           });
           roots.push(entry);
           if (!ast.isJsxSelfClosingElement(node)) {
-            for (const child of node.children) collectJsx(child, entry.children);
+            const direct: JsxNode[] = [];
+            for (const child of node.children) {
+              const first = entry.children.length;
+              collectJsx(child, entry.children);
+              if (ast.isJsxElement(child) || ast.isJsxSelfClosingElement(child) || ast.isJsxFragment(child)) {
+                direct.push(...entry.children.slice(first));
+              }
+            }
+            directChildren.set(entry, direct);
           }
         }
 
@@ -276,6 +286,8 @@ export function analyze(configPath: string): FrontendResult {
             node.forEachChild(collectReferences);
           }
           collectReferences(expression);
+          const terms = ast.isArrayLiteralExpression(expression) ? expression.elements : [expression];
+          if (terms.every(ast.isPropertyAccessExpression)) staticClasses.set(attribute, terms.length);
         }
       }
     } finally {
@@ -301,6 +313,41 @@ export function analyze(configPath: string): FrontendResult {
         diagnostics.push(cssDiagnostic("KCSS0013", { name: reference.name, path: reference.module },
           reference.span.file, reference.source, reference.span));
       }
+    }
+    function nodeClasses(node: JsxNode): string[] | undefined {
+      if (node.attributes.some(attribute => attribute.name === "...")) return;
+      const attribute = node.attributes.find(attribute => attribute.name === "class");
+      if (!attribute) return [];
+      if (staticClasses.get(attribute) === attribute.cssClasses?.length && attribute.cssClasses) {
+        return attribute.cssClasses.map(item => item.scoped);
+      }
+    }
+    const ruleEntries = compiled.ir.modules.flatMap(module => module.rules.map(rule => ({ file: module.file, rule })));
+    const matching = (classes: string[]) =>
+      ruleEntries.filter(({ rule }) => rule.selectors.some(selector => classes.includes(selector.scoped)));
+    const isBlock = (css: string | undefined) => css === "block" || css === "inline-block";
+    function hasInFlowChild(node: JsxNode): boolean {
+      return (directChildren.get(node) ?? []).some(child => {
+        if (child.kind === "fragment") return hasInFlowChild(child);
+        if (child.kind !== "primitive") return false;
+        const classes = nodeClasses(child);
+        return classes !== undefined && matching(classes).every(({ rule }) =>
+          !["none", "inherit"].includes(rule.declarations.display?.css) &&
+          !["absolute", "inherit"].includes(rule.declarations.position?.css));
+      });
+    }
+    for (const node of directChildren.keys()) {
+      if (node.kind !== "primitive") continue;
+      const classes = nodeClasses(node);
+      if (!classes?.length) continue;
+      const display = cascade(compiled.ir, { classes }).display;
+      if (!isBlock(display?.css)) continue;
+      const rules = matching(classes);
+      if (rules.some(({ rule }) => rule.declarations.display && !isBlock(rule.declarations.display.css))) continue;
+      if (!hasInFlowChild(node)) continue;
+      const declaration = rules.find(({ rule }) => rule.declarations.display === display)!;
+      diagnostics.push(cssDiagnostic("KCSS0002", { property: "display", value: display.css },
+        declaration.file, cssInputs.get(declaration.file)!.source, display.span));
     }
   }
   result.inputFiles = [...inputs].sort(compareText);

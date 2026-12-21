@@ -1,11 +1,38 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import test from "node:test";
 import registry from "../../../spec/diagnostics.json" with { type: "json" };
 import { analyze } from "../src/index.ts";
 
 const fixtures = resolve(import.meta.dirname, "../../../fixtures");
+
+test("diagnoses a statically known in-flow child in an isolated block", () => {
+  const copy = mkdtempSync(resolve(tmpdir(), "kiln-block-"));
+  try {
+    cpSync(resolve(fixtures, "basic"), copy, { recursive: true });
+    writeFileSync(resolve(copy, "src/screens/Home.tsx"),
+      'import styles from "./Home.module.css";\n' +
+      'export function Home() { return <><Box class={styles.block}><Box /></Box>' +
+      '<Box class={styles.block}><Box class={styles.absolute} /></Box>' +
+      '<Box class={styles.block}><Box class={styles.hidden} /></Box></>; }\n');
+    writeFileSync(resolve(copy, "src/screens/Home.module.css"),
+      ".block { display: block; }\n.absolute { position: absolute; }\n.hidden { display: none; }\n");
+    const blockErrors = analyze(resolve(copy, "kiln.config.json")).diagnostics;
+    assert.equal(blockErrors.length, 1);
+    assert.equal(blockErrors[0].code, "KCSS0002");
+    assert.equal(blockErrors[0].file, "screens/Home.module.css");
+    assert.equal(blockErrors[0].line, 1);
+    writeFileSync(resolve(copy, "src/screens/Home.tsx"),
+      'import styles from "./Home.module.css";\n' +
+      'export function Home() { return <Box class={styles.block}><Box class={styles.absolute} />' +
+      '<Box class={styles.hidden} /></Box>; }\n');
+    assert.deepEqual(analyze(resolve(copy, "kiln.config.json")).diagnostics, []);
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
+  }
+});
 
 test("resolves paths, re-exports and props through the checker", () => {
   const { ir, diagnostics, inputFiles } = analyze(resolve(fixtures, "basic/kiln.config.json"));
