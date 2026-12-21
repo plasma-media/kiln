@@ -12,11 +12,14 @@ const string = (value: string) => JSON.stringify(value).replaceAll("$", "\\$");
 const getter = (name: string) => ktIdent(`__kiln_prop_${name}`);
 
 export function emitComposeUi(module: UiModule, modules: UiModule[], css: CssIr | undefined,
-  logicFiles: Set<string>, outputs: Map<string, string>) {
+  logicFiles: Set<string>, outputs: Map<string, string>, contractsPackage = "kiln.generated.contracts") {
   const first = module.components.find(component => component.exported) ?? module.components[0];
   const fileName = `Screen_${identifier(first.name)}.kt`;
   const packageName = uiPackage(module.file);
   const imports = ["app.kiln.runtime.*", "androidx.compose.runtime.*"];
+  const usesTranslation = module.imports.some(entry => entry.specifier === "@plasma-media/kiln-primitives" &&
+    entry.names.some(name => !name.typeOnly && name.imported === "useTranslation"));
+  if (usesTranslation) imports.push(`${contractsPackage}.*`);
   for (const entry of module.imports) {
     if (!entry.file || !logicFiles.has(entry.file)) continue;
     const pkg = kotlinPackageForModule(entry.file);
@@ -25,6 +28,12 @@ export function emitComposeUi(module: UiModule, modules: UiModule[], css: CssIr 
       imports.push(`${pkg}.${ktIdent(name.imported)} as ${ktIdent(name.local)}`);
     }
   }
+
+  const ownStyles = new Set(module.imports.flatMap(item => item.css ? [item.css] : []));
+  const ownSheets = (css?.modules ?? []).filter(sheet => ownStyles.has(sheet.file));
+  const keyframes = ownSheets.flatMap(sheet => sheet.keyframes);
+  const hasKeyframes = keyframes.length > 0;
+  const hasLeaving = ownSheets.some(sheet => sheet.rules.some(rule => rule.selectors.some(s => s.state === "leaving")));
 
   const render: KotlinFragments["render"] = writer => {
     let temporary = 0;
@@ -47,16 +56,20 @@ export function emitComposeUi(module: UiModule, modules: UiModule[], css: CssIr 
       return result;
     };
 
+    function hasOnCleanup(stmts: UiModule["components"][number]["setup"]): boolean {
+      return JSON.stringify(stmts).includes('"kilnUi_onCleanup"');
+    }
+
     function setup(statements: UiModule["components"][number]["setup"], indent: string) {
-      const cleanups = statements.map(stmt => stmt.kind === "expr" && stmt.expr.kind === "call"
-        && stmt.expr.callee.kind === "ident" && stmt.expr.callee.name === "kilnUi_onCleanup" ? stmt.expr.args[0] : undefined);
-      const owner = cleanups.some(Boolean) ? next() : undefined;
-      if (owner) line(indent, `val ${owner} = kilnUiOwner()`);
-      statements.forEach((stmt, index) => {
-        const cleanup = cleanups[index];
-        if (cleanup) line(indent, `${owner}.cleanup(${index}, ${writer.expression(cleanup)})`, stmt.span);
-        else writer.statement(stmt, indent);
-      });
+      const needsOwner = hasOnCleanup(statements);
+      const owner = needsOwner ? next() : undefined;
+      const prevOwner = needsOwner ? next() : undefined;
+      if (owner && prevOwner) {
+        line(indent, `val ${owner} = kilnUiOwner()`);
+        line(indent, `val ${prevOwner} = ${owner}.enter()`);
+      }
+      statements.forEach(stmt => writer.statement(stmt, indent));
+      if (owner && prevOwner) line(indent, `${owner}.leave(${prevOwner})`);
     }
 
     function tree(node: UiNode, indent: string): string {
@@ -115,16 +128,25 @@ export function emitComposeUi(module: UiModule, modules: UiModule[], css: CssIr 
           const when = read("when", "false");
           const keyed = node.attributes.keyed?.kind === "value" && node.attributes.keyed.expression.kind === "booleanLiteral" &&
             node.attributes.keyed.expression.value;
-          line(indent, `val ${result} = if (kilnUiTruthy(${when})) {`, node.span);
           const pad = indent + "    ";
-          if (keyed) line(pad, `key(kilnUiIdentity(${when})) {`);
-          const childPad = keyed ? pad + "    " : pad;
-          const children = renderChild(node.children, [keyed ? `requireNotNull(${when})` : `{ requireNotNull(${when}) }`], childPad);
-          line(childPad, children);
-          if (keyed) line(pad, "}");
-          line(indent, "} else {");
-          line(pad, fallback(node.attributes.fallback, pad));
-          line(indent, "}");
+          if (node.name === "Show" && hasLeaving && !keyed) {
+            line(indent, `val ${result} = kilnUiShowPresence(kilnUiTruthy(${when}), __kilnStyles, fallback = {`, node.span);
+            line(pad, fallback(node.attributes.fallback, pad));
+            line(indent, "}) {");
+            const children = renderChild(node.children, [`{ requireNotNull(${when}) }`], pad);
+            line(pad, children);
+            line(indent, "}");
+          } else {
+            line(indent, `val ${result} = if (kilnUiTruthy(${when})) {`, node.span);
+            if (keyed) line(pad, `key(kilnUiIdentity(${when})) {`);
+            const childPad = keyed ? pad + "    " : pad;
+            const children = renderChild(node.children, [keyed ? `requireNotNull(${when})` : `{ requireNotNull(${when}) }`], childPad);
+            line(childPad, children);
+            if (keyed) line(pad, "}");
+            line(indent, "} else {");
+            line(pad, fallback(node.attributes.fallback, pad));
+            line(indent, "}");
+          }
         } else if (node.name === "Switch") {
           const matches = node.children.filter((match): match is Extract<UiNode, { kind: "tag" }> =>
             match.kind === "tag" && match.name === "Match");
@@ -139,6 +161,34 @@ export function emitComposeUi(module: UiModule, modules: UiModule[], css: CssIr 
             line(pad, "}");
           }
           line(indent + "    ", fallback(node.attributes.fallback, indent + "    "));
+          line(indent, "}");
+        } else if (node.name === "Loading") {
+          const whenLoading = read("when", "false");
+          const keepPrevious = read("keepPrevious", "true");
+          line(indent, `val ${result} = kilnUiLoading(kilnUiTruthy(${whenLoading}), kilnUiTruthy(${keepPrevious}), fallback = {`, node.span);
+          line(indent + "    ", fallback(node.attributes.fallback, indent + "    "));
+          line(indent, "}) {");
+          line(indent + "    ", fragment(node.children, indent + "    "));
+          line(indent, "}");
+        } else if (node.name === "Errored") {
+          const errorProp = read("error", "null");
+          const onReset = read("onReset", "null");
+          const fbAttr = node.attributes.fallback;
+          line(indent, `val ${result} = kilnUiErrored(${errorProp}, ${onReset}, fallback = { __err, __reset ->`, node.span);
+          const pad = indent + "    ";
+          if (fbAttr?.kind === "value" && fbAttr.expression.kind === "arrowFn") {
+            // Arrow function fallback shouldn't happen as value if it returns JSX; handled via callback node below.
+            line(pad, `kilnUiTextNodes(${expression(fbAttr.expression, pad)})`);
+          } else if (fbAttr?.kind === "node" && fbAttr.node.kind === "callback") {
+            const cb = fbAttr.node;
+            cb.parameters.forEach((param, index) => line(pad, `val ${ktIdent(param.name)} = ${index === 0 ? "__err" : "__reset"}`, param.span));
+            setup(cb.setup, pad);
+            line(pad, tree(cb.body, pad));
+          } else {
+            line(pad, fallback(fbAttr, pad));
+          }
+          line(indent, "}) {");
+          line(pad, fragment(node.children, pad));
           line(indent, "}");
         } else {
           const each = read("each", "emptyList<Nothing>()");
@@ -169,6 +219,55 @@ export function emitComposeUi(module: UiModule, modules: UiModule[], css: CssIr 
         const condition = entry.test && expression(entry.test, indent);
         return condition ? `${string(name ?? "")}.takeIf { kilnUiTruthy(${condition}) }` : string(name ?? "");
       }) : classValue?.kind === "value" ? [expression(classValue.expression, indent)] : [];
+      if (node.name === "VirtualList") {
+        const itemsExpr = read("items", "emptyList<Nothing>()");
+        const keyedExpr = read("keyed", "{ __item: Any? -> kilnUiIdentity(__item) }");
+        const contentTypeExpr = read("contentType", "null");
+        const directionExpr = read("direction", "null");
+        const itemSizeExpr = read("itemSize", "null");
+        const estimatedExpr = read("estimatedItemSize", "null");
+        const overscanExpr = read("overscan", "null");
+        const prefetchExpr = read("prefetch", "null");
+        const anchorKeyExpr = read("anchorKey", "null");
+        const onAnchorChangeExpr = read("onAnchorChange", "null");
+        const onReachEndExpr = read("onReachEnd", "null");
+        const onVisibleKeysExpr = read("onVisibleKeys", "null");
+        const idExpr = read("id", "null");
+        const fbAttr = node.attributes.fallback;
+        const pad = indent + "    ";
+        line(indent, `val ${result} = kilnUiVirtualList(`, node.span);
+        line(pad, `items = ${itemsExpr},`);
+        line(pad, `keyed = ${keyedExpr},`);
+        line(pad, `contentType = ${contentTypeExpr},`);
+        line(pad, `direction = ${directionExpr},`);
+        line(pad, `itemSize = ${itemSizeExpr},`);
+        line(pad, `estimatedItemSize = ${estimatedExpr},`);
+        line(pad, `overscan = ${overscanExpr},`);
+        line(pad, `prefetch = ${prefetchExpr},`);
+        line(pad, `anchorKey = ${anchorKeyExpr},`);
+        line(pad, `onAnchorChange = ${onAnchorChangeExpr},`);
+        line(pad, `onReachEnd = ${onReachEndExpr},`);
+        line(pad, `onVisibleKeys = ${onVisibleKeysExpr},`);
+        line(pad, `rules = __kilnStyles,`);
+        line(pad, `classes = listOfNotNull(${classNames.join(", ")}),`);
+        line(pad, `id = ${idExpr},`);
+        line(pad, `fallback = {`);
+        if (fbAttr?.kind === "node") line(pad + "    ", tree(fbAttr.node, pad + "    "));
+        else if (fbAttr?.kind === "value") line(pad + "    ", `kilnUiTextNodes(${expression(fbAttr.expression, pad + "    ")})`);
+        else line(pad + "    ", "emptyList()");
+        line(pad, `},`);
+        line(indent, `) { __item, __index ->`);
+        const cb = node.children.length === 1 && node.children[0].kind === "callback" ? node.children[0] : undefined;
+        if (cb) {
+          cb.parameters.forEach((param, index) => line(pad, `val ${ktIdent(param.name)} = ${index === 0 ? "__item" : "__index"}`, param.span));
+          setup(cb.setup, pad);
+          line(pad, tree(cb.body, pad));
+        } else {
+          line(pad, fragment(node.children, pad));
+        }
+        line(indent, "}");
+        return result;
+      }
       const props = Object.keys(node.attributes).filter(name => name !== "class").map(name => {
         const attr = node.attributes[name];
         const expr = attr.kind === "value" ? attr.expression : undefined;
@@ -186,31 +285,47 @@ export function emitComposeUi(module: UiModule, modules: UiModule[], css: CssIr 
       const children = fragment(node.children, indent);
       line(indent, `val ${result} = listOf(kilnUiNode(${string(node.name)}, __kilnStyles, listOfNotNull(${classNames.join(", ")}),`, node.span);
       for (const [name, expr] of props) line(indent + "    ", `${ktIdent(name)} = ${expr},`);
+      if (hasKeyframes) line(indent + "    ", `keyframes = __kilnKeyframes,`);
       line(indent + "    ", `children = ${children},`);
       line(indent, "))");
       return result;
     }
 
-    const ownStyles = new Set(module.imports.flatMap(item => item.css ? [item.css] : []));
-    const rules = (css?.modules ?? []).filter(sheet => ownStyles.has(sheet.file)).flatMap(sheet => sheet.rules.filter(rule => rule.phase === "normal").flatMap(rule =>
+    const rules = ownSheets.flatMap(sheet => sheet.rules.flatMap(rule =>
       rule.selectors.map(selector => ({ rule, selector }))));
     const priority = [...(css?.statePriority ?? [])].reverse();
-    rules.sort((a, b) => priority.indexOf(a.selector.state) - priority.indexOf(b.selector.state)
+    rules.sort((a, b) => Number(a.rule.phase === "starting") - Number(b.rule.phase === "starting")
+      || Number(a.selector.state === "leaving") - Number(b.selector.state === "leaving")
+      || priority.indexOf(a.selector.state) - priority.indexOf(b.selector.state)
       || a.selector.specificity[1] - b.selector.specificity[1]);
     line("", "private val __kilnStyles = listOf<KilnUiRule>(");
     for (const { rule, selector } of rules) {
       const declarations = Object.entries(rule.declarations).map(([property, value]) => `${string(property)} to ${string(value.css)}`);
       const media = rule.media.map(item => `${string(item.feature)} to ${string(item.value)}`);
-      line("    ", `KilnUiRule(${string(selector.scoped)}, ${string(selector.state)}, mapOf(${media.join(", ")}), mapOf(${declarations.join(", ")})),`);
+      const phaseArg = rule.phase === "starting" ? `, phase = "starting"` : "";
+      line("    ", `KilnUiRule(${string(selector.scoped)}, ${string(selector.state)}, mapOf(${media.join(", ")}), mapOf(${declarations.join(", ")})${phaseArg}),`);
     }
     line("", ")");
+    if (hasKeyframes) {
+      line("", "private val __kilnKeyframes = mapOf<String, List<Pair<Double, Map<String, String>>>>(");
+      for (const kf of keyframes) {
+        const frames = kf.frames.map(f => {
+          const decls = Object.entries(f.declarations).map(([k, v]) => `${string(k)} to ${string(v.css)}`);
+          const normalized = f.offset > 1 ? f.offset / 100 : f.offset;
+          return `${normalized.toFixed(4)} to mapOf(${decls.join(", ")})`;
+        });
+        line("    ", `${string(kf.scoped)} to listOf(${frames.join(", ")}),`);
+        if (kf.name !== kf.scoped) line("    ", `${string(kf.name)} to listOf(${frames.join(", ")}),`);
+      }
+      line("", ")");
+    }
     for (const component of module.components) {
       const name = identifier(component.name);
       function parameters(getters: boolean) {
         return component.props.map(prop => {
           if (prop.name === "children") return `${getters ? getter(prop.name) : "children"}: @Composable () -> List<LayoutNode> = { emptyList() }`;
           const type = writer.type(prop.type);
-          const nullable = prop.optional && !type.endsWith("?") ? type + "?" : type;
+          const nullable = prop.optional && !type.endsWith("?") ? (type.includes("->") ? `(${type})?` : type + "?") : type;
           return getters
             ? `${getter(prop.name)}: () -> ${nullable}${prop.optional ? " = { null }" : ""}`
             : `${ktIdent(prop.name)}: ${nullable}${prop.optional ? " = null" : ""}`;

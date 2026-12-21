@@ -297,7 +297,7 @@ export function emitKotlinModule(
         return "Boolean";
       case "nullable": {
         const inner = emitType(t.inner);
-        return inner.endsWith("?") ? inner : `${inner}?`;
+        return inner.endsWith("?") ? inner : inner.includes("->") ? `(${inner})?` : `${inner}?`;
       }
       case "array":
         return `MutableList<${emitType(t.element)}>`;
@@ -1439,7 +1439,8 @@ export function emitKotlinModule(
       const f = r.fields[i];
       const isDisc = r.discriminantField === f.name;
       const overrideKw = isDisc ? "override " : "";
-      const ty = f.optional ? (emitType(f.type).endsWith("?") ? emitType(f.type) : `${emitType(f.type)}?`) : emitType(f.type);
+      const rawTy = emitType(f.type);
+      const ty = f.optional ? (rawTy.endsWith("?") ? rawTy : rawTy.includes("->") ? `(${rawTy})?` : `${rawTy}?`) : rawTy;
       let def = "";
       if (isDisc && r.discriminantValue !== undefined) {
         if (typeof r.discriminantValue === "string") def = ` = ${escapeString(r.discriminantValue)}`;

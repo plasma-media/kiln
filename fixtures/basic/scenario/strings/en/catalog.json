@@ -1,0 +1,13 @@
+{
+  "title": "Catalog",
+  "loading": "Loading…",
+  "retry": "Retry",
+  "empty": "Empty",
+  "error": {
+    "prefix": "Error: {{message}}"
+  },
+  "details": {
+    "heading": "Title {{id}}",
+    "back": "Back"
+  }
+}

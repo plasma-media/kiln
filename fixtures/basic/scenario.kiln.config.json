@@ -1,0 +1,11 @@
+{
+  "tokens": "theme.json",
+  "contractsPackage": "kiln.generated.scenario",
+  "sourceRoot": "scenario/src",
+  "routeRoot": "scenario/src/routes",
+  "translations": {
+    "root": "scenario/strings",
+    "locales": ["ru", "en"]
+  },
+  "tsconfig": "scenario/tsconfig.json"
+}

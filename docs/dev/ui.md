@@ -16,11 +16,14 @@
 | `Box`, `Text` | `LayoutNode`, `KilnLayout`, измерение `KilnText` | `div`, `span` или заголовок |
 | `Button`, `Input` | Clickable, семантика, `BasicTextField` | `button`, `input` |
 | `Image` | Адаптер `LocalKilnImage` принимает строковый источник и возвращает `Painter` | `img` |
-| `Scroll`, `Overlay`, `FocusGroup` | Foundation Scroll, абсолютный слой, хост фокуса | CSS overflow, абсолютный слой, группа |
-| `createSignal`, `flush` | Snapshot state и очередь updater-функций на UI-потоке | Solid 2 |
-| `createMemo`, `untrack` | `derivedStateOf`, чтение без snapshot-наблюдения | Solid 2 |
-| `createEffect`, `onCleanup` | `snapshotFlow`, `LaunchedEffect`, очистка при смене результата и выходе владельца | Solid 2 |
-| `Show`, `Switch`/`Match`, `For` | Области композиции; ключ определяется значением или selector | Управляющие компоненты Solid 2 |
+| `Scroll`, `Overlay`, `FocusGroup` | Foundation Scroll, абсолютный слой (модальная изоляция при `modal`), хост фокуса | CSS overflow, абсолютный слой, группа |
+| `VirtualList` | `LazyRow`/`LazyColumn` `items(key, contentType)`, настраиваемый prefetch, якорь и удержание фокуса | Виртуальное окно (`VirtualListEngine`: O(1) fixed / O(log N) measured, кеш `key + layout signature`, spacers) |
+| `createSignal`, `flush` | Snapshot state, очередь updater-функций и синхронный планировщик эффектов Kiln | Solid 2 |
+| `createMemo`, `untrack` | `derivedStateOf` с транзитивным сбором зависимостей, чтение без наблюдения | Solid 2 |
+| `createEffect`, `onCleanup` | Планировщик Kiln поверх snapshot state, LIFO-очистка владельца и эффекта, `onCleanup` внутри `apply` игнорируется | Solid 2 |
+| `Show`, `Switch`/`Match`, `For` | Области композиции; ключ по значению/selector, `:leaving`-присутствие; статический и рантайм `K201` | Управляющие компоненты Solid 2 |
+| `Loading`, `Errored` | Удержание прежнего содержимого (`keepPrevious`), граница ошибки с `reset` и очисткой по владельцу | Границы Solid 2 (`Loading`/`Errored`) |
+| `useQuery`, `useInfiniteQuery`, `useTranslation`, роутер | `rememberQuery`/`rememberInfiniteQuery`, сгенерированный `useTranslation(Key_*)`, `LocalKilnRouter` (`useNavigate`, `useBackHandler`, `useRouteContext`) | `@tanstack/solid-query` observers, `translations.mjs`, `createRouter` |
 
 Компонент принимает один именованный параметр props. Слоты передаются через
 `children`. Compose передаёт поля через функции чтения, поэтому дочерний
@@ -43,33 +46,36 @@
 
 ## Ограничения среза
 
-- `flush` синхронно публикует читаемые значения. В Compose финализация веток
-  и применение эффектов происходят при обработке snapshot и commit композиции.
-  В Solid 2 явный `flush` может выполнить эти обработчики ещё в стеке вызова.
-- Kotlin представляет `null` и `undefined` одним nullable-значением. Проектируйте
-  поля с умолчаниями `merge` как пропускаемые, если `null` имеет отдельный смысл.
-- Составной CSS каскад учитывает классы, состояния и размер окна. Compose
-  переносит в рантаймы базовые геометрические и текстовые свойства, заливку,
-  канты, прозрачность и переходы ширины, высоты, заливки и прозрачности.
-  DOM применяет весь CSS из CSS-компилятора. Полное покрытие каталога paint,
-  `@keyframes` и переходов ожидает дополнительных привязок Compose.
-- Для `Scroll` задавайте размеры viewport через CSS. Модальный слой получает
-  семантику в DOM и группу фокуса в Compose. Политика маршрута и граф целей
-  принадлежат оболочке приложения.
-- Виртуальные списки, границы загрузки и ошибок, подключение запросов,
-  переводов и маршрутов к TSX и Roborazzi входят в 08b.
+- `flush` в Compose синхронно применяет записи сигналов, memo и `createEffect`
+  (`compute`/`apply` и их LIFO `onCleanup`) через планировщик Kiln поверх
+  чтений snapshot state. Монтирование и очистка веток `Show`/`Switch`/`For`
+  происходят в ближайшем commit композиции (решение 2026-12-22).
+- Умолчание в `merge()` для пропа, тип которого допускает `null`, отклоняется
+  на этапе компиляции с `KLOG0019` и подсказкой использовать `??` (решение
+  2026-12-22). Для опциональных полей без `null` поведение `merge()` на обеих
+  целях совпадает.
+- Compose переносит в рантаймы layout, текст, полный paint (градиенты,
+  `box-shadow` внешний и inset, `transform`/`transform-origin`, `filter`,
+  `clip-path`), transitions, `@keyframes`, `@starting-style`, `:leaving` и
+  модальную изоляцию `Overlay`. Геометрия сгенерированных экранов сверена с
+  Chromium по набору CSS-фикстур (±4 dp), визуальные эталоны Compose
+  проверяются через Roborazzi (`1.82.0`, Apache-2.0) в Robolectric NATIVE.
+- Для `Scroll` и `VirtualList` задавайте размеры viewport через CSS. Политика
+  маршрута и граф целей принадлежат оболочке приложения.
 
 ## Воспроизведение
 
 Kotlin sidecar хранит вложенные диапазоны строк и колонок и исходные позиции
-UTF-16. Если ошибка попала в известный диапазон, Gradle выводит `K401` с
+UTF-16; поиск выбирает самый узкий содержащий диапазон (включая многострочные
+лямбды). Если ошибка попала в известный диапазон, Gradle выводит `K401` с
 координатами TSX и сгенерированного Kotlin. DOM сохраняет Source Map v3 с
-исходным текстом. Vite компонует карту TSX с результатом Solid/Oxc.
+относительными путями без дублирования сегментов в production-бандле Vite.
 
 ```sh
-node --test packages/cli/test/ui.test.ts
-./gradlew -p packages/runtime-compose testDebugUnitTest --no-daemon --tests '*UiTraceTest'
+node --test packages/cli/test/ui.test.ts packages/runtime-web/test/virtual-list.test.ts
+./gradlew -p packages/runtime-compose testDebugUnitTest --no-daemon --tests '*UiTraceTest' --tests '*Kiln08bParityTest' --tests '*RoborazziVisualGoldenTest'
 PLAYWRIGHT_BROWSERS_PATH=/tmp/kiln04b-playwright pnpm --dir packages/test-harness ui
+PLAYWRIGHT_BROWSERS_PATH=/tmp/kiln04b-playwright pnpm --dir packages/test-harness scenario
 ```
 
 Журналы обеих целей сверяются с одним [эталоном](../../packages/test-harness/ui-trace.json).

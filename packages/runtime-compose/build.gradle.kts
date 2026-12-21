@@ -33,6 +33,8 @@ dependencies {
     testImplementation("androidx.compose.ui:ui-test-manifest:1.12.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16.1")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.82.0")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.82.0")
 }
 
 tasks.withType<Test>().configureEach {
@@ -42,6 +44,7 @@ tasks.withType<Test>().configureEach {
     inputs.file(fixtureDir.file("focus/paint.json"))
     inputs.file(fixtureDir.file("ui-trace.json"))
     systemProperty("kiln.layout.fixtures", fixtureDir.asFile.absolutePath)
+    systemProperty("kiln.evidence.dir", layout.projectDirectory.dir("../../docs/evidence/kiln-08b").asFile.absolutePath)
     providers.gradleProperty("layoutTolerance").orNull?.let { systemProperty("kiln.layout.tolerance", it) }
     testLogging.showStandardStreams = true
 }
@@ -76,9 +79,21 @@ val generateUiTestSources = tasks.register<GenerateContracts>("generateUiTestSou
         "--config", uiFixture.file("ui.kiln.config.json").asFile, "--target", "compose", "--out", uiOutput.get().asFile)
 }
 
+val scenarioOutput = layout.buildDirectory.dir("generated/scenario-tests")
+val generateScenarioTestSources = tasks.register<GenerateContracts>("generateScenarioTestSources") {
+    inputs.files(fileTree(uiFixture) { exclude("node_modules/**") }, fileTree("../primitives"))
+    inputs.files(fileTree("../cli/src"), fileTree("../frontend/src"), fileTree("../ir/src"), fileTree("../logic/src"),
+        fileTree("../css-compiler/src"), fileTree("../../spec"))
+    inputs.file(contractCompiler.file("bin/kiln.mjs"))
+    destination.set(scenarioOutput)
+    commandLine("node", contractCompiler.file("bin/kiln.mjs").asFile, "build",
+        "--config", uiFixture.file("scenario.kiln.config.json").asFile, "--target", "compose", "--out", scenarioOutput.get().asFile)
+}
+
 androidComponents.onVariants { variant ->
     variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]?.sources?.kotlin?.let { kt ->
         kt.addGeneratedSourceDirectory(generateContractTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateUiTestSources, GenerateContracts::destination)
+        kt.addGeneratedSourceDirectory(generateScenarioTestSources, GenerateContracts::destination)
     }
 }

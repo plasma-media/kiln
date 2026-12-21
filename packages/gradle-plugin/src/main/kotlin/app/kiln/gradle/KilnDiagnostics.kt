@@ -36,7 +36,12 @@ internal class KilnDiagnostics(private val output: File, private val logger: Log
             val endColumn = entry["kotlinEndColumn"] as? Int ?: Int.MAX_VALUE
             row in startLine..endLine && (row > startLine || column >= startColumn) &&
                 (row < endLine || column < endColumn)
-        }.maxByOrNull { (it["kotlinColumn"] as? Int) ?: 1 } ?: return null
+        }.minWithOrNull(
+            compareByDescending<Map<*, *>> { (it["kotlinLine"] as? Int) ?: 0 }
+                .thenByDescending { (it["kotlinColumn"] as? Int) ?: 1 }
+                .thenBy { (it["kotlinEndLine"] as? Int) ?: (it["kotlinLine"] as? Int) ?: Int.MAX_VALUE }
+                .thenBy { (it["kotlinEndColumn"] as? Int) ?: Int.MAX_VALUE }
+        ) ?: return null
         val generated = file.relativeTo(root).invariantSeparatorsPath
         val severity = if (level == "e") "error" else "warning"
         return "${loc["sourceFile"]}:${loc["sourceLine"]}:${loc["sourceColumn"]}: $severity K401 [compose]: $message (generated $generated:$row:$column)"

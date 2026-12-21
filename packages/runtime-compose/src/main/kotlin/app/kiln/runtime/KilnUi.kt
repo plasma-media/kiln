@@ -57,10 +57,16 @@ val LocalKilnUiFocus = compositionLocalOf<KilnUiFocus?> { null }
 val LocalKilnImage = compositionLocalOf<@Composable (String) -> Painter?> { { null } }
 
 class KilnElementRef(private val requester: FocusRequester) {
-    fun focus() { requester.requestFocus() }
+    fun focus() { runCatching { requester.requestFocus() } }
 }
 
-data class KilnUiRule(val className: String, val state: String, val media: Map<String, String>, val values: Map<String, String>)
+data class KilnUiRule(
+    val className: String,
+    val state: String,
+    val media: Map<String, String>,
+    val values: Map<String, String>,
+    val phase: String = "normal",
+)
 
 @Composable
 fun kilnUiMount(nodes: List<LayoutNode>) {
@@ -74,6 +80,48 @@ fun kilnUiMount(nodes: List<LayoutNode>) {
 fun kilnUiTextNodes(value: Any?): List<LayoutNode> = when (value) {
     null, is Boolean, Unit -> emptyList()
     else -> listOf(LayoutNode(remember { Any() }, text = KilnText(kilnToString(value), 16f)))
+}
+
+@Composable
+internal fun resolveUiStyles(
+    rules: List<KilnUiRule>,
+    classes: List<String>,
+    disabled: Boolean,
+    hovered: Boolean,
+    pressed: Boolean,
+    focused: Boolean,
+    focusVisible: Boolean,
+    leaving: Boolean = false,
+    phase: String = "normal",
+): Map<String, String> {
+    val config = LocalConfiguration.current
+    val reduced = !android.animation.ValueAnimator.areAnimatorsEnabled()
+    return buildMap {
+        for (rule in rules) {
+            if (rule.className !in classes) continue
+            if (rule.phase != phase) continue
+            if (!rule.media.all { (feature, bound) ->
+                val number = bound.removeSuffix("px").toDoubleOrNull()
+                val size = if (feature.endsWith("width")) config.screenWidthDp else config.screenHeightDp
+                when {
+                    number == null -> feature == "prefers-reduced-motion" && (bound == "reduce") == reduced
+                    feature.startsWith("min-") -> size >= number
+                    else -> size <= number
+                }
+            }) continue
+            val active = when (rule.state) {
+                "base" -> true
+                "leaving" -> leaving
+                "disabled" -> !leaving && disabled
+                "hover" -> !leaving && hovered && !disabled
+                "active" -> !leaving && pressed && !disabled
+                "focus" -> !leaving && focused && !disabled
+                "focus-visible" -> !leaving && focused && !disabled && focusVisible
+                else -> false
+            }
+            if (active) putAll(rule.values)
+        }
+    }
 }
 
 @Composable
@@ -98,62 +146,55 @@ fun kilnUiNode(
     onSubmit: ((String) -> Unit)? = null,
     direction: String? = null,
     modal: Boolean? = null,
+    keyframes: Map<String, List<Pair<Double, Map<String, String>>>> = emptyMap(),
 ): LayoutNode {
     val key = remember { Any() }
     val focusHost = LocalKilnUiFocus.current
-    val target = if (tag == "Button") focusHost?.targets?.get(id) else null
-    val config = LocalConfiguration.current
+    val leaving = LocalKilnLeaving.current
+    val target = if (tag == "Button" && !leaving) focusHost?.targets?.get(id) else null
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
     var focused by remember { mutableStateOf(false) }
     val reduced = !android.animation.ValueAnimator.areAnimatorsEnabled()
-    val styles = buildMap {
-        for (rule in rules) {
-            if (rule.className !in classes) continue
-            if (!rule.media.all { (feature, bound) ->
-                val number = bound.removeSuffix("px").toDoubleOrNull()
-                val size = if (feature.endsWith("width")) config.screenWidthDp else config.screenHeightDp
-                when {
-                    number == null -> feature == "prefers-reduced-motion" && (bound == "reduce") == reduced
-                    feature.startsWith("min-") -> size >= number
-                    else -> size <= number
-                }
-            }) continue
-            val active = when (rule.state) {
-                "base" -> true
-                "disabled" -> disabled == true
-                "hover" -> hovered && disabled != true
-                "active" -> pressed && disabled != true
-                "focus" -> focused && disabled != true
-                "focus-visible" -> focused && disabled != true && (target == null || focusHost?.controller?.focusVisible == true)
-                else -> false
-            }
-            if (active) putAll(rule.values)
-        }
+    val styles = resolveUiStyles(
+        rules = rules,
+        classes = classes,
+        disabled = disabled == true,
+        hovered = hovered,
+        pressed = pressed,
+        focused = focused,
+        focusVisible = target == null || focusHost?.controller?.focusVisible == true,
+        leaving = leaving,
+        phase = "normal",
+    )
+    val startingDecls = remember(rules, classes) {
+        rules.filter { it.className in classes && it.phase == "starting" }
     }
     val style = layoutStyle(styles, tag)
     val paint = paintStyle(styles)
     val requester = remember { FocusRequester() }
     val handle = remember(requester) { KilnElementRef(requester) }
-    var modifier: Modifier = Modifier.hoverable(interaction, enabled = disabled != true)
+    val interactiveNode = !leaving && disabled != true
+    var modifier: Modifier = if (interactiveNode) Modifier.hoverable(interaction, enabled = true) else Modifier
     if (id != null) modifier = modifier.testTag(id)
     if (title != null || alt != null || heading != null) modifier = modifier.semantics {
         (alt ?: title)?.let { contentDescription = it }
         if (heading != null) heading()
     }
-    if (tag == "Button" || tag == "Input" || ref != null) {
+    if (!leaving && (tag == "Button" || tag == "Input" || ref != null || onFocus != null || onBlur != null)) {
         modifier = modifier.focusRequester(requester).onFocusChanged {
-            if (it.isFocused != focused) {
-                focused = it.isFocused
+            val nextFocused = if (tag == "Input") it.hasFocus else it.isFocused
+            if (nextFocused != focused) {
+                focused = nextFocused
                 if (focused) onFocus?.invoke() else onBlur?.invoke()
             }
         }
     }
     when (tag) {
-        "Button" -> if (focusHost != null && target != null) {
+        "Button" -> if (!leaving && focusHost != null && target != null) {
             SideEffect {
-                focusHost.update(target.copy(disabled = disabled == true))
+                focusHost.update(target.copy(disabled = disabled == true, leaving = false))
                 if (onClick == null) focusHost.actions.remove(target.id) else focusHost.actions[target.id] = onClick
             }
             DisposableEffect(focusHost, target.id) { onDispose { focusHost.actions.remove(target.id) } }
@@ -161,20 +202,37 @@ fun kilnUiNode(
                 role = Role.Button
                 onClick { if (disabled == true) false else { focusHost.actions[target.id]?.invoke(); true } }
             }
-        } else modifier = modifier.clickable(interaction, null, enabled = disabled != true, role = Role.Button) { onClick?.invoke() }
+        } else if (!leaving) {
+            modifier = modifier.clickable(interaction, null, enabled = disabled != true, role = Role.Button) { onClick?.invoke() }
+        }
         "FocusGroup" -> modifier = modifier.kilnFocusGroup()
-        "Overlay" -> if (modal == true) modifier = modifier.kilnFocusGroup()
+        "Overlay" -> if (modal == true) {
+            val modalScope = id ?: "modal-$key"
+            if (focusHost != null) {
+                DisposableEffect(focusHost, modalScope) {
+                    focusHost.controller.open(modalScope, null)
+                    onDispose { focusHost.controller.back() }
+                }
+            }
+            modifier = modifier
+                .kilnFocusGroup()
+                .clickable(interaction, null, enabled = true) { /* modal isolation: block background clicks */ }
+        }
     }
-    if (ref != null) DisposableEffect(handle) { ref(handle); onDispose {} }
+    if (!leaving && ref != null) DisposableEffect(handle) { ref(handle); onDispose {} }
     val text = when {
         tag == "Text" -> children.singleOrNull()?.text
         tag == "Button" && children.isEmpty() && title != null -> KilnText(title, 16f)
         else -> null
     }?.let { textStyle(it, styles) }
-    val frame = uiAnimatedStyle(KilnStyleFrame(style, paint, text), styles, reduced)
+    val startingFrame = if (startingDecls.isNotEmpty()) {
+        val merged = styles + startingDecls.flatMap { it.values.entries }.associate { it.key to it.value }
+        KilnStyleFrame(layoutStyle(merged, tag), paintStyle(merged), text?.let { textStyle(it, merged) })
+    } else null
+    val frame = uiAnimatedStyle(KilnStyleFrame(style, paint, text), styles, reduced, starting = startingFrame, keyframes = keyframes)
     val image = if (tag == "Image" && src != null) LocalKilnImage.current(src) else null
     return LayoutNode(key, frame.layout, if (text == null && tag != "Scroll") children else emptyList(), modifier = modifier,
-        text = frame.text, paint = frame.paint, interactive = disabled != true) {
+        text = frame.text, paint = frame.paint, interactive = interactiveNode) {
         when (tag) {
             "Input" -> BasicTextField(value.orEmpty(), { onInput?.invoke(it) }, enabled = disabled != true,
                 singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),

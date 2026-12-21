@@ -1,0 +1,13 @@
+{
+  "title": "Каталог",
+  "loading": "Загрузка…",
+  "retry": "Повторить",
+  "empty": "Пусто",
+  "error": {
+    "prefix": "Ошибка: {{message}}"
+  },
+  "details": {
+    "heading": "Карточка {{id}}",
+    "back": "Назад"
+  }
+}

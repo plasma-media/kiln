@@ -1,6 +1,6 @@
 export interface Element { readonly __kilnElement?: never }
 export type Children = Element | string | number | boolean | null | undefined | readonly Children[];
-export type Class = string | false | null | undefined | Readonly<Record<string, boolean>> | readonly Class[];
+export type Class = string | Readonly<Record<string, boolean>> | readonly Class[];
 export interface ElementRef { focus(): void }
 export interface Common {
   id?: string;
@@ -23,6 +23,24 @@ export function Input(props: Omit<Common, "children"> & {
   onSubmit?: (value: string) => void;
 }): Element;
 export function Scroll(props: Common & { direction?: "horizontal" | "vertical" }): Element;
+export function VirtualList<T>(props: {
+  id?: string;
+  class?: Class;
+  items: readonly T[] | null | undefined;
+  keyed: (item: T) => string | number;
+  contentType?: (item: T) => string;
+  direction?: "horizontal" | "vertical";
+  itemSize?: number;
+  estimatedItemSize?: number;
+  overscan?: number;
+  prefetch?: number;
+  anchorKey?: string | number;
+  onAnchorChange?: (key: string, offset: number) => void;
+  onReachEnd?: () => void;
+  onVisibleKeys?: (keys: readonly string[]) => void;
+  fallback?: Children;
+  children: (item: Accessor<T>, index: Accessor<number>) => Children;
+}): Element;
 export function Overlay(props: Common & { modal?: boolean }): Element;
 export function FocusGroup(props: Common): Element;
 export type Accessor<T> = () => T;
@@ -41,23 +59,98 @@ export function Show<T>(props: { when: T; fallback?: Children; keyed?: false; ch
 export function Switch(props: { fallback?: Children; children?: Children }): Element;
 export function Match<T>(props: { when: T; children?: Children }): Element;
 export function For<T>(props: {
-  each: readonly T[] | null | undefined | false;
+  each: readonly T[] | null | undefined;
   keyed: (item: T) => string | number;
   fallback?: Children;
   children: (item: Accessor<T>, index: Accessor<number>) => Children;
 }): Element;
 export function For<T>(props: {
-  each: readonly T[] | null | undefined | false;
+  each: readonly T[] | null | undefined;
   keyed: false;
   fallback?: Children;
   children: (item: Accessor<T>, index: number) => Children;
 }): Element;
 export function For<T>(props: {
-  each: readonly T[] | null | undefined | false;
+  each: readonly T[] | null | undefined;
   keyed?: true;
   fallback?: Children;
   children: (item: T, index: Accessor<number>) => Children;
 }): Element;
+export function Loading(props: {
+  when?: boolean;
+  keepPrevious?: boolean;
+  fallback?: Children;
+  children?: Children;
+}): Element;
+export function Errored(props: {
+  error?: string | null;
+  onReset?: () => void;
+  fallback: Children | ((error: string, reset: () => void) => Children);
+  children?: Children;
+}): Element;
+export interface UiQueryOptions<T> {
+  queryKey: readonly (string | number | boolean | null)[];
+  queryFn: () => Promise<T>;
+  staleTime?: number;
+  gcTime?: number;
+  enabled?: boolean;
+  retry?: number;
+  retryDelay?: number;
+}
+export interface UiQueryResult<T> {
+  readonly status: string;
+  readonly data: T | null;
+  readonly error: string | null;
+  readonly isLoading: boolean;
+  readonly isFetching: boolean;
+  refetch(): void;
+}
+export interface UiInfiniteQueryOptions<T, P> {
+  queryKey: readonly (string | number | boolean | null)[];
+  initialPageParam: P;
+  queryFn: (pageParam: P) => Promise<T>;
+  getNextPageParam: (lastPage: T, allPages: readonly T[], lastPageParam: P, allPageParams: readonly P[]) => P | null;
+  staleTime?: number;
+  gcTime?: number;
+  enabled?: boolean;
+  retry?: number;
+  retryDelay?: number;
+}
+export interface UiInfiniteQueryResult<T, P> {
+  readonly status: string;
+  readonly pages: readonly T[];
+  readonly pageParams: readonly P[];
+  readonly error: string | null;
+  readonly isLoading: boolean;
+  readonly isFetching: boolean;
+  readonly isFetchingNextPage: boolean;
+  readonly hasNextPage: boolean;
+  fetchNextPage(): void;
+  refetch(): void;
+}
+export function useQuery<T>(options: UiQueryOptions<T>): Accessor<UiQueryResult<T>>;
+export function useInfiniteQuery<T, P>(options: UiInfiniteQueryOptions<T, P>): Accessor<UiInfiniteQueryResult<T, P>>;
+export interface Translator {
+  t(key: string, args?: Readonly<Record<string, string | number>>): string;
+}
+export function useTranslation(namespace: string): Translator;
+export interface RouteContextHandle {
+  readonly scrollAnchor: Accessor<string | null>;
+  readonly focusKey: Accessor<string | null>;
+  save(scrollAnchor: string | null, focusKey: string | null): void;
+}
+export interface RouteDestinationInput {
+  to: string;
+  params?: Readonly<Record<string, string>>;
+  search?: Readonly<Record<string, string | number | boolean>>;
+  replace?: boolean;
+}
+export type RouteNavigateFn = (destination: RouteDestinationInput) => void;
+export function useNavigate(): RouteNavigateFn;
+export function useGoBack(): () => void;
+export function useBackHandler(handler: () => boolean, depth?: number): void;
+export function useRouteParams(): Accessor<Readonly<Record<string, string>>>;
+export function useRouteContext(): RouteContextHandle;
 type KilnElement = Element;
 declare global {
   namespace JSX {

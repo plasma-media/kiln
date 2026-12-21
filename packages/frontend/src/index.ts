@@ -366,14 +366,22 @@ export function analyze(configPath: string): FrontendResult {
               optional: Boolean(prop.flags & SymbolFlags.Optional),
             }))
             .sort((a, b) => compareText(a.name, b.name)) : [];
-          // Route and translation adapters are emitted independently of UI in this slice.
-          let usesDeferredAdapter = false;
+          // Legacy contracts fixtures use ambient useTranslation/navigate without kiln-primitives;
+          // screens importing hooks from @plasma-media/kiln-primitives are compiled to full UI.
+          let usesAmbientAdapter = false;
           function checkAdapter(node: ast.Node) {
-            if (ast.isCallExpression(node) && /^(?:useTranslation|navigate)$/.test(node.expression.getText(source))) usesDeferredAdapter = true;
+            if (ast.isCallExpression(node) && /^(?:useTranslation|navigate)$/.test(node.expression.getText(source))) {
+              const sym = checker.getSymbolAtLocation(node.expression);
+              const resolved = sym && unalias(sym);
+              const declFile = resolved?.declarations[0]?.resolve()?.getSourceFile().fileName;
+              const fromPrimitives = declFile?.endsWith(".d.ts") && (declFile.includes("/kiln-primitives/") || declFile.includes("/primitives/"));
+              const isLocalVar = declFile === file;
+              if (!fromPrimitives && !isLocalVar) usesAmbientAdapter = true;
+            }
             node.forEachChild(checkAdapter);
           }
           checkAdapter(declaration.body);
-          if (!usesDeferredAdapter) uiDeclarations.push({ name: name?.text ?? "default", exported: Boolean(exported || defaultExport), exportName: defaultExport ? "default" : exported?.name, declaration });
+          if (!usesAmbientAdapter) uiDeclarations.push({ name: name?.text ?? "default", exported: Boolean(exported || defaultExport), exportName: defaultExport ? "default" : exported?.name, declaration });
           if (exported || defaultExport) module.components.push({ name: name?.text ?? "default", span: span(declaration), props, roots });
         }
 
@@ -438,7 +446,7 @@ export function analyze(configPath: string): FrontendResult {
         }
         if (file.endsWith(".tsx") && !file.endsWith(".d.ts")) {
           const view = lowerUi(program, checker, { file: module.file, absoluteFile: file, source },
-            fileName, uiDeclarations, cssBindings, diagnostics);
+            fileName, uiDeclarations, cssBindings, diagnostics, config.contractsPackage);
           if (view) (result.ui ??= []).push(view);
         }
 

@@ -9,10 +9,14 @@ export const kotlinString = (value: string) => JSON.stringify(value)
 export const kotlinIdentifier = (name: string) => Array.from(name, char => /[a-zA-Z0-9]/.test(char)
   ? char : `_${char.codePointAt(0)!.toString(16)}_`).join("");
 
-export function emitTranslations(catalog: Catalog, target: "compose" | "dom", outputs: Map<string, string>) {
+export function emitTranslations(
+  catalog: Catalog, target: "compose" | "dom", outputs: Map<string, string>,
+  contractsPackage = "kiln.generated.contracts",
+) {
   const entries = Object.entries(catalog.namespaces);
+  const ktDir = contractsPackage === "kiln.generated.contracts" ? "compose/contracts" : `compose/${contractsPackage.replaceAll(".", "/")}`;
   outputs.set("translations.map.json", serialize({
-    output: target === "dom" ? "translations.mjs" : "compose/contracts/Translations.kt",
+    output: target === "dom" ? "translations.mjs" : `${ktDir}/Translations.kt`,
     sources: catalog.sources.map(item => ({
       ...item,
       symbol: target === "dom" ? `useTranslation(${JSON.stringify(item.namespace)}).t(${JSON.stringify(item.key)})`
@@ -88,8 +92,8 @@ export function useTranslation(namespace) {
       `object Key_${kotlinIdentifier(namespace)} : Namespace<${name}>(::${name})`, "",
     ];
   });
-  outputs.set("compose/contracts/Translations.kt", [
-    "package kiln.generated.contracts", "",
+  outputs.set(`${ktDir}/Translations.kt`, [
+    `package ${contractsPackage}`, "",
     "import android.icu.text.PluralRules",
     "import android.icu.util.ULocale",
     "import androidx.compose.runtime.Composable",

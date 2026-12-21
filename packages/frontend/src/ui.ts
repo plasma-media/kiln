@@ -1,4 +1,4 @@
-import { SymbolFlags, type Checker, type Program } from "tsrs/sync";
+import { SymbolFlags, TypeFlags, type Checker, type Program, type Type } from "tsrs/sync";
 import * as ast from "tsrs/ast";
 import { primitives, type Span } from "@plasma-media/kiln-ir";
 import {
@@ -9,16 +9,25 @@ import type { Diagnostic } from "./index.ts";
 
 export const primitiveTags = {
   Box: "div", Text: "span", Image: "img", Button: "button", Input: "input",
-  Scroll: "div", Overlay: "div", FocusGroup: "div",
+  Scroll: "div", VirtualList: "div", Overlay: "div", FocusGroup: "div",
 } as const;
-export const flowTags = ["Show", "Switch", "Match", "For"] as const;
+export const flowTags = ["Show", "Switch", "Match", "For", "Loading", "Errored"] as const;
 export const reactiveNames = ["createSignal", "createMemo", "untrack", "flush", "createEffect", "onCleanup", "omit", "merge"];
-const commonAttrs = ["id", "title", "class", "ref", "onFocus", "onBlur"];
+export const uiHookNames = [
+  "useQuery", "useInfiniteQuery", "useTranslation",
+  "useNavigate", "useGoBack", "useBackHandler", "useRouteParams", "useRouteContext",
+];
+const kotlinId = (name: string) => Array.from(name, char => /[a-zA-Z0-9]/.test(char)
+  ? char : `_${char.codePointAt(0)!.toString(16)}_`).join("");
+const commonAttrs = ["id", "title", "class", "ref", "onFocus", "onBlur", "children"];
 const attributes: Record<string, readonly string[]> = {
   Box: [], Text: ["heading"], Image: ["src", "alt"], Button: ["disabled", "onClick"],
   Input: ["value", "placeholder", "disabled", "onInput", "onSubmit"],
-  Scroll: ["direction"], Overlay: ["modal"], FocusGroup: [],
+  Scroll: ["direction"],
+  VirtualList: ["items", "keyed", "contentType", "direction", "itemSize", "estimatedItemSize", "overscan", "prefetch", "anchorKey", "onAnchorChange", "onReachEnd", "onVisibleKeys", "fallback"],
+  Overlay: ["modal"], FocusGroup: [],
   Show: ["when", "keyed", "fallback"], Switch: ["fallback"], Match: ["when"], For: ["each", "keyed", "fallback"],
+  Loading: ["when", "keepPrevious", "fallback"], Errored: ["error", "onReset", "fallback"],
 };
 
 export type UiDiagnosticCode = "K126" | "K127" | "K128" | "K201";
@@ -65,6 +74,7 @@ export function lowerUi(
   declarations: { name: string; exported: boolean; exportName?: string; declaration: ComponentDecl }[],
   cssBindings: Map<number, string>,
   diagnostics: Diagnostic[],
+  contractsPackage = "kiln.generated.contracts",
 ): UiModule | undefined {
   if (!declarations.length) return;
   const { file, source, absoluteFile } = input;
@@ -85,7 +95,24 @@ export function lowerUi(
   const logicDiagnostics: LogicDiagnostic[] = [];
   let propBinding: number | undefined;
   let currentProps: UiProp[] = [];
+  let nullablePropNames = new Set<string>();
+  const localComponentSymbols = new Set<number>();
+  for (const decl of declarations) {
+    const sym = ast.isFunctionDeclaration(decl.declaration) && decl.declaration.name
+      ? checker.getSymbolAtLocation(decl.declaration.name)
+      : ast.isVariableDeclaration(decl.declaration.parent) && ast.isIdentifier(decl.declaration.parent.name)
+        ? checker.getSymbolAtLocation(decl.declaration.parent.name)
+        : undefined;
+    if (sym) localComponentSymbols.add(sym.id);
+  }
+  const allowsNullType = (t: Type): boolean => {
+    if (t.flags & TypeFlags.Any) return false;
+    if (t.flags & TypeFlags.Null) return true;
+    return (t.flags & TypeFlags.Union) !== 0 && checker.typeToString(t).split("|").some(part => part.trim() === "null");
+  };
   const projections = new Map<number, Map<string, LogicExpr>>();
+  const translationBindings = new Map<number, { varName: string; namespace: string }>();
+  const navigateBindings = new Set<number>();
   const primitiveDeclaration = (path?: string) => path && path.endsWith(".d.ts") &&
     (path.includes("/kiln-primitives/") || path.includes("/primitives/"));
   const edit = (node: ast.Node, text: string) => edits.push({ ...span(node), text });
@@ -103,8 +130,10 @@ export function lowerUi(
     const css = clause?.name && cssBindings.get(checker.getSymbolAtLocation(clause.name)?.id ?? -1);
     imports.push({ ...span(stmt), specifier, file: target ? fileName(target.resolvedFileName) : null, names, ...(css ? { css } : {}) });
   }
-  function value(node: ast.Expression, lowering: LogicLowering): UiValue {
-    return jsx(node) ? { kind: "node", node: tree(node, lowering) } : { kind: "value", expression: lowering.expression(node) };
+  function value(node: ast.Expression, lowering: LogicLowering, attrName?: string): UiValue {
+    if (jsx(node)) return { kind: "node", node: tree(node, lowering) };
+    if (attrName === "fallback" && ast.isArrowFunction(node)) return { kind: "node", node: tree(node, lowering) };
+    return { kind: "value", expression: lowering.expression(node) };
   }
   function classes(expr: ast.Expression, lowering: LogicLowering): UiValue {
     const entries: UiClass[] = [];
@@ -192,24 +221,32 @@ export function lowerUi(
         continue;
       }
       const init = attr.initializer;
+      if (key === "children" && category !== "component") {
+        if (init && ast.isJsxExpression(init) && init.expression) children.push(tree(init.expression, lowering));
+        else if (init && jsx(init)) children.push(tree(init, lowering));
+        continue;
+      }
       if (!init) props[key] = { kind: "value", expression: { kind: "booleanLiteral", value: true, type: { kind: "boolean" }, span: span(attr) } };
       else if (ast.isStringLiteral(init)) props[key] = { kind: "value", expression: { kind: "stringLiteral", value: init.text, type: { kind: "string" }, span: span(init) } };
       else if (ast.isJsxExpression(init) && init.expression) props[key] =
-        key === "class" && category === "primitive" ? classes(init.expression, lowering) : value(init.expression, lowering);
+        key === "class" && category === "primitive" ? classes(init.expression, lowering) : value(init.expression, lowering, key);
       else if (jsx(init)) props[key] = { kind: "node", node: tree(init, lowering) };
     }
-    if (category === "flow" && name === "For") {
-      const each = props.each;
+    if ((category === "flow" && name === "For") || (category === "primitive" && name === "VirtualList")) {
+      const each = name === "VirtualList" ? props.items : props.each;
       const keyed = props.keyed;
-      if (each?.kind === "value" && each.expression.kind === "arrayLiteral" && keyed?.kind === "value" &&
-          keyed.expression.kind === "arrowFn") checkStaticKeys(tag, each.expression, keyed.expression);
+      const isPositional = keyed?.kind === "value" && keyed.expression.kind === "booleanLiteral" && keyed.expression.value === false;
+      if (each?.kind === "value" && each.expression.kind === "arrayLiteral" && !isPositional) {
+        const selector = keyed?.kind === "value" && keyed.expression.kind === "arrowFn" ? keyed.expression : undefined;
+        checkStaticKeys(tag, each.expression, selector);
+      }
     }
     return { kind: "tag", name, category, componentFile, children, attributes: props, span: range };
   }
 
   function checkStaticKeys(tag: ast.JsxOpeningLikeElement,
-    each: Extract<LogicExpr, { kind: "arrayLiteral" }>, selector: Extract<LogicExpr, { kind: "arrowFn" }>) {
-    const body = selector.body.kind === "expr" ? selector.body.expr : undefined;
+    each: Extract<LogicExpr, { kind: "arrayLiteral" }>, selector?: Extract<LogicExpr, { kind: "arrowFn" }>) {
+    const body = selector?.body.kind === "expr" ? selector.body.expr : undefined;
     const field = body?.kind === "member" ? body.property : undefined;
     const keys = new Set<string | number>();
     for (const { value: item, spread } of each.elements) {
@@ -229,7 +266,7 @@ export function lowerUi(
       return { setup: [], body: { kind: "fragment", children: [], span: span(block) } satisfies UiNode };
     }
     return {
-      setup: block.statements.slice(0, -1).flatMap(stmt => {
+      setup: block.statements.slice(0, -1).flatMap((stmt): LogicStmt[] => {
         if (ast.isVariableStatement(stmt) && stmt.declarationList.declarations.length === 1) {
           const declaration = stmt.declarationList.declarations[0];
           const init = declaration.initializer;
@@ -242,9 +279,58 @@ export function lowerUi(
               if (result && binding) projections.set(binding.id, result);
               return [];
             }
+            if (name === "useNavigate" && primitiveDeclaration(hook?.declarations[0]?.resolve()?.getSourceFile().fileName)) {
+              const binding = checker.getSymbolAtLocation(declaration.name);
+              if (binding) navigateBindings.add(binding.id);
+            }
+          }
+          if (init && ast.isCallExpression(init)) {
+            const hook = symbol(init.expression);
+            if (hook?.name === "useTranslation" && primitiveDeclaration(hook.declarations[0]?.resolve()?.getSourceFile().fileName)) {
+              const nsArg = init.arguments[0];
+              if (nsArg && ast.isStringLiteral(nsArg)) {
+                const ns = nsArg.text;
+                const varName = `__kiln_tr_${kotlinId(ns)}`;
+                let trSymbolId = -1;
+                if (ast.isObjectBindingPattern(declaration.name)) {
+                  for (const el of declaration.name.elements) {
+                    const elName = el.name;
+                    if (elName && (el.propertyName ?? elName).getText(source) === "t" && ast.isIdentifier(elName)) {
+                      const id = checker.getSymbolAtLocation(elName)?.id;
+                      if (id !== undefined) {
+                        trSymbolId = id;
+                        translationBindings.set(id, { varName, namespace: ns });
+                      }
+                    }
+                  }
+                } else if (ast.isIdentifier(declaration.name)) {
+                  const id = checker.getSymbolAtLocation(declaration.name)?.id;
+                  if (id !== undefined) {
+                    trSymbolId = id;
+                    translationBindings.set(id, { varName, namespace: ns });
+                  }
+                }
+                const range = span(stmt);
+                const nsType: LogicType = { kind: "record", id: `Namespace_${kotlinId(ns)}`, name: `Namespace_${kotlinId(ns)}`, typeArgs: [], fields: [] };
+                const keyIdent: LogicExpr = { kind: "ident", name: `Key_${kotlinId(ns)}`, type: unknown, span: span(nsArg) };
+                return [{
+                  kind: "varDecl",
+                  name: varName,
+                  symbolId: trSymbolId,
+                  mutable: false,
+                  type: nsType,
+                  init: call("useTranslation", [keyIdent], nsType, span(init)),
+                  span: range,
+                }];
+              }
+            }
           }
         }
         const lowered = lowering.statement(stmt);
+        if (lowered?.kind === "varDecl" && lowered.init.kind === "call" && lowered.init.callee.kind === "ident" &&
+            (lowered.init.callee.name === "kilnUi_useQuery" || lowered.init.callee.name === "kilnUi_useInfiniteQuery")) {
+          return [{ ...lowered, type: lowered.init.type }];
+        }
         return lowered ? [lowered] : [];
       }),
       body: tree(last.expression, lowering),
@@ -275,6 +361,22 @@ export function lowerUi(
           report("K128", entry, "merge defaults require statically named values.");
           continue;
         }
+        // Decision 2026-12-22 (F5): merge default on a nullable prop field is a compile error with `??` hint.
+        if (nullablePropNames.has(entry.name.text)) {
+          const defText = original(entry.initializer);
+          const range = span(entry);
+          const { line, character } = source.getLineAndCharacterOfPosition(range.start);
+          diagnostics.push({
+            code: "KLOG0019",
+            level: "error",
+            file,
+            line: line + 1,
+            column: character + 1,
+            span: range,
+            message: `Default value in merge() for nullable prop "${entry.name.text}" is not supported; use \`?? ${defText}\` instead.`,
+          });
+          continue;
+        }
         // Solid's merge searches sources from right to left and falls back on undefined.
         const fallback = lowering.expression(entry.initializer);
         const previous = fields.get(entry.name.text);
@@ -293,8 +395,11 @@ export function lowerUi(
       if (parameter && (!ast.isIdentifier(parameter.name) || declaration.parameters.length > 1)) {
         report("K128", parameter, "Components take a single named props parameter.");
       }
+      nullablePropNames = new Set<string>();
       currentProps = parameter ? checker.getPropertiesOfType(checker.getTypeAtLocation(parameter)).map(prop => {
-        const type = prop.name === "children" ? unknown : lowering.typeFor(checker.getTypeOfSymbolAtLocation(prop, parameter), parameter);
+        const tsType = checker.getTypeOfSymbolAtLocation(prop, parameter);
+        if (allowsNullType(tsType)) nullablePropNames.add(prop.name);
+        const type = prop.name === "children" ? unknown : lowering.typeFor(tsType, parameter);
         return { name: prop.name, type, optional: Boolean(prop.flags & SymbolFlags.Optional) };
       }) : [];
       projections.clear();
@@ -314,25 +419,173 @@ export function lowerUi(
       if (prop) return call(`__kiln_prop_${prop.name}`, [], lowering.type(node), range);
     }
     if (ast.isCallExpression(node)) {
-      const target = symbol(node.expression)?.declarations[0]?.resolve()?.getSourceFile();
-      if (target && (target.fileName.endsWith(".tsx") && target.fileName !== absoluteFile ||
+      const calleeSym = symbol(node.expression);
+      const target = calleeSym?.declarations[0]?.resolve()?.getSourceFile();
+      const sameFileComponent = target?.fileName === absoluteFile && calleeSym !== undefined && localComponentSymbols.has(calleeSym.id);
+      if (target && (sameFileComponent || target.fileName.endsWith(".tsx") && target.fileName !== absoluteFile ||
           program.isSourceFileFromExternalLibrary(target) && !primitiveDeclaration(target.fileName))) {
         report("K128", node.expression, "Calls across the UI boundary require a portable logic export.");
       }
     }
     if (ast.isCallExpression(node) && ast.isIdentifier(node.expression)) {
-      const name = symbol(node.expression)?.name;
+      const sym = symbol(node.expression);
+      const binding = checker.getSymbolAtLocation(node.expression)?.id;
+      if (binding !== undefined && navigateBindings.has(binding) && node.arguments[0] && ast.isObjectLiteralExpression(node.arguments[0])) {
+        const fields = new Map<string, ast.Expression>();
+        for (const prop of node.arguments[0].properties) {
+          if (ast.isPropertyAssignment(prop) && (ast.isIdentifier(prop.name) || ast.isStringLiteral(prop.name))) {
+            fields.set(prop.name.text, prop.initializer);
+          } else if (ast.isShorthandPropertyAssignment(prop) && ast.isIdentifier(prop.name)) {
+            fields.set(prop.name.text, prop.name);
+          }
+        }
+        const emptyMapExpr = (): LogicExpr => call("emptyMap", [], unknown, range);
+        const falseExpr = (): LogicExpr => ({ kind: "booleanLiteral", value: false, type: { kind: "boolean" }, span: range });
+        return call(node.expression.text, [
+          fields.has("to") ? lowering.expression(fields.get("to")!) : { kind: "stringLiteral", value: "/", type: { kind: "string" }, span: range },
+          fields.has("params") ? lowering.expression(fields.get("params")!) : emptyMapExpr(),
+          fields.has("search") ? lowering.expression(fields.get("search")!) : emptyMapExpr(),
+          fields.has("replace") ? lowering.expression(fields.get("replace")!) : falseExpr(),
+        ], { kind: "void" }, range);
+      }
+      const tr = binding !== undefined ? translationBindings.get(binding) : undefined;
+      if (tr) {
+        const keyArg = node.arguments[0];
+        if (keyArg && ast.isStringLiteral(keyArg)) {
+          const argsObj = node.arguments[1];
+          const loweredArgs: LogicExpr[] = [];
+          if (argsObj && ast.isObjectLiteralExpression(argsObj)) {
+            const entries: [string, LogicExpr][] = [];
+            for (const prop of argsObj.properties) {
+              if (ast.isPropertyAssignment(prop) && (ast.isIdentifier(prop.name) || ast.isStringLiteral(prop.name))) {
+                entries.push([prop.name.text, lowering.expression(prop.initializer)]);
+              } else if (ast.isShorthandPropertyAssignment(prop) && ast.isIdentifier(prop.name)) {
+                entries.push([prop.name.text, lowering.expression(prop.name)]);
+              }
+            }
+            entries.sort((a, b) => a[0].localeCompare(b[0]));
+            for (const [, expr] of entries) loweredArgs.push(expr);
+          }
+          return memberCall(tr.varName, `t_${kotlinId(keyArg.text)}`, loweredArgs, { kind: "string" }, range);
+        }
+      }
+      const name = sym?.name;
       if (name === "Boolean") return call("kilnUiTruthy", node.arguments.map(lowering.expression), { kind: "boolean" }, range);
-      if (name && reactiveNames.includes(name) && primitiveDeclaration(symbol(node.expression)?.declarations[0]?.resolve()?.getSourceFile().fileName)) {
+      const fromPrimitives = primitiveDeclaration(sym?.declarations[0]?.resolve()?.getSourceFile().fileName);
+      if (name && fromPrimitives && (reactiveNames.includes(name) || uiHookNames.includes(name))) {
+        const nullExpr = (): LogicExpr => ({ kind: "nullLiteral", type: { kind: "null" }, span: range });
+        if (name === "useQuery" && node.arguments[0] && ast.isObjectLiteralExpression(node.arguments[0])) {
+          const fields = new Map<string, ast.Expression>();
+          for (const prop of node.arguments[0].properties) {
+            if (ast.isPropertyAssignment(prop) && (ast.isIdentifier(prop.name) || ast.isStringLiteral(prop.name))) {
+              fields.set(prop.name.text, prop.initializer);
+            } else if (ast.isShorthandPropertyAssignment(prop) && ast.isIdentifier(prop.name)) {
+              fields.set(prop.name.text, prop.name);
+            }
+          }
+          const getField = (k: string) => fields.has(k) ? lowering.expression(fields.get(k)!) : nullExpr();
+          const queryKeyExpr = fields.has("queryKey") && ast.isArrayLiteralExpression(fields.get("queryKey")!)
+            ? {
+                kind: "arrayLiteral" as const,
+                elements: (fields.get("queryKey") as ast.ArrayLiteralExpression).elements.map(el => ({
+                  value: lowering.expression(el),
+                  spread: false,
+                })),
+                type: { kind: "array" as const, element: { kind: "queryKeyPart" as const } },
+                span: span(fields.get("queryKey")!),
+              }
+            : getField("queryKey");
+          const tArg: LogicType = node.typeArguments?.[0] ? lowering.typeFor(checker.getTypeFromTypeNode(node.typeArguments[0]), node.typeArguments[0]) : unknown;
+          const retType: LogicType = {
+            kind: "function", typeParams: [], params: [], async: false,
+            returnType: { kind: "record", id: "KilnUiQueryResult", name: "KilnUiQueryResult", typeArgs: [tArg], fields: [] },
+          };
+          return call("kilnUi_useQuery", [
+            queryKeyExpr, getField("queryFn"),
+            getField("staleTime"), getField("gcTime"), getField("enabled"), getField("retry"), getField("retryDelay"),
+          ], retType, range);
+        }
+        if (name === "useInfiniteQuery" && node.arguments[0] && ast.isObjectLiteralExpression(node.arguments[0])) {
+          const fields = new Map<string, ast.Expression>();
+          for (const prop of node.arguments[0].properties) {
+            if (ast.isPropertyAssignment(prop) && (ast.isIdentifier(prop.name) || ast.isStringLiteral(prop.name))) {
+              fields.set(prop.name.text, prop.initializer);
+            } else if (ast.isShorthandPropertyAssignment(prop) && ast.isIdentifier(prop.name)) {
+              fields.set(prop.name.text, prop.name);
+            }
+          }
+          const getField = (k: string) => fields.has(k) ? lowering.expression(fields.get(k)!) : nullExpr();
+          const queryKeyExpr = fields.has("queryKey") && ast.isArrayLiteralExpression(fields.get("queryKey")!)
+            ? {
+                kind: "arrayLiteral" as const,
+                elements: (fields.get("queryKey") as ast.ArrayLiteralExpression).elements.map(el => ({
+                  value: lowering.expression(el),
+                  spread: false,
+                })),
+                type: { kind: "array" as const, element: { kind: "queryKeyPart" as const } },
+                span: span(fields.get("queryKey")!),
+              }
+            : getField("queryKey");
+          const tArg: LogicType = node.typeArguments?.[0] ? lowering.typeFor(checker.getTypeFromTypeNode(node.typeArguments[0]), node.typeArguments[0]) : unknown;
+          const pArg: LogicType = node.typeArguments?.[1] ? lowering.typeFor(checker.getTypeFromTypeNode(node.typeArguments[1]), node.typeArguments[1]) : unknown;
+          const retType: LogicType = {
+            kind: "function", typeParams: [], params: [], async: false,
+            returnType: { kind: "record", id: "KilnUiInfiniteQueryResult", name: "KilnUiInfiniteQueryResult", typeArgs: [tArg, pArg], fields: [] },
+          };
+          return call("kilnUi_useInfiniteQuery", [
+            queryKeyExpr, getField("initialPageParam"), getField("queryFn"), getField("getNextPageParam"),
+            getField("staleTime"), getField("gcTime"), getField("enabled"), getField("retry"), getField("retryDelay"),
+          ], retType, range);
+        }
+        if (name === "useNavigate") {
+          return call("kilnUi_useNavigate", [], { kind: "record", id: "KilnUiNavigator", name: "KilnUiNavigator", typeArgs: [], fields: [] }, range);
+        }
         return call(`kilnUi_${name}`, node.arguments.map(lowering.expression), lowering.type(node), range);
+      }
+    }
+    if (ast.isCallExpression(node) && ast.isPropertyAccessExpression(node.expression) && node.expression.name.text === "t") {
+      const binding = checker.getSymbolAtLocation(node.expression.expression)?.id;
+      const tr = binding !== undefined ? translationBindings.get(binding) : undefined;
+      if (tr) {
+        const keyArg = node.arguments[0];
+        if (keyArg && ast.isStringLiteral(keyArg)) {
+          const argsObj = node.arguments[1];
+          const loweredArgs: LogicExpr[] = [];
+          if (argsObj && ast.isObjectLiteralExpression(argsObj)) {
+            const entries: [string, LogicExpr][] = [];
+            for (const prop of argsObj.properties) {
+              if (ast.isPropertyAssignment(prop) && (ast.isIdentifier(prop.name) || ast.isStringLiteral(prop.name))) {
+                entries.push([prop.name.text, lowering.expression(prop.initializer)]);
+              } else if (ast.isShorthandPropertyAssignment(prop) && ast.isIdentifier(prop.name)) {
+                entries.push([prop.name.text, lowering.expression(prop.name)]);
+              }
+            }
+            entries.sort((a, b) => a[0].localeCompare(b[0]));
+            for (const [, expr] of entries) loweredArgs.push(expr);
+          }
+          return memberCall(tr.varName, `t_${kotlinId(keyArg.text)}`, loweredArgs, { kind: "string" }, range);
+        }
       }
     }
   }, type => {
     const alias = type.getAliasSymbol() ?? type.getSymbol();
-    if (alias?.name === "ElementRef" && primitiveDeclaration(alias.declarations[0]?.resolve()?.getSourceFile().fileName)) {
+    const fromPrims = alias && primitiveDeclaration(alias.declarations[0]?.resolve()?.getSourceFile().fileName);
+    if (fromPrims && alias.name === "ElementRef") {
       return { kind: "record", id: "KilnElementRef", name: "KilnElementRef", typeArgs: [], fields: [] };
     }
-    if (alias?.name === "Setter" && primitiveDeclaration(alias.declarations[0]?.resolve()?.getSourceFile().fileName)) {
+    if (fromPrims && alias.name === "RouteContextHandle") {
+      return { kind: "record", id: "KilnUiRouteContext", name: "KilnUiRouteContext", typeArgs: [], fields: [] };
+    }
+    if (fromPrims && alias.name === "RouteNavigateFn") {
+      return { kind: "record", id: "KilnUiNavigator", name: "KilnUiNavigator", typeArgs: [], fields: [] };
+    }
+    if (fromPrims && alias.name === "Translator") {
+      return unknown;
+    }
+    if (fromPrims && alias.name === "RouteDestinationInput") {
+      return unknown;
+    }
+    if (fromPrims && alias.name === "Setter") {
       return { kind: "function", typeParams: [], params: [{ name: "value", type: unknown, optional: false }],
         returnType: { kind: "void" }, async: false };
     }
@@ -343,4 +596,24 @@ export function lowerUi(
 
 function call(name: string, args: LogicExpr[], type: LogicType, span: Span): LogicExpr {
   return { kind: "call", callee: { kind: "ident", name, type: unknown, span }, args, typeArgs: [], effects: sync, type, span };
+}
+
+function memberCall(obj: string, property: string, args: LogicExpr[], type: LogicType, span: Span): LogicExpr {
+  return {
+    kind: "call",
+    callee: {
+      kind: "member",
+      object: { kind: "ident", name: obj, type: unknown, span },
+      property,
+      optional: false,
+      receiverKind: "record",
+      type: unknown,
+      span,
+    },
+    args,
+    typeArgs: [],
+    effects: sync,
+    type,
+    span,
+  };
 }
