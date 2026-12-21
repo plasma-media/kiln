@@ -18,7 +18,7 @@ ID цели формируется через `focusId(routeInstance, zone, item
 
 ## Compose
 
-Создайте `KilnFocus` для хоста, передайте очистку через `FocusManager.clearFocus` и обработчик активации. На хосте используйте `Modifier.kilnFocusHost`, на контейнере группы — `Modifier.kilnFocusGroup`, на каждом контроле — `Modifier.kilnFocusTarget`. Последний ставит наблюдатель раньше `FocusRequester` и `focusable`. При применении через `KilnLayout` модификатор размещается на собственном боксе узла.
+Создайте `KilnFocus` для хоста, передайте очистку через `FocusManager.clearFocus` и обработчик активации. На хосте используйте `Modifier.kilnFocusHost`, на контейнере группы — `Modifier.kilnFocusGroup`, на каждом контроле — `Modifier.kilnFocusTarget`. Последний ставит наблюдатель раньше `FocusRequester` и `focusable`, оборачивает `requestFocus()` в `runCatching` (неподтверждённый запрос остаётся `pending`), выставляет hover на `Enter` и принимает нажатия только от основной кнопки мыши / primary pointer. При применении через `KilnLayout` модификатор размещается на собственном боксе узла.
 
 `materialize` получает индекс и запрос `FocusRequest`. `rememberKilnFocusMaterializer` позволяет связать группы с `LazyListState`, `KilnFocusPivot` задаёт отступ для `LocalBringIntoViewSpec`. Передайте исходный запрос в `placed` после появления и размещения ref. Epoch, revision и generation проверяются вместе с ID и доступностью живого узла. При изменении состояния `KilnPresence` передайте флаг `leaving` через `updateTarget`.
 
@@ -26,7 +26,7 @@ ID цели формируется через `focusId(routeInstance, zone, item
 
 ## DOM и Solid
 
-Создайте `createDomFocus(root, groups, targets, route, options)` при монтировании хоста Solid. Передайте DOM ref в `register(id, element)` и вызовите возвращённую функцию из `onCleanup`. Очистка хоста вызывает `dispose`. Адаптер обновляет roving `tabindex` и проверяет `activeElement` прежде, чем подтвердить фокус.
+Создайте `createDomFocus(root, groups, targets, route, options)` при монтировании хоста Solid. Передайте DOM ref в `register(id, element)` и вызовите возвращённую функцию из `onCleanup`. Очистка хоста вызывает `dispose`. Адаптер обновляет roving `tabindex`, проставляет `data-kiln-leaving` и `pointer-events: none` на уходящем узле (исключая его из hit-test) и проверяет `activeElement` прежде, чем подтвердить фокус.
 
 CSS-эмиттер связывает авторский `:focus-visible` на зарегистрированных элементах с `data-kiln-focus-visible`. Обычные CSS Modules за пределами хоста сохраняют нативное поведение псевдокласса. Tab остаётся браузеру. В `ownsKey` можно передать клавиши редактора и seek.
 
