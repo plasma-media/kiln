@@ -77,7 +77,7 @@ fun kilnIntSub(a: Int, b: Int): Int = try {
 fun kilnIntMul(a: Int, b: Int): Int = try {
     Math.multiplyExact(a, b)
 } catch (_: ArithmeticException) {
-    throw KilnThrownException(KilnError("IntOverflow: ${a.toLong() * b.toLong()}"))
+    throw KilnThrownException(KilnError("IntOverflow: ${kilnFormatNumber(a.toDouble() * b.toDouble())}"))
 }
 
 fun kilnIntDiv(a: Int, b: Int): Int {
