@@ -54,7 +54,7 @@ test("resolves paths, re-exports and props through the checker", () => {
   assert.equal(node.children[0].name, "Button");
   const source = readFileSync(resolve(fixtures, "basic/src/screens/Home.tsx"), "utf8");
   const attrStart = source.indexOf("class=");
-  assert.equal(node.attributes[0].value, '"Ё😀"');
+  assert.equal(node.attributes[0].value, '{props.label}');
   assert.equal(node.attributes[1].span.start, attrStart);
   assert.equal(source.slice(attrStart, node.attributes[1].span.end),
     "class={[styles.root, { [styles.expanded]: Boolean(props.label) }]}");

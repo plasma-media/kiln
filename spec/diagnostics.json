@@ -309,6 +309,150 @@
         "ru": "TS2322: Type mismatch",
         "en": "TS2322: Type mismatch"
       }
+    },
+    "KI18N0001": {
+      "level": "error",
+      "message": {
+        "ru": "Перевод отсутствует.",
+        "en": "Missing translation."
+      },
+      "example": {
+        "args": {},
+        "ru": "Перевод отсутствует.",
+        "en": "Missing translation."
+      }
+    },
+    "KI18N0002": {
+      "level": "error",
+      "message": {
+        "ru": "Лишний перевод.",
+        "en": "Unexpected translation."
+      },
+      "example": {
+        "args": {},
+        "ru": "Лишний перевод.",
+        "en": "Unexpected translation."
+      }
+    },
+    "KI18N0003": {
+      "level": "error",
+      "message": {
+        "ru": "Параметры перевода различаются между локалями.",
+        "en": "Different translation parameters across locales."
+      },
+      "example": {
+        "args": {},
+        "ru": "Параметры перевода различаются между локалями.",
+        "en": "Different translation parameters across locales."
+      }
+    },
+    "KI18N0004": {
+      "level": "error",
+      "message": {
+        "ru": "Не хватает обязательной формы множественного числа.",
+        "en": "Missing required plural form."
+      },
+      "example": {
+        "args": {},
+        "ru": "Не хватает обязательной формы множественного числа.",
+        "en": "Missing required plural form."
+      }
+    },
+    "KI18N0005": {
+      "level": "error",
+      "message": {
+        "ru": "Неизвестное пространство имён переводов.",
+        "en": "Unknown translation namespace."
+      },
+      "example": {
+        "args": {},
+        "ru": "Неизвестное пространство имён переводов.",
+        "en": "Unknown translation namespace."
+      }
+    },
+    "KI18N0006": {
+      "level": "error",
+      "message": {
+        "ru": "Неизвестный ключ перевода.",
+        "en": "Unknown translation key."
+      },
+      "example": {
+        "args": {},
+        "ru": "Неизвестный ключ перевода.",
+        "en": "Unknown translation key."
+      }
+    },
+    "KI18N0007": {
+      "level": "error",
+      "message": {
+        "ru": "Недопустимый параметр перевода.",
+        "en": "Invalid translation parameter."
+      },
+      "example": {
+        "args": {},
+        "ru": "Недопустимый параметр перевода.",
+        "en": "Invalid translation parameter."
+      }
+    },
+    "KI18N0008": {
+      "level": "error",
+      "message": {
+        "ru": "Используйте перевод для текста в разметке.",
+        "en": "Use a translation for text in markup."
+      },
+      "example": {
+        "args": {},
+        "ru": "Используйте перевод для текста в разметке.",
+        "en": "Use a translation for text in markup."
+      }
+    },
+    "KI18N0009": {
+      "level": "error",
+      "message": {
+        "ru": "Некорректный каталог переводов.",
+        "en": "Invalid translation catalog."
+      },
+      "example": {
+        "args": {},
+        "ru": "Некорректный каталог переводов.",
+        "en": "Invalid translation catalog."
+      }
+    },
+    "KROUTE0001": {
+      "level": "error",
+      "message": {
+        "ru": "Некорректное объявление маршрута.",
+        "en": "Invalid route declaration."
+      },
+      "example": {
+        "args": {},
+        "ru": "Некорректное объявление маршрута.",
+        "en": "Invalid route declaration."
+      }
+    },
+    "KROUTE0002": {
+      "level": "error",
+      "message": {
+        "ru": "Неизвестный маршрут.",
+        "en": "Unknown route."
+      },
+      "example": {
+        "args": {},
+        "ru": "Неизвестный маршрут.",
+        "en": "Unknown route."
+      }
+    },
+    "KROUTE0003": {
+      "level": "error",
+      "message": {
+        "ru": "Недопустимые параметры маршрута.",
+        "en": "Invalid route parameters."
+      },
+      "example": {
+        "args": {},
+        "ru": "Недопустимые параметры маршрута.",
+        "en": "Invalid route parameters."
+      }
     }
   }
 }

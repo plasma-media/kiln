@@ -9,10 +9,13 @@ import { cascade, compileCss, cssDiagnostic, defaultTheme, readTheme } from "@pl
 import type { CssDiagnostic, CssInput, CssIr } from "@plasma-media/kiln-css-compiler";
 import { contains, filesBelow, readConfig, relativePath } from "./config.ts";
 
+import { compileRoutes, type RouteCode, type RouteDefinition } from "./routes.ts";
+import { readTranslations, type TranslationCatalog, type TranslationCode } from "./translations.ts";
+
 export { contains, readConfig, relativePath };
 
 export interface Diagnostic {
-  code: "KFR0001" | "KFR0002" | "KFR0003" | "KFR0004" | "KFR0005" | CssDiagnostic["code"];
+  code: "KFR0001" | "KFR0002" | "KFR0003" | "KFR0004" | "KFR0005" | CssDiagnostic["code"] | TranslationCode | RouteCode;
   level: "error" | "warning";
   file: string;
   line: number;
@@ -26,6 +29,8 @@ export interface FrontendResult {
   diagnostics: Diagnostic[];
   inputFiles: string[];
   css?: CssIr;
+  translations?: TranslationCatalog;
+  routes?: RouteDefinition[];
   cssSources?: Record<string, string>;
 }
 
@@ -50,6 +55,7 @@ export function analyze(configPath: string): FrontendResult {
     return result;
   }
 
+  result.translations = readTranslations(config, diagnostics);
   const { directory, sourceRoot, tsconfig, routeRoot, translations, tokens } = config;
   const sourceTree = filesBelow(sourceRoot);
   const sourceFiles = sourceTree.filter(file => /\.(?:[cm]?ts|tsx)$/.test(file));
@@ -141,6 +147,13 @@ export function analyze(configPath: string): FrontendResult {
         return source && !program.isSourceFileFromExternalLibrary(source) && !program.isSourceFileDefaultLibrary(source)
           ? [[String(file), source] as const] : [];
       }));
+      if (routeRoot) {
+        result.routes = compileRoutes(routeRoot, sourceRoot, applicationFiles, node => {
+          const symbol = checker.getSymbolAtLocation(node);
+          const resolved = symbol && (symbol.flags & SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol);
+          return resolved && { name: resolved.name, declaration: resolved.declarations[0]?.resolve() };
+        }, node => checker.typeToString(checker.getTypeAtLocation(node)), diagnostics);
+      }
       for (const file of sourceFiles.sort(compareText)) {
         if (!applicationFiles.has(file)) {
           diagnostics.push({
@@ -164,6 +177,80 @@ export function analyze(configPath: string): FrontendResult {
         const exports = moduleSymbol ? checker.getExportsOfModule(moduleSymbol) : [];
         const unalias = (symbol: TsSymbol) =>
           symbol.flags & SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+
+        if (result.translations) {
+          const catalog = result.translations;
+          const bindings = new Map<number, string>();
+          function issue(code: TranslationCode, node: ast.Node, message: string) {
+            const where = span(node);
+            const { line, character } = source.getLineAndCharacterOfPosition(where.start);
+            diagnostics.push({ code, message, level: "error", file: where.file, line: line + 1, column: character + 1, span: where });
+          }
+          function symbolId(node: ast.Node) {
+            return checker.getSymbolAtLocation(node)?.id;
+          }
+          function visit(node: ast.Node) {
+            if (ast.isVariableDeclaration(node) && node.initializer && ast.isCallExpression(node.initializer)
+                && node.initializer.expression.getText(source) === "useTranslation") {
+              const argument = node.initializer.arguments[0];
+              const name = argument && ast.isStringLiteral(argument) ? argument.text : "";
+              if (!Object.hasOwn(catalog.namespaces, name)) {
+                issue("KI18N0005", argument ?? node.initializer, "Unknown or nonliteral translation namespace.");
+              } else if (ast.isObjectBindingPattern(node.name)) {
+                for (const binding of node.name.elements) {
+                  if (!binding.name || (binding.propertyName ?? binding.name).getText(source) !== "t") continue;
+                  const id = symbolId(binding.name);
+                  if (id !== undefined) bindings.set(id, name);
+                }
+              } else if (ast.isIdentifier(node.name)) {
+                const id = symbolId(node.name);
+                if (id !== undefined) bindings.set(id, name);
+              }
+            }
+            if (ast.isCallExpression(node)) {
+              const callee = node.expression;
+              const name = ast.isPropertyAccessExpression(callee) && callee.name.text === "t"
+                ? bindings.get(symbolId(callee.expression) ?? -1)
+                : ast.isIdentifier(callee) ? bindings.get(symbolId(callee) ?? -1) : undefined;
+              if (name !== undefined) {
+                const [key, args] = node.arguments;
+                const message = key && ast.isStringLiteral(key) ? catalog.namespaces[name][key.text] : undefined;
+                if (!message) issue("KI18N0006", key ?? node, "Unknown or nonliteral translation key.");
+                else {
+                  const type = args && checker.getTypeAtLocation(args);
+                  const properties = type ? checker.getPropertiesOfType(type) : [];
+                  for (const property of properties) {
+                    if (!message.parameters.includes(property.name)) issue("KI18N0007", args!, "Unexpected translation parameter " + property.name + ".");
+                  }
+                  for (const parameter of message.parameters) {
+                    const property = properties.find(item => item.name === parameter);
+                    if (!property || property.flags & SymbolFlags.Optional) {
+                      issue("KI18N0007", args ?? node, "Missing translation parameter " + parameter + ".");
+                    } else {
+                      const valueType = checker.typeToString(checker.getTypeOfSymbolAtLocation(property, args!));
+                      if (parameter === "count" && message.plural &&
+                          !valueType.split(" | ").every(term => term === "number" || /^-?\d/.test(term))) {
+                        issue("KI18N0007", args!, "Plural count must be a number.");
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            const textAttribute = ast.isJsxAttribute(node) &&
+              /^(?:title|label|alt|placeholder|aria-label|aria-description|contentDescription|text)$/.test(node.name.getText(source));
+            const initializer = textAttribute ? node.initializer : undefined;
+            const directExpression = ast.isJsxExpression(node) &&
+              (ast.isJsxElement(node.parent) || ast.isJsxFragment(node.parent)) ? node.expression : undefined;
+            const candidate = initializer && ast.isJsxExpression(initializer) ? initializer.expression : initializer ?? directExpression;
+            if ((ast.isJsxText(node) && node.getText(source).trim()) ||
+                (candidate && (ast.isStringLiteral(candidate) || ast.isNoSubstitutionTemplateLiteral(candidate)) && candidate.text.trim())) {
+              issue("KI18N0008", candidate ?? node, "Use a translation for text in markup.");
+            }
+            node.forEachChild(visit);
+          }
+          source.forEachChild(visit);
+        }
 
         const cssBindings = new Map<number, string>();
         const classExpressions: { expression: ast.Expression; attribute: JsxNode["attributes"][number] }[] = [];

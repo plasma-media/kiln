@@ -7,6 +7,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { analyze, contains, readConfig, relativePath, type Diagnostic, type FrontendResult } from "@plasma-media/kiln-frontend";
 import { compareText, serialize, type JsxNode, type ProjectIr } from "@plasma-media/kiln-ir";
 import { cssSpecUrls, emitCssWithMap } from "@plasma-media/kiln-css-compiler";
+import { emitTranslations } from "./translations.ts";
 import cliPackage from "../package.json" with { type: "json" };
 
 export type Target = "compose" | "dom";
@@ -172,7 +173,7 @@ export function publish(out: string, outputs: ReadonlyMap<string, string>): void
 }
 
 export function build(options: BuildOptions): { diagnostics: Diagnostic[]; manifest?: Manifest } {
-  const { ir, diagnostics, inputFiles, css, cssSources } = analyze(options.config);
+  const { ir, diagnostics, inputFiles, css, cssSources, translations } = analyze(options.config);
   if (diagnostics.some(diagnostic => diagnostic.level === "error")) return { diagnostics };
   const config = readConfig(options.config);
   const out = resolve(options.out);
@@ -182,6 +183,7 @@ export function build(options: BuildOptions): { diagnostics: Diagnostic[]; manif
   }
 
   const outputs = generate(ir, options.target, css, cssSources);
+  if (translations?.locales.length) emitTranslations(translations, options.target, outputs);
   const checkout = fileURLToPath(new URL("../../../", import.meta.url));
   const manifest: Manifest = {
     version: 1,

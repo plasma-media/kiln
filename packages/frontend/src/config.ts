@@ -26,9 +26,23 @@ export function readConfig(path: string) {
   if (!statSync(sourceRoot).isDirectory()) throw new Error("sourceRoot must be a directory.");
   const tsconfig = projectPath(raw.tsconfig ?? "tsconfig.json", "tsconfig");
   const routeRoot = raw.routeRoot === undefined ? undefined : projectPath(raw.routeRoot, "routeRoot");
-  const translations = raw.translations === undefined ? undefined : projectPath(raw.translations, "translations");
+  const translationOptions = raw.translations && typeof raw.translations === "object" && !Array.isArray(raw.translations)
+    ? raw.translations as Record<string, unknown> : undefined;
+  const translations = raw.translations === undefined ? undefined
+    : projectPath(translationOptions ? translationOptions.root : raw.translations, "translations.root");
+  let locales: string[] | undefined;
+  if (translationOptions) {
+    const values = translationOptions.locales;
+    if (!Array.isArray(values) || !values.length || !values.every(locale =>
+      typeof locale === "string" && /^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/.test(locale) &&
+      Intl.PluralRules.supportedLocalesOf([locale]).length === 1)) {
+      throw new Error("Expected supported BCP 47 tags in translations.locales.");
+    }
+    if (new Set(Intl.getCanonicalLocales(values)).size !== values.length) throw new Error("Duplicate translation locale.");
+    locales = values;
+  }
   const tokens = raw.tokens === undefined ? undefined : projectPath(raw.tokens, "tokens");
-  return { config, directory, sourceRoot, tsconfig, routeRoot, translations, tokens };
+  return { config, directory, sourceRoot, tsconfig, routeRoot, translations, locales, tokens };
 }
 
 export function filesBelow(root: string): string[] {
