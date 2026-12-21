@@ -99,7 +99,7 @@ class RoborazziVisualGoldenTest {
             }
             compose.waitUntil(5000) {
                 compose.mainClock.advanceTimeBy(50)
-                runCatching { compose.onNodeWithTag("m1").fetchSemanticsNode(); true }.getOrDefault(false)
+                runCatching { compose.onNodeWithTag("m4").fetchSemanticsNode(); true }.getOrDefault(false)
             }
             compose.mainClock.advanceTimeBy(250)
             compose.onRoot().captureRoboImage(

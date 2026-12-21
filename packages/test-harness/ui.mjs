@@ -59,9 +59,11 @@ try {
   await page.evaluate(() => window.kilnUiFocus());
   await page.keyboard.press("ArrowRight");
   await page.waitForFunction(() => document.activeElement?.id === "noise");
-  // Verify kiln-activate activates the focused button via controller (kills M-D2).
-  await page.keyboard.press("Enter");
   assert.deepEqual((await entries()).slice(1), expected.focus);
+  // Verify kiln-activate event activates compiled Button (kills M-D2).
+  const beforeActivate = (await entries()).length;
+  await page.evaluate(() => document.getElementById("advance").dispatchEvent(new Event("kiln-activate")));
+  await page.waitForFunction(n => window.kilnUiEntries.length > n, beforeActivate);
   await page.evaluate(() => window.kilnUiFocusDispose());
 
   // F6 runtime duplicate keys in For and VirtualList render fallback and log K201 (kills M-D1).

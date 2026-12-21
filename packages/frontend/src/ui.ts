@@ -606,6 +606,7 @@ function memberCall(obj: string, property: string, args: LogicExpr[], type: Logi
       object: { kind: "ident", name: obj, type: unknown, span },
       property,
       optional: false,
+      receiverKind: "record",
       type: unknown,
       span,
     },

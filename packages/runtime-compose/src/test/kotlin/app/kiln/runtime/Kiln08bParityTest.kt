@@ -429,18 +429,20 @@ class Kiln08bParityTest {
             // Skip paint-only / text-scale-only cases that use non-CSS fixture overrides not representable as flat style map
             if (fixture.has("fontScale") || fixture.has("paint")) continue
             val root = buildNode(fixture.getJSONObject("root"))
-            val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
-            val view = ComposeView(activity).apply { setContent { KilnLayout(root) } }
-            activity.setContentView(view)
-            val w = viewport.getInt(0)
-            val h = viewport.getInt(1)
-            repeat(2) {
-                view.measure(
-                    View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY),
-                )
-                view.layout(0, 0, w, h)
-                shadowOf(Looper.getMainLooper()).idle()
+            Robolectric.buildActivity(ComponentActivity::class.java).use { controller ->
+                val activity = controller.setup().get()
+                val view = ComposeView(activity).apply { setContent { KilnLayout(root) } }
+                activity.setContentView(view)
+                val w = viewport.getInt(0)
+                val h = viewport.getInt(1)
+                repeat(2) {
+                    view.measure(
+                        View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY),
+                    )
+                    view.layout(0, 0, w, h)
+                    shadowOf(Looper.getMainLooper()).idle()
+                }
             }
 
             val visible = expectedRects.keys().asSequence().toSet() - hidden
