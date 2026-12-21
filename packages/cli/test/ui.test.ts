@@ -98,10 +98,10 @@ test("UI golden Kotlin and Oxc/Solid JavaScript compile from the same fixture", 
     for (const path of paths) {
       const source = readFileSync(join(out, path), "utf8");
       const file = path.split("/").at(-1)!;
-      const code = target === "dom"
+      const code = (target === "dom"
         ? stripTypeScriptTypes(transform(source.replace(/\/\/# sourceMappingURL=.*\n$/, ""), {
           filename: path, generate: "dom", dev: false,
-        }).code).replace(/[ \t]+$/gm, "") : source;
+        }).code) : source).replace(/[ \t]+$/gm, "");
       const golden = new URL(file.replace(/\.tsx$/, ".mjs"), goldenDir);
       if (process.env.KILN_UPDATE_UI_GOLDENS === "1") writeFileSync(golden, code);
       else assert.equal(code, readFileSync(golden, "utf8"), file);

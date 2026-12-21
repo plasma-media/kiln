@@ -18,9 +18,11 @@ export function Controls(props: { label: string; image: string }) {
       <Match when={count() === 1}><Text>{count()}</Text></Match>
       <Match when={count() === 2}><Text>{next()}</Text></Match>
     </Switch>
+    <Show when={count() > 0} fallback={<Text>{props.label}</Text>}><Text>{next()}</Text></Show>
     <Show when={count()} keyed><Overlay><Image src={props.image} alt={props.label} /></Overlay></Show>
     <Scroll>
       <For each={[1, 2]} keyed={item => item}>{item => <Text>{item()}</Text>}</For>
+      <For each={[5, 6]}>{item => <Text>{item}</Text>}</For>
       <For each={[3, 4]} keyed={false}>{(item, index) => <Text>{item() + index}</Text>}</For>
     </Scroll>
   </FocusGroup>;

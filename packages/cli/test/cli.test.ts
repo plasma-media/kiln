@@ -95,8 +95,8 @@ test("CSS and theme are build inputs and DOM output maps back to authored CSS", 
   assert.equal(sheet.modules[0].rules[0].declarations.width.css, "112px");
   assert.match(readFileSync(join(out, "styles.css"), "utf8"), new RegExp(`\\.${root} \\{`));
   const map = JSON.parse(readFileSync(join(out, "styles.css.map"), "utf8"));
-  assert.deepEqual(map.sources, ["screens/Home.module.css"]);
-  assert.deepEqual(map.sourcesContent, [readFileSync(join(inputs, "src/screens/Home.module.css"), "utf8")]);
+  assert.deepEqual(map.sources, ["screens/Home.module.css", "screens/Trace.module.css"]);
+  assert.deepEqual(map.sourcesContent, map.sources.map((file: string) => readFileSync(join(inputs, "src", file), "utf8")));
   const [mappedDeclaration] = map.mappings.split(";").filter(Boolean);
   assert.equal(mappedDeclaration, "IACE"); // indent 4, source 0, original line 2, column 3
   const theme = join(inputs, "theme.json");

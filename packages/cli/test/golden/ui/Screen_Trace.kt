@@ -39,7 +39,7 @@ internal fun Ui_Trace(__kiln_prop_label: () -> String? = { null }, __kiln_prop_r
     return@kilnFn_1 {  log("cleanup", current) }
 })
     __kiln_value_1.cleanup(8, {  log("screen", 0.0) })
-    val advance: () -> Unit = kilnFn_2@{ 
+    val advance: () -> Unit = kilnFn_2@{
     setValue({ old: Double -> (old + 1.0) })
     setValue({ old: Double -> (old * 2.0) })
     log("before", value())
@@ -63,7 +63,7 @@ internal fun Ui_Trace(__kiln_prop_label: () -> String? = { null }, __kiln_prop_r
         addAll(__kiln_value_4)
         val __kiln_value_11 = "noise"
         val __kiln_value_12 = (__kiln_prop_label() ?: "")
-        val __kiln_value_13 = kilnFn_3@{ 
+        val __kiln_value_13 = kilnFn_3@{
     setNoise(1.0)
     kilnUi_flush()
 }
@@ -80,7 +80,7 @@ internal fun Ui_Trace(__kiln_prop_label: () -> String? = { null }, __kiln_prop_r
         addAll(__kiln_value_10)
         val __kiln_value_17 = "effect"
         val __kiln_value_18 = (__kiln_prop_label() ?: "")
-        val __kiln_value_19 = kilnFn_4@{ 
+        val __kiln_value_19 = kilnFn_4@{
     setEffect({ old: Double -> (old + 1.0) })
     kilnUi_flush()
 }
@@ -93,7 +93,7 @@ internal fun Ui_Trace(__kiln_prop_label: () -> String? = { null }, __kiln_prop_r
         addAll(__kiln_value_16)
         val __kiln_value_21 = "branch"
         val __kiln_value_22 = (__kiln_prop_label() ?: "")
-        val __kiln_value_23 = kilnFn_5@{ 
+        val __kiln_value_23 = kilnFn_5@{
     setBranch({ old: Double -> (old + 1.0) })
     kilnUi_flush()
 }
@@ -106,7 +106,7 @@ internal fun Ui_Trace(__kiln_prop_label: () -> String? = { null }, __kiln_prop_r
         addAll(__kiln_value_20)
         val __kiln_value_25 = "close"
         val __kiln_value_26 = (__kiln_prop_label() ?: "")
-        val __kiln_value_27 = kilnFn_6@{ 
+        val __kiln_value_27 = kilnFn_6@{
     setBranch(0.0)
     kilnUi_flush()
 }
@@ -198,7 +198,7 @@ internal fun Ui_TraceRow(__kiln_prop_keyValue: () -> Double, __kiln_prop_record:
     val clicks: () -> Double = __kiln_destr_5.first
     val setClicks: (Any?) -> Unit = __kiln_destr_5.second
     val __kiln_value_44 = kilnToString(__kiln_prop_keyValue())
-    val __kiln_value_45 = kilnFn_9@{ 
+    val __kiln_value_45 = kilnFn_9@{
     setClicks({ value: Double -> (value + 1.0) })
     kilnUi_flush()
     log("row", clicks())

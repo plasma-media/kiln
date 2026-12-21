@@ -76,6 +76,21 @@ export function Controls(props
 			}),
 			_$createComponent(__kilnShow, {
 				get when() {
+					return count() > 0;
+				},
+				get fallback() {
+					return _$createComponent(__kilnText, { get children() {
+						return props.label;
+					} });
+				},
+				get children() {
+					return _$createComponent(__kilnText, { get children() {
+						return next();
+					} });
+				}
+			}),
+			_$createComponent(__kilnShow, {
+				get when() {
 					return count();
 				},
 				keyed: true,
@@ -93,19 +108,26 @@ export function Controls(props
 				}
 			}),
 			_$createComponent(__kilnScroll, { get children() {
-				return [_$createComponent(__kilnFor, {
-					each: [1, 2],
-					keyed: (item) => item,
-					children: (item) => _$createComponent(__kilnText, { get children() {
-						return item();
-					} })
-				}), _$createComponent(__kilnFor, {
-					each: [3, 4],
-					keyed: false,
-					children: (item, index) => _$createComponent(__kilnText, { get children() {
-						return item() + index;
-					} })
-				})];
+				return [
+					_$createComponent(__kilnFor, {
+						each: [1, 2],
+						keyed: (item) => item,
+						children: (item) => _$createComponent(__kilnText, { get children() {
+							return item();
+						} })
+					}),
+					_$createComponent(__kilnFor, {
+						each: [5, 6],
+						children: (item) => _$createComponent(__kilnText, { children: item })
+					}),
+					_$createComponent(__kilnFor, {
+						each: [3, 4],
+						keyed: false,
+						children: (item, index) => _$createComponent(__kilnText, { get children() {
+							return item() + index;
+						} })
+					})
+				];
 			} })
 		];
 	} });

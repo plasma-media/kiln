@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
+import { createRequire, SourceMap } from "node:module";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
@@ -69,6 +69,17 @@ try {
   await page.waitForFunction(() => window.kilnUiEntries.some(([event]) => event === "finished"));
   assert.deepEqual((await entries()).map(([name]) => name).filter(
     name => ["started", "finished", "completed"].includes(name)), ["started", "finished"]);
+  const compiled = await vite.transformRequest("/build/kiln/dom/dom/ui/screens/Home.tsx");
+  assert.ok(compiled?.map?.sourcesContent?.some(source => source?.includes("/* Ё😀 */ return <Box")));
+  const map = new SourceMap({ ...compiled.map, sourceRoot: "" });
+  const authored = compiled.map.sourcesContent.find(source => source?.includes("/* Ё😀 */ return <Box"));
+  const sourceLines = authored.split("\n");
+  const sourceRow = sourceLines.findIndex(line => line.includes("Ё😀"));
+  const sourceColumns = new Set([...sourceLines[sourceRow].matchAll(/props\.label/g)].map(match => match.index));
+  const matches = compiled.code.split("\n").flatMap((line, row) => [...line.matchAll(/props\.label/g)].map(match =>
+    map.findEntry(row, match.index)));
+  assert.ok(matches.some(position => position.originalSource?.endsWith("screens/Home.tsx") &&
+    position.originalLine === sourceRow && sourceColumns.has(position.originalColumn)));
   assert.deepEqual(errors, []);
   console.log("UI trace: DOM equals shared fixture");
 } finally {
