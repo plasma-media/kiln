@@ -3,7 +3,7 @@
 Declarative UI written in a restricted TypeScript/TSX dialect and compiled at build time to native targets:
 Jetpack Compose (Android TV, Android) and DOM (web). No JavaScript engine ships with the app.
 
-Status: design stage. The proof of concept lives in the Plasma app repository (`tools/tsx-ui-compiler`).
+Status: design stage. The proof of concept is in `poc/tsx-ui-compiler` (moved from the Plasma app repository); it is reference only, the tool is rebuilt from scratch.
 
 Planned scope:
 

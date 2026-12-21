@@ -1,0 +1,31 @@
+# Документация Kiln
+
+> **Обновлено:** 2026-12-21. Перенесено из Plasma (`plasma-tv` @ `fa2414ba`); нормативные решения — [decisions.md](decisions.md).
+
+| Документ | Что |
+| --- | --- |
+| [decisions.md](decisions.md) | Решения владельца по Kiln |
+| [research/tsx-ui-compiler-2026-12.md](research/tsx-ui-compiler-2026-12.md) | Главное исследование: диалект TS, порт ядра, генерация Compose/DOM, проверки, Q1–Q6 |
+| [research/multiplatform-2026-12.md](research/multiplatform-2026-12.md) | Платформы и стеки: почему единая кодовая база UI и почему не RN/Flutter/WebView |
+| [research/ui-runtime-overhead-2026-12.md](research/ui-runtime-overhead-2026-12.md) | Накладные расходы рантаймов UI |
+| [evidence/ui-proto/TV-RUN.md](evidence/ui-proto/TV-RUN.md) | Замеры на Google TV, 4K HDR: Compose / Web / Flutter / NTV / nsh |
+| [evidence/ui-proto/CONTRACT.md](evidence/ui-proto/CONTRACT.md) | Контракт прототипов и метрики замера (харнесс `experiments/ui-proto` в plasma-tv) |
+| [evidence/tsx-spike/README.md](evidence/tsx-spike/README.md) | Итог PoC 199e/199f: TSX → Compose (diff 0) и → DOM |
+| [../poc/tsx-ui-compiler](../poc/tsx-ui-compiler) | Код PoC (Qwen, 2026-12-19), только как опыт |
+| [design/plasma-design-system.md](design/plasma-design-system.md) | Снимок дизайн-системы Plasma (v2 фокус в §6/§6.2); нормативный оригинал — plasma-tv `docs/design/18-design-system.md` |
+| [design/plasma-Tokens.kt](design/plasma-Tokens.kt) | Снимок токенов Compose Plasma |
+| [design/plasma-ds-v2-review.md](design/plasma-ds-v2-review.md) | Итог DS v2 (K2/C1/A3); 120 макетов v2 — plasma-tv `docs/design/design/screens/` |
+| [agents/model-policy.md](agents/model-policy.md) | Уровни моделей, effort, эскалация, ревью по риску |
+| [agents/prompts/executor.md](agents/prompts/executor.md), [reviewer.md](agents/prompts/reviewer.md) | Промпты исполнителя и ревьюера (§7 — пограничные кейсы) |
+| [agents/doc-rules.md](agents/doc-rules.md) | Правила документов |
+
+Макеты экранов Plasma (HTML, 134 файла) и проверка фокуса `tools/check-focus-rules.py` остаются в plasma-tv (`docs/design/design/screens/`).
+
+## С чего начать
+
+Предложение оркестратора Plasma (не решение — согласовать с владельцем):
+
+1. **Архитектурный документ Kiln** (Sol, ресёрч medium): структура пакетов, диалект, базовые элементы и подмножество CSS (Q6), модель ввода и навигации с адаптерами D-pad / мышь / касание (Q5), сигналы Solid → Compose, генерация списков, карты исходников, golden-тесты; сверка с Solid, Mitosis, Redwood, nsh, NTV. Сначала исследование практики, потом проект.
+2. **Модель фокуса и CSS-подмножество** — первыми, на них держится всё; токены DS v2 — первые токены Kiln.
+3. **Макеты** нового первого экрана (главная) для телефона, раскладушки/планшета и ТВ — до кода.
+4. **Каркас** монорепозитория, frontend на tsrs/oxc, эмиттеры Compose и DOM, golden-тесты, затем перенос главной и замер против ручного Compose на эмуляторе и (по разрешению владельца) ТВ.

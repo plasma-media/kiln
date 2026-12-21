@@ -1,0 +1,14 @@
+node_modules/
+dist/
+target/
+**/build/
+.gradle/
+.kotlin/
+.idea/
+local/
+local.properties
+.env
+.env.*
+.orchestration/
+*.hprof
+CLAUDE.local.md
