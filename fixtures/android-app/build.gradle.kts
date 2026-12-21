@@ -13,6 +13,7 @@ android {
         targetSdk = 36
     }
     buildFeatures { compose = true }
+    buildTypes { getByName("release") { isMinifyEnabled = true } }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
