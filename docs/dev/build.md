@@ -34,7 +34,7 @@ node packages/cli/bin/kiln.mjs build --config fixtures/basic/kiln.config.json --
 node packages/cli/bin/kiln.mjs build --config fixtures/basic/kiln.config.json --target dom --out build/kiln/dom
 ```
 
-Каждый каталог вывода содержит `ir.json` и `manifest.json`. При импорте CSS-модулей обе цели получают `css-ir.json`, цель `dom` также получает CSS и карту исходников. [Формат CSS IR и темы](css.md). В manifest записываются версии форматов и CLI, цель, SHA-256 входов по путям относительно конфига и список выходов. Диапазоны IR используют полуоткрытые смещения UTF-16, пути указаны от `sourceRoot`. CLI печатает ошибки в формате `файл:строка:колонка: severity код: сообщение`, строка и колонка считаются с единицы. Компилятор формирует Kotlin в `compose/`, Solid TSX в `dom/` и точку входа веба `index.tsx`. Заглушка отображает имя экспортированного компонента и число его JSX-узлов.
+Каждый каталог вывода содержит `ir.json` и `manifest.json`. При импорте CSS-модулей обе цели получают `css-ir.json`, цель `dom` также получает CSS и карту исходников. [Формат CSS IR и темы](css.md). В manifest записываются версии форматов и CLI, цель, SHA-256 входов по путям относительно конфига и список выходов. Диапазоны IR используют полуоткрытые смещения UTF-16, пути указаны от `sourceRoot`. CLI печатает ошибки в формате `файл:строка:колонка: severity код: сообщение`, строка и колонка считаются с единицы. Компилятор формирует Kotlin в `compose/`, Solid TSX в `dom/` и точку входа веба `index.tsx`. Веб-плагин передаёт карты UI в Vite, Gradle добавляет позиции TSX к ошибкам сгенерированного Kotlin. [Диалект интерфейсов и карты](ui.md).
 
 Выделите отдельный каталог для каждого target. При следующей сборке CLI заменяет файлы из предыдущего manifest и сохраняет остальные файлы. Ошибка анализа или записи оставляет последнюю опубликованную сборку. CLI переносит подготовленный каталог под блокировкой и возвращает предыдущий каталог при ошибке переноса. Сторонний читатель может застать короткий интервал между двумя переименованиями. После принудительного завершения процесса проверьте соседний каталог `.<имя>.kiln-lock`. Если в нём остался `previous/`, он содержит предыдущий вывод.
 
@@ -44,10 +44,10 @@ node packages/cli/bin/kiln.mjs build --config fixtures/basic/kiln.config.json --
 | --- | --- |
 | [frontend](../../packages/frontend/src/index.ts) | Проект tsrs, статические импорты и re-export, типы props, JSX и диагностика |
 | [ir](../../packages/ir/src/index.ts) | Версионированный формат и стабильная JSON-сериализация |
-| [cli](../../packages/cli/src/index.ts) | Команда `kiln build`, manifest, заглушки и публикация |
+| [cli](../../packages/cli/src/index.ts) | Команда `kiln build`, manifest, эмиттеры UI и публикация |
 | [gradle-plugin](../../packages/gradle-plugin/build.gradle.kts) | `compileKiln<Variant>`, входы Gradle и регистрация Kotlin через AGP |
 | [vite-plugin](../../packages/vite-plugin/src/index.ts) | Prebuild, `virtual:kiln/screens` и пересборка в dev |
-| [runtime-compose](../../packages/runtime-compose/build.gradle.kts), [runtime-web](../../packages/runtime-web/src/index.ts) | Экспорт версии рантайма |
+| [runtime-compose](../../packages/runtime-compose/build.gradle.kts), [runtime-web](../../packages/runtime-web/src/index.ts) | Привязки UI и экспорт версии рантайма |
 
 ```sh
 ./gradlew -p fixtures/android-app assembleDebug

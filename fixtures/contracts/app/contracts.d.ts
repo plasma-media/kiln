@@ -1,8 +1,3 @@
-declare namespace JSX {
-  interface Element {}
-  interface ElementChildrenAttribute { children: {} }
-}
-declare function Text(props: { children: string }): JSX.Element;
 declare function useTranslation(namespace: string): { t(key: string, args?: Record<string, string | number>): string };
 declare function createFileRoute(path: string): (options: {
   component: () => JSX.Element;

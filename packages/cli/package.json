@@ -3,7 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts", "./package.json": "./package.json" },
+  "exports": {
+    ".": "./src/index.ts",
+    "./package.json": "./package.json"
+  },
   "bin": {
     "kiln": "./bin/kiln.mjs"
   },
@@ -12,5 +15,8 @@
     "@plasma-media/kiln-frontend": "workspace:*",
     "@plasma-media/kiln-ir": "workspace:*",
     "@plasma-media/kiln-logic": "workspace:*"
+  },
+  "devDependencies": {
+    "@solidjs/compiler": "2.0.5"
   }
 }

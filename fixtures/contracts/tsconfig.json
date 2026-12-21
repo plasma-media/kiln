@@ -1,4 +1,4 @@
 {
-  "compilerOptions": { "lib": ["ES2022"], "strict": true, "noEmit": true, "jsx": "preserve", "types": [] },
+  "compilerOptions": { "lib": ["ES2022", "DOM"], "strict": true, "noEmit": true, "jsx": "preserve", "types": ["@plasma-media/kiln-primitives/prelude"], "module": "ESNext", "moduleResolution": "bundler" },
   "include": ["app"]
 }

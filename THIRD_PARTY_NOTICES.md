@@ -66,3 +66,10 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
+
+## `@solidjs/compiler`
+
+Kiln uses the MIT-licensed `@solidjs/compiler@2.0.5` for the JavaScript UI
+golden tests. The Vite integration already uses this version through
+`@solidjs/vite-plugin`. The package includes its MIT license with copyright
+2016–2025 Ryan Carniato.

@@ -11,6 +11,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         title = "Kiln $KILN_RUNTIME_VERSION"
-        setContent { MaterialTheme { Screen_Home() } }
+        setContent { MaterialTheme { Screen_Home(label = "Kiln") } }
     }
 }

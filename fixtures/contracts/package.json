@@ -1,0 +1,7 @@
+{
+  "name": "@plasma-media/kiln-fixture-contracts",
+  "private": true,
+  "dependencies": {
+    "@plasma-media/kiln-primitives": "workspace:*"
+  }
+}

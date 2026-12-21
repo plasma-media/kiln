@@ -1,0 +1,14 @@
+{
+  "name": "@plasma-media/kiln-primitives",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts"
+    },
+    "./prelude": {
+      "types": "./prelude.d.ts"
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "initial": [["apply", 0]],
+  "queued": [["apply", 0], ["before", 0], ["after", 4]],
+  "applied": [["apply", 0], ["before", 0], ["after", 4], ["cleanup", 0], ["apply", 2]],
+  "keyChanged": [["apply", 0], ["before", 0], ["after", 4], ["cleanup", 0], ["apply", 2], ["branch", 1]],
+  "branchClosed": [["apply", 0], ["before", 0], ["after", 4], ["cleanup", 0], ["apply", 2], ["branch", 1], ["branch", 2]],
+  "disposed": [["apply", 0], ["before", 0], ["after", 4], ["cleanup", 0], ["apply", 2], ["branch", 1], ["branch", 2],
+    ["cleanup", 2], ["screen", 0]],
+  "focus": [["focus", 1], ["blur", 1], ["focus", 2]]
+}

@@ -1,5 +1,8 @@
 {
   "name": "@plasma-media/kiln-fixture-basic",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "dependencies": {
+    "@plasma-media/kiln-primitives": "workspace:*"
+  }
 }

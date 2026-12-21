@@ -1,5 +1,6 @@
 import { readFileSync, statSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { API, DiagnosticCategory, SymbolFlags, TypeFlags, type Type as TsType, type Diagnostic as TsDiagnostic, type Symbol as TsSymbol } from "tsrs/sync";
 import * as ast from "tsrs/ast";
 import { serverFS } from "tsrs/fs";
@@ -13,10 +14,16 @@ import { contains, filesBelow, readConfig, relativePath } from "./config.ts";
 import { compileRoutes, type RouteCode, type RouteDefinition } from "./routes.ts";
 import { readTranslations, type TranslationCatalog, type TranslationCode } from "./translations.ts";
 
+import { lowerUi, type ComponentDecl, type UiDiagnosticCode, type UiModule } from "./ui.ts";
 export { contains, readConfig, relativePath };
+export * from "./ui.ts";
+export const primitiveTypeUrls = ["index.d.ts", "prelude.d.ts", "css.d.ts", "package.json"].map(
+  file => new URL(`../../primitives/${file}`, import.meta.url),
+);
+const primitiveTypePaths = new Set(primitiveTypeUrls.map(url => fileURLToPath(url)));
 
 export interface Diagnostic {
-  code: "KFR0001" | "KFR0002" | "KFR0003" | "KFR0004" | "KFR0005" | CssDiagnostic["code"] | TranslationCode | RouteCode | LogicDiagnostic["code"];
+  code: "KFR0001" | "KFR0002" | "KFR0003" | "KFR0004" | "KFR0005" | CssDiagnostic["code"] | TranslationCode | RouteCode | LogicDiagnostic["code"] | UiDiagnosticCode;
   level: "error" | "warning";
   file: string;
   line: number;
@@ -35,6 +42,7 @@ export interface FrontendResult {
   cssSources?: Record<string, string>;
   logic?: LogicProjectIr;
   logicSources?: Record<string, string>;
+  ui?: UiModule[];
 }
 
 function portableMessage(message: string, directory: string): string {
@@ -92,7 +100,7 @@ export function analyze(configPath: string): FrontendResult {
         if (!file.endsWith(".json") || file.split("/").includes("node_modules")) return serverFS.useOS;
         try {
           const content = readFileSync(file, "utf8");
-          inputs.add(file);
+          if (!primitiveTypePaths.has(file)) inputs.add(file);
           return content;
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code === "ENOENT") return serverFS.useOS;
@@ -171,7 +179,7 @@ export function analyze(configPath: string): FrontendResult {
       }
 
       for (const [file, source] of applicationFiles) {
-        inputs.add(file);
+        if (!primitiveTypePaths.has(file) && !file.includes("/node_modules/@plasma-media/kiln-primitives/")) inputs.add(file);
         collect(program.getSyntacticDiagnostics(file));
         collect(program.getSemanticDiagnostics(file));
         if (!contains(sourceRoot, file)) continue;
@@ -295,6 +303,7 @@ export function analyze(configPath: string): FrontendResult {
         }
 
         const cssBindings = new Map<number, string>();
+        const uiDeclarations: { name: string; exported: boolean; exportName?: string; declaration: ComponentDecl }[] = [];
         const classExpressions: { expression: ast.Expression; attribute: JsxNode["attributes"][number] }[] = [];
 
         function collectJsx(node: ast.Node, roots: JsxNode[]) {
@@ -343,7 +352,7 @@ export function analyze(configPath: string): FrontendResult {
         ) {
           const symbol = name && checker.getSymbolAtLocation(name);
           const exported = symbol ? exports.find(item => unalias(item).id === symbol.id) : undefined;
-          if ((!exported && !defaultExport) || !declaration.body) return;
+          if (!declaration.body) return;
           const roots: JsxNode[] = [];
           collectJsx(declaration.body, roots);
           if (!roots.length) return;
@@ -357,7 +366,15 @@ export function analyze(configPath: string): FrontendResult {
               optional: Boolean(prop.flags & SymbolFlags.Optional),
             }))
             .sort((a, b) => compareText(a.name, b.name)) : [];
-          module.components.push({ name: name?.text ?? "default", span: span(declaration), props, roots });
+          // Route and translation adapters are emitted independently of UI in this slice.
+          let usesDeferredAdapter = false;
+          function checkAdapter(node: ast.Node) {
+            if (ast.isCallExpression(node) && /^(?:useTranslation|navigate)$/.test(node.expression.getText(source))) usesDeferredAdapter = true;
+            node.forEachChild(checkAdapter);
+          }
+          checkAdapter(declaration.body);
+          if (!usesDeferredAdapter) uiDeclarations.push({ name: name?.text ?? "default", exported: Boolean(exported || defaultExport), exportName: defaultExport ? "default" : exported?.name, declaration });
+          if (exported || defaultExport) module.components.push({ name: name?.text ?? "default", span: span(declaration), props, roots });
         }
 
         source.forEachChild(node => {
@@ -387,7 +404,8 @@ export function analyze(configPath: string): FrontendResult {
               return;
             }
             const resolved = program.getResolvedModuleFromModuleSpecifier(specifier, file);
-            module.imports.push({ specifier: reference, file: resolved ? fileName(resolved.resolvedFileName) : null });
+            module.imports.push({ specifier: reference, file: resolved &&
+              reference !== "@plasma-media/kiln-primitives" ? fileName(resolved.resolvedFileName) : null });
           } else if (ast.isFunctionDeclaration(node)) {
             addComponent(node.name, node, node.modifiers?.some(m => m.kind === ast.SyntaxKind.DefaultKeyword));
           } else if (ast.isExportAssignment(node) && !node.isExportEquals) {
@@ -418,6 +436,12 @@ export function analyze(configPath: string): FrontendResult {
           const terms = ast.isArrayLiteralExpression(expression) ? expression.elements : [expression];
           if (terms.every(ast.isPropertyAccessExpression)) staticClasses.set(attribute, terms.length);
         }
+        if (file.endsWith(".tsx") && !file.endsWith(".d.ts")) {
+          const view = lowerUi(program, checker, { file: module.file, absoluteFile: file, source },
+            fileName, uiDeclarations, cssBindings, diagnostics);
+          if (view) (result.ui ??= []).push(view);
+        }
+
       }
 
       // Collect logic modules: explicit config.logic + value-imported .ts files under sourceRoot

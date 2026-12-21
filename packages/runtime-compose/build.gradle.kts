@@ -40,6 +40,7 @@ tasks.withType<Test>().configureEach {
     inputs.files(fixtureDir.file("fixtures.json"), fixtureDir.file("chromium.golden.json"), fixtureDir.file("motion.fixtures.json"))
     inputs.dir(layout.projectDirectory.dir("../../spec/focus/scenarios"))
     inputs.file(fixtureDir.file("focus/paint.json"))
+    inputs.file(fixtureDir.file("ui-trace.json"))
     systemProperty("kiln.layout.fixtures", fixtureDir.asFile.absolutePath)
     providers.gradleProperty("layoutTolerance").orNull?.let { systemProperty("kiln.layout.tolerance", it) }
     testLogging.showStandardStreams = true
@@ -63,8 +64,21 @@ val generateContractTestSources = tasks.register<GenerateContracts>("generateCon
         "--out", contractOutput.get().asFile)
 }
 
+val uiFixture = layout.projectDirectory.dir("../../fixtures/basic")
+val uiOutput = layout.buildDirectory.dir("generated/ui-tests")
+val generateUiTestSources = tasks.register<GenerateContracts>("generateUiTestSources") {
+    inputs.files(fileTree(uiFixture) { exclude("node_modules/**") }, fileTree("../primitives"))
+    inputs.files(fileTree("../cli/src"), fileTree("../frontend/src"), fileTree("../ir/src"), fileTree("../logic/src"),
+        fileTree("../css-compiler/src"), fileTree("../../spec"))
+    inputs.file(contractCompiler.file("bin/kiln.mjs"))
+    destination.set(uiOutput)
+    commandLine("node", contractCompiler.file("bin/kiln.mjs").asFile, "build",
+        "--config", uiFixture.file("ui.kiln.config.json").asFile, "--target", "compose", "--out", uiOutput.get().asFile)
+}
+
 androidComponents.onVariants { variant ->
     variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]?.sources?.kotlin?.let { kt ->
         kt.addGeneratedSourceDirectory(generateContractTestSources, GenerateContracts::destination)
+        kt.addGeneratedSourceDirectory(generateUiTestSources, GenerateContracts::destination)
     }
 }

@@ -63,13 +63,13 @@ test("translation and route problems report the authored source position", conte
     ["strings/uk/catalog.json", 2, "KI18N0002"],
     ["strings/uk/catalog.json", 1, "KI18N0004"],
     ["strings/uk/catalog.json", 7, "KI18N0003"],
-    ["domain/Screens.tsx", 3, "KI18N0006"],
-    ["domain/Screens.tsx", 7, "KI18N0007"],
-    ["domain/Screens.tsx", 11, "KI18N0007"],
-    ["domain/Screens.tsx", 14, "KI18N0005"],
-    ["domain/Screens.tsx", 15, "KI18N0008"],
-    ["domain/Screens.tsx", 22, "KROUTE0003"],
-    ["domain/Screens.tsx", 24, "KROUTE0002"],
+    ["domain/Screens.tsx", 4, "KI18N0006"],
+    ["domain/Screens.tsx", 8, "KI18N0007"],
+    ["domain/Screens.tsx", 12, "KI18N0007"],
+    ["domain/Screens.tsx", 15, "KI18N0005"],
+    ["domain/Screens.tsx", 16, "KI18N0008"],
+    ["domain/Screens.tsx", 23, "KROUTE0003"],
+    ["domain/Screens.tsx", 25, "KROUTE0002"],
   ] as const) {
     const expected = new RegExp(file + ":" + line + ":\\d+: error " + code);
     assert.ok(errors.some(error => expected.test(error)), errors.join("\n"));

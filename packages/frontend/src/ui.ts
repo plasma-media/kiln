@@ -1,0 +1,346 @@
+import { SymbolFlags, type Checker, type Program } from "tsrs/sync";
+import * as ast from "tsrs/ast";
+import { primitives, type Span } from "@plasma-media/kiln-ir";
+import {
+  lowerLogicFragments, type LogicDiagnostic, type LogicExpr, type LogicLowering,
+  type LogicModule, type LogicParam, type LogicSourceInput, type LogicStmt, type LogicType,
+} from "@plasma-media/kiln-logic";
+import type { Diagnostic } from "./index.ts";
+
+export const primitiveTags = {
+  Box: "div", Text: "span", Image: "img", Button: "button", Input: "input",
+  Scroll: "div", Overlay: "div", FocusGroup: "div",
+} as const;
+export const flowTags = ["Show", "Switch", "Match", "For"] as const;
+export const reactiveNames = ["createSignal", "createMemo", "untrack", "flush", "createEffect", "onCleanup", "omit", "merge"];
+const commonAttrs = ["id", "title", "class", "ref", "onFocus", "onBlur"];
+const attributes: Record<string, readonly string[]> = {
+  Box: [], Text: ["heading"], Image: ["src", "alt"], Button: ["disabled", "onClick"],
+  Input: ["value", "placeholder", "disabled", "onInput", "onSubmit"],
+  Scroll: ["direction"], Overlay: ["modal"], FocusGroup: [],
+  Show: ["when", "keyed", "fallback"], Switch: ["fallback"], Match: ["when"], For: ["each", "keyed", "fallback"],
+};
+
+export type UiDiagnosticCode = "K126" | "K127" | "K128" | "K201";
+export type ComponentDecl = ast.FunctionDeclaration | ast.ArrowFunction | ast.FunctionExpression;
+export interface UiProp { name: string; type: LogicType; optional: boolean }
+export interface UiClass { module: string; name: string; test?: LogicExpr }
+export type UiValue = { kind: "value"; expression: LogicExpr } | { kind: "classes"; entries: UiClass[] }
+  | { kind: "node"; node: UiNode };
+export type UiNode =
+  | { kind: "fragment"; children: UiNode[]; span: Span }
+  | { kind: "value"; expression: LogicExpr; span: Span }
+  | { kind: "conditional"; test: LogicExpr; yes: UiNode; no: UiNode; span: Span }
+  | { kind: "slot"; name: string; span: Span }
+  | { kind: "callback"; parameters: LogicParam[]; setup: LogicStmt[]; body: UiNode; span: Span }
+  | { kind: "tag"; name: string; category: "primitive" | "flow" | "component"; componentFile?: string;
+      children: UiNode[]; attributes: Record<string, UiValue>; span: Span };
+export interface UiComponent {
+  name: string;
+  exported: boolean;
+  exportName?: string;
+  props: UiProp[];
+  setup: LogicStmt[];
+  body: UiNode;
+  span: Span;
+}
+export interface UiEdit { start: number; end: number; text: string }
+export interface UiModule {
+  file: string;
+  source: string;
+  components: UiComponent[];
+  logic: LogicModule;
+  edits: UiEdit[];
+  imports: { start: number; end: number; file: string | null; specifier: string;
+    names: { local: string; imported: string; typeOnly: boolean }[]; css?: string; }[];
+}
+
+const unknown: LogicType = { kind: "unknown" };
+const sync = { async: false, canThrow: false, cancellable: false };
+const jsx = (node: ast.Node): node is ast.JsxElement | ast.JsxSelfClosingElement | ast.JsxFragment =>
+  ast.isJsxElement(node) || ast.isJsxSelfClosingElement(node) || ast.isJsxFragment(node);
+
+export function lowerUi(
+  program: Program, checker: Checker, input: LogicSourceInput, fileName: (path: string) => string,
+  declarations: { name: string; exported: boolean; exportName?: string; declaration: ComponentDecl }[],
+  cssBindings: Map<number, string>,
+  diagnostics: Diagnostic[],
+): UiModule | undefined {
+  if (!declarations.length) return;
+  const { file, source, absoluteFile } = input;
+  const span = (node: ast.Node): Span => ({ file, start: node.getStart(source), end: node.getEnd() });
+  const original = (node: ast.Node) => node.getText(source);
+  function report(code: UiDiagnosticCode, node: ast.Node, message: string) {
+    const range = span(node);
+    const { line, character } = source.getLineAndCharacterOfPosition(range.start);
+    diagnostics.push({ code, level: "error", file, line: line + 1, column: character + 1, span: range, message });
+  }
+  function symbol(node: ast.Node) {
+    const raw = checker.getSymbolAtLocation(node);
+    return raw && (raw.flags & SymbolFlags.Alias ? checker.getAliasedSymbol(raw) : raw);
+  }
+  const imports: UiModule["imports"] = [];
+  const edits: UiEdit[] = [];
+  const components: UiComponent[] = [];
+  const logicDiagnostics: LogicDiagnostic[] = [];
+  let propBinding: number | undefined;
+  let currentProps: UiProp[] = [];
+  const projections = new Map<number, Map<string, LogicExpr>>();
+  const primitiveDeclaration = (path?: string) => path && path.endsWith(".d.ts") &&
+    (path.includes("/kiln-primitives/") || path.includes("/primitives/"));
+  const edit = (node: ast.Node, text: string) => edits.push({ ...span(node), text });
+  for (const stmt of source.statements) {
+    if (!ast.isImportDeclaration(stmt) || !ast.isStringLiteral(stmt.moduleSpecifier)) continue;
+    const specifier = stmt.moduleSpecifier.text;
+    const clause = stmt.importClause;
+    const target = program.getResolvedModuleFromModuleSpecifier(stmt.moduleSpecifier, absoluteFile);
+    const typeOnly = clause?.phaseModifier === ast.SyntaxKind.TypeKeyword;
+    const names: UiModule["imports"][number]["names"] = [];
+    if (clause?.name) names.push({ local: clause.name.text, imported: "default", typeOnly });
+    if (clause?.namedBindings && ast.isNamedImports(clause.namedBindings)) for (const name of clause.namedBindings.elements) {
+      names.push({ local: name.name.text, imported: (name.propertyName ?? name.name).text, typeOnly: typeOnly || name.isTypeOnly });
+    }
+    const css = clause?.name && cssBindings.get(checker.getSymbolAtLocation(clause.name)?.id ?? -1);
+    imports.push({ ...span(stmt), specifier, file: target ? fileName(target.resolvedFileName) : null, names, ...(css ? { css } : {}) });
+  }
+  function value(node: ast.Expression, lowering: LogicLowering): UiValue {
+    return jsx(node) ? { kind: "node", node: tree(node, lowering) } : { kind: "value", expression: lowering.expression(node) };
+  }
+  function classes(expr: ast.Expression, lowering: LogicLowering): UiValue {
+    const entries: UiClass[] = [];
+    function add(node: ast.Expression, test?: LogicExpr) {
+      if (ast.isArrayLiteralExpression(node)) {
+        for (const entry of node.elements) add(entry, test);
+      } else if (ast.isObjectLiteralExpression(node)) {
+        for (const entry of node.properties) {
+          if (ast.isPropertyAssignment(entry) && ast.isComputedPropertyName(entry.name)) {
+            add(entry.name.expression, lowering.expression(entry.initializer));
+          } else report("K127", entry, "A conditional class requires a computed CSS module key.");
+        }
+      } else if (ast.isPropertyAccessExpression(node)) {
+        const binding = checker.getSymbolAtLocation(node.expression);
+        const module = cssBindings.get(binding?.id ?? -1);
+        if (module) entries.push({ module, name: node.name.text, ...(test ? { test } : {}) });
+        else report("K127", node, "Expected a CSS module class.");
+      } else report("K127", node, "Expected a CSS module class.");
+    }
+    add(expr);
+    return { kind: "classes", entries };
+  }
+
+  function tree(node: ast.Expression, lowering: LogicLowering): UiNode {
+    const range = span(node);
+    if (ast.isParenthesizedExpression(node)) return tree(node.expression, lowering);
+    if (ast.isConditionalExpression(node)) return { kind: "conditional", test: lowering.expression(node.condition),
+      yes: tree(node.whenTrue, lowering), no: tree(node.whenFalse, lowering), span: range };
+    if (ast.isArrowFunction(node)) return lowering.scope(() => {
+      const { params, preamble } = lowering.parameters(node.parameters);
+      const { setup, body } = functionBody(node.body, lowering);
+      return { kind: "callback", parameters: params, setup: [...preamble, ...setup], body, span: range };
+    });
+    if (!jsx(node)) {
+      if (ast.isPropertyAccessExpression(node) && node.name.text === "children" &&
+          propBinding !== undefined && checker.getSymbolAtLocation(node.expression)?.id === propBinding) {
+        return { kind: "slot", name: "children", span: range };
+      }
+      return { kind: "value", expression: lowering.expression(node), span: range };
+    }
+    const children: UiNode[] = [];
+    if (!ast.isJsxSelfClosingElement(node)) for (const child of node.children) {
+      if (ast.isJsxText(child)) continue; // Frontend reports authored UI text through KI18N0008.
+      if (ast.isJsxExpression(child)) {
+        if (child.expression) children.push(tree(child.expression, lowering));
+      } else children.push(tree(child, lowering));
+    }
+    if (ast.isJsxFragment(node)) return { kind: "fragment", children, span: range };
+    const tag = ast.isJsxElement(node) ? node.openingElement : node;
+    const resolved = symbol(tag.tagName);
+    const name = resolved?.name ?? original(tag.tagName);
+    const declaration = resolved?.declarations[0]?.resolve();
+    const declaredFile = declaration?.getSourceFile().fileName;
+    const declaredPrimitive = declaredFile?.endsWith(".d.ts") && (primitives as readonly string[]).includes(name);
+    const declaredFlow = declaredFile?.endsWith(".d.ts") && (flowTags as readonly string[]).includes(name);
+    const category = declaredPrimitive ? "primitive" : declaredFlow ? "flow" : "component";
+    const componentFile = category === "component" && declaredFile?.endsWith(".tsx") ? fileName(declaredFile) : undefined;
+    const staticComponent = componentFile && declaration && (ast.isFunctionDeclaration(declaration) ||
+      ast.isVariableDeclaration(declaration) && declaration.initializer &&
+      (ast.isArrowFunction(declaration.initializer) || ast.isFunctionExpression(declaration.initializer)));
+    if (category === "component" && !staticComponent) {
+      report("K126", tag.tagName, "JSX tag must resolve to a primitive or a function component.");
+    }
+    if (category !== "component") {
+      const rendered = `__kiln${name}`;
+      edit(tag.tagName, rendered);
+      if (ast.isJsxElement(node)) edit(node.closingElement.tagName, rendered);
+    }
+    const props: Record<string, UiValue> = Object.create(null);
+    for (const attr of tag.attributes.properties) {
+      if (!ast.isJsxAttribute(attr)) {
+        const binding = checker.getSymbolAtLocation(attr.expression);
+        const fields = binding && projections.get(binding.id);
+        if (category === "component" && fields) {
+          for (const [name, expression] of fields) props[name] = { kind: "value", expression };
+          continue;
+        }
+        report("K127", attr, "JSX spread needs a statically projected props object.");
+        continue;
+      }
+      const key = original(attr.name);
+      if (category !== "component" && !((attributes[name] ?? []).includes(key) ||
+          category === "primitive" && commonAttrs.includes(key))) {
+        report("K127", attr.name, `Unsupported attribute ${key} on ${name}.`);
+        continue;
+      }
+      const init = attr.initializer;
+      if (!init) props[key] = { kind: "value", expression: { kind: "booleanLiteral", value: true, type: { kind: "boolean" }, span: span(attr) } };
+      else if (ast.isStringLiteral(init)) props[key] = { kind: "value", expression: { kind: "stringLiteral", value: init.text, type: { kind: "string" }, span: span(init) } };
+      else if (ast.isJsxExpression(init) && init.expression) props[key] =
+        key === "class" && category === "primitive" ? classes(init.expression, lowering) : value(init.expression, lowering);
+      else if (jsx(init)) props[key] = { kind: "node", node: tree(init, lowering) };
+    }
+    if (category === "flow" && name === "For") {
+      const each = props.each;
+      const keyed = props.keyed;
+      if (each?.kind === "value" && each.expression.kind === "arrayLiteral" && keyed?.kind === "value" &&
+          keyed.expression.kind === "arrowFn") checkStaticKeys(tag, each.expression, keyed.expression);
+    }
+    return { kind: "tag", name, category, componentFile, children, attributes: props, span: range };
+  }
+
+  function checkStaticKeys(tag: ast.JsxOpeningLikeElement,
+    each: Extract<LogicExpr, { kind: "arrayLiteral" }>, selector: Extract<LogicExpr, { kind: "arrowFn" }>) {
+    const body = selector.body.kind === "expr" ? selector.body.expr : undefined;
+    const field = body?.kind === "member" ? body.property : undefined;
+    const keys = new Set<string | number>();
+    for (const { value: item, spread } of each.elements) {
+      if (spread) continue;
+      const key = field && item.kind === "objectLiteral" ? item.fields.find(entry => entry.name === field)?.value : item;
+      if (key?.kind !== "stringLiteral" && key?.kind !== "numberLiteral") continue;
+      if (keys.has(key.value)) report("K201", tag, "Duplicate static list key.");
+      keys.add(key.value);
+    }
+  }
+
+  function functionBody(block: ast.ConciseBody, lowering: LogicLowering) {
+    if (!ast.isBlock(block)) return { setup: [], body: tree(block, lowering) };
+    const last = block.statements.at(-1);
+    if (!last || !ast.isReturnStatement(last) || !last.expression) {
+      report("K128", block, "A component or slot needs a final return containing its view.");
+      return { setup: [], body: { kind: "fragment", children: [], span: span(block) } satisfies UiNode };
+    }
+    return {
+      setup: block.statements.slice(0, -1).flatMap(stmt => {
+        if (ast.isVariableStatement(stmt) && stmt.declarationList.declarations.length === 1) {
+          const declaration = stmt.declarationList.declarations[0];
+          const init = declaration.initializer;
+          if (init && ast.isCallExpression(init) && ast.isIdentifier(declaration.name)) {
+            const hook = symbol(init.expression);
+            const name = hook?.name;
+            if ((name === "omit" || name === "merge") && primitiveDeclaration(hook?.declarations[0]?.resolve()?.getSourceFile().fileName)) {
+              const result = projectProps(init, name, lowering);
+              const binding = checker.getSymbolAtLocation(declaration.name);
+              if (result && binding) projections.set(binding.id, result);
+              return [];
+            }
+          }
+        }
+        const lowered = lowering.statement(stmt);
+        return lowered ? [lowered] : [];
+      }),
+      body: tree(last.expression, lowering),
+    };
+  }
+
+  function projectProps(init: ast.CallExpression, mode: "omit" | "merge", lowering: LogicLowering) {
+    const [first, second] = init.arguments;
+    const target = mode === "omit" ? first : second;
+    const binding = target && checker.getSymbolAtLocation(target)?.id;
+    const inherited = binding === undefined ? undefined : projections.get(binding);
+    const fields = inherited ? new Map(inherited) : binding !== undefined && binding === propBinding
+      ? new Map(currentProps.filter(prop => prop.name !== "children").map(prop =>
+        [prop.name, call(`__kiln_prop_${prop.name}`, [], prop.type, span(target))]))
+      : undefined;
+    if (!fields) {
+      report("K128", init, "Props projection needs the current component's props or an earlier projection.");
+      return;
+    }
+    if (mode === "omit") {
+      for (const key of init.arguments.slice(1)) {
+        if (!ast.isStringLiteral(key)) report("K128", key, "omit requires literal keys.");
+        else fields.delete(key.text);
+      }
+    } else if (first && ast.isObjectLiteralExpression(first)) {
+      for (const entry of first.properties) {
+        if (!ast.isPropertyAssignment(entry) || !(ast.isIdentifier(entry.name) || ast.isStringLiteral(entry.name))) {
+          report("K128", entry, "merge defaults require statically named values.");
+          continue;
+        }
+        // Solid's merge searches sources from right to left and falls back on undefined.
+        const fallback = lowering.expression(entry.initializer);
+        const previous = fields.get(entry.name.text);
+        fields.set(entry.name.text, previous ? {
+          kind: "nullish", left: previous, right: fallback, type: fallback.type, span: span(entry),
+        } : fallback);
+      }
+    } else report("K128", init, "merge requires an object literal for defaults.");
+    return fields;
+  }
+
+  const logic = lowerLogicFragments(program, checker, input, fileName, logicDiagnostics, lowering => {
+    for (const { name, exported, exportName, declaration } of declarations) lowering.scope(() => {
+      const parameter = declaration.parameters[0];
+      propBinding = parameter && checker.getSymbolAtLocation(parameter.name)?.id;
+      if (parameter && (!ast.isIdentifier(parameter.name) || declaration.parameters.length > 1)) {
+        report("K128", parameter, "Components take a single named props parameter.");
+      }
+      currentProps = parameter ? checker.getPropertiesOfType(checker.getTypeAtLocation(parameter)).map(prop => {
+        const type = prop.name === "children" ? unknown : lowering.typeFor(checker.getTypeOfSymbolAtLocation(prop, parameter), parameter);
+        return { name: prop.name, type, optional: Boolean(prop.flags & SymbolFlags.Optional) };
+      }) : [];
+      projections.clear();
+      const { setup, body } = functionBody(declaration.body!, lowering);
+      components.push({ name, exported, exportName, props: currentProps, setup, body, span: span(declaration) });
+    });
+  }, (node, lowering) => {
+    const range = span(node);
+    if (ast.isPropertyAccessExpression(node)) {
+      const binding = checker.getSymbolAtLocation(node.expression)?.id;
+      const projected = binding === undefined ? undefined : projections.get(binding)?.get(node.name.text);
+      if (projected) return { ...projected, span: range };
+    }
+    if (ast.isPropertyAccessExpression(node) && propBinding !== undefined &&
+        checker.getSymbolAtLocation(node.expression)?.id === propBinding) {
+      const prop = currentProps.find(item => item.name === node.name.text);
+      if (prop) return call(`__kiln_prop_${prop.name}`, [], lowering.type(node), range);
+    }
+    if (ast.isCallExpression(node)) {
+      const target = symbol(node.expression)?.declarations[0]?.resolve()?.getSourceFile();
+      if (target && (target.fileName.endsWith(".tsx") && target.fileName !== absoluteFile ||
+          program.isSourceFileFromExternalLibrary(target) && !primitiveDeclaration(target.fileName))) {
+        report("K128", node.expression, "Calls across the UI boundary require a portable logic export.");
+      }
+    }
+    if (ast.isCallExpression(node) && ast.isIdentifier(node.expression)) {
+      const name = symbol(node.expression)?.name;
+      if (name === "Boolean") return call("kilnUiTruthy", node.arguments.map(lowering.expression), { kind: "boolean" }, range);
+      if (name && reactiveNames.includes(name) && primitiveDeclaration(symbol(node.expression)?.declarations[0]?.resolve()?.getSourceFile().fileName)) {
+        return call(`kilnUi_${name}`, node.arguments.map(lowering.expression), lowering.type(node), range);
+      }
+    }
+  }, type => {
+    const alias = type.getAliasSymbol() ?? type.getSymbol();
+    if (alias?.name === "ElementRef" && primitiveDeclaration(alias.declarations[0]?.resolve()?.getSourceFile().fileName)) {
+      return { kind: "record", id: "KilnElementRef", name: "KilnElementRef", typeArgs: [], fields: [] };
+    }
+    if (alias?.name === "Setter" && primitiveDeclaration(alias.declarations[0]?.resolve()?.getSourceFile().fileName)) {
+      return { kind: "function", typeParams: [], params: [{ name: "value", type: unknown, optional: false }],
+        returnType: { kind: "void" }, async: false };
+    }
+  });
+  diagnostics.push(...logicDiagnostics);
+  return { file, source: source.getFullText(), components, logic, edits, imports };
+}
+
+function call(name: string, args: LogicExpr[], type: LogicType, span: Span): LogicExpr {
+  return { kind: "call", callee: { kind: "ident", name, type: unknown, span }, args, typeArgs: [], effects: sync, type, span };
+}

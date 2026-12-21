@@ -46,10 +46,10 @@ test("deleting a source removes its outputs and keeps unrelated files", context 
   const first = compile();
   assert.equal(first.status, 0, first.stderr);
   const manifest = join(out, "manifest.json");
-  const oldScreen = JSON.parse(readFileSync(manifest, "utf8")).outputs.find((path: string) => path.includes("/Screen_"));
+  const oldScreen = JSON.parse(readFileSync(manifest, "utf8")).outputs.find((path: string) => path.endsWith("/Screen_Home.kt"));
   assert.ok(existsSync(join(out, oldScreen)));
   writeFileSync(join(out, "note.txt"), "user file");
-  rmSync(join(inputs, "src/screens/Home.tsx"));
+  rmSync(join(inputs, "src/screens"), { recursive: true });
   const second = compile();
   assert.equal(second.status, 0, second.stderr);
   assert.equal(existsSync(join(out, oldScreen)), false);
@@ -58,7 +58,7 @@ test("deleting a source removes its outputs and keeps unrelated files", context 
 
   rmSync(join(inputs, "src/model"), { recursive: true });
   rmSync(join(inputs, "src/routes"), { recursive: true });
-  rmSync(join(inputs, "src/primitives.d.ts"));
+  rmSync(join(inputs, "src/logic.d.ts"));
   const empty = compile();
   assert.equal(empty.status, 0, empty.stderr);
   assert.deepEqual(JSON.parse(readFileSync(join(out, "ir.json"), "utf8")).modules, []);
@@ -95,8 +95,8 @@ test("CSS and theme are build inputs and DOM output maps back to authored CSS", 
   assert.equal(sheet.modules[0].rules[0].declarations.width.css, "112px");
   assert.match(readFileSync(join(out, "styles.css"), "utf8"), new RegExp(`\\.${root} \\{`));
   const map = JSON.parse(readFileSync(join(out, "styles.css.map"), "utf8"));
-  assert.deepEqual(map.sources, ["screens/Home.module.css"]);
-  assert.deepEqual(map.sourcesContent, [readFileSync(join(inputs, "src/screens/Home.module.css"), "utf8")]);
+  assert.deepEqual(map.sources, ["screens/Home.module.css", "screens/Trace.module.css"]);
+  assert.deepEqual(map.sourcesContent, map.sources.map((file: string) => readFileSync(join(inputs, "src", file), "utf8")));
   const [mappedDeclaration] = map.mappings.split(";").filter(Boolean);
   assert.equal(mappedDeclaration, "IACE"); // indent 4, source 0, original line 2, column 3
   const theme = join(inputs, "theme.json");

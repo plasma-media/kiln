@@ -1,3 +1,4 @@
+import type { Span } from "@plasma-media/kiln-ir";
 import type {
   LogicExpr,
   LogicFunctionDecl,
@@ -51,9 +52,19 @@ export interface KotlinEmitResult {
   sourceMap: KotlinSourceMap;
 }
 
+export interface KotlinFragments {
+  imports: string[];
+  render(writer: {
+    line(text: string, span?: Span): void;
+    expression(expr: LogicExpr): string;
+    type(type: LogicType): string;
+    statement(stmt: LogicStmt, indent: string): void;
+  }): void;
+}
+
 export function emitKotlinModule(
   mod: LogicModule,
-  options: { basePackage?: string; packageName?: string; fileName?: string } = {},
+  options: { basePackage?: string; packageName?: string; fileName?: string; fragments?: KotlinFragments } = {},
 ): KotlinEmitResult {
   const packageName = options.packageName ?? kotlinPackageForModule(mod.file, options.basePackage);
   const fileName = options.fileName ?? kotlinFileNameForModule(mod.file);
@@ -207,17 +218,48 @@ export function emitKotlinModule(
     for (const symId of sc.captures) capturedSymbols.add(symId);
   }
 
-  function pushLine(text: string, span?: { file: string; start: number }): void {
-    lines.push(text);
-    if (span) {
+  const authoredSpans: Span[] = [];
+
+  function marked(text: string, span: Span): string {
+    const index = authoredSpans.push(span) - 1;
+    return `\u0001+${index}\u0002${text}\u0001-${index}\u0002`;
+  }
+
+  function pushLine(text: string, span?: { file: string; start: number; end?: number }): void {
+    if (options.fragments && span?.end !== undefined) {
+      const start = text.search(/\S/);
+      if (start >= 0) text = text.slice(0, start) + marked(text.slice(start), { ...span, end: span.end });
+    } else if (span) {
       const { line, column } = offsetToLineCol(mod.lineStarts, span.start);
-      mappings.push({
-        kotlinLine: lines.length,
-        sourceFile: span.file,
-        sourceLine: line,
-        sourceColumn: column,
-      });
+      mappings.push({ kotlinLine: lines.length + 1, sourceFile: span.file, sourceLine: line, sourceColumn: column });
     }
+    lines.push(text);
+  }
+
+  function finishCode(): string {
+    const code = lines.join("\n") + "\n";
+    if (!options.fragments) return code;
+    let row = 1;
+    let col = 1;
+    let cursor = 0;
+    const open = new Map<number, { line: number; column: number }>();
+    return code.replace(/\u0001([+-])(\d+)\u0002/g, (token, side: string, id: string, offset: number) => {
+      const segment = code.slice(cursor, offset).split("\n");
+      row += segment.length - 1;
+      col = (segment.length > 1 ? 1 : col) + segment.at(-1)!.length;
+      cursor = offset + token.length;
+      const index = Number(id);
+      if (side === "+") open.set(index, { line: row, column: col });
+      else {
+        const start = open.get(index)!;
+        open.delete(index);
+        const source = authoredSpans[index];
+        const { line, column } = offsetToLineCol(mod.lineStarts, source.start);
+        mappings.push({ kotlinLine: start.line, kotlinColumn: start.column, kotlinEndLine: row, kotlinEndColumn: col,
+          sourceFile: source.file, sourceLine: line, sourceColumn: column, sourceEnd: source.end });
+      }
+      return "";
+    });
   }
 
   function emitType(t: LogicType, inPromise = false): string {
@@ -314,6 +356,7 @@ export function emitKotlinModule(
       else if (ch === "\n") out += "\\n";
       else if (ch === "\r") out += "\\r";
       else if (ch === "\t") out += "\\t";
+      else if (options.fragments && (ch === "\u0001" || ch === "\u0002")) out += ch === "\u0001" ? "\\u0001" : "\\u0002";
       else out += ch;
     }
     return out + '"';
@@ -474,6 +517,11 @@ export function emitKotlinModule(
   }
 
   function emitExpr(e: LogicExpr, ctx: EmitCtx): string {
+    const code = emitExprCode(e, ctx);
+    return options.fragments ? marked(code, e.span) : code;
+  }
+
+  function emitExprCode(e: LogicExpr, ctx: EmitCtx): string {
     switch (e.kind) {
       case "numberLiteral":
         return formatDoubleLiteral(e.value);
@@ -1287,6 +1335,7 @@ export function emitKotlinModule(
   pushLine("import kotlinx.coroutines.CancellationException");
   pushLine("import kotlinx.coroutines.async");
   pushLine("import kotlinx.coroutines.coroutineScope");
+  for (const entry of options.fragments?.imports ?? []) pushLine(`import ${entry}`);
   for (const imp of mod.imports) {
     if (imp.kind === "local" && imp.resolvedFile) {
       const pkg = kotlinPackageForModule(imp.resolvedFile, options.basePackage);
@@ -1439,10 +1488,18 @@ export function emitKotlinModule(
     pushLine("}");
   }
 
+  const fragmentContext: EmitCtx = { renames: new Map(), inCoroutineScope: false };
+  options.fragments?.render({
+    line: pushLine,
+    expression: expr => emitExpr(expr, fragmentContext),
+    type: emitType,
+    statement: (stmt, indent) => emitStmt(stmt, fragmentContext, indent),
+  });
+
   return {
     fileName,
     packageName,
-    code: lines.join("\n") + "\n",
+    code: finishCode(),
     sourceMap: {
       version: 1,
       packageName,

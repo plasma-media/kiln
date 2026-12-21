@@ -4,10 +4,12 @@ import {
 } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
-import { analyze, contains, readConfig, relativePath, type Diagnostic, type FrontendResult } from "@plasma-media/kiln-frontend";
+import { analyze, contains, primitiveTypeUrls, readConfig, relativePath, type Diagnostic, type FrontendResult } from "@plasma-media/kiln-frontend";
 import { compareText, serialize, type JsxNode, type ProjectIr } from "@plasma-media/kiln-ir";
 import { cssSpecUrls, emitCssWithMap } from "@plasma-media/kiln-css-compiler";
 import { emitJsModule, emitKotlinModule } from "@plasma-media/kiln-logic";
+import { emitComposeUi, identifier, uiPackage } from "./ui-compose.ts";
+import { domUiPath, emitDomUi } from "./ui-dom.ts";
 import { emitRoutes } from "./routes.ts";
 import { emitTranslations } from "./translations.ts";
 import cliPackage from "../package.json" with { type: "json" };
@@ -36,16 +38,12 @@ export function formatDiagnostic(diagnostic: Diagnostic): string {
   return `${file}:${line}:${column}: ${level} ${code}: ${message}`;
 }
 
-export function identifier(name: string): string {
-  return Array.from(name, char => /^[A-Za-z0-9]$/.test(char)
-    ? char : `_${char.codePointAt(0)!.toString(16)}_`).join("");
-}
-
 function countNodes(roots: JsxNode[]): number {
   return roots.reduce((count, node) => count + 1 + countNodes(node.children), 0);
 }
 
-function generate(ir: ProjectIr, target: Target, css?: FrontendResult["css"], sources?: FrontendResult["cssSources"]): Map<string, string> {
+function generate(ir: ProjectIr, target: Target, css?: FrontendResult["css"], sources?: FrontendResult["cssSources"],
+  views: NonNullable<FrontendResult["ui"]> = [], logicFiles = new Set<string>()): Map<string, string> {
   const outputs = new Map<string, string>([["ir.json", serialize(ir)]]);
   const imports: string[] = [];
   if (css) {
@@ -58,8 +56,21 @@ function generate(ir: ProjectIr, target: Target, css?: FrontendResult["css"], so
     }
   }
   const entries: string[] = [];
+  for (const view of views) {
+    if (target === "compose") emitComposeUi(view, views, css, logicFiles, outputs);
+    else emitDomUi(view, css, outputs);
+  }
   for (const module of ir.modules) {
     for (const component of module.components) {
+      const compiled = views.find(view => view.file === module.file)?.components.find(item => item.name === component.name);
+      if (compiled) {
+        if (target === "dom") {
+          const binding = `screen${entries.length}`;
+          imports.push(`import { ${compiled.exportName ?? compiled.name} as ${binding} } from "./${domUiPath(module.file)}";`);
+          entries.push(`  ${JSON.stringify(`${module.file}#${component.name}`)}: ${binding},`);
+        }
+        continue;
+      }
       const name = `Screen_${identifier(component.name)}`;
       const namespace = module.file.split("/").map(segment => "m_" + identifier(segment));
       const text = JSON.stringify(`${component.name} (${countNodes(component.roots)} IR nodes)`);
@@ -86,6 +97,7 @@ function generate(ir: ProjectIr, target: Target, css?: FrontendResult["css"], so
     }
   }
   if (target === "dom") {
+    if (outputs.has("dom/ui-defaults.css")) imports.unshift('import "./dom/ui-defaults.css";');
     outputs.set("index.tsx", [...imports, "", "export const screens = {", ...entries, "};", ""].join("\n"));
   }
   return outputs;
@@ -175,7 +187,7 @@ export function publish(out: string, outputs: ReadonlyMap<string, string>): void
 }
 
 export function build(options: BuildOptions): { diagnostics: Diagnostic[]; manifest?: Manifest } {
-  const { ir, diagnostics, inputFiles, css, cssSources, translations, routes, logic, logicSources } = analyze(options.config);
+  const { ir, diagnostics, inputFiles, css, cssSources, translations, routes, logic, logicSources, ui } = analyze(options.config);
   if (diagnostics.some(diagnostic => diagnostic.level === "error")) return { diagnostics };
   const config = readConfig(options.config);
   const out = resolve(options.out);
@@ -184,7 +196,7 @@ export function build(options: BuildOptions): { diagnostics: Diagnostic[]; manif
     throw new Error("Kiln output overlaps project inputs.");
   }
 
-  const outputs = generate(ir, options.target, css, cssSources);
+  const outputs = generate(ir, options.target, css, cssSources, ui, new Set(logic?.modules.map(module => module.file)));
   if (logic?.modules.length) {
     outputs.set("logic-ir.json", serialize(logic));
     for (const mod of logic.modules) {
@@ -209,8 +221,7 @@ export function build(options: BuildOptions): { diagnostics: Diagnostic[]; manif
     const module = ir.modules.find(module => module.file === component.file);
     const screen = module?.components.find(item => item.name === component.name);
     if (!module || !screen) return undefined;
-    const namespace = module.file.split("/").map(segment => "m_" + identifier(segment));
-    return `kiln.generated.${namespace.join(".")}.Screen_${identifier(screen.name)}`;
+    return `${uiPackage(module.file)}.Screen_${identifier(screen.name)}`;
   });
   if (options.target === "dom") {
     if (translations?.locales.length) outputs.set("index.tsx", outputs.get("index.tsx")! + 'export * from "./translations.mjs";\n');
@@ -225,9 +236,10 @@ export function build(options: BuildOptions): { diagnostics: Diagnostic[]; manif
     inputs: Object.fromEntries(inputFiles.map(file => [
       relativePath(config.directory, file), createHash("sha256").update(readFileSync(file)).digest("hex"),
     ])),
-    ...(css ? { cssIr: "css-ir.json", compilerInputs: Object.fromEntries(cssSpecUrls.map(url => [
+    ...(css ? { cssIr: "css-ir.json" } : {}),
+    compilerInputs: Object.fromEntries([...(css ? cssSpecUrls : []), ...primitiveTypeUrls].map(url => [
       relativePath(checkout, fileURLToPath(url)), createHash("sha256").update(readFileSync(url)).digest("hex"),
-    ])) } : {}),
+    ])),
     outputs: [...outputs.keys(), "manifest.json"].sort(compareText),
   };
   outputs.set("manifest.json", serialize(manifest));

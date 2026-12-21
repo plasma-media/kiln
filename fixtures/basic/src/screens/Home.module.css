@@ -1,6 +1,7 @@
 .root {
   display: flex;
   width: var(--poster-width);
+  height: 168px;
   transition: width var(--poster-motion) ease-out;
   border: 2px solid transparent;
 }
