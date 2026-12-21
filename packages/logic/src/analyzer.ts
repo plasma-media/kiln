@@ -1751,6 +1751,33 @@ function analyzeSingleModule(
     return null;
   }
 
+  function adaptQueryCallback(value: LogicExpr, fieldType: LogicType): LogicExpr {
+    const expected = unwrapNullable(fieldType);
+    const actual = value.type;
+    if (value.kind === "arrowFn" || actual.kind !== "function" || expected.kind !== "function") return value;
+    const params = expected.params.map((param, i) => ({
+      ...param, name: `__kiln_query_param_${i}`, symbolId: -1, span: value.span,
+    }));
+    const args = params.slice(0, actual.params.length).map(param => ({
+      kind: "ident" as const, name: param.name, type: param.type, span: value.span,
+    }));
+    const effects = { async: expected.async, canThrow: true, cancellable: expected.async };
+    const call: LogicExpr = {
+      kind: "call", callee: value, args, typeArgs: [], effects,
+      type: actual.async ? { kind: "promise", value: actual.returnType } : actual.returnType,
+      span: value.span,
+    };
+    const expr: LogicExpr = actual.async
+      ? { kind: "await", expr: call, type: actual.returnType, span: value.span }
+      : call;
+    const scopeId = pushScope("function");
+    popScope();
+    return {
+      kind: "arrowFn", params, returnType: expected.returnType, effects, scopeId,
+      body: { kind: "expr", expr }, type: expected, span: value.span,
+    };
+  }
+
   function lowerExpr(expr: ast.Expression): LogicExpr {
     if (ast.isParenthesizedExpression(expr)) {
       return lowerExpr(expr.expression);
@@ -2713,6 +2740,12 @@ function analyzeSingleModule(
 
       let spread: LogicExpr | undefined;
       const fields: { name: string; value: LogicExpr }[] = [];
+      const addField = (name: string, initializer: ast.Expression): void => {
+        const value = lowerExpr(initializer);
+        const prop = contextual && KILN_QUERY_RECORDS.has(recordId) ? contextual.getProperty(name) : undefined;
+        const expected = prop ? resolveType(checker.getTypeOfSymbolAtLocation(prop, initializer), initializer) : undefined;
+        fields.push({ name, value: expected ? adaptQueryCallback(value, expected) : value });
+      };
       for (const prop of expr.properties) {
         if (ast.isSpreadAssignment(prop)) {
           if (spread) {
@@ -2720,11 +2753,9 @@ function analyzeSingleModule(
           }
           spread = lowerExpr(prop.expression);
         } else if (ast.isPropertyAssignment(prop) && (ast.isIdentifier(prop.name) || ast.isStringLiteral(prop.name))) {
-          const val = lowerExpr(prop.initializer);
-          fields.push({ name: prop.name.text, value: val });
+          addField(prop.name.text, prop.initializer);
         } else if (ast.isShorthandPropertyAssignment(prop) && ast.isIdentifier(prop.name)) {
-          const val = lowerExpr(prop.name);
-          fields.push({ name: prop.name.text, value: val });
+          addField(prop.name.text, prop.name);
         }
       }
 
@@ -2768,10 +2799,12 @@ function analyzeSingleModule(
     if (ast.isArrowFunction(expr) || ast.isFunctionExpression(expr)) {
       const fnScope = pushScope("function");
       const { params, preamble } = lowerParams(expr.parameters);
+      let queryCallback = false;
       if (ast.isPropertyAssignment(expr.parent) && ast.isObjectLiteralExpression(expr.parent.parent)) {
         const contextualRecord = checker.getContextualType(expr.parent.parent);
         const recordName = contextualRecord ? getSymbolName(contextualRecord) : undefined;
         if (recordName && KILN_QUERY_RECORDS.has(recordName)) {
+          queryCallback = true;
           const contextual = checker.getContextualType(expr);
           const signature = contextual?.isUnionType()
             ? contextual.getTypes().flatMap(t => t.getCallSignatures())[0]
@@ -2783,11 +2816,12 @@ function analyzeSingleModule(
           }
         }
       }
-      const isAsync = Boolean(expr.modifiers?.some(m => m.kind === ast.SyntaxKind.AsyncKeyword));
+      const explicitAsync = Boolean(expr.modifiers?.some(m => m.kind === ast.SyntaxKind.AsyncKeyword));
       const fnTsType = checker.getTypeAtLocation(expr);
       const sig = fnTsType.getCallSignatures()[0];
       const retTs = sig ? checker.getReturnTypeOfSignature(sig) : checker.getVoidType();
       const rawRet = resolveType(retTs, expr);
+      const isAsync = explicitAsync || (queryCallback && rawRet.kind === "promise" && !ast.isBlock(expr.body));
       const returnType = isAsync && rawRet.kind === "promise" ? rawRet.value : rawRet;
 
       const hasAbortParam = isAsync && params.some(p => unwrapNullable(p.type).kind === "abortSignal");
@@ -2797,13 +2831,17 @@ function analyzeSingleModule(
       if (ast.isBlock(expr.body)) {
         bodyStmts = [...preamble, ...expr.body.statements.map(s => lowerStmt(s)).filter((s): s is LogicStmt => s !== null)];
         body = { kind: "block", statements: bodyStmts };
-      } else if (preamble.length > 0) {
-        const bodyExpr = lowerExpr(expr.body);
-        bodyStmts = [...preamble, { kind: "return", value: bodyExpr, span: bodyExpr.span }];
-        body = { kind: "block", statements: bodyStmts };
       } else {
-        const bodyExpr = lowerExpr(expr.body);
-        body = { kind: "expr", expr: bodyExpr };
+        const lowered = lowerExpr(expr.body);
+        const bodyExpr: LogicExpr = queryCallback && isAsync && lowered.type.kind === "promise"
+          ? { kind: "await", expr: lowered, type: lowered.type.value, span: lowered.span }
+          : lowered;
+        if (preamble.length > 0) {
+          bodyStmts = [...preamble, { kind: "return", value: bodyExpr, span: bodyExpr.span }];
+          body = { kind: "block", statements: bodyStmts };
+        } else {
+          body = { kind: "expr", expr: bodyExpr };
+        }
       }
       if (hasAbortParam) abortScopeDepth--;
       popScope();

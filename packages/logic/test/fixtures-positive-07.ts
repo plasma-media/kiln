@@ -44,9 +44,8 @@ export async function run(base: string): Promise<string> {
         return loads;
       },
     });
-    const history = queryOptions({
-      queryKey: ["history", "continue"], staleTime: 60000, queryFn: async () => "episode 1",
-    });
+    const queryFn = async () => "episode 1";
+    const history = queryOptions({ queryKey: ["history", "continue"], staleTime: 60000, queryFn });
     const left = client.fetchQuery(rows);
     const right = client.fetchQuery(rows);
     const a = await left;
@@ -81,7 +80,8 @@ export async function run(base: string): Promise<string> {
       },
     });
     const retried = await client.fetchQuery(retry);
-    const expired = queryOptions({queryKey: ["catalog", "ephemeral"], gcTime: 0, queryFn: async () => 1});
+    const expiring = async (): Promise<number> => 1;
+    const expired = queryOptions({queryKey: ["catalog", "ephemeral"], gcTime: 0, queryFn: () => expiring()});
     await client.fetchQuery(expired);
     await delay(20);
     const absent = client.getQueryData<number>(["catalog", "ephemeral"]) ?? -1;
