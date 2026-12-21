@@ -1,6 +1,6 @@
 export interface Element { readonly __kilnElement?: never }
 export type Children = Element | string | number | boolean | null | undefined | readonly Children[];
-export type Class = string | false | null | undefined | Readonly<Record<string, boolean>> | readonly Class[];
+export type Class = string | Readonly<Record<string, boolean>> | readonly Class[];
 export interface ElementRef { focus(): void }
 export interface Common {
   id?: string;
@@ -59,19 +59,19 @@ export function Show<T>(props: { when: T; fallback?: Children; keyed?: false; ch
 export function Switch(props: { fallback?: Children; children?: Children }): Element;
 export function Match<T>(props: { when: T; children?: Children }): Element;
 export function For<T>(props: {
-  each: readonly T[] | null | undefined | false;
+  each: readonly T[] | null | undefined;
   keyed: (item: T) => string | number;
   fallback?: Children;
   children: (item: Accessor<T>, index: Accessor<number>) => Children;
 }): Element;
 export function For<T>(props: {
-  each: readonly T[] | null | undefined | false;
+  each: readonly T[] | null | undefined;
   keyed: false;
   fallback?: Children;
   children: (item: Accessor<T>, index: number) => Children;
 }): Element;
 export function For<T>(props: {
-  each: readonly T[] | null | undefined | false;
+  each: readonly T[] | null | undefined;
   keyed?: true;
   fallback?: Children;
   children: (item: T, index: Accessor<number>) => Children;

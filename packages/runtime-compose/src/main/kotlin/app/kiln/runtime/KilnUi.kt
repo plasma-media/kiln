@@ -57,7 +57,7 @@ val LocalKilnUiFocus = compositionLocalOf<KilnUiFocus?> { null }
 val LocalKilnImage = compositionLocalOf<@Composable (String) -> Painter?> { { null } }
 
 class KilnElementRef(private val requester: FocusRequester) {
-    fun focus() { requester.requestFocus() }
+    fun focus() { runCatching { requester.requestFocus() } }
 }
 
 data class KilnUiRule(
@@ -182,10 +182,11 @@ fun kilnUiNode(
         (alt ?: title)?.let { contentDescription = it }
         if (heading != null) heading()
     }
-    if (!leaving && (tag == "Button" || tag == "Input" || ref != null)) {
+    if (!leaving && (tag == "Button" || tag == "Input" || ref != null || onFocus != null || onBlur != null)) {
         modifier = modifier.focusRequester(requester).onFocusChanged {
-            if (it.isFocused != focused) {
-                focused = it.isFocused
+            val nextFocused = if (tag == "Input") it.hasFocus else it.isFocused
+            if (nextFocused != focused) {
+                focused = nextFocused
                 if (focused) onFocus?.invoke() else onBlur?.invoke()
             }
         }

@@ -1,4 +1,4 @@
-import { SymbolFlags, type Checker, type Program } from "tsrs/sync";
+import { SymbolFlags, TypeFlags, type Checker, type Program, type Type } from "tsrs/sync";
 import * as ast from "tsrs/ast";
 import { primitives, type Span } from "@plasma-media/kiln-ir";
 import {
@@ -19,7 +19,7 @@ export const uiHookNames = [
 ];
 const kotlinId = (name: string) => Array.from(name, char => /[a-zA-Z0-9]/.test(char)
   ? char : `_${char.codePointAt(0)!.toString(16)}_`).join("");
-const commonAttrs = ["id", "title", "class", "ref", "onFocus", "onBlur"];
+const commonAttrs = ["id", "title", "class", "ref", "onFocus", "onBlur", "children"];
 const attributes: Record<string, readonly string[]> = {
   Box: [], Text: ["heading"], Image: ["src", "alt"], Button: ["disabled", "onClick"],
   Input: ["value", "placeholder", "disabled", "onInput", "onSubmit"],
@@ -94,6 +94,21 @@ export function lowerUi(
   const logicDiagnostics: LogicDiagnostic[] = [];
   let propBinding: number | undefined;
   let currentProps: UiProp[] = [];
+  let nullablePropNames = new Set<string>();
+  const localComponentSymbols = new Set<number>();
+  for (const decl of declarations) {
+    const sym = ast.isFunctionDeclaration(decl.declaration) && decl.declaration.name
+      ? checker.getSymbolAtLocation(decl.declaration.name)
+      : ast.isVariableDeclaration(decl.declaration.parent) && ast.isIdentifier(decl.declaration.parent.name)
+        ? checker.getSymbolAtLocation(decl.declaration.parent.name)
+        : undefined;
+    if (sym) localComponentSymbols.add(sym.id);
+  }
+  const allowsNullType = (t: Type): boolean => {
+    if (t.flags & TypeFlags.Any) return false;
+    if (t.flags & TypeFlags.Null) return true;
+    return (t.flags & TypeFlags.Union) !== 0 && checker.typeToString(t).split("|").some(part => part.trim() === "null");
+  };
   const projections = new Map<number, Map<string, LogicExpr>>();
   const translationBindings = new Map<number, { varName: string; namespace: string }>();
   const navigateBindings = new Set<number>();
@@ -205,6 +220,11 @@ export function lowerUi(
         continue;
       }
       const init = attr.initializer;
+      if (key === "children" && category !== "component") {
+        if (init && ast.isJsxExpression(init) && init.expression) children.push(tree(init.expression, lowering));
+        else if (init && jsx(init)) children.push(tree(init, lowering));
+        continue;
+      }
       if (!init) props[key] = { kind: "value", expression: { kind: "booleanLiteral", value: true, type: { kind: "boolean" }, span: span(attr) } };
       else if (ast.isStringLiteral(init)) props[key] = { kind: "value", expression: { kind: "stringLiteral", value: init.text, type: { kind: "string" }, span: span(init) } };
       else if (ast.isJsxExpression(init) && init.expression) props[key] =
@@ -214,15 +234,18 @@ export function lowerUi(
     if ((category === "flow" && name === "For") || (category === "primitive" && name === "VirtualList")) {
       const each = name === "VirtualList" ? props.items : props.each;
       const keyed = props.keyed;
-      if (each?.kind === "value" && each.expression.kind === "arrayLiteral" && keyed?.kind === "value" &&
-          keyed.expression.kind === "arrowFn") checkStaticKeys(tag, each.expression, keyed.expression);
+      const isPositional = keyed?.kind === "value" && keyed.expression.kind === "booleanLiteral" && keyed.expression.value === false;
+      if (each?.kind === "value" && each.expression.kind === "arrayLiteral" && !isPositional) {
+        const selector = keyed?.kind === "value" && keyed.expression.kind === "arrowFn" ? keyed.expression : undefined;
+        checkStaticKeys(tag, each.expression, selector);
+      }
     }
     return { kind: "tag", name, category, componentFile, children, attributes: props, span: range };
   }
 
   function checkStaticKeys(tag: ast.JsxOpeningLikeElement,
-    each: Extract<LogicExpr, { kind: "arrayLiteral" }>, selector: Extract<LogicExpr, { kind: "arrowFn" }>) {
-    const body = selector.body.kind === "expr" ? selector.body.expr : undefined;
+    each: Extract<LogicExpr, { kind: "arrayLiteral" }>, selector?: Extract<LogicExpr, { kind: "arrowFn" }>) {
+    const body = selector?.body.kind === "expr" ? selector.body.expr : undefined;
     const field = body?.kind === "member" ? body.property : undefined;
     const keys = new Set<string | number>();
     for (const { value: item, spread } of each.elements) {
@@ -332,6 +355,22 @@ export function lowerUi(
           report("K128", entry, "merge defaults require statically named values.");
           continue;
         }
+        // Decision 2026-12-22 (F5): merge default on a nullable prop field is a compile error with `??` hint.
+        if (nullablePropNames.has(entry.name.text)) {
+          const defText = original(entry.initializer);
+          const range = span(entry);
+          const { line, character } = source.getLineAndCharacterOfPosition(range.start);
+          diagnostics.push({
+            code: "KLOG0019",
+            level: "error",
+            file,
+            line: line + 1,
+            column: character + 1,
+            span: range,
+            message: `Default value in merge() for nullable prop "${entry.name.text}" is not supported; use \`?? ${defText}\` instead.`,
+          });
+          continue;
+        }
         // Solid's merge searches sources from right to left and falls back on undefined.
         const fallback = lowering.expression(entry.initializer);
         const previous = fields.get(entry.name.text);
@@ -350,8 +389,11 @@ export function lowerUi(
       if (parameter && (!ast.isIdentifier(parameter.name) || declaration.parameters.length > 1)) {
         report("K128", parameter, "Components take a single named props parameter.");
       }
+      nullablePropNames = new Set<string>();
       currentProps = parameter ? checker.getPropertiesOfType(checker.getTypeAtLocation(parameter)).map(prop => {
-        const type = prop.name === "children" ? unknown : lowering.typeFor(checker.getTypeOfSymbolAtLocation(prop, parameter), parameter);
+        const tsType = checker.getTypeOfSymbolAtLocation(prop, parameter);
+        if (allowsNullType(tsType)) nullablePropNames.add(prop.name);
+        const type = prop.name === "children" ? unknown : lowering.typeFor(tsType, parameter);
         return { name: prop.name, type, optional: Boolean(prop.flags & SymbolFlags.Optional) };
       }) : [];
       projections.clear();
@@ -371,8 +413,10 @@ export function lowerUi(
       if (prop) return call(`__kiln_prop_${prop.name}`, [], lowering.type(node), range);
     }
     if (ast.isCallExpression(node)) {
-      const target = symbol(node.expression)?.declarations[0]?.resolve()?.getSourceFile();
-      if (target && (target.fileName.endsWith(".tsx") && target.fileName !== absoluteFile ||
+      const calleeSym = symbol(node.expression);
+      const target = calleeSym?.declarations[0]?.resolve()?.getSourceFile();
+      const sameFileComponent = target?.fileName === absoluteFile && calleeSym !== undefined && localComponentSymbols.has(calleeSym.id);
+      if (target && (sameFileComponent || target.fileName.endsWith(".tsx") && target.fileName !== absoluteFile ||
           program.isSourceFileFromExternalLibrary(target) && !primitiveDeclaration(target.fileName))) {
         report("K128", node.expression, "Calls across the UI boundary require a portable logic export.");
       }

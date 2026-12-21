@@ -2,7 +2,6 @@ package app.kiln.runtime
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.SnapshotMutationPolicy
 import androidx.compose.runtime.derivedStateOf
@@ -11,7 +10,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
 import app.kiln.logic.KilnAbortController
 import app.kiln.logic.KilnAbortSignal
@@ -36,17 +34,46 @@ private class Identity(val value: Any?) {
 }
 fun kilnUiIdentity(value: Any?): Any = Identity(value)
 
-/** UI signals and their flush boundary run on the composition's UI thread. */
+private val depCollector = ThreadLocal<MutableSet<Any>?>()
+private val effectCleanup = ThreadLocal<MutableList<() -> Any?>?>()
+@PublishedApi internal val activeOwner = ThreadLocal<KilnUiOwner?>()
+
+internal interface KilnScheduledEffect {
+    val deps: Set<Any>
+    fun run()
+    fun dispose()
+}
+
+/**
+ * Synchronous UI signal and effect scheduler per decision 2026-12-22 (F1, F2, F3):
+ * - Queued writes commit in a Compose snapshot transaction on flush().
+ * - Dependent createEffect compute/apply and their LIFO cleanups run synchronously inside flush().
+ * - Branch mount/unmount (Show/Switch/For) happens on the next Compose commit.
+ */
 private class UiWrites {
-    val queue = ArrayDeque<() -> Unit>()
+    val queue = ArrayDeque<() -> Any?>()
+    val effects = linkedSetOf<KilnScheduledEffect>()
     var flushing = false
 
     fun flush() {
         if (flushing) return
         flushing = true
         try {
-            while (queue.isNotEmpty()) Snapshot.withMutableSnapshot {
-                while (queue.isNotEmpty()) queue.removeFirst().invoke()
+            while (queue.isNotEmpty()) {
+                val changed = linkedSetOf<Any>()
+                Snapshot.withMutableSnapshot {
+                    while (queue.isNotEmpty()) {
+                        queue.removeFirst().invoke()?.let(changed::add)
+                    }
+                }
+                if (changed.isNotEmpty()) {
+                    val snapshot = effects.toList()
+                    for (effect in snapshot) {
+                        if (effect in effects && effect.deps.any { it in changed }) {
+                            effect.run()
+                        }
+                    }
+                }
             }
         } catch (error: Throwable) {
             queue.clear()
@@ -66,13 +93,19 @@ fun <T> kilnUi_createSignal(initial: T): Pair<() -> T, (Any?) -> Unit> {
         })
     }
     return remember {
-        val read = { state.value }
+        val read: () -> T = {
+            depCollector.get()?.add(state)
+            state.value
+        }
         val write: (Any?) -> Unit = { value ->
             val batch = requireNotNull(writes.get())
             val schedule = batch.queue.isEmpty() && !batch.flushing
             batch.queue.addLast {
+                val previous = state.value
                 @Suppress("UNCHECKED_CAST")
-                state.value = if (value is Function1<*, *>) (value as (T) -> T)(state.value) else value as T
+                val next = if (value is Function1<*, *>) (value as (T) -> T)(previous) else value as T
+                state.value = next
+                if (!equal(previous, next)) state else null
             }
             if (schedule) android.os.Handler(android.os.Looper.getMainLooper()).post { batch.flush() }
         }
@@ -81,19 +114,70 @@ fun <T> kilnUi_createSignal(initial: T): Pair<() -> T, (Any?) -> Unit> {
 }
 
 fun kilnUi_flush() = requireNotNull(writes.get()).flush()
-fun <T> kilnUi_untrack(compute: () -> T): T = Snapshot.withoutReadObservation(compute)
+
+fun <T> kilnUi_untrack(compute: () -> T): T {
+    val saved = depCollector.get()
+    depCollector.set(null)
+    return try {
+        Snapshot.withoutReadObservation(compute)
+    } finally {
+        depCollector.set(saved)
+    }
+}
 
 @Composable
 fun <T> kilnUi_createMemo(compute: () -> T): () -> T {
     val latest = rememberUpdatedState(compute)
-    val memo = remember { derivedStateOf { latest.value() } }
-    return remember { { memo.value } }
+    val memoDeps = remember { linkedSetOf<Any>() }
+    val memo = remember {
+        derivedStateOf {
+            val captured = linkedSetOf<Any>()
+            val saved = depCollector.get()
+            depCollector.set(captured)
+            try {
+                latest.value()
+            } finally {
+                depCollector.set(saved)
+                memoDeps.clear()
+                memoDeps.addAll(captured)
+            }
+        }
+    }
+    return remember {
+        {
+            val value = memo.value
+            depCollector.get()?.addAll(memoDeps)
+            value
+        }
+    }
 }
 
 class KilnUiOwner internal constructor() {
-    internal val cleanups = linkedMapOf<Int, () -> Unit>()
+    internal val cleanups = mutableListOf<() -> Unit>()
+    private var disposed = false
+
+    internal fun register(cleanup: () -> Unit) {
+        if (!disposed) cleanups.add(cleanup)
+    }
+
+    internal fun resetForComposition() {
+        cleanups.clear()
+    }
+
+    fun enter(): KilnUiOwner? {
+        val prev = activeOwner.get()
+        activeOwner.set(this)
+        return prev
+    }
+
+    fun leave(previous: KilnUiOwner?) {
+        activeOwner.set(previous)
+    }
+
     internal fun dispose() {
-        val callbacks = cleanups.values.toList()
+        disposed = true
+        // LIFO order matches Solid 2.0 onCleanup semantics (F2).
+        val callbacks = cleanups.asReversed().toList()
         cleanups.clear()
         callbacks.forEach { it() }
     }
@@ -102,61 +186,102 @@ class KilnUiOwner internal constructor() {
 @Composable
 fun kilnUiOwner(): KilnUiOwner {
     val owner = remember { KilnUiOwner() }
+    owner.resetForComposition()
     DisposableEffect(owner) { onDispose(owner::dispose) }
     return owner
 }
 
 @Composable
 fun KilnUiOwner.cleanup(site: Int, cleanup: () -> Unit) {
-    SideEffect { cleanups[site] = cleanup }
+    register(cleanup)
 }
-
-private val effectCleanup = ThreadLocal<MutableList<() -> Any?>>()
 
 fun kilnUi_onCleanup(cleanup: () -> Unit) {
-    checkNotNull(effectCleanup.get()) { "onCleanup requires a UI owner" }.add(cleanup)
+    val effectList = effectCleanup.get()
+    if (effectList != null) {
+        effectList.add(cleanup)
+        return
+    }
+    val owner = activeOwner.get()
+    if (owner != null) {
+        owner.register(cleanup)
+        return
+    }
+    // Outside a tracking owner (e.g. inside createEffect's apply callback): no-op, matching Solid 2.0 (F2).
 }
 
-private class EffectRead<T>(val value: T, val callbacks: MutableList<() -> Any?>) {
-    override fun equals(other: Any?) = other is EffectRead<*> && equal(value, other.value)
-    override fun hashCode() = Identity(value).hashCode()
-}
+private class EffectNode<T>(
+    var compute: () -> T,
+    var apply: (T) -> Any?,
+) : KilnScheduledEffect {
+    override var deps: Set<Any> = emptySet()
+    private var callbacks = mutableListOf<() -> Any?>()
+    private var disposed = false
+    var initialized = false
 
-private class EffectLifetime {
-    var callbacks = mutableListOf<() -> Any?>()
-    fun dispose() {
-        val active = callbacks
+    override fun run() {
+        if (disposed) return
+        disposeCallbacks()
+        val nextDeps = linkedSetOf<Any>()
+        val registered = mutableListOf<() -> Any?>()
+        val prevDeps = depCollector.get()
+        val prevCleanup = effectCleanup.get()
+        depCollector.set(nextDeps)
+        effectCleanup.set(registered)
+        val value = try {
+            compute()
+        } finally {
+            depCollector.set(prevDeps)
+            effectCleanup.set(prevCleanup)
+        }
+        deps = nextDeps
+        callbacks = registered
+        // Apply runs untracked and without an active onCleanup owner, matching Solid 2.0 (F1, F2).
+        val prevApplyDeps = depCollector.get()
+        val prevApplyCleanup = effectCleanup.get()
+        val prevApplyOwner = activeOwner.get()
+        depCollector.set(null)
+        effectCleanup.set(null)
+        activeOwner.set(null)
+        val returned = try {
+            Snapshot.withoutReadObservation { apply(value) }
+        } finally {
+            depCollector.set(prevApplyDeps)
+            effectCleanup.set(prevApplyCleanup)
+            activeOwner.set(prevApplyOwner)
+        }
+        if (returned is Function0<*>) registered.add(returned)
+    }
+
+    private fun disposeCallbacks() {
+        // LIFO order matches Solid 2.0 (F2).
+        val active = callbacks.asReversed().toList()
         callbacks = mutableListOf()
         active.forEach { it() }
+    }
+
+    override fun dispose() {
+        disposed = true
+        disposeCallbacks()
+        deps = emptySet()
     }
 }
 
 @Composable
 fun <T> kilnUi_createEffect(compute: () -> T, apply: (T) -> Any?) {
-    val latestCompute = rememberUpdatedState(compute)
-    val latestApply = rememberUpdatedState(apply)
-    val life = remember { EffectLifetime() }
-    DisposableEffect(life) { onDispose(life::dispose) }
-    LaunchedEffect(life) {
-        try {
-            snapshotFlow {
-                val registered = mutableListOf<() -> Any?>()
-                effectCleanup.set(registered)
-                try { EffectRead(latestCompute.value(), registered) } finally { effectCleanup.remove() }
-            }.collect { read ->
-                val registered = read.callbacks
-                life.dispose()
-                life.callbacks = registered
-                effectCleanup.set(registered)
-                try {
-                    val result = latestApply.value(read.value)
-                    if (result is Function0<*>) registered.add(result)
-                } finally {
-                    effectCleanup.remove()
-                }
-            }
-        } finally {
-            life.dispose()
+    val node = remember { EffectNode(compute, apply) }
+    node.compute = compute
+    node.apply = apply
+    val batch = requireNotNull(writes.get())
+    DisposableEffect(node) {
+        batch.effects.add(node)
+        if (!node.initialized) {
+            node.initialized = true
+            node.run()
+        }
+        onDispose {
+            batch.effects.remove(node)
+            node.dispose()
         }
     }
 }

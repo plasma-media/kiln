@@ -53,16 +53,20 @@ export function emitComposeUi(module: UiModule, modules: UiModule[], css: CssIr 
       return result;
     };
 
+    function hasOnCleanup(stmts: UiModule["components"][number]["setup"]): boolean {
+      return JSON.stringify(stmts).includes('"kilnUi_onCleanup"');
+    }
+
     function setup(statements: UiModule["components"][number]["setup"], indent: string) {
-      const cleanups = statements.map(stmt => stmt.kind === "expr" && stmt.expr.kind === "call"
-        && stmt.expr.callee.kind === "ident" && stmt.expr.callee.name === "kilnUi_onCleanup" ? stmt.expr.args[0] : undefined);
-      const owner = cleanups.some(Boolean) ? next() : undefined;
-      if (owner) line(indent, `val ${owner} = kilnUiOwner()`);
-      statements.forEach((stmt, index) => {
-        const cleanup = cleanups[index];
-        if (cleanup) line(indent, `${owner}.cleanup(${index}, ${writer.expression(cleanup)})`, stmt.span);
-        else writer.statement(stmt, indent);
-      });
+      const needsOwner = hasOnCleanup(statements);
+      const owner = needsOwner ? next() : undefined;
+      const prevOwner = needsOwner ? next() : undefined;
+      if (owner && prevOwner) {
+        line(indent, `val ${owner} = kilnUiOwner()`);
+        line(indent, `val ${prevOwner} = ${owner}.enter()`);
+      }
+      statements.forEach(stmt => writer.statement(stmt, indent));
+      if (owner && prevOwner) line(indent, `${owner}.leave(${prevOwner})`);
     }
 
     function tree(node: UiNode, indent: string): string {

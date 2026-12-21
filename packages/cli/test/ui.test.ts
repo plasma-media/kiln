@@ -58,7 +58,7 @@ for (const eol of ["\n", "\r\n"]) test(`UI maps authored UTF-16 spans with ${eol
         const mapped = map.findEntry(row, column);
         assert.ok("originalSource" in mapped);
         return [mapped.originalSource, mapped.originalLine, mapped.originalColumn];
-      }), authored.map(column => ["screens/Home.tsx", sourceLine, column]));
+      }), authored.map(column => ["Home.tsx", sourceLine, column]));
     }
   }
 });
@@ -81,6 +81,92 @@ test("diagnoses dialect boundaries and duplicate static keys at authored positio
   assert.deepEqual(k.map(diagnostic => diagnostic.code).sort(), ["K126", "K127", "K128", "K201"]);
   assert.deepEqual(k.map(diagnostic => text.slice(diagnostic.span!.start, diagnostic.span!.end).split(" ")[0]).sort(),
     ["<For", "Dynamic", "Label", "missing"]);
+});
+
+test("KILN-08a-R1 regressions: F2 conditional onCleanup, F4 multiline span, F5 nullable merge, F6 For without selector, F7 primitives, F8 same-file component", context => {
+  const { source, config, out } = prepare(context);
+
+  // F4: multiline nested expression pending(signal) in Trace.tsx maps to line 46, not outer lambda line 43.
+  const baseBuild = build({ config, target: "compose", out });
+  assert.deepEqual(baseBuild.diagnostics, []);
+  const traceKtPath = join(out, "compose/m_screens/m_Trace_2e_tsx/Screen_Trace.kt");
+  const traceLines = readFileSync(traceKtPath, "utf8").split("\n");
+  const traceMap = JSON.parse(readFileSync(traceKtPath + ".map.json", "utf8")) as KotlinSourceMap;
+  const pendingRow = traceLines.findIndex(line => line.includes("pending(signal)"));
+  assert.ok(pendingRow >= 0);
+  const pendingCol = traceLines[pendingRow].indexOf("pending(signal)");
+  const mappedPending = lookupKotlinLocation(traceMap, pendingRow + 1, pendingCol + 1);
+  assert.equal(mappedPending?.file, "screens/Trace.tsx");
+  assert.equal(mappedPending?.line, 46);
+
+  // F2: conditional onCleanup in component body wraps setup with kilnUiOwner().withActive.
+  writeFileSync(source, [
+    'import { Box, onCleanup } from "@plasma-media/kiln-primitives";',
+    'export function Home(props: { active: boolean }) {',
+    '  if (props.active) { onCleanup(() => {}); }',
+    '  return <Box />;',
+    '}',
+  ].join("\n"));
+  const f2 = build({ config, target: "compose", out });
+  assert.deepEqual(f2.diagnostics, []);
+  const f2Kt = readFileSync(join(out, compose), "utf8");
+  assert.match(f2Kt, /kilnUiOwner\(\)/);
+  assert.match(f2Kt, /\.enter\(\)/);
+
+  // F5: merge default on nullable prop is rejected with KLOG0019 and ?? hint.
+  writeFileSync(source, [
+    'import { Box, merge } from "@plasma-media/kiln-primitives";',
+    'export function Home(props: { label?: string | null }) {',
+    '  const m = merge({ label: "fallback" }, props);',
+    '  return <Box title={m.label ?? ""} />;',
+    '}',
+  ].join("\n"));
+  const f5 = build({ config, target: "compose", out });
+  const klog19 = f5.diagnostics.filter(d => d.code === "KLOG0019");
+  assert.equal(klog19.length, 1);
+  assert.match(klog19[0].message, /\?\?/);
+
+  // F6: static duplicate keys in <For> without selector and with keyed={true} both emit K201.
+  writeFileSync(source, [
+    'import { For, Text } from "@plasma-media/kiln-primitives";',
+    'export function Home() {',
+    '  return <><For each={[1, 1]}>{item => <Text>{item}</Text>}</For><For each={[2, 2]} keyed={true}>{item => <Text>{item}</Text>}</For></>;',
+    '}',
+  ].join("\n"));
+  const f6 = build({ config, target: "compose", out });
+  assert.equal(f6.diagnostics.filter(d => d.code === "K201").length, 2);
+
+  // F7: narrowed Class and For.each reject false via tsrs; explicit children prop compiles cleanly.
+  writeFileSync(source, [
+    'import { Box } from "@plasma-media/kiln-primitives";',
+    'import styles from "./Home.module.css";',
+    'export function Home() {',
+    '  return <Box class={[styles.root]} children={<Box />} />;',
+    '}',
+  ].join("\n"));
+  const f7Ok = build({ config, target: "compose", out });
+  assert.deepEqual(f7Ok.diagnostics, []);
+
+  writeFileSync(source, [
+    'import { For, Text } from "@plasma-media/kiln-primitives";',
+    'export function Home() {',
+    '  return <For each={false as any} keyed={(item: number) => item}>{item => <Text>{item()}</Text>}</For>;',
+    '}',
+  ].join("\n"));
+  const f7For = build({ config, target: "compose", out });
+  assert.ok(f7For.diagnostics.length > 0);
+
+  // F8: calling same-file component as plain function emits K128.
+  writeFileSync(source, [
+    'import { Box } from "@plasma-media/kiln-primitives";',
+    'function Sub(props: { label: string }) { return <Box title={props.label} />; }',
+    'export function Home() {',
+    '  Sub({ label: "x" });',
+    '  return <Box />;',
+    '}',
+  ].join("\n"));
+  const f8 = build({ config, target: "compose", out });
+  assert.equal(f8.diagnostics.filter(d => d.code === "K128").length, 1);
 });
 
 test("UI golden Kotlin and Oxc/Solid JavaScript compile from the same fixture", async context => {

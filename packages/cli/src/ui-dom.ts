@@ -47,7 +47,8 @@ export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map
     flow.length ? `import { ${flow.map(name => `${name} as __kiln${name}`).join(", ")} } from "solid-js";` : "",
   ].filter(Boolean);
   const { code, mappings, lines } = mappedEdits(module.source, edits, imports.length ? imports.join("\n") + "\n" : "");
-  const map = buildSourceMapV3(basename(file), [module.file], mappings, lines, [module.source]);
+  // Keep source path relative to the emitted map's directory so Rollup/Vite doesn't duplicate directory segments (F9).
+  const map = buildSourceMapV3(basename(file), [basename(module.file)], mappings, lines, [module.source]);
   outputs.set(file, code + `\n//# sourceMappingURL=${basename(file)}.map\n`);
   outputs.set(`${file}.map`, serialize(map));
   const usesUiHooks = module.imports.some(entry => entry.specifier === "@plasma-media/kiln-primitives" &&

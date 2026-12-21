@@ -18,6 +18,7 @@ fun Screen_Controls(label: String, image: String) {
 @Composable
 internal fun Ui_Controls(__kiln_prop_label: () -> String, __kiln_prop_image: () -> String): List<LayoutNode> {
     val __kiln_value_1 = kilnUiOwner()
+    val __kiln_value_2 = __kiln_value_1.enter()
     val __kiln_destr_1: Pair<() -> Double, (Any?) -> Unit> = kilnUi_createSignal(0.0)
     val count: () -> Double = __kiln_destr_1.first
     val setCount: (Any?) -> Unit = __kiln_destr_1.second
@@ -32,202 +33,203 @@ internal fun Ui_Controls(__kiln_prop_label: () -> String, __kiln_prop_image: () 
     kilnUi_createEffect({  count() }, kilnFn_2@{ value: Double ->
     kilnUi_untrack({  value })
 })
-    __kiln_value_1.cleanup(5, kilnFn_3@{
+    kilnUi_onCleanup(kilnFn_3@{
 
 })
-    val __kiln_value_3 = buildList<LayoutNode> {
-        val __kiln_value_4 = kiln.generated.m_screens.m_Label_2e_tsx.Ui_Label(
+    __kiln_value_1.leave(__kiln_value_2)
+    val __kiln_value_4 = buildList<LayoutNode> {
+        val __kiln_value_5 = kiln.generated.m_screens.m_Label_2e_tsx.Ui_Label(
             __kiln_prop_label = { __kiln_prop_label() },
             __kiln_prop_children = {
-                val __kiln_value_5 = buildList<LayoutNode> {
-                    val __kiln_value_7 = buildList<LayoutNode> {
-                        val __kiln_value_8 = next()
-                        addAll(kilnUiTextNodes(__kiln_value_8))
+                val __kiln_value_6 = buildList<LayoutNode> {
+                    val __kiln_value_8 = buildList<LayoutNode> {
+                        val __kiln_value_9 = next()
+                        addAll(kilnUiTextNodes(__kiln_value_9))
                     }
-                    val __kiln_value_6 = listOf(kilnUiNode("Text", __kilnStyles, listOfNotNull(),
-                        children = __kiln_value_7,
+                    val __kiln_value_7 = listOf(kilnUiNode("Text", __kilnStyles, listOfNotNull(),
+                        children = __kiln_value_8,
                     ))
-                    addAll(__kiln_value_6)
+                    addAll(__kiln_value_7)
                 }
-                __kiln_value_5
+                __kiln_value_6
             },
         )
-        addAll(__kiln_value_4)
-        val __kiln_value_10 = change
-        val __kiln_value_11 = __kiln_prop_label()
-        val __kiln_value_9 = listOf(kilnUiNode("Button", __kilnStyles, listOfNotNull(),
-            onClick = __kiln_value_10,
-            title = __kiln_value_11,
+        addAll(__kiln_value_5)
+        val __kiln_value_11 = change
+        val __kiln_value_12 = __kiln_prop_label()
+        val __kiln_value_10 = listOf(kilnUiNode("Button", __kilnStyles, listOfNotNull(),
+            onClick = __kiln_value_11,
+            title = __kiln_value_12,
             children = emptyList(),
         ))
-        addAll(__kiln_value_9)
-        val __kiln_value_13 = text()
-        val __kiln_value_14 = kilnFn_4@{ value: String ->
+        addAll(__kiln_value_10)
+        val __kiln_value_14 = text()
+        val __kiln_value_15 = kilnFn_4@{ value: String ->
     setText(value)
     kilnUi_flush()
 }
-        val __kiln_value_12 = listOf(kilnUiNode("Input", __kilnStyles, listOfNotNull(),
-            value = __kiln_value_13,
-            onInput = __kiln_value_14,
+        val __kiln_value_13 = listOf(kilnUiNode("Input", __kilnStyles, listOfNotNull(),
+            value = __kiln_value_14,
+            onInput = __kiln_value_15,
             children = emptyList(),
         ))
-        addAll(__kiln_value_12)
-        val __kiln_value_15 = run {
-            val __kiln_value_16 = (count() == 1.0)
-            if (kilnUiTruthy(__kiln_value_16)) return@run key(0) {
-                val __kiln_value_17 = buildList<LayoutNode> {
-                    val __kiln_value_19 = buildList<LayoutNode> {
-                        val __kiln_value_20 = count()
-                        addAll(kilnUiTextNodes(__kiln_value_20))
+        addAll(__kiln_value_13)
+        val __kiln_value_16 = run {
+            val __kiln_value_17 = (count() == 1.0)
+            if (kilnUiTruthy(__kiln_value_17)) return@run key(0) {
+                val __kiln_value_18 = buildList<LayoutNode> {
+                    val __kiln_value_20 = buildList<LayoutNode> {
+                        val __kiln_value_21 = count()
+                        addAll(kilnUiTextNodes(__kiln_value_21))
                     }
-                    val __kiln_value_18 = listOf(kilnUiNode("Text", __kilnStyles, listOfNotNull(),
-                        children = __kiln_value_19,
+                    val __kiln_value_19 = listOf(kilnUiNode("Text", __kilnStyles, listOfNotNull(),
+                        children = __kiln_value_20,
                     ))
-                    addAll(__kiln_value_18)
+                    addAll(__kiln_value_19)
                 }
-                __kiln_value_17
+                __kiln_value_18
             }
-            val __kiln_value_21 = (count() == 2.0)
-            if (kilnUiTruthy(__kiln_value_21)) return@run key(1) {
-                val __kiln_value_22 = buildList<LayoutNode> {
-                    val __kiln_value_24 = buildList<LayoutNode> {
-                        val __kiln_value_25 = next()
-                        addAll(kilnUiTextNodes(__kiln_value_25))
+            val __kiln_value_22 = (count() == 2.0)
+            if (kilnUiTruthy(__kiln_value_22)) return@run key(1) {
+                val __kiln_value_23 = buildList<LayoutNode> {
+                    val __kiln_value_25 = buildList<LayoutNode> {
+                        val __kiln_value_26 = next()
+                        addAll(kilnUiTextNodes(__kiln_value_26))
                     }
-                    val __kiln_value_23 = listOf(kilnUiNode("Text", __kilnStyles, listOfNotNull(),
-                        children = __kiln_value_24,
+                    val __kiln_value_24 = listOf(kilnUiNode("Text", __kilnStyles, listOfNotNull(),
+                        children = __kiln_value_25,
                     ))
-                    addAll(__kiln_value_23)
+                    addAll(__kiln_value_24)
                 }
-                __kiln_value_22
+                __kiln_value_23
             }
-            val __kiln_value_27 = buildList<LayoutNode> {
-                val __kiln_value_28 = __kiln_prop_label()
-                addAll(kilnUiTextNodes(__kiln_value_28))
+            val __kiln_value_28 = buildList<LayoutNode> {
+                val __kiln_value_29 = __kiln_prop_label()
+                addAll(kilnUiTextNodes(__kiln_value_29))
             }
-            val __kiln_value_26 = listOf(kilnUiNode("Text", __kilnStyles, listOfNotNull(),
-                children = __kiln_value_27,
+            val __kiln_value_27 = listOf(kilnUiNode("Text", __kilnStyles, listOfNotNull(),
+                children = __kiln_value_28,
             ))
-            __kiln_value_26
+            __kiln_value_27
         }
-        addAll(__kiln_value_15)
-        val __kiln_value_30 = (count() > 0.0)
-        val __kiln_value_29 = if (kilnUiTruthy(__kiln_value_30)) {
-            val __kiln_value_31 = buildList<LayoutNode> {
-                val __kiln_value_33 = buildList<LayoutNode> {
-                    val __kiln_value_34 = next()
-                    addAll(kilnUiTextNodes(__kiln_value_34))
+        addAll(__kiln_value_16)
+        val __kiln_value_31 = (count() > 0.0)
+        val __kiln_value_30 = if (kilnUiTruthy(__kiln_value_31)) {
+            val __kiln_value_32 = buildList<LayoutNode> {
+                val __kiln_value_34 = buildList<LayoutNode> {
+                    val __kiln_value_35 = next()
+                    addAll(kilnUiTextNodes(__kiln_value_35))
                 }
-                val __kiln_value_32 = listOf(kilnUiNode("Text", __kilnStyles, listOfNotNull(),
-                    children = __kiln_value_33,
+                val __kiln_value_33 = listOf(kilnUiNode("Text", __kilnStyles, listOfNotNull(),
+                    children = __kiln_value_34,
                 ))
-                addAll(__kiln_value_32)
+                addAll(__kiln_value_33)
             }
-            __kiln_value_31
+            __kiln_value_32
         } else {
-            val __kiln_value_36 = buildList<LayoutNode> {
-                val __kiln_value_37 = __kiln_prop_label()
-                addAll(kilnUiTextNodes(__kiln_value_37))
+            val __kiln_value_37 = buildList<LayoutNode> {
+                val __kiln_value_38 = __kiln_prop_label()
+                addAll(kilnUiTextNodes(__kiln_value_38))
             }
-            val __kiln_value_35 = listOf(kilnUiNode("Text", __kilnStyles, listOfNotNull(),
-                children = __kiln_value_36,
+            val __kiln_value_36 = listOf(kilnUiNode("Text", __kilnStyles, listOfNotNull(),
+                children = __kiln_value_37,
             ))
-            __kiln_value_35
+            __kiln_value_36
         }
-        addAll(__kiln_value_29)
-        val __kiln_value_39 = count()
-        val __kiln_value_38 = if (kilnUiTruthy(__kiln_value_39)) {
-            key(kilnUiIdentity(__kiln_value_39)) {
-                val __kiln_value_40 = buildList<LayoutNode> {
-                    val __kiln_value_42 = buildList<LayoutNode> {
-                        val __kiln_value_44 = __kiln_prop_image()
-                        val __kiln_value_45 = __kiln_prop_label()
-                        val __kiln_value_43 = listOf(kilnUiNode("Image", __kilnStyles, listOfNotNull(),
-                            src = __kiln_value_44,
-                            alt = __kiln_value_45,
+        addAll(__kiln_value_30)
+        val __kiln_value_40 = count()
+        val __kiln_value_39 = if (kilnUiTruthy(__kiln_value_40)) {
+            key(kilnUiIdentity(__kiln_value_40)) {
+                val __kiln_value_41 = buildList<LayoutNode> {
+                    val __kiln_value_43 = buildList<LayoutNode> {
+                        val __kiln_value_45 = __kiln_prop_image()
+                        val __kiln_value_46 = __kiln_prop_label()
+                        val __kiln_value_44 = listOf(kilnUiNode("Image", __kilnStyles, listOfNotNull(),
+                            src = __kiln_value_45,
+                            alt = __kiln_value_46,
                             children = emptyList(),
                         ))
-                        addAll(__kiln_value_43)
+                        addAll(__kiln_value_44)
                     }
-                    val __kiln_value_41 = listOf(kilnUiNode("Overlay", __kilnStyles, listOfNotNull(),
-                        children = __kiln_value_42,
+                    val __kiln_value_42 = listOf(kilnUiNode("Overlay", __kilnStyles, listOfNotNull(),
+                        children = __kiln_value_43,
                     ))
-                    addAll(__kiln_value_41)
+                    addAll(__kiln_value_42)
                 }
-                __kiln_value_40
+                __kiln_value_41
             }
         } else {
             emptyList()
         }
-        addAll(__kiln_value_38)
-        val __kiln_value_47 = buildList<LayoutNode> {
-            val __kiln_value_49 = mutableListOf<Double>(1.0, 2.0)
-            val __kiln_value_50 = { item: Double -> item }
-            val __kiln_value_48 = if (__kiln_value_49.isNullOrEmpty()) {
+        addAll(__kiln_value_39)
+        val __kiln_value_48 = buildList<LayoutNode> {
+            val __kiln_value_50 = mutableListOf<Double>(1.0, 2.0)
+            val __kiln_value_51 = { item: Double -> item }
+            val __kiln_value_49 = if (__kiln_value_50.isNullOrEmpty()) {
                 emptyList()
             } else {
-                kilnUiFor(__kiln_value_49, { __item, __index -> __kiln_value_50(__item) }, fallback = {
+                kilnUiFor(__kiln_value_50, { __item, __index -> __kiln_value_51(__item) }, fallback = {
                     emptyList()
                 }) { __item, __index ->
                     val item = __item
-                    val __kiln_value_52 = buildList<LayoutNode> {
-                        val __kiln_value_53 = item()
-                        addAll(kilnUiTextNodes(__kiln_value_53))
+                    val __kiln_value_53 = buildList<LayoutNode> {
+                        val __kiln_value_54 = item()
+                        addAll(kilnUiTextNodes(__kiln_value_54))
                     }
-                    val __kiln_value_51 = listOf(kilnUiNode("Text", __kilnStyles, listOfNotNull(),
-                        children = __kiln_value_52,
+                    val __kiln_value_52 = listOf(kilnUiNode("Text", __kilnStyles, listOfNotNull(),
+                        children = __kiln_value_53,
                     ))
-                    __kiln_value_51
+                    __kiln_value_52
                 }
             }
-            addAll(__kiln_value_48)
-            val __kiln_value_55 = mutableListOf<Double>(5.0, 6.0)
-            val __kiln_value_54 = if (__kiln_value_55.isNullOrEmpty()) {
+            addAll(__kiln_value_49)
+            val __kiln_value_56 = mutableListOf<Double>(5.0, 6.0)
+            val __kiln_value_55 = if (__kiln_value_56.isNullOrEmpty()) {
                 emptyList()
             } else {
-                kilnUiFor(__kiln_value_55, { __item, __index -> kilnUiIdentity(__item) }, fallback = {
+                kilnUiFor(__kiln_value_56, { __item, __index -> kilnUiIdentity(__item) }, fallback = {
                     emptyList()
                 }) { __item, __index ->
                     val item = __item()
-                    val __kiln_value_57 = buildList<LayoutNode> {
-                        val __kiln_value_58 = item
-                        addAll(kilnUiTextNodes(__kiln_value_58))
+                    val __kiln_value_58 = buildList<LayoutNode> {
+                        val __kiln_value_59 = item
+                        addAll(kilnUiTextNodes(__kiln_value_59))
                     }
-                    val __kiln_value_56 = listOf(kilnUiNode("Text", __kilnStyles, listOfNotNull(),
-                        children = __kiln_value_57,
+                    val __kiln_value_57 = listOf(kilnUiNode("Text", __kilnStyles, listOfNotNull(),
+                        children = __kiln_value_58,
                     ))
-                    __kiln_value_56
+                    __kiln_value_57
                 }
             }
-            addAll(__kiln_value_54)
-            val __kiln_value_60 = mutableListOf<Double>(3.0, 4.0)
-            val __kiln_value_59 = if (__kiln_value_60.isNullOrEmpty()) {
+            addAll(__kiln_value_55)
+            val __kiln_value_61 = mutableListOf<Double>(3.0, 4.0)
+            val __kiln_value_60 = if (__kiln_value_61.isNullOrEmpty()) {
                 emptyList()
             } else {
-                kilnUiFor(__kiln_value_60, { __item, __index -> __index }, fallback = {
+                kilnUiFor(__kiln_value_61, { __item, __index -> __index }, fallback = {
                     emptyList()
                 }) { __item, __index ->
                     val item = __item
                     val index = __index()
-                    val __kiln_value_62 = buildList<LayoutNode> {
-                        val __kiln_value_63 = (item() + index)
-                        addAll(kilnUiTextNodes(__kiln_value_63))
+                    val __kiln_value_63 = buildList<LayoutNode> {
+                        val __kiln_value_64 = (item() + index)
+                        addAll(kilnUiTextNodes(__kiln_value_64))
                     }
-                    val __kiln_value_61 = listOf(kilnUiNode("Text", __kilnStyles, listOfNotNull(),
-                        children = __kiln_value_62,
+                    val __kiln_value_62 = listOf(kilnUiNode("Text", __kilnStyles, listOfNotNull(),
+                        children = __kiln_value_63,
                     ))
-                    __kiln_value_61
+                    __kiln_value_62
                 }
             }
-            addAll(__kiln_value_59)
+            addAll(__kiln_value_60)
         }
-        val __kiln_value_46 = listOf(kilnUiNode("Scroll", __kilnStyles, listOfNotNull(),
-            children = __kiln_value_47,
+        val __kiln_value_47 = listOf(kilnUiNode("Scroll", __kilnStyles, listOfNotNull(),
+            children = __kiln_value_48,
         ))
-        addAll(__kiln_value_46)
+        addAll(__kiln_value_47)
     }
-    val __kiln_value_2 = listOf(kilnUiNode("FocusGroup", __kilnStyles, listOfNotNull(),
-        children = __kiln_value_3,
+    val __kiln_value_3 = listOf(kilnUiNode("FocusGroup", __kilnStyles, listOfNotNull(),
+        children = __kiln_value_4,
     ))
-    return __kiln_value_2
+    return __kiln_value_3
 }
