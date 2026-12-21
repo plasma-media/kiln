@@ -95,3 +95,18 @@ test("reports missing CSS imports with one-based UTF-16 positions across CRLF an
     rmSync(copy, { recursive: true, force: true });
   }
 });
+
+test("reports UTF-16 columns after Cyrillic and emoji with CRLF and BOM", () => {
+  const copy = mkdtempSync(resolve(tmpdir(), "kiln-crlf-"));
+  try {
+    cpSync(resolve(fixtures, "basic"), copy, { recursive: true });
+    writeFileSync(resolve(copy, "src/screens/Home.tsx"),
+      '\ufeff// BOM\r\nexport function Home() { const text = "Ё😀"; const invalid: string = 123; return <Box />; }\r\n');
+    const diagnostic = analyze(resolve(copy, "kiln.config.json")).diagnostics.find(d => d.code === "KFR0001");
+    assert.ok(diagnostic);
+    assert.equal(diagnostic.line, 2);
+    assert.equal(diagnostic.column, 52);
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
+  }
+});
