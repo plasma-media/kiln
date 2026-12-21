@@ -5,6 +5,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
@@ -22,13 +24,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.LineBreak
-import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection as ComposeDirection
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -58,6 +58,13 @@ data class KilnText(
 internal data class PreparedText(val intrinsic: LayoutIntrinsic, val modifier: Modifier)
 
 private val collapsible = Regex("[ \\t\\r\\n\\u000c]+")
+// Inter 4.1 static faces share these hhea and OS/2 sTypo metrics.
+private data class CssLineBox(val height: Float, val size: Float) {
+    val ascent = 1984f * size / 2048
+    val descent = 494f * size / 2048
+    val baseline = ascent + (height - ascent - descent) / 2
+}
+
 private val lineBreaks = Regex("\\r\\n?|\\n")
 
 @Composable
@@ -82,7 +89,7 @@ internal fun KilnText.prepare(direction: ComposeDirection, clip: Boolean, intera
         val style = TextStyle(
             fontFamily = fontFamily, fontWeight = FontWeight(weight), fontSize = size.sp,
             fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal,
-            fontSynthesis = FontSynthesis.Style, lineHeight = lineHeight?.sp ?: TextUnit.Unspecified,
+            fontSynthesis = FontSynthesis.Style,
             letterSpacing = letterSpacing.sp, color = color, textAlign = align,
             fontFeatureSettings = if (tabular) "tnum" else null,
             textDecoration = if (underline) TextDecoration.Underline else TextDecoration.None,
@@ -90,12 +97,11 @@ internal fun KilnText.prepare(direction: ComposeDirection, clip: Boolean, intera
                 LineBreak.Simple.copy(wordBreak = LineBreak.WordBreak.Phrase)
             } else LineBreak.Simple,
             platformStyle = PlatformTextStyle(includeFontPadding = false),
-            lineHeightStyle = LineHeightStyle(
-                LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None, LineHeightStyle.Mode.Fixed,
-            ),
         )
+        val lineBox = with(density) { lineHeight?.let { CssLineBox(it.sp.toPx(), size.sp.toPx()) } }
         val softWrap = whiteSpace != KilnWhiteSpace.Nowrap
-        val paragraph = ParagraphIntrinsics(input.text, style, annotations = emptyList(), density = density, fontFamilyResolver = resolver)
+        val paragraph = ParagraphIntrinsics(input.text, style, annotations = emptyList(), density = density,
+            fontFamilyResolver = resolver, placeholders = emptyList(), softWrap = softWrap)
         val limit = maxLines ?: Int.MAX_VALUE
         val truncation = if ((clip || maxLines != null) && ellipsis) TextOverflow.Ellipsis else TextOverflow.Visible
         fun measure(width: Int?) = measurer.measure(
@@ -114,13 +120,28 @@ internal fun KilnText.prepare(direction: ComposeDirection, clip: Boolean, intera
         }
         val intrinsic = LayoutIntrinsic(
             min.toDouble() / density.density, paragraph.maxIntrinsicWidth.toDouble() / density.density,
-            { width -> measureDp(width).size.height.toDouble() / density.density },
-            { width -> measureDp(width).firstBaseline.toDouble() / density.density },
+            { width ->
+                val result = measureDp(width)
+                (lineBox?.let { result.lineCount * it.height } ?: result.size.height.toFloat()).toDouble() / density.density
+            },
+            { width -> (lineBox?.baseline ?: measureDp(width).firstBaseline).toDouble() / density.density },
         )
         val semantics = if (interactive) Modifier.semantics { text = input } else Modifier
         PreparedText(intrinsic, semantics.drawWithCache {
             val result = measure(ceil(size.width).toInt())
-            onDrawBehind { drawText(result) }
+            onDrawBehind {
+                if (lineBox == null) drawText(result)
+                else for (line in 0 until result.lineCount) {
+                    val offset = lineBox.baseline + line * lineBox.height - result.getLineBaseline(line)
+                    translate(top = offset) {
+                        clipRect(left = -Float.MAX_VALUE, right = Float.MAX_VALUE,
+                            top = if (line == 0) -Float.MAX_VALUE else result.getLineTop(line),
+                            bottom = if (line == result.lineCount - 1) Float.MAX_VALUE else result.getLineBottom(line)) {
+                            drawText(result)
+                        }
+                    }
+                }
+            }
         })
     }
 }
