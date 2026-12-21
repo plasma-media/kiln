@@ -176,6 +176,8 @@ importers:
         specifier: 7.1.0
         version: 7.1.0
 
+  fixtures/basic: {}
+
   fixtures/web-app:
     dependencies:
       '@plasma-media/kiln-runtime-web':
