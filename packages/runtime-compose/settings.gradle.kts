@@ -12,3 +12,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "kiln-runtime-compose"
+includeBuild("../runtime-logic")

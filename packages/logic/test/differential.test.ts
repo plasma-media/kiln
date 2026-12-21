@@ -105,8 +105,8 @@ describe("logic compiler differential suite (62 positive fixtures)", () => {
           "./gradlew",
           [
             "-p",
-            "packages/runtime-compose",
-            "testDebugUnitTest",
+            "packages/runtime-logic",
+            "test",
             "--tests",
             "app.kiln.logic.LogicDifferentialTest",
             `-Dkiln.logic.diff.out=${diffOut}`,
