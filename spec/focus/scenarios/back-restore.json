@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "id": "back-restore",
   "description": "Back восстанавливает запись, ключ, прокрутку и колонку после регистрации цели.",
   "sources": [

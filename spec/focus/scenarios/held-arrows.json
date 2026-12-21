@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "id": "held-arrows",
   "description": "Удержание Right заменяет pending несмонтированной карточки; Up уходит в другой ряд, удержание Up упирается в верхнюю границу, старый callback игнорируется.",
   "sources": [

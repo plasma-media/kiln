@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "id": "poster-reflow",
   "description": "При раскрытии меняются layout и hit-test соседей, ID и фокус стабильны.",
   "sources": [

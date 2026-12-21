@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "id": "shelf-memory-clamp",
   "description": "Повторный вход при удалённом ключе зажимает прежний индекс к последней карточке.",
   "sources": [

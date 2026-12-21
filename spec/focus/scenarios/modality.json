@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "id": "modality",
   "description": "Движение мыши и тап скрывают кант. D-pad продолжает с сохранённого якоря.",
   "sources": [

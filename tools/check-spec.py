@@ -106,9 +106,9 @@ def validate_schema(value, schema, root, path):
         need("maximum" not in schema or value <= schema["maximum"], f"{path}: выше максимума")
 
 
-def load_schema(path):
+def load_schema(path, version=1):
     schema = read(path)
-    need(type(schema.get("version")) is int and schema["version"] == 1, f"{path.name}: версия схемы")
+    need(type(schema.get("version")) is int and schema["version"] == version, f"{path.name}: версия схемы")
     return schema
 
 
@@ -251,7 +251,7 @@ def references(record):
 
 def check_focus():
     focus = SPEC / "focus"
-    schema = load_schema(focus / "scenario.schema.json")
+    schema = load_schema(focus / "scenario.schema.json", version=2)
     scenarios = sorted((focus / "scenarios").glob("*.json"))
     seen = set()
     for path in scenarios:

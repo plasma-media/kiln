@@ -1,0 +1,269 @@
+{
+  "version": 2,
+  "id": "loading-retains-focus",
+  "description": "Промежуточный снимок сохраняет фокус и pending до авторитетной публикации.",
+  "sources": [
+    "../contract.md"
+  ],
+  "screen": {
+    "units": "dp",
+    "geometry": "Прямоугольники нормализованных сцен. Начало контента 112 dp и верх 28 dp (ДС §2); шаг X = ширина + CardGap; шаг Y = PosterHeight + PosterCaptionGap + CaptionHeight + CardGap. Прямоугольник постера здесь — область layout/hit-test картинки; внешний запас для K2 из RowEdgeH/V, проверка paint отдельно.",
+    "zones": {
+      "rail": {
+        "route": "home",
+        "scope": "page",
+        "kind": "rail",
+        "targets": [
+          "home/rail/home/button"
+        ],
+        "edges": {
+          "right": "first"
+        }
+      },
+      "first": {
+        "route": "home",
+        "scope": "page",
+        "kind": "shelf",
+        "targets": [
+          "home/first/a/poster",
+          "home/first/b/poster",
+          "home/first/c/poster"
+        ],
+        "edges": {
+          "left": "rail",
+          "down": "next"
+        }
+      },
+      "next": {
+        "route": "home",
+        "scope": "page",
+        "kind": "shelf",
+        "targets": [
+          "home/next/d/poster",
+          "home/next/e/poster",
+          "home/next/f/poster"
+        ],
+        "edges": {
+          "left": "rail",
+          "up": "first"
+        }
+      }
+    },
+    "targets": [
+      {
+        "id": "home/rail/home/button",
+        "route": "home",
+        "zone": "rail",
+        "key": "home",
+        "control": "button",
+        "rect": [
+          0,
+          28,
+          72,
+          40
+        ]
+      },
+      {
+        "id": "home/first/a/poster",
+        "route": "home",
+        "zone": "first",
+        "key": "a",
+        "control": "poster",
+        "rect": [
+          112,
+          28,
+          112,
+          168
+        ]
+      },
+      {
+        "id": "home/first/b/poster",
+        "route": "home",
+        "zone": "first",
+        "key": "b",
+        "control": "poster",
+        "rect": [
+          242,
+          28,
+          112,
+          168
+        ]
+      },
+      {
+        "id": "home/first/c/poster",
+        "route": "home",
+        "zone": "first",
+        "key": "c",
+        "control": "poster",
+        "rect": [
+          372,
+          28,
+          112,
+          168
+        ]
+      },
+      {
+        "id": "home/next/d/poster",
+        "route": "home",
+        "zone": "next",
+        "key": "d",
+        "control": "poster",
+        "rect": [
+          112,
+          252,
+          112,
+          168
+        ]
+      },
+      {
+        "id": "home/next/e/poster",
+        "route": "home",
+        "zone": "next",
+        "key": "e",
+        "control": "poster",
+        "rect": [
+          242,
+          252,
+          112,
+          168
+        ]
+      },
+      {
+        "id": "home/next/f/poster",
+        "route": "home",
+        "zone": "next",
+        "key": "f",
+        "control": "poster",
+        "rect": [
+          372,
+          252,
+          112,
+          168
+        ],
+        "initiallyMounted": false
+      }
+    ]
+  },
+  "initial": {
+    "focus": "home/next/d/poster",
+    "modality": "dpad",
+    "focusVisible": true,
+    "scope": "page",
+    "epoch": 1,
+    "rowMemory": {
+      "first": "home/first/b/poster"
+    }
+  },
+  "steps": [
+    {
+      "event": {
+        "type": "arrow",
+        "direction": "right"
+      },
+      "expect": {
+        "focus": "home/next/e/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "column": 1
+      }
+    },
+    {
+      "event": {
+        "type": "arrow",
+        "direction": "right",
+        "repeat": true,
+        "generation": 1
+      },
+      "expect": {
+        "focus": "home/next/e/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "column": 1,
+        "pending": "home/next/f/poster",
+        "epoch": 1,
+        "generation": 1
+      }
+    },
+    {
+      "event": {
+        "type": "snapshot",
+        "revision": 1,
+        "rows": {
+          "first": [
+            "home/first/a/poster",
+            "home/first/b/poster",
+            "home/first/c/poster"
+          ],
+          "next": [
+            "home/next/d/poster",
+            "home/next/e/poster"
+          ]
+        },
+        "rowOrder": [
+          "first",
+          "next"
+        ],
+        "loading": true
+      },
+      "expect": {
+        "focus": "home/next/e/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "pending": "home/next/f/poster",
+        "revision": 1,
+        "scrollAnchor": "home/next/e/poster"
+      }
+    },
+    {
+      "event": {
+        "type": "placed",
+        "target": "home/next/f/poster",
+        "epoch": 1,
+        "revision": 0,
+        "generation": 1
+      },
+      "expect": {
+        "focus": "home/next/e/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "pending": "home/next/f/poster",
+        "revision": 1
+      }
+    },
+    {
+      "event": {
+        "type": "snapshot",
+        "revision": 2,
+        "rows": {
+          "first": [
+            "home/first/a/poster",
+            "home/first/b/poster",
+            "home/first/c/poster"
+          ],
+          "next": [
+            "home/next/d/poster",
+            "home/next/e/poster",
+            "home/next/f/poster"
+          ]
+        },
+        "rowOrder": [
+          "first",
+          "next"
+        ]
+      },
+      "expect": {
+        "focus": "home/next/f/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "pending": null,
+        "revision": 2,
+        "scrollAnchor": "home/next/f/poster"
+      }
+    }
+  ]
+}

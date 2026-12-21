@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "id": "load-while-focused",
   "description": "Догрузка хвоста сохраняет якорь. Замена показанных ключей ждёт ухода.",
   "sources": [

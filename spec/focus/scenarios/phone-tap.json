@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "id": "phone-tap",
   "description": "Тап по основной кнопке на телефоне выполняет одно действие без D-pad канта.",
   "sources": [

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "version": 1,
+  "version": 2,
   "description": "Trace ввода и ожидаемое состояние после каждого события.",
   "type": "object",
   "required": [
@@ -14,7 +14,7 @@
   ],
   "properties": {
     "version": {
-      "const": 1
+      "const": 2
     },
     "id": {
       "type": "string",
@@ -384,6 +384,9 @@
                   "forced": {
                     "type": "boolean"
                   },
+                  "loading": {
+                    "type": "boolean"
+                  },
                   "rowOrder": {
                     "type": "array",
                     "items": {
@@ -482,6 +485,16 @@
                     "type": "string",
                     "pattern": "^[^/]+/[^/]+/[^/]+/[^/]+$"
                   }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": ["type", "target", "leaving"],
+                "properties": {
+                  "type": { "const": "targetState" },
+                  "target": { "type": "string", "pattern": "^[^/]+/[^/]+/[^/]+/[^/]+$" },
+                  "leaving": { "type": "boolean" }
                 },
                 "additionalProperties": false
               },
