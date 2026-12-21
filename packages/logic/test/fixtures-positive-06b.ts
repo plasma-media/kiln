@@ -407,7 +407,7 @@ export function run(): string {
     id: "86_str_case_root_and_locale_compare",
     source: `
 export function run(): string {
-  const words: string[] = ["banana", "Apple", "cherry", "apple"];
+  const words: string[] = ["Banana", "Apple", "cherry", "apple"];
   const sorted = words.toSorted((a, b) => a.localeCompare(b));
   return [
     "Hello МиР".toLowerCase(),
@@ -419,7 +419,7 @@ export function run(): string {
   ].join("|");
 }
 `,
-    expected: "hello мир|HELLO МИР|Apple,apple,banana,cherry|0|-1|1",
+    expected: "hello мир|HELLO МИР|Apple,apple,Banana,cherry|0|-1|1",
   },
   {
     id: "87_str_at_substring_repeat",
