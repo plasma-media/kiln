@@ -89,6 +89,12 @@ internal fun paintStyle(values: Map<String, String>) = KilnPaint(
     background = values["background-color"].color(Color.Transparent),
     borders = edges { KilnBorder(values["border-$it-color"].color(Color.Black),
         if (values["border-$it-style"] == "dashed") KilnBorderStyle.Dashed else KilnBorderStyle.Solid) },
+    radius = KilnCorners(
+        values["border-top-left-radius"].length() ?: LayoutLength(),
+        values["border-top-right-radius"].length() ?: LayoutLength(),
+        values["border-bottom-right-radius"].length() ?: LayoutLength(),
+        values["border-bottom-left-radius"].length() ?: LayoutLength(),
+    ),
     opacity = values["opacity"].number(1.0).toFloat(),
 )
 
@@ -111,3 +117,65 @@ internal fun textStyle(text: KilnText, values: Map<String, String>) = text.copy(
         else -> KilnWhiteSpace.Normal
     },
 )
+
+private fun ease(value: String): KilnEasing = when (value) {
+    "linear" -> KilnEasing.Linear
+    "ease-in" -> KilnEasing.EaseIn
+    "ease-out" -> KilnEasing.EaseOut
+    "ease-in-out" -> KilnEasing.EaseInOut
+    else -> Regex("cubic-bezier\\(([^)]+)\\)").matchEntire(value)?.groupValues?.get(1)
+        ?.split(',')?.mapNotNull { it.trim().toDoubleOrNull() }
+        ?.takeIf { it.size == 4 }?.let { KilnEasing(it[0], it[1], it[2], it[3]) }
+        ?: KilnEasing.Ease
+}
+
+private fun time(value: String): Double = if (value.endsWith("ms")) value.removeSuffix("ms").number()
+    else value.removeSuffix("s").number() * 1000
+
+private fun nullableLength(from: LayoutLength?, to: LayoutLength?, fraction: Double): LayoutLength? =
+    if (from != null && to != null) interpolateLength(from, to, fraction) else if (fraction < 1.0) from else to
+
+private val width = KilnLonghand({ it.layout.width }, { frame, value -> frame.copy(layout = frame.layout.copy(width = value)) }, ::nullableLength)
+private val height = KilnLonghand({ it.layout.height }, { frame, value -> frame.copy(layout = frame.layout.copy(height = value)) }, ::nullableLength)
+private val opacity = KilnLonghand({ it.paint.opacity }, { frame, value -> frame.copy(paint = frame.paint.copy(opacity = value)) },
+    { from, to, progress -> interpolateNumber(from.toDouble(), to.toDouble(), progress).toFloat() })
+private val background = KilnLonghand({ it.paint.background }, { frame, value -> frame.copy(paint = frame.paint.copy(background = value)) }, ::interpolateColor)
+private val transitionLonghands = mapOf("width" to width, "height" to height, "opacity" to opacity, "background-color" to background)
+
+private fun transitionValues(value: String) = value.split(Regex(",(?![^()]*\\))")).map(String::trim)
+
+@androidx.compose.runtime.Composable
+internal fun uiAnimatedStyle(target: KilnStyleFrame, values: Map<String, String>, reduced: Boolean): KilnStyleFrame {
+    val properties = values["transition-property"]?.let(::transitionValues).orEmpty()
+    val durations = transitionValues(values["transition-duration"] ?: "0ms")
+    val delays = transitionValues(values["transition-delay"] ?: "0ms")
+    val timingFunctions = transitionValues(values["transition-timing-function"] ?: "ease")
+    val timeline = androidx.compose.runtime.remember(properties, durations, delays, timingFunctions) {
+        val timings = buildMap {
+            properties.forEachIndexed { index, property ->
+                val timing = KilnTiming(time(durations[index % durations.size]), time(delays[index % delays.size]),
+                    ease(timingFunctions[index % timingFunctions.size]))
+                for (key in if (property == "all") transitionLonghands.keys else listOf(property)) {
+                    transitionLonghands[key]?.let { put(key, it.transition(timing)) }
+                }
+            }
+        }
+        timings.values.takeIf { it.isNotEmpty() }?.let { KilnAnimatedStyle(target, transitions = it.toList(), now = 0.0) }
+    } ?: return target
+    val current = androidx.compose.runtime.remember(timeline) { androidx.compose.runtime.mutableStateOf(target) }
+    androidx.compose.runtime.LaunchedEffect(timeline, target, reduced) {
+        fun update(time: Long) {
+            val now = time / 1_000_000.0
+            timeline.update(target, now, reduced)
+            current.value = timeline.sample(now)
+        }
+        androidx.compose.runtime.withFrameNanos(::update)
+        var running = !reduced
+        while (running) androidx.compose.runtime.withFrameNanos { time ->
+            val now = time / 1_000_000.0
+            current.value = timeline.sample(now)
+            running = timeline.needsFrames(now)
+        }
+    }
+    return if (reduced) target else current.value
+}

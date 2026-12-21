@@ -303,7 +303,7 @@ export function analyze(configPath: string): FrontendResult {
         }
 
         const cssBindings = new Map<number, string>();
-        const uiDeclarations: { name: string; exported: boolean; declaration: ComponentDecl }[] = [];
+        const uiDeclarations: { name: string; exported: boolean; exportName?: string; declaration: ComponentDecl }[] = [];
         const classExpressions: { expression: ast.Expression; attribute: JsxNode["attributes"][number] }[] = [];
 
         function collectJsx(node: ast.Node, roots: JsxNode[]) {
@@ -373,7 +373,7 @@ export function analyze(configPath: string): FrontendResult {
             node.forEachChild(checkAdapter);
           }
           checkAdapter(declaration.body);
-          if (!usesDeferredAdapter) uiDeclarations.push({ name: name?.text ?? "default", exported: Boolean(exported || defaultExport), declaration });
+          if (!usesDeferredAdapter) uiDeclarations.push({ name: name?.text ?? "default", exported: Boolean(exported || defaultExport), exportName: defaultExport ? "default" : exported?.name, declaration });
           if (exported || defaultExport) module.components.push({ name: name?.text ?? "default", span: span(declaration), props, roots });
         }
 

@@ -7,6 +7,9 @@ root.dataset.kilnRuntimeVersion = kilnRuntimeVersion;
 if (import.meta.env.VITE_KILN_CONTRACTS) {
   const { mountContracts } = await import("./contracts.tsx");
   mountContracts(root);
+} else if (import.meta.env.VITE_KILN_UI) {
+  const { mountUi } = await import("./ui.tsx");
+  mountUi(root);
 } else {
   const Home = screens["screens/Home.tsx#Home"];
   render(() => <Home label="Kiln" />, root);

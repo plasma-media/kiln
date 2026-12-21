@@ -224,6 +224,10 @@ importers:
       '@plasma-media/kiln-logic':
         specifier: workspace:*
         version: link:../logic
+    devDependencies:
+      '@solidjs/compiler':
+        specifier: 2.0.5
+        version: 2.0.5
 
   packages/css-compiler: {}
 

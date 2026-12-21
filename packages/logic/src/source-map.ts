@@ -85,7 +85,17 @@ export function buildSourceMapV3(
 export function lookupKotlinLocation(
   map: KotlinSourceMap,
   kotlinLine: number,
+  kotlinColumn?: number,
 ): { file: string; line: number; column: number } | undefined {
+  if (map.mappings.some(entry => entry.kotlinColumn !== undefined)) {
+    const entry = map.mappings.filter(entry =>
+      kotlinLine >= entry.kotlinLine && kotlinLine <= (entry.kotlinEndLine ?? entry.kotlinLine)
+      && (kotlinColumn === undefined ||
+        (kotlinLine > entry.kotlinLine || kotlinColumn >= (entry.kotlinColumn ?? 1)) &&
+        (kotlinLine < (entry.kotlinEndLine ?? entry.kotlinLine) || kotlinColumn < (entry.kotlinEndColumn ?? Infinity))))
+      .sort((a, b) => (b.kotlinColumn ?? 1) - (a.kotlinColumn ?? 1))[0];
+    return entry && { file: entry.sourceFile, line: entry.sourceLine, column: entry.sourceColumn };
+  }
   let best: KotlinSourceMapEntry | undefined;
   for (const entry of map.mappings) {
     if (entry.kotlinLine === kotlinLine) {

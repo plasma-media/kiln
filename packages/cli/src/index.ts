@@ -8,7 +8,7 @@ import { analyze, contains, primitiveTypeUrls, readConfig, relativePath, type Di
 import { compareText, serialize, type JsxNode, type ProjectIr } from "@plasma-media/kiln-ir";
 import { cssSpecUrls, emitCssWithMap } from "@plasma-media/kiln-css-compiler";
 import { emitJsModule, emitKotlinModule } from "@plasma-media/kiln-logic";
-import { emitComposeUi } from "./ui-compose.ts";
+import { emitComposeUi, identifier, uiPackage } from "./ui-compose.ts";
 import { domUiPath, emitDomUi } from "./ui-dom.ts";
 import { emitRoutes } from "./routes.ts";
 import { emitTranslations } from "./translations.ts";
@@ -36,11 +36,6 @@ interface BuildOptions {
 export function formatDiagnostic(diagnostic: Diagnostic): string {
   const { file, line, column, level, code, message } = diagnostic;
   return `${file}:${line}:${column}: ${level} ${code}: ${message}`;
-}
-
-export function identifier(name: string): string {
-  return Array.from(name, char => /^[A-Za-z0-9]$/.test(char)
-    ? char : `_${char.codePointAt(0)!.toString(16)}_`).join("");
 }
 
 function countNodes(roots: JsxNode[]): number {
@@ -71,7 +66,7 @@ function generate(ir: ProjectIr, target: Target, css?: FrontendResult["css"], so
       if (compiled) {
         if (target === "dom") {
           const binding = `screen${entries.length}`;
-          imports.push(`import { ${compiled.name} as ${binding} } from "./${domUiPath(module.file)}";`);
+          imports.push(`import { ${compiled.exportName ?? compiled.name} as ${binding} } from "./${domUiPath(module.file)}";`);
           entries.push(`  ${JSON.stringify(`${module.file}#${component.name}`)}: ${binding},`);
         }
         continue;
@@ -102,6 +97,7 @@ function generate(ir: ProjectIr, target: Target, css?: FrontendResult["css"], so
     }
   }
   if (target === "dom") {
+    if (outputs.has("dom/ui-defaults.css")) imports.unshift('import "./dom/ui-defaults.css";');
     outputs.set("index.tsx", [...imports, "", "export const screens = {", ...entries, "};", ""].join("\n"));
   }
   return outputs;
@@ -225,8 +221,7 @@ export function build(options: BuildOptions): { diagnostics: Diagnostic[]; manif
     const module = ir.modules.find(module => module.file === component.file);
     const screen = module?.components.find(item => item.name === component.name);
     if (!module || !screen) return undefined;
-    const namespace = module.file.split("/").map(segment => "m_" + identifier(segment));
-    return `kiln.generated.${namespace.join(".")}.Screen_${identifier(screen.name)}`;
+    return `${uiPackage(module.file)}.Screen_${identifier(screen.name)}`;
   });
   if (options.target === "dom") {
     if (translations?.locales.length) outputs.set("index.tsx", outputs.get("index.tsx")! + 'export * from "./translations.mjs";\n');

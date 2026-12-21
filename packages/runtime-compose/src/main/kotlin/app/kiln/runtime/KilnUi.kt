@@ -15,6 +15,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
@@ -31,10 +32,28 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import app.kiln.logic.kilnToString
 
+class KilnUiFocus(
+    groups: Map<String, FocusGroup>,
+    targets: List<FocusTarget>,
+    route: String,
+    clear: () -> Unit,
+) {
+    internal val targets = targets.associateBy { it.id }
+    private val published = targets.associateBy { it.id }.toMutableMap()
+    internal fun update(target: FocusTarget) {
+        if (published.put(target.id, target) != target) controller.updateTarget(target)
+    }
+    internal val actions = mutableMapOf<String, () -> Unit>()
+    val controller = KilnFocus(groups, targets, route, clear, activate = { id, _ -> actions[id]?.invoke() })
+}
+
+val LocalKilnUiFocus = compositionLocalOf<KilnUiFocus?> { null }
 val LocalKilnImage = compositionLocalOf<@Composable (String) -> Painter?> { { null } }
 
 class KilnElementRef(private val requester: FocusRequester) {
@@ -46,7 +65,9 @@ data class KilnUiRule(val className: String, val state: String, val media: Map<S
 @Composable
 fun kilnUiMount(nodes: List<LayoutNode>) {
     val id = remember { Any() }
-    KilnLayout(LayoutNode(id, style = LayoutStyle(direction = FlexDirection.Column), children = nodes))
+    val host = LocalKilnUiFocus.current
+    val modifier = if (host == null) Modifier else Modifier.kilnFocusHost(host.controller)
+    KilnLayout(LayoutNode(id, style = LayoutStyle(direction = FlexDirection.Column), children = nodes), modifier)
 }
 
 @Composable
@@ -79,11 +100,14 @@ fun kilnUiNode(
     modal: Boolean? = null,
 ): LayoutNode {
     val key = remember { Any() }
+    val focusHost = LocalKilnUiFocus.current
+    val target = if (tag == "Button") focusHost?.targets?.get(id) else null
     val config = LocalConfiguration.current
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
     var focused by remember { mutableStateOf(false) }
+    val reduced = !android.animation.ValueAnimator.areAnimatorsEnabled()
     val styles = buildMap {
         for (rule in rules) {
             if (rule.className !in classes) continue
@@ -91,7 +115,7 @@ fun kilnUiNode(
                 val number = bound.removeSuffix("px").toDoubleOrNull()
                 val size = if (feature.endsWith("width")) config.screenWidthDp else config.screenHeightDp
                 when {
-                    number == null -> feature == "prefers-reduced-motion" && bound == "no-preference"
+                    number == null -> feature == "prefers-reduced-motion" && (bound == "reduce") == reduced
                     feature.startsWith("min-") -> size >= number
                     else -> size <= number
                 }
@@ -101,7 +125,8 @@ fun kilnUiNode(
                 "disabled" -> disabled == true
                 "hover" -> hovered && disabled != true
                 "active" -> pressed && disabled != true
-                "focus", "focus-visible" -> focused && disabled != true
+                "focus" -> focused && disabled != true
+                "focus-visible" -> focused && disabled != true && (target == null || focusHost?.controller?.focusVisible == true)
                 else -> false
             }
             if (active) putAll(rule.values)
@@ -126,7 +151,17 @@ fun kilnUiNode(
         }
     }
     when (tag) {
-        "Button" -> modifier = modifier.clickable(interaction, null, enabled = disabled != true, role = Role.Button) { onClick?.invoke() }
+        "Button" -> if (focusHost != null && target != null) {
+            SideEffect {
+                focusHost.update(target.copy(disabled = disabled == true))
+                if (onClick == null) focusHost.actions.remove(target.id) else focusHost.actions[target.id] = onClick
+            }
+            DisposableEffect(focusHost, target.id) { onDispose { focusHost.actions.remove(target.id) } }
+            modifier = modifier.kilnFocusTarget(focusHost.controller, target.id, requester).semantics {
+                role = Role.Button
+                onClick { if (disabled == true) false else { focusHost.actions[target.id]?.invoke(); true } }
+            }
+        } else modifier = modifier.clickable(interaction, null, enabled = disabled != true, role = Role.Button) { onClick?.invoke() }
         "FocusGroup" -> modifier = modifier.kilnFocusGroup()
         "Overlay" -> if (modal == true) modifier = modifier.kilnFocusGroup()
     }
@@ -136,9 +171,10 @@ fun kilnUiNode(
         tag == "Button" && children.isEmpty() && title != null -> KilnText(title, 16f)
         else -> null
     }?.let { textStyle(it, styles) }
+    val frame = uiAnimatedStyle(KilnStyleFrame(style, paint, text), styles, reduced)
     val image = if (tag == "Image" && src != null) LocalKilnImage.current(src) else null
-    return LayoutNode(key, style, if (text == null && tag != "Scroll") children else emptyList(), modifier = modifier,
-        text = text, paint = paint, interactive = disabled != true) {
+    return LayoutNode(key, frame.layout, if (text == null && tag != "Scroll") children else emptyList(), modifier = modifier,
+        text = frame.text, paint = frame.paint, interactive = disabled != true) {
         when (tag) {
             "Input" -> BasicTextField(value.orEmpty(), { onInput?.invoke(it) }, enabled = disabled != true,
                 singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),

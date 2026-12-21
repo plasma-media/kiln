@@ -33,8 +33,8 @@ export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map
     edits.push({ start: entry.start, end: entry.end, text });
   }
   const used = new Set(module.edits.map(edit => edit.text));
-  const bindings = primitives.filter(name => used.has(`__kiln${name}`));
-  const flow = flowTags.filter(name => used.has(`__kiln${name}`));
+  const bindings = [...primitives, "For"].filter(name => used.has(`__kiln${name}`));
+  const flow = flowTags.filter(name => name !== "For" && used.has(`__kiln${name}`));
   const imports = [
     bindings.length ? `import { ${bindings.map(name => `${name} as __kiln${name}`).join(", ")} } from ${JSON.stringify(relativeImport(file, "dom/ui-primitives.tsx"))};` : "",
     flow.length ? `import { ${flow.map(name => `${name} as __kiln${name}`).join(", ")} } from "solid-js";` : "",
@@ -43,7 +43,10 @@ export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map
   const map = buildSourceMapV3(basename(file), [module.file], mappings, lines, [module.source]);
   outputs.set(file, code + `\n//# sourceMappingURL=${basename(file)}.map\n`);
   outputs.set(`${file}.map`, serialize(map));
-  if (bindings.length) outputs.set("dom/ui-primitives.tsx", domPrimitives);
+  if (bindings.length) {
+    outputs.set("dom/ui-primitives.tsx", domPrimitives);
+    outputs.set("dom/ui-defaults.css", uiDefaults);
+  }
 }
 
 // Retain authored UTF-16 columns through replacements, including CRLF.
@@ -81,14 +84,21 @@ function mappedEdits(source: string, edits: UiEdit[], prefix: string) {
   return { code: chunks.join(""), mappings, lines: genLine + 1 };
 }
 
-const domPrimitives = `import { omit, onCleanup } from "solid-js";
+const uiDefaults = `@layer kiln-ui-defaults {
+  :where([data-kiln-ui]) { box-sizing: border-box; }
+  :where([data-kiln-ui="box"], [data-kiln-ui="focus"]) { display: flex; }
+}
+`;
+
+const domPrimitives = `import "./ui-defaults.css";
+import { For as SolidFor, createMemo, omit, onCleanup, untrack } from "solid-js";
 import { Dynamic } from "@solidjs/web";
 
-export function Box(props) { return <div {...props} />; }
+export function Box(props) { return <div data-kiln-ui="box" {...props} />; }
 export function Text(props) {
-  return <Dynamic component={props.heading ? "h" + props.heading : "span"} {...omit(props, "heading")} />;
+  return <Dynamic data-kiln-ui="" component={props.heading ? "h" + props.heading : "span"} {...omit(props, "heading")} />;
 }
-export function Image(props) { return <img alt="" {...props} />; }
+export function Image(props) { return <img data-kiln-ui="" alt="" {...props} />; }
 export function Button(props) {
   const active = new Set();
   onCleanup(() => { for (const controller of active) controller.abort(); active.clear(); });
@@ -105,22 +115,51 @@ export function Button(props) {
       throw error;
     }
   }
-  return <button type="button" {...omit(props, "onClick")} onClick={activate}>{props.children ?? props.title}</button>;
+  let mounted;
+  onCleanup(() => mounted?.removeEventListener("kiln-activate", activate));
+  function mount(element) {
+    mounted = element;
+    element.addEventListener("kiln-activate", activate);
+    untrack(() => props.ref?.(element));
+  }
+  return <button data-kiln-ui="" type="button" {...omit(props, "onClick", "ref")} ref={mount}
+    onClick={event => { if (!event.defaultPrevented) activate(); }}>
+    {props.children ?? props.title}
+  </button>;
 }
 export function Input(props) {
-  return <input {...omit(props, "onInput", "onSubmit")}
+  return <input data-kiln-ui="" {...omit(props, "onInput", "onSubmit")}
     onInput={event => props.onInput?.(event.currentTarget.value)}
     onKeyDown={event => {
       if (event.key === "Enter" && !event.isComposing) props.onSubmit?.(event.currentTarget.value);
     }} />;
 }
 export function Scroll(props) {
-  return <div {...omit(props, "direction")} style={{ overflowX: props.direction === "horizontal" ? "auto" : "hidden",
+  return <div data-kiln-ui="" {...omit(props, "direction")} style={{ overflowX: props.direction === "horizontal" ? "auto" : "hidden",
     overflowY: props.direction === "horizontal" ? "hidden" : "auto" }} />;
 }
 export function Overlay(props) {
-  return <div {...omit(props, "modal")} role={props.modal ? "dialog" : undefined} aria-modal={props.modal || undefined}
+  return <div data-kiln-ui="" {...omit(props, "modal")} role={props.modal ? "dialog" : undefined} aria-modal={props.modal || undefined}
     style={{ position: "absolute", inset: 0 }} />;
 }
-export function FocusGroup(props) { return <div role="group" {...props} />; }
+export function FocusGroup(props) { return <div data-kiln-ui="focus" role="group" {...props} />; }
+export function For(props) {
+  const each = createMemo(() => {
+    const items = props.each;
+    if (!items || props.keyed === false) return items;
+    const keys = new Set();
+    for (const item of items) {
+      const key = typeof props.keyed === "function" ? props.keyed(item) : item;
+      if (keys.has(key)) {
+        console.error("K201: duplicate list key");
+        return [];
+      }
+      keys.add(key);
+    }
+    return items;
+  });
+  const keyed = untrack(() => props.keyed);
+  const children = untrack(() => props.children);
+  return <SolidFor each={each()} keyed={keyed} fallback={props.fallback}>{children}</SolidFor>;
+}
 `;

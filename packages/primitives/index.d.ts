@@ -34,7 +34,8 @@ export function flush(): void;
 export function createEffect<T>(compute: () => T, apply: (value: T) => void | (() => void)): void;
 export function onCleanup(cleanup: () => void): void;
 export function omit<T, K extends keyof T>(props: T, ...keys: K[]): Omit<T, K>;
-export function merge<T, U>(defaults: T, props: U): Omit<T, keyof U> & U;
+export function merge<T, U>(defaults: T, props: U): Omit<T, keyof U> & Omit<U, keyof T> &
+  { [K in keyof T & keyof U]-?: T[K] | Exclude<U[K], undefined> };
 export function Show<T>(props: { when: T; fallback?: Children; keyed: true; children?: Children | ((value: NonNullable<T>) => Children) }): Element;
 export function Show<T>(props: { when: T; fallback?: Children; keyed?: false; children?: Children | ((value: Accessor<NonNullable<T>>) => Children) }): Element;
 export function Switch(props: { fallback?: Children; children?: Children }): Element;

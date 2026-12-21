@@ -38,6 +38,7 @@ export type UiNode =
 export interface UiComponent {
   name: string;
   exported: boolean;
+  exportName?: string;
   props: UiProp[];
   setup: LogicStmt[];
   body: UiNode;
@@ -61,7 +62,7 @@ const jsx = (node: ast.Node): node is ast.JsxElement | ast.JsxSelfClosingElement
 
 export function lowerUi(
   program: Program, checker: Checker, input: LogicSourceInput, fileName: (path: string) => string,
-  declarations: { name: string; exported: boolean; declaration: ComponentDecl }[],
+  declarations: { name: string; exported: boolean; exportName?: string; declaration: ComponentDecl }[],
   cssBindings: Map<number, string>,
   diagnostics: Diagnostic[],
 ): UiModule | undefined {
@@ -159,8 +160,7 @@ export function lowerUi(
     const declaredFile = declaration?.getSourceFile().fileName;
     const declaredPrimitive = declaredFile?.endsWith(".d.ts") && (primitives as readonly string[]).includes(name);
     const declaredFlow = declaredFile?.endsWith(".d.ts") && (flowTags as readonly string[]).includes(name);
-    const nativeFixture = name === "div" && ast.isIdentifier(tag.tagName);
-    const category = declaredPrimitive || nativeFixture ? "primitive" : declaredFlow ? "flow" : "component";
+    const category = declaredPrimitive ? "primitive" : declaredFlow ? "flow" : "component";
     const componentFile = category === "component" && declaredFile?.endsWith(".tsx") ? fileName(declaredFile) : undefined;
     const staticComponent = componentFile && declaration && (ast.isFunctionDeclaration(declaration) ||
       ast.isVariableDeclaration(declaration) && declaration.initializer &&
@@ -168,7 +168,7 @@ export function lowerUi(
     if (category === "component" && !staticComponent) {
       report("K126", tag.tagName, "JSX tag must resolve to a primitive or a function component.");
     }
-    if (category !== "component" && !nativeFixture) {
+    if (category !== "component") {
       const rendered = `__kiln${name}`;
       edit(tag.tagName, rendered);
       if (ast.isJsxElement(node)) edit(node.closingElement.tagName, rendered);
@@ -204,7 +204,7 @@ export function lowerUi(
       if (each?.kind === "value" && each.expression.kind === "arrayLiteral" && keyed?.kind === "value" &&
           keyed.expression.kind === "arrowFn") checkStaticKeys(tag, each.expression, keyed.expression);
     }
-    return { kind: "tag", name: nativeFixture ? "Box" : name, category, componentFile, children, attributes: props, span: range };
+    return { kind: "tag", name, category, componentFile, children, attributes: props, span: range };
   }
 
   function checkStaticKeys(tag: ast.JsxOpeningLikeElement,
@@ -287,7 +287,7 @@ export function lowerUi(
   }
 
   const logic = lowerLogicFragments(program, checker, input, fileName, logicDiagnostics, lowering => {
-    for (const { name, exported, declaration } of declarations) lowering.scope(() => {
+    for (const { name, exported, exportName, declaration } of declarations) lowering.scope(() => {
       const parameter = declaration.parameters[0];
       propBinding = parameter && checker.getSymbolAtLocation(parameter.name)?.id;
       if (parameter && (!ast.isIdentifier(parameter.name) || declaration.parameters.length > 1)) {
@@ -299,7 +299,7 @@ export function lowerUi(
       }) : [];
       projections.clear();
       const { setup, body } = functionBody(declaration.body!, lowering);
-      components.push({ name, exported, props: currentProps, setup, body, span: span(declaration) });
+      components.push({ name, exported, exportName, props: currentProps, setup, body, span: span(declaration) });
     });
   }, (node, lowering) => {
     const range = span(node);
@@ -328,7 +328,10 @@ export function lowerUi(
       }
     }
   }, type => {
-    const alias = type.getAliasSymbol();
+    const alias = type.getAliasSymbol() ?? type.getSymbol();
+    if (alias?.name === "ElementRef" && primitiveDeclaration(alias.declarations[0]?.resolve()?.getSourceFile().fileName)) {
+      return { kind: "record", id: "KilnElementRef", name: "KilnElementRef", typeArgs: [], fields: [] };
+    }
     if (alias?.name === "Setter" && primitiveDeclaration(alias.declarations[0]?.resolve()?.getSourceFile().fileName)) {
       return { kind: "function", typeParams: [], params: [{ name: "value", type: unknown, optional: false }],
         returnType: { kind: "void" }, async: false };

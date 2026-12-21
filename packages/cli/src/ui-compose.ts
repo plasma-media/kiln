@@ -2,7 +2,10 @@ import type { CssIr } from "@plasma-media/kiln-css-compiler";
 import { emitKotlinModule, kotlinPackageForModule, ktIdent, type KotlinFragments, type LogicExpr } from "@plasma-media/kiln-logic";
 import { serialize } from "@plasma-media/kiln-ir";
 import type { UiModule, UiNode, UiValue } from "@plasma-media/kiln-frontend";
-import { identifier } from "./index.ts";
+export function identifier(name: string): string {
+  return Array.from(name, char => /^[A-Za-z0-9]$/.test(char)
+    ? char : `_${char.codePointAt(0)!.toString(16)}_`).join("");
+}
 
 export const uiPackage = (file: string) => "kiln.generated." + file.split("/").map(segment => "m_" + identifier(segment)).join(".");
 const string = (value: string) => JSON.stringify(value).replaceAll("$", "\\$");
@@ -43,6 +46,18 @@ export function emitComposeUi(module: UiModule, modules: UiModule[], css: CssIr 
       line(indent, "}");
       return result;
     };
+
+    function setup(statements: UiModule["components"][number]["setup"], indent: string) {
+      const cleanups = statements.map(stmt => stmt.kind === "expr" && stmt.expr.kind === "call"
+        && stmt.expr.callee.kind === "ident" && stmt.expr.callee.name === "kilnUi_onCleanup" ? stmt.expr.args[0] : undefined);
+      const owner = cleanups.some(Boolean) ? next() : undefined;
+      if (owner) line(indent, `val ${owner} = kilnUiOwner()`);
+      statements.forEach((stmt, index) => {
+        const cleanup = cleanups[index];
+        if (cleanup) line(indent, `${owner}.cleanup(${index}, ${writer.expression(cleanup)})`, stmt.span);
+        else writer.statement(stmt, indent);
+      });
+    }
 
     function tree(node: UiNode, indent: string): string {
       if (node.kind === "fragment") return fragment(node.children, indent);
@@ -92,7 +107,7 @@ export function emitComposeUi(module: UiModule, modules: UiModule[], css: CssIr 
           const cb = children.length === 1 && children[0].kind === "callback" ? children[0] : undefined;
           if (!cb) return fragment(children, pad);
           cb.parameters.forEach((param, index) => line(pad, `val ${ktIdent(param.name)} = ${values[index] ?? "null"}`, param.span));
-          for (const statement of cb.setup) writer.statement(statement, pad);
+          setup(cb.setup, pad);
           return tree(cb.body, pad);
         };
 
@@ -135,7 +150,9 @@ export function emitComposeUi(module: UiModule, modules: UiModule[], css: CssIr 
           line(indent, `val ${result} = if (${each}.isNullOrEmpty()) {`, node.span);
           line(indent + "    ", fallback(node.attributes.fallback, indent + "    "));
           line(indent, "} else {");
-          line(indent + "    ", `kilnUiFor(${each}, { __item, __index -> ${keyExpression} }) { __item, __index ->`);
+          line(indent + "    ", `kilnUiFor(${each}, { __item, __index -> ${keyExpression} }, fallback = {`);
+          line(indent + "        ", fallback(node.attributes.fallback, indent + "        "));
+          line(indent + "    ", "}) { __item, __index ->");
           const pad = indent + "        ";
           const children = renderChild(node.children,
             [positional || selector ? "__item" : "__item()", positional ? "__index()" : "__index"], pad);
@@ -174,7 +191,8 @@ export function emitComposeUi(module: UiModule, modules: UiModule[], css: CssIr 
       return result;
     }
 
-    const rules = (css?.modules ?? []).flatMap(sheet => sheet.rules.filter(rule => rule.phase === "normal").flatMap(rule =>
+    const ownStyles = new Set(module.imports.flatMap(item => item.css ? [item.css] : []));
+    const rules = (css?.modules ?? []).filter(sheet => ownStyles.has(sheet.file)).flatMap(sheet => sheet.rules.filter(rule => rule.phase === "normal").flatMap(rule =>
       rule.selectors.map(selector => ({ rule, selector }))));
     const priority = [...(css?.statePriority ?? [])].reverse();
     rules.sort((a, b) => priority.indexOf(a.selector.state) - priority.indexOf(b.selector.state)
@@ -207,7 +225,7 @@ export function emitComposeUi(module: UiModule, modules: UiModule[], css: CssIr 
       }
       line("", "@Composable");
       line("", `internal fun Ui_${name}(${parameters(true)}): List<LayoutNode> {`, component.span);
-      for (const stmt of component.setup) writer.statement(stmt, "    ");
+      setup(component.setup, "    ");
       const result = tree(component.body, "    ");
       line("    ", `return ${result}`);
       line("", "}");
@@ -215,7 +233,7 @@ export function emitComposeUi(module: UiModule, modules: UiModule[], css: CssIr 
   };
 
   const kt = emitKotlinModule(module.logic, { packageName, fileName, fragments: { imports, render } });
-  const path = `compose/${packageName.replaceAll(".", "/")}/${fileName}`;
+  const path = `compose/${packageName.slice("kiln.generated.".length).replaceAll(".", "/")}/${fileName}`;
   outputs.set(path, kt.code);
   outputs.set(`${path}.map.json`, serialize(kt.sourceMap));
 }

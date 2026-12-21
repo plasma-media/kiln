@@ -41,9 +41,10 @@ function createProject(context: TestContext, logicSource: string, extraConfig: R
     "utf8",
   );
   writeFileSync(join(src, "calc.ts"), logicSource, "utf8");
+  writeFileSync(join(src, "ui.d.ts"), 'declare function Box(props: { children?: number }): JSX.Element;');
   writeFileSync(
     join(src, "Screen.tsx"),
-    `import { doubleVal } from "./calc";\nexport function Home() { const v = doubleVal(3); return <div>{v}</div>; }\n`,
+    `import { doubleVal } from "./calc";\nexport function Home() { const v = doubleVal(3); return <Box>{v}</Box>; }\n`,
     "utf8",
   );
   return dir;

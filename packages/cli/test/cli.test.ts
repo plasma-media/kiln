@@ -58,6 +58,7 @@ test("deleting a source removes its outputs and keeps unrelated files", context 
 
   rmSync(join(inputs, "src/model"), { recursive: true });
   rmSync(join(inputs, "src/routes"), { recursive: true });
+  rmSync(join(inputs, "src/logic.d.ts"));
   const empty = compile();
   assert.equal(empty.status, 0, empty.stderr);
   assert.deepEqual(JSON.parse(readFileSync(join(out, "ir.json"), "utf8")).modules, []);
