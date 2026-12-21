@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { SourceMap } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -14,6 +15,7 @@ import {
   resolveKotlinStackTrace,
   type KotlinSourceMap,
 } from "../src/index.ts";
+import { ktIdent } from "../src/emit-kotlin.ts";
 import { POSITIVE_FIXTURES } from "./fixtures-positive.ts";
 import { NEGATIVE_FIXTURES } from "./fixtures-negative.ts";
 import {
@@ -25,9 +27,9 @@ import {
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../../..");
 
-describe("logic compiler negative profile fixtures (61)", () => {
+describe("logic compiler negative profile fixtures (65)", () => {
   it("rejects every forbidden construct with expected diagnostic code and UTF-16 position", () => {
-    assert.ok(NEGATIVE_FIXTURES.length >= 60);
+    assert.ok(NEGATIVE_FIXTURES.length >= 65);
     for (const fx of NEGATIVE_FIXTURES) {
       const files: Record<string, string> = { ...(fx.extraFiles ?? {}), [`${fx.id}.ts`]: fx.source };
       const res = analyzeLogicSources(files);
@@ -42,9 +44,9 @@ describe("logic compiler negative profile fixtures (61)", () => {
   });
 });
 
-describe("logic compiler differential suite (134 positive fixtures)", () => {
-  it("executes all 134 fixtures in Node and matches expected outputs", async () => {
-    assert.ok(POSITIVE_FIXTURES.length >= 134);
+describe("logic compiler differential suite (149 positive fixtures)", () => {
+  it("executes all 149 fixtures in Node and matches expected outputs", async () => {
+    assert.ok(POSITIVE_FIXTURES.length >= 149);
     const workDir = mkdtempSync(join(tmpdir(), "kiln-diff-node-"));
     try {
       const jsOut = join(workDir, "js");
@@ -192,5 +194,76 @@ export function parseTitle(raw: string): string {
     const goldenJs = readFileSync(join(here, "golden/golden.mjs"), "utf8");
     assert.equal(kt.code, goldenKt);
     assert.equal(js.code, goldenJs);
+  });
+});
+
+describe("KILN-06-fix2 targeted unit tests (F1, F6, F10)", () => {
+  it("F1: ktIdent is bijective across collision-prone identifier pairs and keywords", () => {
+    const alphabet = ["_", "d", "$", "0", "1"];
+    const seen = new Map<string, string>();
+    const gen = (prefix: string, maxLen: number) => {
+      if (prefix.length > 0 && !/^[0-9]/.test(prefix)) {
+        const mapped = ktIdent(prefix);
+        assert.ok(!mapped.includes("$"), `ktIdent(${JSON.stringify(prefix)}) must not contain $: ${mapped}`);
+        const prev = seen.get(mapped);
+        assert.equal(prev, undefined, `Collision: ktIdent(${JSON.stringify(prefix)}) === ktIdent(${JSON.stringify(prev)}) === ${mapped}`);
+        seen.set(mapped, prefix);
+      }
+      if (prefix.length >= maxLen) return;
+      for (const ch of alphabet) gen(prefix + ch, maxLen);
+    };
+    gen("", 5);
+    const extraPairs = [
+      "$_", "__d_", "__d__", "$0", "__d0", "$1", "__d1", "$$", "__d__d", "$__d", "__d$",
+      "_$", "___d", "__$", "____d", "val", "var", "in", "object", "when", "fun",
+    ];
+    for (const id of extraPairs) {
+      const mapped = ktIdent(id);
+      const prev = seen.get(mapped);
+      if (prev !== undefined) assert.equal(prev, id, `Collision on ${id} vs ${prev}`);
+      else seen.set(mapped, id);
+    }
+    assert.ok(seen.size > 2000);
+  });
+
+  it("F6: JS source map maps every inserted kilnThrowIfAborted to its own await, including multiline callbacks", () => {
+    const source = `import { delay, withAbort } from "@kiln/logic";
+export async function run(s: AbortSignal): Promise<void> {
+  await delay(1);
+  await withAbort(s, async (): Promise<void> => {
+    await delay(2);
+  });
+}`;
+    const file = "map_multiline.ts";
+    const analysis = analyzeLogicSources({ [file]: source });
+    assert.deepEqual(analysis.tsDiagnostics, []);
+    assert.deepEqual(analysis.diagnostics, []);
+    const js = emitJsModule(analysis.ir.modules[0], { sourcePath: file, sourceContent: source });
+    const map = new SourceMap({ ...js.sourceMap, sourceRoot: "", sourcesContent: js.sourceMap.sourcesContent ?? [] });
+    const hits: Array<{ line: number; col: number }> = [];
+    for (const [lineIdx, lineText] of js.code.split("\n").entries()) {
+      const col = lineText.indexOf("if (__kiln_signal)");
+      if (col === -1) continue;
+      const entry = map.findEntry(lineIdx, col);
+      assert.ok("originalLine" in entry && "originalColumn" in entry, `Missing source map entry at line ${lineIdx + 1}`);
+      hits.push({ line: entry.originalLine + 1, col: entry.originalColumn + 1 });
+    }
+    assert.deepEqual(hits, [
+      { line: 3, col: 3 },
+      { line: 5, col: 5 },
+      { line: 4, col: 3 },
+    ]);
+  });
+
+  it("F10: KLOG0019 suggests ?? <default> for nullable defaults", () => {
+    const src = `type Row = { title?: string | null };
+export function f(item: Row): string | null {
+  const { title = "d" } = item;
+  return title;
+}`;
+    const res = analyzeLogicSources({ "f10.ts": src });
+    assert.equal(res.diagnostics.length, 1);
+    assert.equal(res.diagnostics[0].code, "KLOG0019");
+    assert.ok(res.diagnostics[0].message.includes('?? "d"'), `Expected hint '?? "d"' in ${res.diagnostics[0].message}`);
   });
 });

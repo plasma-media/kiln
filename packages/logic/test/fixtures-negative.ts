@@ -69,4 +69,8 @@ export const NEGATIVE_FIXTURES: NegativeFixture[] = [
   { id: "59_bigint_type_klog0018", source: `export function f(x: bigint): number {\n  return 1;\n}`, code: "KLOG0018", line: 1, column: 22 },
   { id: "60_symbol_type_klog0018", source: `export function f(x: symbol): number {\n  return 1;\n}`, code: "KLOG0018", line: 1, column: 22 },
   { id: "61_promise_then_chain", source: `import { delay } from "@kiln/logic";\nexport function f() {\n  return delay(1).then(() => 1);\n}`, code: "KLOG0015", line: 3, column: 10 },
+  { id: "62_destr_obj_default_nullable", source: `type Row = { x?: string | null };\nexport function f(r: Row): string | null {\n  const { x = "d" } = r;\n  return x;\n}`, code: "KLOG0019", line: 3, column: 11 },
+  { id: "63_destr_arr_default_nullable", source: `export function f(xs: (string | null)[]): string | null {\n  const [a = "d"] = xs;\n  return a;\n}`, code: "KLOG0019", line: 2, column: 10 },
+  { id: "64_param_default_nullable", source: `export function f(x: string | null = "d"): string | null {\n  return x;\n}`, code: "KLOG0019", line: 1, column: 19 },
+  { id: "65_arrow_param_default_nullable", source: `export const f = (x: number | null = 0): number | null => x;`, code: "KLOG0019", line: 1, column: 19 },
 ];

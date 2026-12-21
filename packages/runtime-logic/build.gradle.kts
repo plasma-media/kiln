@@ -20,7 +20,17 @@ abstract class GenerateLogicDiff : Exec() {
 }
 
 val generateLogicDiffSources = tasks.register<GenerateLogicDiff>("generateLogicDiffSources") {
-    inputs.files(fileTree("../logic/src"), fileTree("../logic/test"))
+    inputs.files(
+        fileTree("../logic/src"),
+        fileTree("../logic/test"),
+        file("../logic/package.json"),
+        fileTree("../ir/src"),
+        file("../ir/package.json"),
+        fileTree("../runtime-web/src"),
+        file("../runtime-web/package.json"),
+        file("../../package.json"),
+        file("../../pnpm-lock.yaml"),
+    )
     destination.set(logicDiffOutput)
     commandLine(
         "node",

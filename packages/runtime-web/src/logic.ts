@@ -111,7 +111,10 @@ export function delay(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-export async function withAbort<T>(signal: AbortSignal, fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
+export async function withAbort<T>(
+  signal: AbortSignal,
+  fn: (signal: AbortSignal, __kiln_signal?: AbortSignal) => Promise<T>,
+): Promise<T> {
   if (signal.aborted) {
     throw new KilnAbortError(typeof signal.reason === "string" ? signal.reason : "Aborted");
   }
@@ -123,7 +126,7 @@ export async function withAbort<T>(signal: AbortSignal, fn: (signal: AbortSignal
       reject(new KilnAbortError(typeof signal.reason === "string" ? signal.reason : "Aborted"));
     };
     signal.addEventListener("abort", onAbort, { once: true });
-    fn(signal).then(
+    fn(signal, signal).then(
       value => {
         signal.removeEventListener("abort", onAbort);
         if (!settled) {
@@ -184,29 +187,119 @@ export function kilnCheckAbort<T>(value: T, signal: AbortSignal | null | undefin
   return value;
 }
 
-export function kilnDeferred<T>(promise: Promise<T>): Promise<T> {
-  promise.catch(err => {
-    if (!isKilnAbortError(err)) {
-      queueMicrotask(() => {
-        throw err;
-      });
+const deferredControllers = new WeakMap<Promise<unknown>, AbortController>();
+
+export function kilnLaunch<T>(
+  parentSignal: AbortSignal | null | undefined,
+  fn: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const controller = new AbortController();
+  let onParentAbort: (() => void) | null = null;
+  if (parentSignal) {
+    if (parentSignal.aborted) {
+      controller.abort(parentSignal.reason);
+    } else {
+      onParentAbort = () => controller.abort(parentSignal.reason);
+      parentSignal.addEventListener("abort", onParentAbort, { once: true });
     }
-  });
+  }
+  const p = fn(controller.signal);
+  deferredControllers.set(p, controller);
+  const cleanup = () => {
+    if (parentSignal && onParentAbort) {
+      parentSignal.removeEventListener("abort", onParentAbort);
+      onParentAbort = null;
+    }
+  };
+  p.then(cleanup, cleanup);
+  return p;
+}
+
+export function kilnDeferred<T>(promise: Promise<T>): Promise<T> {
+  promise.catch(() => {});
   return promise;
 }
 
 export async function kilnPromiseAll<T>(promises: readonly Promise<T>[]): Promise<T[]> {
-  for (const p of promises) {
-    p.catch(() => {});
-  }
-  return await Promise.all(promises);
+  if (promises.length === 0) return [];
+  return await new Promise<T[]>((resolve, reject) => {
+    const results = new Array<T>(promises.length);
+    let remaining = promises.length;
+    let settled = false;
+    promises.forEach((p, idx) => {
+      p.then(
+        value => {
+          if (settled) return;
+          results[idx] = value;
+          remaining--;
+          if (remaining === 0) {
+            settled = true;
+            resolve(results);
+          }
+        },
+        err => {
+          if (settled) return;
+          settled = true;
+          const others: Promise<unknown>[] = [];
+          for (let i = 0; i < promises.length; i++) {
+            if (i === idx) continue;
+            const ctrl = deferredControllers.get(promises[i]);
+            if (ctrl && !ctrl.signal.aborted) {
+              ctrl.abort("AllRejected");
+              others.push(promises[i].catch(() => {}));
+            }
+          }
+          if (others.length > 0) {
+            Promise.all(others).then(() => reject(err));
+          } else {
+            reject(err);
+          }
+        },
+      );
+    });
+  });
 }
 
 export async function kilnPromiseRace<T>(promises: readonly Promise<T>[]): Promise<T> {
-  for (const p of promises) {
-    p.catch(() => {});
-  }
-  return await Promise.race(promises);
+  return await new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const cancelOthers = (winnerIdx: number): Promise<unknown>[] => {
+      const losers: Promise<unknown>[] = [];
+      for (let i = 0; i < promises.length; i++) {
+        if (i === winnerIdx) continue;
+        const ctrl = deferredControllers.get(promises[i]);
+        if (ctrl && !ctrl.signal.aborted) {
+          ctrl.abort("RaceLost");
+          losers.push(promises[i].catch(() => {}));
+        }
+      }
+      return losers;
+    };
+    promises.forEach((p, idx) => {
+      p.then(
+        value => {
+          if (settled) return;
+          settled = true;
+          const losers = cancelOthers(idx);
+          if (losers.length > 0) {
+            Promise.all(losers).then(() => resolve(value));
+          } else {
+            resolve(value);
+          }
+        },
+        err => {
+          if (settled) return;
+          settled = true;
+          const losers = cancelOthers(idx);
+          if (losers.length > 0) {
+            Promise.all(losers).then(() => reject(err));
+          } else {
+            reject(err);
+          }
+        },
+      );
+    });
+  });
 }
 
 export async function kilnPromiseAllSettled<T>(

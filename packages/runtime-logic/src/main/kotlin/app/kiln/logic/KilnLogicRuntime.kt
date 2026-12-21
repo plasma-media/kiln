@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay as coroutinesDelay
@@ -13,6 +14,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.coroutineContext
@@ -225,8 +227,19 @@ fun kilnMathPow(base: Double, exponent: Double): Double {
 }
 fun kilnMathLog(v: Double): Double = ln(v)
 fun kilnMathExp(v: Double): Double = exp(v)
+private fun kilnToUint32(v: Double): Long {
+    if (v.isNaN() || v.isInfinite() || v == 0.0) return 0L
+    val t = truncate(v)
+    var r = t % 4294967296.0
+    if (r < 0.0) r += 4294967296.0
+    val u = r.toLong()
+    return if (u == 4294967296L) 0L else u
+}
+
+private fun kilnToInt32(v: Double): Int = kilnToUint32(v).toInt()
+
 fun kilnMathClz32(v: Double): Double {
-    val u = if (v.isNaN() || v.isInfinite() || v == 0.0) 0 else v.toLong().toInt()
+    val u = kilnToUint32(v).toInt()
     return Integer.numberOfLeadingZeros(u).toDouble()
 }
 
@@ -250,7 +263,7 @@ fun kilnParseInt(s: String, radixArg: Double? = null): Double {
     } else if (s[i] == '+') {
         i++
     }
-    var r = if (radixArg == null || radixArg.isNaN() || radixArg.isInfinite()) 0 else (radixArg.toLong().toInt())
+    var r = if (radixArg == null) 0 else kilnToInt32(radixArg)
     var stripPrefix = true
     if (r != 0) {
         if (r < 2 || r > 36) return Double.NaN
@@ -423,23 +436,25 @@ suspend fun kilnDelay(ms: Double, signal: KilnAbortSignal? = null) {
     signal?.throwIfAborted()
     val millis = if (ms.isNaN() || ms <= 0.0) 0L else ms.toLong()
     if (signal == null) {
-        coroutinesDelay(millis)
+        if (millis == 0L) yield() else coroutinesDelay(millis)
         return
     }
     kilnWithAbort(signal) {
-        coroutinesDelay(millis)
+        if (millis == 0L) yield() else coroutinesDelay(millis)
     }
 }
 
 /**
  * Owner coroutine scope (screen or request) used to launch stored Promises (`Deferred`)
  * so they outlive the helper function that created them and cancel with the owner.
+ * Uses [supervisorScope] so a handled rejection in a stored Deferred does not cancel
+ * the owner scope or sibling coroutines.
  */
 class KilnOwnerScope(val scope: CoroutineScope) : AbstractCoroutineContextElement(Key) {
     companion object Key : CoroutineContext.Key<KilnOwnerScope>
 }
 
-suspend fun <T> kilnWithOwnerScope(block: suspend () -> T): T = coroutineScope {
+suspend fun <T> kilnWithOwnerScope(block: suspend () -> T): T = supervisorScope {
     withContext(KilnOwnerScope(this)) {
         block()
     }
@@ -462,7 +477,7 @@ suspend fun <T> kilnWithAbort(signal: KilnAbortSignal, block: suspend () -> T): 
         val result = CompletableDeferred<T>()
         val job = launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                val value = coroutineScope {
+                val value = supervisorScope {
                     withContext(KilnOwnerScope(this)) {
                         block()
                     }
@@ -494,7 +509,7 @@ suspend fun <T> kilnWithAbort(signal: KilnAbortSignal, block: suspend () -> T): 
 suspend fun <T> kilnWithScopeAbort(block: suspend (KilnAbortSignal) -> T): T {
     val controller = KilnAbortController()
     return try {
-        coroutineScope {
+        supervisorScope {
             val parentJob = coroutineContext[Job]
             val handle = parentJob?.invokeOnCompletion {
                 controller.abort("ScopeCancelled")
@@ -530,13 +545,38 @@ data class KilnSettledRejected(
 
 suspend fun <T> kilnPromiseAllDeferred(deferreds: List<Deferred<T>>): MutableList<T> {
     if (deferreds.isEmpty()) return mutableListOf()
+    val results = arrayOfNulls<Any?>(deferreds.size)
+    val firstFailure = CompletableDeferred<Throwable>()
     return try {
-        deferreds.map { it.await() }.toMutableList()
-    } catch (e: Throwable) {
-        for (d in deferreds) {
-            if (d.isActive) d.cancel()
+        coroutineScope {
+            for (idx in deferreds.indices) {
+                val d = deferreds[idx]
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    try {
+                        results[idx] = d.await()
+                    } catch (e: Throwable) {
+                        firstFailure.complete(e)
+                        throw e
+                    }
+                }
+            }
         }
-        throw e
+        @Suppress("UNCHECKED_CAST")
+        results.map { it as T }.toMutableList()
+    } catch (e: Throwable) {
+        val cancelled = mutableListOf<Deferred<T>>()
+        for (d in deferreds) {
+            if (d.isActive) {
+                d.cancel()
+                cancelled.add(d)
+            }
+        }
+        if (cancelled.isNotEmpty()) {
+            withContext(NonCancellable) {
+                for (d in cancelled) d.join()
+            }
+        }
+        throw if (firstFailure.isCompleted) firstFailure.getCompleted() else e
     }
 }
 
@@ -556,7 +596,18 @@ suspend fun <T> kilnPromiseRaceDeferred(deferreds: List<Deferred<T>>): T {
             winner.await()
         } finally {
             for (job in jobs) if (job.isActive) job.cancel()
-            for (d in deferreds) if (d.isActive) d.cancel()
+            val cancelled = mutableListOf<Deferred<T>>()
+            for (d in deferreds) {
+                if (d.isActive) {
+                    d.cancel()
+                    cancelled.add(d)
+                }
+            }
+            if (cancelled.isNotEmpty()) {
+                withContext(NonCancellable) {
+                    for (d in cancelled) d.join()
+                }
+            }
         }
     }
 }
@@ -712,8 +763,9 @@ fun kilnStringSubstring(s: String, start: Double, end: Double? = null): String {
 }
 
 fun kilnStringSplit(s: String, sep: String, limit: Double? = null): MutableList<String> {
-    val lim = if (limit == null) Int.MAX_VALUE else if (limit.isNaN() || limit <= 0.0) 0 else limit.toLong().coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-    if (lim == 0) return mutableListOf()
+    val limLong = if (limit == null) Int.MAX_VALUE.toLong() else kilnToUint32(limit)
+    if (limLong == 0L) return mutableListOf()
+    val lim = limLong.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     if (sep.isEmpty()) {
         val count = minOf(s.length, lim)
         val out = ArrayList<String>(count)

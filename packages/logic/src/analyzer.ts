@@ -317,6 +317,29 @@ function analyzeSingleModule(
     return program.isSourceFileDefaultLibrary(sf);
   }
 
+  function isGlobalObjectIdent(ident: ast.Identifier): boolean {
+    const name = ident.text;
+    if (name !== "globalThis" && name !== "window" && name !== "self") return false;
+    const tsSym = checker.getSymbolAtLocation(ident);
+    if (!tsSym) return name === "globalThis";
+    return isGlobalSymbol(tsSym, name);
+  }
+
+  function tsTypeAllowsNull(tsType: TsType | undefined): boolean {
+    if (!tsType) return false;
+    if ((tsType.flags & TypeFlags.Null) !== 0) return true;
+    if (tsType.isUnionType()) {
+      return tsType.getTypes().some(t => (t.flags & TypeFlags.Null) !== 0);
+    }
+    return false;
+  }
+
+  function snippetOf(node: ast.Node): string {
+    const sp = spanOf(node);
+    const sf = node.getSourceFile();
+    return sf.text.slice(sp.start, sp.end).trim();
+  }
+
   function isIntBrandType(tsType: TsType): boolean {
     const alias = tsType.getAliasSymbol();
     if (alias && alias.name === "Int") return true;
@@ -956,6 +979,20 @@ function analyzeSingleModule(
           span: spanOf(el),
         };
         if (el.initializer) {
+          const objTsType = checker.getTypeAtLocation(pattern);
+          const propSym = objTsType.getProperty(propName);
+          const propTsType = propSym
+            ? checker.getTypeOfSymbolAtLocation(propSym, el)
+            : objTsType.getIndexInfos?.().find(info => Boolean(info.keyType.flags & TypeFlags.String))?.valueType ??
+              checker.getTypeAtLocation(el.name);
+          if (tsTypeAllowsNull(propTsType)) {
+            const defText = snippetOf(el.initializer);
+            report(
+              "KLOG0019",
+              el,
+              `Default value for a nullable type is not supported in the Kiln logic profile; use ?? ${defText}.`,
+            );
+          }
           const defExpr = lowerExpr(el.initializer);
           const resolvedType = resolveType(checker.getTypeAtLocation(el.name), el.name);
           propAccess = {
@@ -1019,6 +1056,22 @@ function analyzeSingleModule(
           span: spanOf(el),
         };
         if (el.initializer) {
+          const elemTsType =
+            baseType.kind === "array"
+              ? undefined
+              : checker.getTypeAtLocation(el.name);
+          const elemAllowsNull =
+            baseType.kind === "array"
+              ? elemType.kind === "nullable" || elemType.kind === "null"
+              : tsTypeAllowsNull(elemTsType);
+          if (elemAllowsNull) {
+            const defText = snippetOf(el.initializer);
+            report(
+              "KLOG0019",
+              el,
+              `Default value for a nullable type is not supported in the Kiln logic profile; use ?? ${defText}.`,
+            );
+          }
           const defExpr = lowerExpr(el.initializer);
           const resolvedType = resolveType(checker.getTypeAtLocation(el.name), el.name);
           elemAccess = {
@@ -1043,6 +1096,17 @@ function analyzeSingleModule(
       const isRest = Boolean(p.dotDotDotToken);
       const tsType = checker.getTypeAtLocation(p);
       const type = resolveType(tsType, p.type ?? p);
+      if (p.initializer) {
+        const declaredTsType = p.type ? checker.getTypeAtLocation(p.type) : tsType;
+        if (tsTypeAllowsNull(declaredTsType)) {
+          const defText = snippetOf(p.initializer);
+          report(
+            "KLOG0019",
+            p,
+            `Default value for a nullable type is not supported in the Kiln logic profile; use ?? ${defText}.`,
+          );
+        }
+      }
       const defaultValue = p.initializer ? lowerExpr(p.initializer) : undefined;
       if (ast.isIdentifier(p.name)) {
         const name = p.name.text;
@@ -1335,13 +1399,19 @@ function analyzeSingleModule(
           }
           // Reject non-empty fallthrough (except on last clause)
           if (stmts.length > 0 && ci < clauses.length - 1) {
+            const blockTerminates = (list: readonly LogicStmt[]): boolean => list.some(stmtTerminates);
             const stmtTerminates = (s: LogicStmt): boolean => {
               if (s.kind === "break" || s.kind === "return" || s.kind === "throw" || s.kind === "continue") return true;
-              if (s.kind === "block" && s.statements.length > 0) return stmtTerminates(s.statements[s.statements.length - 1]);
+              if (s.kind === "block") return blockTerminates(s.statements);
               if (s.kind === "if" && s.elseBranch) return stmtTerminates(s.thenBranch) && stmtTerminates(s.elseBranch);
+              if (s.kind === "try") {
+                if (s.finallyBlock && blockTerminates(s.finallyBlock)) return true;
+                if (s.catchClause) return blockTerminates(s.tryBlock) && blockTerminates(s.catchClause.body);
+                return blockTerminates(s.tryBlock);
+              }
               return false;
             };
-            if (!stmtTerminates(stmts[stmts.length - 1])) {
+            if (!blockTerminates(stmts)) {
               report("KLOG0014", clause, "Construct switch case fallthrough is not supported in the Kiln logic profile.");
             }
           }
@@ -1714,7 +1784,7 @@ function analyzeSingleModule(
       } else if (isGlobalSymbol(tsSym, "Date")) {
         report("KLOG0013", expr, "Date and Date.parse are not supported; use the Kiln time API.");
         return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
-      } else if (expr.text === "globalThis" || isGlobalSymbol(tsSym, "window") || isGlobalSymbol(tsSym, "self")) {
+      } else if (isGlobalObjectIdent(expr)) {
         report("KLOG0014", expr, `Construct ${expr.text} is not supported in the Kiln logic profile.`);
         return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
       }
@@ -2359,7 +2429,7 @@ function analyzeSingleModule(
     }
 
     if (ast.isPropertyAccessExpression(expr)) {
-      if (ast.isIdentifier(expr.expression) && (expr.expression.text === "globalThis" || expr.expression.text === "window" || expr.expression.text === "self")) {
+      if (ast.isIdentifier(expr.expression) && isGlobalObjectIdent(expr.expression)) {
         const prop = expr.name.text;
         if (prop === "Date") {
           report("KLOG0013", expr, "Date and Date.parse are not supported; use the Kiln time API.");

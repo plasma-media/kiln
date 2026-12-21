@@ -38,6 +38,8 @@ export function emitJsModule(
     mod.functions.map(f => [f.name, { paramCount: f.params.length, hasRest: f.params.some(p => p.rest) }]),
   );
   let tempCounter = 0;
+  let mlCounter = 0;
+  const mlBlocks = new Map<number, LineMapping[]>();
   let inAsyncFn = false;
 
   function emitJsJsonDecoder(t: import("./ir.ts").LogicType, vExpr: string, pathExpr: string): string {
@@ -120,18 +122,37 @@ export function emitJsModule(
   }
 
   function pushLine(text: string, span?: { file: string; start: number }): void {
-    const genLine = lines.length;
-    lines.push(text);
-    if (span) {
-      const { line, column } = offsetToLineCol(mod.lineStarts, span.start);
-      const indentLen = text.length - text.trimStart().length;
-      mappings.push({
-        genLine,
-        genCol: indentLen,
-        sourceIndex: 0,
-        srcLine: line - 1,
-        srcCol: column - 1,
-      });
+    const parts = text.split("\n");
+    for (let i = 0; i < parts.length; i++) {
+      let lineText = parts[i];
+      const genLine = lines.length;
+      const markerMatch = /^\u0000KML:(\d+)\u0000/.exec(lineText);
+      if (markerMatch) {
+        const blockId = Number(markerMatch[1]);
+        lineText = lineText.slice(markerMatch[0].length);
+        const blockMappings = mlBlocks.get(blockId);
+        if (blockMappings) {
+          mlBlocks.delete(blockId);
+          for (const m of blockMappings) {
+            mappings.push({
+              ...m,
+              genLine: genLine + m.genLine,
+            });
+          }
+        }
+      }
+      lines.push(lineText);
+      if (i === 0 && span) {
+        const { line, column } = offsetToLineCol(mod.lineStarts, span.start);
+        const indentLen = lineText.length - lineText.trimStart().length;
+        mappings.push({
+          genLine,
+          genCol: indentLen,
+          sourceIndex: 0,
+          srcLine: line - 1,
+          srcCol: column - 1,
+        });
+      }
     }
   }
 
@@ -144,7 +165,7 @@ export function emitJsModule(
     return s.replaceAll("\\", "\\\\").replaceAll("`", "\\`").replaceAll("${", "\\${");
   }
 
-  function emitExpr(e: LogicExpr): string {
+  function emitExpr(e: LogicExpr, directAwait = false): string {
     switch (e.kind) {
       case "numberLiteral":
         if (Number.isNaN(e.value)) return "NaN";
@@ -206,84 +227,128 @@ export function emitJsModule(
       }
       case "await":
         if (inAsyncFn) {
-          return `${helper("kilnCheckAbort")}(await ${emitExpr(e.expr)}, __kiln_signal)`;
+          return `${helper("kilnCheckAbort")}(await ${emitExpr(e.expr, e.expr.kind === "call")}, __kiln_signal)`;
         }
-        return `(await ${emitExpr(e.expr)})`;
+        return `(await ${emitExpr(e.expr, e.expr.kind === "call")})`;
       case "call": {
-        const args = e.args.map(a => emitExpr(a));
-        if (e.builtin) {
-          switch (e.builtin) {
-            case "delay":
-              if (inAsyncFn && args.length === 1) {
-                return `${helper("delay")}(${args[0]}, __kiln_signal)`;
+        const args = e.args.map(a => emitExpr(a, false));
+        const emitCallWithSignal = (sigExpr: string | null): string => {
+          if (e.builtin) {
+            switch (e.builtin) {
+              case "delay":
+                if (sigExpr && args.length === 1) {
+                  return `${helper("delay")}(${args[0]}, ${sigExpr})`;
+                }
+                return `${helper("delay")}(${args.join(", ")})`;
+              case "int":
+              case "intAdd":
+              case "intSub":
+              case "intMul":
+              case "intDiv":
+              case "intMod":
+              case "intNeg":
+              case "intToNumber":
+              case "now":
+              case "monotonicNow":
+              case "withAbort":
+              case "withScopeAbort":
+              case "errorMessage":
+                return `${helper(e.builtin)}(${args.join(", ")})`;
+              case "arrayFrom": return `Array.from(${args.join(", ")})`;
+              case "numberIsNaN": return `Number.isNaN(${args[0]})`;
+              case "numberIsFinite": return `Number.isFinite(${args[0]})`;
+              case "numberIsInteger": return `Number.isInteger(${args[0]})`;
+              case "parseInt": return `Number.parseInt(${args.join(", ")})`;
+              case "parseFloat": return `Number.parseFloat(${args[0]})`;
+              case "mathFloor": return `Math.floor(${args[0]})`;
+              case "mathCeil": return `Math.ceil(${args[0]})`;
+              case "mathRound": return `Math.round(${args[0]})`;
+              case "mathAbs": return `Math.abs(${args[0]})`;
+              case "mathTrunc": return `Math.trunc(${args[0]})`;
+              case "mathSign": return `Math.sign(${args[0]})`;
+              case "mathSqrt": return `Math.sqrt(${args[0]})`;
+              case "mathPow": return `Math.pow(${args[0]}, ${args[1]})`;
+              case "mathLog": return `Math.log(${args[0]})`;
+              case "mathExp": return `Math.exp(${args[0]})`;
+              case "mathClz32": return `Math.clz32(${args[0]})`;
+              case "mathMin": return `Math.min(${args.join(", ")})`;
+              case "mathMax": return `Math.max(${args.join(", ")})`;
+              case "stringFrom": return `String(${args[0]})`;
+              case "objectKeys": return `Object.keys(${args[0]})`;
+              case "objectValues": return `Object.values(${args[0]})`;
+              case "objectEntries": return `Object.entries(${args[0]})`;
+              case "objectFromEntries": return `Object.fromEntries(${args[0]})`;
+              case "jsonDecode": {
+                const targetTy = e.typeArgs[0] ?? (e.type.kind === "jsonResult" ? e.type.value : { kind: "unknown" as const });
+                return `${helper("kilnJsonDecode")}(${args[0]}, (__jv) => ${emitJsJsonDecoder(targetTy, "__jv", '"$"')})`;
               }
-              return `${helper("delay")}(${args.join(", ")})`;
-            case "int":
-            case "intAdd":
-            case "intSub":
-            case "intMul":
-            case "intDiv":
-            case "intMod":
-            case "intNeg":
-            case "intToNumber":
-            case "now":
-            case "monotonicNow":
-            case "withAbort":
-            case "withScopeAbort":
-            case "errorMessage":
-              return `${helper(e.builtin)}(${args.join(", ")})`;
-            case "arrayFrom": return `Array.from(${args.join(", ")})`;
-            case "numberIsNaN": return `Number.isNaN(${args[0]})`;
-            case "numberIsFinite": return `Number.isFinite(${args[0]})`;
-            case "numberIsInteger": return `Number.isInteger(${args[0]})`;
-            case "parseInt": return `Number.parseInt(${args.join(", ")})`;
-            case "parseFloat": return `Number.parseFloat(${args[0]})`;
-            case "mathFloor": return `Math.floor(${args[0]})`;
-            case "mathCeil": return `Math.ceil(${args[0]})`;
-            case "mathRound": return `Math.round(${args[0]})`;
-            case "mathAbs": return `Math.abs(${args[0]})`;
-            case "mathTrunc": return `Math.trunc(${args[0]})`;
-            case "mathSign": return `Math.sign(${args[0]})`;
-            case "mathSqrt": return `Math.sqrt(${args[0]})`;
-            case "mathPow": return `Math.pow(${args[0]}, ${args[1]})`;
-            case "mathLog": return `Math.log(${args[0]})`;
-            case "mathExp": return `Math.exp(${args[0]})`;
-            case "mathClz32": return `Math.clz32(${args[0]})`;
-            case "mathMin": return `Math.min(${args.join(", ")})`;
-            case "mathMax": return `Math.max(${args.join(", ")})`;
-            case "stringFrom": return `String(${args[0]})`;
-            case "objectKeys": return `Object.keys(${args[0]})`;
-            case "objectValues": return `Object.values(${args[0]})`;
-            case "objectEntries": return `Object.entries(${args[0]})`;
-            case "objectFromEntries": return `Object.fromEntries(${args[0]})`;
-            case "jsonDecode": {
-              const targetTy = e.typeArgs[0] ?? (e.type.kind === "jsonResult" ? e.type.value : { kind: "unknown" as const });
-              return `${helper("kilnJsonDecode")}(${args[0]}, (__jv) => ${emitJsJsonDecoder(targetTy, "__jv", '"$"')})`;
+              case "jsonEncode":
+                return `${helper("kilnJsonEncode")}(${args[0]})`;
+              case "promiseAll": return `${helper("kilnPromiseAll")}(${args[0]})`;
+              case "promiseRace": return `${helper("kilnPromiseRace")}(${args[0]})`;
+              case "promiseAllSettled": return `${helper("kilnPromiseAllSettled")}(${args[0]})`;
             }
-            case "jsonEncode":
-              return `${helper("kilnJsonEncode")}(${args[0]})`;
-            case "promiseAll": return `${helper("kilnPromiseAll")}(${args[0]})`;
-            case "promiseRace": return `${helper("kilnPromiseRace")}(${args[0]})`;
-            case "promiseAllSettled": return `${helper("kilnPromiseAllSettled")}(${args[0]})`;
           }
-        }
-        if (inAsyncFn && e.type.kind === "promise") {
-          const calleeInfo = e.callee.kind === "ident" ? fnInfoByName.get(e.callee.name) : undefined;
-          if (!calleeInfo?.hasRest && !e.args.some(a => a.kind === "spread")) {
-            const padded = [...args];
-            if (calleeInfo) {
-              while (padded.length < calleeInfo.paramCount) padded.push("null");
+          if (sigExpr && e.type.kind === "promise") {
+            const calleeInfo = e.callee.kind === "ident" ? fnInfoByName.get(e.callee.name) : undefined;
+            if (!calleeInfo?.hasRest && !e.args.some(a => a.kind === "spread")) {
+              const padded = [...args];
+              if (calleeInfo) {
+                while (padded.length < calleeInfo.paramCount) padded.push("null");
+              }
+              padded.push(sigExpr);
+              return `${emitExpr(e.callee)}(${padded.join(", ")})`;
             }
-            padded.push("__kiln_signal");
-            return `${emitExpr(e.callee)}(${padded.join(", ")})`;
           }
+          return `${emitExpr(e.callee)}(${args.join(", ")})`;
+        };
+
+        const isCombinator =
+          e.builtin === "promiseAll" || e.builtin === "promiseRace" || e.builtin === "promiseAllSettled";
+        if (e.type.kind === "promise" && !directAwait && !isCombinator) {
+          const sigVar = `__ks_${++tempCounter}`;
+          const parentSig = inAsyncFn ? "__kiln_signal" : "null";
+          return `${helper("kilnLaunch")}(${parentSig}, (${sigVar}) => ${emitCallWithSignal(sigVar)})`;
         }
-        return `${emitExpr(e.callee)}(${args.join(", ")})`;
+        return emitCallWithSignal(inAsyncFn ? "__kiln_signal" : null);
       }
       case "methodCall": {
         const obj = emitExpr(e.object);
         const dot = e.optional ? "?." : ".";
         const args = e.args.map(a => emitExpr(a));
+        if (e.receiverKind === "array" && (e.method === "map" || e.method === "flatMap")) {
+          const fnArg = e.args[0];
+          const isAsyncCallback =
+            (fnArg?.kind === "arrowFn" && fnArg.effects.async && !fnArg.params.some(p => p.rest)) ||
+            (fnArg && fnArg.kind !== "arrowFn" && fnArg.type.kind === "function" && (fnArg.type.async || fnArg.type.returnType.kind === "promise"));
+          if (isAsyncCallback) {
+            const paramCount =
+              fnArg.kind === "arrowFn"
+                ? fnArg.params.length
+                : fnArg.type.kind === "function"
+                  ? fnArg.type.params.length
+                  : 1;
+            const ks = `__ks_${++tempCounter}`;
+            const parentSig = inAsyncFn ? "__kiln_signal" : "null";
+            const cbParams =
+              paramCount === 0
+                ? ""
+                : paramCount === 1
+                  ? "__el"
+                  : paramCount === 2
+                    ? "__el, __idx"
+                    : "__el, __idx, __arr";
+            const passArgs =
+              paramCount === 0
+                ? ks
+                : paramCount === 1
+                  ? `__el, ${ks}`
+                  : paramCount === 2
+                    ? `__el, __idx, ${ks}`
+                    : `__el, __idx, __arr, ${ks}`;
+            return `${obj}${dot}${e.method}((${cbParams}) => ${helper("kilnLaunch")}(${parentSig}, (${ks}) => (${args[0]})(${passArgs})))`;
+          }
+        }
         if (e.receiverKind === "array" && e.method === "sort") {
           return `${helper("kilnArraySort")}(${obj}, ${args[0]})`;
         }
@@ -380,11 +445,21 @@ export function emitJsModule(
           if (e.body.kind === "expr") {
             return `(${asyncKw}(${params}) => {\n  ${prologue.join("\n  ")}\n  return (${emitExpr(e.body.expr)});\n})`;
           }
-          const saved = lines.length;
+          const savedLines = lines.length;
+          const savedMappings = mappings.length;
           for (const pl of prologue) pushLine(`  ${pl}`);
           for (const s of e.body.statements) emitStmt(s, "  ");
-          const bodySlice = lines.splice(saved);
-          return `(${asyncKw}(${params}) => {\n${bodySlice.join("\n")}\n})`;
+          const bodySlice = lines.splice(savedLines);
+          const bodyMappings = mappings.splice(savedMappings).map(m => ({
+            ...m,
+            genLine: m.genLine - savedLines,
+          }));
+          if (bodySlice.length === 0) {
+            return `(${asyncKw}(${params}) => {\n})`;
+          }
+          const blockId = ++mlCounter;
+          mlBlocks.set(blockId, bodyMappings);
+          return `(${asyncKw}(${params}) => {\n\u0000KML:${blockId}\u0000${bodySlice.join("\n")}\n})`;
         } finally {
           inAsyncFn = prevAsync;
         }
@@ -414,21 +489,16 @@ export function emitJsModule(
       case "varDecl": {
         const kw = stmt.mutable ? "let" : "const";
         if (inAsyncFn && stmt.init.kind === "await") {
-          pushLine(`${indent}${kw} ${stmt.name} = (await ${emitExpr(stmt.init.expr)});`, stmt.span);
+          pushLine(`${indent}${kw} ${stmt.name} = (await ${emitExpr(stmt.init.expr, stmt.init.expr.kind === "call")});`, stmt.span);
           pushLine(`${indent}if (__kiln_signal) ${helper("kilnThrowIfAborted")}(__kiln_signal);`, stmt.init.span);
           break;
         }
-        const initExpr = emitExpr(stmt.init);
-        const wrapped =
-          stmt.init.kind === "call" && stmt.init.type.kind === "promise"
-            ? `${helper("kilnDeferred")}(${initExpr})`
-            : initExpr;
-        pushLine(`${indent}${kw} ${stmt.name} = ${wrapped};`, stmt.span);
+        pushLine(`${indent}${kw} ${stmt.name} = ${emitExpr(stmt.init)};`, stmt.span);
         break;
       }
       case "expr":
         if (inAsyncFn && stmt.expr.kind === "await") {
-          pushLine(`${indent}await ${emitExpr(stmt.expr.expr)};`, stmt.span);
+          pushLine(`${indent}await ${emitExpr(stmt.expr.expr, stmt.expr.expr.kind === "call")};`, stmt.span);
           pushLine(`${indent}if (__kiln_signal) ${helper("kilnThrowIfAborted")}(__kiln_signal);`, stmt.expr.span);
           break;
         }
@@ -437,7 +507,7 @@ export function emitJsModule(
       case "return":
         if (inAsyncFn && stmt.value?.kind === "await") {
           const retVar = `__kiln_ret_${++tempCounter}`;
-          pushLine(`${indent}const ${retVar} = (await ${emitExpr(stmt.value.expr)});`, stmt.span);
+          pushLine(`${indent}const ${retVar} = (await ${emitExpr(stmt.value.expr, stmt.value.expr.kind === "call")});`, stmt.span);
           pushLine(`${indent}if (__kiln_signal) ${helper("kilnThrowIfAborted")}(__kiln_signal);`, stmt.value.span);
           pushLine(`${indent}return ${retVar};`, stmt.span);
           break;

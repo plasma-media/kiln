@@ -1380,4 +1380,312 @@ export function run(): string {
     expected: "b|none",
   },
   ...POSITIVE_FIXTURES_06B,
+  // KILN-06-fix2 regression fixtures from KILN-06b-R1
+  {
+    id: "rev_names",
+    source: `
+export function run(): string {
+  const $_ = 1;
+  const __d_ = 2;
+  const $0 = 3;
+  const __d0 = 4;
+  const __d1 = 5;
+  const $1 = 6;
+  return [String($_), String(__d_), String($0), String(__d0), String(__d1), String($1)].join("|");
+}
+`,
+    expected: "1|2|3|4|5|6",
+  },
+  {
+    id: "rev_saved_error",
+    source: `
+import { delay, errorMessage } from "@kiln/logic";
+async function fail(): Promise<string> {
+  await delay(5);
+  throw new Error("boom");
+}
+export async function run(): Promise<string> {
+  const p = fail();
+  try {
+    return await p;
+  } catch (e) {
+    return errorMessage(e);
+  }
+}
+`,
+    expected: "boom",
+  },
+  {
+    id: "rev_settled_error",
+    source: `
+import { delay } from "@kiln/logic";
+async function fail(): Promise<string> {
+  await delay(5);
+  throw new Error("boom");
+}
+async function good(): Promise<string> {
+  return "ok";
+}
+export async function run(): Promise<string> {
+  const p = fail();
+  const results = await Promise.allSettled([p, good()]);
+  return results.map(r => r.status).join(",");
+}
+`,
+    expected: "rejected,fulfilled",
+  },
+  {
+    id: "rev_race",
+    source: `
+import { delay } from "@kiln/logic";
+async function task(log: string[], label: string, ms: number): Promise<string> {
+  log.push(label + ":start");
+  try {
+    await delay(ms);
+    log.push(label + ":late");
+    return label;
+  } finally {
+    log.push(label + ":finally");
+  }
+}
+export async function run(): Promise<string> {
+  const log: string[] = [];
+  const slow = task(log, "slow", 60);
+  const fast = task(log, "fast", 5);
+  log.push(await Promise.race([slow, fast]));
+  await delay(100);
+  return log.join("|");
+}
+`,
+    expected: "slow:start|fast:start|fast:late|fast:finally|slow:finally|fast",
+  },
+  {
+    id: "rev_all_error",
+    source: `
+import { delay, errorMessage } from "@kiln/logic";
+async function task(log: string[], label: string, ms: number): Promise<string> {
+  log.push(label + ":start");
+  try {
+    await delay(ms);
+    log.push(label + ":late");
+    return label;
+  } finally {
+    log.push(label + ":finally");
+  }
+}
+async function fail(): Promise<string> {
+  await delay(5);
+  throw new Error("boom");
+}
+export async function run(): Promise<string> {
+  const log: string[] = [];
+  const slow = task(log, "slow", 60);
+  try {
+    await Promise.all([slow, fail()]);
+  } catch (e) {
+    log.push(errorMessage(e));
+  }
+  await delay(100);
+  return log.join("|");
+}
+`,
+    expected: "slow:start|slow:finally|boom",
+  },
+  {
+    id: "rev_map_abort",
+    source: `
+import { delay, withAbort } from "@kiln/logic";
+export async function run(): Promise<string> {
+  const log: string[] = [];
+  const c = new AbortController();
+  const p = withAbort(c.signal, async (): Promise<string> => {
+    await Promise.all([1].map(async (n): Promise<string> => {
+      log.push("start");
+      try {
+        await delay(60);
+        log.push("late");
+        return String(n);
+      } finally {
+        log.push("finally");
+      }
+    }));
+    return "ok";
+  });
+  await delay(10);
+  c.abort();
+  await delay(100);
+  if (!c.signal.aborted) return await p;
+  return log.join("|");
+}
+`,
+    expected: "start|finally",
+  },
+  {
+    id: "rev_map_abort_2param",
+    source: `
+import { delay } from "@kiln/logic";
+export async function run(): Promise<string> {
+  const res = await Promise.all(["a", "b"].map(async (item, idx): Promise<string> => {
+    await delay(1);
+    return item + ":" + String(idx);
+  }));
+  return res.join("|");
+}
+`,
+    expected: "a:0|b:1",
+  },
+  {
+    id: "rev_nested_abort",
+    source: `
+import { delay, withAbort } from "@kiln/logic";
+async function task(log: string[], label: string, ms: number): Promise<string> {
+  log.push(label + ":start");
+  try {
+    await delay(ms);
+    log.push(label + ":late");
+    return label;
+  } finally {
+    log.push(label + ":finally");
+  }
+}
+async function layer(log: string[]): Promise<string> {
+  return await task(log, "slow", 60);
+}
+export async function run(): Promise<string> {
+  const log: string[] = [];
+  const c = new AbortController();
+  const p = withAbort(c.signal, async (): Promise<string> => {
+    return await layer(log);
+  });
+  await delay(10);
+  c.abort();
+  await delay(100);
+  if (!c.signal.aborted) return await p;
+  return log.join("|");
+}
+`,
+    expected: "slow:start|slow:finally",
+  },
+  {
+    id: "rev_escaped",
+    source: `
+import { delay } from "@kiln/logic";
+async function task(log: string[], label: string, ms: number): Promise<string> {
+  log.push(label + ":start");
+  try {
+    await delay(ms);
+    log.push(label + ":late");
+    return label;
+  } finally {
+    log.push(label + ":finally");
+  }
+}
+async function start(log: string[]): Promise<void> {
+  const _p = task(log, "slow", 20);
+}
+export async function run(): Promise<string> {
+  const log: string[] = [];
+  await start(log);
+  log.push("returned");
+  await delay(100);
+  return log.join("|");
+}
+`,
+    expected: "slow:start|returned|slow:late|slow:finally",
+  },
+  {
+    id: "rev_delay_zero",
+    source: `
+import { delay } from "@kiln/logic";
+async function step(log: string[]): Promise<void> {
+  log.push("start");
+  await delay(0);
+  log.push("resume");
+}
+export async function run(): Promise<string> {
+  const log: string[] = [];
+  const p = step(log);
+  log.push("caller");
+  await p;
+  return log.join("|");
+}
+`,
+    expected: "start|caller|resume",
+  },
+  {
+    id: "rev_uint32",
+    source: `
+export function run(): string {
+  const s1 = "abc".split("", 4294967296).length;
+  const s2 = "abc".split("", -1).length;
+  const p1 = Number.parseInt("11", 18446744073709551616);
+  const p2 = Number.parseInt("11", 4294967298);
+  return [String(s1), String(s2), String(p1), String(p2)].join("|");
+}
+`,
+    expected: "0|3|11|3",
+  },
+  {
+    id: "rev_global_shadow",
+    source: `
+export function run(): string {
+  const window = { Date: 3 };
+  const globalThis = { Date: 4 };
+  return String(window.Date + globalThis.Date);
+}
+`,
+    expected: "7",
+  },
+  {
+    id: "rev_switch_try_finally",
+    source: `
+function pick(x: number): number {
+  switch (x) {
+    case 0:
+      try {
+        return 1;
+      } finally {
+      }
+    default:
+      return 2;
+  }
+}
+export function run(): string {
+  return String(pick(0)) + "|" + String(pick(1));
+}
+`,
+    expected: "1|2",
+  },
+  {
+    id: "rev_default_non_null",
+    source: `
+type Row = { x?: string };
+function greet(name: string = "world"): string {
+  return name;
+}
+export function run(): string {
+  const row: Row = {};
+  const { x = "d" } = row;
+  const xs: string[] = [];
+  const [first = "e"] = xs;
+  return [x, first, greet()].join("|");
+}
+`,
+    expected: "d|e|world",
+  },
+  {
+    id: "rev_locale_compare_both",
+    source: `
+export function run(): string {
+  return [
+    String("B".localeCompare("a")),
+    String("a".localeCompare("B")),
+    String("a".localeCompare("a")),
+    String("A".localeCompare("a")),
+    String("a".localeCompare("A")),
+  ].join("|");
+}
+`,
+    expected: "1|-1|0|-1|1",
+  },
 ];

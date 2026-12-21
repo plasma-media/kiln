@@ -16,10 +16,11 @@ const KT_KEYWORDS = new Set([
   "throw", "true", "try", "typealias", "typeof", "val", "var", "when", "while",
 ]);
 
-function ktIdent(name: string): string {
-  const mangled = name.includes("$") || name.includes("__d_")
-    ? name.replaceAll("__d_", "__d__").replaceAll("$", "__d_")
-    : name;
+export function ktIdent(name: string): string {
+  const mangled =
+    name.includes("$") || name.includes("__d")
+      ? name.replace(/__d|\$/g, m => (m === "$" ? "__d1" : "__d0"))
+      : name;
   return KT_KEYWORDS.has(mangled) ? `\`${mangled}\`` : mangled;
 }
 
@@ -724,9 +725,17 @@ export function emitKotlinModule(
                 if (arg0?.kind === "methodCall" && arg0.receiverKind === "array" && arg0.method === "map" && arg0.args[0]?.kind === "arrowFn") {
                   const arrStr = emitExpr(arg0.object, { ...ctx, directAwait: false });
                   const fnArg = arg0.args[0];
-                  const p0 = fnArg.params[0] ? ktIdent(fnArg.params[0].name) : "_";
                   const bodyStr = emitArrowBodyInline(fnArg, { ...ctx, directAwait: true });
+                  if (fnArg.params.length === 2) {
+                    const p0 = ktIdent(fnArg.params[0].name);
+                    const p1 = ktIdent(fnArg.params[1].name);
+                    return `${ktFn}(${arrStr}.mapIndexed<_, suspend () -> ${taskElemType}> { __idx, ${p0} -> val ${p1} = __idx.toDouble(); { ${bodyStr} } })`;
+                  }
+                  const p0 = fnArg.params[0] ? ktIdent(fnArg.params[0].name) : "_";
                   return `${ktFn}(${arrStr}.map<_, suspend () -> ${taskElemType}> { ${p0} -> { ${bodyStr} } })`;
+                }
+                if (arg0?.type.kind === "array" && arg0.type.element.kind === "promise") {
+                  return `${ktFn}Deferred(${args[0]})`;
                 }
                 return `${ktFn}(${args[0]})`;
               }
@@ -750,6 +759,16 @@ export function emitKotlinModule(
           switch (e.method) {
             case "map": {
               const fnArg = e.args[0];
+              if (fnArg?.kind === "arrowFn" && fnArg.effects.async) {
+                const body = emitArrowBodyInline(fnArg, { ...ctx, directAwait: true });
+                if (fnArg.params.length === 2) {
+                  const p0 = ktIdent(fnArg.params[0].name);
+                  const p1 = ktIdent(fnArg.params[1].name);
+                  return `${obj}${dot}mapIndexed { __idx, ${p0} -> val ${p1} = __idx.toDouble(); kilnLaunchDeferred { ${body} } }${dot}toMutableList()`;
+                }
+                const p0 = fnArg.params[0] ? ktIdent(fnArg.params[0].name) : "_";
+                return `${obj}${dot}map { ${p0} -> kilnLaunchDeferred { ${body} } }${dot}toMutableList()`;
+              }
               if (fnArg?.kind === "arrowFn" && fnArg.params.length === 2) {
                 const p0 = ktIdent(fnArg.params[0].name);
                 const p1 = ktIdent(fnArg.params[1].name);
@@ -1005,7 +1024,9 @@ export function emitKotlinModule(
     if (fn.body.kind === "expr") {
       return emitExpr(fn.body.expr, ctx);
     }
-    return `run {\n${emitBlockStmtsToString(fn.body.statements, ctx, "    ")}\n}`;
+    const label = `kilnFn_${++tempCounter}`;
+    const bodyLines = emitBlockStmtsToString(fn.body.statements, { ...ctx, returnLabel: label }, "    ");
+    return `run ${label}@{\n${bodyLines}\n}`;
   }
 
   function emitBlockStmtsToString(stmts: LogicStmt[], ctx: EmitCtx, indent: string): string {
