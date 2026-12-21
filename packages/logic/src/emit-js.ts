@@ -34,7 +34,11 @@ export function emitJsModule(
   const usedHelpers = new Set<string>();
   const recordById = new Map(mod.records.map(r => [r.id, r]));
   const unionById = new Map(mod.unions.map(u => [u.id, u]));
+  const fnInfoByName = new Map(
+    mod.functions.map(f => [f.name, { paramCount: f.params.length, hasRest: f.params.some(p => p.rest) }]),
+  );
   let tempCounter = 0;
+  let inAsyncFn = false;
 
   function emitJsJsonDecoder(t: import("./ir.ts").LogicType, vExpr: string, pathExpr: string): string {
     switch (t.kind) {
@@ -201,11 +205,19 @@ export function emitJsModule(
         return e.prefix ? `(${e.op}${opd})` : `(${opd}${e.op})`;
       }
       case "await":
+        if (inAsyncFn) {
+          return `${helper("kilnCheckAbort")}(await ${emitExpr(e.expr)}, __kiln_signal)`;
+        }
         return `(await ${emitExpr(e.expr)})`;
       case "call": {
         const args = e.args.map(a => emitExpr(a));
         if (e.builtin) {
           switch (e.builtin) {
+            case "delay":
+              if (inAsyncFn && args.length === 1) {
+                return `${helper("delay")}(${args[0]}, __kiln_signal)`;
+              }
+              return `${helper("delay")}(${args.join(", ")})`;
             case "int":
             case "intAdd":
             case "intSub":
@@ -216,7 +228,6 @@ export function emitJsModule(
             case "intToNumber":
             case "now":
             case "monotonicNow":
-            case "delay":
             case "withAbort":
             case "withScopeAbort":
             case "errorMessage":
@@ -254,6 +265,17 @@ export function emitJsModule(
             case "promiseAll": return `${helper("kilnPromiseAll")}(${args[0]})`;
             case "promiseRace": return `${helper("kilnPromiseRace")}(${args[0]})`;
             case "promiseAllSettled": return `${helper("kilnPromiseAllSettled")}(${args[0]})`;
+          }
+        }
+        if (inAsyncFn && e.type.kind === "promise") {
+          const calleeInfo = e.callee.kind === "ident" ? fnInfoByName.get(e.callee.name) : undefined;
+          if (!calleeInfo?.hasRest && !e.args.some(a => a.kind === "spread")) {
+            const padded = [...args];
+            if (calleeInfo) {
+              while (padded.length < calleeInfo.paramCount) padded.push("null");
+            }
+            padded.push("__kiln_signal");
+            return `${emitExpr(e.callee)}(${padded.join(", ")})`;
           }
         }
         return `${emitExpr(e.callee)}(${args.join(", ")})`;
@@ -334,29 +356,38 @@ export function emitJsModule(
       }
       case "arrowFn": {
         const asyncKw = e.effects.async ? "async " : "";
+        const hasRest = e.params.some(p => p.rest);
         const prologue: string[] = [];
-        const params = e.params
-          .map(p => {
-            if (p.rest) return `...${p.name}`;
-            if (p.defaultValue) {
-              prologue.push(`${p.name} = (${p.name} ?? (${emitExpr(p.defaultValue)}));`);
-              return `${p.name} = null`;
-            }
-            if (p.optional) return `${p.name} = null`;
-            return p.name;
-          })
-          .join(", ");
-        if (e.body.kind === "expr" && prologue.length === 0) {
-          return `(${asyncKw}(${params}) => (${emitExpr(e.body.expr)}))`;
+        const paramList = e.params.map(p => {
+          if (p.rest) return `...${p.name}`;
+          if (p.defaultValue) {
+            prologue.push(`${p.name} = (${p.name} ?? (${emitExpr(p.defaultValue)}));`);
+            return `${p.name} = null`;
+          }
+          if (p.optional) return `${p.name} = null`;
+          return p.name;
+        });
+        if (e.effects.async && !hasRest) {
+          paramList.push("__kiln_signal = null");
         }
-        if (e.body.kind === "expr") {
-          return `(${asyncKw}(${params}) => {\n  ${prologue.join("\n  ")}\n  return (${emitExpr(e.body.expr)});\n})`;
+        const params = paramList.join(", ");
+        const prevAsync = inAsyncFn;
+        inAsyncFn = e.effects.async && !hasRest;
+        try {
+          if (e.body.kind === "expr" && prologue.length === 0) {
+            return `(${asyncKw}(${params}) => (${emitExpr(e.body.expr)}))`;
+          }
+          if (e.body.kind === "expr") {
+            return `(${asyncKw}(${params}) => {\n  ${prologue.join("\n  ")}\n  return (${emitExpr(e.body.expr)});\n})`;
+          }
+          const saved = lines.length;
+          for (const pl of prologue) pushLine(`  ${pl}`);
+          for (const s of e.body.statements) emitStmt(s, "  ");
+          const bodySlice = lines.splice(saved);
+          return `(${asyncKw}(${params}) => {\n${bodySlice.join("\n")}\n})`;
+        } finally {
+          inAsyncFn = prevAsync;
         }
-        const saved = lines.length;
-        for (const pl of prologue) pushLine(`  ${pl}`);
-        for (const s of e.body.statements) emitStmt(s, "  ");
-        const bodySlice = lines.splice(saved);
-        return `(${asyncKw}(${params}) => {\n${bodySlice.join("\n")}\n})`;
       }
       case "newMap":
         return e.entries ? `new Map(${emitExpr(e.entries)})` : "new Map()";
@@ -382,6 +413,11 @@ export function emitJsModule(
         break;
       case "varDecl": {
         const kw = stmt.mutable ? "let" : "const";
+        if (inAsyncFn && stmt.init.kind === "await") {
+          pushLine(`${indent}${kw} ${stmt.name} = (await ${emitExpr(stmt.init.expr)});`, stmt.span);
+          pushLine(`${indent}if (__kiln_signal) ${helper("kilnThrowIfAborted")}(__kiln_signal);`, stmt.init.span);
+          break;
+        }
         const initExpr = emitExpr(stmt.init);
         const wrapped =
           stmt.init.kind === "call" && stmt.init.type.kind === "promise"
@@ -391,9 +427,21 @@ export function emitJsModule(
         break;
       }
       case "expr":
+        if (inAsyncFn && stmt.expr.kind === "await") {
+          pushLine(`${indent}await ${emitExpr(stmt.expr.expr)};`, stmt.span);
+          pushLine(`${indent}if (__kiln_signal) ${helper("kilnThrowIfAborted")}(__kiln_signal);`, stmt.expr.span);
+          break;
+        }
         pushLine(`${indent}${emitExpr(stmt.expr)};`, stmt.span);
         break;
       case "return":
+        if (inAsyncFn && stmt.value?.kind === "await") {
+          const retVar = `__kiln_ret_${++tempCounter}`;
+          pushLine(`${indent}const ${retVar} = (await ${emitExpr(stmt.value.expr)});`, stmt.span);
+          pushLine(`${indent}if (__kiln_signal) ${helper("kilnThrowIfAborted")}(__kiln_signal);`, stmt.value.span);
+          pushLine(`${indent}return ${retVar};`, stmt.span);
+          break;
+        }
         pushLine(stmt.value ? `${indent}return ${emitExpr(stmt.value)};` : `${indent}return;`, stmt.span);
         break;
       case "if":
@@ -516,22 +564,31 @@ export function emitJsModule(
   function emitFunction(fn: LogicFunctionDecl): void {
     const exp = fn.exported ? "export " : "";
     const asyncKw = fn.effects.async ? "async " : "";
+    const hasRest = fn.params.some(p => p.rest);
     const prologue: string[] = [];
-    const params = fn.params
-      .map(p => {
-        if (p.rest) return `...${p.name}`;
-        if (p.defaultValue) {
-          prologue.push(`  ${p.name} = (${p.name} ?? (${emitExpr(p.defaultValue)}));`);
-          return `${p.name} = null`;
-        }
-        if (p.optional) return `${p.name} = null`;
-        return p.name;
-      })
-      .join(", ");
-    pushLine(`${exp}${asyncKw}function ${fn.name}(${params}) {`, fn.span);
-    for (const pl of prologue) pushLine(pl);
-    for (const s of fn.body) emitStmt(s, "  ");
-    pushLine("}");
+    const paramList = fn.params.map(p => {
+      if (p.rest) return `...${p.name}`;
+      if (p.defaultValue) {
+        prologue.push(`  ${p.name} = (${p.name} ?? (${emitExpr(p.defaultValue)}));`);
+        return `${p.name} = null`;
+      }
+      if (p.optional) return `${p.name} = null`;
+      return p.name;
+    });
+    if (fn.effects.async && !hasRest) {
+      paramList.push("__kiln_signal = null");
+    }
+    const params = paramList.join(", ");
+    const prevAsync = inAsyncFn;
+    inAsyncFn = fn.effects.async && !hasRest;
+    try {
+      pushLine(`${exp}${asyncKw}function ${fn.name}(${params}) {`, fn.span);
+      for (const pl of prologue) pushLine(pl);
+      for (const s of fn.body) emitStmt(s, "  ");
+      pushLine("}");
+    } finally {
+      inAsyncFn = prevAsync;
+    }
   }
 
   // Prepend imports and shift line mappings accordingly

@@ -1175,9 +1175,6 @@ function analyzeSingleModule(
           continue;
         }
         const init = lowerExpr(d.initializer);
-        if (unwrapNullable(init.type).kind === "promise") {
-          report("KLOG0014", d, "Construct storing Promise without immediate await is not supported in the Kiln logic profile.");
-        }
         if (!ast.isIdentifier(d.name)) {
           lowerBindingPattern(d.name, init, !isConst, decls);
           continue;
@@ -1205,9 +1202,6 @@ function analyzeSingleModule(
 
     if (ast.isExpressionStatement(stmt)) {
       const lowered = lowerExpr(stmt.expression);
-      if (unwrapNullable(lowered.type).kind === "promise") {
-        report("KLOG0014", stmt, "Construct unawaited Promise statement is not supported in the Kiln logic profile.");
-      }
       return { kind: "expr", expr: lowered, span: spanOf(stmt) };
     }
 
@@ -1849,9 +1843,6 @@ function analyzeSingleModule(
       if (assignOp) {
         const target = lowerExpr(expr.left);
         const value = lowerExpr(expr.right);
-        if (unwrapNullable(value.type).kind === "promise") {
-          report("KLOG0014", expr, "Construct storing Promise without immediate await is not supported in the Kiln logic profile.");
-        }
         const isInt = isIntType(target.type) && isIntType(value.type);
         if (assignOp === "+=" && isStringType(target.type) && !isStringType(value.type) && value.type.kind !== "unknown") {
           report("KLOG0005", expr, "Implicit type coercion is not supported: string += non-string.");
@@ -1974,34 +1965,6 @@ function analyzeSingleModule(
 
     if (ast.isAwaitExpression(expr)) {
       const inner = lowerExpr(expr.expression);
-      if (abortScopeDepth > 0) {
-        const checkAwaitedCall = (e: LogicExpr, node: ast.Node): void => {
-          if (e.kind !== "call") return;
-          if (e.builtin === "withAbort" || e.builtin === "withScopeAbort") return;
-          if (e.builtin === "delay") {
-            const hasSignal = e.args.length >= 2 && unwrapNullable(e.args[1].type).kind === "abortSignal";
-            if (!hasSignal) {
-              report("KLOG0015", node, "Operation delay() inside an abortable scope requires passing AbortSignal.");
-            }
-            return;
-          }
-          if (e.builtin === "promiseAll" || e.builtin === "promiseRace" || e.builtin === "promiseAllSettled") {
-            const arg0 = e.args[0];
-            if (arg0?.kind === "arrayLiteral") {
-              for (const el of arg0.elements) checkAwaitedCall(el.value, node);
-            } else if (arg0?.kind === "methodCall" && arg0.method === "map" && arg0.args[0]?.kind === "arrowFn") {
-              const fnBody = arg0.args[0].body;
-              if (fnBody.kind === "expr") checkAwaitedCall(fnBody.expr, node);
-            }
-            return;
-          }
-          const passesSignal = e.args.some(a => unwrapNullable(a.type).kind === "abortSignal");
-          if (!passesSignal) {
-            report("KLOG0015", node, "Operation await inside an abortable scope requires passing AbortSignal.");
-          }
-        };
-        checkAwaitedCall(inner, expr);
-      }
       let type = resolveType(checker.getTypeAtLocation(expr), expr);
       if (inner.type.kind === "promise" && inner.type.value.kind === "array" && type.kind === "tuple") {
         type = inner.type.value;
@@ -2533,15 +2496,9 @@ function analyzeSingleModule(
           spread = lowerExpr(prop.expression);
         } else if (ast.isPropertyAssignment(prop) && (ast.isIdentifier(prop.name) || ast.isStringLiteral(prop.name))) {
           const val = lowerExpr(prop.initializer);
-          if (unwrapNullable(val.type).kind === "promise") {
-            report("KLOG0014", prop, "Construct storing Promise in object field is not supported in the Kiln logic profile.");
-          }
           fields.push({ name: prop.name.text, value: val });
         } else if (ast.isShorthandPropertyAssignment(prop) && ast.isIdentifier(prop.name)) {
           const val = lowerExpr(prop.name);
-          if (unwrapNullable(val.type).kind === "promise") {
-            report("KLOG0014", prop, "Construct storing Promise in object field is not supported in the Kiln logic profile.");
-          }
           fields.push({ name: prop.name.text, value: val });
         }
       }
@@ -2948,9 +2905,6 @@ function analyzeSingleModule(
         }
         checkTypeNode(d.type);
         const init = lowerExpr(d.initializer);
-        if (unwrapNullable(init.type).kind === "promise") {
-          report("KLOG0014", d, "Construct storing Promise without immediate await is not supported in the Kiln logic profile.");
-        }
         const tsType = d.type ? checker.getTypeFromTypeNode(d.type) : checker.getTypeAtLocation(d.name);
         let type = resolveType(tsType, d.type ?? d);
         if (!d.type && init.type.kind === "array" && type.kind === "tuple") {

@@ -12,18 +12,34 @@
 | Конструкция TS | Kotlin (Android/JVM) | JS (веб) |
 | --- | --- | --- |
 | `const` / `let` | `val` / `var` | `const` / `let` |
-| Функции, стрелочные функции, замыкания, generics | `fun <T>`, лямбды с именованным `return@label`, per-iteration захват в `for` | Функции / стрелочные функции (типы стёрты) |
-| Записи (`type User = { id: string; name: string }`) и `{ ...u, name: "Bob" }` | `data class User(...)` и `u.copy(name = "Bob")` | Plain objects и object spread |
-| Discriminated union + `switch (s.kind)` | `sealed interface` + `data class` варианты + exhaustive `when` | Plain objects + `switch` |
-| `?.`, `??`, `null` | Nullable `T?`, `?.`, `?:` | `?.`, `??`, нормализация `undefined` → `null` на границах |
-| Шаблонные строки | Конкатенация с `kilnToString(...)` (`1` → `"1"`, не `"1.0"`) | Шаблонные строки |
-| Массивы (`map`, `filter`, `reduce` с seed, `find`, `sort` с компаратором) | `MutableList<T>`, `kilnArraySort` (стабильный TimSort, `NaN` → `0`) | `Array`, `kilnArraySort`, `find(...) ?? null` |
-| `Map<K, V>` / `Set<T>` | `LinkedHashMap` / `LinkedHashSet` с нормализацией ключа `-0.0 → 0.0` | `Map` / `Set` |
-| `number` | `Double` (IEEE 754: `NaN`, `-0`, `/ 0`, `%`, `kilnFormatNumber` по ECMAScript) | JS `number` |
-| Явный `Int` (`import { int, intAdd, type Int } from "@kiln/logic"`) | `kotlin.Int` + `kilnIntAdd` (`Math.addExact`, исключение `IntOverflow`) | Бренд-тип `number & { readonly __kilnBrand: "Int" }` + проверка `[-2147483648, 2147483647]` |
-| `async` / `await` и `AbortSignal` | `suspend fun`, `coroutineScope`/`async`, `KilnAbortController`/`KilnAbortSignal` (двусторонняя отмена) | `async`/`await`, `AbortController`, `kilnDeferred` для не-awaited задач |
+| Деструктуризация объектов и массивов (объявления, параметры, `for…of`, умолчания, rest) | Дешугаринг в `val`/`var` с `?:` для умолчаний | Дешугаринг в `const`/`let` с `??` для умолчаний |
+| Функции, стрелочные функции, замыкания, generics, опциональные/умолчания, rest/spread | `fun <T>`, `vararg` → `MutableList`, `?:` для умолчаний, лямбды с `return@label`, per-iteration захват в `for` | Функции / стрелочные функции (`= null` + `??` для умолчаний), rest/spread |
+| Записи (`type User = { id: string; name: string }`), `Record<string, V>`, `{ ...u, name: "Bob" }` | `data class User(...)`, `LinkedHashMap<String, V>`, `u.copy(name = "Bob")` | Plain objects и object spread |
+| Discriminated union и literal union + `switch` | `sealed interface` + `data class` варианты + exhaustive `when`, группировка пустых `case`, запрет fallthrough | Plain objects + `switch` (запрет fallthrough) |
+| Циклы `for`, `while`, `for…of` (массив, `Map`, `Set`), метки `break`/`continue` | `for`/`while`, `label@`, `break@label` / `continue@label` | `for`/`while`/`for…of`, `label:`, `break label` / `continue label` |
+| `?.`, `??`, `null` | Nullable `T?`, `?.`, `?:`, `?.getOrNull(...)` | `?.`, `??`, нормализация `undefined` → `null` на границах |
+| Шаблонные строки и `String` | `kilnToString`, `replace`/`replaceAll`, `split(sep, limit?)`, `trim*` (JS-пробелы), `startsWith`/`endsWith`/`includes`/`indexOf`/`lastIndexOf`, `padStart`/`padEnd`, `at`/`substring`/`repeat`, `toLowerCase`/`toUpperCase` (`Locale.ROOT`), `localeCompare` (`kilnLocaleCompare`) | Шаблонные строки, нативные методы, `kilnLocaleCompare` |
+| Массивы (`map`, `filter`, `reduce` с seed, `find`, `findLast`, `findIndex`, `findLastIndex`, `at`, `some`, `every`, `flatMap`, `slice`, `concat`, `includes`, `indexOf`, `lastIndexOf`, `join`, `sort`/`toSorted` с компаратором, `toReversed`) | `MutableList<T>`, `kilnArraySort`/`kilnArrayToSorted` (стабильный TimSort, `NaN` → `0`), `kilnSameValueZero` для `includes`, `kilnStrictEq` для `indexOf` | `Array`, `kilnArraySort`/`kilnArrayToSorted`, нормализация `undefined` → `null` |
+| `Object.keys`/`values`/`entries`/`fromEntries` | Порядок объявления полей для записей и `LinkedHashMap` для `Record<string, V>` | `Object.keys`/`values`/`entries`/`fromEntries` |
+| `Map<K, V>` / `Set<T>` | `LinkedHashMap` / `LinkedHashSet` с нормализацией ключа `-0.0 → 0.0`, `entries()`/`keys()`/`values()` | `Map` / `Set` |
+| `number`, `Math.*`, `Number.*` | `Double` (IEEE 754, кратчайшая запись ECMAScript в `kilnFormatNumber`, точный `kilnMathRound`, `floor`/`ceil`/`trunc`/`abs`/`min`/`max`/`sign`/`sqrt`/`pow`/`log`/`exp`/`clz32`, `kilnParseInt`/`kilnParseFloat`) | JS `number`, `Math.*`, `Number.*` |
+| Явный `Int` (`import { int, intAdd, type Int } from "@kiln/logic"`) | `kotlin.Int` + `kilnIntAdd`/`Sub`/`Mul`/`Div`/`Mod`/`Neg`; вывод `Int` для `+ - *` над двумя `Int` с проверкой переполнения и расширением в `Double` при ожидании `number` | Бренд-тип `Int` + проверка `[-2147483648, 2147483647]` (в т. ч. для `a + b`, `a - b`, `a * b` над двумя `Int`) |
+| `JSON` (`jsonDecode<T>`, `jsonEncode<T>` из `@kiln/logic`) | Типизированный декодер из `LogicType` поверх pure-Kotlin парсера `KilnJsonParser` (без отражения и без утечки payload в ошибки) | `kilnJsonDecode` с валидатором из `LogicType` с теми же кодами ошибок |
+| `async` / `await`, `Promise.all`/`race`/`allSettled`, `AbortSignal` | `suspend fun`, `kilnPromiseAll`/`Race`/`AllSettled` с `CoroutineStart.UNDISPATCHED` и отменой проигравших, двусторонний `KilnAbortController`/`KilnAbortSignal` | `async`/`await`, `kilnPromiseAll`/`Race`/`AllSettled`, `AbortController` |
 | `try` / `catch` / `finally` и `throw expr` | `KilnThrownException(expr)`, в `catch` обязательный проброс `CancellationException` | `throw expr`, в `catch` обязательный проброс `isKilnAbortError(e)` |
 | Время (`now()`, `monotonicNow()`) | `kilnNow()` / `kilnMonotonicNow()` с подменяемым `KilnClock` | `now()` / `monotonicNow()` с подменяемым `KilnClock` |
+
+### Правила семантики (строки, async/отмена, JSON, `Int`)
+
+- **Регистр и сравнение строк:** `toLowerCase()` и `toUpperCase()` всегда выполняются без привязки к системной локали (`Locale.ROOT` на JVM, стандартный Unicode case mapping в JS). `localeCompare(other)` компилируется в детерминированный `kilnLocaleCompare(a, b)` на обеих целях: сначала сравнение в нижнем регистре (`Locale.ROOT`), при равенстве — посимвольное UTF-16, возврат `-1 | 0 | 1`.
+- **Договор по `async` и отмене (неявный сигнал):**
+  - Автор не протягивает `AbortSignal` вручную через каждый `await`: явный `signal` передаётся только в `withAbort(signal, fn)` со своим `AbortController`.
+  - Компилятор автоматически протягивает `AbortSignal` через все пользовательские `async`-функции и в границы Kiln (`delay`, далее `fetch` и `invoke`): в JS добавляет скрытый параметр `__kiln_signal = null`, передаёт его в `delay(ms, __kiln_signal)` и пользовательские `async`-вызовы, и вставляет `if (__kiln_signal) kilnThrowIfAborted(__kiln_signal);` после каждого `await` (карта исходников ведёт добавленную строку к соответствующему `await`). В Kotlin используется штатная структурированная отмена корутины.
+  - В `Promise.all`, `Promise.race`, `Promise.allSettled` и `async` в Kotlin дочерние корутины запускаются с `CoroutineStart.UNDISPATCHED` и отменой проигравших. Договор по хранению `Promise` в переменных уточняется отдельно.
+- **Типизированный `JSON`:** нетипизированный `JSON.parse` запрещён (`KLOG0015`). Для декодирования используется `jsonDecode<T>(text): JsonResult<T>` (`{ ok: true; value: T } | { ok: false; error: string }`) из `@kiln/logic`: схема валидатора генерируется на обеих целях напрямую из `LogicType` типа `T`, сырой JSON никогда не попадает в `error`.
+- **Регулярные выражения (`RegExp`):** запрещены (`KLOG0014` на литерал `/…/`, `new RegExp(...)` и `RegExp(...)`) — инвентарь Главной Plasma не требует `RegExp`, а движки V8 и `java.util.regex` расходятся на сложных паттернах.
+- **Арифметика `Int`:** для `+`, `-`, `*` над двумя операндами типа `Int` компилятор выводит проверку переполнения `Int32` (`intAdd`/`intSub`/`intMul` в JS, `kilnIntAdd`/`Sub`/`Mul` в Kotlin) и автоматически расширяет результат до `Double`, если контекст ожидает `number`. Поскольку TypeScript не поддерживает перегрузку операторов и `tsrs` типизирует `a + b` как `number`, для выражений, результат которых должен иметь TS-тип `Int`, сохраняются функции `intAdd`/`intSub`/`intMul`/`intDiv`/`intMod`/`intNeg` или обёртка `int(a + b)`.
+- **Многофайловость:** поддерживаются импорты значений и типов (`import`, `import type`, `import { type T }`), алиасы (`as`), именованный реэкспорт (`export { a as b } from "./mod"`), generic DTO из других файлов (`Page<T>`, `Result<T, E>`). Циклические импорты значений и `export * from` запрещены с диагностикой `KLOG0014`; импорты значений через `.d.ts`-заглушки или `node_modules` запрещены с `KLOG0011`. Идентификаторы Kotlin экранируются (`$x` → `__d_x`, ключевые слова Kotlin в обратных кавычках), не сталкиваясь с `_x`.
 
 ### Пример понижения
 
@@ -103,9 +119,9 @@ fun nextPage(p: Int): Int {
 | `KLOG0011` | Импорт произвольных сторонних npm-пакетов (разрешены локальные модули, пути из `tsconfig` внутри проекта и `@kiln/logic` / `@plasma-media/kiln-runtime-web`) |
 | `KLOG0012` | Union без общего поля-дискриминанта с литеральными значениями (разрешены `T \| null`, литеральные объединения и discriminated unions) |
 | `KLOG0013` | `Date`, `new Date()`, `Date.parse` |
-| `KLOG0014` | Неподдержанные конструкции (`var`, `for..in`, `with`, `delete`, `in`, `arguments`, `yield`, `enum`, деструктуризация параметров, вычисляемые ключи) |
-| `KLOG0015` | Неподдержанные вызовы (`sort()` без компаратора, `reduce()` без начального значения) |
-| `KLOG0016` | Неисчерпывающий `switch` по discriminated union |
+| `KLOG0014` | Неподдержанные конструкции (`var`, `for..in`, `with`, `delete`, `in`, `arguments`, `yield`, `enum`, вычисляемые ключи, `RegExp`, `globalThis`, fallthrough в `switch`, `export *`, циклические импорты значений) |
+| `KLOG0015` | Неподдержанные вызовы (`sort()`/`toSorted()` без компаратора, `reduce()` без начального значения, нетипизированный `JSON.parse`, неподдержанные методы `Object`/`Promise`) |
+| `KLOG0016` | Неисчерпывающий `switch` по discriminated union или literal union |
 | `KLOG0017` | `return` внутри `finally` |
 | `KLOG0018` | Неподдержанные типы (`symbol`, `bigint`, несовместимые пересечения) |
 
@@ -121,15 +137,15 @@ fun nextPage(p: Int): Int {
 
 ## 4. Рантайм
 
-- **Веб:** [`packages/runtime-web/src/logic.ts`](../../packages/runtime-web/src/logic.ts) — `Int` и арифметика с проверкой переполнения, `KilnClock` (`now`, `monotonicNow`, `setClock`, `resetClock`), `KilnAbortError`/`isKilnAbortError`, `delay`, `withAbort`, `withScopeAbort`, `kilnDeferred`, `kilnArraySort`, `errorMessage`.
-- **Android/JVM:** [`packages/runtime-compose/src/main/kotlin/app/kiln/logic/KilnLogicRuntime.kt`](../../packages/runtime-compose/src/main/kotlin/app/kiln/logic/KilnLogicRuntime.kt) (пакет `app.kiln.logic`).
-  - **Выбор размещения:** хелперы размещены в отдельном пакете `app.kiln.logic` внутри `packages/runtime-compose` (с явной зависимостью `kotlinx-coroutines-core:1.11.0`, совпадающей с Plasma), а не в отдельном Gradle-модуле `runtime-logic`. Это избавляет приложения (`fixtures/android-app`, Plasma) от дополнительного `includeBuild` при сохранении чистой границы пакета без зависимостей от Compose UI; при необходимости вынести `app.kiln.logic` в отдельный pure-JVM модуль можно без смены импортов сгенерированного кода.
-  - **Двусторонняя отмена:** `kilnWithAbort(signal)` отменяет корутину при `controller.abort()`; `kilnWithScopeAbort` привязывает `KilnAbortController` к родительскому `Job` через `invokeOnCompletion`, так что отмена `CoroutineScope` вызывает `signal.aborted = true`.
+- **Веб:** [`packages/runtime-web/src/logic.ts`](../../packages/runtime-web/src/logic.ts) — `Int` и арифметика с проверкой переполнения, `KilnClock` (`now`, `monotonicNow`, `setClock`, `resetClock`), `KilnAbortError`/`isKilnAbortError`, `delay`, `withAbort`, `withScopeAbort`, `kilnPromiseAll`/`Race`/`AllSettled`, `kilnArraySort`/`ToSorted`, `kilnLocaleCompare`, `kilnJsonDecode`/`Encode`, `errorMessage`.
+- **Android/JVM (pure-JVM модуль `packages/runtime-logic`):** [`packages/runtime-logic/src/main/kotlin/app/kiln/logic/KilnLogicRuntime.kt`](../../packages/runtime-logic/src/main/kotlin/app/kiln/logic/KilnLogicRuntime.kt) (Gradle-артефакт `app.kiln:kiln-runtime-logic:0.1.0`, пакет `app.kiln.logic`).
+  - **Модуль без Android и Compose (Q1 KILN-06 закрыт):** `packages/runtime-logic` собирается плагином `org.jetbrains.kotlin.jvm` (Kotlin 2.4.21, `kotlinx-coroutines-core:1.11.0`, JUnit 4), без Android SDK, Compose и Robolectric. `packages/runtime-compose` подключает его через `includeBuild("../runtime-logic")` и `api("app.kiln:kiln-runtime-logic:0.1.0")`.
+  - **Двусторонняя отмена:** `kilnWithAbort(signal)` отменяет корутину при `controller.abort()`; `kilnWithScopeAbort` привязывает `KilnAbortController` к родительскому `Job` через `invokeOnCompletion`.
 
 ## 5. Карты исходников
 
 - **JS:** стандартный Source Map v3 (`*.mjs.map`, относительные пути в `sources`, VLQ `mappings`, `//# sourceMappingURL=...`).
-- **Kotlin:** sidecar-карта (`*.kt.map.json`, формат `version: 1`) с сопоставлением 1-based строки Kotlin → `{ sourceFile, sourceLine, sourceColumn }` в исходном `.ts`. Хелпер `resolveKotlinStackTrace` переводит стектрейс JVM (`Stack_probeLogic.kt:12`) в позицию исходного TS (`stack_probe.ts:3:5`).
+- **Kotlin:** sidecar-карта (`*.kt.map.json`, формат `version: 1`, с полем `packageName`) с сопоставлением 1-based строки Kotlin → `{ sourceFile, sourceLine, sourceColumn }` в исходном `.ts`. Хелпер `resolveKotlinStackTrace` различает одноимённые файлы из разных пакетов по полному имени класса в кадре стектрейса JVM (`at pkg.CalcLogicKt.fn(CalcLogic.kt:12)`).
 
 ## 6. Интеграция в сборку
 
@@ -142,25 +158,25 @@ CLI `kiln build` записывает `logic-ir.json`, для `compose` — `com
 
 ## 7. Дифференциальный стенд
 
-Стенд содержит **62 позитивные фикстуры** (числа на краях, `Int`-переполнение, стабильная сортировка, `Map`/`Set`, замыкания в циклах, `sealed`/`when`, nullable-цепочки, `async`/`AbortSignal`/гонка с abort/`finally`, ошибки и rethrow, подменяемые часы) и **35 негативных фикстур** (все коды `KLOG0001`–`KLOG0017` с проверкой кода, строки и колонки), плюс golden Kotlin/JS и проверку стектрейса JVM через карту исходников.
+Стенд содержит **129 позитивных фикстур** (62 базовых KILN-06 + 15 регрессий ревью KILN-06-R1 + 52 фикстуры KILN-06b, включая синтаксис, stdlib, JSON-декодеры, вывод `Int`, многофайловость с generic DTO и **10 реальных фрагментов логики Главной Plasma**) и **60 негативных фикстур** (все коды `KLOG0001`–`KLOG0018` с проверкой кода, строки и UTF-16 колонки), плюс golden Kotlin/JS и проверку стектрейса JVM через карту исходников.
 
 Запуск из корня репозитория (чистый shell):
 
 ```sh
-# Быстрый прогон в Node (62 позитивные + 35 негативных + golden + source maps)
+# Быстрый прогон в Node (129 позитивных + 60 негативных + golden + source maps)
 node --test packages/logic/test/differential.test.ts
 
-# Полный дифференциальный прогон Node + JVM (побайтное сравнение всех 62 фикстур + стектрейс JVM)
+# Полный дифференциальный прогон Node + pure-JVM (побайтное сравнение всех 129 фикстур + стектрейс JVM)
 pnpm --dir packages/logic run test:diff
 
-# Только JVM-часть (компиляция всех 62 .kt модулей Kotlin 2.4.21 + JUnit)
-./gradlew -p packages/runtime-compose testDebugUnitTest --tests app.kiln.logic.LogicDifferentialTest --no-daemon
+# Только pure-JVM модуль runtime-logic (без Android, Compose и Robolectric)
+./gradlew -p packages/runtime-logic test --no-daemon
 ```
 
 ## 8. Ограничения и открытые вопросы
 
-- **Ограничения первого среза:** нет сигналов Solid внутри модулей логики (отложено до KILN-08); нет `fetch`/TanStack Query/моста ядра (KILN-07); нет `RegExp`, `JSON.parse` со схемой, rest-параметров, деструктуризации параметров и замыканий, мутирующих `for`-счётчик изнутри с синхронизацией обратно в условие цикла.
-- **Арифметика `Int`:** из-за правил TypeScript оператор `+` над branded `Int` расширяет результат до `number`, поэтому для типизированной арифметики `Int` используются функции `intAdd`, `intSub`, `intMul`, `intDiv`, `intMod`, `intNeg` из `@kiln/logic` (сравнения `<`, `<=`, `>`, `>=`, `===`, `!==` работают напрямую).
+- **Вне текущего среза:** сигналы Solid внутри модулей логики (KILN-08); `fetch`, TanStack Query и `invoke`-мост ядра (KILN-07); `RegExp` (запрещён с `KLOG0014`, для Главной не требуется); нетипизированный `JSON.parse` (запрещён с `KLOG0015`, заменён на `jsonDecode<T>`).
 - **Открытые вопросы:**
-  - Q1: Нужен ли отдельный pure-JVM Gradle-модуль `runtime-logic` (для серверных/CLI тестов без Android library plugin), или пакета `app.kiln.logic` внутри `runtime-compose` достаточно до KILN-09?
-  - Q2: Какие дополнительные встроенные методы (`Object.keys`, `String.prototype.replace`, `Promise.all`) потребуются при переносе главной Plasma в KILN-07/KILN-09?
+  - Q1 (KILN-06) закрыт: `app.kiln.logic` вынесен в pure-JVM модуль `packages/runtime-logic`.
+  - Q2 (KILN-06) закрыт: стандартная библиотека профиля расширена по инвентарю Главной Plasma.
+  - Q3 (новый): Понадобится ли ограниченное подмножество `RegExp` для экрана Browse (`subgenreLabel` с `\p{L}+`) в KILN-09, или капитализация поджанров останется в адаптере/таблице?

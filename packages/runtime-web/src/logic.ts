@@ -111,7 +111,7 @@ export function delay(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-export async function withAbort<T>(signal: AbortSignal, fn: () => Promise<T>): Promise<T> {
+export async function withAbort<T>(signal: AbortSignal, fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
   if (signal.aborted) {
     throw new KilnAbortError(typeof signal.reason === "string" ? signal.reason : "Aborted");
   }
@@ -123,7 +123,7 @@ export async function withAbort<T>(signal: AbortSignal, fn: () => Promise<T>): P
       reject(new KilnAbortError(typeof signal.reason === "string" ? signal.reason : "Aborted"));
     };
     signal.addEventListener("abort", onAbort, { once: true });
-    fn().then(
+    fn(signal).then(
       value => {
         signal.removeEventListener("abort", onAbort);
         if (!settled) {
@@ -142,10 +142,12 @@ export async function withAbort<T>(signal: AbortSignal, fn: () => Promise<T>): P
   });
 }
 
-export async function withScopeAbort<T>(fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
+export async function withScopeAbort<T>(
+  fn: (signal: AbortSignal, __kiln_signal?: AbortSignal) => Promise<T>,
+): Promise<T> {
   const controller = new AbortController();
   try {
-    return await fn(controller.signal);
+    return await fn(controller.signal, controller.signal);
   } finally {
     if (!controller.signal.aborted) {
       controller.abort();
@@ -169,10 +171,17 @@ export function kilnArraySort<T>(arr: T[], cmp: (a: T, b: T) => number): T[] {
   });
 }
 
-export function kilnThrowIfAborted(signal: AbortSignal): void {
-  if (signal.aborted) {
+export function kilnThrowIfAborted(signal: AbortSignal | null | undefined): void {
+  if (signal?.aborted) {
     throw new KilnAbortError(typeof signal.reason === "string" ? signal.reason : "Aborted");
   }
+}
+
+export function kilnCheckAbort<T>(value: T, signal: AbortSignal | null | undefined): T {
+  if (signal?.aborted) {
+    throw new KilnAbortError(typeof signal.reason === "string" ? signal.reason : "Aborted");
+  }
+  return value;
 }
 
 export function kilnDeferred<T>(promise: Promise<T>): Promise<T> {

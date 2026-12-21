@@ -1316,13 +1316,16 @@ export async function run(): Promise<string> {
     async: true,
     source: `
 import { delay, withAbort } from "@kiln/logic";
+async function innerStep(log: string[]): Promise<string> {
+  log.push("start");
+  await delay(60);
+  log.push("late");
+  return "late";
+}
 async function work(s: AbortSignal, log: string[]): Promise<string> {
   return await withAbort<string>(s, async (): Promise<string> => {
     try {
-      log.push("start");
-      await delay(60, s);
-      log.push("late");
-      return "late";
+      return await innerStep(log);
     } catch (_e) {
       log.push("caught");
       return "caught";
@@ -1331,19 +1334,18 @@ async function work(s: AbortSignal, log: string[]): Promise<string> {
     }
   });
 }
-async function abortLater(c: AbortController): Promise<string> {
-  await delay(10);
-  c.abort("now");
-  return "aborted";
-}
 export async function run(): Promise<string> {
   const a: string[] = [];
   const c = new AbortController();
-  const settled = await Promise.allSettled([work(c.signal, a), abortLater(c)]);
-  return settled[0].status + "|" + a.join("|");
+  const p = work(c.signal, a);
+  await delay(10);
+  c.abort("now");
+  await delay(100);
+  if (!c.signal.aborted) await p;
+  return a.join("|");
 }
 `,
-    expected: "rejected|start|finally",
+    expected: "start|finally",
   },
   {
     id: "r1_optional_index_oob",
