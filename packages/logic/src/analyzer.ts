@@ -1807,7 +1807,7 @@ function analyzeSingleModule(
         if (isIntType(lt) && isIntType(rt)) {
           return { kind: "binary", op, left, right, isIntOp: true, isStringConcat: false, type: { kind: "int" }, span: spanOf(expr) };
         }
-        if (isNumberType(lt) && isNumberType(rt)) {
+        if ((isNumberType(lt) || isIntType(lt)) && (isNumberType(rt) || isIntType(rt))) {
           return { kind: "binary", op, left, right, isIntOp: false, isStringConcat: false, type: { kind: "number" }, span: spanOf(expr) };
         }
         if (lt.kind !== "unknown" && rt.kind !== "unknown") {
@@ -1817,10 +1817,10 @@ function analyzeSingleModule(
       }
 
       if (op === "-" || op === "*" || op === "/" || op === "%") {
-        if (isIntType(lt) && isIntType(rt)) {
+        if (isIntType(lt) && isIntType(rt) && (op === "-" || op === "*")) {
           return { kind: "binary", op, left, right, isIntOp: true, isStringConcat: false, type: { kind: "int" }, span: spanOf(expr) };
         }
-        if (isNumberType(lt) && isNumberType(rt)) {
+        if ((isNumberType(lt) || isIntType(lt)) && (isNumberType(rt) || isIntType(rt))) {
           return { kind: "binary", op, left, right, isIntOp: false, isStringConcat: false, type: { kind: "number" }, span: spanOf(expr) };
         }
         if (lt.kind !== "unknown" && rt.kind !== "unknown") {
@@ -1831,7 +1831,7 @@ function analyzeSingleModule(
 
       if (op === "<" || op === "<=" || op === ">" || op === ">=") {
         const isInt = isIntType(lt) && isIntType(rt);
-        const valid = isInt || (isNumberType(lt) && isNumberType(rt)) || (isStringType(lt) && isStringType(rt));
+        const valid = isInt || ((isNumberType(lt) || isIntType(lt)) && (isNumberType(rt) || isIntType(rt))) || (isStringType(lt) && isStringType(rt));
         if (!valid && lt.kind !== "unknown" && rt.kind !== "unknown") {
           report("KLOG0005", expr, `Implicit type coercion is not supported: ${lt.kind} ${op} ${rt.kind}.`);
         }

@@ -459,6 +459,16 @@ export function emitKotlinModule(
     inCoroutineScope: boolean;
     directAwait?: boolean;
     returnLabel?: string;
+    expectedReturnType?: LogicType;
+  }
+
+  function coerceIntToNumber(expr: LogicExpr, expected: LogicType | undefined, rendered: string): string {
+    if (!expected) return rendered;
+    const expBase = expected.kind === "nullable" ? expected.inner : expected;
+    if (expr.type.kind === "int" && expBase.kind === "number") {
+      return `kilnIntToNumber(${rendered})`;
+    }
+    return rendered;
   }
 
   function emitExpr(e: LogicExpr, ctx: EmitCtx): string {
@@ -518,6 +528,9 @@ export function emitKotlinModule(
             case "!==": return `(${l} != ${r})`;
             default: return `(${l} ${e.op} ${r})`;
           }
+        }
+        if ((e.op === "/" || e.op === "%") && e.left.type.kind === "int" && e.right.type.kind === "int") {
+          return `(kilnIntToNumber(${l}) ${e.op} kilnIntToNumber(${r}))`;
         }
         if (e.op === "===" || e.op === "!==") {
           const isNullCheck = e.left.kind === "nullLiteral" || e.right.kind === "nullLiteral";
@@ -995,7 +1008,7 @@ export function emitKotlinModule(
       case "varDecl": {
         const kw = stmt.mutable ? "var" : "val";
         const ty = emitType(stmt.type);
-        const init = emitExpr(stmt.init, { ...ctx, directAwait: false });
+        const init = coerceIntToNumber(stmt.init, stmt.type, emitExpr(stmt.init, { ...ctx, directAwait: false }));
         pushLine(`${indent}${kw} ${ktIdent(stmt.name)}: ${ty} = ${init}`, stmt.span);
         break;
       }
@@ -1005,7 +1018,12 @@ export function emitKotlinModule(
       case "return": {
         const retKw = ctx.returnLabel ? `return@${ctx.returnLabel}` : "return";
         if (stmt.value) {
-          pushLine(`${indent}${retKw} ${emitExpr(stmt.value, { ...ctx, directAwait: false })}`, stmt.span);
+          const valStr = coerceIntToNumber(
+            stmt.value,
+            ctx.expectedReturnType,
+            emitExpr(stmt.value, { ...ctx, directAwait: false }),
+          );
+          pushLine(`${indent}${retKw} ${valStr}`, stmt.span);
         } else {
           pushLine(`${indent}${retKw}`, stmt.span);
         }
@@ -1187,7 +1205,7 @@ export function emitKotlinModule(
   for (const v of mod.vars) {
     const kw = v.mutable ? "var" : "val";
     const ty = emitType(v.type);
-    const init = emitExpr(v.init, { renames: new Map(), inCoroutineScope: false });
+    const init = coerceIntToNumber(v.init, v.type, emitExpr(v.init, { renames: new Map(), inCoroutineScope: false }));
     pushLine(`${kw} ${ktIdent(v.name)}: ${ty} = ${init}`, v.span);
   }
   if (mod.vars.length) pushLine("");
@@ -1303,7 +1321,7 @@ export function emitKotlinModule(
     if (needsScope) {
       pushLine(`${suspendKw}fun ${tpSpace}${ktIdent(fn.name)}(${params}): ${retType} = coroutineScope {`, fn.span);
       for (const line of paramPrologue) pushLine(`    ${line}`);
-      const ctx: EmitCtx = { renames: new Map(), inCoroutineScope: true, returnLabel: "coroutineScope" };
+      const ctx: EmitCtx = { renames: new Map(), inCoroutineScope: true, returnLabel: "coroutineScope", expectedReturnType: fn.returnType };
       for (const s of fn.body) {
         emitStmt(s, ctx, "    ");
       }
@@ -1311,7 +1329,7 @@ export function emitKotlinModule(
     } else {
       pushLine(`${suspendKw}fun ${tpSpace}${ktIdent(fn.name)}(${params}): ${retType} {`, fn.span);
       for (const line of paramPrologue) pushLine(`    ${line}`);
-      const ctx: EmitCtx = { renames: new Map(), inCoroutineScope: false };
+      const ctx: EmitCtx = { renames: new Map(), inCoroutineScope: false, expectedReturnType: fn.returnType };
       for (const s of fn.body) emitStmt(s, ctx, "    ");
       pushLine("}");
     }
