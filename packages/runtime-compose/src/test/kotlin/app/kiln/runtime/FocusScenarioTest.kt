@@ -57,7 +57,7 @@ class FocusScenarioTest {
                 zone.getString("route"), zone.getString("scope"),
                 FocusKind.valueOf(zone.getString("kind").title()), zone.getJSONArray("targets").strings(),
                 edges.keys().asSequence().associate { FocusDirection.valueOf(it.title()) to edges.getString(it) },
-                zone.string("entry"), zone.string("fallback"),
+                zone.string("entry"), zone.string("fallback"), zone.optBoolean("rtl"),
             )
         }
         private val targets = records.mapValues { (id, record) ->
@@ -68,6 +68,10 @@ class FocusScenarioTest {
         private val rects = mutableMapOf<String, List<Double>>()
         private val widths = mutableStateMapOf<String, Double>()
         private val actions = mutableListOf<String>()
+        private val flexZones = fixture.getJSONArray("steps").records().mapNotNull { step ->
+            val event = step.getJSONObject("event")
+            if (event.getString("type") == "motionFrame") zone(event.string("target")) else null
+        }.toSet()
         private lateinit var manager: FocusManager
         private var effect: JSONObject? = null
         private var exited = false
@@ -104,26 +108,60 @@ class FocusScenarioTest {
         private fun zone(id: String?) = record(id)?.getString("zone")
 
         @Composable
+        private fun targetNode(id: String, style: LayoutStyle): LayoutNode = LayoutNode(
+            key = id,
+            style = style,
+            modifier = key(id) { Modifier.kilnFocusTarget(focus, id) }.onGloballyPositioned {
+                val position = it.positionInRoot()
+                rects[id] = listOf(position.x.toDouble(), position.y.toDouble(),
+                    it.size.width.toDouble(), it.size.height.toDouble())
+            },
+        )
+
+        @Composable
         private fun tree(): LayoutNode {
-            val children = records.mapNotNull { (id, target) ->
-                if (mounted[id] != true) return@mapNotNull null
-                val (x, y, width, height) = target.getJSONArray("rect").numbers()
-                val group = groups.getValue(target.getString("zone"))
-                val prior = group.targets.takeWhile { it != id }
-                val shift = prior.sumOf { other ->
-                    val base = records.getValue(other).getJSONArray("rect").getDouble(2)
-                    (widths[other] ?: base) - base
+            val children = mutableListOf<LayoutNode>()
+            for ((zoneName, group) in groups) {
+                if (zoneName in flexZones) {
+                    val mountedIds = group.targets.filter { mounted[it] == true }
+                    if (mountedIds.isEmpty()) continue
+                    val origin = records.getValue(group.targets.first()).getJSONArray("rect").numbers()
+                    val rowItems = mountedIds.map { id ->
+                        val (_, _, width, height) = records.getValue(id).getJSONArray("rect").numbers()
+                        targetNode(
+                            id,
+                            LayoutStyle(
+                                width = LayoutLength(widths[id] ?: width),
+                                height = LayoutLength(height),
+                                shrink = 0.0,
+                            ),
+                        )
+                    }
+                    children += LayoutNode(
+                        key = "flex:$zoneName",
+                        style = LayoutStyle(
+                            display = LayoutDisplay.Flex,
+                            position = LayoutPosition.Absolute,
+                            inset = LayoutEdges(LayoutLength(origin[1]), null, null, LayoutLength(origin[0])),
+                            columnGap = 18.0,
+                        ),
+                        children = rowItems,
+                    )
+                } else {
+                    for (id in group.targets) {
+                        if (mounted[id] != true) continue
+                        val (x, y, width, height) = records.getValue(id).getJSONArray("rect").numbers()
+                        children += targetNode(
+                            id,
+                            LayoutStyle(
+                                position = LayoutPosition.Absolute,
+                                inset = LayoutEdges(LayoutLength(y), null, null, LayoutLength(x)),
+                                width = LayoutLength(widths[id] ?: width),
+                                height = LayoutLength(height),
+                            ),
+                        )
+                    }
                 }
-                LayoutNode(
-                    key = id,
-                    style = LayoutStyle(position = LayoutPosition.Absolute, inset = LayoutEdges(LayoutLength(y), null, null, LayoutLength(x + shift)),
-                        width = LayoutLength(widths[id] ?: width), height = LayoutLength(height)),
-                    modifier = key(id) { Modifier.kilnFocusTarget(focus, id) }.onGloballyPositioned {
-                        val position = it.positionInRoot()
-                        rects[id] = listOf(position.x.toDouble(), position.y.toDouble(),
-                            it.size.width.toDouble(), it.size.height.toDouble())
-                    },
-                )
             }
             return LayoutNode("screen", children = children)
         }

@@ -1,0 +1,173 @@
+{
+  "version": 2,
+  "id": "rtl-row",
+  "description": "В RTL-ряду Left идёт вперёд по порядку целей, Right — назад и к правому выходу зоны.",
+  "sources": [
+    "../contract.md"
+  ],
+  "screen": {
+    "units": "dp",
+    "geometry": "RTL-полка с визуальным расположением карточек справа налево и рельсом справа.",
+    "zones": {
+      "rail": {
+        "route": "home",
+        "scope": "page",
+        "kind": "rail",
+        "targets": [
+          "home/rail/home/button"
+        ],
+        "edges": {
+          "left": "first"
+        }
+      },
+      "first": {
+        "route": "home",
+        "scope": "page",
+        "kind": "shelf",
+        "rtl": true,
+        "targets": [
+          "home/first/a/poster",
+          "home/first/b/poster",
+          "home/first/c/poster"
+        ],
+        "edges": {
+          "right": "rail"
+        }
+      }
+    },
+    "targets": [
+      {
+        "id": "home/rail/home/button",
+        "route": "home",
+        "zone": "rail",
+        "key": "home",
+        "control": "button",
+        "rect": [
+          880,
+          28,
+          72,
+          40
+        ]
+      },
+      {
+        "id": "home/first/a/poster",
+        "route": "home",
+        "zone": "first",
+        "key": "a",
+        "control": "poster",
+        "rect": [
+          728,
+          28,
+          112,
+          168
+        ]
+      },
+      {
+        "id": "home/first/b/poster",
+        "route": "home",
+        "zone": "first",
+        "key": "b",
+        "control": "poster",
+        "rect": [
+          598,
+          28,
+          112,
+          168
+        ]
+      },
+      {
+        "id": "home/first/c/poster",
+        "route": "home",
+        "zone": "first",
+        "key": "c",
+        "control": "poster",
+        "rect": [
+          468,
+          28,
+          112,
+          168
+        ]
+      }
+    ]
+  },
+  "initial": {
+    "focus": "home/first/a/poster",
+    "modality": "dpad",
+    "focusVisible": true,
+    "scope": "page"
+  },
+  "steps": [
+    {
+      "event": {
+        "type": "arrow",
+        "direction": "left"
+      },
+      "expect": {
+        "focus": "home/first/b/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page"
+      }
+    },
+    {
+      "event": {
+        "type": "arrow",
+        "direction": "left"
+      },
+      "expect": {
+        "focus": "home/first/c/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page"
+      }
+    },
+    {
+      "event": {
+        "type": "arrow",
+        "direction": "left"
+      },
+      "expect": {
+        "focus": "home/first/c/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page"
+      }
+    },
+    {
+      "event": {
+        "type": "arrow",
+        "direction": "right"
+      },
+      "expect": {
+        "focus": "home/first/b/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page"
+      }
+    },
+    {
+      "event": {
+        "type": "arrow",
+        "direction": "right"
+      },
+      "expect": {
+        "focus": "home/first/a/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page"
+      }
+    },
+    {
+      "event": {
+        "type": "arrow",
+        "direction": "right"
+      },
+      "expect": {
+        "focus": "home/rail/home/button",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page"
+      }
+    }
+  ]
+}

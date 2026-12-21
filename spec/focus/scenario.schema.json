@@ -123,6 +123,9 @@
               "fallback": {
                 "type": "string",
                 "pattern": "^[^/]+/[^/]+/[^/]+/[^/]+$"
+              },
+              "rtl": {
+                "type": "boolean"
               }
             },
             "additionalProperties": false
