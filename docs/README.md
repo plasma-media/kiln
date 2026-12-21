@@ -6,6 +6,7 @@
 | --- | --- |
 | [decisions.md](decisions.md) | Решения владельца по Kiln |
 | [research/tsx-ui-compiler-2026-12.md](research/tsx-ui-compiler-2026-12.md) | Главное исследование: диалект TS, порт ядра, генерация Compose/DOM, проверки, Q1–Q6 |
+| [research/kiln-practice-2026-12.md](research/kiln-practice-2026-12.md) | Практика UI-компиляторов и рантаймов, проба tsrs/Oxc, варианты архитектуры |
 | [research/multiplatform-2026-12.md](research/multiplatform-2026-12.md) | Платформы и стеки: почему единая кодовая база UI и почему не RN/Flutter/WebView |
 | [research/ui-runtime-overhead-2026-12.md](research/ui-runtime-overhead-2026-12.md) | Накладные расходы рантаймов UI |
 | [evidence/ui-proto/TV-RUN.md](evidence/ui-proto/TV-RUN.md) | Замеры на Google TV, 4K HDR: Compose / Web / Flutter / NTV / nsh |
