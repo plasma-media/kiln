@@ -1,6 +1,7 @@
 export interface NegativeFixture {
   id: string;
   source: string;
+  extraFiles?: Record<string, string>;
   code: string;
   line: number;
   column: number;
@@ -45,4 +46,26 @@ export const NEGATIVE_FIXTURES: NegativeFixture[] = [
   { id: "36_switch_fallthrough", source: `export function f(x: number): number {\n  let n = 0;\n  switch (x) {\n    case 1: n += 1;\n    case 2: n += 2; break;\n    default: break;\n  }\n  return n;\n}`, code: "KLOG0014", line: 4, column: 5 },
   { id: "37_stored_promise_r1_microtasks", source: `async function tick(): Promise<number> { return 1; }\nasync function step(log: string[]): Promise<void> { log.push("start"); await tick(); log.push("resume"); }\nexport async function run(): Promise<string> {\n  const a: string[] = [];\n  const p = step(a);\n  a.push("caller");\n  await p;\n  return a.join("|");\n}`, code: "KLOG0014", line: 5, column: 9 },
   { id: "38_missing_abort_signal_r1_late_abort", source: `import { delay, withAbort } from "@kiln/logic";\nexport async function work(s: AbortSignal): Promise<string> {\n  return await withAbort<string>(s, async (): Promise<string> => {\n    await delay(60);\n    return "late";\n  });\n}`, code: "KLOG0015", line: 4, column: 5 },
+  { id: "39_regexp_literal", source: `export function f(s: string): boolean {\n  const r = /abc/;\n  return r !== null;\n}`, code: "KLOG0014", line: 2, column: 13 },
+  { id: "40_new_regexp", source: `export function f(): unknown {\n  return new RegExp("a+b");\n}`, code: "KLOG0014", line: 2, column: 10 },
+  { id: "41_call_regexp", source: `export function f(): unknown {\n  return RegExp("a+b");\n}`, code: "KLOG0014", line: 2, column: 10 },
+  { id: "42_json_parse_untyped", source: `export function f(s: string): unknown {\n  return JSON.parse(s);\n}`, code: "KLOG0015", line: 2, column: 10 },
+  { id: "43_json_decode_unknown", source: `import { jsonDecode } from "@kiln/logic";\nexport function f(s: string) {\n  return jsonDecode<unknown>(s);\n}`, code: "KLOG0015", line: 3, column: 10 },
+  { id: "44_to_sorted_no_cmp", source: `export function f(a: number[]): number[] {\n  return a.toSorted();\n}`, code: "KLOG0015", line: 2, column: 10 },
+  { id: "45_global_this_date", source: `export function f(): number {\n  return globalThis.Date.parse("2026-12-21");\n}`, code: "KLOG0013", line: 2, column: 10 },
+  { id: "46_global_this_eval", source: `export function f(): unknown {\n  return globalThis.eval("1");\n}`, code: "KLOG0009", line: 2, column: 10 },
+  { id: "47_global_this_proxy", source: `export function f(): unknown {\n  return globalThis.Proxy;\n}`, code: "KLOG0008", line: 2, column: 10 },
+  { id: "48_dts_value_import", extraFiles: { "vendor/api.d.ts": "export declare function ext(): number;" }, source: `import { ext } from "./vendor/api";\nexport function f(): number { return ext(); }`, code: "KLOG0011", line: 1, column: 10 },
+  { id: "49_cyclic_import", extraFiles: { "cyc_b.ts": `import { a } from "./49_cyclic_import";\nexport function b(): number { return a(); }` }, source: `import { b } from "./cyc_b";\nexport function a(): number { return b(); }`, code: "KLOG0014", line: 1, column: 1 },
+  { id: "50_star_reexport", extraFiles: { "star_base.ts": "export const x = 1;" }, source: `export * from "./star_base";`, code: "KLOG0014", line: 1, column: 1 },
+  { id: "51_stored_promise_field", source: `import { delay } from "@kiln/logic";\nexport function f() {\n  const box = { task: delay(10) };\n  return box;\n}`, code: "KLOG0014", line: 3, column: 17 },
+  { id: "52_unawaited_promise_stmt", source: `import { delay } from "@kiln/logic";\nexport async function f(): Promise<void> {\n  delay(10);\n}`, code: "KLOG0014", line: 3, column: 3 },
+  { id: "53_missing_signal_in_fn", source: `import { delay } from "@kiln/logic";\nasync function inner(): Promise<number> { await delay(1); return 1; }\nexport async function outer(s: AbortSignal): Promise<number> {\n  return await inner();\n}`, code: "KLOG0015", line: 4, column: 10 },
+  { id: "54_missing_signal_in_scope_abort", source: `import { delay, withScopeAbort } from "@kiln/logic";\nexport async function f(): Promise<void> {\n  await withScopeAbort(async (_s: AbortSignal) => {\n    await delay(10);\n  });\n}`, code: "KLOG0015", line: 4, column: 5 },
+  { id: "55_non_exhaustive_literal_union", source: `type Mode = "a" | "b" | "c";\nexport function f(m: Mode): number {\n  switch (m) {\n    case "a": return 1;\n    case "b": return 2;\n  }\n  return 0;\n}`, code: "KLOG0016", line: 3, column: 3 },
+  { id: "56_labeled_non_loop", source: `export function f(): number {\n  blk: {\n    break blk;\n  }\n  return 1;\n}`, code: "KLOG0014", line: 2, column: 3 },
+  { id: "57_promise_any_unsupported", source: `import { delay } from "@kiln/logic";\nexport async function f(): Promise<void> {\n  await Promise.any([delay(1)]);\n}`, code: "KLOG0015", line: 3, column: 9 },
+  { id: "58_object_assign_unsupported", source: `export function f(a: { x: number }) {\n  return Object.assign({}, a);\n}`, code: "KLOG0015", line: 2, column: 10 },
+  { id: "59_bigint_type_klog0018", source: `export function f(x: bigint): number {\n  return 1;\n}`, code: "KLOG0018", line: 1, column: 22 },
+  { id: "60_symbol_type_klog0018", source: `export function f(x: symbol): number {\n  return 1;\n}`, code: "KLOG0018", line: 1, column: 22 },
 ];

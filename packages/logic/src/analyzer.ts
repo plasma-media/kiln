@@ -521,7 +521,15 @@ function analyzeSingleModule(
           }
           return { kind: "array", element: { kind: "unknown" } };
         }
-        if (checker.isArrayType(tsType) || name === "Array" || name === "ReadonlyArray") {
+        if (
+          checker.isArrayType(tsType) ||
+          name === "Array" ||
+          name === "ReadonlyArray" ||
+          name === "MapIterator" ||
+          name === "SetIterator" ||
+          name === "ArrayIterator" ||
+          name === "IterableIterator"
+        ) {
           const args = tsType.isTypeReference() ? checker.getTypeArguments(tsType as TypeReference) : [];
           const elem = args[0] ? resolveType(args[0], node, visiting) : { kind: "unknown" as const };
           return { kind: "array", element: elem };
@@ -1192,7 +1200,7 @@ function analyzeSingleModule(
         });
       }
       if (decls.length === 1) return decls[0];
-      return { kind: "block", scopeId: currentScopeId, statements: decls, span: spanOf(stmt) };
+      return { kind: "block", scopeId: currentScopeId, statements: decls, transparent: true, span: spanOf(stmt) };
     }
 
     if (ast.isExpressionStatement(stmt)) {
@@ -1720,7 +1728,15 @@ function analyzeSingleModule(
       if (symId !== undefined) recordCapture(symId);
       let narrowed = symId !== undefined ? narrowedSymbols.get(symId) : undefined;
       const tsType = checker.getTypeAtLocation(expr);
-      let type = resolveType(tsType, expr);
+      let type: LogicType;
+      if (
+        (narrowed?.recordId === "KilnSettledRejected" || narrowed?.recordId === "KilnSettledFulfilled") &&
+        symId !== undefined
+      ) {
+        type = symbols[symId].type;
+      } else {
+        type = resolveType(tsType, expr);
+      }
       if (symId !== undefined && symbols[symId].type.kind === "array" && type.kind === "tuple") {
         type = symbols[symId].type;
       }
@@ -1735,6 +1751,20 @@ function analyzeSingleModule(
             if (variant) {
               narrowed = { recordId: variant.recordId, recordName: variant.recordName };
             }
+          }
+        } else if (declared.kind === "jsonResult" && isObjectLikeTsType(tsType)) {
+          const okProp = tsType.getProperty("ok");
+          if (okProp) {
+            const litVal = extractLiteralValue(checker.getTypeOfSymbolAtLocation(okProp, expr));
+            if (litVal === true) narrowed = { recordId: "KilnJsonOk", recordName: "KilnJsonOk" };
+            else if (litVal === false) narrowed = { recordId: "KilnJsonErr", recordName: "KilnJsonErr" };
+          }
+        } else if (declared.kind === "settledResult" && isObjectLikeTsType(tsType)) {
+          const stProp = tsType.getProperty("status");
+          if (stProp) {
+            const litVal = extractLiteralValue(checker.getTypeOfSymbolAtLocation(stProp, expr));
+            if (litVal === "fulfilled") narrowed = { recordId: "KilnSettledFulfilled", recordName: "KilnSettledFulfilled" };
+            else if (litVal === "rejected") narrowed = { recordId: "KilnSettledRejected", recordName: "KilnSettledRejected" };
           }
         }
       }
@@ -2403,7 +2433,12 @@ function analyzeSingleModule(
       const property = expr.name.text;
       const optional = Boolean(expr.questionDotToken);
       const baseType = unwrapNullable(object.type);
-      const type = resolveType(checker.getTypeAtLocation(expr), expr);
+      const type =
+        baseType.kind === "settledResult" && property === "reason"
+          ? ({ kind: "unknown" } as LogicType)
+          : baseType.kind === "settledResult" && property === "value"
+            ? baseType.value
+            : resolveType(checker.getTypeAtLocation(expr), expr);
       const receiverKind = isStringType(baseType)
         ? "string"
         : baseType.kind === "array" ||
@@ -2476,6 +2511,9 @@ function analyzeSingleModule(
         recordId = nonNullResolved.id;
         recordName = nonNullResolved.name;
         typeArgs = nonNullResolved.typeArgs;
+      } else if (nonNullResolved.kind === "dict") {
+        recordId = "__dict__";
+        recordName = "__dict__";
       }
 
       if (!recordId) {

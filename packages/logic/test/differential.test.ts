@@ -25,11 +25,12 @@ import {
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../../..");
 
-describe("logic compiler negative profile fixtures (35)", () => {
+describe("logic compiler negative profile fixtures (60)", () => {
   it("rejects every forbidden construct with expected diagnostic code and UTF-16 position", () => {
-    assert.ok(NEGATIVE_FIXTURES.length >= 30);
+    assert.ok(NEGATIVE_FIXTURES.length >= 55);
     for (const fx of NEGATIVE_FIXTURES) {
-      const res = analyzeLogicSources({ [`${fx.id}.ts`]: fx.source });
+      const files: Record<string, string> = { ...(fx.extraFiles ?? {}), [`${fx.id}.ts`]: fx.source };
+      const res = analyzeLogicSources(files);
       const match = res.diagnostics.find(
         d => d.code === fx.code && d.line === fx.line && d.column === fx.column,
       );
@@ -41,9 +42,9 @@ describe("logic compiler negative profile fixtures (35)", () => {
   });
 });
 
-describe("logic compiler differential suite (62 positive fixtures)", () => {
-  it("executes all 62 fixtures in Node and matches expected outputs", async () => {
-    assert.ok(POSITIVE_FIXTURES.length >= 60);
+describe("logic compiler differential suite (129 positive fixtures)", () => {
+  it("executes all 129 fixtures in Node and matches expected outputs", async () => {
+    assert.ok(POSITIVE_FIXTURES.length >= 125);
     const workDir = mkdtempSync(join(tmpdir(), "kiln-diff-node-"));
     try {
       const jsOut = join(workDir, "js");
@@ -146,11 +147,13 @@ describe("logic compiler differential suite (62 positive fixtures)", () => {
 
 describe("logic compiler golden outputs", () => {
   it("matches golden Kotlin and JS output deterministically", () => {
-    const sample = `import { int, intAdd, type Int } from "@kiln/logic";
+    const sample = `import { int, intAdd, jsonDecode, type Int } from "@kiln/logic";
 
 export type Shape =
   | { kind: "circle"; r: number }
   | { kind: "rect"; w: number; h: number };
+
+export type PageMeta = { page: Int; title: string };
 
 export function area(s: Shape): number {
   switch (s.kind) {
@@ -161,8 +164,21 @@ export function area(s: Shape): number {
   }
 }
 
-export function nextPage(p: Int): Int {
-  return intAdd(p, int(1));
+export function nextPage(p: Int, step: Int = int(1)): Int {
+  return intAdd(p, step);
+}
+
+export function pageDelta(a: Int, b: Int): number {
+  return a + b;
+}
+
+export function parseTitle(raw: string): string {
+  const res = jsonDecode<PageMeta>(raw);
+  if (res.ok) {
+    const { title } = res.value;
+    return title;
+  }
+  return res.error;
 }
 `;
     const res = analyzeLogicSources({ "golden.ts": sample });

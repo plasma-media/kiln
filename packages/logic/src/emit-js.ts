@@ -334,13 +334,26 @@ export function emitJsModule(
       }
       case "arrowFn": {
         const asyncKw = e.effects.async ? "async " : "";
+        const prologue: string[] = [];
         const params = e.params
-          .map(p => (p.rest ? `...${p.name}` : p.defaultValue ? `${p.name} = ${emitExpr(p.defaultValue)}` : p.name))
+          .map(p => {
+            if (p.rest) return `...${p.name}`;
+            if (p.defaultValue) {
+              prologue.push(`${p.name} = (${p.name} ?? (${emitExpr(p.defaultValue)}));`);
+              return `${p.name} = null`;
+            }
+            if (p.optional) return `${p.name} = null`;
+            return p.name;
+          })
           .join(", ");
-        if (e.body.kind === "expr") {
+        if (e.body.kind === "expr" && prologue.length === 0) {
           return `(${asyncKw}(${params}) => (${emitExpr(e.body.expr)}))`;
         }
+        if (e.body.kind === "expr") {
+          return `(${asyncKw}(${params}) => {\n  ${prologue.join("\n  ")}\n  return (${emitExpr(e.body.expr)});\n})`;
+        }
         const saved = lines.length;
+        for (const pl of prologue) pushLine(`  ${pl}`);
         for (const s of e.body.statements) emitStmt(s, "  ");
         const bodySlice = lines.splice(saved);
         return `(${asyncKw}(${params}) => {\n${bodySlice.join("\n")}\n})`;
@@ -359,9 +372,13 @@ export function emitJsModule(
   function emitStmt(stmt: LogicStmt, indent: string): void {
     switch (stmt.kind) {
       case "block":
-        pushLine(`${indent}{`, stmt.span);
-        for (const s of stmt.statements) emitStmt(s, indent + "  ");
-        pushLine(`${indent}}`);
+        if (stmt.transparent) {
+          for (const s of stmt.statements) emitStmt(s, indent);
+        } else {
+          pushLine(`${indent}{`, stmt.span);
+          for (const s of stmt.statements) emitStmt(s, indent + "  ");
+          pushLine(`${indent}}`);
+        }
         break;
       case "varDecl": {
         const kw = stmt.mutable ? "let" : "const";
@@ -499,10 +516,20 @@ export function emitJsModule(
   function emitFunction(fn: LogicFunctionDecl): void {
     const exp = fn.exported ? "export " : "";
     const asyncKw = fn.effects.async ? "async " : "";
+    const prologue: string[] = [];
     const params = fn.params
-      .map(p => (p.rest ? `...${p.name}` : p.defaultValue ? `${p.name} = ${emitExpr(p.defaultValue)}` : p.name))
+      .map(p => {
+        if (p.rest) return `...${p.name}`;
+        if (p.defaultValue) {
+          prologue.push(`  ${p.name} = (${p.name} ?? (${emitExpr(p.defaultValue)}));`);
+          return `${p.name} = null`;
+        }
+        if (p.optional) return `${p.name} = null`;
+        return p.name;
+      })
       .join(", ");
     pushLine(`${exp}${asyncKw}function ${fn.name}(${params}) {`, fn.span);
+    for (const pl of prologue) pushLine(pl);
     for (const s of fn.body) emitStmt(s, "  ");
     pushLine("}");
   }

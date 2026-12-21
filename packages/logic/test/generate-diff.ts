@@ -25,6 +25,11 @@ export function generateDifferentialArtifacts(options: { jsOut?: string; ktOut: 
 } {
   const files: Record<string, string> = {};
   for (const fx of POSITIVE_FIXTURES) {
+    if (fx.extraFiles) {
+      for (const [rel, src] of Object.entries(fx.extraFiles)) {
+        files[rel] = src;
+      }
+    }
     files[`${fx.id}.ts`] = fx.source;
   }
   files["stack_probe.ts"] = STACK_PROBE_SOURCE;

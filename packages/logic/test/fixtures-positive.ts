@@ -1,7 +1,10 @@
+import { POSITIVE_FIXTURES_06B } from "./fixtures-positive-06b.ts";
+
 export interface PositiveFixture {
   id: string;
   async?: boolean;
   source: string;
+  extraFiles?: Record<string, string>;
   expected: string;
 }
 
@@ -1354,4 +1357,5 @@ export function run(): string {
 `,
     expected: "b|none",
   },
+  ...POSITIVE_FIXTURES_06B,
 ];

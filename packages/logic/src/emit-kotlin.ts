@@ -986,7 +986,7 @@ export function emitKotlinModule(
 
   function emitArrowBodyInline(fn: Extract<LogicExpr, { kind: "arrowFn" }>, ctx: EmitCtx): string {
     if (fn.body.kind === "expr") {
-      return emitExpr(fn.body.expr, { ...ctx, directAwait: false });
+      return emitExpr(fn.body.expr, ctx);
     }
     return `run {\n${emitBlockStmtsToString(fn.body.statements, ctx, "    ")}\n}`;
   }
@@ -1001,9 +1001,13 @@ export function emitKotlinModule(
   function emitStmt(stmt: LogicStmt, ctx: EmitCtx, indent: string): void {
     switch (stmt.kind) {
       case "block":
-        pushLine(`${indent}run {`, stmt.span);
-        for (const s of stmt.statements) emitStmt(s, ctx, indent + "    ");
-        pushLine(`${indent}}`);
+        if (stmt.transparent) {
+          for (const s of stmt.statements) emitStmt(s, ctx, indent);
+        } else {
+          pushLine(`${indent}run {`, stmt.span);
+          for (const s of stmt.statements) emitStmt(s, ctx, indent + "    ");
+          pushLine(`${indent}}`);
+        }
         break;
       case "varDecl": {
         const kw = stmt.mutable ? "var" : "val";
@@ -1073,6 +1077,9 @@ export function emitKotlinModule(
           pushLine(`${indent}    }`);
           pendingPatterns.length = 0;
           pendingHasDefault = false;
+        }
+        if (!stmt.unionSwitch && stmt.exhaustive && !stmt.cases.some(c => c.test === null)) {
+          pushLine(`${indent}    else -> throw IllegalStateException("Exhaustive switch fell through")`);
         }
         pushLine(`${indent}}`);
         break;

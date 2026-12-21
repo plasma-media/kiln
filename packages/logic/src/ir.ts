@@ -190,7 +190,7 @@ export interface LogicImportDecl {
 }
 
 export type LogicStmt =
-  | { kind: "block"; scopeId: number; statements: LogicStmt[]; span: Span }
+  | { kind: "block"; scopeId: number; statements: LogicStmt[]; transparent?: boolean; span: Span }
   | {
       kind: "varDecl";
       name: string;

@@ -584,7 +584,7 @@ fun <T> kilnArraySlice(list: List<T>, start: Double? = null, end: Double? = null
 fun <T> kilnArrayJoin(list: List<T>, separator: String = ","): String =
     list.joinToString(separator) { if (it == null) "" else kilnToString(it) }
 
-fun <K, V> kilnMapGet(map: Map<K, V>, key: K): V? = map[kilnNormalizeKey(key)]
+fun <K, V> kilnMapGet(map: Map<K, V>, key: K?): V? = if (key == null) null else map[kilnNormalizeKey(key)]
 
 fun <K, V> kilnMapSet(map: MutableMap<K, V>, key: K, value: V): MutableMap<K, V> {
     map[kilnNormalizeKey(key)] = value
