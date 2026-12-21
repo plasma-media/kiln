@@ -4,7 +4,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.navigation3.runtime.NavEntry
@@ -94,12 +96,13 @@ class KilnRouter(
     private data class Screen(val entry: String, val depth: Int, val handle: () -> Boolean)
     private data class Layer(val close: () -> Unit, val handle: () -> Boolean)
     private var state by mutableStateOf(State(listOf(newEntry(initial)), 0))
+    private val displayStack = mutableStateListOf(state.timeline.single())
     private val contexts = mutableMapOf<String, PageContext>()
     private val screens = mutableListOf<Screen>()
     private val layers = mutableListOf<Layer>()
 
     val current: RouteEntry get() = state.transient ?: state.timeline[state.index]
-    val backStack: List<RouteEntry> get() = state.timeline.take(state.index + 1) + listOfNotNull(state.transient)
+    val backStack: List<RouteEntry> get() = displayStack
 
     private fun newEntry(destination: Destination): RouteEntry {
         val spec = requireNotNull(specs[destination.to]) { "Unknown route" }
@@ -129,7 +132,12 @@ class KilnRouter(
         val retained = next.timeline.mapTo(mutableSetOf(), RouteEntry::id)
         next.transient?.let { retained.add(it.id) }
         contexts.keys.retainAll(retained)
-        state = next
+        Snapshot.withMutableSnapshot {
+            state = next
+            displayStack.clear()
+            displayStack.addAll(next.timeline.take(next.index + 1))
+            next.transient?.let(displayStack::add)
+        }
     }
 
     fun navigate(destination: Destination, replace: Boolean = false) {
@@ -138,6 +146,12 @@ class KilnRouter(
         val replacing = state.transient == null && (replace || !specs.getValue(current.destination.to).history)
         val keep = if (replacing) prefix.dropLast(1) else prefix
         val history = specs.getValue(destination.to).history
+        if (replace && state.transient == null && history) {
+            val timeline = state.timeline.toMutableList()
+            timeline[state.index] = entry
+            switch(State(timeline, state.index))
+            return
+        }
         switch(if (history || keep.isEmpty()) State(keep + entry, keep.size)
             else State(keep, keep.lastIndex, entry))
     }

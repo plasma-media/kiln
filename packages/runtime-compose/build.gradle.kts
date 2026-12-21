@@ -26,6 +26,9 @@ dependencies {
     api("androidx.compose.foundation:foundation")
     api("androidx.navigation3:navigation3-ui:1.2.1")
     implementation("androidx.activity:activity-compose:1.13.0")
+    testImplementation("androidx.compose.material3:material3")
+    testImplementation("androidx.compose.ui:ui-test-junit4:1.12.1")
+    testImplementation("androidx.compose.ui:ui-test-manifest:1.12.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16.1")
 }
@@ -38,4 +41,26 @@ tasks.withType<Test>().configureEach {
     systemProperty("kiln.layout.fixtures", fixtureDir.asFile.absolutePath)
     providers.gradleProperty("layoutTolerance").orNull?.let { systemProperty("kiln.layout.tolerance", it) }
     testLogging.showStandardStreams = true
+}
+
+// Compile the same application contract exercised by the Chromium fixture.
+val contracts = layout.projectDirectory.dir("../../fixtures/contracts")
+val contractCompiler = layout.projectDirectory.dir("../cli")
+val contractOutput = layout.buildDirectory.dir("generated/contract-tests")
+abstract class GenerateContracts : Exec() {
+    @get:OutputDirectory
+    abstract val destination: DirectoryProperty
+}
+val generateContractTestSources = tasks.register<GenerateContracts>("generateContractTestSources") {
+    inputs.dir(contracts)
+    inputs.files(fileTree("../cli/src"), fileTree("../frontend/src"), fileTree("../ir/src"))
+    inputs.file(contractCompiler.file("bin/kiln.mjs"))
+    destination.set(contractOutput)
+    commandLine("node", contractCompiler.file("bin/kiln.mjs").asFile, "build",
+        "--config", contracts.file("kiln.config.json").asFile, "--target", "compose",
+        "--out", contractOutput.get().asFile)
+}
+
+androidComponents.onVariants { variant ->
+    variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]?.sources?.kotlin?.addGeneratedSourceDirectory(generateContractTestSources, GenerateContracts::destination)
 }

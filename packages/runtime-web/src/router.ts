@@ -220,7 +220,7 @@ export function createBrowserRouter(routes: readonly RouteSpec[], browser: Windo
     },
     saveContext(context: PageContext) {
       current = { ...current, context: { ...context, input: context.input && { ...context.input } } };
-      entries.set(current.id, current);
+      entries.set(active.index, current);
     },
     navigate(destination: Destination) {
       const url = routeHref(routes, destination);

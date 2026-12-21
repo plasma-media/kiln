@@ -1,19 +1,28 @@
+import { serialize } from "@plasma-media/kiln-ir";
 import type { FrontendResult } from "@plasma-media/kiln-frontend";
 
 type Catalog = NonNullable<FrontendResult["translations"]>;
 
 export const kotlinString = (value: string) => JSON.stringify(value)
-  .replaceAll("$", "\\$").replaceAll("\\f", "\\u000c");
+  .replaceAll("$", "\\$").replace(/\\(?:\\|f)/g, escape => escape === "\\f" ? "\\u000c" : escape);
 // Every generated identifier starts with a letter and escapes punctuation, including underscores.
 export const kotlinIdentifier = (name: string) => Array.from(name, char => /[a-zA-Z0-9]/.test(char)
   ? char : `_${char.codePointAt(0)!.toString(16)}_`).join("");
 
 export function emitTranslations(catalog: Catalog, target: "compose" | "dom", outputs: Map<string, string>) {
   const entries = Object.entries(catalog.namespaces);
+  outputs.set("translations.map.json", serialize({
+    output: target === "dom" ? "translations.mjs" : "compose/contracts/Translations.kt",
+    sources: catalog.sources.map(item => ({
+      ...item,
+      symbol: target === "dom" ? `useTranslation(${JSON.stringify(item.namespace)}).t(${JSON.stringify(item.key)})`
+        : `Namespace_${kotlinIdentifier(item.namespace)}.t_${kotlinIdentifier(item.key)}`,
+    })),
+  }));
   if (target === "dom") {
     outputs.set("translations.mjs", `import { createSignal } from "solid-js";
 
-const catalog = JSON.parse(${JSON.stringify(JSON.stringify(catalog))});
+const catalog = JSON.parse(${JSON.stringify(JSON.stringify({ locales: catalog.locales, namespaces: catalog.namespaces }))});
 const rules = new Map(catalog.locales.map(locale => [locale, new Intl.PluralRules(locale)]));
 const [locale, setLocaleSignal] = createSignal(catalog.locales[0]);
 
@@ -40,7 +49,7 @@ export function useTranslation(namespace) {
     const signatures = entries.map(([namespace, messages]) => `  ${JSON.stringify(namespace)}: {\n` +
       Object.entries(messages).map(([key, message]) => `    t(key: ${JSON.stringify(key)}${message.parameters.length
         ? ", args: { " + message.parameters.map(parameter =>
-          JSON.stringify(parameter) + ": " + (parameter === "count" && message.plural ? "number" : "string | number")).join("; ") + " }" : ""}): string;\n`).join("") +
+          JSON.stringify(parameter) + ": " + (parameter === "count" && message.plural ? "number" : "string")).join("; ") + " }" : ""}): string;\n`).join("") +
       "  };");
     outputs.set("translations.d.mts", [
       `export type Locale = ${catalog.locales.map(locale => JSON.stringify(locale)).join(" | ")};`,
@@ -55,7 +64,7 @@ export function useTranslation(namespace) {
     const name = "Namespace_" + kotlinIdentifier(namespace);
     const functions = Object.entries(messages).flatMap(([key, message]) => {
       const parameters = message.parameters.map(parameter =>
-        "arg_" + kotlinIdentifier(parameter) + ": " + (parameter === "count" && message.plural ? "Number" : "Any"));
+        "arg_" + kotlinIdentifier(parameter) + ": " + (parameter === "count" && message.plural ? "Number" : "String"));
       const argumentsMap = message.parameters.map(parameter =>
         kotlinString(parameter) + " to arg_" + kotlinIdentifier(parameter));
       const variants = Object.entries(message.texts).map(([locale, texts]) => {
@@ -70,7 +79,7 @@ export function useTranslation(namespace) {
           ? '        val category = if (arg_count.toDouble() == 0.0 && "zero" in texts) "zero" else rules.getValue(locale).select(arg_count.toDouble())'
           : '        val category = ""',
         `        val args = mapOf<String, Any>(${argumentsMap.join(", ")})`,
-        "        return interpolation.replace(texts.getValue(category)) { args.getValue(it.groupValues[1]).toString() }",
+        "        return interpolation.replace(texts.getValue(category)) { formatArgument(args.getValue(it.groupValues[1])) }",
         "    }",
       ];
     });
@@ -92,6 +101,13 @@ export function useTranslation(namespace) {
     "fun setLocale(locale: String) {",
     '    require(locale in locales) { "Unknown translation locale" }',
     "    translationLocale.value = locale",
+    "}", "",
+    "private fun formatArgument(value: Any): String {",
+    "    if (value !is Number) return value.toString()",
+    "    val decimal = value.toString().toBigDecimalOrNull()?.stripTrailingZeros() ?: return value.toString()",
+    "    val magnitude = kotlin.math.abs(value.toDouble())",
+    "    return if (magnitude == 0.0 || (magnitude >= 1e-6 && magnitude < 1e21)) decimal.toPlainString()",
+    "    else decimal.toString().lowercase()",
     "}", "",
     "sealed class Namespace<T>(internal val bind: (String) -> T)",
     "@Composable fun <T> useTranslation(namespace: Namespace<T>): T = namespace.bind(translationLocale.value)", "",

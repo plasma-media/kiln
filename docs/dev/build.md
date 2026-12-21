@@ -27,7 +27,7 @@ Gradle TestKit проверяет инкрементальную сборку и
 
 ## Входы и выходы
 
-Конфиг [базовой фикстуры](../../fixtures/basic/kiln.config.json) задаёт пути относительно своего каталога. `sourceRoot` указывает корень исходников. `tsconfig` выбирает проект tsrs, по умолчанию `tsconfig.json`. В `tsconfig` задаются `include` и `paths`. Необязательные `routeRoot` и `translations` добавляют входы маршрутов и переводов, `translations` принимает файл или каталог.
+Конфиг [базовой фикстуры](../../fixtures/basic/kiln.config.json) задаёт пути относительно своего каталога. `sourceRoot` указывает корень исходников. `tsconfig` выбирает проект tsrs, по умолчанию `tsconfig.json`. В `tsconfig` задаются `include` и `paths`. Необязательный `routeRoot` указывает каталог файлов маршрутов. Конфиг `"translations": { "root": "strings", "locales": ["ru", "en", "uk", "kk"] }` задаёт каталог переводов и упорядоченный список локалей. Строковое значение `translations` поддерживает прежний формат с одним файлом на локаль. Форматы входов описаны в [маршрутах](routes.md) и [переводах](i18n.md).
 
 ```sh
 node packages/cli/bin/kiln.mjs build --config fixtures/basic/kiln.config.json --target compose --out build/kiln/compose

@@ -38,7 +38,7 @@ export function compileRoutes(
   routeRoot: string, sourceRoot: string,
   files: ReadonlyMap<string, ast.SourceFile>,
   symbolAt: (node: ast.Node) => { name: string; declaration?: ast.Node } | undefined,
-  typeAt: (node: ast.Node) => string,
+  matchesType: (node: ast.Node, kind: SearchKind) => boolean,
   diagnostics: Diagnostic[],
 ): RouteDefinition[] {
   const routes = new Map<string, RouteDefinition>();
@@ -125,15 +125,17 @@ export function compileRoutes(
     if (!contains(sourceRoot, file)) continue;
     function visit(node: ast.Node) {
       const call = ast.isCallExpression(node) && ["navigate", "href"].includes(symbolAt(node.expression)?.name ?? "");
-      const tag = (ast.isJsxSelfClosingElement(node) || ast.isJsxOpeningElement(node)) &&
-        (symbolAt(node.tagName)?.name ?? node.tagName.getText(source)) === "Link";
-      if (call || tag) {
-        const options = ast.isCallExpression(node) ? record(node.arguments[0]) : new Map<string, ast.Expression>(node.attributes.properties.flatMap(item => {
+      const element = ast.isJsxSelfClosingElement(node) || ast.isJsxOpeningElement(node);
+      const tag = element ? symbolAt(node.tagName)?.name ?? node.tagName.getText(source) : undefined;
+      if (call || element && (tag === "Link" || tag === "RouteLink")) {
+        const attributes = ast.isCallExpression(node) ? undefined : new Map<string, ast.Expression>(node.attributes.properties.flatMap(item => {
           if (!ast.isJsxAttribute(item) || !item.initializer) return [];
           const value = item.initializer;
           const expression = ast.isJsxExpression(value) ? value.expression : value;
           return expression ? [[item.name.getText(source), expression] as const] : [];
         }));
+        const options = ast.isCallExpression(node) ? record(node.arguments[0])
+          : tag === "RouteLink" ? record(attributes?.get("destination")) : attributes;
         const to = options?.get("to");
         const route = to && ast.isStringLiteral(to) ? routes.get(to.text) : undefined;
         if (!route) report(source, to ?? node, "KROUTE0002", "Unknown or nonliteral route.");
@@ -144,11 +146,9 @@ export function compileRoutes(
             if (!fields) return report(source, value!, "KROUTE0003", `Expected a literal ${section} object.`);
             for (const [key, field] of fields) {
               const kind = Object.hasOwn(expected, key) ? expected[key].kind : undefined;
-              const type = typeAt(field);
-              const matches = kind === "string" ? type === "string" || /^".*"$/.test(type)
-                : kind === "number" ? type === "number" || /^-?\d/.test(type)
-                : kind === "boolean" && ["boolean", "true", "false"].includes(type);
-              if (!matches) report(source, field, "KROUTE0003", `Unexpected or invalid ${section} field ${key}.`);
+              if (!kind || !matchesType(field, kind)) {
+                report(source, field, "KROUTE0003", `Unexpected or invalid ${section} field ${key}.`);
+              }
             }
             for (const [key, field] of Object.entries(expected)) {
               if (!field.optional && !fields.has(key)) report(source, value ?? node, "KROUTE0003", `Missing ${section} field ${key}.`);

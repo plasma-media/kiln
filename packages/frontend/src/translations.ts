@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from "node:fs";
 import { basename, extname, join } from "node:path";
-import { compareText } from "@plasma-media/kiln-ir";
+import { compareText, type Span } from "@plasma-media/kiln-ir";
 import type { Diagnostic } from "./index.ts";
 import { filesBelow, relativePath, type readConfig } from "./config.ts";
 
@@ -17,6 +17,7 @@ interface Message {
 export interface TranslationCatalog {
   locales: string[];
   namespaces: Record<string, Record<string, Message>>;
+  sources: { locale: string; namespace: string; key: string; category: string; span: Span }[];
 }
 
 export function readTranslations(config: ReturnType<typeof readConfig>, diagnostics: Diagnostic[]): TranslationCatalog | undefined {
@@ -27,8 +28,8 @@ export function readTranslations(config: ReturnType<typeof readConfig>, diagnost
   if (legacy && statSync(root, { throwIfNoEntry: false })?.isDirectory()) {
     locales.splice(0, 1, ...filesBelow(root).filter(file => extname(file) === ".json").map(file => basename(file, ".json")).sort(compareText));
   }
-  const catalog: TranslationCatalog = { locales, namespaces: Object.create(null) };
-  const byLocale = new Map<string, Map<string, Map<string, { value: string; offset: number }>>>();
+  const catalog: TranslationCatalog = { locales, namespaces: Object.create(null), sources: [] };
+  const byLocale = new Map<string, Map<string, Map<string, { value: string; offset: number; end: number }>>>();
   const locations = new Map<string, { file: string; source: string }>();
   function report(code: TranslationCode, message: string, file: string, source = "", offset = 0) {
     const lines = source.slice(0, offset).split(/\r\n|\r|\n/);
@@ -42,12 +43,12 @@ export function readTranslations(config: ReturnType<typeof readConfig>, diagnost
     const paths = legacy
       ? [statSync(root, { throwIfNoEntry: false })?.isDirectory() ? join(root, locale + ".json") : root]
       : filesBelow(localeRoot).filter(file => extname(file) === ".json" && relativePath(localeRoot, file) === basename(file)).sort(compareText);
-    const namespaces = new Map<string, Map<string, { value: string; offset: number }>>();
+    const namespaces = new Map<string, Map<string, { value: string; offset: number; end: number }>>();
     byLocale.set(locale, namespaces);
     if (!paths.length) report("KI18N0009", "No namespace files found for locale " + locale + ".", localeRoot);
     for (const file of paths) {
       const namespace = legacy ? "common" : basename(file, ".json");
-      const strings = new Map<string, { value: string; offset: number }>();
+      const strings = new Map<string, { value: string; offset: number; end: number }>();
       namespaces.set(namespace, strings);
       let source = "";
       let offset = 0;
@@ -70,9 +71,10 @@ export function readTranslations(config: ReturnType<typeof readConfig>, diagnost
             cursor++; // colon
             if (tokens[cursor]?.[0] === "{") walk(key + ".");
             else {
-              const value = JSON.parse(tokens[cursor++][0]) as unknown;
+              const literal = tokens[cursor++];
+              const value = JSON.parse(literal[0]) as unknown;
               if (typeof value !== "string" || /\{\{|\}\}/.test(value.replaceAll(interpolation, ""))) throw new Error();
-              strings.set(key, { value, offset });
+              strings.set(key, { value, offset, end: literal.index + literal[0].length });
             }
             if (tokens[cursor]?.[0] === ",") cursor++;
           }
@@ -80,7 +82,9 @@ export function readTranslations(config: ReturnType<typeof readConfig>, diagnost
         }
         walk("");
         locations.set(locale + "/" + namespace, { file, source });
-      } catch {
+      } catch (error) {
+        const position = / at position (\d+)/.exec(error instanceof SyntaxError ? error.message : "");
+        if (position) offset = Number(position[1]);
         report("KI18N0009", "Expected a JSON object with unique segments and string messages using {{name}}.", file, source, offset);
       }
     }
@@ -115,13 +119,16 @@ export function readTranslations(config: ReturnType<typeof readConfig>, diagnost
           const full = category ? key + "_" + category : key;
           if (!forms!.has(full)) issue(isPlural ? "KI18N0004" : "KI18N0001", `Missing translation ${namespace}:${full}.`);
         }
-        for (const [form, { value, offset }] of candidates) {
+        for (const [form, { value, offset, end }] of candidates) {
           const category = form === key ? "" : form.slice(key.length + 1);
           if (!required.includes(category) && !(isPlural && category === "zero")) {
             issue("KI18N0002", `Unexpected translation ${namespace}:${form}.`, offset);
             continue;
           }
           texts[category] = value;
+          if (location) catalog.sources.push({ locale, namespace, key, category, span: {
+            file: relativePath(config.directory, location.file), start: offset, end,
+          } });
           const args = new Set([...value.matchAll(interpolation)].map(match => match[1]));
           args.forEach(parameter => params.add(parameter));
         }
