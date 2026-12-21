@@ -92,7 +92,7 @@ class KilnRouter(
 ) {
     private val specs = routes.associateBy(RouteSpec::path)
     private var sequence = 0
-    private data class State(val timeline: List<RouteEntry>, val index: Int, val transient: RouteEntry? = null)
+    private data class State(val timeline: List<RouteEntry>, val index: Int)
     private data class Screen(val entry: String, val depth: Int, val handle: () -> Boolean)
     private data class Layer(val close: () -> Unit, val handle: () -> Boolean)
     private var state by mutableStateOf(State(listOf(newEntry(initial)), 0))
@@ -101,8 +101,22 @@ class KilnRouter(
     private val screens = mutableListOf<Screen>()
     private val layers = mutableListOf<Layer>()
 
-    val current: RouteEntry get() = state.transient ?: state.timeline[state.index]
+    val current: RouteEntry get() = state.timeline[state.index]
     val backStack: List<RouteEntry> get() = displayStack
+
+    private fun isTransient(entry: RouteEntry): Boolean = !specs.getValue(entry.destination.to).history
+
+    private fun visibleStack(next: State): List<RouteEntry> =
+        next.timeline.take(next.index + 1).filterIndexed { i, entry -> i == next.index || !isTransient(entry) }
+
+    private fun findTarget(from: Int, step: Int): Int? {
+        var cursor = from + step
+        while (cursor in state.timeline.indices) {
+            if (!isTransient(state.timeline[cursor])) return cursor
+            cursor += step
+        }
+        return null
+    }
 
     private fun newEntry(destination: Destination): RouteEntry {
         val spec = requireNotNull(specs[destination.to]) { "Unknown route" }
@@ -130,30 +144,26 @@ class KilnRouter(
     private fun switch(next: State) {
         while (layers.isNotEmpty()) layers.removeAt(layers.lastIndex).close()
         val retained = next.timeline.mapTo(mutableSetOf(), RouteEntry::id)
-        next.transient?.let { retained.add(it.id) }
         contexts.keys.retainAll(retained)
         Snapshot.withMutableSnapshot {
             state = next
             displayStack.clear()
-            displayStack.addAll(next.timeline.take(next.index + 1))
-            next.transient?.let(displayStack::add)
+            displayStack.addAll(visibleStack(next))
         }
     }
 
     fun navigate(destination: Destination, replace: Boolean = false) {
         val entry = newEntry(destination)
-        val prefix = state.timeline.take(state.index + 1)
-        val replacing = state.transient == null && (replace || !specs.getValue(current.destination.to).history)
-        val keep = if (replacing) prefix.dropLast(1) else prefix
-        val history = specs.getValue(destination.to).history
-        if (replace && state.transient == null && history) {
+        val replacing = replace || isTransient(current)
+        val next = if (replacing) {
             val timeline = state.timeline.toMutableList()
             timeline[state.index] = entry
-            switch(State(timeline, state.index))
-            return
+            State(timeline, state.index)
+        } else {
+            val prefix = state.timeline.take(state.index + 1)
+            State(prefix + entry, prefix.size)
         }
-        switch(if (history || keep.isEmpty()) State(keep + entry, keep.size)
-            else State(keep, keep.lastIndex, entry))
+        switch(next)
     }
 
     fun openDirect(url: String): Boolean {
@@ -163,8 +173,8 @@ class KilnRouter(
     }
 
     fun forward(): Boolean {
-        if (state.transient != null || state.index >= state.timeline.lastIndex) return false
-        switch(state.copy(index = state.index + 1))
+        val target = findTarget(state.index, 1) ?: return false
+        switch(state.copy(index = target))
         return true
     }
 
@@ -179,8 +189,8 @@ class KilnRouter(
             return true
         }
         if (screens.filter { it.entry == current.id }.sortedByDescending(Screen::depth).any { it.handle() }) return true
-        if (state.transient != null) switch(state.copy(transient = null))
-        else if (state.index > 0) switch(state.copy(index = state.index - 1))
+        val target = findTarget(state.index, -1)
+        if (target != null) switch(state.copy(index = target))
         else return onExit()
         return true
     }

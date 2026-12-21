@@ -261,9 +261,14 @@ export function createBrowserRouter(routes: readonly RouteSpec[], browser: Windo
     },
     back() {
       if (traversal || handleBack()) return true;
-      if (!active.index) return options.onExit?.() ?? false;
-      go(active.index - 1);
-      return true;
+      for (let target = active.index - 1; target >= 0; target--) {
+        const entry = entries.get(target);
+        if (entry && !isTransient(entry)) {
+          go(target);
+          return true;
+        }
+      }
+      return options.onExit?.() ?? false;
     },
     dispose() {
       closeLayers();

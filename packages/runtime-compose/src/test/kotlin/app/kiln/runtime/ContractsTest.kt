@@ -204,13 +204,47 @@ class ContractsTest {
             assertFalse(router.openDirect("/title/abc?page=NaN"))
             router.navigate(Routes.to_search())
             screenOwnsBack = true
+            inner = true
             compose.waitForIdle()
+            // Both outer (depth=0) and inner (depth=1) handlers are active simultaneously; inner must run first.
+            systemBack()
+            assertEquals("inner", calls.last())
             systemBack()
             assertEquals("rail", calls.last())
             systemBack()
             assertEquals("home", calls.last())
             systemBack()
             assertEquals("exit from home", calls.last())
+            // Browser History API parity: replace:true on a history:false route preserves forward history.
+            main {
+                screenOwnsBack = false
+                router.openDirect("/")
+            }
+            val startHome = router.current
+            router.navigate(Routes.to_settings())
+            router.navigate(Routes.to_search())
+            val forwardSearch = router.current
+            assertTrue(router.back())
+            assertEquals("/settings", router.current.destination.to)
+            router.navigate(Routes.to_player(), replace = true)
+            assertEquals("/player", router.current.destination.to)
+            assertTrue(router.back())
+            assertEquals(startHome, router.current)
+            assertTrue(router.forward())
+            assertEquals(forwardSearch, router.current)
+            assertTrue(router.back())
+            assertEquals(startHome, router.current)
+            // Normal navigate from a replaced transient entry also replaces its slot and preserves forward history.
+            router.openDirect("/")
+            router.navigate(Routes.to_settings())
+            router.navigate(Routes.to_search())
+            val keptSearch = router.current
+            assertTrue(router.back())
+            router.navigate(Routes.to_player(), replace = true)
+            router.navigate(Routes.to_title_2f__24_id("next"))
+            assertEquals("/title/\$id", router.current.destination.to)
+            assertTrue(router.forward())
+            assertEquals(keptSearch, router.current)
             // Direct Home has one stack entry; unhandled Back reaches the application's exit callback.
             main {
                 screenOwnsBack = false
