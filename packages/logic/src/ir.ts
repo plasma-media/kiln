@@ -61,6 +61,7 @@ export type LogicType =
   | { kind: "never" }
   | { kind: "null" }
   | { kind: "unknown" }
+  | { kind: "queryKeyPart" }
   | { kind: "error" }
   | { kind: "abortSignal" }
   | { kind: "abortController" }

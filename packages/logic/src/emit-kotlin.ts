@@ -236,6 +236,7 @@ export function emitKotlinModule(
         return "Nothing";
       case "null":
         return "Any?";
+      case "queryKeyPart":
       case "unknown":
         return "Any?";
       case "error":

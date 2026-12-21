@@ -16,12 +16,13 @@ export class KilnQueryClient extends QueryClient {
   }
 }
 
-type Context = QueryFunctionContext<string[]>;
-type PageContext<P> = QueryFunctionContext<string[], P>;
-type KilnOptions<T> = Pick<FetchQueryOptions<T, Error, T, string[]>, "queryKey" | "staleTime" | "gcTime" | "retry" | "retryDelay"> & { enabled?: boolean } & {
+type Key = (string | number | boolean | null)[];
+type Context = QueryFunctionContext<Key>;
+type PageContext<P> = QueryFunctionContext<Key, P>;
+type KilnOptions<T> = Pick<FetchQueryOptions<T, Error, T, Key>, "queryKey" | "staleTime" | "gcTime" | "retry" | "retryDelay"> & { enabled?: boolean } & {
   queryFn: (context: Context, signal: AbortSignal) => Promise<T>;
 };
-type KilnInfiniteOptions<T, P> = Omit<FetchInfiniteQueryOptions<T, Error, T, string[], P>, "queryFn"> & {
+type KilnInfiniteOptions<T, P> = Omit<FetchInfiniteQueryOptions<T, Error, T, Key, P>, "queryFn"> & {
   queryFn: (context: PageContext<P>, signal: AbortSignal) => Promise<T>;
 };
 
@@ -67,7 +68,7 @@ const owners = new WeakMap<QueryClient, Map<string, QueryOwners>>();
 
 export async function kilnRunQuery<T>(
   client: QueryClient,
-  queryKey: string[],
+  queryKey: Key,
   run: () => Promise<T>,
   signal?: AbortSignal | null,
 ): Promise<T> {

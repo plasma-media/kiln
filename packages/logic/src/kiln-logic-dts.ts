@@ -48,10 +48,11 @@ export const KILN_LOGIC_DTS = `declare module "@kiln/logic" {
     json<T>(): Promise<JsonResult<T>>;
   }
   export function fetch(url: string, init?: KilnFetchInit): Promise<KilnFetchResponse>;
-  export interface KilnQueryContext { queryKey: string[] }
-  export interface KilnPageContext<P> { queryKey: string[]; pageParam: P }
+  export type KilnQueryKeyPart = string | number | boolean | null;
+  export interface KilnQueryContext { queryKey: KilnQueryKeyPart[] }
+  export interface KilnPageContext<P> { queryKey: KilnQueryKeyPart[]; pageParam: P }
   export interface KilnQueryOptions<T> {
-    queryKey: string[];
+    queryKey: KilnQueryKeyPart[];
     queryFn: (context: KilnQueryContext) => Promise<T>;
     staleTime?: number;
     gcTime?: number;
@@ -60,7 +61,7 @@ export const KILN_LOGIC_DTS = `declare module "@kiln/logic" {
     retryDelay?: number;
   }
   export interface KilnInfiniteOptions<T, P> {
-    queryKey: string[];
+    queryKey: KilnQueryKeyPart[];
     queryFn: (context: KilnPageContext<P>) => Promise<T>;
     initialPageParam: P;
     getNextPageParam: (last: T, pages: T[], lastParam: P, params: P[]) => P | null;
@@ -71,7 +72,7 @@ export const KILN_LOGIC_DTS = `declare module "@kiln/logic" {
     retryDelay?: number;
   }
   export interface KilnInfiniteData<T, P> { pages: T[]; pageParams: P[] }
-  export interface KilnQueryFilter { queryKey?: string[]; exact?: boolean }
+  export interface KilnQueryFilter { queryKey?: KilnQueryKeyPart[]; exact?: boolean }
   export interface KilnMutationOptions<V, T> {
     mutationFn: (value: V) => Promise<T>;
     onSuccess?: (result: T, value: V) => Promise<void>;
@@ -87,8 +88,8 @@ export const KILN_LOGIC_DTS = `declare module "@kiln/logic" {
     fetchNextPage<T, P>(options: KilnInfiniteOptions<T, P>): Promise<KilnInfiniteData<T, P>>;
     close(): void;
     invalidateQueries(filter?: KilnQueryFilter): Promise<void>;
-    getQueryData<T>(queryKey: string[]): T | null;
-    setQueryData<T>(queryKey: string[], data: T): T;
+    getQueryData<T>(queryKey: KilnQueryKeyPart[]): T | null;
+    setQueryData<T>(queryKey: KilnQueryKeyPart[], data: T): T;
     executeMutation<V, T>(options: KilnMutationOptions<V, T>, value: V): Promise<T>;
   }
 }

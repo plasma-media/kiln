@@ -65,6 +65,8 @@ describe("logic compiler differential suite", () => {
           response.end(JSON.stringify({
             title: "catalog", received: request.headers["x-fixture"] + ":" + Buffer.concat(body).toString(),
           }));
+        } else if (request.url === "/row") {
+          response.end("catalog data");
         } else {
           response.statusCode = 404;
           response.end("missing");

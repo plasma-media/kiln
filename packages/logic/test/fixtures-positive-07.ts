@@ -27,60 +27,69 @@ export async function run(base: string): Promise<string> {
   },
   {
     id: "data_query",
+    http: true,
     source: `
 import { QueryClient, queryOptions, infiniteQueryOptions, mutationOptions, delay } from "@kiln/logic";
-export async function run(): Promise<string> {
+export async function run(base: string): Promise<string> {
   const client = new QueryClient();
-  let loads = 0;
-  let attempts = 0;
-  const rows = queryOptions({
-    queryKey: ["catalog", "trending"], staleTime: 60000,
-    queryFn: async () => { loads++; await delay(5); return loads; },
-  });
-  const history = queryOptions({
-    queryKey: ["history", "continue"], staleTime: 60000, queryFn: async () => "episode 1",
-  });
-  const left = client.fetchQuery(rows);
-  const right = client.fetchQuery(rows);
-  const a = await left;
-  const b = await right;
-  const fresh = await client.fetchQuery(rows);
-  await client.prefetchQuery(history);
-  const cached = client.getQueryData<string>(["history", "continue"]) ?? "";
-  const changed = mutationOptions<string, string>({
-    mutationFn: async episode => episode,
-    onSuccess: async (episode) => {
-      client.setQueryData(["history", "continue"], episode);
-      await client.invalidateQueries({ queryKey: ["catalog"] });
-    }
-  });
-  await client.executeMutation(changed, "episode 2");
-  const after = await client.fetchQuery(rows);
-  const updated = await client.fetchQuery(history);
-  const pages = infiniteQueryOptions<string, number>({
-    queryKey: ["catalog", "paged"], initialPageParam: 1,
-    getNextPageParam: (last, pages, param) => param < 2 ? param + 1 : null,
-    queryFn: async ctx => "p" + String(ctx.pageParam),
-  });
-  const first = await client.fetchInfiniteQuery(pages);
-  const next = await client.fetchNextPage(pages);
-  const end = await client.fetchNextPage(pages);
-  const retry = queryOptions({
-    queryKey: ["catalog", "retries"], retry: 2, retryDelay: 0,
-    queryFn: async () => {
-      attempts++;
-      if (attempts < 3) throw new Error("unavailable");
-      return attempts;
-    },
-  });
-  const retried = await client.fetchQuery(retry);
-  const expired = queryOptions({queryKey: ["catalog", "ephemeral"], gcTime: 0, queryFn: async () => 1});
-  await client.fetchQuery(expired);
-  await delay(20);
-  const absent = client.getQueryData<number>(["catalog", "ephemeral"]) ?? -1;
-  client.close();
-  return [String(a), String(b), String(fresh), cached, String(after), updated,
-    first.pages.join(","), next.pages.join(","), end.pages.join(","), String(retried), String(absent)].join("|");
+  try {
+    let loads = 0;
+    let attempts = 0;
+    const rows = queryOptions({
+      queryKey: ["catalog", "trending"], staleTime: 60000,
+      queryFn: async () => {
+        loads++;
+        const response = await fetch(base + "/row");
+        if (await response.text() !== "catalog data") throw new Error("missing row");
+        return loads;
+      },
+    });
+    const history = queryOptions({
+      queryKey: ["history", "continue"], staleTime: 60000, queryFn: async () => "episode 1",
+    });
+    const left = client.fetchQuery(rows);
+    const right = client.fetchQuery(rows);
+    const a = await left;
+    const b = await right;
+    const fresh = await client.fetchQuery(rows);
+    await client.prefetchQuery(history);
+    const cached = client.getQueryData<string>(["history", "continue"]) ?? "";
+    const changed = mutationOptions<string, string>({
+      mutationFn: async episode => episode,
+      onSuccess: async (episode) => {
+        client.setQueryData(["history", "continue"], episode);
+        await client.invalidateQueries({ queryKey: ["catalog"] });
+      }
+    });
+    await client.executeMutation(changed, "episode 2");
+    const after = await client.fetchQuery(rows);
+    const updated = await client.fetchQuery(history);
+    const pages = infiniteQueryOptions<string, number>({
+      queryKey: ["catalog", "paged", 1, true, null], initialPageParam: 1,
+      getNextPageParam: (last, pages, param) => param < 2 ? param + 1 : null,
+      queryFn: async ctx => "p" + String(ctx.pageParam),
+    });
+    const first = await client.fetchInfiniteQuery(pages);
+    const next = await client.fetchNextPage(pages);
+    const end = await client.fetchNextPage(pages);
+    const retry = queryOptions({
+      queryKey: ["catalog", "retries"], retry: 2, retryDelay: 0,
+      queryFn: async () => {
+        attempts++;
+        if (attempts < 3) throw new Error("unavailable");
+        return attempts;
+      },
+    });
+    const retried = await client.fetchQuery(retry);
+    const expired = queryOptions({queryKey: ["catalog", "ephemeral"], gcTime: 0, queryFn: async () => 1});
+    await client.fetchQuery(expired);
+    await delay(20);
+    const absent = client.getQueryData<number>(["catalog", "ephemeral"]) ?? -1;
+    return [String(a), String(b), String(fresh), cached, String(after), updated,
+      first.pages.join(","), next.pages.join(","), end.pages.join(","), String(retried), String(absent)].join("|");
+  } finally {
+    client.close();
+  }
 }
 `,
     expected: "1|1|1|episode 1|2|episode 2|p1|p1,p2|p1,p2|3|-1",

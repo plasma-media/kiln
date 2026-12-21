@@ -20,6 +20,7 @@ class LogicDifferentialTest {
                         .body("{\"title\":\"catalog\",\"received\":" +
                             kilnJsonQuoteString(request.headers["x-fixture"] + ":" + request.body?.utf8()) + "}")
                         .build()
+                    "/row" -> MockResponse.Builder().body("catalog data").build()
                     else -> MockResponse.Builder().code(404).body("missing").build()
                 }
             }

@@ -65,6 +65,12 @@ export function kiln(options: KilnOptions): Plugin {
     enforce: "pre",
     configResolved(resolved) {
       vite = resolved;
+      // Solid Query v5 has its own Solid 1 peer. A global Vite dedupe
+      // would resolve that peer's solid-js/web import against Solid 2.
+      vite.resolve.dedupe = vite.resolve.dedupe.filter(name => name !== "solid-js");
+      for (const environment of Object.values(vite.environments)) {
+        environment.resolve.dedupe = environment.resolve.dedupe.filter(name => name !== "solid-js");
+      }
       config = resolve(vite.root, options.config);
       out = resolve(vite.root, options.out ?? "build/kiln/dom");
       entry = resolve(out, "index.tsx");

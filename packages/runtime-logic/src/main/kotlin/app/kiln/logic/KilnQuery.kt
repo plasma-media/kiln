@@ -22,11 +22,11 @@ import soil.query.core.getOrNull
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
-data class KilnQueryContext(val queryKey: MutableList<String>)
-data class KilnPageContext<P>(val queryKey: MutableList<String>, val pageParam: P)
+data class KilnQueryContext(val queryKey: MutableList<Any?>)
+data class KilnPageContext<P>(val queryKey: MutableList<Any?>, val pageParam: P)
 
 data class KilnQueryOptions<T>(
-    val queryKey: List<String>,
+    val queryKey: List<Any?>,
     val queryFn: suspend (KilnQueryContext) -> T,
     val staleTime: Double? = null,
     val gcTime: Double? = null,
@@ -36,7 +36,7 @@ data class KilnQueryOptions<T>(
 )
 
 data class KilnInfiniteOptions<T, P>(
-    val queryKey: List<String>,
+    val queryKey: List<Any?>,
     val queryFn: suspend (KilnPageContext<P>) -> T,
     val initialPageParam: P,
     val getNextPageParam: (T, MutableList<T>, P, MutableList<P>) -> P?,
@@ -49,7 +49,7 @@ data class KilnInfiniteOptions<T, P>(
 
 data class KilnInfiniteData<T, P>(val pages: MutableList<T>, val pageParams: MutableList<P>)
 
-data class KilnQueryFilter(val queryKey: List<String>? = null, val exact: Boolean? = null)
+data class KilnQueryFilter(val queryKey: List<Any?>? = null, val exact: Boolean? = null)
 
 data class KilnMutationOptions<V, T>(
     val mutationFn: suspend (V) -> T,
@@ -72,7 +72,7 @@ class KilnQueryClient : AutoCloseable {
     private val monitor = Any()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val epoch = TimeSource.Monotonic.markNow()
-    private val active = mutableMapOf<List<String>, Entry>()
+    private val active = mutableMapOf<List<Any?>, Entry>()
     private val idle = QueryCache()
     private var closed = false
 
@@ -88,7 +88,7 @@ class KilnQueryClient : AutoCloseable {
     }
 
     private class Request(
-        val key: List<String>,
+        val key: List<Any?>,
         val staleTime: Double?,
         val gcTime: Double?,
         val enabled: Boolean?,
@@ -97,14 +97,22 @@ class KilnQueryClient : AutoCloseable {
         val load: suspend (previous: Any?) -> Any?,
     )
 
+    private fun normalize(key: List<Any?>): List<Any?> = key.map { value ->
+        when (value) {
+            is Number -> value.toDouble().let { if (!it.isFinite()) null else if (it == 0.0) 0.0 else it }
+            null, is String, is Boolean -> value
+            else -> throw IllegalArgumentException("Unsupported query key part")
+        }
+    }
+
     private fun now(): Double = epoch.elapsedNow().inWholeNanoseconds / 1_000_000.0
 
-    private fun id(key: List<String>) = QueryId<Entry>("kiln", *key.toTypedArray())
+    private fun id(key: List<Any?>) = QueryId<Entry>("kiln", key)
 
-    private fun idleEntry(key: List<String>): Entry? =
+    private fun idleEntry(key: List<Any?>): Entry? =
         idle[id(key)]?.reply?.getOrNull() as? Entry
 
-    private fun activate(key: List<String>): Entry {
+    private fun activate(key: List<Any?>): Entry {
         check(!closed) { "Query client is closed" }
         return active.getOrPut(key) {
             val entry = idleEntry(key) ?: Entry()
@@ -113,7 +121,7 @@ class KilnQueryClient : AutoCloseable {
         }
     }
 
-    private fun retire(key: List<String>, entry: Entry) {
+    private fun retire(key: List<Any?>, entry: Entry) {
         if (entry.visitors > 0 || entry.observers.isNotEmpty() || active[key] !== entry) return
         if (entry.task != null) cancelFetch(entry)
         active.remove(key)
@@ -216,7 +224,7 @@ class KilnQueryClient : AutoCloseable {
     }
 
     private fun <T> KilnQueryOptions<T>.request(): Request = Request(
-        queryKey.toList(), staleTime, gcTime, enabled, retry, retryDelay,
+        normalize(queryKey), staleTime, gcTime, enabled, retry, retryDelay,
     ) { queryFn(KilnQueryContext(queryKey.toMutableList())) }
 
     @Suppress("UNCHECKED_CAST")
@@ -228,7 +236,7 @@ class KilnQueryClient : AutoCloseable {
 
     @Suppress("UNCHECKED_CAST")
     private fun <T, P> KilnInfiniteOptions<T, P>.request(next: Boolean): Request = Request(
-        queryKey.toList(), staleTime, gcTime, enabled, retry, retryDelay,
+        normalize(queryKey), staleTime, gcTime, enabled, retry, retryDelay,
     ) { previous ->
         val old = previous as? KilnInfiniteData<T, P>
         val pages = if (next) old?.pages?.toMutableList() ?: mutableListOf() else mutableListOf()
@@ -258,10 +266,10 @@ class KilnQueryClient : AutoCloseable {
         fetch(options.request(next = true), force = true) as KilnInfiniteData<T, P>
 
     suspend fun invalidateQueries(filter: KilnQueryFilter = KilnQueryFilter()) {
-        val prefix = filter.queryKey.orEmpty().toList()
+        val prefix = normalize(filter.queryKey.orEmpty())
         val tasks = synchronized(monitor) {
             idle.keys.filterIsInstance<QueryId<*>>()
-                .filter { matches(it.tags.toList(), prefix, filter.exact == true) }
+                .filter { matches(it.tags.single() as List<*>, prefix, filter.exact == true) }
                 .forEach { key -> (idle[key]?.reply?.getOrNull() as? Entry)?.invalidated = true }
             active.mapNotNull { (key, entry) ->
                 if (!matches(key, prefix, filter.exact == true)) return@mapNotNull null
@@ -274,16 +282,17 @@ class KilnQueryClient : AutoCloseable {
         for (task in tasks) ignoreQueryError { task.await() }
     }
 
-    private fun matches(key: List<*>, prefix: List<String>, exact: Boolean): Boolean =
+    private fun matches(key: List<*>, prefix: List<Any?>, exact: Boolean): Boolean =
         if (exact) key == prefix else key.take(prefix.size) == prefix
 
     @Suppress("UNCHECKED_CAST")
-    fun <T> getQueryData(queryKey: List<String>): T? = synchronized(monitor) {
-        (active[queryKey] ?: idleEntry(queryKey))?.state?.value?.data as T?
+    fun <T> getQueryData(queryKey: List<Any?>): T? = synchronized(monitor) {
+        val key = normalize(queryKey)
+        (active[key] ?: idleEntry(key))?.state?.value?.data as T?
     }
 
-    fun <T> setQueryData(queryKey: List<String>, data: T): T {
-        val key = queryKey.toList()
+    fun <T> setQueryData(queryKey: List<Any?>, data: T): T {
+        val key = normalize(queryKey)
         synchronized(monitor) {
             val entry = activate(key)
             if (entry.retention < 0) entry.retention = 300_000.0

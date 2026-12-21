@@ -466,6 +466,9 @@ function analyzeSingleModule(
   }
 
   function resolveType(tsType: TsType, node: ast.Node, visiting = new Set<number>()): LogicType {
+    if (tsType.getAliasSymbol()?.name === "KilnQueryKeyPart" && !isDeclaredInCurrentFile(tsType)) {
+      return { kind: "queryKeyPart" };
+    }
     if (tsType.isErrorType()) return { kind: "unknown" };
 
     if (tsType.flags & TypeFlags.Any) {
@@ -2236,7 +2239,9 @@ function analyzeSingleModule(
               const members = tsField.isUnionType() ? tsField.getTypes() : [tsField];
               return members.some(member => !(member.flags & (TypeFlags.StringLike | TypeFlags.Undefined)));
             });
-            if (!url || !(checker.getTypeAtLocation(url).flags & TypeFlags.StringLike) || expr.arguments.length > 2 ||
+            const urlType = url && checker.getTypeAtLocation(url);
+            if (!urlType || (urlType.flags & (TypeFlags.Any | TypeFlags.Never)) ||
+                !checker.isTypeAssignableTo(urlType, checker.getStringType()) || expr.arguments.length > 2 ||
                 (init && (!optionTypeAllowed || invalidProperty))) {
               report("KLOG0020", expr, "fetch requires a string URL and options limited to method, headers and string body.");
               return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };

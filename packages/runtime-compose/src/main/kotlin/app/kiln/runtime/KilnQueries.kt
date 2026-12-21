@@ -7,7 +7,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
 import app.kiln.logic.KilnInfiniteData
 import app.kiln.logic.KilnInfiniteOptions
@@ -26,6 +28,7 @@ fun rememberQueryClient(): KilnQueryClient {
                 client.trimMemory()
             }
 
+            @Deprecated("Legacy memory callback")
             override fun onLowMemory() = client.trimMemory()
 
             override fun onConfigurationChanged(newConfig: Configuration) = Unit
@@ -40,16 +43,30 @@ fun rememberQueryClient(): KilnQueryClient {
 }
 
 @Composable
-fun <T> rememberQuery(client: KilnQueryClient, options: KilnQueryOptions<T>): State<KilnQueryState<T>> {
-    val flow = remember(client, options) { client.observe(options) }
-    return flow.collectAsState(KilnQueryState())
-}
+fun <T> rememberQuery(client: KilnQueryClient, options: KilnQueryOptions<T>): State<KilnQueryState<T>> =
+    key(client, options.queryKey) {
+        val queryFn = rememberUpdatedState(options.queryFn)
+        val flow = remember(client, options.enabled, options.staleTime, options.gcTime, options.retry, options.retryDelay) {
+            client.observe(options.copy(queryFn = { queryFn.value(it) }))
+        }
+        flow.collectAsState(KilnQueryState())
+    }
 
 @Composable
 fun <T, P> rememberInfiniteQuery(
     client: KilnQueryClient,
     options: KilnInfiniteOptions<T, P>,
-): State<KilnQueryState<KilnInfiniteData<T, P>>> {
-    val flow = remember(client, options) { client.observeInfinite(options) }
-    return flow.collectAsState(KilnQueryState())
+): State<KilnQueryState<KilnInfiniteData<T, P>>> = key(client, options.queryKey) {
+    val queryFn = rememberUpdatedState(options.queryFn)
+    val nextPage = rememberUpdatedState(options.getNextPageParam)
+    val flow = remember(
+        client, options.enabled, options.staleTime, options.gcTime, options.retry, options.retryDelay,
+        options.initialPageParam,
+    ) {
+        client.observeInfinite(options.copy(
+            queryFn = { queryFn.value(it) },
+            getNextPageParam = { last, pages, param, params -> nextPage.value(last, pages, param, params) },
+        ))
+    }
+    flow.collectAsState(KilnQueryState())
 }

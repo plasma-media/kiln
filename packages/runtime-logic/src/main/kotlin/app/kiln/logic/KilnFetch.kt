@@ -48,22 +48,11 @@ suspend fun kilnFetch(url: String, init: KilnFetchInit? = null): KilnFetchRespon
     fetchClient.fetch(url, init)
 
 internal suspend fun OkHttpClient.fetch(url: String, init: KilnFetchInit? = null): KilnFetchResponse {
-    val inputMethod = init?.method ?: "GET"
-    val upperMethod = inputMethod.uppercase(Locale.ROOT)
-    require(upperMethod !in setOf("CONNECT", "TRACE", "TRACK")) { "Forbidden HTTP method" }
-    val method = if (upperMethod in setOf("DELETE", "GET", "HEAD", "OPTIONS", "POST", "PUT")) {
-        upperMethod
-    } else inputMethod
-    require(init?.body == null || (method != "GET" && method != "HEAD")) { "HTTP method does not allow a body" }
-    val request = Request.Builder().url(url)
-    init?.headers?.forEach { (name, value) -> request.addHeader(name, value) }
-    val body = init?.body?.toRequestBody(
-        if (init.headers.orEmpty().keys.any { it.equals("content-type", ignoreCase = true) }) null
-        else "text/plain;charset=UTF-8".toMediaType()
-    ) ?: if (method in setOf("POST", "PUT", "PATCH", "PROPPATCH", "REPORT")) {
-        ByteArray(0).toRequestBody()
-    } else null
-    val call = newCall(request.method(method, body).build())
+    val call = try {
+        newCall(fetchRequest(url, init))
+    } catch (_: IllegalArgumentException) {
+        throw IllegalStateException("Fetch failed")
+    }
     return try {
         call.executeAsync().use { response ->
             val headers = response.headers.names()
@@ -87,6 +76,25 @@ internal suspend fun OkHttpClient.fetch(url: String, init: KilnFetchInit? = null
         currentCoroutineContext().ensureActive()
         throw IllegalStateException("Fetch failed")
     }
+}
+
+private fun fetchRequest(url: String, init: KilnFetchInit?): Request {
+    val inputMethod = init?.method ?: "GET"
+    val upperMethod = inputMethod.uppercase(Locale.ROOT)
+    require(upperMethod !in setOf("CONNECT", "TRACE", "TRACK")) { "Forbidden HTTP method" }
+    val method = if (upperMethod in setOf("DELETE", "GET", "HEAD", "OPTIONS", "POST", "PUT")) {
+        upperMethod
+    } else inputMethod
+    require(init?.body == null || (method != "GET" && method != "HEAD")) { "HTTP method does not allow a body" }
+    val request = Request.Builder().url(url)
+    init?.headers?.forEach { (name, value) -> request.addHeader(name, value) }
+    val body = init?.body?.toRequestBody(
+        if (init.headers.orEmpty().keys.any { it.equals("content-type", ignoreCase = true) }) null
+        else "text/plain;charset=UTF-8".toMediaType()
+    ) ?: if (method in setOf("POST", "PUT", "PATCH", "PROPPATCH", "REPORT")) {
+        ByteArray(0).toRequestBody()
+    } else null
+    return request.method(method, body).build()
 }
 
 suspend fun <T> kilnFetchJson(
