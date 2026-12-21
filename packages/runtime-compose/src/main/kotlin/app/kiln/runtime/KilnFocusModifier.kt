@@ -1,0 +1,124 @@
+package app.kiln.runtime
+
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalWindowInfo
+
+fun Modifier.kilnFocusGroup(): Modifier = focusRestorer().focusGroup()
+
+fun Modifier.kilnFocusKeys(
+    focus: KilnFocus,
+    back: () -> Boolean = { focus.back() },
+    ownsKey: (KeyEvent) -> Boolean = { false },
+    longOk: (String) -> Boolean = { false },
+): Modifier = onPreviewKeyEvent { event ->
+    if (ownsKey(event)) return@onPreviewKeyEvent false
+    val down = event.type == KeyEventType.KeyDown
+    val repeat = event.nativeKeyEvent.repeatCount > 0
+    val direction = when (event.key) {
+        Key.DirectionLeft -> FocusDirection.Left
+        Key.DirectionRight -> FocusDirection.Right
+        Key.DirectionUp -> FocusDirection.Up
+        Key.DirectionDown -> FocusDirection.Down
+        else -> null
+    }
+    when {
+        direction != null -> {
+            if (down) focus.arrow(direction, repeat) else focus.arrowUp(direction)
+            true
+        }
+        event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.Spacebar -> {
+            if (down) focus.okDown(repeat, focus.focus?.let(longOk) == true) else focus.okUp()
+            true
+        }
+        event.key == Key.Back || event.key == Key.Escape -> down && back()
+        event.key == Key.Tab -> {
+            if (down) focus.changeModality(FocusModality.Dpad)
+            false
+        }
+        else -> false
+    }
+}
+
+@Composable
+fun Modifier.kilnFocusHost(
+    focus: KilnFocus,
+    back: () -> Boolean = { focus.back() },
+    ownsKey: (KeyEvent) -> Boolean = { false },
+    longOk: (String) -> Boolean = { false },
+): Modifier {
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(focus, windowFocused) {
+        if (!windowFocused) focus.resetInput()
+    }
+    return kilnFocusKeys(focus, back, ownsKey, longOk)
+}
+
+@Composable
+fun Modifier.kilnFocusTarget(focus: KilnFocus, id: String): Modifier {
+    val requester = remember(focus, id) { FocusRequester() }
+    DisposableEffect(focus, id, requester) {
+        val unmount = focus.mount(id) { requester.requestFocus() }
+        onDispose(unmount)
+    }
+    return onFocusChanged { state ->
+        if (state.isFocused) focus.confirm(id)
+        else if (focus.focus == id) focus.confirm(null)
+    }
+        .focusRequester(requester)
+        .focusProperties { canFocus = focus.usable(id) }
+        .focusable()
+        .pointerInput(focus, id) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent()
+                    if (event.type == PointerEventType.Exit) focus.pointerMove(null)
+                    if ((event.type == PointerEventType.Move || event.type == PointerEventType.Enter) &&
+                        event.changes.any { it.type == PointerType.Mouse && it.position != it.previousPosition }
+                    ) focus.pointerMove(id)
+                }
+            }
+        }
+        .pointerInput(focus, id) {
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                val source = if (down.type == PointerType.Touch) FocusModality.Touch else FocusModality.Pointer
+                focus.press(id, source)
+                val up = waitForUpOrCancellation()
+                focus.release(id.takeIf { up != null }, source)
+            }
+        }
+}
+
+/** Feed the same resolved pseudo-state used by the CSS cascade into the frame clock. */
+fun KilnAnimatedStyle.updateFocus(
+    focus: KilnFocus,
+    id: String,
+    now: Double,
+    resolve: (focused: Boolean, visible: Boolean) -> KilnStyleFrame,
+) {
+    val focused = focus.focus == id
+    update(resolve(focused, focused && focus.focusVisible), now)
+}

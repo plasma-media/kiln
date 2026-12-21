@@ -1,0 +1,429 @@
+export type Direction = "left" | "right" | "up" | "down";
+export type Modality = "dpad" | "pointer" | "touch";
+export type Rect = readonly [number, number, number, number];
+
+export function focusId(...parts: [string, string, string, string]): string {
+  if (parts.some(part => !part || part.includes("/"))) throw new Error("Invalid focus ID");
+  return parts.join("/");
+}
+
+export interface FocusGroup {
+  route: string;
+  scope: string;
+  kind: "shelf" | "grid" | "rail" | "modal" | "anchor" | "spatial";
+  targets: readonly string[];
+  edges: Partial<Record<Direction, string>>;
+  entry?: string;
+  fallback?: string;
+  rtl?: boolean;
+}
+
+export interface FocusTarget {
+  id: string;
+  zone: string;
+  rect: Rect;
+  disabled?: boolean;
+  leaving?: boolean;
+  hidden?: boolean;
+}
+
+export interface FocusRequest {
+  target: string;
+  epoch: number;
+  revision: number;
+  generation: number;
+}
+
+interface Position {
+  id: string;
+  index: number;
+}
+
+export interface FocusHost {
+  request(id: string): void;
+  clear(): void;
+  materialize?(request: FocusRequest, index: number): void | (() => void);
+  changed?(): void;
+  activate?(id: string, long: boolean): void;
+}
+
+export class FocusController {
+  route: string;
+  scope: string | null = "page";
+  modality: Modality = "dpad";
+  focus: string | null = null;
+  private waiting: FocusRequest | null = null;
+  private waitingPosition: Position | null = null;
+  private stopMaterialization: (() => void) | undefined;
+  private explicitVisible: string | null = null;
+  hover: string | null = null;
+  active: string | null = null;
+  scrollAnchor: string | null = null;
+  column = 0;
+  epoch = 1;
+  revision = 0;
+  readonly rows = new Map<string, readonly string[]>();
+  readonly memory = new Map<string, Position>();
+  private readonly targets: Map<string, FocusTarget>;
+  private readonly mounted = new Set<string>();
+  private readonly layers: { scope: string | null; opener: Position | null }[] = [];
+  private readonly anchors = new Map<string, Position>();
+  private readonly content = new Map<string, Position>();
+  private generation = 0;
+  private direction: Direction | null = null;
+  private pressSource: Modality | null = null;
+  private okHeld = false;
+
+  readonly groups: Readonly<Record<string, FocusGroup>>;
+  private readonly host: FocusHost;
+
+  constructor(groups: Readonly<Record<string, FocusGroup>>, targets: readonly FocusTarget[],
+    route: string, host: FocusHost) {
+    this.groups = groups;
+    this.host = host;
+    this.route = route;
+    this.targets = new Map();
+    for (const target of targets) {
+      if (this.targets.has(target.id)) throw new Error(`KFOC0001: ${target.id}`);
+      this.targets.set(target.id, target);
+    }
+    for (const [zone, group] of Object.entries(groups)) this.rows.set(zone, group.targets);
+  }
+
+  private get scopeKey() { return JSON.stringify([this.route, this.scope]); }
+  get pending() { return this.waiting; }
+  get dpadAnchor() { return this.anchors.get(this.scopeKey)?.id ?? null; }
+  get focusVisible() {
+    return this.focus !== null && (this.modality === "dpad" || this.explicitVisible === this.focus)
+      && this.usable(this.focus, true)
+      && this.group(this.focus)?.kind !== "anchor";
+  }
+
+  private group(id: string) {
+    const target = this.targets.get(id);
+    return target && this.groups[target.zone];
+  }
+
+  usable(id: string, live = false): boolean {
+    const target = this.targets.get(id);
+    if (!target || target.disabled || target.leaving || target.hidden) return false;
+    const group = this.groups[target.zone];
+    return group.route === this.route && group.scope === this.scope
+      && this.rows.get(target.zone)?.includes(id) === true && (!live || this.mounted.has(id));
+  }
+
+  mount(id: string): () => void {
+    if (this.mounted.has(id)) throw new Error(`KFOC0001: ${id}`);
+    if (!this.targets.has(id)) throw new Error(`Unknown focus target: ${id}`);
+    this.mounted.add(id);
+    return () => {
+      if (!this.mounted.delete(id)) return;
+      if (this.active === id) this.cancelPress();
+      if (this.focus === id) this.confirm(null);
+    };
+  }
+
+  position(id: string | null): Position | null {
+    if (!id) return null;
+    const zone = this.targets.get(id)?.zone;
+    return zone ? { id, index: Math.max(0, this.rows.get(zone)?.indexOf(id) ?? 0) } : null;
+  }
+
+  private atIndex(ids: readonly string[], index: number): string | undefined {
+    if (!ids.length) return;
+    const clamped = Math.min(Math.max(index, 0), ids.length - 1);
+    return ids.filter(id => this.usable(id)).sort((a, b) =>
+      Math.abs(ids.indexOf(a) - clamped) - Math.abs(ids.indexOf(b) - clamped)
+      || ids.indexOf(a) - ids.indexOf(b))[0];
+  }
+
+  private enter(zone: string, index?: number, from?: string): string | undefined {
+    const group = this.groups[zone];
+    const ids = this.rows.get(zone) ?? [];
+    if (!group || group.kind === "anchor") return;
+    if (group.kind === "grid" && index !== undefined) return this.atIndex(ids, index);
+    const memory = this.memory.get(zone);
+    if (group.kind === "shelf" && memory) return this.resolve(memory);
+    if (group.entry && this.usable(group.entry)) return group.entry;
+    const origin = from && this.targets.get(from);
+    if (group.kind === "spatial" && origin) {
+      const center = (rect: Rect) => rect[0] + rect[2] / 2;
+      return ids.filter(id => this.usable(id)).sort((a, b) =>
+        Math.abs(center(this.targets.get(a)!.rect) - center(origin.rect)) -
+        Math.abs(center(this.targets.get(b)!.rect) - center(origin.rect)))[0];
+    }
+    return ids.find(id => this.usable(id));
+  }
+
+  resolve(position: Position | null): string | undefined {
+    if (!position) return;
+    if (this.usable(position.id)) return position.id;
+    const zone = this.targets.get(position.id)?.zone;
+    if (!zone) return;
+    const fallback = this.groups[zone].fallback;
+    return this.atIndex(this.rows.get(zone) ?? [], position.index)
+      ?? (fallback && this.usable(fallback) ? fallback : undefined);
+  }
+
+  private first(anchor: boolean) {
+    return [...this.targets.keys()].find(id =>
+      (this.group(id)?.kind === "anchor") === anchor && this.usable(id, anchor));
+  }
+
+  showFocus(id: string | null): void {
+    this.explicitVisible = id === this.focus ? id : null;
+    this.host.changed?.();
+  }
+
+  private wait(position: Position | null): FocusRequest | null {
+    const stop = this.stopMaterialization;
+    this.stopMaterialization = undefined;
+    this.waitingPosition = position;
+    this.waiting = position ? {
+      target: position.id, epoch: this.epoch, revision: this.revision, generation: ++this.generation,
+    } : null;
+    stop?.();
+    return this.waiting;
+  }
+
+  request(id: string | undefined, rescue = false): void {
+    id = id && this.usable(id) ? id : this.first(false) ?? this.first(true);
+    if (!id) {
+      this.wait(null);
+      this.apply(undefined);
+      return;
+    }
+    if (this.usable(id, true)) {
+      this.wait(null);
+      this.apply(id);
+      if (this.focus === id) return;
+    }
+    const position = this.position(id)!;
+    const pending = this.wait(position)!;
+    if (rescue && (!this.focus || !this.usable(this.focus, true))) this.apply(this.first(true));
+    const stop = this.host.materialize?.(pending, position.index);
+    if (typeof stop === "function") {
+      if (pending === this.waiting) this.stopMaterialization = stop;
+      else stop();
+    }
+    this.host.changed?.();
+  }
+
+  placed(request: FocusRequest): boolean {
+    const pending = this.pending;
+    if (!pending || pending.target !== request.target || pending.epoch !== request.epoch
+      || pending.revision !== request.revision || pending.generation !== request.generation
+      || !this.usable(request.target, true)) return false;
+    this.request(request.target);
+    return true;
+  }
+
+  private apply(id: string | undefined) {
+    if (id && id === this.focus) this.confirm(id);
+    else if (id) this.host.request(id);
+    else this.host.clear();
+    this.host.changed?.();
+  }
+
+  confirm(id: string | null): void {
+    if (id && !this.usable(id, true)) return;
+    if (this.focus !== id) {
+      this.cancelPress();
+      this.explicitVisible = null;
+    }
+    this.focus = id;
+    if (id === this.pending?.target) this.wait(null);
+    if (id && this.modality === "dpad" && this.group(id)?.kind !== "anchor") {
+      const position = this.position(id)!;
+      const zone = this.targets.get(id)!.zone;
+      this.column = position.index;
+      this.memory.set(zone, position);
+      this.anchors.set(this.scopeKey, position);
+      this.scrollAnchor = id;
+      if (this.groups[zone].kind !== "rail") this.content.set(this.scopeKey, position);
+    }
+    this.host.changed?.();
+  }
+
+  private navigateFrom(id: string, direction: Direction): string | undefined {
+    const target = this.targets.get(id)!;
+    const group = this.groups[target.zone];
+    const ids = this.rows.get(target.zone) ?? [];
+    const index = ids.indexOf(id);
+    const horizontal = direction === "left" || direction === "right";
+    if (group.kind === "spatial") {
+      const [x, y, w, h] = target.rect;
+      const forward = direction === "right" || direction === "down";
+      const next = ids.filter(candidate => candidate !== id && this.usable(candidate)).map(candidate => {
+        const [left, top, width, height] = this.targets.get(candidate)!.rect;
+        const dx = left + width / 2 - x - w / 2;
+        const dy = top + height / 2 - y - h / 2;
+        return { id: candidate, advance: (horizontal ? dx : dy) * (forward ? 1 : -1), distance: dx * dx + dy * dy };
+      }).filter(candidate => candidate.advance > 0).sort((a, b) => a.distance - b.distance)[0];
+      if (next) return next.id;
+    } else if ((group.kind === "rail") !== horizontal) {
+      const forward = direction === "down" || (horizontal && (direction === "right") !== !!group.rtl);
+      const step = forward ? 1 : -1;
+      for (let i = index + step; i >= 0 && i < ids.length; i += step) {
+        if (this.usable(ids[i])) return ids[i];
+      }
+    }
+    const edge = group.edges[direction];
+    if (!edge) return;
+    const destination = this.groups[edge];
+    if (destination.route !== this.route || destination.scope !== this.scope) return;
+    if (group.kind === "rail" && direction === "right") {
+      return this.resolve(this.content.get(this.scopeKey) ?? null) ?? this.enter(edge);
+    }
+    return this.enter(edge, index, id);
+  }
+
+  arrow(direction: Direction, repeat = false): void {
+    const wasSpatial = this.modality === "dpad";
+    this.setModality("dpad");
+    const anchor = this.dpadAnchor;
+    const from = this.pending?.target ?? (!wasSpatial && anchor && this.usable(anchor) ? anchor : this.focus);
+    const changedDirection = this.direction !== direction;
+    this.direction = direction;
+    const next = from && this.usable(from) && this.group(from)?.kind !== "anchor"
+      ? this.navigateFrom(from, direction) : this.first(false);
+    if (next) this.request(next);
+    else if (this.pending && !changedDirection && repeat) this.request(this.pending.target);
+    else if (changedDirection) {
+      this.wait(null);
+      if (this.focus && this.usable(this.focus, true)) this.confirm(this.focus);
+    }
+    this.host.changed?.();
+  }
+
+  arrowUp(direction: Direction) {
+    if (this.direction === direction) this.direction = null;
+  }
+
+  setModality(modality: Modality) {
+    if (modality === this.modality) return;
+    this.modality = modality;
+    this.cancelPress();
+    if (modality !== "pointer") this.hover = null;
+    if (modality !== "dpad") this.wait(null);
+    this.host.changed?.();
+  }
+
+  pointerMove(id: string | null) {
+    this.setModality("pointer");
+    this.hover = id && this.usable(id, true) ? id : null;
+    this.host.changed?.();
+  }
+
+  press(id: string | null, source: Modality) {
+    this.setModality(source);
+    this.active = id && this.usable(id, true) && this.group(id)?.kind !== "anchor" ? id : null;
+    this.pressSource = this.active ? source : null;
+    this.host.changed?.();
+  }
+
+  release(id: string | null, source: Modality) {
+    const deliver = id !== null && id === this.active && source === this.pressSource && this.usable(id, true);
+    if (source === this.pressSource) this.cancelPress();
+    if (deliver) this.host.activate?.(id, false);
+    this.host.changed?.();
+  }
+
+  cancelPress() {
+    this.active = null;
+    this.pressSource = null;
+  }
+
+  resetInput() {
+    this.okHeld = false;
+    this.direction = null;
+    this.cancelPress();
+    this.host.changed?.();
+  }
+
+  okDown(repeat = false, long = false) {
+    if (this.okHeld || repeat) {
+      const id = this.active;
+      if (long && this.okHeld && id && this.pressSource === "dpad" && this.usable(id, true)) {
+        this.cancelPress();
+        this.host.activate?.(id, true);
+        this.host.changed?.();
+      }
+      return;
+    }
+    this.okHeld = true;
+    this.press(this.focus, "dpad");
+  }
+
+  okUp() {
+    if (!this.okHeld) return;
+    this.okHeld = false;
+    this.release(this.focus, "dpad");
+  }
+
+  open(scope: string, entry?: string) {
+    this.layers.push({ scope: this.scope, opener: this.position(this.focus ?? this.dpadAnchor) });
+    this.scope = scope;
+    this.cancelPress();
+    this.request(entry, true);
+  }
+
+  back(system?: () => boolean, layer?: () => boolean, screen?: () => boolean, history?: () => boolean): boolean {
+    if (system?.()) return true;
+    if (this.layers.length) {
+      if (layer?.()) return true;
+      const closed = this.layers.pop()!;
+      this.scope = closed.scope;
+      this.cancelPress();
+      this.request(this.resolve(closed.opener), true);
+      return true;
+    }
+    return screen?.() || history?.() || false;
+  }
+
+  switchRoute(route: string, entry: string | undefined, modality: Modality = this.modality) {
+    this.route = route;
+    this.scope = "page";
+    this.layers.length = 0;
+    this.epoch++;
+    this.generation = 0;
+    this.direction = null;
+    this.hover = null;
+    this.modality = modality;
+    this.cancelPress();
+    this.column = this.position(entry ?? null)?.index ?? 0;
+    this.request(entry, true);
+  }
+
+  exit() {
+    this.scope = null;
+    this.wait(null);
+    this.apply(undefined);
+  }
+
+  publish(rows: Readonly<Record<string, readonly string[]>>, revision: number, loading = false) {
+    if (revision < this.revision) return;
+    const old = this.waitingPosition ?? this.position(this.focus);
+    this.revision = revision;
+    for (const [zone, ids] of Object.entries(rows)) this.rows.set(zone, ids);
+    if (this.active && !this.usable(this.active, true)) this.cancelPress();
+    const target = old?.id;
+    if (target && loading && !this.usable(target)) {
+      this.wait(old);
+      if (!this.focus || !this.usable(this.focus, true)) this.apply(this.first(true));
+      this.host.changed?.();
+    } else if (old && (this.pending || !this.usable(old.id, true))) {
+      this.request(this.resolve(old), true);
+    } else this.host.changed?.();
+  }
+
+  updateTarget(id: string, change: Partial<Pick<FocusTarget, "leaving" | "disabled" | "hidden" | "rect">>) {
+    const target = this.targets.get(id);
+    if (!target) throw new Error(`Unknown focus target: ${id}`);
+    const old = this.position(id);
+    this.targets.set(id, { ...target, ...change });
+    if (this.active === id && !this.usable(id, true)) this.cancelPress();
+    if ((this.focus === id || this.pending?.target === id) && !this.usable(id)) this.request(this.resolve(old), true);
+    else this.host.changed?.();
+  }
+}

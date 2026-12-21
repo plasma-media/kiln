@@ -23,6 +23,7 @@ android {
 dependencies {
     api(platform("androidx.compose:compose-bom:2026.09.00"))
     api("androidx.compose.ui:ui")
+    api("androidx.compose.foundation:foundation")
     testImplementation("androidx.activity:activity-compose:1.13.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16.1")
@@ -31,6 +32,8 @@ dependencies {
 tasks.withType<Test>().configureEach {
     val fixtureDir = layout.projectDirectory.dir("../test-harness")
     inputs.files(fixtureDir.file("fixtures.json"), fixtureDir.file("chromium.golden.json"), fixtureDir.file("motion.fixtures.json"))
+    inputs.dir(layout.projectDirectory.dir("../../spec/focus/scenarios"))
+    inputs.file(fixtureDir.file("focus/paint.json"))
     systemProperty("kiln.layout.fixtures", fixtureDir.asFile.absolutePath)
     providers.gradleProperty("layoutTolerance").orNull?.let { systemProperty("kiln.layout.tolerance", it) }
     testLogging.showStandardStreams = true
