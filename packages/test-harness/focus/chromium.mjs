@@ -1,6 +1,7 @@
 import { readFile, readdir } from "node:fs/promises";
 import { stripTypeScriptTypes } from "node:module";
 import { chromium } from "playwright";
+import { compileCss, emitCss } from "../../css-compiler/src/index.ts";
 import { run } from "./scenario.mjs";
 import { verifyFocusPaint } from "./visual.mjs";
 import assert from "node:assert/strict";
@@ -35,6 +36,73 @@ try {
   }
   console.log(`Verified ${count} focus scenarios with Chromium ${browser.version()}`);
   await verifyFocusPaint(browser, urls.get("dom-focus"));
+  await verifyLeavingHitTest(browser, urls.get("dom-focus"));
 } finally {
   await browser.close();
+}
+
+async function verifyLeavingHitTest(browser, domUrl) {
+  const { ir, diagnostics } = compileCss([{
+    file: "leaving.module.css",
+    source: ".overlay { opacity: 1; } .overlay:leaving { opacity: 0; }",
+  }]);
+  assert.deepEqual(diagnostics, []);
+  const overlayClass = ir.modules[0].classes.overlay;
+  const page = await browser.newPage({ viewport: { width: 200, height: 120 } });
+  try {
+    await page.addStyleTag({ content: emitCss(ir) });
+    await page.evaluate(async ({ domUrl, overlayClass }) => {
+      const { createDomFocus } = await import(domUrl);
+      const underId = "home/row/under/button";
+      const overlayId = "home/overlay/panel/button";
+      const under = document.createElement("button");
+      under.style.cssText = "position:absolute;left:20px;top:20px;width:80px;height:40px";
+      const overlay = document.createElement("button");
+      overlay.style.cssText = "position:absolute;left:10px;top:10px;width:120px;height:80px";
+      const cssOverlay = document.createElement("div");
+      cssOverlay.className = overlayClass;
+      cssOverlay.style.cssText = "position:absolute;left:10px;top:10px;width:120px;height:80px";
+      document.body.append(under, overlay, cssOverlay);
+      const activated = [];
+      const host = createDomFocus(
+        document.body,
+        {
+          row: { route: "home", scope: "page", kind: "shelf", targets: [underId], edges: {} },
+          overlay: { route: "home", scope: "page", kind: "shelf", targets: [overlayId], edges: {} },
+        },
+        [
+          { id: underId, zone: "row", rect: [20, 20, 80, 40] },
+          { id: overlayId, zone: "overlay", rect: [10, 10, 120, 80] },
+        ],
+        "home",
+        { activate(id) { activated.push(id); } },
+      );
+      host.register(underId, under);
+      host.register(overlayId, overlay);
+      window.leavingHitTest = { host, overlayId, cssOverlay, activated };
+    }, { domUrl, overlayClass });
+
+    // Non-focusable CSS overlay initially blocks clicks.
+    await page.mouse.click(50, 40);
+    assert.deepEqual(await page.evaluate(() => window.leavingHitTest.activated), []);
+
+    // Marking the CSS-only overlay as leaving passes hits through to the focusable overlay below it.
+    await page.evaluate(() => window.leavingHitTest.cssOverlay.setAttribute("data-kiln-leaving", ""));
+    await page.mouse.click(50, 40);
+    assert.deepEqual(await page.evaluate(() => window.leavingHitTest.activated), ["home/overlay/panel/button"]);
+
+    // Marking the focusable overlay as leaving via controller passes hits through to the underlying control.
+    await page.evaluate(() => {
+      const { host, overlayId } = window.leavingHitTest;
+      host.controller.updateTarget(overlayId, { leaving: true });
+    });
+    await page.mouse.click(50, 40);
+    assert.deepEqual(await page.evaluate(() => window.leavingHitTest.activated), [
+      "home/overlay/panel/button",
+      "home/row/under/button",
+    ]);
+  } finally {
+    await page.close();
+  }
+  console.log("Leaving hit-test: click passes through leaving overlay to underlying control");
 }

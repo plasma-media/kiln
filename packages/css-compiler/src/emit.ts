@@ -75,6 +75,7 @@ export function emitCssWithMap(ir: CssIr, sourcesContent: Record<string, string>
         wrappers.forEach((wrapper, depth) => line(`${"  ".repeat(depth)}${wrapper} {`));
         const indent = "  ".repeat(wrappers.length);
         declarations(rule.declarations, indent);
+        if (selector.state === presenceState) line(`${indent}pointer-events: none;`);
         if (rule.maxLines !== undefined) {
           line(`${indent}display: -webkit-box;`);
           line(`${indent}-webkit-box-orient: vertical;`);

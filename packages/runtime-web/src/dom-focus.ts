@@ -30,10 +30,13 @@ export function createDomFocus(
     const entry = focus && controller.usable(focus, true) ? focus :
       [...elements.keys()].find(id => controller.usable(id, true));
     for (const [id, element] of elements) {
+      const leaving = controller.isLeaving(id);
       element.tabIndex = id === entry ? 0 : -1;
       element.toggleAttribute("data-kiln-focus-visible", id === focus && controller.focusVisible);
       element.toggleAttribute("data-kiln-hover", id === controller.hover);
       element.toggleAttribute("data-kiln-active", id === controller.active);
+      element.toggleAttribute("data-kiln-leaving", leaving);
+      element.style.pointerEvents = leaving ? "none" : "";
     }
     options.changed?.();
   }
@@ -157,7 +160,8 @@ export function createDomFocus(
         ids.delete(element);
         elements.delete(id);
         unmount();
-        for (const name of ["focus-target", "focus-visible", "hover", "active"]) element.removeAttribute("data-kiln-" + name);
+        for (const name of ["focus-target", "focus-visible", "hover", "active", "leaving"]) element.removeAttribute("data-kiln-" + name);
+        element.style.pointerEvents = "";
         element.removeAttribute("tabindex");
         sync();
       };
