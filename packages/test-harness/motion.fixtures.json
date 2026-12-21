@@ -1,0 +1,16 @@
+[
+  {"name":"hero-crossfade","property":"opacity","from":"0","to":"1","starting":true,"duration":200,"times":[0,50,100,150,200]},
+  {"name":"hero-scrim-fade","property":"opacity","from":"0.6","to":"0","duration":200,"times":[0,50,100,150,200]},
+  {"name":"poster-width","property":"width","from":"112px","to":"299px","duration":280,"times":[0,70,140,210,280]},
+  {"name":"navigation-width","property":"width","from":"72px","to":"240px","duration":220,"easing":"ease-in-out","times":[0,55,110,165,220]},
+  {"name":"button-focus-plate","property":"background-color","from":"#C7B6F7","to":"#F4F3F8","duration":120,"times":[0,30,60,90,120]},
+  {"name":"poster-lift","property":"transform","from":"none","to":"translate(0px, -4px) scale(1.04)","duration":120,"easing":"cubic-bezier(0.2,0,0,1)","times":[0,30,60,90,120]},
+  {"name":"hero-delayed","property":"opacity","from":"0","to":"1","duration":200,"delay":40,"times":[0,40,90,140,190,240]},
+  {"name":"poster-negative-delay","property":"opacity","from":"1","to":"0.6","duration":200,"delay":-40,"times":[0,10,60,110,160]},
+  {"name":"rail-reverse","property":"width","from":"72px","to":"240px","duration":220,"times":[0,55,110],"reverse":[0,27.5,55,82.5,110]},
+  {"name":"rail-cancel","property":"width","from":"72px","to":"240px","duration":220,"times":[0,55,110],"cancel":true},
+  {"name":"rail-reduced-motion","property":"width","from":"72px","to":"240px","duration":220,"delay":40,"reduced":true,"times":[0,55,110,165,220]},
+  {"name":"hero-keyframes","kind":"keyframes","property":"opacity","from":"0.6","frames":{"0":"0","0.5":"0.6","1":"1"},"duration":200,"fill":"both","times":[0,50,100,150,200]},
+  {"name":"poster-keyframes-alternate","kind":"keyframes","property":"width","from":"112px","frames":{"1":"299px"},"duration":200,"iterations":2,"direction":"alternate","fill":"both","times":[0,50,100,150,200,250,300,350,400]},
+  {"name":"rail-keyframes-backwards","kind":"keyframes","property":"width","from":"72px","frames":{"0":"200px","1":"240px"},"duration":200,"delay":40,"fill":"backwards","times":[0,40,90,140,190,240]}
+]

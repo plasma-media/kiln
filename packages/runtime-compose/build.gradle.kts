@@ -30,7 +30,7 @@ dependencies {
 
 tasks.withType<Test>().configureEach {
     val fixtureDir = layout.projectDirectory.dir("../test-harness")
-    inputs.files(fixtureDir.file("fixtures.json"), fixtureDir.file("chromium.golden.json"))
+    inputs.files(fixtureDir.file("fixtures.json"), fixtureDir.file("chromium.golden.json"), fixtureDir.file("motion.fixtures.json"))
     systemProperty("kiln.layout.fixtures", fixtureDir.asFile.absolutePath)
     providers.gradleProperty("layoutTolerance").orNull?.let { systemProperty("kiln.layout.tolerance", it) }
     testLogging.showStandardStreams = true
