@@ -583,7 +583,12 @@ export function emitKotlinModule(
       }
       case "await": {
         if (e.expr.kind === "call") {
-          return emitExpr(e.expr, { ...ctx, directAwait: true });
+          const callStr = emitExpr(e.expr, { ...ctx, directAwait: true });
+          if (!e.expr.builtin) {
+            const tmp = `__aw_${++tempCounter}`;
+            return `run { val ${tmp} = ${callStr}; kotlinx.coroutines.yield(); ${tmp} }`;
+          }
+          return callStr;
         }
         return `${emitExpr(e.expr, ctx)}.await()`;
       }
@@ -696,12 +701,24 @@ export function emitKotlinModule(
                   }
                   return "Any?";
                 })();
-                if (arg0?.kind === "arrayLiteral") {
-                  const taskLambdas = arg0.elements.map(el => `{ ${emitExpr(el.value, { ...ctx, directAwait: true })} }`);
-                  return `${ktFn}(listOf<suspend () -> ${taskElemType}>(${taskLambdas.join(", ")}))`;
-                }
-                if (arg0?.kind === "tupleLiteral") {
-                  const taskLambdas = arg0.elements.map(el => `{ ${emitExpr(el, { ...ctx, directAwait: true })} }`);
+                const elems =
+                  arg0?.kind === "arrayLiteral"
+                    ? arg0.elements.map(el => el.value)
+                    : arg0?.kind === "tupleLiteral"
+                      ? arg0.elements
+                      : null;
+                if (elems) {
+                  const hasStoredDeferred = elems.some(el => el.kind !== "call");
+                  if (hasStoredDeferred) {
+                    const defFn = `${ktFn}Deferred`;
+                    const defArgs = elems.map(el =>
+                      el.kind === "call"
+                        ? `kilnLaunchDeferred { ${emitExpr(el, { ...ctx, directAwait: true })} }`
+                        : emitExpr(el, { ...ctx, directAwait: false }),
+                    );
+                    return `${defFn}(listOf<kotlinx.coroutines.Deferred<${taskElemType}>>(${defArgs.join(", ")}))`;
+                  }
+                  const taskLambdas = elems.map(el => `{ ${emitExpr(el, { ...ctx, directAwait: true })} }`);
                   return `${ktFn}(listOf<suspend () -> ${taskElemType}>(${taskLambdas.join(", ")}))`;
                 }
                 if (arg0?.kind === "methodCall" && arg0.receiverKind === "array" && arg0.method === "map" && arg0.args[0]?.kind === "arrowFn") {
@@ -719,8 +736,8 @@ export function emitKotlinModule(
           return `${calleeStr}(${args.join(", ")})`;
         })();
 
-        if (e.type.kind === "promise" && !ctx.directAwait && ctx.inCoroutineScope) {
-          return `async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { ${callStr} }`;
+        if (e.type.kind === "promise" && !ctx.directAwait) {
+          return `kilnLaunchDeferred { ${callStr} }`;
         }
         return callStr;
       }
@@ -1334,23 +1351,11 @@ export function emitKotlinModule(
       })
       .join(", ");
     const retType = emitType(fn.returnType, true);
-    const needsScope = fn.effects.async && hasDeferredPromise(fn.body);
-
-    if (needsScope) {
-      pushLine(`${suspendKw}fun ${tpSpace}${ktIdent(fn.name)}(${params}): ${retType} = coroutineScope {`, fn.span);
-      for (const line of paramPrologue) pushLine(`    ${line}`);
-      const ctx: EmitCtx = { renames: new Map(), inCoroutineScope: true, returnLabel: "coroutineScope", expectedReturnType: fn.returnType };
-      for (const s of fn.body) {
-        emitStmt(s, ctx, "    ");
-      }
-      pushLine("}");
-    } else {
-      pushLine(`${suspendKw}fun ${tpSpace}${ktIdent(fn.name)}(${params}): ${retType} {`, fn.span);
-      for (const line of paramPrologue) pushLine(`    ${line}`);
-      const ctx: EmitCtx = { renames: new Map(), inCoroutineScope: false, expectedReturnType: fn.returnType };
-      for (const s of fn.body) emitStmt(s, ctx, "    ");
-      pushLine("}");
-    }
+    pushLine(`${suspendKw}fun ${tpSpace}${ktIdent(fn.name)}(${params}): ${retType} {`, fn.span);
+    for (const line of paramPrologue) pushLine(`    ${line}`);
+    const ctx: EmitCtx = { renames: new Map(), inCoroutineScope: false, expectedReturnType: fn.returnType };
+    for (const s of fn.body) emitStmt(s, ctx, "    ");
+    pushLine("}");
   }
 
   return {

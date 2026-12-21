@@ -25,9 +25,9 @@ import {
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../../..");
 
-describe("logic compiler negative profile fixtures (60)", () => {
+describe("logic compiler negative profile fixtures (61)", () => {
   it("rejects every forbidden construct with expected diagnostic code and UTF-16 position", () => {
-    assert.ok(NEGATIVE_FIXTURES.length >= 55);
+    assert.ok(NEGATIVE_FIXTURES.length >= 60);
     for (const fx of NEGATIVE_FIXTURES) {
       const files: Record<string, string> = { ...(fx.extraFiles ?? {}), [`${fx.id}.ts`]: fx.source };
       const res = analyzeLogicSources(files);
@@ -42,9 +42,9 @@ describe("logic compiler negative profile fixtures (60)", () => {
   });
 });
 
-describe("logic compiler differential suite (129 positive fixtures)", () => {
-  it("executes all 129 fixtures in Node and matches expected outputs", async () => {
-    assert.ok(POSITIVE_FIXTURES.length >= 125);
+describe("logic compiler differential suite (134 positive fixtures)", () => {
+  it("executes all 134 fixtures in Node and matches expected outputs", async () => {
+    assert.ok(POSITIVE_FIXTURES.length >= 134);
     const workDir = mkdtempSync(join(tmpdir(), "kiln-diff-node-"));
     try {
       const jsOut = join(workDir, "js");

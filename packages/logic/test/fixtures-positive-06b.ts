@@ -1184,4 +1184,103 @@ export function run(): string {
 `,
     expected: "defer:continue|hold:catalog|pub:continue=c1|pub:catalog=v2",
   },
+
+  // === 5. Owner-scoped Promises & Implicit AbortSignal (4) ===
+  {
+    id: "115_async_saved_promise_later",
+    async: true,
+    source: `
+import { delay } from "@kiln/logic";
+async function fetchTag(tag: string, log: string[]): Promise<string> {
+  log.push("begin:" + tag);
+  await delay(10);
+  log.push("end:" + tag);
+  return tag.toUpperCase();
+}
+export async function run(): Promise<string> {
+  const log: string[] = [];
+  const p = fetchTag("home", log);
+  log.push("after-start");
+  const v = await p;
+  return v + "|" + log.join(",");
+}
+`,
+    expected: "HOME|begin:home,after-start,end:home",
+  },
+  {
+    id: "116_async_promise_outlives_fn",
+    async: true,
+    source: `
+import { delay } from "@kiln/logic";
+async function bgTask(log: string[]): Promise<void> {
+  log.push("bg-start");
+  await delay(15);
+  log.push("bg-done");
+}
+async function spawnHelper(log: string[]): Promise<string> {
+  const _p = bgTask(log);
+  log.push("helper-return");
+  return "spawned";
+}
+export async function run(): Promise<string> {
+  const log: string[] = [];
+  const res = await spawnHelper(log);
+  log.push("after-helper");
+  await delay(40);
+  return res + "|" + log.join(",");
+}
+`,
+    expected: "spawned|bg-start,helper-return,after-helper,bg-done",
+  },
+  {
+    id: "117_async_promise_all_saved_and_new",
+    async: true,
+    source: `
+import { delay } from "@kiln/logic";
+async function load(name: string, ms: number): Promise<string> {
+  await delay(ms);
+  return name;
+}
+export async function run(): Promise<string> {
+  const saved = load("saved", 10);
+  const res = await Promise.all([saved, load("fresh", 5)]);
+  return res.join("|");
+}
+`,
+    expected: "saved|fresh",
+  },
+  {
+    id: "118_async_owner_cancel_unawaited",
+    async: true,
+    source: `
+import { delay, withAbort } from "@kiln/logic";
+async function orphan(log: string[]): Promise<void> {
+  try {
+    log.push("orphan-start");
+    await delay(100);
+    log.push("orphan-late");
+  } finally {
+    log.push("orphan-finally");
+  }
+}
+async function startOwner(ac: AbortController, log: string[]): Promise<string> {
+  return await withAbort<string>(ac.signal, async (): Promise<string> => {
+    const _bg = orphan(log);
+    await delay(100);
+    return "done";
+  });
+}
+export async function run(): Promise<string> {
+  const log: string[] = [];
+  const ac = new AbortController();
+  const p = startOwner(ac, log);
+  await delay(15);
+  ac.abort("owner-closed");
+  await delay(30);
+  if (!ac.signal.aborted) await p;
+  return log.join("|");
+}
+`,
+    expected: "orphan-start|orphan-finally",
+  },
 ];

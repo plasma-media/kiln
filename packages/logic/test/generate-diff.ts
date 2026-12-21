@@ -107,7 +107,7 @@ export function generateDifferentialArtifacts(options: { jsOut?: string; ktOut: 
     "            val out = LinkedHashMap<String, String>()",
     "            for (entry in fixtures) {",
     "                val actual = try {",
-    "                    runBlocking { entry.fn() }",
+    "                    runBlocking { kilnWithOwnerScope { entry.fn() } }",
     "                } catch (_: CancellationException) {",
     '                    "__CANCELLED__"',
     "                }",

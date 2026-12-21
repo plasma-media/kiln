@@ -1293,6 +1293,26 @@ export function run(): string {
     expected: "2|b",
   },
   {
+    id: "r1_microtasks",
+    async: true,
+    source: `
+async function tick(): Promise<number> { return 1; }
+async function step(log: string[]): Promise<void> {
+  log.push("start");
+  await tick();
+  log.push("resume");
+}
+export async function run(): Promise<string> {
+  const a: string[] = [];
+  const p = step(a);
+  a.push("caller");
+  await p;
+  return a.join("|");
+}
+`,
+    expected: "start|caller|resume",
+  },
+  {
     id: "r1_microtasks_undispatched",
     async: true,
     source: `

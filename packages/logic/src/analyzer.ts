@@ -2291,6 +2291,10 @@ function analyzeSingleModule(
         const args = expr.arguments.map(a => lowerExpr(a));
         const retType = resolveType(checker.getTypeAtLocation(expr), expr);
 
+        if (baseType.kind === "promise" && (method === "then" || method === "catch" || method === "finally")) {
+          report("KLOG0015", expr, `Operation ${method}() is not supported for type Promise; use await and try/catch.`);
+          return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+        }
         if (baseType.kind === "array") {
           if ((method === "sort" || method === "toSorted") && args.length === 0) {
             report("KLOG0015", expr, `Operation ${method}() without comparator is not supported for type Array.`);

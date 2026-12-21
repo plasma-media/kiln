@@ -2,7 +2,9 @@ package app.kiln.logic
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -10,6 +12,10 @@ import kotlinx.coroutines.delay as coroutinesDelay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.coroutineContext
 import java.math.BigDecimal
 import java.util.Collections
 import java.util.Locale
@@ -426,8 +432,28 @@ suspend fun kilnDelay(ms: Double, signal: KilnAbortSignal? = null) {
 }
 
 /**
+ * Owner coroutine scope (screen or request) used to launch stored Promises (`Deferred`)
+ * so they outlive the helper function that created them and cancel with the owner.
+ */
+class KilnOwnerScope(val scope: CoroutineScope) : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<KilnOwnerScope>
+}
+
+suspend fun <T> kilnWithOwnerScope(block: suspend () -> T): T = coroutineScope {
+    withContext(KilnOwnerScope(this)) {
+        block()
+    }
+}
+
+suspend fun <T> kilnLaunchDeferred(block: suspend () -> T): Deferred<T> {
+    val owner = coroutineContext[KilnOwnerScope]?.scope ?: CoroutineScope(coroutineContext)
+    return owner.async(start = CoroutineStart.UNDISPATCHED) { block() }
+}
+
+/**
  * Bidirectional cancellation:
- * - If [signal] aborts, the child coroutine running [block] is cancelled immediately.
+ * - If [signal] aborts, the child coroutine running [block] (and any unawaited deferreds launched
+ *   in its owner scope) is cancelled immediately.
  * - If the enclosing coroutine scope is cancelled, [block] is cancelled by structured concurrency.
  */
 suspend fun <T> kilnWithAbort(signal: KilnAbortSignal, block: suspend () -> T): T {
@@ -436,7 +462,12 @@ suspend fun <T> kilnWithAbort(signal: KilnAbortSignal, block: suspend () -> T): 
         val result = CompletableDeferred<T>()
         val job = launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                result.complete(block())
+                val value = coroutineScope {
+                    withContext(KilnOwnerScope(this)) {
+                        block()
+                    }
+                }
+                result.complete(value)
             } catch (e: Throwable) {
                 result.completeExceptionally(e)
             }
@@ -469,7 +500,9 @@ suspend fun <T> kilnWithScopeAbort(block: suspend (KilnAbortSignal) -> T): T {
                 controller.abort("ScopeCancelled")
             }
             try {
-                block(controller.signal)
+                withContext(KilnOwnerScope(this)) {
+                    block(controller.signal)
+                }
             } finally {
                 handle?.dispose()
             }
@@ -494,6 +527,57 @@ data class KilnSettledRejected(
     val reason: Any?,
     override val status: String = "rejected",
 ) : KilnSettledResult<Nothing>
+
+suspend fun <T> kilnPromiseAllDeferred(deferreds: List<Deferred<T>>): MutableList<T> {
+    if (deferreds.isEmpty()) return mutableListOf()
+    return try {
+        deferreds.map { it.await() }.toMutableList()
+    } catch (e: Throwable) {
+        for (d in deferreds) {
+            if (d.isActive) d.cancel()
+        }
+        throw e
+    }
+}
+
+suspend fun <T> kilnPromiseRaceDeferred(deferreds: List<Deferred<T>>): T {
+    return coroutineScope {
+        val winner = CompletableDeferred<T>()
+        val jobs = deferreds.map { d ->
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                try {
+                    winner.complete(d.await())
+                } catch (e: Throwable) {
+                    winner.completeExceptionally(e)
+                }
+            }
+        }
+        try {
+            winner.await()
+        } finally {
+            for (job in jobs) if (job.isActive) job.cancel()
+            for (d in deferreds) if (d.isActive) d.cancel()
+        }
+    }
+}
+
+suspend fun <T> kilnPromiseAllSettledDeferred(deferreds: List<Deferred<T>>): MutableList<KilnSettledResult<T>> {
+    if (deferreds.isEmpty()) return mutableListOf()
+    val parentJob = coroutineContext[Job]
+    val out = ArrayList<KilnSettledResult<T>>(deferreds.size)
+    for (d in deferreds) {
+        val item: KilnSettledResult<T> = try {
+            KilnSettledFulfilled(d.await())
+        } catch (e: CancellationException) {
+            if (parentJob != null && !parentJob.isActive) throw e
+            KilnSettledRejected(kilnWrapHostError(e))
+        } catch (e: Throwable) {
+            KilnSettledRejected(kilnWrapHostError(e))
+        }
+        out.add(item)
+    }
+    return out
+}
 
 suspend fun <T> kilnPromiseAll(tasks: List<suspend () -> T>): MutableList<T> {
     if (tasks.isEmpty()) return mutableListOf()

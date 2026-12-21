@@ -68,4 +68,5 @@ export const NEGATIVE_FIXTURES: NegativeFixture[] = [
   { id: "58_object_assign_unsupported", source: `export function f(a: { x: number }) {\n  return Object.assign({}, a);\n}`, code: "KLOG0015", line: 2, column: 10 },
   { id: "59_bigint_type_klog0018", source: `export function f(x: bigint): number {\n  return 1;\n}`, code: "KLOG0018", line: 1, column: 22 },
   { id: "60_symbol_type_klog0018", source: `export function f(x: symbol): number {\n  return 1;\n}`, code: "KLOG0018", line: 1, column: 22 },
+  { id: "61_promise_then_chain", source: `import { delay } from "@kiln/logic";\nexport function f() {\n  return delay(1).then(() => 1);\n}`, code: "KLOG0015", line: 3, column: 10 },
 ];
