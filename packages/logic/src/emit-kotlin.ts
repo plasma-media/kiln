@@ -17,7 +17,14 @@ const KT_KEYWORDS = new Set([
 ]);
 
 function ktIdent(name: string): string {
-  return KT_KEYWORDS.has(name) ? `\`${name}\`` : name;
+  const mangled = name.includes("$") || name.includes("__d_")
+    ? name.replaceAll("__d_", "__d__").replaceAll("$", "__d_")
+    : name;
+  return KT_KEYWORDS.has(mangled) ? `\`${mangled}\`` : mangled;
+}
+
+function ktSafeSuffix(name: string): string {
+  return name.replace(/[^A-Za-z0-9_]/g, "_");
 }
 
 export function kotlinPackageForModule(file: string, basePackage = "kiln.generated.logic"): string {
@@ -789,7 +796,7 @@ export function emitKotlinModule(
         let bodyCtx = ctx;
         if (stmt.init && stmt.init.kind === "varDecl" && capturedSymbols.has(stmt.init.symbolId)) {
           // Per-iteration closure binding matching JS `for (let i = ...)`
-          const iterVar = `__iter_${stmt.init.name}_${id}`;
+          const iterVar = `__iter_${ktSafeSuffix(stmt.init.name)}_${id}`;
           pushLine(`${indent}    var ${iterVar}: ${emitType(stmt.init.type)} = ${ktIdent(stmt.init.name)}`);
           const nextRenames = new Map(ctx.renames);
           nextRenames.set(stmt.init.symbolId, iterVar);
@@ -804,7 +811,7 @@ export function emitKotlinModule(
         const lbl = stmt.label ? `${stmt.label}@ ` : "";
         if (stmt.binding.kind === "ident") {
           if (stmt.binding.mutable) {
-            const rawVar = `__raw_${stmt.binding.name}_${++tempCounter}`;
+            const rawVar = `__raw_${ktSafeSuffix(stmt.binding.name)}_${++tempCounter}`;
             pushLine(`${indent}${lbl}for (${rawVar} in ${iter}) {`, stmt.span);
             pushLine(`${indent}    var ${ktIdent(stmt.binding.name)}: ${emitType(stmt.binding.type)} = ${rawVar}`);
           } else {
@@ -952,14 +959,14 @@ export function emitKotlinModule(
       .map(p => {
         if (p.rest) {
           const elemTy = p.type.kind === "array" ? emitType(p.type.element) : "Any?";
-          const rawName = `__rest_${p.name}`;
+          const rawName = `__rest_${ktSafeSuffix(p.name)}`;
           paramPrologue.push(`val ${ktIdent(p.name)}: MutableList<${elemTy}> = ${rawName}.toMutableList()`);
           return `vararg ${rawName}: ${elemTy}`;
         }
         if (p.defaultValue) {
           const ty = emitType(p.type);
           const nullTy = ty.endsWith("?") ? ty : `${ty}?`;
-          const rawName = `__p_${p.name}`;
+          const rawName = `__p_${ktSafeSuffix(p.name)}`;
           const defExpr = emitExpr(p.defaultValue, { renames: new Map(), inCoroutineScope: false });
           paramPrologue.push(`var ${ktIdent(p.name)}: ${ty} = ${rawName} ?: (${defExpr})`);
           return `${rawName}: ${nullTy} = null`;
