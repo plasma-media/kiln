@@ -112,6 +112,10 @@ export class FocusController {
       && this.rows.get(target.zone)?.includes(id) === true && (!live || this.mounted.has(id));
   }
 
+  isLeaving(id: string): boolean {
+    return Boolean(this.targets.get(id)?.leaving);
+  }
+
   mount(id: string): () => void {
     if (this.mounted.has(id)) throw new Error(`KFOC0001: ${id}`);
     if (!this.targets.has(id)) throw new Error(`Unknown focus target: ${id}`);
@@ -271,7 +275,7 @@ export class FocusController {
     const edge = group.edges[direction];
     if (!edge) return;
     const destination = this.groups[edge];
-    if (destination.route !== this.route || destination.scope !== this.scope) return;
+    if (!destination || destination.route !== this.route || destination.scope !== this.scope) return;
     if (group.kind === "rail" && direction === "right") {
       return this.resolve(this.content.get(this.scopeKey) ?? null) ?? this.enter(edge);
     }

@@ -118,3 +118,41 @@ test("DOM CSS golden for one local class and a window-dependent state", () => {
   assert.deepEqual(diagnostics, []);
   assert.equal(emitCss(ir), readFileSync(new URL("./scoped.golden.css", import.meta.url), "utf8"));
 });
+
+test("leaving cascade skips interactive states and keeps base fallback", () => {
+  const source = `
+    .card { width: 100px; opacity: 1; }
+    .card:hover { width: 120px; opacity: 0.95; }
+    .card:focus-visible { width: 140px; opacity: 0.9; }
+    .card:leaving { opacity: 0; }`;
+  const { ir, diagnostics } = compileCss([{ file: "card.module.css", source }]);
+  assert.deepEqual(diagnostics, []);
+  const [module] = ir.modules;
+  const active = cascade(module, { classes: ["card"], states: ["focus-visible", "hover"] });
+  assert.equal(active.width.css, "140px");
+  assert.equal(active.opacity.css, "0.9");
+  const leaving = cascade(module, { classes: ["card"], states: ["focus-visible", "hover"], leaving: true });
+  assert.equal(leaving.width.css, "100px");
+  assert.equal(leaving.opacity.css, "0");
+});
+
+test("infinite leaving animation can be cancelled in :leaving and points to infinite declaration", () => {
+  const cancelled = `
+    @keyframes spin { to { opacity: 0; } }
+    .card { animation: spin 1s infinite; }
+    .card:leaving { animation: none; opacity: 0; }
+    .badge { animation: spin 1s infinite; }
+    .badge:leaving { animation-iteration-count: 1; opacity: 0; }`;
+  assert.deepEqual(compileCss([{ file: "ok.module.css", source: cancelled }]).diagnostics, []);
+
+  const direct = `
+    @keyframes spin { to { opacity: 0; } }
+    .card:leaving { opacity: 0; animation: spin 1s infinite; }`;
+  const { diagnostics } = compileCss([{ file: "bad.module.css", source: direct }]);
+  assert.deepEqual(diagnostics.map(({ code, args, line, column }) => ({ code, args, line, column })), [{
+    code: "KCSS0008",
+    args: { property: "animation-iteration-count", reason: "infinite-leaving" },
+    line: 3,
+    column: 33,
+  }]);
+});

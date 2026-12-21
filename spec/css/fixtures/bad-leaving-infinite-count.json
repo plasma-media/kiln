@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "css": "bad-leaving-infinite-count.css",
+  "diagnostics": [
+    {
+      "code": "KCSS0008",
+      "position": {"line": 3, "column": 17},
+      "args": {
+        "property": "animation-iteration-count",
+        "reason": "infinite-leaving"
+      },
+      "ru": "Анимация свойства animation-iteration-count недопустима: infinite-leaving.",
+      "en": "Cannot animate animation-iteration-count: infinite-leaving."
+    }
+  ]
+}

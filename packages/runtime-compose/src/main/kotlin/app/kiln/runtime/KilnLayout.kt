@@ -2,6 +2,8 @@ package app.kiln.runtime
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Outline
@@ -50,7 +52,8 @@ class LayoutNode(
 @Composable
 fun KilnLayout(root: LayoutNode, modifier: Modifier = Modifier) {
     val direction = LocalLayoutDirection.current
-    val preparedRoot = prepareText(root, direction)
+    val textEnv = rememberKilnTextEnvironment()
+    val preparedRoot = prepareText(root, direction, textEnv)
     val nodes = paintOrder(preparedRoot, direction)
     SubcomposeLayout(modifier = modifier) { constraints ->
         fun dp(px: Int) = px.toDouble() / density
@@ -96,8 +99,16 @@ fun KilnLayout(root: LayoutNode, modifier: Modifier = Modifier) {
                 shape(listOf(entry.node), contentX, contentY) else null
             val placeable = subcompose(entry.node.key) {
                 CompositionLocalProvider(LocalLayoutDirection provides entry.direction) {
-                    val paint = entry.node.paint?.modifier(entry.node.style.border) ?: Modifier
-                    val effects = entry.node.paint?.effectModifier() ?: Modifier
+                    val shadowCache = remember { KilnShadowCache() }
+                    DisposableEffect(shadowCache) {
+                        onDispose { shadowCache.clear() }
+                    }
+                    val paint = remember(entry.node.paint, entry.node.style.border, shadowCache) {
+                        entry.node.paint?.modifier(entry.node.style.border, shadowCache) ?: Modifier
+                    }
+                    val effects = remember(entry.node.paint) {
+                        entry.node.paint?.effectModifier() ?: Modifier
+                    }
                     val ownBox: @Composable () -> Unit = {
                         Layout(content = entry.node.content, modifier = (if (entry.node.interactive) entry.node.modifier else Modifier).then(paint)) { measurables, constraints ->
                             val children = measurables.map {
@@ -141,13 +152,18 @@ fun KilnLayout(root: LayoutNode, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun prepareText(node: LayoutNode, inherited: ComposeDirection, parentInteractive: Boolean = true): LayoutNode {
+private fun prepareText(
+    node: LayoutNode,
+    inherited: ComposeDirection,
+    textEnv: KilnTextEnvironment,
+    parentInteractive: Boolean = true,
+): LayoutNode {
     if (node.style.display == LayoutDisplay.None) return node
     val direction = nodeDirection(node, inherited)
     val interactive = parentInteractive && node.interactive
-    val text = node.text?.prepare(direction, node.style.overflow == LayoutOverflow.Hidden, interactive)
+    val text = node.text?.prepare(direction, node.style.overflow == LayoutOverflow.Hidden, interactive, textEnv)
     val children = node.children.map { child ->
-        androidx.compose.runtime.key(child.key) { prepareText(child, direction, interactive) }
+        androidx.compose.runtime.key(child.key) { prepareText(child, direction, textEnv, interactive) }
     }
     if (interactive == node.interactive && text == null && children.zip(node.children).all { (a, b) -> a === b }) return node
     return LayoutNode(node.key, node.style, children, text?.intrinsic ?: node.intrinsic, node.modifier,
