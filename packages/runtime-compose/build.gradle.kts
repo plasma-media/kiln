@@ -24,7 +24,8 @@ dependencies {
     api(platform("androidx.compose:compose-bom:2026.09.00"))
     api("androidx.compose.ui:ui")
     api("androidx.compose.foundation:foundation")
-    testImplementation("androidx.activity:activity-compose:1.13.0")
+    api("androidx.navigation3:navigation3-ui:1.2.1")
+    implementation("androidx.activity:activity-compose:1.13.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16.1")
 }

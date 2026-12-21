@@ -7,6 +7,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { analyze, contains, readConfig, relativePath, type Diagnostic, type FrontendResult } from "@plasma-media/kiln-frontend";
 import { compareText, serialize, type JsxNode, type ProjectIr } from "@plasma-media/kiln-ir";
 import { cssSpecUrls, emitCssWithMap } from "@plasma-media/kiln-css-compiler";
+import { emitRoutes } from "./routes.ts";
 import { emitTranslations } from "./translations.ts";
 import cliPackage from "../package.json" with { type: "json" };
 
@@ -34,7 +35,7 @@ export function formatDiagnostic(diagnostic: Diagnostic): string {
   return `${file}:${line}:${column}: ${level} ${code}: ${message}`;
 }
 
-function identifier(name: string): string {
+export function identifier(name: string): string {
   return Array.from(name, char => /^[A-Za-z0-9]$/.test(char)
     ? char : `_${char.codePointAt(0)!.toString(16)}_`).join("");
 }
@@ -173,7 +174,7 @@ export function publish(out: string, outputs: ReadonlyMap<string, string>): void
 }
 
 export function build(options: BuildOptions): { diagnostics: Diagnostic[]; manifest?: Manifest } {
-  const { ir, diagnostics, inputFiles, css, cssSources, translations } = analyze(options.config);
+  const { ir, diagnostics, inputFiles, css, cssSources, translations, routes } = analyze(options.config);
   if (diagnostics.some(diagnostic => diagnostic.level === "error")) return { diagnostics };
   const config = readConfig(options.config);
   const out = resolve(options.out);
@@ -184,6 +185,17 @@ export function build(options: BuildOptions): { diagnostics: Diagnostic[]; manif
 
   const outputs = generate(ir, options.target, css, cssSources);
   if (translations?.locales.length) emitTranslations(translations, options.target, outputs);
+  if (routes?.length) emitRoutes(routes, options.target, outputs, component => {
+    const module = ir.modules.find(module => module.file === component.file);
+    const screen = module?.components.find(item => item.name === component.name);
+    if (!module || !screen) return undefined;
+    const namespace = module.file.split("/").map(segment => "m_" + identifier(segment));
+    return `kiln.generated.${namespace.join(".")}.Screen_${identifier(screen.name)}`;
+  });
+  if (options.target === "dom") {
+    if (translations?.locales.length) outputs.set("index.tsx", outputs.get("index.tsx")! + 'export * from "./translations.mjs";\n');
+    if (routes?.length) outputs.set("index.tsx", outputs.get("index.tsx")! + 'export * from "./routes.mjs";\nexport { RouteLink, RouteOutlet } from "./route-components.tsx";\n');
+  }
   const checkout = fileURLToPath(new URL("../../../", import.meta.url));
   const manifest: Manifest = {
     version: 1,

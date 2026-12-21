@@ -1,0 +1,5 @@
+{
+  "sourceRoot": "app",
+  "routeRoot": "app/pages",
+  "translations": { "root": "strings", "locales": ["ru", "en", "uk", "kk"] }
+}

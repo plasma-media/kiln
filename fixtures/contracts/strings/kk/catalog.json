@@ -1,0 +1,10 @@
+{
+  "home": "Басты бет",
+  "search": "Іздеу",
+  "player": "Ойнатқыш",
+  "settings": "Баптаулар",
+  "results": {
+    "count_one": "{{name}}: {{count}} нәтиже",
+    "count_other": "{{name}}: {{count}} нәтижелер"
+  }
+}

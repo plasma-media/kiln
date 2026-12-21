@@ -1,0 +1,11 @@
+{
+  "home": "Home",
+  "search": "Search",
+  "player": "Player",
+  "settings": "Settings",
+  "results": {
+    "count_one": "{{name}}: {{count}} result",
+    "count_other": "{{name}}: {{count}} results",
+    "count_zero": "{{name}}: no results"
+  }
+}
