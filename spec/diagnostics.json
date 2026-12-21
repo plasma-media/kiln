@@ -705,6 +705,18 @@
         "ru": "Умолчание для типа, допускающего null, не поддерживается в профиле логики Kiln; используйте ?? \"d\".",
         "en": "Default value for a nullable type is not supported in the Kiln logic profile; use ?? \"d\"."
       }
+    },
+    "KLOG0020": {
+      "level": "error",
+      "message": {
+        "ru": "Операция fetch не входит в профиль Kiln.",
+        "en": "Fetch operation is outside the Kiln profile."
+      },
+      "example": {
+        "args": {},
+        "ru": "Операция fetch не входит в профиль Kiln.",
+        "en": "Fetch operation is outside the Kiln profile."
+      }
     }
   }
 }

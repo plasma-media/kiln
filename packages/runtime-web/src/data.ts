@@ -1,0 +1,54 @@
+import { kilnCheckAbort, kilnJsonDecode, type JsonResult } from "./logic.ts";
+
+interface FetchInit {
+  method?: string | null;
+  headers?: Record<string, string> | null;
+  body?: string | null;
+}
+
+export interface KilnFetchResponse {
+  readonly status: number;
+  readonly ok: boolean;
+  readonly headers: Pick<Headers, "get" | "has">;
+  text(): Promise<string>;
+}
+
+export async function kilnFetch(
+  url: string,
+  init: FetchInit | null,
+  signal?: AbortSignal | null,
+): Promise<KilnFetchResponse> {
+  let response: Response;
+  let text: string;
+  try {
+    response = await globalThis.fetch(url, {
+      method: init?.method ?? undefined,
+      headers: init?.headers ?? undefined,
+      body: init?.body ?? undefined,
+      signal,
+    });
+    text = await response.text();
+  } catch {
+    kilnCheckAbort(null, signal);
+    throw new Error("Fetch failed");
+  }
+  kilnCheckAbort(null, signal);
+  let consumed = false;
+  return {
+    status: response.status,
+    ok: response.ok,
+    headers: response.headers,
+    async text() {
+      if (consumed) throw new Error("Response body has already been consumed");
+      consumed = true;
+      return text;
+    },
+  };
+}
+
+export async function kilnFetchJson<T>(
+  response: KilnFetchResponse,
+  validate: (raw: unknown) => T,
+): Promise<JsonResult<T>> {
+  return kilnJsonDecode(await response.text(), validate);
+}

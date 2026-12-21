@@ -278,6 +278,12 @@ export function emitJsModule(
               case "objectValues": return `Object.values(${args[0]})`;
               case "objectEntries": return `Object.entries(${args[0]})`;
               case "objectFromEntries": return `Object.fromEntries(${args[0]})`;
+              case "fetch":
+                return `${helper("kilnFetch")}(${args[0]}, ${args[1] ?? "null"}, ${sigExpr ?? "null"})`;
+              case "fetchText":
+                return `${args[0]}.text()`;
+              case "fetchJson":
+                return `${helper("kilnFetchJson")}(${args[0]}, (__jv) => ${emitJsJsonDecoder(e.typeArgs[0], "__jv", '"$"')})`;
               case "jsonDecode": {
                 const targetTy = e.typeArgs[0] ?? (e.type.kind === "jsonResult" ? e.type.value : { kind: "unknown" as const });
                 return `${helper("kilnJsonDecode")}(${args[0]}, (__jv) => ${emitJsJsonDecoder(targetTy, "__jv", '"$"')})`;

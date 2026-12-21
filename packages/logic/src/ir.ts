@@ -21,7 +21,8 @@ export type LogicDiagnosticCode =
   | "KLOG0016"
   | "KLOG0017"
   | "KLOG0018"
-  | "KLOG0019";
+  | "KLOG0019"
+  | "KLOG0020";
 
 export interface LogicDiagnostic {
   code: LogicDiagnosticCode;
@@ -301,7 +302,7 @@ export type LogicExpr =
       callee: LogicExpr;
       typeArgs: LogicType[];
       args: LogicExpr[];
-      builtin?: "int" | "intAdd" | "intSub" | "intMul" | "intDiv" | "intMod" | "intNeg" | "intToNumber" | "now" | "monotonicNow" | "delay" | "withAbort" | "withScopeAbort" | "arrayFrom" | "numberIsNaN" | "numberIsFinite" | "numberIsInteger" | "parseInt" | "parseFloat" | "mathFloor" | "mathCeil" | "mathRound" | "mathAbs" | "mathMin" | "mathMax" | "mathTrunc" | "mathSign" | "mathSqrt" | "mathPow" | "mathLog" | "mathExp" | "mathClz32" | "stringFrom" | "errorMessage" | "promiseAll" | "promiseRace" | "promiseAllSettled" | "objectKeys" | "objectValues" | "objectEntries" | "objectFromEntries" | "jsonDecode" | "jsonEncode";
+      builtin?: "int" | "intAdd" | "intSub" | "intMul" | "intDiv" | "intMod" | "intNeg" | "intToNumber" | "now" | "monotonicNow" | "delay" | "withAbort" | "withScopeAbort" | "arrayFrom" | "numberIsNaN" | "numberIsFinite" | "numberIsInteger" | "parseInt" | "parseFloat" | "mathFloor" | "mathCeil" | "mathRound" | "mathAbs" | "mathMin" | "mathMax" | "mathTrunc" | "mathSign" | "mathSqrt" | "mathPow" | "mathLog" | "mathExp" | "mathClz32" | "stringFrom" | "errorMessage" | "promiseAll" | "promiseRace" | "promiseAllSettled" | "objectKeys" | "objectValues" | "objectEntries" | "objectFromEntries" | "jsonDecode" | "jsonEncode" | "fetch" | "fetchText" | "fetchJson";
       effects: CallEffects;
       type: LogicType;
       span: Span;

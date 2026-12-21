@@ -23,5 +23,23 @@ export const KILN_LOGIC_DTS = `declare module "@kiln/logic" {
     | { ok: false; error: string };
   export function jsonDecode<T>(text: string): JsonResult<T>;
   export function jsonEncode<T>(value: T): string;
+  export interface KilnFetchInit {
+    method?: string;
+    headers?: Record<string, string>;
+    body?: string;
+  }
+  export interface KilnFetchHeaders {
+    get(name: string): string | null;
+    has(name: string): boolean;
+  }
+  export interface KilnFetchResponse {
+    readonly status: number;
+    readonly ok: boolean;
+    readonly headers: KilnFetchHeaders;
+    text(): Promise<string>;
+    json<T>(): Promise<JsonResult<T>>;
+  }
+  export function fetch(url: string, init?: KilnFetchInit): Promise<KilnFetchResponse>;
 }
+declare function fetch(url: string, init?: import("@kiln/logic").KilnFetchInit): Promise<import("@kiln/logic").KilnFetchResponse>;
 `;

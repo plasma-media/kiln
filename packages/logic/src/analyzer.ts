@@ -66,6 +66,7 @@ const KILN_BUILTINS: Record<
   errorMessage: { builtin: "errorMessage" },
   jsonDecode: { builtin: "jsonDecode", canThrow: false },
   jsonEncode: { builtin: "jsonEncode", canThrow: false },
+  fetch: { builtin: "fetch", async: true, canThrow: true, cancellable: true },
 };
 
 export interface LogicSourceInput {
@@ -531,6 +532,9 @@ function analyzeSingleModule(
         if (name === "AbortSignal") return { kind: "abortSignal" };
         if (name === "AbortController") return { kind: "abortController" };
         if (name === "Error") return { kind: "error" };
+        if ((name === "KilnFetchResponse" || name === "KilnFetchHeaders") && !isDeclaredInCurrentFile(tsType)) {
+          return { kind: "record", id: name, name, typeArgs: [], fields: [] };
+        }
 
         if (checker.isTupleType(tsType)) {
           const args = tsType.isTypeReference() ? checker.getTypeArguments(tsType as TypeReference) : [];
@@ -611,6 +615,29 @@ function analyzeSingleModule(
       return { kind: "unknown" };
     } finally {
       visiting.delete(tsType.id);
+    }
+  }
+
+  function isJsonType(type: LogicType, visited = new Set<string>()): boolean {
+    switch (type.kind) {
+      case "null": case "string": case "number": case "int": case "boolean":
+      case "literal": case "literalUnion": return true;
+      case "nullable": return isJsonType(type.inner, visited);
+      case "dict": return isJsonType(type.value, visited);
+      case "array": return isJsonType(type.element, visited);
+      case "record":
+      case "union": {
+        if (visited.has(type.id)) return false;
+        const next = new Set(visited).add(type.id);
+        if (type.kind === "record") {
+          return type.fields.length > 0 && type.fields.every(field => isJsonType(field.type, next));
+        }
+        return type.variants.every(id => {
+          const record = recordById.get(id);
+          return record && record.fields.every(field => isJsonType(field.type, next));
+        });
+      }
+      default: return false;
     }
   }
 
@@ -2137,8 +2164,30 @@ function analyzeSingleModule(
         // Kiln runtime builtin call
         const symId = tsSym ? tsSymbolToLogicSymbol.get(tsSym.id) : undefined;
         const kilnKey = symId !== undefined ? kilnImportedNames.get(symId) : undefined;
-        if (kilnKey && Object.hasOwn(KILN_BUILTINS, kilnKey)) {
-          const info = KILN_BUILTINS[kilnKey];
+        const globalFetch = expr.expression.text === "fetch" && (
+          isGlobalSymbol(tsSym, "fetch") ||
+          tsSym?.declarations.some(d => d.resolve()?.getSourceFile().fileName.endsWith("/kiln-logic.d.ts"))
+        );
+        if (globalFetch || (kilnKey && Object.hasOwn(KILN_BUILTINS, kilnKey))) {
+          const info = KILN_BUILTINS[globalFetch ? "fetch" : kilnKey!];
+          if (info.builtin === "fetch") {
+            const [url, init] = expr.arguments;
+            const options = init ? checker.getTypeAtLocation(init) : undefined;
+            const expected = init && ast.isObjectLiteralExpression(init) ? checker.getContextualType(init) : options;
+            const optionType = expected && init ? unwrapNullable(resolveType(expected, init)) : undefined;
+            const invalidProperty = init && options && checker.getPropertiesOfType(options).some(p => {
+              if (!["method", "headers", "body"].includes(p.name)) return true;
+              const field = unwrapNullable(resolveType(checker.getTypeOfSymbolAtLocation(p, init), init));
+              return p.name === "headers"
+                ? field.kind !== "dict" && !ast.isObjectLiteralExpression(init)
+                : !isStringType(field);
+            });
+            if (!url || !isStringType(resolveType(checker.getTypeAtLocation(url), url)) || expr.arguments.length > 2 ||
+                (init && (optionType?.kind !== "record" || optionType.id !== "KilnFetchInit" || invalidProperty))) {
+              report("KLOG0020", expr, "fetch requires a string URL and options limited to method, headers and string body.");
+              return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+            }
+          }
           const isAbortWrapper = info.builtin === "withAbort" || info.builtin === "withScopeAbort";
           const args = expr.arguments.map((a, idx) => {
             const isCallback = (info.builtin === "withAbort" && idx === 1) || (info.builtin === "withScopeAbort" && idx === 0);
@@ -2158,7 +2207,7 @@ function analyzeSingleModule(
           const retType = resolveType(checker.getTypeAtLocation(expr), expr);
           return {
             kind: "call",
-            callee: lowerExpr(expr.expression),
+            callee: globalFetch ? { kind: "ident", name: "fetch", type: { kind: "unknown" }, span: spanOf(expr.expression) } : lowerExpr(expr.expression),
             typeArgs: inferredTypeArgs,
             args,
             builtin: info.builtin,
@@ -2358,8 +2407,29 @@ function analyzeSingleModule(
         const method = expr.expression.name.text;
         const optional = Boolean(expr.expression.questionDotToken);
         const baseType = unwrapNullable(obj.type);
+        if (baseType.kind === "record" && baseType.id === "KilnFetchResponse") {
+          const sig = checker.getResolvedSignature(expr);
+          const typeArgs = checker.getTypeArgumentsForResolvedSignature(sig).map(t => resolveType(t, expr));
+          if (optional || expr.arguments.length || !["text", "json"].includes(method) ||
+              (method === "json" && (!typeArgs[0] || !isJsonType(typeArgs[0])))) {
+            report("KLOG0020", expr, "Only text() and typed json<T>() are supported.");
+            return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+          }
+          return {
+            kind: "call", callee: obj, args: [obj], typeArgs,
+            builtin: method === "text" ? "fetchText" : "fetchJson",
+            effects: { async: true, canThrow: true, cancellable: true },
+            type: resolveType(checker.getTypeAtLocation(expr), expr), span: spanOf(expr),
+          };
+        }
         const args = expr.arguments.map(a => lowerExpr(a));
         const retType = resolveType(checker.getTypeAtLocation(expr), expr);
+        if (baseType.kind === "record" && baseType.id === "KilnFetchHeaders" && ["get", "has"].includes(method)) {
+          return {
+            kind: "methodCall", object: obj, optional, method, receiverKind: "record", args,
+            effects: { async: false, canThrow: false, cancellable: false }, type: retType, span: spanOf(expr),
+          };
+        }
 
         if (baseType.kind === "promise" && (method === "then" || method === "catch" || method === "finally")) {
           report("KLOG0015", expr, `Operation ${method}() is not supported for type Promise; use await and try/catch.`);
@@ -2470,6 +2540,10 @@ function analyzeSingleModule(
       const property = expr.name.text;
       const optional = Boolean(expr.questionDotToken);
       const baseType = unwrapNullable(object.type);
+      if (baseType.kind === "record" && baseType.id === "KilnFetchResponse" &&
+          !["status", "ok", "headers"].includes(property)) {
+        report("KLOG0020", expr, "Only status, ok and headers are supported response properties.");
+      }
       const type =
         baseType.kind === "settledResult" && property === "reason"
           ? ({ kind: "unknown" } as LogicType)

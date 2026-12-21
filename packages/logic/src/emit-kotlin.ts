@@ -672,6 +672,12 @@ export function emitKotlinModule(
               }
               case "objectFromEntries":
                 return `kilnObjectFromEntries(${args[0]})`;
+              case "fetch":
+                return `kilnFetch(${args.join(", ")})`;
+              case "fetchText":
+                return `${args[0]}.text()`;
+              case "fetchJson":
+                return `kilnFetchJson(${args[0]}) { __jv -> ${emitKtJsonDecoder(e.typeArgs[0], "__jv", '"$"')} }`;
               case "jsonDecode": {
                 const targetTy = e.typeArgs[0] ?? (e.type.kind === "jsonResult" ? e.type.value : { kind: "unknown" as const });
                 return `kilnJsonDecode(${args[0]}) { __jv -> ${emitKtJsonDecoder(targetTy, "__jv", '"$"')} }`;
