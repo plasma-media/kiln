@@ -22,6 +22,7 @@ android {
 
 dependencies {
     api(platform("androidx.compose:compose-bom:2026.09.00"))
+    api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
     api("androidx.compose.ui:ui")
     api("androidx.compose.foundation:foundation")
     api("androidx.navigation3:navigation3-ui:1.2.1")
