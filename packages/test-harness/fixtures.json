@@ -1870,5 +1870,293 @@
         }
       ]
     }
+  },
+  {
+    "name": "nested-baseline",
+    "viewport": [
+      360,
+      640
+    ],
+    "root": {
+      "id": "root",
+      "style": {
+        "width": "240px",
+        "height": "120px",
+        "align-items": "baseline"
+      },
+      "children": [
+        {
+          "id": "group",
+          "style": {
+            "width": "80px",
+            "height": "80px",
+            "align-items": "center"
+          },
+          "children": [
+            {
+              "id": "inner",
+              "style": {
+                "width": "30px",
+                "height": "24px"
+              }
+            }
+          ]
+        },
+        {
+          "id": "sibling",
+          "style": {
+            "width": "50px",
+            "height": "18px"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "indefinite-basis-falls-back-to-content",
+    "viewport": [
+      360,
+      640
+    ],
+    "root": {
+      "id": "root",
+      "style": {
+        "width": "240px",
+        "height": "auto",
+        "flex-direction": "column"
+      },
+      "children": [
+        {
+          "id": "basis",
+          "style": {
+            "height": "70px",
+            "flex-basis": "0%",
+            "flex-shrink": "0",
+            "min-height": "0"
+          },
+          "intrinsic": [
+            30,
+            40
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "column-percent-after-stretch",
+    "viewport": [
+      360,
+      640
+    ],
+    "root": {
+      "id": "root",
+      "style": {
+        "width": "240px",
+        "height": "120px"
+      },
+      "children": [
+        {
+          "id": "column",
+          "style": {
+            "width": "80px",
+            "flex-direction": "column"
+          },
+          "children": [
+            {
+              "id": "half",
+              "style": {
+                "height": "50%"
+              }
+            },
+            {
+              "id": "quarter",
+              "style": {
+                "flex-basis": "25%"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "absolute-auto-margins",
+    "viewport": [
+      360,
+      640
+    ],
+    "root": {
+      "id": "root",
+      "style": {
+        "width": "240px",
+        "height": "120px",
+        "position": "relative"
+      },
+      "children": [
+        {
+          "id": "floater",
+          "style": {
+            "position": "absolute",
+            "width": "60px",
+            "height": "20px",
+            "left": "10px",
+            "right": "20px",
+            "top": "10px",
+            "bottom": "30px",
+            "margin-left": "auto",
+            "margin-right": "auto",
+            "margin-top": "auto",
+            "margin-bottom": "auto"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "nested-stacking-context",
+    "viewport": [
+      360,
+      640
+    ],
+    "root": {
+      "id": "root",
+      "style": {
+        "width": "240px",
+        "height": "120px",
+        "position": "relative"
+      },
+      "children": [
+        {
+          "id": "group",
+          "style": {
+            "position": "absolute",
+            "width": "80px",
+            "height": "50px",
+            "z-index": "1",
+            "left": "0",
+            "top": "0"
+          },
+          "children": [
+            {
+              "id": "high",
+              "style": {
+                "position": "absolute",
+                "width": "80px",
+                "height": "50px",
+                "z-index": "9",
+                "left": "0",
+                "top": "0"
+              }
+            }
+          ]
+        },
+        {
+          "id": "overlay",
+          "style": {
+            "position": "absolute",
+            "width": "50px",
+            "height": "40px",
+            "z-index": "2",
+            "left": "0",
+            "top": "0"
+          }
+        }
+      ]
+    },
+    "probes": [
+      [
+        25,
+        20
+      ],
+      [
+        60,
+        20
+      ]
+    ]
+  },
+  {
+    "name": "absolute-escapes-intervening-clip",
+    "viewport": [
+      360,
+      640
+    ],
+    "root": {
+      "id": "root",
+      "style": {
+        "width": "240px",
+        "height": "120px",
+        "position": "relative"
+      },
+      "children": [
+        {
+          "id": "clip",
+          "style": {
+            "width": "60px",
+            "height": "50px",
+            "overflow": "hidden"
+          },
+          "children": [
+            {
+              "id": "badge",
+              "style": {
+                "position": "absolute",
+                "width": "60px",
+                "height": "20px",
+                "left": "40px",
+                "top": "0"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "probes": [
+      [
+        50,
+        10
+      ],
+      [
+        80,
+        10
+      ]
+    ]
+  },
+  {
+    "name": "absolute-clipped-by-containing-box",
+    "viewport": [
+      360,
+      640
+    ],
+    "root": {
+      "id": "root",
+      "style": {
+        "width": "100px",
+        "height": "120px",
+        "position": "relative",
+        "overflow": "hidden"
+      },
+      "children": [
+        {
+          "id": "badge",
+          "style": {
+            "position": "absolute",
+            "width": "60px",
+            "height": "20px",
+            "left": "80px",
+            "top": "0"
+          }
+        }
+      ]
+    },
+    "probes": [
+      [
+        90,
+        10
+      ],
+      [
+        110,
+        10
+      ]
+    ]
   }
 ]

@@ -20,6 +20,8 @@ internal class FlexLayout(private val root: LayoutNode, width: Double?, height: 
     private val direction = rtl
     val boxes = LinkedHashMap<LayoutNode, BoxRect>()
     val contents = LinkedHashMap<LayoutNode, BoxRect>()
+    private val intrinsicWidths = HashMap<WidthQuery, Double>()
+    private val sizes = HashMap<SizeQuery, BoxSize>()
 
     fun solve(): BoxRect {
         if (root.style.display == LayoutDisplay.None) return BoxRect(0.0, 0.0, 0.0, 0.0)
@@ -95,7 +97,14 @@ internal class FlexLayout(private val root: LayoutNode, width: Double?, height: 
         it.style.display != LayoutDisplay.None && it.style.position != LayoutPosition.Absolute
     }
 
-    private fun intrinsicWidth(node: LayoutNode, parent: Context, minimum: Boolean, ignorePreferred: Boolean = false): Double {
+    private data class WidthQuery(val node: LayoutNode, val parent: Context, val minimum: Boolean, val ignorePreferred: Boolean)
+
+    private fun intrinsicWidth(node: LayoutNode, parent: Context, minimum: Boolean, ignorePreferred: Boolean = false): Double =
+        intrinsicWidths.getOrPut(WidthQuery(node, parent, minimum, ignorePreferred)) {
+            measureIntrinsicWidth(node, parent, minimum, ignorePreferred)
+        }
+
+    private fun measureIntrinsicWidth(node: LayoutNode, parent: Context, minimum: Boolean, ignorePreferred: Boolean): Double {
         val b = box(node, parent.basis)
         val width = if (ignorePreferred) null else b.width ?: b.height?.let { b.transferred(b.yLimits.clamp(it), true) }
         if (width != null) return b.xLimits.clamp(width)
@@ -124,6 +133,9 @@ internal class FlexLayout(private val root: LayoutNode, width: Double?, height: 
         return b.xLimits.clamp(b.edge.horizontal + widthOfChildren)
     }
 
+    private data class SizeQuery(val node: LayoutNode, val parent: Context, val width: Double?, val height: Double?,
+                                 val availableWidth: Double?, val intrinsicHeight: Boolean)
+
     private fun dimensions(
         node: LayoutNode,
         parent: Context,
@@ -131,6 +143,17 @@ internal class FlexLayout(private val root: LayoutNode, width: Double?, height: 
         height: Double? = null,
         availableWidth: Double? = null,
         intrinsicHeight: Boolean = false,
+    ): BoxSize = sizes.getOrPut(SizeQuery(node, parent, width, height, availableWidth, intrinsicHeight)) {
+        measureDimensions(node, parent, width, height, availableWidth, intrinsicHeight)
+    }
+
+    private fun measureDimensions(
+        node: LayoutNode,
+        parent: Context,
+        width: Double?,
+        height: Double?,
+        availableWidth: Double?,
+        intrinsicHeight: Boolean,
     ): BoxSize {
         val b = box(node, parent.basis)
         val preferredHeight = height ?: b.height?.takeUnless { intrinsicHeight }?.let(b.yLimits::clamp)
@@ -185,6 +208,22 @@ internal class FlexLayout(private val root: LayoutNode, width: Double?, height: 
     }
 
     private data class Flow(val row: Boolean, val lines: List<Line>, val naturalMain: Double, val naturalCross: Double)
+
+    private fun baseline(node: LayoutNode, parent: Context, size: BoxSize, definiteHeight: Boolean): Double {
+        val b = box(node, parent.basis)
+        val innerWidth = max(0.0, size.width - b.edge.horizontal)
+        val innerHeight = max(0.0, size.height - b.edge.vertical)
+        node.intrinsic?.let { return (it.baseline?.invoke(innerWidth) ?: it.height(innerWidth)) + b.edge.top }
+        if (!isFlex(node)) return size.height
+        val height = innerHeight.takeIf { definiteHeight || b.height != null || node.style.aspectRatio != null }
+        val childParent = context(node, parent, innerWidth, height)
+        val content = BoxRect(b.edge.left, b.edge.top, innerWidth, innerHeight)
+        val placed = flowPlacements(node, childParent, content)
+        val first = placed.firstOrNull() ?: return size.height
+        val baselineItem = placed.firstOrNull { it.line == 0 && it.baselineAligned } ?: first
+        return baselineItem.rect.y + baseline(baselineItem.node, childParent,
+            BoxSize(baselineItem.rect.width, baselineItem.rect.height), baselineItem.definiteHeight)
+    }
 
     private fun flow(node: LayoutNode, parent: Context, width: Double, height: Double?, usedHeight: Double? = height): Flow {
         val style = node.style
@@ -250,8 +289,7 @@ internal class FlexLayout(private val root: LayoutNode, width: Double?, height: 
                 item.cross = if (row) measured.height else measured.width
                 val s = item.node.style
                 if (row && item.align == LayoutAlignment.Baseline && s.margin.top != null && s.margin.bottom != null) {
-                    val leafBaseline = item.node.intrinsic?.baseline?.invoke(max(0.0, item.main - item.box.edge.horizontal))
-                    item.baseline = leafBaseline?.plus(item.box.edge.top) ?: item.cross
+                    item.baseline = baseline(item.node, parent, measured, false)
                     current.baseline = max(current.baseline, item.baseline + item.box.margin.top)
                     below = max(below, item.cross - item.baseline + item.box.margin.bottom)
                 } else current.cross = max(current.cross, item.cross + item.crossMargin)
@@ -330,7 +368,11 @@ internal class FlexLayout(private val root: LayoutNode, width: Double?, height: 
             definiteHeight || parent.absolute || b.height != null || style.aspectRatio != null
         }
         val childParent = context(node, parent, innerWidth, heightBasis)
-        if (isFlex(node)) placeFlow(node, childParent, content, absoluteBase)
+        if (isFlex(node)) {
+            for (child in flowPlacements(node, childParent, content)) {
+                place(child.node, childParent, child.rect, absoluteBase, child.definiteHeight)
+            }
+        }
         for (child in node.children) {
             if (child.style.display != LayoutDisplay.None && child.style.position == LayoutPosition.Absolute) {
                 placeAbsolute(node, child, childParent, content, absoluteBase)
@@ -338,7 +380,10 @@ internal class FlexLayout(private val root: LayoutNode, width: Double?, height: 
         }
     }
 
-    private fun placeFlow(node: LayoutNode, parent: Context, content: BoxRect, containing: BoxRect) {
+    private data class FlowPlacement(val node: LayoutNode, val rect: BoxRect, val definiteHeight: Boolean,
+                                     val line: Int, val baselineAligned: Boolean)
+
+    private fun flowPlacements(node: LayoutNode, parent: Context, content: BoxRect): List<FlowPlacement> {
         val style = node.style
         val result = flow(node, parent, content.width, parent.basis.height, content.height)
         val row = result.row
@@ -349,7 +394,8 @@ internal class FlexLayout(private val root: LayoutNode, width: Double?, height: 
         val crossFree = crossSize - result.naturalCross
         val (crossOffset, extraCrossGap) = distribute(style.alignContent, crossFree, result.lines.size)
         var crossCursor = if (style.wrap) crossOffset else 0.0
-        for (line in result.lines) {
+        val placements = mutableListOf<FlowPlacement>()
+        for ((lineIndex, line) in result.lines.withIndex()) {
             if (!style.wrap) line.cross = crossSize
             else if (style.alignContent == LayoutAlignment.Stretch && crossFree > 0) line.cross += crossFree / result.lines.size
             val free = mainSize - line.items.sumOf { it.main + it.mainMargin } - mainGap * (line.items.size - 1)
@@ -387,11 +433,13 @@ internal class FlexLayout(private val root: LayoutNode, width: Double?, height: 
                     else BoxRect(content.x + crossPos, content.y + mainPos, cross, item.main)
                 val heightIsDefinite = if (row) stretch && (!style.wrap && parent.basis.height != null)
                     else parent.basis.height != null || item.node.style.basis?.resolve(parent.basis.height) != null
-                place(item.node, parent, childRect, containing, heightIsDefinite)
+                placements += FlowPlacement(item.node, childRect, heightIsDefinite, lineIndex,
+                    row && item.align == LayoutAlignment.Baseline && crossBefore != null && crossAfter != null)
                 mainCursor += item.main + (mainAfter ?: auto) + mainGap + spacing
             }
             crossCursor += line.cross + crossGap + extraCrossGap
         }
+        return placements
     }
 
     private fun placeAbsolute(node: LayoutNode, child: LayoutNode, parent: Context, content: BoxRect, containing: BoxRect) {

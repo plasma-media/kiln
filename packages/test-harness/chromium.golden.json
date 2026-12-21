@@ -1197,6 +1197,172 @@
           168
         ]
       }
+    },
+    "nested-baseline": {
+      "rects": {
+        "root": [
+          0,
+          0,
+          240,
+          120
+        ],
+        "group": [
+          0,
+          0,
+          80,
+          80
+        ],
+        "inner": [
+          0,
+          28,
+          30,
+          24
+        ],
+        "sibling": [
+          80,
+          34,
+          50,
+          18
+        ]
+      }
+    },
+    "indefinite-basis-falls-back-to-content": {
+      "rects": {
+        "root": [
+          0,
+          0,
+          240,
+          40
+        ],
+        "basis": [
+          0,
+          0,
+          240,
+          40
+        ]
+      }
+    },
+    "column-percent-after-stretch": {
+      "rects": {
+        "root": [
+          0,
+          0,
+          240,
+          120
+        ],
+        "column": [
+          0,
+          0,
+          80,
+          120
+        ],
+        "half": [
+          0,
+          0,
+          80,
+          60
+        ],
+        "quarter": [
+          0,
+          60,
+          80,
+          30
+        ]
+      }
+    },
+    "absolute-auto-margins": {
+      "rects": {
+        "root": [
+          0,
+          0,
+          240,
+          120
+        ],
+        "floater": [
+          85,
+          40,
+          60,
+          20
+        ]
+      }
+    },
+    "nested-stacking-context": {
+      "rects": {
+        "root": [
+          0,
+          0,
+          240,
+          120
+        ],
+        "group": [
+          0,
+          0,
+          80,
+          50
+        ],
+        "high": [
+          0,
+          0,
+          80,
+          50
+        ],
+        "overlay": [
+          0,
+          0,
+          50,
+          40
+        ]
+      },
+      "hits": [
+        "overlay",
+        "high"
+      ]
+    },
+    "absolute-escapes-intervening-clip": {
+      "rects": {
+        "root": [
+          0,
+          0,
+          240,
+          120
+        ],
+        "clip": [
+          0,
+          0,
+          60,
+          50
+        ],
+        "badge": [
+          40,
+          0,
+          60,
+          20
+        ]
+      },
+      "hits": [
+        "badge",
+        "badge"
+      ]
+    },
+    "absolute-clipped-by-containing-box": {
+      "rects": {
+        "root": [
+          0,
+          0,
+          100,
+          120
+        ],
+        "badge": [
+          80,
+          0,
+          60,
+          20
+        ]
+      },
+      "hits": [
+        "badge",
+        null
+      ]
     }
   }
 }
