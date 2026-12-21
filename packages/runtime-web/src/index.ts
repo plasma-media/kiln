@@ -5,3 +5,4 @@ export * from "./focus-rows.ts";
 export * from "./router.ts";
 export * from "./logic.ts";
 export * from "./data.ts";
+export * from "./query.ts";

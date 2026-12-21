@@ -40,6 +40,49 @@ export const KILN_LOGIC_DTS = `declare module "@kiln/logic" {
     json<T>(): Promise<JsonResult<T>>;
   }
   export function fetch(url: string, init?: KilnFetchInit): Promise<KilnFetchResponse>;
+  export interface KilnQueryContext { queryKey: string[] }
+  export interface KilnPageContext<P> { queryKey: string[]; pageParam: P }
+  export interface KilnQueryOptions<T> {
+    queryKey: string[];
+    queryFn: (context: KilnQueryContext) => Promise<T>;
+    staleTime?: number;
+    gcTime?: number;
+    enabled?: boolean;
+    retry?: number;
+    retryDelay?: number;
+  }
+  export interface KilnInfiniteOptions<T, P> {
+    queryKey: string[];
+    queryFn: (context: KilnPageContext<P>) => Promise<T>;
+    initialPageParam: P;
+    getNextPageParam: (last: T, pages: T[], lastParam: P, params: P[]) => P | null;
+    staleTime?: number;
+    gcTime?: number;
+    enabled?: boolean;
+    retry?: number;
+    retryDelay?: number;
+  }
+  export interface KilnInfiniteData<T, P> { pages: T[]; pageParams: P[] }
+  export interface KilnQueryFilter { queryKey?: string[]; exact?: boolean }
+  export interface KilnMutationOptions<V, T> {
+    mutationFn: (value: V) => Promise<T>;
+    onSuccess?: (result: T, value: V) => Promise<void>;
+  }
+  export function queryOptions<T>(options: KilnQueryOptions<T>): KilnQueryOptions<T>;
+  export function infiniteQueryOptions<T, P>(options: KilnInfiniteOptions<T, P>): KilnInfiniteOptions<T, P>;
+  export function mutationOptions<V, T>(options: KilnMutationOptions<V, T>): KilnMutationOptions<V, T>;
+  export class QueryClient {
+    fetchQuery<T>(options: KilnQueryOptions<T>): Promise<T>;
+    prefetchQuery<T>(options: KilnQueryOptions<T>): Promise<void>;
+    fetchInfiniteQuery<T, P>(options: KilnInfiniteOptions<T, P>): Promise<KilnInfiniteData<T, P>>;
+    prefetchInfiniteQuery<T, P>(options: KilnInfiniteOptions<T, P>): Promise<void>;
+    fetchNextPage<T, P>(options: KilnInfiniteOptions<T, P>): Promise<KilnInfiniteData<T, P>>;
+    close(): void;
+    invalidateQueries(filter?: KilnQueryFilter): Promise<void>;
+    getQueryData<T>(queryKey: string[]): T | null;
+    setQueryData<T>(queryKey: string[], data: T): T;
+    executeMutation<V, T>(options: KilnMutationOptions<V, T>, value: V): Promise<T>;
+  }
 }
 declare function fetch(url: string, init?: import("@kiln/logic").KilnFetchInit): Promise<import("@kiln/logic").KilnFetchResponse>;
 `;

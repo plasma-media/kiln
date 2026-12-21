@@ -672,6 +672,14 @@ export function emitKotlinModule(
               }
               case "objectFromEntries":
                 return `kilnObjectFromEntries(${args[0]})`;
+              case "newQueryClient": return "KilnQueryClient()";
+              case "queryOptions": case "infiniteQueryOptions": case "mutationOptions":
+                return `${e.builtin}(${args[0]})`;
+              case "queryMethod": {
+                const client = emitExpr(e.callee, { ...ctx, directAwait: false });
+                const typeArgs = e.typeArgs.length ? `<${e.typeArgs.map(t => emitType(t)).join(", ")}>` : "";
+                return `${client}.${e.method}${typeArgs}(${args.join(", ")})`;
+              }
               case "fetch":
                 return `kilnFetch(${args.join(", ")})`;
               case "fetchText":

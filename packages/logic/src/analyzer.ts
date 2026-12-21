@@ -41,6 +41,16 @@ const ALLOWED_KILN_IMPORTS = new Set([
   "@plasma-media/kiln-runtime-web/logic",
 ]);
 
+const KILN_QUERY_RECORDS = new Set([
+  "KilnQueryContext", "KilnPageContext", "KilnQueryOptions", "KilnInfiniteOptions",
+  "KilnInfiniteData", "KilnQueryFilter", "KilnMutationOptions",
+]);
+
+const KILN_QUERY_METHODS = new Set([
+  "fetchQuery", "prefetchQuery", "fetchInfiniteQuery", "prefetchInfiniteQuery", "fetchNextPage",
+  "invalidateQueries", "getQueryData", "setQueryData", "executeMutation", "close",
+]);
+
 const KILN_BUILTINS: Record<
   string,
   {
@@ -66,6 +76,9 @@ const KILN_BUILTINS: Record<
   errorMessage: { builtin: "errorMessage" },
   jsonDecode: { builtin: "jsonDecode", canThrow: false },
   jsonEncode: { builtin: "jsonEncode", canThrow: false },
+  queryOptions: { builtin: "queryOptions" },
+  infiniteQueryOptions: { builtin: "infiniteQueryOptions" },
+  mutationOptions: { builtin: "mutationOptions" },
   fetch: { builtin: "fetch", async: true, canThrow: true, cancellable: true },
 };
 
@@ -532,6 +545,13 @@ function analyzeSingleModule(
         if (name === "AbortSignal") return { kind: "abortSignal" };
         if (name === "AbortController") return { kind: "abortController" };
         if (name === "Error") return { kind: "error" };
+        if (name === "QueryClient" && !isDeclaredInCurrentFile(tsType)) {
+          return { kind: "record", id: "KilnQueryClient", name: "KilnQueryClient", typeArgs: [], fields: [] };
+        }
+        if (name && KILN_QUERY_RECORDS.has(name) && !isDeclaredInCurrentFile(tsType)) {
+          const args = tsType.isTypeReference() ? checker.getTypeArguments(tsType as TypeReference) : [];
+          return { kind: "record", id: name, name, typeArgs: args.map(a => resolveType(a, node, visiting)), fields: [] };
+        }
         if ((name === "KilnFetchResponse" || name === "KilnFetchHeaders") && !isDeclaredInCurrentFile(tsType)) {
           return { kind: "record", id: name, name, typeArgs: [], fields: [] };
         }
@@ -2088,6 +2108,16 @@ function analyzeSingleModule(
         report("KLOG0014", expr, "Construct RegExp is not supported in the Kiln logic profile.");
         return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
       }
+      const targetSymbol = tsSym ? tsSymbolToLogicSymbol.get(tsSym.id) : undefined;
+      if (targetSymbol !== undefined && kilnImportedNames.get(targetSymbol) === "QueryClient") {
+        const callee = { kind: "ident", name: targetName, type: { kind: "unknown" }, span: spanOf(expr.expression) } as const;
+        return {
+          kind: "call", callee, builtin: "newQueryClient", typeArgs: [],
+          args: expr.arguments?.map(a => lowerExpr(a)) ?? [],
+          effects: { async: false, cancellable: false, canThrow: false },
+          type: resolveType(checker.getTypeAtLocation(expr), expr), span: spanOf(expr),
+        };
+      }
       if (targetName === "Map") {
         const resType = resolveType(checker.getTypeAtLocation(expr), expr);
         const keyType = resType.kind === "map" ? resType.key : { kind: "string" as const };
@@ -2407,6 +2437,17 @@ function analyzeSingleModule(
         const method = expr.expression.name.text;
         const optional = Boolean(expr.expression.questionDotToken);
         const baseType = unwrapNullable(obj.type);
+        if (baseType.kind === "record" && baseType.id === "KilnQueryClient" && KILN_QUERY_METHODS.has(method) && !optional) {
+          const sig = checker.getResolvedSignature(expr);
+          const type = resolveType(checker.getTypeAtLocation(expr), expr);
+          return {
+            kind: "call", callee: obj, args: expr.arguments.map(a => lowerExpr(a)),
+            typeArgs: checker.getTypeArgumentsForResolvedSignature(sig).map(t => resolveType(t, expr)),
+            builtin: "queryMethod", method,
+            effects: { async: type.kind === "promise", canThrow: true, cancellable: type.kind === "promise" },
+            type, span: spanOf(expr),
+          };
+        }
         if (baseType.kind === "record" && baseType.id === "KilnFetchResponse") {
           const sig = checker.getResolvedSignature(expr);
           const typeArgs = checker.getTypeArgumentsForResolvedSignature(sig).map(t => resolveType(t, expr));
@@ -2691,6 +2732,21 @@ function analyzeSingleModule(
     if (ast.isArrowFunction(expr) || ast.isFunctionExpression(expr)) {
       const fnScope = pushScope("function");
       const { params, preamble } = lowerParams(expr.parameters);
+      if (ast.isPropertyAssignment(expr.parent) && ast.isObjectLiteralExpression(expr.parent.parent)) {
+        const contextualRecord = checker.getContextualType(expr.parent.parent);
+        const recordName = contextualRecord ? getSymbolName(contextualRecord) : undefined;
+        if (recordName && KILN_QUERY_RECORDS.has(recordName)) {
+          const contextual = checker.getContextualType(expr);
+          const signature = contextual?.isUnionType()
+            ? contextual.getTypes().flatMap(t => t.getCallSignatures())[0]
+            : contextual?.getCallSignatures()[0];
+          const expected = signature?.getParameters() ?? [];
+          for (let i = params.length; i < expected.length; i++) {
+            const type = resolveType(checker.getTypeOfSymbolAtLocation(expected[i], expr), expr);
+            params.push({ name: `__kiln_unused_${i}`, symbolId: -1, type, optional: false, span: spanOf(expr) });
+          }
+        }
+      }
       const isAsync = Boolean(expr.modifiers?.some(m => m.kind === ast.SyntaxKind.AsyncKeyword));
       const fnTsType = checker.getTypeAtLocation(expr);
       const sig = fnTsType.getCallSignatures()[0];

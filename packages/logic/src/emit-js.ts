@@ -278,6 +278,26 @@ export function emitJsModule(
               case "objectValues": return `Object.values(${args[0]})`;
               case "objectEntries": return `Object.entries(${args[0]})`;
               case "objectFromEntries": return `Object.fromEntries(${args[0]})`;
+              case "newQueryClient": return `new ${helper("KilnQueryClient")}()`;
+              case "queryOptions": return `${helper("kilnQueryOptions")}(${args[0]})`;
+              case "infiniteQueryOptions": return `${helper("kilnInfiniteQueryOptions")}(${args[0]})`;
+              case "mutationOptions": return `${helper("kilnMutationOptions")}(${args[0]})`;
+              case "queryMethod": {
+                const client = emitExpr(e.callee);
+                switch (e.method) {
+                  case "close": return `${client}.clear()`;
+                  case "getQueryData": return `(${client}.getQueryData(${args[0]}) ?? null)`;
+                  case "executeMutation":
+                    return `${helper("kilnExecuteMutation")}(${client}, ${args.join(", ")}, ${sigExpr ?? "null"})`;
+                  case "fetchQuery": case "prefetchQuery": case "fetchInfiniteQuery": case "prefetchInfiniteQuery": case "fetchNextPage": {
+                    const op = e.method === "fetchNextPage"
+                      ? `${helper("kilnFetchNextPage")}(__client, __options)`
+                      : `__client.${e.method}(__options)`;
+                    return `((__client, __options) => ${helper("kilnRunQuery")}(__client, __options.queryKey, () => ${op}, ${sigExpr ?? "null"}))(${client}, ${args[0]})`;
+                  }
+                  default: return `${client}.${e.method}(${args.join(", ")})`;
+                }
+              }
               case "fetch":
                 return `${helper("kilnFetch")}(${args[0]}, ${args[1] ?? "null"}, ${sigExpr ?? "null"})`;
               case "fetchText":
