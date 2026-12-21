@@ -298,6 +298,8 @@ export function emitJsModule(
                   default: return `${client}.${e.method}(${args.join(", ")})`;
                 }
               }
+              case "invoke":
+                return `${helper("kilnInvoke")}(${args[0]}, () => ${helper("kilnJsonEncode")}(${args[1]}), (__jv) => ${emitJsJsonDecoder(e.typeArgs[1], "__jv", '"$"')}, (__jv) => ${emitJsJsonDecoder(e.typeArgs[2], "__jv", '"$"')}, ${sigExpr ?? "null"})`;
               case "fetch":
                 return `${helper("kilnFetch")}(${args[0]}, ${args[1] ?? "null"}, ${sigExpr ?? "null"})`;
               case "fetchText":

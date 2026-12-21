@@ -23,6 +23,14 @@ export const KILN_LOGIC_DTS = `declare module "@kiln/logic" {
     | { ok: false; error: string };
   export function jsonDecode<T>(text: string): JsonResult<T>;
   export function jsonEncode<T>(value: T): string;
+  export interface KilnInvokeBridgeError { code: string; message: string }
+  export type KilnInvokeResult<T, E> =
+    | { tag: "ok"; value: T }
+    | { tag: "error"; error: E }
+    | { tag: "bridge-error"; error: KilnInvokeBridgeError };
+  export function invoke<TArgs, TResult, TError>(
+    command: string, args: TArgs,
+  ): Promise<KilnInvokeResult<TResult, TError>>;
   export interface KilnFetchInit {
     method?: string;
     headers?: Record<string, string>;

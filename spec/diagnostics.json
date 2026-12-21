@@ -717,6 +717,18 @@
         "ru": "Операция fetch не входит в профиль Kiln.",
         "en": "Fetch operation is outside the Kiln profile."
       }
+    },
+    "KLOG0021": {
+      "level": "error",
+      "message": {
+        "ru": "Для invoke нужны три JSON-совместимых типа.",
+        "en": "invoke requires three JSON-compatible types."
+      },
+      "example": {
+        "args": {},
+        "ru": "Для invoke нужны три JSON-совместимых типа.",
+        "en": "invoke requires three JSON-compatible types."
+      }
     }
   }
 }

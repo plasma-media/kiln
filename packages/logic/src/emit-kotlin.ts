@@ -504,6 +504,17 @@ export function emitKotlinModule(
           if (e.narrowedRecordId === "KilnJsonErr") {
             return `(${base} as KilnJsonErr)`;
           }
+          const declared = e.symbolId === undefined ? undefined : mod.symbols[e.symbolId]?.type;
+          const union = declared?.kind === "nullable" ? declared.inner : declared;
+          if (union?.kind === "union" && union.id === "KilnInvokeResult") {
+            const variants: Record<string, string> = {
+              KilnInvokeResult__ok: `KilnInvokeResult_ok<${emitType(union.typeArgs[0])}>`,
+              KilnInvokeResult__error: `KilnInvokeResult_error<${emitType(union.typeArgs[1])}>`,
+              "KilnInvokeResult__bridge-error": "KilnInvokeResult_bridge_error",
+            };
+            const variant = variants[e.narrowedRecordId];
+            if (variant) return `(${base} as ${variant})`;
+          }
           const rec = recordById.get(e.narrowedRecordId);
           if (rec) return `(${base} as ${ktIdent(rec.name)})`;
         }
@@ -680,6 +691,8 @@ export function emitKotlinModule(
                 const typeArgs = e.typeArgs.length ? `<${e.typeArgs.map(t => emitType(t)).join(", ")}>` : "";
                 return `${client}.${e.method}${typeArgs}(${args.join(", ")})`;
               }
+              case "invoke":
+                return `kilnInvoke(${args[0]}, { ${emitKtJsonEncoder(e.typeArgs[0], args[1])} }, { __jv -> ${emitKtJsonDecoder(e.typeArgs[1], "__jv", '"$"')} }, { __jv -> ${emitKtJsonDecoder(e.typeArgs[2], "__jv", '"$"')} })`;
               case "fetch":
                 return `kilnFetch(${args.join(", ")})`;
               case "fetchText":
@@ -1115,7 +1128,8 @@ export function emitKotlinModule(
                 : c.variantRecordName === "KilnJsonOk"
                   ? "KilnJsonOk<*>"
                   : ktIdent(c.variantRecordName);
-            pendingPatterns.push(`is ${pat}`);
+            const genericInvoke = pat === "KilnInvokeResult_ok" || pat === "KilnInvokeResult_error";
+            pendingPatterns.push(`is ${pat}${genericInvoke ? "<*>" : ""}`);
           } else {
             pendingPatterns.push(emitExpr(c.test, { ...ctx, directAwait: false }));
           }

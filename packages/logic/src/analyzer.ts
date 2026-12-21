@@ -76,6 +76,7 @@ const KILN_BUILTINS: Record<
   errorMessage: { builtin: "errorMessage" },
   jsonDecode: { builtin: "jsonDecode", canThrow: false },
   jsonEncode: { builtin: "jsonEncode", canThrow: false },
+  invoke: { builtin: "invoke", async: true, canThrow: true, cancellable: true },
   queryOptions: { builtin: "queryOptions" },
   infiniteQueryOptions: { builtin: "infiniteQueryOptions" },
   mutationOptions: { builtin: "mutationOptions" },
@@ -2228,6 +2229,12 @@ function analyzeSingleModule(
           });
           const sig = checker.getResolvedSignature(expr);
           const inferredTypeArgs = checker.getTypeArgumentsForResolvedSignature(sig).map(t => resolveType(t, expr));
+          if (info.builtin === "invoke" && (
+            expr.typeArguments?.length !== 3 || inferredTypeArgs.length !== 3 ||
+            !inferredTypeArgs.every(t => isJsonType(t))
+          )) {
+            report("KLOG0021", expr, "invoke requires explicit JSON-compatible argument, result and error types.");
+          }
           if (info.builtin === "jsonDecode") {
             const targetTy = inferredTypeArgs[0];
             if (!targetTy || targetTy.kind === "unknown" || targetTy.kind === "function" || targetTy.kind === "map" || targetTy.kind === "set" || targetTy.kind === "abortSignal" || targetTy.kind === "abortController" || targetTy.kind === "promise") {
