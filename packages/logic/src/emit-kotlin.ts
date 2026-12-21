@@ -1002,6 +1002,7 @@ export function emitKotlinModule(
     code: lines.join("\n") + "\n",
     sourceMap: {
       version: 1,
+      packageName,
       generatedFile: fileName,
       mappings,
     },
