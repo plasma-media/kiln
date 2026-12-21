@@ -2158,5 +2158,206 @@
         10
       ]
     ]
+  },
+  {
+    "name": "absolute-dual-inset-alignment",
+    "viewport": [
+      360,
+      640
+    ],
+    "root": {
+      "id": "root",
+      "style": {
+        "width": "240px",
+        "height": "120px",
+        "position": "relative"
+      },
+      "children": [
+        {
+          "id": "a",
+          "style": {
+            "position": "absolute",
+            "width": "40px",
+            "height": "20px",
+            "top": "10px",
+            "bottom": "20px",
+            "align-self": "center"
+          }
+        },
+        {
+          "id": "b",
+          "style": {
+            "position": "absolute",
+            "width": "40px",
+            "top": "10px",
+            "bottom": "20px",
+            "align-self": "end",
+            "left": "50px"
+          }
+        },
+        {
+          "id": "c",
+          "style": {
+            "position": "absolute",
+            "width": "40px",
+            "height": "100px",
+            "top": "20px",
+            "bottom": "30px",
+            "align-self": "end",
+            "left": "100px"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "absolute-negative-auto-margins",
+    "viewport": [
+      360,
+      640
+    ],
+    "root": {
+      "id": "root",
+      "style": {
+        "width": "240px",
+        "height": "120px",
+        "position": "relative"
+      },
+      "children": [
+        {
+          "id": "a",
+          "style": {
+            "position": "absolute",
+            "width": "340px",
+            "height": "160px",
+            "top": "0",
+            "bottom": "0",
+            "left": "0",
+            "right": "0",
+            "margin-top": "auto",
+            "margin-right": "auto",
+            "margin-bottom": "auto",
+            "margin-left": "auto"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "absolute-insets-with-ratio",
+    "viewport": [
+      360,
+      640
+    ],
+    "root": {
+      "id": "root",
+      "style": {
+        "width": "240px",
+        "height": "120px",
+        "position": "relative"
+      },
+      "children": [
+        {
+          "id": "a",
+          "style": {
+            "position": "absolute",
+            "top": "10px",
+            "bottom": "10px",
+            "left": "10px",
+            "right": "10px",
+            "aspect-ratio": "2"
+          }
+        },
+        {
+          "id": "b",
+          "style": {
+            "position": "absolute",
+            "top": "10px",
+            "bottom": "10px",
+            "left": "10px",
+            "right": "10px",
+            "aspect-ratio": "2",
+            "align-self": "stretch"
+          }
+        },
+        {
+          "id": "c",
+          "style": {
+            "position": "absolute",
+            "left": "10px",
+            "right": "10px",
+            "height": "20px",
+            "aspect-ratio": "2"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "root-auto-inline-margins",
+    "viewport": [
+      360,
+      640
+    ],
+    "root": {
+      "id": "root",
+      "style": {
+        "width": "240px",
+        "height": "120px",
+        "margin-left": "auto",
+        "margin-right": "auto"
+      },
+      "children": [
+        {
+          "id": "a",
+          "style": {
+            "width": "60px",
+            "height": "20px"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "wrap-column-intrinsic-width",
+    "viewport": [
+      360,
+      640
+    ],
+    "root": {
+      "id": "root",
+      "style": {
+        "width": "auto",
+        "height": "120px",
+        "display": "inline-flex",
+        "flex-direction": "column",
+        "flex-wrap": "wrap",
+        "column-gap": "8px",
+        "align-content": "start"
+      },
+      "children": [
+        {
+          "id": "a",
+          "style": {
+            "width": "42px",
+            "height": "70px"
+          }
+        },
+        {
+          "id": "b",
+          "style": {
+            "width": "60px",
+            "height": "70px"
+          }
+        },
+        {
+          "id": "c",
+          "style": {
+            "width": "28px",
+            "height": "70px"
+          }
+        }
+      ]
+    }
   }
 ]

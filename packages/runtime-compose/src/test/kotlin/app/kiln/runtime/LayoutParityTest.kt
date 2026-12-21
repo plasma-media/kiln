@@ -50,22 +50,21 @@ class LayoutParityTest {
             val observed = render(tree, viewport, case.optJSONArray("probes"), colors)
             val reference = expected.getJSONObject(name)
             val expectedRects = reference.getJSONObject("rects")
+            val hidden = reference.optJSONArray("hidden")?.let { ids -> List(ids.length(), ids::getString).toSet() }.orEmpty()
             var maxError = 0.0
-            val visible = mutableSetOf<String>()
-            for (id in expectedRects.keys()) {
+            val visible = expectedRects.keys().asSequence().toSet() - hidden
+            for (id in visible) {
                 val target = expectedRects.getJSONArray(id).let { r -> List(4, r::getDouble) }
                 val got = rects[id]
-                if (got == null && target.all { it == 0.0 }) continue
                 if (got == null) {
                     failures += "$name/$id missing"
                     continue
                 }
-                visible += id
                 val error = got.zip(target).maxOf { (a, b) -> abs(a - b) }
                 maxError = maxOf(error, maxError)
                 if (error > tolerance) failures += "$name/$id expected $target; got $got (Δ $error)"
             }
-            if (rects.keys != visible) failures += "$name unexpected boxes ${rects.keys - visible}"
+            if (!visible.containsAll(rects.keys)) failures += "$name unexpected boxes ${rects.keys - visible}"
             val expectedHits = reference.optJSONArray("hits")?.let { hits ->
                 List(hits.length()) { if (hits.isNull(it)) null else hits.getString(it) }
             }.orEmpty()

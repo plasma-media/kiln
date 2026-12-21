@@ -16,7 +16,7 @@ private data class Limits(val min: Double, val max: Double) {
 
 internal class FlexLayout(private val root: LayoutNode, width: Double?, height: Double?, rtl: Boolean) {
     private val viewport = Basis(width, height)
-    private val viewportRect = BoxRect(0.0, 0.0, width ?: 0.0, height ?: 0.0)
+    private val viewportBox = ContainingBlock(BoxRect(0.0, 0.0, width ?: 0.0, height ?: 0.0), rtl)
     private val direction = rtl
     val boxes = LinkedHashMap<LayoutNode, BoxRect>()
     val contents = LinkedHashMap<LayoutNode, BoxRect>()
@@ -28,15 +28,26 @@ internal class FlexLayout(private val root: LayoutNode, width: Double?, height: 
         val parent = Context(viewport, false, direction)
         if (root.style.position == LayoutPosition.Absolute) {
             val host = LayoutNode(Unit)
-            placeAbsolute(host, root, parent, viewportRect, viewportRect)
+            placeAbsolute(host, root, parent, viewportBox.rect, viewportBox)
             return boxes.getValue(root)
         }
         val rootBox = box(root, parent.basis)
-        val size = dimensions(root, parent, width = if (rootBox.width == null &&
-            root.style.display in setOf(LayoutDisplay.Block, LayoutDisplay.Flex)
-        ) viewport.width?.let { rootBox.xLimits.clamp(it - rootBox.margin.horizontal) } else null)
-        val rect = BoxRect(rootBox.margin.left, rootBox.margin.top, size.width, size.height)
-        place(root, parent, rect, viewportRect)
+        val block = root.style.display == LayoutDisplay.Block || root.style.display == LayoutDisplay.Flex
+        val available = viewport.width?.minus(rootBox.margin.horizontal)
+        val size = dimensions(root, parent,
+            width = available?.takeIf { block && rootBox.width == null }?.let(rootBox.xLimits::clamp),
+            availableWidth = available)
+        val free = (available ?: size.width) - size.width
+        val margin = root.style.margin
+        val left = rootBox.margin.left + when {
+            !block -> if (direction) free else 0.0
+            free < 0 -> if (direction) free else 0.0
+            margin.left == null && margin.right == null -> free / 2
+            margin.left == null || direction && margin.right != null -> free
+            else -> 0.0
+        }
+        val rect = BoxRect(left, rootBox.margin.top, size.width, size.height)
+        place(root, parent, rect, viewportBox)
         return rect
     }
 
@@ -49,6 +60,7 @@ internal class FlexLayout(private val root: LayoutNode, width: Double?, height: 
     }
 
     private data class Context(val basis: Basis, val absolute: Boolean, val rtl: Boolean)
+    private data class ContainingBlock(val rect: BoxRect, val rtl: Boolean)
 
     private class Box(val style: LayoutStyle, val basis: Basis) {
         val border = style.border.run { Sides(top, right, bottom, left) }
@@ -115,7 +127,9 @@ internal class FlexLayout(private val root: LayoutNode, width: Double?, height: 
         val style = node.style
         val row = style.direction == FlexDirection.Row
         val children = inFlow(node)
-        val childParent = Context(Basis(null, b.height?.let { it - b.edge.vertical }), false, parent.rtl)
+        val innerHeight = b.height?.let { b.yLimits.clamp(it) - b.edge.vertical }
+        val childParent = Context(Basis(null, innerHeight), false,
+            style.layoutDirection?.let { it == LayoutDirection.Rtl } ?: parent.rtl)
         val widths = children.map { child ->
             val item = box(child, childParent.basis)
             val contribution = intrinsicWidth(child, childParent, minimum)
@@ -128,8 +142,14 @@ internal class FlexLayout(private val root: LayoutNode, width: Double?, height: 
             }
             item.xLimits.clamp(adjusted) + item.margin.horizontal
         }
-        val widthOfChildren = if (!row || minimum && style.wrap) widths.maxOrNull() ?: 0.0
-        else widths.sum() + style.columnGap * max(0, widths.size - 1)
+        val widest = widths.maxOrNull() ?: 0.0
+        val wrapHeight = innerHeight ?: (b.yLimits.max - b.edge.vertical).takeIf(Double::isFinite)
+        val widthOfChildren = when {
+            !row && !minimum && style.wrap && wrapHeight != null ->
+                flow(node, childParent, widest, innerHeight, wrapHeight).naturalCross
+            !row || minimum && style.wrap -> widest
+            else -> widths.sum() + style.columnGap * max(0, widths.size - 1)
+        }
         return b.xLimits.clamp(b.edge.horizontal + widthOfChildren)
     }
 
@@ -252,7 +272,7 @@ internal class FlexLayout(private val root: LayoutNode, width: Double?, height: 
             val basis = cs.basis?.resolve(definiteMain)?.let { value ->
                 val edge = if (row) b.edge.horizontal else b.edge.vertical
                 // The inner flex base may be negative under border-box sizing.
-                if (cs.boxSizing == LayoutBoxSizing.BorderBox) value else max(0.0, value) + edge
+                max(0.0, value) + if (cs.boxSizing == LayoutBoxSizing.BorderBox) 0.0 else edge
             } ?: (if (cs.basis == null) preferred else null)
                 ?: cross?.let { b.transferred(it, row) }
                 ?: if (row) intrinsicWidth(child, parent, false, ignorePreferred = true)
@@ -342,7 +362,7 @@ internal class FlexLayout(private val root: LayoutNode, width: Double?, height: 
         }
     }
 
-    private fun place(node: LayoutNode, parent: Context, initial: BoxRect, containing: BoxRect,
+    private fun place(node: LayoutNode, parent: Context, initial: BoxRect, containing: ContainingBlock,
                       definiteHeight: Boolean = false) {
         val b = box(node, parent.basis)
         val style = node.style
@@ -350,7 +370,7 @@ internal class FlexLayout(private val root: LayoutNode, width: Double?, height: 
         val rect = if (style.position == LayoutPosition.Relative) {
             val left = style.inset.left?.resolve(parent.basis.width)
             val right = style.inset.right?.resolve(parent.basis.width)
-            val x = if (rtl && right != null) -right else left ?: -(right ?: 0.0)
+            val x = if (parent.rtl && right != null) -right else left ?: -(right ?: 0.0)
             val y = style.inset.top?.resolve(parent.basis.height)
                 ?: -(style.inset.bottom?.resolve(parent.basis.height) ?: 0.0)
             initial.copy(x = initial.x + x, y = initial.y + y)
@@ -361,8 +381,8 @@ internal class FlexLayout(private val root: LayoutNode, width: Double?, height: 
         val content = BoxRect(rect.x + b.edge.left, rect.y + b.edge.top, innerWidth, innerHeight)
         contents[node] = content
         val absoluteBase = if (style.position != LayoutPosition.Static) {
-            BoxRect(rect.x + b.border.left, rect.y + b.border.top,
-                rect.width - b.border.horizontal, rect.height - b.border.vertical)
+            ContainingBlock(BoxRect(rect.x + b.border.left, rect.y + b.border.top,
+                rect.width - b.border.horizontal, rect.height - b.border.vertical), rtl)
         } else containing
         val heightBasis = innerHeight.takeIf {
             definiteHeight || parent.absolute || b.height != null || style.aspectRatio != null
@@ -442,18 +462,25 @@ internal class FlexLayout(private val root: LayoutNode, width: Double?, height: 
         return placements
     }
 
-    private fun placeAbsolute(node: LayoutNode, child: LayoutNode, parent: Context, content: BoxRect, containing: BoxRect) {
+    private fun placeAbsolute(node: LayoutNode, child: LayoutNode, parent: Context, content: BoxRect, block: ContainingBlock) {
         val s = child.style
+        val containing = block.rect
         val childParent = Context(Basis(containing.width, containing.height), true, parent.rtl)
         val b = box(child, childParent.basis)
         val left = s.inset.left?.resolve(containing.width)
         val right = s.inset.right?.resolve(containing.width)
         val top = s.inset.top?.resolve(containing.height)
         val bottom = s.inset.bottom?.resolve(containing.height)
-        val width = if (b.width == null && left != null && right != null)
-            b.xLimits.clamp(containing.width - left - right - b.margin.horizontal) else null
-        val height = if (b.height == null && top != null && bottom != null)
-            b.yLimits.clamp(containing.height - top - bottom - b.margin.vertical) else null
+        val bothInline = left != null && right != null
+        val blockStretch = s.alignSelf == LayoutAlignment.Auto ||
+            s.alignSelf == LayoutAlignment.Stretch && s.margin.top != null && s.margin.bottom != null
+        val fitWidth = if (left != null && right != null) containing.width - left - right - b.margin.horizontal else null
+        val fitHeight = if (top != null && bottom != null) containing.height - top - bottom - b.margin.vertical else null
+        val stretchHeight = b.height == null && blockStretch &&
+            (s.aspectRatio == null || s.alignSelf == LayoutAlignment.Stretch || !bothInline && b.width == null)
+        val height = fitHeight?.takeIf { stretchHeight }?.let(b.yLimits::clamp)
+        val width = fitWidth?.takeIf { b.width == null && (s.aspectRatio == null || (height ?: b.height) == null) }
+            ?.let(b.xLimits::clamp)
         val size = dimensions(child, childParent, width, height,
             containing.width - (left ?: 0.0) - (right ?: 0.0) - b.margin.horizontal)
         val row = node.style.direction == FlexDirection.Row
@@ -461,30 +488,38 @@ internal class FlexLayout(private val root: LayoutNode, width: Double?, height: 
         fun offset(
             start: Double?, end: Double?, base: Double, staticBase: Double, available: Double,
             staticAvailable: Double, used: Double, before: Double?, after: Double?,
-            alignment: LayoutAlignment, reverse: Boolean,
+            alignment: LayoutAlignment, staticReverse: Boolean, axisIsInline: Boolean,
         ): Double {
             val margins = (before ?: 0.0) + (after ?: 0.0)
             val staticFree = staticAvailable - used - margins
             if (start == null && end == null) {
                 val shift = distribute(alignment, staticFree, 1).first
-                return staticBase + (before ?: 0.0) + if (reverse) staticFree - shift else shift
+                return staticBase + (before ?: 0.0) + if (staticReverse) staticFree - shift else shift
             }
+            val reverse = axisIsInline && block.rtl
             val free = available - used - (start ?: 0.0) - (end ?: 0.0) - margins
             if (start != null && end != null) {
-                if (before == null && after == null && free >= 0) return base + start + free / 2
-                if (before == null && (after != null || reverse)) return base + start + free
-                if (after == null && (before != null || !reverse)) return base + start + (before ?: 0.0)
+                if (before == null && after == null) {
+                    val gap = if (free >= 0 || !axisIsInline) free / 2 else if (reverse) free else 0.0
+                    return base + start + gap
+                }
+                if (before == null) return base + start + free
+                if (after == null) return base + start + before
+                if (!axisIsInline && s.alignSelf != LayoutAlignment.Auto) {
+                    val aligned = start + distribute(s.alignSelf, free, 1).first
+                    return base + aligned.coerceIn(0.0, max(0.0, available - used - margins)) + before
+                }
             }
             return if (end != null && (start == null || reverse)) base + available - end - used - (after ?: 0.0)
             else base + (start ?: 0.0) + (before ?: 0.0)
         }
         val x = offset(left, right, containing.x, content.x, containing.width, content.width, size.width,
             s.margin.left?.let { b.margin.left }, s.margin.right?.let { b.margin.right },
-            if (row) node.style.justifyContent else align, parent.rtl)
+            if (row) node.style.justifyContent else align, parent.rtl, axisIsInline = true)
         val y = offset(top, bottom, containing.y, content.y, containing.height, content.height, size.height,
             s.margin.top?.let { b.margin.top }, s.margin.bottom?.let { b.margin.bottom },
-            if (row) align else node.style.justifyContent, false)
-        place(child, childParent, BoxRect(x, y, size.width, size.height), containing)
+            if (row) align else node.style.justifyContent, false, axisIsInline = false)
+        place(child, childParent, BoxRect(x, y, size.width, size.height), block)
     }
 
     private companion object {

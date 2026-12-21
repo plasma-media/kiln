@@ -31,11 +31,12 @@ try {
           const { x, y, width, height } = element.getBoundingClientRect();
           return [id, [x, y, width, height]];
         }));
+        const hidden = [...nodes].filter(([, element]) => element.getClientRects().length === 0).map(([id]) => id);
         const hits = probes.map(([x, y]) => {
           const hit = document.elementFromPoint(x, y);
           return [...nodes].reverse().find(([, node]) => node.contains(hit))?.[0] ?? null;
         });
-        return { rects, ...(probes.length ? { hits } : {}) };
+        return { rects, ...(hidden.length ? { hidden } : {}), ...(probes.length ? { hits } : {}) };
       }, { root, probes });
     } finally {
       await page.close();
