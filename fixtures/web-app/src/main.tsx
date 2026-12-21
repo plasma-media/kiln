@@ -9,5 +9,5 @@ if (import.meta.env.VITE_KILN_CONTRACTS) {
   mountContracts(root);
 } else {
   const Home = screens["screens/Home.tsx#Home"];
-  render(() => <Home />, root);
+  render(() => <Home label="Kiln" />, root);
 }

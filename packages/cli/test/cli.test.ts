@@ -46,10 +46,10 @@ test("deleting a source removes its outputs and keeps unrelated files", context 
   const first = compile();
   assert.equal(first.status, 0, first.stderr);
   const manifest = join(out, "manifest.json");
-  const oldScreen = JSON.parse(readFileSync(manifest, "utf8")).outputs.find((path: string) => path.includes("/Screen_"));
+  const oldScreen = JSON.parse(readFileSync(manifest, "utf8")).outputs.find((path: string) => path.endsWith("/Screen_Home.kt"));
   assert.ok(existsSync(join(out, oldScreen)));
   writeFileSync(join(out, "note.txt"), "user file");
-  rmSync(join(inputs, "src/screens/Home.tsx"));
+  rmSync(join(inputs, "src/screens"), { recursive: true });
   const second = compile();
   assert.equal(second.status, 0, second.stderr);
   assert.equal(existsSync(join(out, oldScreen)), false);
@@ -58,7 +58,6 @@ test("deleting a source removes its outputs and keeps unrelated files", context 
 
   rmSync(join(inputs, "src/model"), { recursive: true });
   rmSync(join(inputs, "src/routes"), { recursive: true });
-  rmSync(join(inputs, "src/primitives.d.ts"));
   const empty = compile();
   assert.equal(empty.status, 0, empty.stderr);
   assert.deepEqual(JSON.parse(readFileSync(join(out, "ir.json"), "utf8")).modules, []);

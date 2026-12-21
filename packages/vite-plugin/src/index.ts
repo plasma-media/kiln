@@ -83,6 +83,12 @@ export function kiln(options: KilnOptions): Plugin {
       // Return a physical .tsx id so the Solid transform and Vite maps see it.
       if (id === virtualEntry) return entry;
     },
+    load(id) {
+      if (!contains(resolve(out, "dom"), id) || !id.endsWith(".tsx")) return;
+      const code = readFileSync(id, "utf8");
+      if (!code.includes("//# sourceMappingURL=")) return;
+      return { code: code.replace(/\/\/# sourceMappingURL=.*\n$/, ""), map: JSON.parse(readFileSync(id + ".map", "utf8")) };
+    },
     configureServer(devServer) {
       server = devServer;
       devServer.watcher.add(dirname(config));

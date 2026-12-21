@@ -219,12 +219,39 @@ export function analyzeLogicProject(
   };
 }
 
+export interface LogicLowering {
+  expression(node: ast.Expression): LogicExpr;
+  statement(node: ast.Statement): LogicStmt | null;
+  type(node: ast.Node): LogicType;
+  typeFor(type: TsType, node: ast.Node): LogicType;
+  parameters(nodes: readonly ast.ParameterDeclaration[]): { params: LogicParam[]; preamble: LogicStmt[] };
+  scope<T>(run: () => T): T;
+}
+
+export function lowerLogicFragments(
+  program: Program,
+  checker: Checker,
+  input: LogicSourceInput,
+  fileNameForPath: (absPath: string) => string,
+  diagnostics: LogicDiagnostic[],
+  lower: (context: LogicLowering) => void,
+  overrideExpression?: (node: ast.Expression, context: LogicLowering) => LogicExpr | undefined,
+  overrideType?: (type: TsType, node: ast.Node) => LogicType | undefined,
+): LogicModule {
+  return analyzeSingleModule(program, checker, input, fileNameForPath, diagnostics, { lower, overrideExpression, overrideType });
+}
+
 function analyzeSingleModule(
   program: Program,
   checker: Checker,
   input: LogicSourceInput,
   fileNameForPath: (absPath: string) => string,
   diagnostics: LogicDiagnostic[],
+  fragments?: {
+    lower: (context: LogicLowering) => void;
+    overrideExpression?: (node: ast.Expression, context: LogicLowering) => LogicExpr | undefined;
+    overrideType?: (type: TsType, node: ast.Node) => LogicType | undefined;
+  },
 ): LogicModule {
   const { file, absoluteFile, source } = input;
   const fullText = source.getFullText();
@@ -466,6 +493,8 @@ function analyzeSingleModule(
   }
 
   function resolveType(tsType: TsType, node: ast.Node, visiting = new Set<number>()): LogicType {
+    const overridden = fragments?.overrideType?.(tsType, node);
+    if (overridden) return overridden;
     if (tsType.getAliasSymbol()?.name === "KilnQueryKeyPart" && !isDeclaredInCurrentFile(tsType)) {
       return { kind: "queryKeyPart" };
     }
@@ -1779,6 +1808,9 @@ function analyzeSingleModule(
   }
 
   function lowerExpr(expr: ast.Expression): LogicExpr {
+    const overridden = fragments?.overrideExpression?.(expr, fragmentContext);
+    if (overridden) return overridden;
+
     if (ast.isParenthesizedExpression(expr)) {
       return lowerExpr(expr.expression);
     }
@@ -3007,8 +3039,25 @@ function analyzeSingleModule(
     return { async: isAsync, canThrow, cancellable };
   }
 
+  const fragmentContext: LogicLowering = {
+    expression: lowerExpr,
+    statement: lowerStmt,
+    type: node => resolveType(checker.getTypeAtLocation(node), node),
+    typeFor: resolveType,
+    parameters: lowerParams,
+    scope(run) {
+      pushScope("function");
+      try { return run(); } finally { popScope(); }
+    },
+  };
+
   // Module scope
   pushScope("module");
+  if (fragments) {
+    fragments.lower(fragmentContext);
+    popScope();
+    return finish();
+  }
 
   // Pass 1: Imports & type aliases / interfaces & top-level function symbol pre-registration
   for (const stmt of source.statements) {
@@ -3296,17 +3345,9 @@ function analyzeSingleModule(
   }
 
   popScope();
+  return finish();
 
-  return {
-    file,
-    imports,
-    exports,
-    records,
-    unions,
-    vars,
-    functions,
-    scopes,
-    symbols,
-    lineStarts,
-  };
+  function finish(): LogicModule {
+    return { file, imports, exports, records, unions, vars, functions, scopes, symbols, lineStarts };
+  }
 }

@@ -176,7 +176,17 @@ importers:
         specifier: 7.1.0
         version: 7.1.0
 
-  fixtures/basic: {}
+  fixtures/basic:
+    dependencies:
+      '@plasma-media/kiln-primitives':
+        specifier: workspace:*
+        version: link:../../packages/primitives
+
+  fixtures/contracts:
+    dependencies:
+      '@plasma-media/kiln-primitives':
+        specifier: workspace:*
+        version: link:../../packages/primitives
 
   fixtures/web-app:
     dependencies:
@@ -246,6 +256,8 @@ importers:
       '@plasma-media/kiln-runtime-web':
         specifier: workspace:*
         version: link:../runtime-web
+
+  packages/primitives: {}
 
   packages/runtime-web:
     dependencies:

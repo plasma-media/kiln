@@ -11,6 +11,10 @@ export interface SourceMapV3 {
 
 export interface KotlinSourceMapEntry {
   kotlinLine: number; // 1-based
+  kotlinColumn?: number;
+  kotlinEndLine?: number;
+  kotlinEndColumn?: number;
+  sourceEnd?: number;
   sourceFile: string;
   sourceLine: number; // 1-based
   sourceColumn: number; // 1-based UTF-16

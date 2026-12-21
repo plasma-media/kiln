@@ -1,6 +1,66 @@
 {
   "version": 1,
   "diagnostics": {
+    "K126": {
+      "level": "error",
+      "message": {
+        "ru": "Тег JSX должен ссылаться на примитив или функцию-компонент.",
+        "en": "JSX tag must resolve to a primitive or a function component."
+      },
+      "example": {
+        "args": {},
+        "ru": "Тег JSX должен ссылаться на примитив или функцию-компонент.",
+        "en": "JSX tag must resolve to a primitive or a function component."
+      }
+    },
+    "K127": {
+      "level": "error",
+      "message": {
+        "ru": "Неподдерживаемый атрибут JSX.",
+        "en": "Unsupported JSX attribute."
+      },
+      "example": {
+        "args": {},
+        "ru": "Неподдерживаемый атрибут JSX.",
+        "en": "Unsupported JSX attribute."
+      }
+    },
+    "K128": {
+      "level": "error",
+      "message": {
+        "ru": "Конструкция выходит за границу диалекта интерфейса.",
+        "en": "Construct crosses the UI dialect boundary."
+      },
+      "example": {
+        "args": {},
+        "ru": "Конструкция выходит за границу диалекта интерфейса.",
+        "en": "Construct crosses the UI dialect boundary."
+      }
+    },
+    "K201": {
+      "level": "error",
+      "message": {
+        "ru": "Повторяющийся ключ статического списка.",
+        "en": "Duplicate static list key."
+      },
+      "example": {
+        "args": {},
+        "ru": "Повторяющийся ключ статического списка.",
+        "en": "Duplicate static list key."
+      }
+    },
+    "K401": {
+      "level": "error",
+      "message": {
+        "ru": "Ошибка в сгенерированном Kotlin.",
+        "en": "Generated Kotlin compilation error."
+      },
+      "example": {
+        "args": {},
+        "ru": "Ошибка в сгенерированном Kotlin.",
+        "en": "Generated Kotlin compilation error."
+      }
+    },
     "KCSS0001": {
       "level": "error",
       "message": {

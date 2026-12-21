@@ -1,3 +1,4 @@
+import type { Span } from "@plasma-media/kiln-ir";
 import type {
   LogicExpr,
   LogicFunctionDecl,
@@ -51,9 +52,19 @@ export interface KotlinEmitResult {
   sourceMap: KotlinSourceMap;
 }
 
+export interface KotlinFragments {
+  imports: string[];
+  render(writer: {
+    line(text: string, span?: Span): void;
+    expression(expr: LogicExpr): string;
+    type(type: LogicType): string;
+    statement(stmt: LogicStmt, indent: string): void;
+  }): void;
+}
+
 export function emitKotlinModule(
   mod: LogicModule,
-  options: { basePackage?: string; packageName?: string; fileName?: string } = {},
+  options: { basePackage?: string; packageName?: string; fileName?: string; fragments?: KotlinFragments } = {},
 ): KotlinEmitResult {
   const packageName = options.packageName ?? kotlinPackageForModule(mod.file, options.basePackage);
   const fileName = options.fileName ?? kotlinFileNameForModule(mod.file);
@@ -207,12 +218,15 @@ export function emitKotlinModule(
     for (const symId of sc.captures) capturedSymbols.add(symId);
   }
 
-  function pushLine(text: string, span?: { file: string; start: number }): void {
-    lines.push(text);
+  function pushLine(text: string, span?: { file: string; start: number; end?: number }): void {
+    const generatedLine = lines.length + 1;
+    lines.push(...text.split("\n"));
     if (span) {
       const { line, column } = offsetToLineCol(mod.lineStarts, span.start);
       mappings.push({
-        kotlinLine: lines.length,
+        kotlinLine: generatedLine,
+        ...(options.fragments && span.end !== undefined ? { kotlinColumn: text.search(/\S/) + 1,
+          kotlinEndLine: lines.length, kotlinEndColumn: (lines.at(-1)?.length ?? 0) + 1, sourceEnd: span.end } : {}),
         sourceFile: span.file,
         sourceLine: line,
         sourceColumn: column,
@@ -1256,6 +1270,7 @@ export function emitKotlinModule(
   pushLine("import kotlinx.coroutines.CancellationException");
   pushLine("import kotlinx.coroutines.async");
   pushLine("import kotlinx.coroutines.coroutineScope");
+  for (const entry of options.fragments?.imports ?? []) pushLine(`import ${entry}`);
   for (const imp of mod.imports) {
     if (imp.kind === "local" && imp.resolvedFile) {
       const pkg = kotlinPackageForModule(imp.resolvedFile, options.basePackage);
@@ -1407,6 +1422,14 @@ export function emitKotlinModule(
     for (const s of fn.body) emitStmt(s, ctx, "    ");
     pushLine("}");
   }
+
+  const fragmentContext: EmitCtx = { renames: new Map(), inCoroutineScope: false };
+  options.fragments?.render({
+    line: pushLine,
+    expression: expr => emitExpr(expr, fragmentContext),
+    type: emitType,
+    statement: (stmt, indent) => emitStmt(stmt, fragmentContext, indent),
+  });
 
   return {
     fileName,
