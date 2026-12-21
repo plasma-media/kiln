@@ -117,8 +117,17 @@ fun kilnFormatNumber(n: Double): String {
 
 private fun kilnFormatPositive(x: Double): String {
     val bd = BigDecimal(x.toString()).stripTrailingZeros()
-    val s = bd.unscaledValue().toString()
-    val e = bd.precision() - bd.scale() - 1
+    var s = bd.unscaledValue().toString()
+    var e = bd.precision() - bd.scale() - 1
+    if (s.length > 1) {
+        val shorter = BigDecimal(s).movePointLeft(1).setScale(0, java.math.RoundingMode.HALF_EVEN)
+        val candStr = "${shorter.toPlainString()}e${e - s.length + 2}"
+        if (candStr.toDoubleOrNull() == x) {
+            val bd2 = BigDecimal(candStr).stripTrailingZeros()
+            s = bd2.unscaledValue().toString()
+            e = bd2.precision() - bd2.scale() - 1
+        }
+    }
     return if (e in -6..20) {
         when {
             e >= s.length - 1 -> s + "0".repeat(e - s.length + 1)
