@@ -37,7 +37,10 @@ export async function kilnFetch(
   return {
     status: response.status,
     ok: response.ok,
-    headers: response.headers,
+    headers: {
+      get: name => /^(set-cookie|set-cookie2)$/i.test(name) ? null : response.headers.get(name),
+      has: name => !/^(set-cookie|set-cookie2)$/i.test(name) && response.headers.has(name),
+    },
     async text() {
       if (consumed) throw new Error("Response body has already been consumed");
       consumed = true;
@@ -117,7 +120,7 @@ export async function kilnInvoke<T, E>(
       return { tag: "error", error: decodeError(JSON.parse(kilnJsonEncode(reply.error))) };
     }
   } catch {
-    return bridgeError("invalid_result", "Command reply is invalid");
+    // Invalid JS payloads and failed schema checks use the same bridge error.
   }
   return bridgeError("invalid_result", "Command reply is invalid");
 }

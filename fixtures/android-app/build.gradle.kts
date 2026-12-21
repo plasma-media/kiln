@@ -11,6 +11,7 @@ android {
         applicationId = "app.kiln.fixture"
         minSdk = 28
         targetSdk = 36
+        testInstrumentationRunner = "app.kiln.fixture.DataSmokeRunner"
     }
     buildFeatures { compose = true }
     buildTypes { getByName("release") { isMinifyEnabled = true } }

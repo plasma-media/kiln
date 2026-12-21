@@ -7,7 +7,7 @@ import { POSITIVE_FIXTURES } from "./fixtures-positive.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../../..");
-const runtimeWebLogic = resolve(repoRoot, "packages/runtime-web/src/logic.ts");
+const runtimeWebLogic = resolve(repoRoot, "packages/runtime-web/src/index.ts");
 
 export const STACK_PROBE_SOURCE = `export function boom(x: number): number {
   if (x > 0) {
@@ -77,7 +77,7 @@ export function generateDifferentialArtifacts(options: { jsOut?: string; ktOut: 
     if (fx) {
       runnerImports.push(`import ${kt.packageName}.run as run_${id}`);
       runnerEntries.push(
-        `        FixtureEntry(${JSON.stringify(id)}, ${JSON.stringify(fx.expected)}) { run_${id}() }`,
+        `        FixtureEntry(${JSON.stringify(id)}, ${JSON.stringify(fx.expected)}) { baseUrl -> run_${id}(${fx.http ? "baseUrl" : ""}) }`,
       );
     }
   }
@@ -91,14 +91,14 @@ export function generateDifferentialArtifacts(options: { jsOut?: string; ktOut: 
     ...runnerImports,
     "import app.kiln.logic.diff.m_stack_probe.boom as stackProbeBoom",
     "",
-    "data class FixtureEntry(val id: String, val expected: String, val fn: suspend () -> String)",
+    "data class FixtureEntry(val id: String, val expected: String, val fn: suspend (String) -> String)",
     "",
     "object LogicDiffRunner {",
     "    val fixtures: List<FixtureEntry> = listOf(",
     runnerEntries.join(",\n"),
     "    )",
     "",
-    "    fun runAll(): Map<String, String> {",
+    "    fun runAll(baseUrl: String): Map<String, String> {",
     "        kilnSetClock(object : KilnClock {",
     "            override fun now(): Double = 1700000000000.0",
     "            override fun monotonicNow(): Double = 1234.5",
@@ -107,7 +107,7 @@ export function generateDifferentialArtifacts(options: { jsOut?: string; ktOut: 
     "            val out = LinkedHashMap<String, String>()",
     "            for (entry in fixtures) {",
     "                val actual = try {",
-    "                    runBlocking { kilnWithOwnerScope { entry.fn() } }",
+    "                    runBlocking { kilnWithOwnerScope { entry.fn(baseUrl) } }",
     "                } catch (_: CancellationException) {",
     '                    "__CANCELLED__"',
     "                }",

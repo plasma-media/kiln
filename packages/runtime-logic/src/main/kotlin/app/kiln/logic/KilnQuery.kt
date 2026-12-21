@@ -167,7 +167,7 @@ class KilnQueryClient : AutoCloseable {
                     if (entry.task === task) {
                         entry.restore = null
                         entry.task = null
-                        entry.state.value = previous.copy(status = "error", error = error, isFetching = false)
+                        entry.state.value = entry.state.value.copy(status = "error", error = error, isFetching = false)
                     }
                 }
                 throw error

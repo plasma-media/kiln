@@ -279,9 +279,8 @@ export function emitJsModule(
               case "objectEntries": return `Object.entries(${args[0]})`;
               case "objectFromEntries": return `Object.fromEntries(${args[0]})`;
               case "newQueryClient": return `new ${helper("KilnQueryClient")}()`;
-              case "queryOptions": return `${helper("kilnQueryOptions")}(${args[0]})`;
-              case "infiniteQueryOptions": return `${helper("kilnInfiniteQueryOptions")}(${args[0]})`;
-              case "mutationOptions": return `${helper("kilnMutationOptions")}(${args[0]})`;
+              case "queryOptions": case "infiniteQueryOptions": case "mutationOptions":
+                return args[0];
               case "queryMethod": {
                 const client = emitExpr(e.callee);
                 switch (e.method) {
@@ -425,7 +424,11 @@ export function emitJsModule(
         for (const f of e.fields) {
           parts.push(`${JSON.stringify(f.name)}: ${emitExpr(f.value)}`);
         }
-        return `({ ${parts.join(", ")} })`;
+        const value = `({ ${parts.join(", ")} })`;
+        const option = e.recordId === "KilnQueryOptions" ? "kilnQueryOptions"
+          : e.recordId === "KilnInfiniteOptions" ? "kilnInfiniteQueryOptions"
+          : e.recordId === "KilnMutationOptions" ? "kilnMutationOptions" : undefined;
+        return option ? `${helper(option)}(${value})` : value;
       }
       case "arrayLiteral": {
         const parts = e.elements.map(el => (el.spread ? `...${emitExpr(el.value)}` : emitExpr(el.value)));

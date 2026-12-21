@@ -73,4 +73,11 @@ export const NEGATIVE_FIXTURES: NegativeFixture[] = [
   { id: "63_destr_arr_default_nullable", source: `export function f(xs: (string | null)[]): string | null {\n  const [a = "d"] = xs;\n  return a;\n}`, code: "KLOG0019", line: 2, column: 10 },
   { id: "64_param_default_nullable", source: `export function f(x: string | null = "d"): string | null {\n  return x;\n}`, code: "KLOG0019", line: 1, column: 19 },
   { id: "65_arrow_param_default_nullable", source: `export const f = (x: number | null = 0): number | null => x;`, code: "KLOG0019", line: 1, column: 19 },
+  { id: "data_credentials", source: 'export async function f() { await fetch("/", { credentials: "include" }); }', code: "KLOG0020", line: 1, column: 35 },
+  { id: "data_form", source: 'export async function f() { await fetch("/", { body: new FormData(), method: "POST" }); }', code: "KLOG0020", line: 1, column: 35 },
+  { id: "data_signal", source: 'export async function f() { await fetch("/", { signal: new AbortController().signal }); }', code: "KLOG0020", line: 1, column: 35 },
+  { id: "data_headers_tuple", source: 'export async function f() { await fetch("/", { headers: [["x", "y"]] }); }', code: "KLOG0020", line: 1, column: 35 },
+  { id: "data_stream", source: 'export async function f() { const r = await fetch("/"); return r.body; }', code: "KLOG0020", line: 1, column: 64 },
+  { id: "data_json_function", source: 'export async function f() { const r = await fetch("/"); return await r.json<() => string>(); }', code: "KLOG0020", line: 1, column: 70 },
+  { id: "data_invoke_map", source: 'import {invoke} from "@kiln/logic"; export async function f() { return await invoke<string, Map<string,string>, string>("x","x"); }', code: "KLOG0021", line: 1, column: 78 },
 ];

@@ -556,6 +556,10 @@ function analyzeSingleModule(
         if ((name === "KilnFetchResponse" || name === "KilnFetchHeaders") && !isDeclaredInCurrentFile(tsType)) {
           return { kind: "record", id: name, name, typeArgs: [], fields: [] };
         }
+        if ((name === "Response" || name === "Headers") && sym && isGlobalSymbol(sym, name)) {
+          const portable = name === "Response" ? "KilnFetchResponse" : "KilnFetchHeaders";
+          return { kind: "record", id: portable, name: portable, typeArgs: [], fields: [] };
+        }
 
         if (checker.isTupleType(tsType)) {
           const args = tsType.isTypeReference() ? checker.getTypeArguments(tsType as TypeReference) : [];
@@ -625,6 +629,13 @@ function analyzeSingleModule(
         if (stringIdx && checker.getPropertiesOfType(tsType).length === 0) {
           const valType = resolveType(stringIdx.valueType, node, visiting);
           return { kind: "dict", value: valType };
+        }
+
+        // Host objects in DOM declarations are opaque to the portable profile.
+        const hostFile = sym?.declarations[0]?.resolve()?.getSourceFile();
+        if (hostFile && program.isSourceFileDefaultLibrary(hostFile) &&
+            /(?:^|[\\/])lib\.dom(?:\.[\w.]+)?\.d\.ts$/.test(hostFile.fileName)) {
+          return { kind: "unknown" };
         }
 
         // Record / DTO
@@ -2205,16 +2216,28 @@ function analyzeSingleModule(
             const [url, init] = expr.arguments;
             const options = init ? checker.getTypeAtLocation(init) : undefined;
             const expected = init && ast.isObjectLiteralExpression(init) ? checker.getContextualType(init) : options;
-            const optionType = expected && init ? unwrapNullable(resolveType(expected, init)) : undefined;
-            const invalidProperty = init && options && checker.getPropertiesOfType(options).some(p => {
+            const optionMembers = expected?.isUnionType() ? expected.getTypes() : expected ? [expected] : [];
+            const optionTypeAllowed = optionMembers.length > 0 && optionMembers.every(type =>
+              !!(type.flags & TypeFlags.Undefined) || getSymbolName(type) === "KilnFetchInit");
+            const invalidProperty = optionTypeAllowed && init && options && checker.getPropertiesOfType(options).some(p => {
               if (!["method", "headers", "body"].includes(p.name)) return true;
-              const field = unwrapNullable(resolveType(checker.getTypeOfSymbolAtLocation(p, init), init));
-              return p.name === "headers"
-                ? field.kind !== "dict" && !ast.isObjectLiteralExpression(init)
-                : !isStringType(field);
+              const tsField = checker.getTypeOfSymbolAtLocation(p, init);
+              if (p.name === "headers") {
+                const members = tsField.isUnionType() ? tsField.getTypes() : [tsField];
+                return members.some(member => {
+                  if (member.flags & TypeFlags.Undefined) return false;
+                  const indexes = checker.getIndexInfosOfType(member);
+                  if (indexes.length) return indexes.some(index => !isStringType(resolveType(index.valueType, init)));
+                  return !isObjectLikeTsType(member) || checker.isArrayType(member) || checker.isTupleType(member) ||
+                    checker.getPropertiesOfType(member).some(header =>
+                      !isStringType(resolveType(checker.getTypeOfSymbolAtLocation(header, init), init)));
+                });
+              }
+              const members = tsField.isUnionType() ? tsField.getTypes() : [tsField];
+              return members.some(member => !(member.flags & (TypeFlags.StringLike | TypeFlags.Undefined)));
             });
-            if (!url || !isStringType(resolveType(checker.getTypeAtLocation(url), url)) || expr.arguments.length > 2 ||
-                (init && (optionType?.kind !== "record" || optionType.id !== "KilnFetchInit" || invalidProperty))) {
+            if (!url || !(checker.getTypeAtLocation(url).flags & TypeFlags.StringLike) || expr.arguments.length > 2 ||
+                (init && (!optionTypeAllowed || invalidProperty))) {
               report("KLOG0020", expr, "fetch requires a string URL and options limited to method, headers and string body.");
               return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
             }
@@ -2591,6 +2614,7 @@ function analyzeSingleModule(
       if (baseType.kind === "record" && baseType.id === "KilnFetchResponse" &&
           !["status", "ok", "headers"].includes(property)) {
         report("KLOG0020", expr, "Only status, ok and headers are supported response properties.");
+        return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
       }
       const type =
         baseType.kind === "settledResult" && property === "reason"

@@ -10,7 +10,11 @@ import {
 } from "@tanstack/solid-query";
 import { kilnCheckAbort, kilnThrowIfAborted, withAbort } from "./logic.ts";
 
-export { QueryClient as KilnQueryClient };
+export class KilnQueryClient extends QueryClient {
+  constructor() {
+    super({ defaultOptions: { queries: { gcTime: 300_000 } } });
+  }
+}
 
 type Context = QueryFunctionContext<string[]>;
 type PageContext<P> = QueryFunctionContext<string[], P>;
@@ -97,6 +101,7 @@ export async function kilnFetchNextPage<T, P>(
   const observer = new InfiniteQueryObserver(client, options);
   try {
     const result = await observer.fetchNextPage({ cancelRefetch: false, throwOnError: true });
+    if (!result.data) throw new Error("Infinite query did not return a page");
     return result.data;
   } finally {
     observer.destroy();

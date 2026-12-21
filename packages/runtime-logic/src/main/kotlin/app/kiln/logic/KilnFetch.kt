@@ -44,7 +44,10 @@ class KilnFetchResponse internal constructor(
 
 private val fetchClient = OkHttpClient.Builder().retryOnConnectionFailure(false).build()
 
-suspend fun kilnFetch(url: String, init: KilnFetchInit? = null): KilnFetchResponse {
+suspend fun kilnFetch(url: String, init: KilnFetchInit? = null): KilnFetchResponse =
+    fetchClient.fetch(url, init)
+
+internal suspend fun OkHttpClient.fetch(url: String, init: KilnFetchInit? = null): KilnFetchResponse {
     val inputMethod = init?.method ?: "GET"
     val upperMethod = inputMethod.uppercase(Locale.ROOT)
     require(upperMethod !in setOf("CONNECT", "TRACE", "TRACK")) { "Forbidden HTTP method" }
@@ -60,7 +63,7 @@ suspend fun kilnFetch(url: String, init: KilnFetchInit? = null): KilnFetchRespon
     ) ?: if (method in setOf("POST", "PUT", "PATCH", "PROPPATCH", "REPORT")) {
         ByteArray(0).toRequestBody()
     } else null
-    val call = fetchClient.newCall(request.method(method, body).build())
+    val call = newCall(request.method(method, body).build())
     return try {
         call.executeAsync().use { response ->
             val headers = response.headers.names()

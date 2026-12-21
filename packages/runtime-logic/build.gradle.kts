@@ -11,6 +11,7 @@ dependencies {
     api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
     implementation("com.squareup.okhttp3:okhttp-coroutines:5.5.1")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("com.squareup.okhttp3:mockwebserver3:5.5.1")
     implementation("com.soil-kt.soil:query-core:1.0.0-alpha15")
 }
 
