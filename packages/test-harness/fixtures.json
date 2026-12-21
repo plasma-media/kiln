@@ -2359,5 +2359,74 @@
         }
       ]
     }
+  },
+  {
+    "name": "negative-stack-behind-root",
+    "viewport": [
+      360,
+      640
+    ],
+    "root": {
+      "id": "root",
+      "style": {
+        "width": "240px",
+        "height": "120px",
+        "position": "relative"
+      },
+      "children": [
+        {
+          "id": "under",
+          "style": {
+            "position": "absolute",
+            "width": "100px",
+            "height": "40px",
+            "z-index": "-1",
+            "left": "0",
+            "top": "0"
+          }
+        }
+      ]
+    },
+    "probes": [
+      [
+        20,
+        20
+      ]
+    ]
+  },
+  {
+    "name": "negative-stack-inside-root-context",
+    "viewport": [
+      360,
+      640
+    ],
+    "root": {
+      "id": "root",
+      "style": {
+        "width": "240px",
+        "height": "120px",
+        "position": "relative",
+        "z-index": "0"
+      },
+      "children": [
+        {
+          "id": "under",
+          "style": {
+            "position": "absolute",
+            "width": "100px",
+            "height": "40px",
+            "z-index": "-1",
+            "left": "0",
+            "top": "0"
+          }
+        }
+      ]
+    },
+    "probes": [
+      [
+        20,
+        20
+      ]
+    ]
   }
 ]

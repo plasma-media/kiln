@@ -1483,6 +1483,44 @@
           70
         ]
       }
+    },
+    "negative-stack-behind-root": {
+      "rects": {
+        "root": [
+          0,
+          0,
+          240,
+          120
+        ],
+        "under": [
+          0,
+          0,
+          100,
+          40
+        ]
+      },
+      "hits": [
+        "root"
+      ]
+    },
+    "negative-stack-inside-root-context": {
+      "rects": {
+        "root": [
+          0,
+          0,
+          240,
+          120
+        ],
+        "under": [
+          0,
+          0,
+          100,
+          40
+        ]
+      },
+      "hits": [
+        "under"
+      ]
     }
   }
 }
