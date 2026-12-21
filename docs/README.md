@@ -5,6 +5,7 @@
 | Документ | Что |
 | --- | --- |
 | [decisions.md](decisions.md) | Решения владельца по Kiln |
+| [architecture.md](architecture.md) | Черновик архитектуры Kiln, контракты и план работ на согласовании |
 | [research/tsx-ui-compiler-2026-12.md](research/tsx-ui-compiler-2026-12.md) | Главное исследование: диалект TS, порт ядра, генерация Compose/DOM, проверки, Q1–Q6 |
 | [research/kiln-practice-2026-12.md](research/kiln-practice-2026-12.md) | Практика UI-компиляторов и рантаймов, проба tsrs/Oxc, варианты архитектуры |
 | [research/multiplatform-2026-12.md](research/multiplatform-2026-12.md) | Платформы и стеки: почему единая кодовая база UI и почему не RN/Flutter/WebView |
