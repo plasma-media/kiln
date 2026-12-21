@@ -183,7 +183,7 @@ const custom: Record<string, Match> = {
   "transform-function": (tokens, start) => grammar(
     "translate(<length-percent> [, <length-percent>]) | translateX(<length-percent>) | translateY(<length-percent>) | scale(<number> [, <number>]) | scaleX(<number>) | scaleY(<number>) | rotate(<angle>)",
   )(tokens, start),
-  "signed-time": atom(token => ["ms", "s"].includes(token.unit!) && Number.isFinite(token.value)),
+  "signed-time": atom(token => ["ms", "s"].includes(token.unit!) && Number.isFinite(token.value! * (token.unit === "s" ? 1000 : 1))),
   easing: (tokens, start) => grammar(
     "linear | ease | ease-in | ease-out | ease-in-out | cubic-bezier(<fraction>, <number>, <fraction>, <number>)",
   )(tokens, start),
@@ -208,11 +208,11 @@ function typeMatch(type: string): Match {
   return grammar(pattern.split(";")[0]);
 }
 
-export function animationParts(item: Token[], names: string[]): Token[] {
+export function animationParts(item: Token[]): (Token | undefined)[] {
   const grammars = ["<keyframes-name>", "<time>", "<easing>", "<signed-time>",
     "<nonnegative-number> | infinite", "normal | reverse | alternate | alternate-reverse",
     "none | forwards | backwards | both", "running | paused"];
-  return names.map((_, index) => matches(grammars[index], item.slice(0, 1)) ? item.shift()! : undefined) as Token[];
+  return grammars.map(pattern => matches(pattern, item.slice(0, 1)) ? item.shift() : undefined);
 }
 
 export function validBackground(tokens: Token[]): boolean {

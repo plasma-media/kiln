@@ -11,6 +11,7 @@ export interface CssValue {
   measurements: Measurement[];
   tokens: string[];
   position: { line: number; column: number };
+  animationNames?: (string | null)[];
   cost: "normal" | "expensive";
   span: Range;
 }
@@ -75,19 +76,22 @@ function mediaMatches(media: MediaCondition, context: MatchContext): boolean {
   return size !== undefined && (media.feature.startsWith("min-") ? size >= value : size <= value);
 }
 
-export function cascade(module: CssModule, context: MatchContext): Record<string, CssValue> {
+export function cascade(sheet: CssModule | CssIr, context: MatchContext): Record<string, CssValue> {
+  const project = "modules" in sheet;
+  const modules = project ? sheet.modules : [sheet];
   const priority = [...statePriority].reverse();
-  const candidates = module.rules.flatMap(rule => rule.media.every(media => mediaMatches(media, context))
+  const candidates = modules.flatMap((module, moduleOrder) => module.rules.flatMap(rule => rule.media.every(media => mediaMatches(media, context))
     && (context.starting || rule.phase !== "starting")
-    ? rule.selectors.filter(selector => context.classes.includes(selector.className) &&
+    ? rule.selectors.filter(selector => context.classes.includes(project ? selector.scoped : selector.className) &&
       (selector.state === "base" || (context.leaving ? selector.state === presenceState
         : context.states?.includes(selector.state) && selector.state !== presenceState)))
-      .map(selector => ({ selector, rule })) : []);
+      .map(selector => ({ selector, rule, moduleOrder })) : []));
   candidates.sort((a, b) => Number(a.rule.phase === "starting") - Number(b.rule.phase === "starting")
     || Number(a.selector.state === presenceState) - Number(b.selector.state === presenceState)
     || priority.indexOf(a.selector.state) - priority.indexOf(b.selector.state)
     || a.selector.specificity[0] - b.selector.specificity[0]
     || a.selector.specificity[1] - b.selector.specificity[1]
+    || a.moduleOrder - b.moduleOrder
     || a.rule.sourceOrder - b.rule.sourceOrder);
   return Object.fromEntries(candidates.flatMap(({ rule }) => Object.entries(rule.declarations)));
 }
@@ -132,10 +136,11 @@ export function motion(declarations: Record<string, CssValue>, keyframes: Keyfra
     }
   });
   const animations = list("animation-name", true).flatMap((name, index): Animation[] => {
-    const definition = keyframes.find(entry => entry.name === name);
+    const scoped = declarations["animation-name"]?.animationNames?.[index];
+    const definition = keyframes.find(entry => scoped ? entry.scoped === scoped : entry.name === name);
     if (!definition) return [];
     const count = item("animation-iteration-count", index);
-    return [{ name, durationMs: clock("animation-duration", index), delayMs: clock("animation-delay", index),
+    return [{ name: definition.name, durationMs: clock("animation-duration", index), delayMs: clock("animation-delay", index),
       easing: item("animation-timing-function", index), iterations: count === "infinite" ? count : Number(count),
       direction: item("animation-direction", index), fillMode: item("animation-fill-mode", index),
       playState: item("animation-play-state", index), frames: definition.frames }];

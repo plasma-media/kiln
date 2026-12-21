@@ -1,5 +1,5 @@
 import { presenceState, statePriority, type CssIr, type CssValue, type StyleRule } from "./model.ts";
-import { dialect } from "./spec.ts";
+import { dialect, properties } from "./spec.ts";
 import { display } from "./normalize.ts";
 import { split, tokenize } from "./syntax.ts";
 
@@ -42,9 +42,12 @@ export function emitCssWithMap(ir: CssIr, sourcesContent: Record<string, string>
     const animationNames = new Map(module.keyframes.map(entry => [entry.name, entry.scoped]));
     function declarations(values: Record<string, CssValue>, indent: string) {
       for (const [name, value] of Object.entries(values)) {
-        const css = name === "animation-name" && !dialect.cascade.globalValues.includes(value.css)
-          ? split(tokenize(value.css), ",").map(tokens => animationNames.get(tokens[0].text) ?? display(tokens, true)).join(", ")
-          : value.css;
+        const initial = properties[name].initial as string;
+        const normalized = value.css === "initial" || (value.css === "unset" && !properties[name].inherits)
+          ? initial : value.css;
+        const css = name === "animation-name" && !dialect.cascade.globalValues.includes(normalized)
+          ? split(tokenize(normalized), ",").map(tokens => animationNames.get(tokens[0].text) ?? display(tokens, true)).join(", ")
+          : normalized;
         line(`${indent}${name}: ${css};`, source, value);
       }
     }

@@ -93,3 +93,28 @@ test("gradient preambles are optional and require a comma when present", () => {
   const { diagnostics } = compileCss([{ file: "a.module.css", source }]);
   assert.deepEqual(diagnostics.map(({ code }) => code), ["KCSS0002"]);
 });
+
+test("sheet order breaks cascade ties and animation names stay private to each module", () => {
+  const { ir, diagnostics } = compileCss([
+    { file: "one.module.css", source: "@keyframes Pulse { to { opacity: 0; } } .a { width: 10px; animation: Pulse 1s; }" },
+    { file: "two.module.css", source: "@keyframes Pulse { to { opacity: 1; } } .b { width: 20px; animation: Pulse 2s; }" },
+  ]);
+  assert.deepEqual(diagnostics, []);
+  const [one, two] = ir.modules;
+  for (const classes of [[two.classes.b, one.classes.a], [one.classes.a, two.classes.b]]) {
+    const computed = cascade(ir, { classes });
+    assert.equal(computed.width.css, "20px");
+    const [animation] = motion(computed, [...one.keyframes, ...two.keyframes]).animations;
+    assert.equal(animation.durationMs, 2000);
+    assert.equal(animation.frames[0].declarations.opacity.css, "1");
+  }
+  assert.notEqual(one.keyframes[0].scoped, two.keyframes[0].scoped);
+});
+
+test("DOM CSS golden for one local class and a window-dependent state", () => {
+  const file = "a.module.css";
+  const source = ".a { width: 12px; } @media (min-width: 500px) { .a:focus-visible { width: 20px; } }";
+  const { ir, diagnostics } = compileCss([{ file, source }]);
+  assert.deepEqual(diagnostics, []);
+  assert.equal(emitCss(ir), readFileSync(new URL("./scoped.golden.css", import.meta.url), "utf8"));
+});

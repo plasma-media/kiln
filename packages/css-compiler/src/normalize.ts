@@ -6,6 +6,16 @@ import { split, tokenize, type Token } from "./syntax.ts";
 const canonical = new Map(["currentColor", "translateX", "translateY", "scaleX", "scaleY", "Inter"]
   .map(word => [word.toLowerCase(), word]));
 
+function serializeIdent(name: string): string {
+  return Array.from(name, (char, index) => {
+    if (index === 0 && /[0-9]/.test(char) || index === 1 && name.startsWith("-") && /[0-9]/.test(char)
+      || !/^[\w\u0080-\u{10ffff}-]$/u.test(char)) {
+      return `\\${char.codePointAt(0)!.toString(16)} `;
+    }
+    return char;
+  }).join("");
+}
+
 export function display(tokens: Token[], preserveNames = false): string {
   let result = "";
   for (const token of tokens) {
@@ -15,7 +25,7 @@ export function display(tokens: Token[], preserveNames = false): string {
       : token.kind === "string" ? word === "inter" ? "Inter" : JSON.stringify(token.text)
       : token.kind === "group" ? token.text === "(" ? `(${display(token.children!)})`
         : `${canonical.get(word) ?? word}(${display(token.children!)})`
-      : token.kind === "ident" && preserveNames ? token.text : canonical.get(word) ?? word;
+      : token.kind === "ident" && preserveNames ? word === "none" ? "none" : serializeIdent(token.text) : canonical.get(word) ?? word;
     const space = result && ![",", ";"].includes(text);
     result += (space ? " " : "") + text;
   }
@@ -83,7 +93,7 @@ export function expand(property: string, spec: Property, tokens: Token[]): Recor
       if (value === "none") return { ...initial };
       const layers = split(tokens, ",").map(layer => {
         if (spec.expansion === "animation") {
-          const [name, duration, easing, delay, ...rest] = animationParts(layer, names);
+          const [name, duration, easing, delay, ...rest] = animationParts(layer);
           return [name, duration, delay, easing, ...rest];
         }
         const [target, duration, optional, delay] = layer;
@@ -91,7 +101,7 @@ export function expand(property: string, spec: Property, tokens: Token[]): Recor
         return [target, duration, easing ? delay : optional, easing ? optional : undefined];
       });
       return assign(names.map((name, index) => layers.map(layer =>
-        layer[index] ? display([layer[index]], name === "animation-name") : initial[name]).join(", ")));
+        layer[index] ? display([layer[index]!], name === "animation-name") : initial[name]).join(", ")));
     }
     default: throw new Error(`Unknown CSS shorthand: ${property}`);
   }

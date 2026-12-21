@@ -57,6 +57,12 @@ function declarations(body: Token[]) {
   }));
 }
 
+function important(tokens: Token[]): Range | undefined {
+  const index = tokens.findIndex((token, index) => token.kind === "punct" && token.text === "!" &&
+    keyword(tokens[index + 1]) === "important");
+  if (index !== -1) return { start: tokens[index].start, end: tokens[index + 1].end };
+}
+
 const rootSelector = (rule: Rule) => rule.head.length === 2 && rule.head[0].text === ":" &&
   keyword(rule.head[1]) === "root" && !rule.head[1].gap;
 
@@ -82,7 +88,9 @@ export function compileCss(inputs: CssInput[], theme: Theme = {}): { ir: CssIr; 
         continue;
       }
       for (const { name, colon, value, range } of declarations(rule.body)) {
-        if (name.kind !== "ident" || !name.text.startsWith("--") || name.text.length <= 2) {
+        const priority = important(value);
+        if (priority) emit(input, "KCSS0005", {}, priority);
+        else if (name.kind !== "ident" || !name.text.startsWith("--") || name.text.length <= 2) {
           emit(input, "KCSS0001", { property: name.text }, name);
         } else if (colon?.text !== ":" || !value.length || value.some(token => token.text === "!" || token.text === "{")) {
           emit(input, "KCSS0012", {}, range);
@@ -96,7 +104,7 @@ export function compileCss(inputs: CssInput[], theme: Theme = {}): { ir: CssIr; 
   const modules = sheets.map(({ input, sheet }) => {
     const report = (code: CssCode, args: Record<string, string>, range: Range) => emit(input, code, args, range);
     const module: CssModule = { file: input.file, classes: Object.create(null), rules: [], keyframes: [] };
-    const motionUses: { names: string[]; span: Range; rule: StyleRule }[] = [];
+    const motionUses: CssValue[] = [];
     function resolve(tokens: Token[], refs: Set<string>, chain: string[] = [], origin?: Range): Token[] | undefined {
       const result: Token[] = [];
       for (const token of tokens) {
@@ -146,10 +154,9 @@ export function compileCss(inputs: CssInput[], theme: Theme = {}): { ir: CssIr; 
           continue;
         }
         const property = keyword(name)!;
-        const importantIndex = value.findIndex((token, index) => token.kind === "punct" && token.text === "!" &&
-          keyword(value[index + 1]) === "important");
-        if (importantIndex !== -1) {
-          report("KCSS0005", {}, { start: value[importantIndex].start, end: value[importantIndex + 1].end });
+        const priority = important(value);
+        if (priority) {
+          report("KCSS0005", {}, priority);
           continue;
         }
         const isClamp = ["-webkit-box-orient", "-webkit-line-clamp"].includes(property)
@@ -308,16 +315,18 @@ export function compileCss(inputs: CssInput[], theme: Theme = {}): { ir: CssIr; 
         module.rules.push(style);
         const animation = normalized.declarations["animation-name"];
         if (animation && !dialect.cascade.globalValues.includes(animation.css)) {
-          motionUses.push({ names: split(tokenize(animation.css), ",").map(tokens => tokens[0].text),
-            span: animation.span, rule: style });
+          motionUses.push(animation);
         }
       }
     }
     visit(sheet);
+    const keyframeIds = new Map(module.keyframes.map(frame => [frame.name, frame.scoped]));
     for (const use of motionUses) {
-      if (use.names.some(name => name !== "none" && !module.keyframes.some(entry => entry.name === name))) {
+      const names = split(tokenize(use.css), ",").map(tokens => tokens[0].text);
+      if (names.some(name => name !== "none" && !keyframeIds.has(name))) {
         report("KCSS0008", { property: "animation-name", reason: "unknown-keyframes" }, use.span);
       }
+      use.animationNames = names.map(name => keyframeIds.get(name) ?? null);
     }
     for (const rule of module.rules) {
       if (!Object.keys(rule.declarations).some(name => /^(?:transition|animation)-/.test(name))) continue;
