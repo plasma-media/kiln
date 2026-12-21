@@ -19,7 +19,9 @@ import soil.query.QueryCache
 import soil.query.QueryId
 import soil.query.QueryState
 import soil.query.core.getOrNull
-import kotlin.time.Duration.Companion.milliseconds
+import kotlin.math.ceil
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
 data class KilnQueryContext(val queryKey: MutableList<Any?>)
@@ -68,13 +70,22 @@ fun <T, P> infiniteQueryOptions(options: KilnInfiniteOptions<T, P>) = options
 fun <V, T> mutationOptions(options: KilnMutationOptions<V, T>) = options
 
 /** Active entries own all work for their key. Soil holds the inactive entries and their TTLs. */
-class KilnQueryClient : AutoCloseable {
+class KilnQueryClient(idleCapacity: Int = DEFAULT_IDLE_CAPACITY) : AutoCloseable {
+    init {
+        require(idleCapacity > 0) { "idleCapacity must be positive" }
+    }
+
     private val monitor = Any()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val epoch = TimeSource.Monotonic.markNow()
     private val active = mutableMapOf<List<Any?>, Entry>()
-    private val idle = QueryCache()
+    private val idle = QueryCache(capacity = idleCapacity)
     private var closed = false
+
+    private class FetchTask(
+        val deferred: Deferred<Any?>,
+        var supersededBy: FetchTask? = null,
+    )
 
     private class Entry {
         val state = MutableStateFlow(KilnQueryState<Any?>())
@@ -82,7 +93,8 @@ class KilnQueryClient : AutoCloseable {
         var invalidated = false
         var visitors = 0
         var retention = -1.0
-        var task: Deferred<Any?>? = null
+        var expiresAt = Double.POSITIVE_INFINITY
+        var task: FetchTask? = null
         var restore: KilnQueryState<Any?>? = null
         var observers = linkedMapOf<Any, Request>()
     }
@@ -109,8 +121,14 @@ class KilnQueryClient : AutoCloseable {
 
     private fun id(key: List<Any?>) = QueryId<Entry>("kiln", key)
 
-    private fun idleEntry(key: List<Any?>): Entry? =
-        idle[id(key)]?.reply?.getOrNull() as? Entry
+    private fun idleEntry(key: List<Any?>): Entry? {
+        val entry = idle[id(key)]?.reply?.getOrNull() as? Entry ?: return null
+        if (now() >= entry.expiresAt) {
+            idle.delete(id(key))
+            return null
+        }
+        return entry
+    }
 
     private fun activate(key: List<Any?>): Entry {
         check(!closed) { "Query client is closed" }
@@ -126,23 +144,34 @@ class KilnQueryClient : AutoCloseable {
         if (entry.task != null) cancelFetch(entry)
         active.remove(key)
         if (entry.retention > 0) {
-            idle.set(id(key), QueryState.success(entry), entry.retention.milliseconds)
+            // Soil's TimeBasedCache truncates Duration via inWholeSeconds; round Soil's TTL up to
+            // at least 1s so sub-second gcTime is not evicted immediately, and enforce exact ms expiry
+            // via entry.expiresAt in idleEntry() and trimMemory(critical = false).
+            entry.expiresAt = if (entry.retention.isFinite()) now() + entry.retention else Double.POSITIVE_INFINITY
+            val soilTtl = if (!entry.retention.isFinite()) {
+                Duration.INFINITE
+            } else {
+                ceil(entry.retention / 1000.0).toLong().coerceAtLeast(1L).seconds
+            }
+            idle.set(id(key), QueryState.success(entry), soilTtl)
         }
     }
 
-    private fun cancelFetch(entry: Entry) {
-        val task = entry.task ?: return
+    private fun cancelFetch(entry: Entry): FetchTask? {
+        val task = entry.task ?: return null
         entry.task = null
         entry.restore?.let { entry.state.value = it }
         entry.restore = null
-        task.cancel()
+        task.deferred.cancel()
+        return task
     }
 
     private fun isFresh(entry: Entry, request: Request): Boolean =
-        entry.updatedAt != Double.NEGATIVE_INFINITY && !entry.invalidated &&
+        entry.state.value.status != "error" &&
+            entry.updatedAt != Double.NEGATIVE_INFINITY && !entry.invalidated &&
             now() - entry.updatedAt < (request.staleTime ?: 0.0)
 
-    private fun start(entry: Entry, request: Request, force: Boolean, defaultRetry: Int): Deferred<Any?>? {
+    private fun start(entry: Entry, request: Request, force: Boolean, defaultRetry: Int): FetchTask? {
         entry.task?.let { return it }
         val previous = entry.state.value
         if (!force && isFresh(entry, request)) return null
@@ -152,8 +181,8 @@ class KilnQueryClient : AutoCloseable {
             error = if (entry.updatedAt == Double.NEGATIVE_INFINITY) null else previous.error,
             isFetching = true,
         )
-        lateinit var task: Deferred<Any?>
-        task = scope.async(start = CoroutineStart.LAZY) {
+        lateinit var task: FetchTask
+        val deferred = scope.async(start = CoroutineStart.LAZY) {
             try {
                 val data = attempt(request, previous.data, defaultRetry)
                 currentCoroutineContext().ensureActive()
@@ -183,8 +212,9 @@ class KilnQueryClient : AutoCloseable {
                 throw error
             }
         }
+        task = FetchTask(deferred)
         entry.task = task
-        task.start()
+        deferred.start()
         return task
     }
 
@@ -219,7 +249,21 @@ class KilnQueryClient : AutoCloseable {
             Triple(entry, start(entry, request, force, defaultRetry = 0), entry.state.value.data)
         }
         try {
-            return if (task == null) current else task.await()
+            var currentTask = task
+            var result = current
+            while (currentTask != null) {
+                try {
+                    result = currentTask.deferred.await()
+                    break
+                } catch (error: CancellationException) {
+                    currentCoroutineContext().ensureActive()
+                    val next = synchronized(monitor) {
+                        if (closed) null else currentTask.supersededBy
+                    } ?: throw error
+                    currentTask = next
+                }
+            }
+            return result
         } finally {
             synchronized(monitor) {
                 entry.visitors--
@@ -281,11 +325,13 @@ class KilnQueryClient : AutoCloseable {
                 if (!matches(key, prefix, exact)) return@mapNotNull null
                 entry.invalidated = true
                 val observed = entry.observers.values.lastOrNull { it.enabled != false } ?: return@mapNotNull null
-                if (entry.updatedAt != Double.NEGATIVE_INFINITY) cancelFetch(entry)
-                start(entry, observed, force = true, defaultRetry = 3)
+                val superseded = if (entry.updatedAt != Double.NEGATIVE_INFINITY) cancelFetch(entry) else null
+                val started = start(entry, observed, force = true, defaultRetry = 3)
+                if (superseded != null && started != null) superseded.supersededBy = started
+                started
             }
         }
-        for (task in tasks) ignoreQueryError { task.await() }
+        for (task in tasks) ignoreQueryError { task.deferred.await() }
     }
 
     private fun matches(key: List<*>, prefix: List<Any?>, exact: Boolean): Boolean =
@@ -295,6 +341,12 @@ class KilnQueryClient : AutoCloseable {
     fun <T> getQueryData(queryKey: List<Any?>): T? = synchronized(monitor) {
         val key = normalize(queryKey)
         (active[key] ?: idleEntry(key))?.state?.value?.data as T?
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    fun <T> peekState(queryKey: List<Any?>): KilnQueryState<T> = synchronized(monitor) {
+        val key = normalize(queryKey)
+        (active[key] ?: idleEntry(key))?.state?.value as? KilnQueryState<T> ?: KilnQueryState()
     }
 
     fun <T> setQueryData(queryKey: List<Any?>, data: T): T {
@@ -345,16 +397,44 @@ class KilnQueryClient : AutoCloseable {
     fun <T, P> observeInfinite(options: KilnInfiniteOptions<T, P>): Flow<KilnQueryState<KilnInfiniteData<T, P>>> =
         observe(options.request(next = false))
 
-    fun trimMemory() = synchronized(monitor) { idle.clear() }
+    /**
+     * Releases inactive cache entries according to memory pressure.
+     * When [critical] is false (e.g. TRIM_MEMORY_UI_HIDDEN / moderate pressure), only expired
+     * inactive entries are evicted; valid cached entries remain available.
+     * When [critical] is true (critical pressure or onLowMemory), all inactive entries are cleared.
+     * Active observed entries are never dropped.
+     */
+    fun trimMemory(critical: Boolean = true) = synchronized(monitor) {
+        if (critical) {
+            idle.clear()
+        } else {
+            val current = now()
+            idle.keys.toList().forEach { key ->
+                val entry = idle[key]?.reply?.getOrNull() as? Entry
+                if (entry != null && current >= entry.expiresAt) idle.delete(key)
+            }
+            idle.evict()
+        }
+    }
 
     override fun close() {
         synchronized(monitor) {
             closed = true
-            active.values.forEach(::cancelFetch)
+            active.values.forEach { cancelFetch(it) }
             active.clear()
             idle.clear()
             scope.cancel()
         }
+    }
+
+    companion object {
+        /**
+         * Default inactive cache capacity sized for Plasma TV Home + navigation:
+         * 15 TMDB catalog rows (8 main + 7 genre in TmdbCatalogProvider.SECTIONS) + 4 local rows
+         * (continue watching, recommendations, up next, favorites) with multi-page fetches
+         * plus opened detail/season/filter queries without silent eviction.
+         */
+        const val DEFAULT_IDLE_CAPACITY = 256
     }
 
     private suspend fun ignoreQueryError(action: suspend () -> Unit) {

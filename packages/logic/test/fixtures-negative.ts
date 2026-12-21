@@ -79,5 +79,9 @@ export const NEGATIVE_FIXTURES: NegativeFixture[] = [
   { id: "data_headers_tuple", source: 'export async function f() { await fetch("/", { headers: [["x", "y"]] }); }', code: "KLOG0020", line: 1, column: 35 },
   { id: "data_stream", source: 'export async function f() { const r = await fetch("/"); return r.body; }', code: "KLOG0020", line: 1, column: 64 },
   { id: "data_json_function", source: 'export async function f() { const r = await fetch("/"); return await r.json<() => string>(); }', code: "KLOG0020", line: 1, column: 70 },
+  { id: "data_headers_foreach", source: 'export async function f() { const r = await fetch("/"); r.headers.forEach(() => {}); }', code: "KLOG0020", line: 1, column: 57 },
+  { id: "data_headers_entries", source: 'export async function f() { const r = await fetch("/"); return r.headers.entries(); }', code: "KLOG0020", line: 1, column: 64 },
+  { id: "data_headers_append", source: 'export async function f() { const r = await fetch("/"); r.headers.append("x", "y"); }', code: "KLOG0020", line: 1, column: 57 },
+  { id: "data_init_var_invalid", source: 'export async function f() { const opts = { method: "POST", credentials: "include" }; await fetch("/", opts); }', code: "KLOG0020", line: 1, column: 92 },
   { id: "data_invoke_map", source: 'import {invoke} from "@kiln/logic"; export async function f() { return await invoke<string, Map<string,string>, string>("x","x"); }', code: "KLOG0021", line: 1, column: 78 },
 ];

@@ -2245,26 +2245,34 @@ function analyzeSingleModule(
           if (info.builtin === "fetch") {
             const [url, init] = expr.arguments;
             const options = init ? checker.getTypeAtLocation(init) : undefined;
-            const expected = init && ast.isObjectLiteralExpression(init) ? checker.getContextualType(init) : options;
-            const optionMembers = expected?.isUnionType() ? expected.getTypes() : expected ? [expected] : [];
-            const optionTypeAllowed = optionMembers.length > 0 && optionMembers.every(type =>
-              !!(type.flags & TypeFlags.Undefined) || getSymbolName(type) === "KilnFetchInit");
-            const invalidProperty = optionTypeAllowed && init && options && checker.getPropertiesOfType(options).some(p => {
-              if (!["method", "headers", "body"].includes(p.name)) return true;
-              const tsField = checker.getTypeOfSymbolAtLocation(p, init);
-              if (p.name === "headers") {
+            const optionMembers = options?.isUnionType() ? options.getTypes() : options ? [options] : [];
+            const optionTypeAllowed = optionMembers.length > 0 && optionMembers.every(type => {
+              if (type.flags & TypeFlags.Undefined) return true;
+              if (getSymbolName(type) === "KilnFetchInit") return true;
+              if (!isObjectLikeTsType(type) || checker.isArrayType(type) || checker.isTupleType(type)) return false;
+              if (checker.getSignaturesOfType(type, 0).length > 0 || checker.getSignaturesOfType(type, 1).length > 0) return false;
+              if (checker.getIndexInfosOfType(type).length > 0) return false;
+              return true;
+            });
+            const invalidProperty = optionTypeAllowed && init && options && optionMembers.some(member => {
+              if (member.flags & TypeFlags.Undefined) return false;
+              return checker.getPropertiesOfType(member).some(p => {
+                if (!["method", "headers", "body"].includes(p.name)) return true;
+                const tsField = checker.getTypeOfSymbolAtLocation(p, init);
+                if (p.name === "headers") {
+                  const members = tsField.isUnionType() ? tsField.getTypes() : [tsField];
+                  return members.some(headerMember => {
+                    if (headerMember.flags & TypeFlags.Undefined) return false;
+                    const indexes = checker.getIndexInfosOfType(headerMember);
+                    if (indexes.length) return indexes.some(index => !isStringType(resolveType(index.valueType, init)));
+                    return !isObjectLikeTsType(headerMember) || checker.isArrayType(headerMember) || checker.isTupleType(headerMember) ||
+                      checker.getPropertiesOfType(headerMember).some(header =>
+                        !isStringType(resolveType(checker.getTypeOfSymbolAtLocation(header, init), init)));
+                  });
+                }
                 const members = tsField.isUnionType() ? tsField.getTypes() : [tsField];
-                return members.some(member => {
-                  if (member.flags & TypeFlags.Undefined) return false;
-                  const indexes = checker.getIndexInfosOfType(member);
-                  if (indexes.length) return indexes.some(index => !isStringType(resolveType(index.valueType, init)));
-                  return !isObjectLikeTsType(member) || checker.isArrayType(member) || checker.isTupleType(member) ||
-                    checker.getPropertiesOfType(member).some(header =>
-                      !isStringType(resolveType(checker.getTypeOfSymbolAtLocation(header, init), init)));
-                });
-              }
-              const members = tsField.isUnionType() ? tsField.getTypes() : [tsField];
-              return members.some(member => !(member.flags & (TypeFlags.StringLike | TypeFlags.Undefined)));
+                return members.some(fieldMember => !(fieldMember.flags & (TypeFlags.StringLike | TypeFlags.Undefined)));
+              });
             });
             const urlType = url && checker.getTypeAtLocation(url);
             if (!urlType || (urlType.flags & (TypeFlags.Any | TypeFlags.Never)) ||
@@ -2525,14 +2533,20 @@ function analyzeSingleModule(
             type: resolveType(checker.getTypeAtLocation(expr), expr), span: spanOf(expr),
           };
         }
-        const args = expr.arguments.map(a => lowerExpr(a));
-        const retType = resolveType(checker.getTypeAtLocation(expr), expr);
-        if (baseType.kind === "record" && baseType.id === "KilnFetchHeaders" && ["get", "has"].includes(method)) {
+        if (baseType.kind === "record" && baseType.id === "KilnFetchHeaders") {
+          if (optional || !["get", "has"].includes(method)) {
+            report("KLOG0020", expr, "Only headers.get(name) and headers.has(name) are supported.");
+            return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+          }
+          const args = expr.arguments.map(a => lowerExpr(a));
+          const retType = resolveType(checker.getTypeAtLocation(expr), expr);
           return {
             kind: "methodCall", object: obj, optional, method, receiverKind: "record", args,
             effects: { async: false, canThrow: false, cancellable: false }, type: retType, span: spanOf(expr),
           };
         }
+        const args = expr.arguments.map(a => lowerExpr(a));
+        const retType = resolveType(checker.getTypeAtLocation(expr), expr);
 
         if (baseType.kind === "promise" && (method === "then" || method === "catch" || method === "finally")) {
           report("KLOG0015", expr, `Operation ${method}() is not supported for type Promise; use await and try/catch.`);
