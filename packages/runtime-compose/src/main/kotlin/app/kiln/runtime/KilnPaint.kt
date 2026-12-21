@@ -17,6 +17,8 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.clipPath
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.min
 
 data class KilnCorners(
@@ -95,17 +97,18 @@ data class KilnPaint(
                     shadow.blur * density / 2 * 1.7320508f, android.graphics.BlurMaskFilter.Blur.NORMAL,
                 )
             }
-            Triple(shadow, path.asAndroidPath(), paint)
+            CachedShadow(shadow, path.asAndroidPath(), paint, density)
         }
         fun androidx.compose.ui.graphics.drawscope.DrawScope.drawShadows(inset: Boolean) {
-            for ((shadow, path, paint) in shadowLayers) {
+            for (layer in shadowLayers) {
+                val shadow = layer.shadow
                 if (shadow.inset != inset) continue
                 clipPath(if (inset) innerOutline else outline, if (inset) ClipOp.Intersect else ClipOp.Difference) {
                     drawIntoCanvas {
                         val canvas = it.nativeCanvas
                         val restore = canvas.save()
                         canvas.translate(shadow.x * density, shadow.y * density)
-                        canvas.drawPath(path, paint)
+                        layer.draw(canvas)
                         canvas.restoreToCount(restore)
                     }
                 }
@@ -156,6 +159,37 @@ data class KilnPaint(
                 }
             }
         }
+    }
+}
+
+// BlurMaskFilter needs a software canvas. Store the result in the draw cache, then
+// composite it on either a hardware or a software canvas.
+private class CachedShadow(
+    val shadow: KilnShadow,
+    private val path: android.graphics.Path,
+    private val paint: android.graphics.Paint,
+    density: Float,
+) {
+    private val bounds = android.graphics.RectF().also { path.computeBounds(it, true) }
+    private val pad = ceil(shadow.blur * density * 2 + 1)
+    private val left = floor(bounds.left - pad)
+    private val top = floor(bounds.top - pad)
+    private val bitmap = if (shadow.blur > 0) {
+        android.graphics.Bitmap.createBitmap(
+            (ceil(bounds.right + pad) - left).toInt(),
+            (ceil(bounds.bottom + pad) - top).toInt(),
+            android.graphics.Bitmap.Config.ARGB_8888,
+        ).also { image ->
+            image.density = android.graphics.Bitmap.DENSITY_NONE
+            android.graphics.Canvas(image).apply {
+                translate(-left, -top)
+                drawPath(path, paint)
+            }
+        }
+    } else null
+
+    fun draw(canvas: android.graphics.Canvas) {
+        if (bitmap == null) canvas.drawPath(path, paint) else canvas.drawBitmap(bitmap, left, top, null)
     }
 }
 
