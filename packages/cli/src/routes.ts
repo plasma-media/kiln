@@ -59,7 +59,8 @@ export function createRouter(browser = window, options) {
       "export function href(destination: RouteDestination): string;",
       "export function createRouter(browser?: Window, options?: Parameters<typeof createBrowserRouter>[2]): Router;", "",
     ].join("\n"));
-    outputs.set("route-components.tsx", `import { Show } from "solid-js";
+    outputs.set("route-components.tsx", `import { Show, onCleanup } from "solid-js";
+import { setKilnActiveRouter } from "@plasma-media/kiln-runtime-web";
 import { screens } from "./index.tsx";
 import { href, routes, type RouteDestination, type Router } from "./routes.mjs";
 import type { JSX } from "@solidjs/web";
@@ -73,6 +74,8 @@ export function RouteLink(props: { destination: RouteDestination; router: Router
 }
 
 export function RouteOutlet(props: { router: Router }) {
+  setKilnActiveRouter(props.router);
+  onCleanup(() => setKilnActiveRouter(undefined));
   return <Show when={props.router.entry()} keyed>{entry => {
     const route = routes.find(candidate => candidate.path === entry.destination.to);
     if (!route) return null;

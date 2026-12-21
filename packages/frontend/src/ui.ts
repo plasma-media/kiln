@@ -9,16 +9,25 @@ import type { Diagnostic } from "./index.ts";
 
 export const primitiveTags = {
   Box: "div", Text: "span", Image: "img", Button: "button", Input: "input",
-  Scroll: "div", Overlay: "div", FocusGroup: "div",
+  Scroll: "div", VirtualList: "div", Overlay: "div", FocusGroup: "div",
 } as const;
-export const flowTags = ["Show", "Switch", "Match", "For"] as const;
+export const flowTags = ["Show", "Switch", "Match", "For", "Loading", "Errored"] as const;
 export const reactiveNames = ["createSignal", "createMemo", "untrack", "flush", "createEffect", "onCleanup", "omit", "merge"];
+export const uiHookNames = [
+  "useQuery", "useInfiniteQuery", "useTranslation",
+  "useNavigate", "useGoBack", "useBackHandler", "useRouteParams", "useRouteContext",
+];
+const kotlinId = (name: string) => Array.from(name, char => /[a-zA-Z0-9]/.test(char)
+  ? char : `_${char.codePointAt(0)!.toString(16)}_`).join("");
 const commonAttrs = ["id", "title", "class", "ref", "onFocus", "onBlur"];
 const attributes: Record<string, readonly string[]> = {
   Box: [], Text: ["heading"], Image: ["src", "alt"], Button: ["disabled", "onClick"],
   Input: ["value", "placeholder", "disabled", "onInput", "onSubmit"],
-  Scroll: ["direction"], Overlay: ["modal"], FocusGroup: [],
+  Scroll: ["direction"],
+  VirtualList: ["items", "keyed", "contentType", "direction", "itemSize", "estimatedItemSize", "overscan", "prefetch", "anchorKey", "onAnchorChange", "onReachEnd", "onVisibleKeys", "fallback"],
+  Overlay: ["modal"], FocusGroup: [],
   Show: ["when", "keyed", "fallback"], Switch: ["fallback"], Match: ["when"], For: ["each", "keyed", "fallback"],
+  Loading: ["when", "keepPrevious", "fallback"], Errored: ["error", "onReset", "fallback"],
 };
 
 export type UiDiagnosticCode = "K126" | "K127" | "K128" | "K201";
@@ -86,6 +95,7 @@ export function lowerUi(
   let propBinding: number | undefined;
   let currentProps: UiProp[] = [];
   const projections = new Map<number, Map<string, LogicExpr>>();
+  const translationBindings = new Map<number, { varName: string; namespace: string }>();
   const primitiveDeclaration = (path?: string) => path && path.endsWith(".d.ts") &&
     (path.includes("/kiln-primitives/") || path.includes("/primitives/"));
   const edit = (node: ast.Node, text: string) => edits.push({ ...span(node), text });
@@ -198,8 +208,8 @@ export function lowerUi(
         key === "class" && category === "primitive" ? classes(init.expression, lowering) : value(init.expression, lowering);
       else if (jsx(init)) props[key] = { kind: "node", node: tree(init, lowering) };
     }
-    if (category === "flow" && name === "For") {
-      const each = props.each;
+    if ((category === "flow" && name === "For") || (category === "primitive" && name === "VirtualList")) {
+      const each = name === "VirtualList" ? props.items : props.each;
       const keyed = props.keyed;
       if (each?.kind === "value" && each.expression.kind === "arrayLiteral" && keyed?.kind === "value" &&
           keyed.expression.kind === "arrowFn") checkStaticKeys(tag, each.expression, keyed.expression);
@@ -229,7 +239,7 @@ export function lowerUi(
       return { setup: [], body: { kind: "fragment", children: [], span: span(block) } satisfies UiNode };
     }
     return {
-      setup: block.statements.slice(0, -1).flatMap(stmt => {
+      setup: block.statements.slice(0, -1).flatMap((stmt): LogicStmt[] => {
         if (ast.isVariableStatement(stmt) && stmt.declarationList.declarations.length === 1) {
           const declaration = stmt.declarationList.declarations[0];
           const init = declaration.initializer;
@@ -241,6 +251,46 @@ export function lowerUi(
               const binding = checker.getSymbolAtLocation(declaration.name);
               if (result && binding) projections.set(binding.id, result);
               return [];
+            }
+          }
+          if (init && ast.isCallExpression(init)) {
+            const hook = symbol(init.expression);
+            if (hook?.name === "useTranslation" && primitiveDeclaration(hook.declarations[0]?.resolve()?.getSourceFile().fileName)) {
+              const nsArg = init.arguments[0];
+              if (nsArg && ast.isStringLiteral(nsArg)) {
+                const ns = nsArg.text;
+                const varName = `__kiln_tr_${kotlinId(ns)}`;
+                let trSymbolId = -1;
+                if (ast.isObjectBindingPattern(declaration.name)) {
+                  for (const el of declaration.name.elements) {
+                    const elName = el.name;
+                    if (elName && (el.propertyName ?? elName).getText(source) === "t" && ast.isIdentifier(elName)) {
+                      const id = checker.getSymbolAtLocation(elName)?.id;
+                      if (id !== undefined) {
+                        trSymbolId = id;
+                        translationBindings.set(id, { varName, namespace: ns });
+                      }
+                    }
+                  }
+                } else if (ast.isIdentifier(declaration.name)) {
+                  const id = checker.getSymbolAtLocation(declaration.name)?.id;
+                  if (id !== undefined) {
+                    trSymbolId = id;
+                    translationBindings.set(id, { varName, namespace: ns });
+                  }
+                }
+                const range = span(stmt);
+                const keyIdent: LogicExpr = { kind: "ident", name: `kiln.generated.contracts.Key_${kotlinId(ns)}`, type: unknown, span: span(nsArg) };
+                return [{
+                  kind: "varDecl",
+                  name: varName,
+                  symbolId: trSymbolId,
+                  mutable: false,
+                  type: unknown,
+                  init: call("kiln.generated.contracts.useTranslation", [keyIdent], unknown, span(init)),
+                  span: range,
+                }];
+              }
             }
           }
         }
@@ -321,10 +371,91 @@ export function lowerUi(
       }
     }
     if (ast.isCallExpression(node) && ast.isIdentifier(node.expression)) {
-      const name = symbol(node.expression)?.name;
+      const sym = symbol(node.expression);
+      const binding = checker.getSymbolAtLocation(node.expression)?.id;
+      const tr = binding !== undefined ? translationBindings.get(binding) : undefined;
+      if (tr) {
+        const keyArg = node.arguments[0];
+        if (keyArg && ast.isStringLiteral(keyArg)) {
+          const methodName = `${tr.varName}.t_${kotlinId(keyArg.text)}`;
+          const argsObj = node.arguments[1];
+          const loweredArgs: LogicExpr[] = [];
+          if (argsObj && ast.isObjectLiteralExpression(argsObj)) {
+            const entries: [string, LogicExpr][] = [];
+            for (const prop of argsObj.properties) {
+              if (ast.isPropertyAssignment(prop) && (ast.isIdentifier(prop.name) || ast.isStringLiteral(prop.name))) {
+                entries.push([prop.name.text, lowering.expression(prop.initializer)]);
+              } else if (ast.isShorthandPropertyAssignment(prop) && ast.isIdentifier(prop.name)) {
+                entries.push([prop.name.text, lowering.expression(prop.name)]);
+              }
+            }
+            entries.sort((a, b) => a[0].localeCompare(b[0]));
+            for (const [, expr] of entries) loweredArgs.push(expr);
+          }
+          return call(methodName, loweredArgs, { kind: "string" }, range);
+        }
+      }
+      const name = sym?.name;
       if (name === "Boolean") return call("kilnUiTruthy", node.arguments.map(lowering.expression), { kind: "boolean" }, range);
-      if (name && reactiveNames.includes(name) && primitiveDeclaration(symbol(node.expression)?.declarations[0]?.resolve()?.getSourceFile().fileName)) {
+      const fromPrimitives = primitiveDeclaration(sym?.declarations[0]?.resolve()?.getSourceFile().fileName);
+      if (name && fromPrimitives && (reactiveNames.includes(name) || uiHookNames.includes(name))) {
+        const nullExpr = (): LogicExpr => ({ kind: "nullLiteral", type: { kind: "null" }, span: range });
+        if (name === "useQuery" && node.arguments[0] && ast.isObjectLiteralExpression(node.arguments[0])) {
+          const fields = new Map<string, ast.Expression>();
+          for (const prop of node.arguments[0].properties) {
+            if (ast.isPropertyAssignment(prop) && (ast.isIdentifier(prop.name) || ast.isStringLiteral(prop.name))) {
+              fields.set(prop.name.text, prop.initializer);
+            } else if (ast.isShorthandPropertyAssignment(prop) && ast.isIdentifier(prop.name)) {
+              fields.set(prop.name.text, prop.name);
+            }
+          }
+          const getField = (k: string) => fields.has(k) ? lowering.expression(fields.get(k)!) : nullExpr();
+          return call("kilnUi_useQuery", [
+            getField("queryKey"), getField("queryFn"),
+            getField("staleTime"), getField("gcTime"), getField("enabled"), getField("retry"), getField("retryDelay"),
+          ], lowering.type(node), range);
+        }
+        if (name === "useInfiniteQuery" && node.arguments[0] && ast.isObjectLiteralExpression(node.arguments[0])) {
+          const fields = new Map<string, ast.Expression>();
+          for (const prop of node.arguments[0].properties) {
+            if (ast.isPropertyAssignment(prop) && (ast.isIdentifier(prop.name) || ast.isStringLiteral(prop.name))) {
+              fields.set(prop.name.text, prop.initializer);
+            } else if (ast.isShorthandPropertyAssignment(prop) && ast.isIdentifier(prop.name)) {
+              fields.set(prop.name.text, prop.name);
+            }
+          }
+          const getField = (k: string) => fields.has(k) ? lowering.expression(fields.get(k)!) : nullExpr();
+          return call("kilnUi_useInfiniteQuery", [
+            getField("queryKey"), getField("initialPageParam"), getField("queryFn"), getField("getNextPageParam"),
+            getField("staleTime"), getField("gcTime"), getField("enabled"), getField("retry"), getField("retryDelay"),
+          ], lowering.type(node), range);
+        }
         return call(`kilnUi_${name}`, node.arguments.map(lowering.expression), lowering.type(node), range);
+      }
+    }
+    if (ast.isCallExpression(node) && ast.isPropertyAccessExpression(node.expression) && node.expression.name.text === "t") {
+      const binding = checker.getSymbolAtLocation(node.expression.expression)?.id;
+      const tr = binding !== undefined ? translationBindings.get(binding) : undefined;
+      if (tr) {
+        const keyArg = node.arguments[0];
+        if (keyArg && ast.isStringLiteral(keyArg)) {
+          const methodName = `${tr.varName}.t_${kotlinId(keyArg.text)}`;
+          const argsObj = node.arguments[1];
+          const loweredArgs: LogicExpr[] = [];
+          if (argsObj && ast.isObjectLiteralExpression(argsObj)) {
+            const entries: [string, LogicExpr][] = [];
+            for (const prop of argsObj.properties) {
+              if (ast.isPropertyAssignment(prop) && (ast.isIdentifier(prop.name) || ast.isStringLiteral(prop.name))) {
+                entries.push([prop.name.text, lowering.expression(prop.initializer)]);
+              } else if (ast.isShorthandPropertyAssignment(prop) && ast.isIdentifier(prop.name)) {
+                entries.push([prop.name.text, lowering.expression(prop.name)]);
+              }
+            }
+            entries.sort((a, b) => a[0].localeCompare(b[0]));
+            for (const [, expr] of entries) loweredArgs.push(expr);
+          }
+          return call(methodName, loweredArgs, { kind: "string" }, range);
+        }
       }
     }
   }, type => {

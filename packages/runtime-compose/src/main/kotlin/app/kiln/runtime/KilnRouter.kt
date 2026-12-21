@@ -450,7 +450,13 @@ fun useBackHandler(router: KilnRouter, entry: RouteEntry, depth: Int = 0, handle
 fun KilnNavDisplay(router: KilnRouter, content: @Composable (RouteEntry) -> Unit) {
     val stack = router.backStack
     BackHandler(enabled = stack.size == 1) { router.back() }
-    NavDisplay(backStack = stack, onBack = { router.back() }) { key ->
-        NavEntry(key, contentKey = key.id, content = content)
+    androidx.compose.runtime.CompositionLocalProvider(LocalKilnRouter provides router) {
+        NavDisplay(backStack = stack, onBack = { router.back() }) { key ->
+            NavEntry(key, contentKey = key.id) { entry ->
+                androidx.compose.runtime.CompositionLocalProvider(LocalKilnRouteEntry provides entry) {
+                    content(entry)
+                }
+            }
+        }
     }
 }

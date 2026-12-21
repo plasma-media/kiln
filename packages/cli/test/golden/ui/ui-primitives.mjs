@@ -5,13 +5,24 @@ import { createComponent as _$createComponent } from "@solidjs/web";
 import { spread as _$spread } from "@solidjs/web";
 import { mergeProps as _$mergeProps } from "@solidjs/web";
 import { ref as _$ref } from "@solidjs/web";
+import { style as _$style } from "@solidjs/web";
+import { setStyleProperty as _$setStyleProperty } from "@solidjs/web";
+import { readShallow as _$readShallow } from "@solidjs/web";
+import { className as _$className } from "@solidjs/web";
+import { effect as _$effect } from "@solidjs/web";
+import { setAttribute as _$setAttribute } from "@solidjs/web";
+import { delegateEvents as _$delegateEvents } from "@solidjs/web";
 var _tmpl$ = /* @__PURE__ */ _$template(`<div>`);
 var _tmpl$2 = /* @__PURE__ */ _$template(`<img>`);
 var _tmpl$3 = /* @__PURE__ */ _$template(`<button>`);
 var _tmpl$4 = /* @__PURE__ */ _$template(`<input>`);
+var _tmpl$5 = /* @__PURE__ */ _$template(`<div data-kiln-ui=virtual-list style=display:flex>`);
+var _tmpl$6 = /* @__PURE__ */ _$template(`<div data-kiln-spacer=before>`);
+var _tmpl$7 = /* @__PURE__ */ _$template(`<div data-kiln-spacer=after>`);
 import "./ui-defaults.css";
-import { For as SolidFor, createMemo, omit, onCleanup, untrack } from "solid-js";
+import { Errored as SolidErrored, For as SolidFor, Show, createEffect, createMemo, createSignal, omit, onCleanup, untrack } from "solid-js";
 import { Dynamic } from "@solidjs/web";
+import { VirtualListEngine, createKilnInfiniteQuerySubscription, createKilnQuerySubscription, getKilnActiveRouter } from "@plasma-media/kiln-runtime-web";
 export function Box(props) {
 	var _el$ = _tmpl$();
 	_$spread(_el$, [{ "data-kiln-ui": "box" }, props], false);
@@ -175,3 +186,281 @@ export function For(props) {
 		children
 	});
 }
+export function Loading(props) {
+	let hasLoaded = false;
+	let lastView = null;
+	onCleanup(() => {
+		hasLoaded = false;
+		lastView = null;
+	});
+	return _$createComponent(Show, {
+		get when() {
+			return !props.when;
+		},
+		get fallback() {
+			return _$memo(() => {
+				return !!(props.keepPrevious !== false && hasLoaded);
+			})() ? lastView : props.fallback;
+		},
+		children: () => {
+			hasLoaded = true;
+			lastView = props.children;
+			return lastView;
+		}
+	});
+}
+export function Errored(props) {
+	const [dismissed, setDismissed] = createSignal(null);
+	const [epoch, setEpoch] = createSignal(0);
+	const renderFallback = (message, reset) => typeof props.fallback === "function" ? props.fallback(message, reset) : props.fallback;
+	const activePropError = createMemo(() => {
+		const err = props.error;
+		if (!err) return null;
+		return err === dismissed() ? null : err;
+	});
+	return _$createComponent(Show, {
+		get when() {
+			return activePropError();
+		},
+		get fallback() {
+			return _$createComponent(Show, {
+				get when() {
+					return epoch() >= 0;
+				},
+				keyed: false,
+				get children() {
+					return _$createComponent(SolidErrored, {
+						fallback: (err, solidReset) => renderFallback(err instanceof Error ? err.message : String(err), () => {
+							setEpoch((n) => n + 1);
+							props.onReset?.();
+							solidReset();
+						}),
+						get children() {
+							return props.children;
+						}
+					});
+				}
+			});
+		},
+		children: (err) => renderFallback(err(), () => {
+			setDismissed(err());
+			setEpoch((n) => n + 1);
+			props.onReset?.();
+		})
+	});
+}
+export function VirtualList(props) {
+	const horizontal = untrack(() => props.direction === "horizontal");
+	const engine = new VirtualListEngine({
+		items: untrack(() => props.items ?? []),
+		keyed: untrack(() => props.keyed),
+		contentType: untrack(() => props.contentType),
+		direction: untrack(() => props.direction),
+		itemSize: untrack(() => props.itemSize),
+		estimatedItemSize: untrack(() => props.estimatedItemSize),
+		overscan: untrack(() => props.overscan),
+		viewportSize: 600
+	});
+	const [version, setVersion] = createSignal(0);
+	let container;
+	let reachEndForSize = -1;
+	const bump = () => setVersion((v) => v + 1);
+	createEffect(() => props.items, (items) => {
+		engine.setItems(items ?? []);
+		if (container) {
+			const snap = engine.snapshot();
+			if (horizontal) container.scrollLeft = snap.scrollOffset;
+			else container.scrollTop = snap.scrollOffset;
+		}
+		bump();
+	});
+	const snap = createMemo(() => {
+		version();
+		return engine.snapshot();
+	});
+	createEffect(() => snap(), (current) => {
+		if (current.anchorKey !== null) props.onAnchorChange?.(current.anchorKey, current.anchorOffset);
+		props.onVisibleKeys?.(current.mountedKeys);
+		const total = (props.items ?? []).length;
+		const prefetch = Math.max(1, props.prefetch ?? props.overscan ?? 2);
+		if (total > 0 && current.endIndex >= total - 1 - prefetch && reachEndForSize !== total) {
+			reachEndForSize = total;
+			props.onReachEnd?.();
+		}
+	});
+	const mount = (el) => {
+		container = el;
+		const updateViewport = () => {
+			const size = horizontal ? el.clientWidth : el.clientHeight;
+			if (size > 0) {
+				const font = getComputedStyle(el).fontSize || "16px";
+				engine.setViewport(size, `${el.clientWidth}x${el.clientHeight}@${font}`);
+				if (props.anchorKey !== undefined) {
+					const offset = engine.scrollToKey(String(props.anchorKey));
+					if (offset !== null) {
+						if (horizontal) el.scrollLeft = offset;
+						else el.scrollTop = offset;
+					}
+				}
+				bump();
+			}
+		};
+		const onScroll = () => {
+			engine.setScrollOffset(horizontal ? el.scrollLeft : el.scrollTop);
+			bump();
+		};
+		el.addEventListener("scroll", onScroll, { passive: true });
+		const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(updateViewport) : null;
+		ro?.observe(el);
+		updateViewport();
+		onCleanup(() => {
+			el.removeEventListener("scroll", onScroll);
+			ro?.disconnect();
+		});
+	};
+	const slot = untrack(() => props.children);
+	var _el$8 = _tmpl$5();
+	_$setStyleProperty(_el$8, "overflowX", horizontal ? "auto" : "hidden");
+	_$setStyleProperty(_el$8, "overflowY", horizontal ? "hidden" : "auto");
+	_$setStyleProperty(_el$8, "flexDirection", horizontal ? "row" : "column");
+	_$ref(() => {
+		return mount;
+	}, _el$8);
+	_$insert(_el$8, (() => {
+		var _c$ = _$memo(() => {
+			return !!(!snap().duplicateKey && snap().items.length > 0);
+		});
+		return () => {
+			return _c$() ? [
+				(() => {
+					var _el$9 = _tmpl$6();
+					_$effect(() => _$readShallow(horizontal ? {
+						minWidth: snap().beforeSpacer + "px",
+						flexShrink: 0
+					} : {
+						minHeight: snap().beforeSpacer + "px",
+						flexShrink: 0
+					}), (_v$, _$p) => {
+						_$style(_el$9, _v$, _$p);
+					});
+					return _el$9;
+				})(),
+				_$createComponent(SolidFor, {
+					get each() {
+						return snap().items;
+					},
+					keyed: (entry) => entry.key,
+					children: (entry) => {
+						const item = () => entry().item;
+						const index = () => entry().index;
+						var _el$11 = _tmpl$();
+						_el$11._$$focusin = () => engine.setFocusRetention(entry().key);
+						_$ref(() => {
+							return (node) => {
+								if (props.itemSize) return;
+								const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => {
+									const rect = node.getBoundingClientRect();
+									const measured = horizontal ? rect.width : rect.height;
+									if (engine.measure(entry().key, measured)) bump();
+								}) : null;
+								ro?.observe(node);
+								onCleanup(() => ro?.disconnect());
+							};
+						}, _el$11);
+						_$insert(_el$11, () => {
+							return slot(item, index);
+						});
+						_$effect(() => {
+							return {
+								e: entry().key,
+								t: entry().contentType
+							};
+						}, ({ e, t }, _p$) => {
+							e !== _p$?.e && _$setAttribute(_el$11, "data-kiln-item-key", e);
+							t !== _p$?.t && _$setAttribute(_el$11, "data-kiln-content-type", t);
+						});
+						return _el$11;
+					}
+				}),
+				(() => {
+					var _el$10 = _tmpl$7();
+					_$effect(() => _$readShallow(horizontal ? {
+						minWidth: snap().afterSpacer + "px",
+						flexShrink: 0
+					} : {
+						minHeight: snap().afterSpacer + "px",
+						flexShrink: 0
+					}), (_v$, _$p) => {
+						_$style(_el$10, _v$, _$p);
+					});
+					return _el$10;
+				})()
+			] : props.fallback;
+		};
+	})());
+	_$effect(() => {
+		return {
+			e: props.id,
+			t: _$readShallow(props.class)
+		};
+	}, ({ e, t }, _p$) => {
+		e !== _p$?.e && _$setAttribute(_el$8, "id", e);
+		_$className(_el$8, t, _p$?.t);
+	});
+	return _el$8;
+}
+export function useQuery(options) {
+	const sub = createKilnQuerySubscription(options, (next) => setState(next));
+	const [state, setState] = createSignal(sub.initial);
+	onCleanup(sub.unsubscribe);
+	return state;
+}
+export function useInfiniteQuery(options) {
+	const sub = createKilnInfiniteQuerySubscription(options, (next) => setState(next));
+	const [state, setState] = createSignal(sub.initial);
+	onCleanup(sub.unsubscribe);
+	return state;
+}
+export function useNavigate() {
+	return (to, params = {}, search = {}, replace = false) => {
+		const router = getKilnActiveRouter();
+		router?.navigate({
+			to,
+			params,
+			search,
+			replace
+		});
+	};
+}
+export function useGoBack() {
+	return () => getKilnActiveRouter()?.back() ?? false;
+}
+export function useBackHandler(handler, depth = 0) {
+	const router = getKilnActiveRouter();
+	if (!router) return;
+	const dispose = router.useBackHandler(handler, depth);
+	if (typeof dispose === "function") onCleanup(dispose);
+}
+export function useRouteParams() {
+	const router = getKilnActiveRouter();
+	const [params, setParams] = createSignal(router?.current.destination.params ?? {});
+	if (router) {
+		const unsub = router.subscribe((entry) => setParams(entry.destination.params ?? {}));
+		onCleanup(unsub);
+	}
+	return params;
+}
+export function useRouteContext() {
+	const router = getKilnActiveRouter();
+	return {
+		scrollAnchor: () => router?.current.context.scrollAnchor ?? null,
+		focusKey: () => router?.current.context.focusKey ?? null,
+		save(scrollAnchor, focusKey) {
+			router?.saveContext({
+				...scrollAnchor !== null ? { scrollAnchor } : {},
+				...focusKey !== null ? { focusKey } : {}
+			});
+		}
+	};
+}
+_$delegateEvents(["focusin"]);
