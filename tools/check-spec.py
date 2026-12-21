@@ -182,7 +182,7 @@ def check_css(schema, properties, normal, vendors):
     css = SPEC / "css"
     messages = checked(SPEC / "diagnostics.json", schema, "diagnostics")["diagnostics"]
     for code, entry in messages.items():
-        need(re.fullmatch(r"K(?:CSS|FOC|FR|I18N|ROUTE)\d{4}", code), f"формат кода: {code}")
+        need(re.fullmatch(r"K(?:CSS|FOC|FR|I18N|ROUTE|LOG)\d{4}", code), f"формат кода: {code}")
         check_message(messages, entry["example"], "diagnostics.json", code)
     dialect = checked(css / "dialect.json", schema, "dialect")
     selectors = dialect["selectors"]

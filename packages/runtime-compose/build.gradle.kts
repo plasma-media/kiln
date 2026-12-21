@@ -22,6 +22,7 @@ android {
 
 dependencies {
     api(platform("androidx.compose:compose-bom:2026.09.00"))
+    api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
     api("androidx.compose.ui:ui")
     api("androidx.compose.foundation:foundation")
     api("androidx.navigation3:navigation3-ui:1.2.1")
@@ -53,7 +54,7 @@ abstract class GenerateContracts : Exec() {
 }
 val generateContractTestSources = tasks.register<GenerateContracts>("generateContractTestSources") {
     inputs.dir(contracts)
-    inputs.files(fileTree("../cli/src"), fileTree("../frontend/src"), fileTree("../ir/src"))
+    inputs.files(fileTree("../cli/src"), fileTree("../frontend/src"), fileTree("../ir/src"), fileTree("../logic/src"))
     inputs.file(contractCompiler.file("bin/kiln.mjs"))
     destination.set(contractOutput)
     commandLine("node", contractCompiler.file("bin/kiln.mjs").asFile, "build",
@@ -61,6 +62,22 @@ val generateContractTestSources = tasks.register<GenerateContracts>("generateCon
         "--out", contractOutput.get().asFile)
 }
 
+// Compile the 62+ differential logic fixtures for JVM verification against Node.
+val logicDiffOutput = layout.buildDirectory.dir("generated/logic-diff")
+val generateLogicDiffSources = tasks.register<GenerateContracts>("generateLogicDiffSources") {
+    inputs.files(fileTree("../logic/src"), fileTree("../logic/test"))
+    destination.set(logicDiffOutput)
+    commandLine("node", layout.projectDirectory.file("../logic/test/generate-diff.ts").asFile,
+        "--kt-out", logicDiffOutput.get().asFile)
+}
+
+tasks.withType<Test>().configureEach {
+    providers.systemProperty("kiln.logic.diff.out").orNull?.let { systemProperty("kiln.logic.diff.out", it) }
+}
+
 androidComponents.onVariants { variant ->
-    variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]?.sources?.kotlin?.addGeneratedSourceDirectory(generateContractTestSources, GenerateContracts::destination)
+    variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]?.sources?.kotlin?.let { kt ->
+        kt.addGeneratedSourceDirectory(generateContractTestSources, GenerateContracts::destination)
+        kt.addGeneratedSourceDirectory(generateLogicDiffSources, GenerateContracts::destination)
+    }
 }

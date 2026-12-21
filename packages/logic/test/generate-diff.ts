@@ -1,0 +1,146 @@
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { serialize } from "@plasma-media/kiln-ir";
+import { analyzeLogicSources, emitJsModule, emitKotlinModule } from "../src/index.ts";
+import { POSITIVE_FIXTURES } from "./fixtures-positive.ts";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const repoRoot = resolve(here, "../../..");
+const runtimeWebLogic = resolve(repoRoot, "packages/runtime-web/src/logic.ts");
+
+export const STACK_PROBE_SOURCE = `export function boom(x: number): number {
+  if (x > 0) {
+    throw new Error("probe-failure");
+  }
+  return x;
+}
+`;
+export const STACK_PROBE_THROW_LINE = 3;
+export const STACK_PROBE_THROW_COL = 5;
+
+export function generateDifferentialArtifacts(options: { jsOut?: string; ktOut: string }): {
+  fixtureCount: number;
+  ktMaps: Record<string, string>;
+} {
+  const files: Record<string, string> = {};
+  for (const fx of POSITIVE_FIXTURES) {
+    files[`${fx.id}.ts`] = fx.source;
+  }
+  files["stack_probe.ts"] = STACK_PROBE_SOURCE;
+
+  const result = analyzeLogicSources(files);
+  if (result.tsDiagnostics.length > 0) {
+    throw new Error(`TS diagnostics in positive fixtures:\n${JSON.stringify(result.tsDiagnostics, null, 2)}`);
+  }
+  if (result.diagnostics.length > 0) {
+    throw new Error(`KLOG diagnostics in positive fixtures:\n${JSON.stringify(result.diagnostics, null, 2)}`);
+  }
+
+  rmSync(options.ktOut, { recursive: true, force: true });
+  mkdirSync(options.ktOut, { recursive: true });
+  if (options.jsOut) {
+    rmSync(options.jsOut, { recursive: true, force: true });
+    mkdirSync(options.jsOut, { recursive: true });
+  }
+
+  const ktMaps: Record<string, string> = {};
+  const runnerImports: string[] = [];
+  const runnerEntries: string[] = [];
+
+  for (const mod of result.ir.modules) {
+    const id = mod.file.replace(/\.ts$/, "");
+    const kt = emitKotlinModule(mod, { basePackage: "app.kiln.logic.diff" });
+    const ktDir = join(options.ktOut, ...kt.packageName.split("."));
+    mkdirSync(ktDir, { recursive: true });
+    writeFileSync(join(ktDir, kt.fileName), kt.code, "utf8");
+    const mapJson = serialize(kt.sourceMap);
+    writeFileSync(join(ktDir, `${kt.fileName}.map.json`), mapJson, "utf8");
+    ktMaps[kt.fileName] = mapJson;
+
+    if (options.jsOut) {
+      const js = emitJsModule(mod, {
+        runtimeImport: runtimeWebLogic,
+        sourcePath: mod.file,
+        sourceContent: files[mod.file],
+      });
+      writeFileSync(join(options.jsOut, js.fileName), js.code + `//# sourceMappingURL=${js.fileName}.map\n`, "utf8");
+      writeFileSync(join(options.jsOut, `${js.fileName}.map`), serialize(js.sourceMap), "utf8");
+    }
+
+    const fx = POSITIVE_FIXTURES.find(f => f.id === id);
+    if (fx) {
+      runnerImports.push(`import ${kt.packageName}.run as run_${id}`);
+      runnerEntries.push(
+        `        FixtureEntry(${JSON.stringify(id)}, ${JSON.stringify(fx.expected)}) { run_${id}() }`,
+      );
+    }
+  }
+
+  const runnerKt = [
+    "package app.kiln.logic.diff",
+    "",
+    "import app.kiln.logic.*",
+    "import kotlinx.coroutines.CancellationException",
+    "import kotlinx.coroutines.runBlocking",
+    ...runnerImports,
+    "import app.kiln.logic.diff.m_stack_probe.boom as stackProbeBoom",
+    "",
+    "data class FixtureEntry(val id: String, val expected: String, val fn: suspend () -> String)",
+    "",
+    "object LogicDiffRunner {",
+    "    val fixtures: List<FixtureEntry> = listOf(",
+    runnerEntries.join(",\n"),
+    "    )",
+    "",
+    "    fun runAll(): Map<String, String> {",
+    "        kilnSetClock(object : KilnClock {",
+    "            override fun now(): Double = 1700000000000.0",
+    "            override fun monotonicNow(): Double = 1234.5",
+    "        })",
+    "        return try {",
+    "            val out = LinkedHashMap<String, String>()",
+    "            for (entry in fixtures) {",
+    "                val actual = try {",
+    "                    runBlocking { entry.fn() }",
+    "                } catch (_: CancellationException) {",
+    '                    "__CANCELLED__"',
+    "                }",
+    "                out[entry.id] = actual",
+    "            }",
+    "            out",
+    "        } finally {",
+    "            kilnResetClock()",
+    "        }",
+    "    }",
+    "",
+    "    fun captureStackProbeTrace(): String {",
+    "        return try {",
+    "            stackProbeBoom(1.0)",
+    '            ""',
+    "        } catch (t: Throwable) {",
+    "            t.stackTraceToString()",
+    "        }",
+    "    }",
+    "}",
+    "",
+  ].join("\n");
+
+  const runnerDir = join(options.ktOut, "app", "kiln", "logic", "diff");
+  mkdirSync(runnerDir, { recursive: true });
+  writeFileSync(join(runnerDir, "LogicDiffRunner.kt"), runnerKt, "utf8");
+
+  return { fixtureCount: POSITIVE_FIXTURES.length, ktMaps };
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const args = process.argv.slice(2);
+  let ktOut = resolve(repoRoot, "packages/runtime-compose/build/generated/logic-diff");
+  let jsOut: string | undefined;
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === "--kt-out" && args[i + 1]) ktOut = resolve(args[++i]);
+    else if (args[i] === "--js-out" && args[i + 1]) jsOut = resolve(args[++i]);
+  }
+  const { fixtureCount } = generateDifferentialArtifacts({ ktOut, jsOut });
+  console.log(`Generated ${fixtureCount} differential logic fixtures -> ${ktOut}`);
+}

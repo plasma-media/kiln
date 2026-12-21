@@ -1,0 +1,2090 @@
+import {
+  SymbolFlags,
+  TypeFlags,
+  type Checker,
+  type Program,
+  type Symbol as TsSymbol,
+  type Type as TsType,
+  type TypeReference,
+  type UnionType,
+} from "tsrs/sync";
+import * as ast from "tsrs/ast";
+import { compareText, type Span } from "@plasma-media/kiln-ir";
+import {
+  logicIrVersion,
+  type AssignOp,
+  type BinaryOp,
+  type CallEffects,
+  type LogicDiagnostic,
+  type LogicDiagnosticCode,
+  type LogicExpr,
+  type LogicFunctionDecl,
+  type LogicImportDecl,
+  type LogicModule,
+  type LogicParam,
+  type LogicProjectIr,
+  type LogicRecordDecl,
+  type LogicScope,
+  type LogicStmt,
+  type LogicSymbol,
+  type LogicTopVarDecl,
+  type LogicType,
+  type LogicUnionDecl,
+  type RecordField,
+  type TypeParam,
+} from "./ir.ts";
+
+const ALLOWED_KILN_IMPORTS = new Set([
+  "@kiln/logic",
+  "@plasma-media/kiln-runtime-web",
+  "@plasma-media/kiln-runtime-web/logic",
+]);
+
+const KILN_BUILTINS: Record<
+  string,
+  {
+    builtin: NonNullable<Extract<LogicExpr, { kind: "call" }>["builtin"]>;
+    async?: boolean;
+    canThrow?: boolean;
+    cancellable?: boolean;
+  }
+> = {
+  int: { builtin: "int", canThrow: true },
+  intAdd: { builtin: "intAdd", canThrow: true },
+  intSub: { builtin: "intSub", canThrow: true },
+  intMul: { builtin: "intMul", canThrow: true },
+  intDiv: { builtin: "intDiv", canThrow: true },
+  intMod: { builtin: "intMod", canThrow: true },
+  intNeg: { builtin: "intNeg", canThrow: true },
+  intToNumber: { builtin: "intToNumber" },
+  now: { builtin: "now" },
+  monotonicNow: { builtin: "monotonicNow" },
+  delay: { builtin: "delay", async: true, canThrow: true, cancellable: true },
+  withAbort: { builtin: "withAbort", async: true, canThrow: true, cancellable: true },
+  withScopeAbort: { builtin: "withScopeAbort", async: true, canThrow: true, cancellable: true },
+  errorMessage: { builtin: "errorMessage" },
+};
+
+export interface LogicSourceInput {
+  file: string; // relative path (POSIX)
+  absoluteFile: string;
+  source: ast.SourceFile;
+}
+
+export interface LogicAnalysisResult {
+  ir: LogicProjectIr;
+  diagnostics: LogicDiagnostic[];
+}
+
+function computeLineStarts(text: string): number[] {
+  const starts = [0];
+  for (let i = 0; i < text.length; i++) {
+    const ch = text.charCodeAt(i);
+    if (ch === 13 /* \r */) {
+      if (i + 1 < text.length && text.charCodeAt(i + 1) === 10 /* \n */) i++;
+      starts.push(i + 1);
+    } else if (ch === 10 /* \n */) {
+      starts.push(i + 1);
+    }
+  }
+  return starts;
+}
+
+function isBooleanType(t: LogicType): boolean {
+  return t.kind === "boolean" || (t.kind === "literal" && typeof t.value === "boolean") || (t.kind === "literalUnion" && t.base === "boolean");
+}
+
+function isNumberType(t: LogicType): boolean {
+  return t.kind === "number" || (t.kind === "literal" && typeof t.value === "number") || (t.kind === "literalUnion" && t.base === "number");
+}
+
+function isIntType(t: LogicType): boolean {
+  return t.kind === "int";
+}
+
+function isStringType(t: LogicType): boolean {
+  return t.kind === "string" || (t.kind === "literal" && typeof t.value === "string") || (t.kind === "literalUnion" && t.base === "string");
+}
+
+function unwrapNullable(t: LogicType): LogicType {
+  return t.kind === "nullable" ? t.inner : t;
+}
+
+export function analyzeLogicProject(
+  program: Program,
+  checker: Checker,
+  inputs: readonly LogicSourceInput[],
+  fileNameForPath: (absPath: string) => string,
+): LogicAnalysisResult {
+  const diagnostics: LogicDiagnostic[] = [];
+  const modules: LogicModule[] = [];
+
+  for (const input of [...inputs].sort((a, b) => compareText(a.file, b.file))) {
+    const mod = analyzeSingleModule(program, checker, input, fileNameForPath, diagnostics);
+    modules.push(mod);
+  }
+
+  // Deduplicate and sort diagnostics deterministically
+  const unique = [...new Map(diagnostics.map(d => [JSON.stringify(d), d])).values()].sort(
+    (a, b) =>
+      compareText(a.file, b.file) ||
+      a.line - b.line ||
+      a.column - b.column ||
+      compareText(a.code, b.code) ||
+      compareText(a.message, b.message),
+  );
+
+  return {
+    ir: { version: logicIrVersion, modules },
+    diagnostics: unique,
+  };
+}
+
+function analyzeSingleModule(
+  program: Program,
+  checker: Checker,
+  input: LogicSourceInput,
+  fileNameForPath: (absPath: string) => string,
+  diagnostics: LogicDiagnostic[],
+): LogicModule {
+  const { file, absoluteFile, source } = input;
+  const fullText = source.getFullText();
+  const lineStarts = computeLineStarts(fullText);
+
+  const scopes: LogicScope[] = [];
+  const symbols: LogicSymbol[] = [];
+  const records: LogicRecordDecl[] = [];
+  const unions: LogicUnionDecl[] = [];
+  const imports: LogicImportDecl[] = [];
+  const vars: LogicTopVarDecl[] = [];
+  const functions: LogicFunctionDecl[] = [];
+
+  const recordById = new Map<string, LogicRecordDecl>();
+  const unionById = new Map<string, LogicUnionDecl>();
+  const anonRecordByShape = new Map<string, LogicRecordDecl>();
+  let anonRecordCounter = 0;
+
+  // Map tsrs Symbol.id -> our LogicSymbol.id
+  const tsSymbolToLogicSymbol = new Map<number, number>();
+  // Track kiln imported local names -> builtin key
+  const kilnImportedNames = new Map<number, string>();
+  // Track currently active type narrowing from `switch (x.tag)` or `if (x.tag === "...")`
+  const narrowedSymbols = new Map<number, { recordId: string; recordName: string }>();
+
+  let currentScopeId = -1;
+  let inFinallyDepth = 0;
+
+  function spanOf(node: ast.Node): Span {
+    return { file, start: node.getStart(source), end: node.getEnd() };
+  }
+
+  function report(code: LogicDiagnosticCode, node: ast.Node, message: string): void {
+    const sp = spanOf(node);
+    const { line, character } = source.getLineAndCharacterOfPosition(sp.start);
+    diagnostics.push({
+      code,
+      level: "error",
+      file,
+      line: line + 1,
+      column: character + 1,
+      message,
+      span: sp,
+    });
+  }
+
+  function pushScope(kind: LogicScope["kind"]): number {
+    const id = scopes.length;
+    scopes.push({ id, parentId: currentScopeId >= 0 ? currentScopeId : null, kind, symbols: [], captures: [] });
+    currentScopeId = id;
+    return id;
+  }
+
+  function popScope(): void {
+    currentScopeId = scopes[currentScopeId].parentId ?? -1;
+  }
+
+  function declareSymbol(
+    name: string,
+    kind: LogicSymbol["kind"],
+    mutable: boolean,
+    type: LogicType,
+    node: ast.Node,
+    tsSym?: TsSymbol,
+  ): number {
+    const id = symbols.length;
+    symbols.push({ id, name, kind, mutable, type, scopeId: currentScopeId, span: spanOf(node) });
+    scopes[currentScopeId].symbols.push(id);
+    if (tsSym) tsSymbolToLogicSymbol.set(tsSym.id, id);
+    return id;
+  }
+
+  function recordCapture(symId: number): void {
+    const sym = symbols[symId];
+    if (!sym) return;
+    // Walk up from currentScopeId until we reach sym.scopeId; mark any enclosing function scope as capturing symId
+    let sid: number | null = currentScopeId;
+    while (sid !== null && sid !== sym.scopeId) {
+      const sc: LogicScope = scopes[sid];
+      if (sc.kind === "function" && !sc.captures.includes(symId)) {
+        sc.captures.push(symId);
+      }
+      sid = sc.parentId;
+    }
+  }
+
+  function unalias(sym: TsSymbol): TsSymbol {
+    return sym.flags & SymbolFlags.Alias ? checker.getAliasedSymbol(sym) : sym;
+  }
+
+  function isGlobalSymbol(sym: TsSymbol | undefined, expectedName: string): boolean {
+    if (!sym) return false;
+    const resolved = unalias(sym);
+    if (resolved.name !== expectedName) return false;
+    const decl = resolved.declarations[0]?.resolve();
+    if (!decl) return true;
+    const sf = decl.getSourceFile();
+    return program.isSourceFileDefaultLibrary(sf);
+  }
+
+  function isIntBrandType(tsType: TsType): boolean {
+    const alias = tsType.getAliasSymbol();
+    if (alias && alias.name === "Int") return true;
+    if (tsType.isIntersectionType()) {
+      const parts = tsType.getTypes();
+      const hasNumber = parts.some(p => Boolean(p.flags & TypeFlags.Number));
+      const hasBrand = parts.some(p => {
+        const prop = p.getProperty("__kilnBrand");
+        if (!prop) return false;
+        const propType = checker.getTypeOfSymbol(prop);
+        return propType.isStringLiteralType() && propType.value === "Int";
+      });
+      if (hasNumber && hasBrand) return true;
+    }
+    return false;
+  }
+
+  function isObjectLikeTsType(t: TsType): boolean {
+    return Boolean(t.flags & TypeFlags.Object) && !checker.isArrayType(t);
+  }
+
+  function getSymbolName(t: TsType): string | undefined {
+    const alias = t.getAliasSymbol();
+    if (alias) return alias.name;
+    const sym = t.getSymbol();
+    if (sym && sym.name !== "__type" && sym.name !== "__object") return sym.name;
+    return undefined;
+  }
+
+  function extractLiteralValue(t: TsType): string | number | boolean | undefined {
+    if (t.isStringLiteralType()) return t.value;
+    if (t.isNumberLiteralType()) return t.value;
+    if (t.isBooleanLiteralType()) return t.value;
+    if (t.flags & TypeFlags.BooleanLiteral) {
+      // tsrs represents true/false as BooleanLiteral intrinsic flags
+      if (t.id === checker.getTrueType().id) return true;
+      if (t.id === checker.getFalseType().id) return false;
+    }
+    return undefined;
+  }
+
+  function registerRecord(
+    tsType: TsType,
+    node: ast.Node,
+    overrideName?: string,
+    extra?: { unionId?: string; discriminantField?: string; discriminantValue?: string | number | boolean; exported?: boolean },
+    visiting = new Set<number>(),
+  ): LogicRecordDecl {
+    const props = checker.getPropertiesOfType(tsType);
+    const fields: RecordField[] = [];
+    for (const prop of props) {
+      const propType = checker.getTypeOfSymbolAtLocation(prop, node);
+      fields.push({
+        name: prop.name,
+        type: resolveType(propType, node, visiting),
+        optional: Boolean(prop.flags & SymbolFlags.Optional),
+      });
+    }
+    fields.sort((a, b) => compareText(a.name, b.name));
+
+    const symName = overrideName ?? getSymbolName(tsType);
+    if (symName) {
+      const id = extra?.unionId ? `${extra.unionId}__${String(extra.discriminantValue)}` : symName;
+      const existing = recordById.get(id);
+      if (existing) return existing;
+      const decl: LogicRecordDecl = {
+        id,
+        name: extra?.unionId ? `${symName}` : symName,
+        exported: extra?.exported ?? false,
+        typeParams: [],
+        fields,
+        ...(extra?.unionId ? { unionId: extra.unionId, discriminantField: extra.discriminantField, discriminantValue: extra.discriminantValue } : {}),
+        span: spanOf(node),
+      };
+      recordById.set(id, decl);
+      records.push(decl);
+      return decl;
+    }
+
+    const shapeKey = fields.map(f => `${f.name}:${JSON.stringify(f.type)}:${f.optional}`).join("|");
+    const existing = anonRecordByShape.get(shapeKey);
+    if (existing) return existing;
+    anonRecordCounter++;
+    const id = `Rec_${anonRecordCounter}`;
+    const decl: LogicRecordDecl = {
+      id,
+      name: id,
+      exported: false,
+      typeParams: [],
+      fields,
+      span: spanOf(node),
+    };
+    anonRecordByShape.set(shapeKey, decl);
+    recordById.set(id, decl);
+    records.push(decl);
+    return decl;
+  }
+
+  function resolveType(tsType: TsType, node: ast.Node, visiting = new Set<number>()): LogicType {
+    if (tsType.isErrorType()) return { kind: "unknown" };
+
+    if (tsType.flags & TypeFlags.Any) {
+      report("KLOG0006", node, "The any type is not supported in the Kiln logic profile.");
+      return { kind: "unknown" };
+    }
+    if (isIntBrandType(tsType)) return { kind: "int" };
+    if (tsType.flags & TypeFlags.Number) return { kind: "number" };
+    if (tsType.flags & TypeFlags.String) return { kind: "string" };
+    if (tsType.flags & TypeFlags.Boolean) return { kind: "boolean" };
+    if (tsType.flags & TypeFlags.Void) return { kind: "void" };
+    if (tsType.flags & TypeFlags.Never) return { kind: "never" };
+    if (tsType.flags & (TypeFlags.Null | TypeFlags.Undefined)) return { kind: "null" };
+    if (tsType.flags & TypeFlags.Unknown) return { kind: "unknown" };
+    if (tsType.flags & (TypeFlags.ESSymbol | TypeFlags.UniqueESSymbol)) {
+      report("KLOG0018", node, "Type symbol is not supported in the Kiln logic profile: unsupported primitive.");
+      return { kind: "unknown" };
+    }
+    if (tsType.flags & (TypeFlags.BigInt | TypeFlags.BigIntLiteral)) {
+      report("KLOG0018", node, "Type bigint is not supported in the Kiln logic profile: use string for large IDs.");
+      return { kind: "unknown" };
+    }
+    if (tsType.isTypeParameter()) {
+      const sym = tsType.getSymbol();
+      return { kind: "typeParam", name: sym?.name ?? "T" };
+    }
+
+    const lit = extractLiteralValue(tsType);
+    if (lit !== undefined) {
+      return { kind: "literal", value: lit };
+    }
+
+    if (visiting.has(tsType.id)) {
+      const symName = getSymbolName(tsType) ?? "Recursive";
+      return { kind: "record", id: symName, name: symName, typeArgs: [], fields: [] };
+    }
+    visiting.add(tsType.id);
+    try {
+      if (tsType.isUnionType()) {
+        return resolveUnionType(tsType, node, visiting);
+      }
+
+      if (tsType.isIntersectionType()) {
+        // Intersection of records or Int brand (already handled above)
+        const parts = tsType.getTypes();
+        if (parts.every(isObjectLikeTsType)) {
+          const rec = registerRecord(tsType, node, undefined, undefined, visiting);
+          return { kind: "record", id: rec.id, name: rec.name, typeArgs: [], fields: rec.fields };
+        }
+        report("KLOG0018", node, "Type intersection is not supported in the Kiln logic profile.");
+        return { kind: "unknown" };
+      }
+
+      if (tsType.flags & TypeFlags.Object) {
+        const sym = tsType.getSymbol();
+        const name = sym?.name;
+
+        if (name === "Date") {
+          report("KLOG0013", node, "Date and Date.parse are not supported; use the Kiln time API.");
+          return { kind: "unknown" };
+        }
+        if (name === "Proxy" || name === "ProxyConstructor") {
+          report("KLOG0008", node, "Proxy is not supported in the Kiln logic profile.");
+          return { kind: "unknown" };
+        }
+        if (name === "AbortSignal") return { kind: "abortSignal" };
+        if (name === "AbortController") return { kind: "abortController" };
+        if (name === "Error") return { kind: "error" };
+
+        if (checker.isArrayType(tsType) || name === "Array" || name === "ReadonlyArray") {
+          const args = tsType.isTypeReference() ? checker.getTypeArguments(tsType as TypeReference) : [];
+          const elem = args[0] ? resolveType(args[0], node, visiting) : { kind: "unknown" as const };
+          return { kind: "array", element: elem };
+        }
+        if (name === "Map" || name === "ReadonlyMap") {
+          const args = tsType.isTypeReference() ? checker.getTypeArguments(tsType as TypeReference) : [];
+          const key = args[0] ? resolveType(args[0], node, visiting) : { kind: "string" as const };
+          const value = args[1] ? resolveType(args[1], node, visiting) : { kind: "unknown" as const };
+          return { kind: "map", key, value };
+        }
+        if (name === "Set" || name === "ReadonlySet") {
+          const args = tsType.isTypeReference() ? checker.getTypeArguments(tsType as TypeReference) : [];
+          const elem = args[0] ? resolveType(args[0], node, visiting) : { kind: "string" as const };
+          return { kind: "set", element: elem };
+        }
+        if (name === "Promise" || name === "PromiseLike") {
+          const args = tsType.isTypeReference() ? checker.getTypeArguments(tsType as TypeReference) : [];
+          const val = args[0] ? resolveType(args[0], node, visiting) : { kind: "void" as const };
+          return { kind: "promise", value: val };
+        }
+
+        const callSigs = tsType.getCallSignatures();
+        if (callSigs.length > 0 && checker.getPropertiesOfType(tsType).length === 0) {
+          const sig = callSigs[0];
+          const retTs = checker.getReturnTypeOfSignature(sig);
+          const ret = resolveType(retTs, node, visiting);
+          const isAsync = ret.kind === "promise";
+          const params = sig.getParameters().map(p => ({
+            name: p.name,
+            type: resolveType(checker.getTypeOfSymbolAtLocation(p, node), node, visiting),
+            optional: Boolean(p.flags & SymbolFlags.Optional),
+          }));
+          return {
+            kind: "function",
+            typeParams: [],
+            params,
+            returnType: isAsync ? ret.value : ret,
+            async: isAsync,
+          };
+        }
+
+        // Record / DTO
+        const rec = registerRecord(tsType, node, undefined, undefined, visiting);
+        const aliasArgs = tsType.getAliasTypeArguments().map(a => resolveType(a, node, visiting));
+        return { kind: "record", id: rec.id, name: rec.name, typeArgs: aliasArgs, fields: rec.fields };
+      }
+
+      return { kind: "unknown" };
+    } finally {
+      visiting.delete(tsType.id);
+    }
+  }
+
+  function resolveUnionType(unionTs: UnionType, node: ast.Node, visiting: Set<number>): LogicType {
+    const members = unionTs.getTypes();
+    let isNullable = false;
+    const nonNull: TsType[] = [];
+    for (const m of members) {
+      if (m.flags & (TypeFlags.Null | TypeFlags.Undefined)) {
+        isNullable = true;
+      } else {
+        nonNull.push(m);
+      }
+    }
+
+    if (nonNull.length === 0) return { kind: "null" };
+
+    // Collapse `true | false` to `boolean`
+    const allBoolLit = nonNull.every(m => Boolean(m.flags & TypeFlags.BooleanLiteral));
+    if (allBoolLit) {
+      const base: LogicType = { kind: "boolean" };
+      return isNullable ? { kind: "nullable", inner: base } : base;
+    }
+
+    if (nonNull.length === 1) {
+      const inner = resolveType(nonNull[0], node, visiting);
+      return isNullable ? { kind: "nullable", inner } : inner;
+    }
+
+    // Check literal unions (string | string, number | number)
+    const lits = nonNull.map(extractLiteralValue);
+    if (lits.every((v): v is string => typeof v === "string")) {
+      const base: LogicType = { kind: "literalUnion", base: "string", values: lits };
+      return isNullable ? { kind: "nullable", inner: base } : base;
+    }
+    if (lits.every((v): v is number => typeof v === "number")) {
+      const base: LogicType = { kind: "literalUnion", base: "number", values: lits };
+      return isNullable ? { kind: "nullable", inner: base } : base;
+    }
+
+    // Check discriminated union of object types
+    if (nonNull.every(isObjectLikeTsType)) {
+      const candidateFields = checker.getPropertiesOfType(nonNull[0]).map(p => p.name);
+      // Prefer "kind", "type", "tag" first if multiple candidates exist
+      candidateFields.sort((a, b) => {
+        const rank = (s: string) => (s === "kind" ? 0 : s === "type" ? 1 : s === "tag" ? 2 : 3);
+        return rank(a) - rank(b) || compareText(a, b);
+      });
+
+      for (const fieldName of candidateFields) {
+        const tagValues: (string | number | boolean)[] = [];
+        const seen = new Set<string>();
+        let valid = true;
+        for (const branch of nonNull) {
+          const prop = branch.getProperty(fieldName);
+          if (!prop || (prop.flags & SymbolFlags.Optional)) {
+            valid = false;
+            break;
+          }
+          const propType = checker.getTypeOfSymbolAtLocation(prop, node);
+          const litVal = extractLiteralValue(propType);
+          if (litVal === undefined) {
+            valid = false;
+            break;
+          }
+          const key = `${typeof litVal}:${String(litVal)}`;
+          if (seen.has(key)) {
+            valid = false;
+            break;
+          }
+          seen.add(key);
+          tagValues.push(litVal);
+        }
+        if (valid) {
+          const unionName = getSymbolName(unionTs) ?? `Union_${unions.length + 1}`;
+          const unionId = unionName;
+          let decl = unionById.get(unionId);
+          if (!decl) {
+            const variants: LogicUnionDecl["variants"] = [];
+            for (let i = 0; i < nonNull.length; i++) {
+              const tagVal = tagValues[i];
+              const suffix = String(tagVal).replace(/[^A-Za-z0-9_]/g, "_");
+              const variantName = `${unionName}_${suffix}`;
+              const rec = registerRecord(
+                nonNull[i],
+                node,
+                variantName,
+                { unionId, discriminantField: fieldName, discriminantValue: tagVal },
+                visiting,
+              );
+              variants.push({ tagValue: tagVal, recordId: rec.id, recordName: rec.name });
+            }
+            decl = {
+              id: unionId,
+              name: unionName,
+              exported: false,
+              typeParams: [],
+              discriminant: fieldName,
+              variants,
+              span: spanOf(node),
+            };
+            unionById.set(unionId, decl);
+            unions.push(decl);
+          }
+          const aliasArgs = unionTs.getAliasTypeArguments().map(a => resolveType(a, node, visiting));
+          const uType: LogicType = {
+            kind: "union",
+            id: decl.id,
+            name: decl.name,
+            typeArgs: aliasArgs,
+            discriminant: decl.discriminant,
+            variants: decl.variants.map(v => v.recordId),
+          };
+          return isNullable ? { kind: "nullable", inner: uType } : uType;
+        }
+      }
+    }
+
+    report("KLOG0012", node, "Union without a discriminant is not supported: no common literal tag field.");
+    return { kind: "unknown" };
+  }
+
+  function checkTypeNode(typeNode: ast.TypeNode | undefined): void {
+    if (!typeNode) return;
+    if (typeNode.kind === ast.SyntaxKind.AnyKeyword) {
+      report("KLOG0006", typeNode, "The any type is not supported in the Kiln logic profile.");
+      return;
+    }
+    if (ast.isTypeReferenceNode(typeNode)) {
+      const nameText = typeNode.typeName.getText(source);
+      if (nameText === "Date") {
+        report("KLOG0013", typeNode, "Date and Date.parse are not supported; use the Kiln time API.");
+      } else if (nameText === "Proxy") {
+        report("KLOG0008", typeNode, "Proxy is not supported in the Kiln logic profile.");
+      }
+    }
+    typeNode.forEachChild(child => {
+      if (ast.isTypeNode(child)) checkTypeNode(child);
+    });
+  }
+
+  function lowerTypeParams(params?: readonly ast.TypeParameterDeclaration[]): TypeParam[] {
+    if (!params) return [];
+    return params.map(tp => {
+      checkTypeNode(tp.constraint);
+      return {
+        name: tp.name.text,
+        ...(tp.constraint ? { constraint: resolveType(checker.getTypeFromTypeNode(tp.constraint), tp.constraint) } : {}),
+      };
+    });
+  }
+
+  function lowerParams(params: readonly ast.ParameterDeclaration[]): LogicParam[] {
+    return params.map(p => {
+      if (!ast.isIdentifier(p.name)) {
+        report("KLOG0014", p.name, "Construct destructuring parameter is not supported in the Kiln logic profile.");
+      }
+      if (p.dotDotDotToken) {
+        report("KLOG0014", p, "Construct rest parameter is not supported in the Kiln logic profile.");
+      }
+      checkTypeNode(p.type);
+      const name = ast.isIdentifier(p.name) ? p.name.text : "_param";
+      const tsType = checker.getTypeAtLocation(p);
+      const type = resolveType(tsType, p.type ?? p);
+      const tsSym = checker.getSymbolAtLocation(p.name);
+      const symbolId = declareSymbol(name, "param", false, type, p, tsSym);
+      const defaultValue = p.initializer ? lowerExpr(p.initializer) : undefined;
+      return {
+        name,
+        symbolId,
+        type,
+        optional: Boolean(p.questionToken || p.initializer),
+        ...(defaultValue ? { defaultValue } : {}),
+        span: spanOf(p),
+      };
+    });
+  }
+
+  function lowerBlock(block: ast.Block, kind: LogicScope["kind"] = "block"): { scopeId: number; statements: LogicStmt[] } {
+    const scopeId = pushScope(kind);
+    const statements: LogicStmt[] = [];
+    for (const st of block.statements) {
+      const lowered = lowerStmt(st);
+      if (lowered) statements.push(lowered);
+    }
+    popScope();
+    return { scopeId, statements };
+  }
+
+  function checkBooleanCondition(expr: LogicExpr, node: ast.Node, context: string): void {
+    if (!isBooleanType(expr.type) && expr.type.kind !== "unknown" && expr.type.kind !== "never") {
+      report("KLOG0005", node, `Implicit type coercion is not supported: non-boolean condition in ${context}.`);
+    }
+  }
+
+  function detectDiscriminantIfCheck(cond: ast.Expression): { symId: number; recordId: string; recordName: string } | null {
+    if (!ast.isBinaryExpression(cond) || cond.operatorToken.kind !== ast.SyntaxKind.EqualsEqualsEqualsToken) return null;
+    let propAccess: ast.PropertyAccessExpression | null = null;
+    let litNode: ast.Expression | null = null;
+    if (ast.isPropertyAccessExpression(cond.left)) {
+      propAccess = cond.left;
+      litNode = cond.right;
+    } else if (ast.isPropertyAccessExpression(cond.right)) {
+      propAccess = cond.right;
+      litNode = cond.left;
+    }
+    if (!propAccess || !litNode || !ast.isIdentifier(propAccess.expression)) return null;
+    const tsSym = checker.getSymbolAtLocation(propAccess.expression);
+    if (!tsSym) return null;
+    const symId = tsSymbolToLogicSymbol.get(tsSym.id);
+    if (symId === undefined) return null;
+    const sym = symbols[symId];
+    const baseType = unwrapNullable(sym.type);
+    if (baseType.kind !== "union" || baseType.discriminant !== propAccess.name.text) return null;
+    const unionDecl = unionById.get(baseType.id);
+    if (!unionDecl) return null;
+    let litVal: string | number | boolean | undefined;
+    if (ast.isStringLiteral(litNode) || ast.isNoSubstitutionTemplateLiteral(litNode)) litVal = litNode.text;
+    else if (ast.isNumericLiteral(litNode)) litVal = Number(litNode.text);
+    else if (litNode.kind === ast.SyntaxKind.TrueKeyword) litVal = true;
+    else if (litNode.kind === ast.SyntaxKind.FalseKeyword) litVal = false;
+    if (litVal === undefined) return null;
+    const variant = unionDecl.variants.find(v => v.tagValue === litVal);
+    if (!variant) return null;
+    return { symId, recordId: variant.recordId, recordName: variant.recordName };
+  }
+
+  function lowerStmt(stmt: ast.Statement): LogicStmt | null {
+    if (ast.isBlock(stmt)) {
+      const { scopeId, statements } = lowerBlock(stmt, "block");
+      return { kind: "block", scopeId, statements, span: spanOf(stmt) };
+    }
+
+    if (ast.isVariableStatement(stmt)) {
+      const list = stmt.declarationList;
+      const isConst = Boolean(list.flags & ast.NodeFlags.Const);
+      const isLet = Boolean(list.flags & ast.NodeFlags.Let);
+      if (!isConst && !isLet) {
+        report("KLOG0014", list, "Construct var is not supported in the Kiln logic profile.");
+      }
+      const decls: LogicStmt[] = [];
+      for (const d of list.declarations) {
+        if (!ast.isIdentifier(d.name)) {
+          report("KLOG0014", d.name, "Construct destructuring declaration is not supported in the Kiln logic profile.");
+          continue;
+        }
+        checkTypeNode(d.type);
+        if (!d.initializer) {
+          report("KLOG0014", d, "Construct uninitialized variable is not supported in the Kiln logic profile.");
+          continue;
+        }
+        const tsType = d.type ? checker.getTypeFromTypeNode(d.type) : checker.getTypeAtLocation(d.name);
+        const type = resolveType(tsType, d.type ?? d);
+        const init = lowerExpr(d.initializer);
+        const tsSym = checker.getSymbolAtLocation(d.name);
+        const symbolId = declareSymbol(d.name.text, isConst ? "const" : "let", !isConst, type, d, tsSym);
+        decls.push({
+          kind: "varDecl",
+          name: d.name.text,
+          symbolId,
+          mutable: !isConst,
+          type,
+          init,
+          span: spanOf(d),
+        });
+      }
+      if (decls.length === 1) return decls[0];
+      return { kind: "block", scopeId: currentScopeId, statements: decls, span: spanOf(stmt) };
+    }
+
+    if (ast.isExpressionStatement(stmt)) {
+      return { kind: "expr", expr: lowerExpr(stmt.expression), span: spanOf(stmt) };
+    }
+
+    if (ast.isReturnStatement(stmt)) {
+      if (inFinallyDepth > 0) {
+        report("KLOG0017", stmt, "Return inside finally is not supported.");
+      }
+      const value = stmt.expression ? lowerExpr(stmt.expression) : undefined;
+      return { kind: "return", ...(value ? { value } : {}), span: spanOf(stmt) };
+    }
+
+    if (ast.isIfStatement(stmt)) {
+      const condition = lowerExpr(stmt.expression);
+      checkBooleanCondition(condition, stmt.expression, "if");
+      const narrowed = detectDiscriminantIfCheck(stmt.expression);
+      let thenBranch: LogicStmt;
+      if (narrowed) {
+        const prev = narrowedSymbols.get(narrowed.symId);
+        narrowedSymbols.set(narrowed.symId, { recordId: narrowed.recordId, recordName: narrowed.recordName });
+        thenBranch = lowerStmt(stmt.thenStatement) ?? { kind: "block", scopeId: currentScopeId, statements: [], span: spanOf(stmt.thenStatement) };
+        if (prev) narrowedSymbols.set(narrowed.symId, prev);
+        else narrowedSymbols.delete(narrowed.symId);
+      } else {
+        thenBranch = lowerStmt(stmt.thenStatement) ?? { kind: "block", scopeId: currentScopeId, statements: [], span: spanOf(stmt.thenStatement) };
+      }
+      const elseBranch = stmt.elseStatement ? (lowerStmt(stmt.elseStatement) ?? undefined) : undefined;
+      return { kind: "if", condition, thenBranch, ...(elseBranch ? { elseBranch } : {}), span: spanOf(stmt) };
+    }
+
+    if (ast.isSwitchStatement(stmt)) {
+      const discExpr = lowerExpr(stmt.expression);
+      let unionSwitch: Extract<LogicStmt, { kind: "switch" }>["unionSwitch"];
+      let switchTargetSymId: number | undefined;
+
+      if (ast.isPropertyAccessExpression(stmt.expression)) {
+        const objExpr = lowerExpr(stmt.expression.expression);
+        const baseObjType = unwrapNullable(objExpr.type);
+        if (baseObjType.kind === "union" && baseObjType.discriminant === stmt.expression.name.text) {
+          unionSwitch = {
+            targetExpr: objExpr,
+            unionId: baseObjType.id,
+            unionName: baseObjType.name,
+            discriminantField: baseObjType.discriminant,
+          };
+          if (ast.isIdentifier(stmt.expression.expression)) {
+            const tsSym = checker.getSymbolAtLocation(stmt.expression.expression);
+            if (tsSym) switchTargetSymId = tsSymbolToLogicSymbol.get(tsSym.id);
+          }
+        }
+      }
+
+      const unionDecl = unionSwitch ? unionById.get(unionSwitch.unionId) : undefined;
+      const coveredVariants = new Set<string>();
+      let hasDefault = false;
+      const cases: Extract<LogicStmt, { kind: "switch" }>["cases"] = [];
+
+      for (const clause of stmt.caseBlock.clauses) {
+        if (ast.isDefaultClause(clause)) {
+          hasDefault = true;
+          const stmts = clause.statements.map(s => lowerStmt(s)).filter((s): s is LogicStmt => s !== null);
+          cases.push({ test: null, statements: stmts, span: spanOf(clause) });
+        } else {
+          const testExpr = lowerExpr(clause.expression);
+          let variantRecordId: string | undefined;
+          let variantRecordName: string | undefined;
+          if (unionDecl) {
+            const litVal =
+              testExpr.kind === "stringLiteral"
+                ? testExpr.value
+                : testExpr.kind === "numberLiteral"
+                  ? testExpr.value
+                  : testExpr.kind === "booleanLiteral"
+                    ? testExpr.value
+                    : undefined;
+            const variant = litVal !== undefined ? unionDecl.variants.find(v => v.tagValue === litVal) : undefined;
+            if (variant) {
+              variantRecordId = variant.recordId;
+              variantRecordName = variant.recordName;
+              coveredVariants.add(variant.recordId);
+            }
+          }
+          const prev = switchTargetSymId !== undefined ? narrowedSymbols.get(switchTargetSymId) : undefined;
+          if (switchTargetSymId !== undefined && variantRecordId && variantRecordName) {
+            narrowedSymbols.set(switchTargetSymId, { recordId: variantRecordId, recordName: variantRecordName });
+          }
+          const stmts = clause.statements.map(s => lowerStmt(s)).filter((s): s is LogicStmt => s !== null);
+          if (switchTargetSymId !== undefined) {
+            if (prev) narrowedSymbols.set(switchTargetSymId, prev);
+            else narrowedSymbols.delete(switchTargetSymId);
+          }
+          cases.push({
+            test: testExpr,
+            ...(variantRecordId ? { variantRecordId, variantRecordName } : {}),
+            statements: stmts,
+            span: spanOf(clause),
+          });
+        }
+      }
+
+      const exhaustive = unionDecl ? hasDefault || unionDecl.variants.every(v => coveredVariants.has(v.recordId)) : hasDefault;
+      if (unionDecl && !exhaustive) {
+        report("KLOG0016", stmt, `Switch over union ${unionDecl.name} is not exhaustive.`);
+      }
+
+      return {
+        kind: "switch",
+        discriminant: discExpr,
+        ...(unionSwitch ? { unionSwitch } : {}),
+        cases,
+        exhaustive,
+        span: spanOf(stmt),
+      };
+    }
+
+    if (ast.isWhileStatement(stmt)) {
+      const scopeId = pushScope("loop");
+      const condition = lowerExpr(stmt.expression);
+      checkBooleanCondition(condition, stmt.expression, "while");
+      const body = lowerStmt(stmt.statement) ?? { kind: "block", scopeId, statements: [], span: spanOf(stmt.statement) };
+      popScope();
+      return { kind: "while", condition, body, scopeId, span: spanOf(stmt) };
+    }
+
+    if (ast.isForStatement(stmt)) {
+      const scopeId = pushScope("loop");
+      let init: LogicStmt | undefined;
+      if (stmt.initializer) {
+        if (ast.isVariableDeclarationList(stmt.initializer)) {
+          const isConst = Boolean(stmt.initializer.flags & ast.NodeFlags.Const);
+          const isLet = Boolean(stmt.initializer.flags & ast.NodeFlags.Let);
+          if (!isConst && !isLet) {
+            report("KLOG0014", stmt.initializer, "Construct var is not supported in the Kiln logic profile.");
+          }
+          const d = stmt.initializer.declarations[0];
+          if (d && ast.isIdentifier(d.name) && d.initializer) {
+            checkTypeNode(d.type);
+            const tsType = d.type ? checker.getTypeFromTypeNode(d.type) : checker.getTypeAtLocation(d.name);
+            const type = resolveType(tsType, d);
+            const initExpr = lowerExpr(d.initializer);
+            const tsSym = checker.getSymbolAtLocation(d.name);
+            const symbolId = declareSymbol(d.name.text, isConst ? "const" : "let", !isConst, type, d, tsSym);
+            init = { kind: "varDecl", name: d.name.text, symbolId, mutable: !isConst, type, init: initExpr, span: spanOf(d) };
+          }
+        } else {
+          init = { kind: "expr", expr: lowerExpr(stmt.initializer), span: spanOf(stmt.initializer) };
+        }
+      }
+      const condition = stmt.condition ? lowerExpr(stmt.condition) : undefined;
+      if (condition && stmt.condition) checkBooleanCondition(condition, stmt.condition, "for");
+      const update = stmt.incrementor ? lowerExpr(stmt.incrementor) : undefined;
+      const body = lowerStmt(stmt.statement) ?? { kind: "block", scopeId, statements: [], span: spanOf(stmt.statement) };
+      popScope();
+      return {
+        kind: "for",
+        ...(init ? { init } : {}),
+        ...(condition ? { condition } : {}),
+        ...(update ? { update } : {}),
+        body,
+        scopeId,
+        span: spanOf(stmt),
+      };
+    }
+
+    if (ast.isForOfStatement(stmt)) {
+      const scopeId = pushScope("loop");
+      const iterable = lowerExpr(stmt.expression);
+      const iterType = unwrapNullable(iterable.type);
+      const iterableKind: "array" | "set" | "map" =
+        iterType.kind === "map" ? "map" : iterType.kind === "set" ? "set" : "array";
+
+      let binding: Extract<LogicStmt, { kind: "forOf" }>["binding"];
+      if (ast.isVariableDeclarationList(stmt.initializer)) {
+        const d = stmt.initializer.declarations[0];
+        if (d && ast.isIdentifier(d.name)) {
+          const elemType =
+            iterType.kind === "array" ? iterType.element : iterType.kind === "set" ? iterType.element : { kind: "unknown" as const };
+          const tsSym = checker.getSymbolAtLocation(d.name);
+          const symbolId = declareSymbol(d.name.text, "const", false, elemType, d, tsSym);
+          binding = { kind: "ident", name: d.name.text, symbolId, type: elemType };
+        } else if (d && ast.isArrayBindingPattern(d.name) && d.name.elements.length === 2 && iterType.kind === "map") {
+          const [e0, e1] = d.name.elements;
+          const n0 = ast.isBindingElement(e0) && e0.name && ast.isIdentifier(e0.name) ? e0.name : null;
+          const n1 = ast.isBindingElement(e1) && e1.name && ast.isIdentifier(e1.name) ? e1.name : null;
+          if (n0 && n1) {
+            const s0 = declareSymbol(n0.text, "const", false, iterType.key, n0, checker.getSymbolAtLocation(n0));
+            const s1 = declareSymbol(n1.text, "const", false, iterType.value, n1, checker.getSymbolAtLocation(n1));
+            binding = {
+              kind: "tuple2",
+              first: { name: n0.text, symbolId: s0, type: iterType.key },
+              second: { name: n1.text, symbolId: s1, type: iterType.value },
+            };
+          } else {
+            report("KLOG0014", d.name, "Construct complex for-of binding is not supported in the Kiln logic profile.");
+            binding = { kind: "ident", name: "_item", symbolId: -1, type: { kind: "unknown" } };
+          }
+        } else {
+          report("KLOG0014", stmt.initializer, "Construct for-of binding is not supported in the Kiln logic profile.");
+          binding = { kind: "ident", name: "_item", symbolId: -1, type: { kind: "unknown" } };
+        }
+      } else {
+        report("KLOG0014", stmt.initializer, "Construct for-of initializer is not supported in the Kiln logic profile.");
+        binding = { kind: "ident", name: "_item", symbolId: -1, type: { kind: "unknown" } };
+      }
+
+      const body = lowerStmt(stmt.statement) ?? { kind: "block", scopeId, statements: [], span: spanOf(stmt.statement) };
+      popScope();
+      return { kind: "forOf", binding, iterable, iterableKind, body, scopeId, span: spanOf(stmt) };
+    }
+
+    if (ast.isForInStatement(stmt)) {
+      report("KLOG0014", stmt, "Construct for..in is not supported in the Kiln logic profile.");
+      return null;
+    }
+
+    if (ast.isTryStatement(stmt)) {
+      const tryBlock = lowerBlock(stmt.tryBlock, "block").statements;
+      let catchClause: Extract<LogicStmt, { kind: "try" }>["catchClause"];
+      if (stmt.catchClause) {
+        const scopeId = pushScope("catch");
+        let paramName: string | undefined;
+        let paramSymbolId: number | undefined;
+        const vd = stmt.catchClause.variableDeclaration;
+        if (vd && ast.isIdentifier(vd.name)) {
+          paramName = vd.name.text;
+          const tsSym = checker.getSymbolAtLocation(vd.name);
+          paramSymbolId = declareSymbol(paramName, "catch", false, { kind: "unknown" }, vd, tsSym);
+        }
+        const body = stmt.catchClause.block.statements.map(s => lowerStmt(s)).filter((s): s is LogicStmt => s !== null);
+        popScope();
+        catchClause = {
+          ...(paramName ? { paramName, paramSymbolId } : {}),
+          scopeId,
+          body,
+          span: spanOf(stmt.catchClause),
+        };
+      }
+      let finallyBlock: LogicStmt[] | undefined;
+      if (stmt.finallyBlock) {
+        inFinallyDepth++;
+        finallyBlock = lowerBlock(stmt.finallyBlock, "block").statements;
+        inFinallyDepth--;
+      }
+      return {
+        kind: "try",
+        tryBlock,
+        ...(catchClause ? { catchClause } : {}),
+        ...(finallyBlock ? { finallyBlock } : {}),
+        span: spanOf(stmt),
+      };
+    }
+
+    if (ast.isThrowStatement(stmt)) {
+      return { kind: "throw", value: lowerExpr(stmt.expression), span: spanOf(stmt) };
+    }
+
+    if (ast.isBreakStatement(stmt)) {
+      return { kind: "break", span: spanOf(stmt) };
+    }
+
+    if (ast.isContinueStatement(stmt)) {
+      return { kind: "continue", span: spanOf(stmt) };
+    }
+
+    if (ast.isEmptyStatement(stmt)) {
+      return null;
+    }
+
+    if (ast.isClassDeclaration(stmt)) {
+      report("KLOG0001", stmt, "Classes and inheritance are not supported in the Kiln logic profile.");
+      return null;
+    }
+
+    if (ast.isWithStatement(stmt)) {
+      report("KLOG0014", stmt, "Construct with is not supported in the Kiln logic profile.");
+      return null;
+    }
+
+    if (ast.isFunctionDeclaration(stmt)) {
+      // Nested function declaration → lower as local const arrowFn
+      if (!stmt.name || !stmt.body) return null;
+      const fnScope = pushScope("function");
+      const params = lowerParams(stmt.parameters);
+      const isAsync = Boolean(stmt.modifiers?.some(m => m.kind === ast.SyntaxKind.AsyncKeyword));
+      const sig = checker.getSignaturesOfType(checker.getTypeAtLocation(stmt), 0)[0];
+      const retTs = sig ? checker.getReturnTypeOfSignature(sig) : checker.getVoidType();
+      const rawRet = resolveType(retTs, stmt);
+      const returnType = isAsync && rawRet.kind === "promise" ? rawRet.value : rawRet;
+      const bodyStmts = stmt.body.statements.map(s => lowerStmt(s)).filter((s): s is LogicStmt => s !== null);
+      popScope();
+      const effects = computeEffects(isAsync, params, bodyStmts);
+      const fnType: LogicType = {
+        kind: "function",
+        typeParams: [],
+        params: params.map(p => ({ name: p.name, type: p.type, optional: p.optional })),
+        returnType,
+        async: isAsync,
+      };
+      const tsSym = checker.getSymbolAtLocation(stmt.name);
+      const symbolId = declareSymbol(stmt.name.text, "const", false, fnType, stmt, tsSym);
+      return {
+        kind: "varDecl",
+        name: stmt.name.text,
+        symbolId,
+        mutable: false,
+        type: fnType,
+        init: {
+          kind: "arrowFn",
+          params,
+          returnType,
+          effects,
+          scopeId: fnScope,
+          body: { kind: "block", statements: bodyStmts },
+          type: fnType,
+          span: spanOf(stmt),
+        },
+        span: spanOf(stmt),
+      };
+    }
+
+    report("KLOG0014", stmt, `Construct ${ast.SyntaxKind[stmt.kind]} is not supported in the Kiln logic profile.`);
+    return null;
+  }
+
+  function lowerExpr(expr: ast.Expression): LogicExpr {
+    if (ast.isParenthesizedExpression(expr)) {
+      return lowerExpr(expr.expression);
+    }
+
+    if (expr.kind === ast.SyntaxKind.ThisKeyword) {
+      report("KLOG0002", expr, "Using this is not supported in the Kiln logic profile.");
+      return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+    }
+
+    if (expr.kind === ast.SyntaxKind.SuperKeyword) {
+      report("KLOG0001", expr, "Classes and inheritance are not supported in the Kiln logic profile.");
+      return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+    }
+
+    if (ast.isClassExpression(expr)) {
+      report("KLOG0001", expr, "Classes and inheritance are not supported in the Kiln logic profile.");
+      return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+    }
+
+    if (ast.isAsExpression(expr)) {
+      // Allow `as const` only
+      if (ast.isTypeReferenceNode(expr.type) && expr.type.typeName.getText(source) === "const") {
+        return lowerExpr(expr.expression);
+      }
+      report("KLOG0007", expr, "Unchecked type assertion as is not supported.");
+      return lowerExpr(expr.expression);
+    }
+
+    if (expr.kind === ast.SyntaxKind.TypeAssertionExpression) {
+      report("KLOG0007", expr, "Unchecked type assertion <T> is not supported.");
+      return lowerExpr((expr as ast.TypeAssertion).expression);
+    }
+
+    if (ast.isNonNullExpression(expr)) {
+      report("KLOG0007", expr, "Unchecked type assertion ! is not supported.");
+      return lowerExpr(expr.expression);
+    }
+
+    if (ast.isDeleteExpression(expr)) {
+      report("KLOG0014", expr, "Construct delete is not supported in the Kiln logic profile.");
+      return { kind: "booleanLiteral", value: false, type: { kind: "boolean" }, span: spanOf(expr) };
+    }
+
+    if (ast.isYieldExpression(expr)) {
+      report("KLOG0014", expr, "Construct yield is not supported in the Kiln logic profile.");
+      return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+    }
+
+    if (ast.isNumericLiteral(expr)) {
+      return { kind: "numberLiteral", value: Number(expr.text), type: { kind: "number" }, span: spanOf(expr) };
+    }
+
+    if (ast.isStringLiteral(expr) || ast.isNoSubstitutionTemplateLiteral(expr)) {
+      return { kind: "stringLiteral", value: expr.text, type: { kind: "string" }, span: spanOf(expr) };
+    }
+
+    if (expr.kind === ast.SyntaxKind.TrueKeyword) {
+      return { kind: "booleanLiteral", value: true, type: { kind: "boolean" }, span: spanOf(expr) };
+    }
+    if (expr.kind === ast.SyntaxKind.FalseKeyword) {
+      return { kind: "booleanLiteral", value: false, type: { kind: "boolean" }, span: spanOf(expr) };
+    }
+    if (expr.kind === ast.SyntaxKind.NullKeyword) {
+      return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+    }
+
+    if (ast.isIdentifier(expr)) {
+      if (expr.text === "undefined") {
+        return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+      }
+      if (expr.text === "NaN") {
+        return { kind: "numberLiteral", value: Number.NaN, type: { kind: "number" }, span: spanOf(expr) };
+      }
+      if (expr.text === "Infinity") {
+        return { kind: "numberLiteral", value: Number.POSITIVE_INFINITY, type: { kind: "number" }, span: spanOf(expr) };
+      }
+      if (expr.text === "arguments") {
+        report("KLOG0014", expr, "Construct arguments is not supported in the Kiln logic profile.");
+      }
+      const tsSym = checker.getSymbolAtLocation(expr);
+      if (isGlobalSymbol(tsSym, "Proxy")) {
+        report("KLOG0008", expr, "Proxy is not supported in the Kiln logic profile.");
+      } else if (isGlobalSymbol(tsSym, "eval") || isGlobalSymbol(tsSym, "Function")) {
+        report("KLOG0009", expr, `Dynamic code evaluation (${expr.text}) is not supported.`);
+      } else if (isGlobalSymbol(tsSym, "Date")) {
+        report("KLOG0013", expr, "Date and Date.parse are not supported; use the Kiln time API.");
+      }
+      const symId = tsSym ? tsSymbolToLogicSymbol.get(tsSym.id) : undefined;
+      if (symId !== undefined) recordCapture(symId);
+      let narrowed = symId !== undefined ? narrowedSymbols.get(symId) : undefined;
+      const tsType = checker.getTypeAtLocation(expr);
+      const type = resolveType(tsType, expr);
+      if (!narrowed && symId !== undefined) {
+        const declared = unwrapNullable(symbols[symId].type);
+        if (declared.kind === "union" && isObjectLikeTsType(tsType)) {
+          const unionDecl = unionById.get(declared.id);
+          const discProp = unionDecl && tsType.getProperty(unionDecl.discriminant);
+          if (unionDecl && discProp) {
+            const litVal = extractLiteralValue(checker.getTypeOfSymbolAtLocation(discProp, expr));
+            const variant = litVal !== undefined ? unionDecl.variants.find(v => v.tagValue === litVal) : undefined;
+            if (variant) {
+              narrowed = { recordId: variant.recordId, recordName: variant.recordName };
+            }
+          }
+        }
+      }
+      return {
+        kind: "ident",
+        name: expr.text,
+        ...(symId !== undefined ? { symbolId: symId } : {}),
+        ...(narrowed ? { narrowedRecordId: narrowed.recordId } : {}),
+        type,
+        span: spanOf(expr),
+      };
+    }
+
+    if (ast.isTemplateExpression(expr)) {
+      const quasis = [expr.head.text];
+      const expressions: LogicExpr[] = [];
+      for (const sp of expr.templateSpans) {
+        expressions.push(lowerExpr(sp.expression));
+        quasis.push(sp.literal.text);
+      }
+      return { kind: "template", quasis, expressions, type: { kind: "string" }, span: spanOf(expr) };
+    }
+
+    if (ast.isPrefixUnaryExpression(expr)) {
+      const operand = lowerExpr(expr.operand);
+      if (expr.operator === ast.SyntaxKind.ExclamationToken) {
+        checkBooleanCondition(operand, expr.operand, "!");
+        return { kind: "unary", op: "!", operand, isIntOp: false, type: { kind: "boolean" }, span: spanOf(expr) };
+      }
+      if (expr.operator === ast.SyntaxKind.MinusToken) {
+        const isInt = isIntType(operand.type);
+        if (!isInt && !isNumberType(operand.type) && operand.type.kind !== "unknown") {
+          report("KLOG0005", expr, "Implicit type coercion is not supported: unary - requires number or Int.");
+        }
+        return { kind: "unary", op: "-", operand, isIntOp: isInt, type: isInt ? { kind: "int" } : { kind: "number" }, span: spanOf(expr) };
+      }
+      if (expr.operator === ast.SyntaxKind.PlusToken) {
+        const isInt = isIntType(operand.type);
+        if (!isInt && !isNumberType(operand.type) && operand.type.kind !== "unknown") {
+          report("KLOG0005", expr, "Implicit type coercion is not supported: unary + on non-number.");
+        }
+        return { kind: "unary", op: "+", operand, isIntOp: isInt, type: isInt ? { kind: "int" } : { kind: "number" }, span: spanOf(expr) };
+      }
+      if (expr.operator === ast.SyntaxKind.PlusPlusToken || expr.operator === ast.SyntaxKind.MinusMinusToken) {
+        const isInt = isIntType(operand.type);
+        const op = expr.operator === ast.SyntaxKind.PlusPlusToken ? "++" : "--";
+        return { kind: "update", op, prefix: true, operand, isIntOp: isInt, type: isInt ? { kind: "int" } : { kind: "number" }, span: spanOf(expr) };
+      }
+      report("KLOG0014", expr, `Construct unary operator ${ast.SyntaxKind[expr.operator]} is not supported in the Kiln logic profile.`);
+      return operand;
+    }
+
+    if (ast.isPostfixUnaryExpression(expr)) {
+      const operand = lowerExpr(expr.operand);
+      const isInt = isIntType(operand.type);
+      const op = expr.operator === ast.SyntaxKind.PlusPlusToken ? "++" : "--";
+      return { kind: "update", op, prefix: false, operand, isIntOp: isInt, type: isInt ? { kind: "int" } : { kind: "number" }, span: spanOf(expr) };
+    }
+
+    if (ast.isBinaryExpression(expr)) {
+      const opKind = expr.operatorToken.kind;
+
+      // Forbidden == / !=
+      if (opKind === ast.SyntaxKind.EqualsEqualsToken || opKind === ast.SyntaxKind.ExclamationEqualsToken) {
+        const opStr = opKind === ast.SyntaxKind.EqualsEqualsToken ? "==" : "!=";
+        report("KLOG0004", expr.operatorToken, `Non-strict equality ${opStr} is not supported; use === or !==.`);
+      }
+      if (opKind === ast.SyntaxKind.InKeyword) {
+        report("KLOG0014", expr.operatorToken, "Construct in operator is not supported in the Kiln logic profile.");
+      }
+
+      // Assignments
+      const assignOps: Partial<Record<ast.SyntaxKind, AssignOp>> = {
+        [ast.SyntaxKind.EqualsToken]: "=",
+        [ast.SyntaxKind.PlusEqualsToken]: "+=",
+        [ast.SyntaxKind.MinusEqualsToken]: "-=",
+        [ast.SyntaxKind.AsteriskEqualsToken]: "*=",
+        [ast.SyntaxKind.SlashEqualsToken]: "/=",
+        [ast.SyntaxKind.PercentEqualsToken]: "%=",
+      };
+      const assignOp = assignOps[opKind];
+      if (assignOp) {
+        const target = lowerExpr(expr.left);
+        const value = lowerExpr(expr.right);
+        const isInt = isIntType(target.type) && isIntType(value.type);
+        if (assignOp === "+=" && isStringType(target.type) && !isStringType(value.type) && value.type.kind !== "unknown") {
+          report("KLOG0005", expr, "Implicit type coercion is not supported: string += non-string.");
+        }
+        return { kind: "assign", op: assignOp, target, value, isIntOp: isInt, type: target.type, span: spanOf(expr) };
+      }
+
+      // Nullish coalescing ??
+      if (opKind === ast.SyntaxKind.QuestionQuestionToken) {
+        const left = lowerExpr(expr.left);
+        const right = lowerExpr(expr.right);
+        const type = resolveType(checker.getTypeAtLocation(expr), expr);
+        return { kind: "nullish", left, right, type, span: spanOf(expr) };
+      }
+
+      // Logical && / ||
+      if (opKind === ast.SyntaxKind.AmpersandAmpersandToken || opKind === ast.SyntaxKind.BarBarToken) {
+        const left = lowerExpr(expr.left);
+        const right = lowerExpr(expr.right);
+        const opStr = opKind === ast.SyntaxKind.AmpersandAmpersandToken ? "&&" : "||";
+        checkBooleanCondition(left, expr.left, opStr);
+        checkBooleanCondition(right, expr.right, opStr);
+        return { kind: "logical", op: opStr, left, right, type: { kind: "boolean" }, span: spanOf(expr) };
+      }
+
+      const binOps: Partial<Record<ast.SyntaxKind, BinaryOp>> = {
+        [ast.SyntaxKind.PlusToken]: "+",
+        [ast.SyntaxKind.MinusToken]: "-",
+        [ast.SyntaxKind.AsteriskToken]: "*",
+        [ast.SyntaxKind.SlashToken]: "/",
+        [ast.SyntaxKind.PercentToken]: "%",
+        [ast.SyntaxKind.EqualsEqualsEqualsToken]: "===",
+        [ast.SyntaxKind.ExclamationEqualsEqualsToken]: "!==",
+        [ast.SyntaxKind.LessThanToken]: "<",
+        [ast.SyntaxKind.LessThanEqualsToken]: "<=",
+        [ast.SyntaxKind.GreaterThanToken]: ">",
+        [ast.SyntaxKind.GreaterThanEqualsToken]: ">=",
+      };
+      const op = binOps[opKind];
+      if (!op) {
+        report("KLOG0014", expr.operatorToken, `Construct operator ${expr.operatorToken.getText(source)} is not supported in the Kiln logic profile.`);
+        return lowerExpr(expr.left);
+      }
+
+      const left = lowerExpr(expr.left);
+      const right = lowerExpr(expr.right);
+      const lt = left.type;
+      const rt = right.type;
+
+      if (op === "+") {
+        if (isStringType(lt) && isStringType(rt)) {
+          return { kind: "binary", op, left, right, isIntOp: false, isStringConcat: true, type: { kind: "string" }, span: spanOf(expr) };
+        }
+        if (isIntType(lt) && isIntType(rt)) {
+          return { kind: "binary", op, left, right, isIntOp: true, isStringConcat: false, type: { kind: "int" }, span: spanOf(expr) };
+        }
+        if (isNumberType(lt) && isNumberType(rt)) {
+          return { kind: "binary", op, left, right, isIntOp: false, isStringConcat: false, type: { kind: "number" }, span: spanOf(expr) };
+        }
+        if (lt.kind !== "unknown" && rt.kind !== "unknown") {
+          report("KLOG0005", expr, `Implicit type coercion is not supported: ${lt.kind} + ${rt.kind}.`);
+        }
+        return { kind: "binary", op, left, right, isIntOp: false, isStringConcat: isStringType(lt) || isStringType(rt), type: resolveType(checker.getTypeAtLocation(expr), expr), span: spanOf(expr) };
+      }
+
+      if (op === "-" || op === "*" || op === "/" || op === "%") {
+        if (isIntType(lt) && isIntType(rt)) {
+          return { kind: "binary", op, left, right, isIntOp: true, isStringConcat: false, type: { kind: "int" }, span: spanOf(expr) };
+        }
+        if (isNumberType(lt) && isNumberType(rt)) {
+          return { kind: "binary", op, left, right, isIntOp: false, isStringConcat: false, type: { kind: "number" }, span: spanOf(expr) };
+        }
+        if (lt.kind !== "unknown" && rt.kind !== "unknown") {
+          report("KLOG0005", expr, `Implicit type coercion is not supported: ${lt.kind} ${op} ${rt.kind}.`);
+        }
+        return { kind: "binary", op, left, right, isIntOp: false, isStringConcat: false, type: { kind: "number" }, span: spanOf(expr) };
+      }
+
+      if (op === "<" || op === "<=" || op === ">" || op === ">=") {
+        const isInt = isIntType(lt) && isIntType(rt);
+        const valid = isInt || (isNumberType(lt) && isNumberType(rt)) || (isStringType(lt) && isStringType(rt));
+        if (!valid && lt.kind !== "unknown" && rt.kind !== "unknown") {
+          report("KLOG0005", expr, `Implicit type coercion is not supported: ${lt.kind} ${op} ${rt.kind}.`);
+        }
+        return { kind: "binary", op, left, right, isIntOp: isInt, isStringConcat: false, type: { kind: "boolean" }, span: spanOf(expr) };
+      }
+
+      // === / !==
+      const isInt = isIntType(lt) && isIntType(rt);
+      return { kind: "binary", op, left, right, isIntOp: isInt, isStringConcat: false, type: { kind: "boolean" }, span: spanOf(expr) };
+    }
+
+    if (ast.isConditionalExpression(expr)) {
+      const condition = lowerExpr(expr.condition);
+      checkBooleanCondition(condition, expr.condition, "?:");
+      const whenTrue = lowerExpr(expr.whenTrue);
+      const whenFalse = lowerExpr(expr.whenFalse);
+      const type = resolveType(checker.getTypeAtLocation(expr), expr);
+      return { kind: "conditional", condition, whenTrue, whenFalse, type, span: spanOf(expr) };
+    }
+
+    if (ast.isAwaitExpression(expr)) {
+      const inner = lowerExpr(expr.expression);
+      const type = resolveType(checker.getTypeAtLocation(expr), expr);
+      return { kind: "await", expr: inner, type, span: spanOf(expr) };
+    }
+
+    if (ast.isNewExpression(expr)) {
+      const targetName = ast.isIdentifier(expr.expression) ? expr.expression.text : expr.expression.getText(source);
+      const tsSym = checker.getSymbolAtLocation(expr.expression);
+      if (targetName === "Proxy" || isGlobalSymbol(tsSym, "Proxy")) {
+        report("KLOG0008", expr, "Proxy is not supported in the Kiln logic profile.");
+        return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+      }
+      if (targetName === "Function" || isGlobalSymbol(tsSym, "Function")) {
+        report("KLOG0009", expr, "Dynamic code evaluation (Function) is not supported.");
+        return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+      }
+      if (targetName === "Date" || isGlobalSymbol(tsSym, "Date")) {
+        report("KLOG0013", expr, "Date and Date.parse are not supported; use the Kiln time API.");
+        return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+      }
+      if (targetName === "Map") {
+        const resType = resolveType(checker.getTypeAtLocation(expr), expr);
+        const keyType = resType.kind === "map" ? resType.key : { kind: "string" as const };
+        const valueType = resType.kind === "map" ? resType.value : { kind: "unknown" as const };
+        const entries = expr.arguments?.[0] ? lowerExpr(expr.arguments[0]) : undefined;
+        return { kind: "newMap", ...(entries ? { entries } : {}), keyType, valueType, type: resType, span: spanOf(expr) };
+      }
+      if (targetName === "Set") {
+        const resType = resolveType(checker.getTypeAtLocation(expr), expr);
+        const elementType = resType.kind === "set" ? resType.element : { kind: "string" as const };
+        const values = expr.arguments?.[0] ? lowerExpr(expr.arguments[0]) : undefined;
+        return { kind: "newSet", ...(values ? { values } : {}), elementType, type: resType, span: spanOf(expr) };
+      }
+      if (targetName === "AbortController") {
+        return { kind: "newAbortController", type: { kind: "abortController" }, span: spanOf(expr) };
+      }
+      if (targetName === "Error") {
+        const msg = expr.arguments?.[0]
+          ? lowerExpr(expr.arguments[0])
+          : ({ kind: "stringLiteral", value: "", type: { kind: "string" }, span: spanOf(expr) } as LogicExpr);
+        return { kind: "newError", message: msg, type: { kind: "error" }, span: spanOf(expr) };
+      }
+      report("KLOG0014", expr, `Construct new ${targetName} is not supported in the Kiln logic profile.`);
+      return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+    }
+
+    if (ast.isCallExpression(expr)) {
+      // Dynamic import()
+      if (expr.expression.kind === ast.SyntaxKind.ImportKeyword) {
+        report("KLOG0010", expr, "Dynamic import() is not supported.");
+        return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+      }
+
+      // Check eval(...) / Function(...)
+      if (ast.isIdentifier(expr.expression)) {
+        const tsSym = checker.getSymbolAtLocation(expr.expression);
+        if (isGlobalSymbol(tsSym, "eval") || isGlobalSymbol(tsSym, "Function")) {
+          report("KLOG0009", expr, `Dynamic code evaluation (${expr.expression.text}) is not supported.`);
+          return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+        }
+        // Global String(x)
+        if (isGlobalSymbol(tsSym, "String")) {
+          const args = expr.arguments.map(a => lowerExpr(a));
+          return {
+            kind: "call",
+            callee: { kind: "ident", name: "String", type: { kind: "unknown" }, span: spanOf(expr.expression) },
+            typeArgs: [],
+            args,
+            builtin: "stringFrom",
+            effects: { async: false, canThrow: false, cancellable: false },
+            type: { kind: "string" },
+            span: spanOf(expr),
+          };
+        }
+        // Kiln runtime builtin call
+        const symId = tsSym ? tsSymbolToLogicSymbol.get(tsSym.id) : undefined;
+        const kilnKey = symId !== undefined ? kilnImportedNames.get(symId) : undefined;
+        if (kilnKey && Object.hasOwn(KILN_BUILTINS, kilnKey)) {
+          const info = KILN_BUILTINS[kilnKey];
+          const args = expr.arguments.map(a => lowerExpr(a));
+          const retType = resolveType(checker.getTypeAtLocation(expr), expr);
+          return {
+            kind: "call",
+            callee: lowerExpr(expr.expression),
+            typeArgs: [],
+            args,
+            builtin: info.builtin,
+            effects: {
+              async: Boolean(info.async),
+              canThrow: Boolean(info.canThrow),
+              cancellable: Boolean(info.cancellable),
+            },
+            type: retType,
+            span: spanOf(expr),
+          };
+        }
+      }
+
+      // Static namespace calls: Date.*, Math.*, Number.*, Array.from
+      if (ast.isPropertyAccessExpression(expr.expression) && ast.isIdentifier(expr.expression.expression)) {
+        const nsName = expr.expression.expression.text;
+        const methodName = expr.expression.name.text;
+        const nsSym = checker.getSymbolAtLocation(expr.expression.expression);
+        if (nsName === "Date" && isGlobalSymbol(nsSym, "Date")) {
+          report("KLOG0013", expr, "Date and Date.parse are not supported; use the Kiln time API.");
+          return { kind: "numberLiteral", value: 0, type: { kind: "number" }, span: spanOf(expr) };
+        }
+        if (nsName === "Array" && methodName === "from" && isGlobalSymbol(nsSym, "Array")) {
+          const args = expr.arguments.map(a => lowerExpr(a));
+          const retType = resolveType(checker.getTypeAtLocation(expr), expr);
+          return {
+            kind: "call",
+            callee: { kind: "ident", name: "Array.from", type: { kind: "unknown" }, span: spanOf(expr.expression) },
+            typeArgs: [],
+            args,
+            builtin: "arrayFrom",
+            effects: { async: false, canThrow: false, cancellable: false },
+            type: retType,
+            span: spanOf(expr),
+          };
+        }
+        if (nsName === "Number" && isGlobalSymbol(nsSym, "Number")) {
+          const map: Record<string, "numberIsNaN" | "numberIsFinite" | "numberIsInteger"> = {
+            isNaN: "numberIsNaN",
+            isFinite: "numberIsFinite",
+            isInteger: "numberIsInteger",
+          };
+          const builtin = map[methodName];
+          if (builtin) {
+            const args = expr.arguments.map(a => lowerExpr(a));
+            return {
+              kind: "call",
+              callee: { kind: "ident", name: `Number.${methodName}`, type: { kind: "unknown" }, span: spanOf(expr.expression) },
+              typeArgs: [],
+              args,
+              builtin,
+              effects: { async: false, canThrow: false, cancellable: false },
+              type: { kind: "boolean" },
+              span: spanOf(expr),
+            };
+          }
+        }
+        if (nsName === "Math" && isGlobalSymbol(nsSym, "Math")) {
+          const map: Record<string, "mathFloor" | "mathCeil" | "mathRound" | "mathAbs" | "mathMin" | "mathMax" | "mathTrunc"> = {
+            floor: "mathFloor",
+            ceil: "mathCeil",
+            round: "mathRound",
+            abs: "mathAbs",
+            min: "mathMin",
+            max: "mathMax",
+            trunc: "mathTrunc",
+          };
+          const builtin = map[methodName];
+          if (builtin) {
+            const args = expr.arguments.map(a => lowerExpr(a));
+            return {
+              kind: "call",
+              callee: { kind: "ident", name: `Math.${methodName}`, type: { kind: "unknown" }, span: spanOf(expr.expression) },
+              typeArgs: [],
+              args,
+              builtin,
+              effects: { async: false, canThrow: false, cancellable: false },
+              type: { kind: "number" },
+              span: spanOf(expr),
+            };
+          }
+        }
+      }
+
+      // Method calls: obj.method(...) or obj?.method(...)
+      if (ast.isPropertyAccessExpression(expr.expression)) {
+        const obj = lowerExpr(expr.expression.expression);
+        const method = expr.expression.name.text;
+        const optional = Boolean(expr.expression.questionDotToken);
+        const baseType = unwrapNullable(obj.type);
+        const args = expr.arguments.map(a => lowerExpr(a));
+        const retType = resolveType(checker.getTypeAtLocation(expr), expr);
+
+        if (baseType.kind === "array") {
+          if (method === "sort" && args.length === 0) {
+            report("KLOG0015", expr, "Operation sort() without comparator is not supported for type Array.");
+          }
+          if (method === "reduce" && args.length < 2) {
+            report("KLOG0015", expr, "Operation reduce() without initial value is not supported for type Array.");
+          }
+          return {
+            kind: "methodCall",
+            object: obj,
+            optional,
+            method,
+            receiverKind: "array",
+            args,
+            effects: { async: false, canThrow: true, cancellable: false },
+            type: retType,
+            span: spanOf(expr),
+          };
+        }
+        const receiverKind: "map" | "set" | "string" | "abortController" | "abortSignal" | null =
+          isStringType(baseType)
+            ? "string"
+            : baseType.kind === "map" ||
+                baseType.kind === "set" ||
+                baseType.kind === "abortController" ||
+                baseType.kind === "abortSignal"
+              ? baseType.kind
+              : null;
+        if (receiverKind !== null) {
+          const canThrow = receiverKind === "abortSignal" && method === "throwIfAborted";
+          return {
+            kind: "methodCall",
+            object: obj,
+            optional,
+            method,
+            receiverKind,
+            args,
+            effects: { async: false, canThrow, cancellable: receiverKind === "abortSignal" },
+            type: retType,
+            span: spanOf(expr),
+          };
+        }
+      }
+
+      // Regular function call
+      const callee = lowerExpr(expr.expression);
+      const args = expr.arguments.map(a => lowerExpr(a));
+      const sig = checker.getResolvedSignature(expr);
+      const inferredTypeArgs = checker.getTypeArgumentsForResolvedSignature(sig).map(t => resolveType(t, expr));
+      const retType = resolveType(checker.getTypeAtLocation(expr), expr);
+      const isAsync = retType.kind === "promise";
+      const cancellable = args.some(a => unwrapNullable(a.type).kind === "abortSignal");
+      return {
+        kind: "call",
+        callee,
+        typeArgs: inferredTypeArgs,
+        args,
+        effects: { async: isAsync, canThrow: true, cancellable },
+        type: retType,
+        span: spanOf(expr),
+      };
+    }
+
+    if (ast.isPropertyAccessExpression(expr)) {
+      const object = lowerExpr(expr.expression);
+      const property = expr.name.text;
+      const optional = Boolean(expr.questionDotToken);
+      const baseType = unwrapNullable(object.type);
+      const type = resolveType(checker.getTypeAtLocation(expr), expr);
+      const receiverKind = isStringType(baseType)
+        ? "string"
+        : baseType.kind === "array" ||
+            baseType.kind === "map" ||
+            baseType.kind === "set" ||
+            baseType.kind === "union" ||
+            baseType.kind === "abortController" ||
+            baseType.kind === "abortSignal" ||
+            baseType.kind === "error"
+          ? baseType.kind
+          : "record";
+      return { kind: "member", object, property, optional, receiverKind, type, span: spanOf(expr) };
+    }
+
+    if (ast.isElementAccessExpression(expr)) {
+      const object = lowerExpr(expr.expression);
+      const index = lowerExpr(expr.argumentExpression);
+      const optional = Boolean(expr.questionDotToken);
+      const type = resolveType(checker.getTypeAtLocation(expr), expr);
+      return { kind: "index", object, index, optional, type, span: spanOf(expr) };
+    }
+
+    if (ast.isObjectLiteralExpression(expr)) {
+      for (const prop of expr.properties) {
+        if (ast.isGetAccessorDeclaration(prop) || ast.isSetAccessorDeclaration(prop)) {
+          report("KLOG0003", prop, "Getters and setters are not supported in the Kiln logic profile.");
+        } else if (ast.isMethodDeclaration(prop)) {
+          report("KLOG0014", prop, "Construct object method shorthand is not supported in the Kiln logic profile.");
+        } else if (ast.isPropertyAssignment(prop) && ast.isComputedPropertyName(prop.name)) {
+          report("KLOG0014", prop.name, "Construct computed property key is not supported in the Kiln logic profile.");
+        }
+      }
+
+      // Resolve contextual type first (e.g. a named record or discriminated union variant)
+      const contextual = checker.getContextualType(expr);
+      const exprType = checker.getTypeAtLocation(expr);
+      let resolved = resolveType(contextual ?? exprType, expr);
+
+      // If contextual type is a union, find the matching variant by discriminant literal
+      let recordId = "";
+      let recordName = "";
+      let typeArgs: LogicType[] = [];
+
+      const nonNullResolved = unwrapNullable(resolved);
+      if (nonNullResolved.kind === "union") {
+        const unionDecl = unionById.get(nonNullResolved.id);
+        if (unionDecl) {
+          const discProp = expr.properties.find(
+            p => (ast.isPropertyAssignment(p) || ast.isShorthandPropertyAssignment(p)) && p.name.getText(source) === unionDecl.discriminant,
+          );
+          if (discProp && ast.isPropertyAssignment(discProp)) {
+            const initExpr = lowerExpr(discProp.initializer);
+            const litVal =
+              initExpr.kind === "stringLiteral"
+                ? initExpr.value
+                : initExpr.kind === "numberLiteral"
+                  ? initExpr.value
+                  : initExpr.kind === "booleanLiteral"
+                    ? initExpr.value
+                    : undefined;
+            const variant = litVal !== undefined ? unionDecl.variants.find(v => v.tagValue === litVal) : undefined;
+            if (variant) {
+              recordId = variant.recordId;
+              recordName = variant.recordName;
+              typeArgs = nonNullResolved.typeArgs;
+            }
+          }
+        }
+      } else if (nonNullResolved.kind === "record") {
+        recordId = nonNullResolved.id;
+        recordName = nonNullResolved.name;
+        typeArgs = nonNullResolved.typeArgs;
+      }
+
+      if (!recordId) {
+        const rec = registerRecord(exprType, expr);
+        recordId = rec.id;
+        recordName = rec.name;
+        resolved = { kind: "record", id: rec.id, name: rec.name, typeArgs: [], fields: rec.fields };
+      }
+
+      let spread: LogicExpr | undefined;
+      const fields: { name: string; value: LogicExpr }[] = [];
+      for (const prop of expr.properties) {
+        if (ast.isSpreadAssignment(prop)) {
+          if (spread) {
+            report("KLOG0014", prop, "Construct multiple spreads in one record literal is not supported.");
+          }
+          spread = lowerExpr(prop.expression);
+        } else if (ast.isPropertyAssignment(prop) && (ast.isIdentifier(prop.name) || ast.isStringLiteral(prop.name))) {
+          fields.push({ name: prop.name.text, value: lowerExpr(prop.initializer) });
+        } else if (ast.isShorthandPropertyAssignment(prop) && ast.isIdentifier(prop.name)) {
+          fields.push({ name: prop.name.text, value: lowerExpr(prop.name) });
+        }
+      }
+
+      return {
+        kind: "objectLiteral",
+        recordId,
+        recordName,
+        typeArgs,
+        ...(spread ? { spread } : {}),
+        fields,
+        type: resolved,
+        span: spanOf(expr),
+      };
+    }
+
+    if (ast.isArrayLiteralExpression(expr)) {
+      const elements = expr.elements.map(el => {
+        if (ast.isSpreadElement(el)) {
+          return { value: lowerExpr(el.expression), spread: true };
+        }
+        return { value: lowerExpr(el), spread: false };
+      });
+      const contextual = checker.getContextualType(expr);
+      const useContextual = contextual && checker.isArrayType(contextual) ? contextual : undefined;
+      const type = resolveType(useContextual ?? checker.getTypeAtLocation(expr), expr);
+      return { kind: "arrayLiteral", elements, type, span: spanOf(expr) };
+    }
+
+    if (ast.isArrowFunction(expr) || ast.isFunctionExpression(expr)) {
+      const fnScope = pushScope("function");
+      const params = lowerParams(expr.parameters);
+      const isAsync = Boolean(expr.modifiers?.some(m => m.kind === ast.SyntaxKind.AsyncKeyword));
+      const fnTsType = checker.getTypeAtLocation(expr);
+      const sig = fnTsType.getCallSignatures()[0];
+      const retTs = sig ? checker.getReturnTypeOfSignature(sig) : checker.getVoidType();
+      const rawRet = resolveType(retTs, expr);
+      const returnType = isAsync && rawRet.kind === "promise" ? rawRet.value : rawRet;
+
+      let body: Extract<LogicExpr, { kind: "arrowFn" }>["body"];
+      let bodyStmts: LogicStmt[] = [];
+      if (ast.isBlock(expr.body)) {
+        bodyStmts = expr.body.statements.map(s => lowerStmt(s)).filter((s): s is LogicStmt => s !== null);
+        body = { kind: "block", statements: bodyStmts };
+      } else {
+        const bodyExpr = lowerExpr(expr.body);
+        body = { kind: "expr", expr: bodyExpr };
+      }
+      popScope();
+
+      const effects = computeEffects(isAsync, params, bodyStmts, body.kind === "expr" ? body.expr : undefined);
+      const type: LogicType = {
+        kind: "function",
+        typeParams: [],
+        params: params.map(p => ({ name: p.name, type: p.type, optional: p.optional })),
+        returnType,
+        async: isAsync,
+      };
+      return { kind: "arrowFn", params, returnType, effects, scopeId: fnScope, body, type, span: spanOf(expr) };
+    }
+
+    report("KLOG0014", expr, `Construct ${ast.SyntaxKind[expr.kind]} is not supported in the Kiln logic profile.`);
+    return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+  }
+
+  function computeEffects(isAsync: boolean, params: LogicParam[], stmts: LogicStmt[], expr?: LogicExpr): CallEffects {
+    let canThrow = false;
+    let cancellable = params.some(p => unwrapNullable(p.type).kind === "abortSignal");
+
+    function walkExpr(e: LogicExpr): void {
+      switch (e.kind) {
+        case "call":
+          if (e.effects.canThrow) canThrow = true;
+          if (e.effects.cancellable) cancellable = true;
+          walkExpr(e.callee);
+          e.args.forEach(walkExpr);
+          break;
+        case "methodCall":
+          if (e.effects.canThrow) canThrow = true;
+          if (e.effects.cancellable) cancellable = true;
+          walkExpr(e.object);
+          e.args.forEach(walkExpr);
+          break;
+        case "binary":
+          if (e.isIntOp && (e.op === "+" || e.op === "-" || e.op === "*" || e.op === "/" || e.op === "%")) canThrow = true;
+          walkExpr(e.left);
+          walkExpr(e.right);
+          break;
+        case "unary":
+          if (e.isIntOp && e.op === "-") canThrow = true;
+          walkExpr(e.operand);
+          break;
+        case "logical":
+        case "nullish":
+          walkExpr(e.left);
+          walkExpr(e.right);
+          break;
+        case "conditional":
+          walkExpr(e.condition);
+          walkExpr(e.whenTrue);
+          walkExpr(e.whenFalse);
+          break;
+        case "assign":
+          if (e.isIntOp && e.op !== "=") canThrow = true;
+          walkExpr(e.target);
+          walkExpr(e.value);
+          break;
+        case "update":
+          if (e.isIntOp) canThrow = true;
+          walkExpr(e.operand);
+          break;
+        case "member":
+          walkExpr(e.object);
+          break;
+        case "index":
+          walkExpr(e.object);
+          walkExpr(e.index);
+          break;
+        case "objectLiteral":
+          if (e.spread) walkExpr(e.spread);
+          e.fields.forEach(f => walkExpr(f.value));
+          break;
+        case "arrayLiteral":
+          e.elements.forEach(el => walkExpr(el.value));
+          break;
+        case "template":
+          e.expressions.forEach(walkExpr);
+          break;
+        case "await":
+          cancellable = true;
+          walkExpr(e.expr);
+          break;
+        case "newMap":
+          if (e.entries) walkExpr(e.entries);
+          break;
+        case "newSet":
+          if (e.values) walkExpr(e.values);
+          break;
+        case "newError":
+          walkExpr(e.message);
+          break;
+        default:
+          break;
+      }
+    }
+
+    function walkStmt(s: LogicStmt): void {
+      switch (s.kind) {
+        case "throw":
+          canThrow = true;
+          walkExpr(s.value);
+          break;
+        case "block":
+          s.statements.forEach(walkStmt);
+          break;
+        case "varDecl":
+          walkExpr(s.init);
+          break;
+        case "expr":
+          walkExpr(s.expr);
+          break;
+        case "return":
+          if (s.value) walkExpr(s.value);
+          break;
+        case "if":
+          walkExpr(s.condition);
+          walkStmt(s.thenBranch);
+          if (s.elseBranch) walkStmt(s.elseBranch);
+          break;
+        case "switch":
+          walkExpr(s.discriminant);
+          s.cases.forEach(c => {
+            if (c.test) walkExpr(c.test);
+            c.statements.forEach(walkStmt);
+          });
+          break;
+        case "while":
+          walkExpr(s.condition);
+          walkStmt(s.body);
+          break;
+        case "for":
+          if (s.init) walkStmt(s.init);
+          if (s.condition) walkExpr(s.condition);
+          if (s.update) walkExpr(s.update);
+          walkStmt(s.body);
+          break;
+        case "forOf":
+          walkExpr(s.iterable);
+          walkStmt(s.body);
+          break;
+        case "try":
+          s.tryBlock.forEach(walkStmt);
+          if (s.catchClause) s.catchClause.body.forEach(walkStmt);
+          if (s.finallyBlock) s.finallyBlock.forEach(walkStmt);
+          break;
+        default:
+          break;
+      }
+    }
+
+    stmts.forEach(walkStmt);
+    if (expr) walkExpr(expr);
+    return { async: isAsync, canThrow, cancellable };
+  }
+
+  // Module scope
+  pushScope("module");
+
+  // Pass 1: Imports & type aliases / interfaces & top-level function symbol pre-registration
+  for (const stmt of source.statements) {
+    if (ast.isImportDeclaration(stmt)) {
+      const spec = stmt.moduleSpecifier;
+      if (!ast.isStringLiteral(spec)) continue;
+      const specifier = spec.text;
+      const isKiln = ALLOWED_KILN_IMPORTS.has(specifier);
+      const resolved = program.getResolvedModuleFromModuleSpecifier(spec, absoluteFile);
+      const isRelative = specifier.startsWith(".");
+      const isProjectInternal = resolved && !resolved.isExternalLibraryImport;
+
+      if (!isKiln && !isRelative && !isProjectInternal) {
+        report("KLOG0011", spec, `Importing external npm package ${specifier} is not supported in the Kiln logic profile.`);
+        continue;
+      }
+
+      const names: LogicImportDecl["names"] = [];
+      const clause = stmt.importClause;
+      if (clause?.namedBindings && ast.isNamedImports(clause.namedBindings)) {
+        for (const el of clause.namedBindings.elements) {
+          const imported = (el.propertyName ?? el.name).text;
+          const local = el.name.text;
+          const isTypeOnly = Boolean(clause.phaseModifier === ast.SyntaxKind.TypeKeyword || el.isTypeOnly);
+          const tsSym = checker.getSymbolAtLocation(el.name);
+          const type = isTypeOnly ? ({ kind: "void" } as LogicType) : resolveType(checker.getTypeAtLocation(el.name), el);
+          const symbolId = declareSymbol(local, "import", false, type, el, tsSym);
+          if (isKiln) kilnImportedNames.set(symbolId, imported);
+          names.push({ imported, local, symbolId, isTypeOnly });
+        }
+      }
+      imports.push({
+        specifier,
+        resolvedFile: resolved ? fileNameForPath(resolved.resolvedFileName) : null,
+        kind: isKiln ? "kiln" : "local",
+        names,
+        span: spanOf(stmt),
+      });
+    } else if (ast.isTypeAliasDeclaration(stmt)) {
+      checkTypeNode(stmt.type);
+      const isExported = Boolean(stmt.modifiers?.some(m => m.kind === ast.SyntaxKind.ExportKeyword));
+      const tsType = checker.getTypeAtLocation(stmt.name);
+      const resolved = resolveType(tsType, stmt);
+      if (resolved.kind === "record") {
+        const rec = recordById.get(resolved.id);
+        if (rec) {
+          rec.exported = rec.exported || isExported;
+          if (stmt.typeParameters?.length) rec.typeParams = lowerTypeParams(stmt.typeParameters);
+        }
+      } else if (resolved.kind === "union") {
+        const u = unionById.get(resolved.id);
+        if (u) {
+          u.exported = u.exported || isExported;
+          if (stmt.typeParameters?.length) u.typeParams = lowerTypeParams(stmt.typeParameters);
+        }
+      }
+    } else if (ast.isInterfaceDeclaration(stmt)) {
+      if (stmt.heritageClauses?.length) {
+        report("KLOG0001", stmt.heritageClauses[0], "Classes and inheritance are not supported in the Kiln logic profile.");
+      }
+      for (const m of stmt.members) {
+        if (ast.isGetAccessorDeclaration(m) || ast.isSetAccessorDeclaration(m)) {
+          report("KLOG0003", m, "Getters and setters are not supported in the Kiln logic profile.");
+        }
+        if (m.kind === ast.SyntaxKind.PropertySignature) checkTypeNode((m as { type?: ast.TypeNode }).type);
+      }
+      const isExported = Boolean(stmt.modifiers?.some(m => m.kind === ast.SyntaxKind.ExportKeyword));
+      const tsType = checker.getTypeAtLocation(stmt.name);
+      const resolved = resolveType(tsType, stmt);
+      if (resolved.kind === "record") {
+        const rec = recordById.get(resolved.id);
+        if (rec) {
+          rec.exported = rec.exported || isExported;
+          if (stmt.typeParameters?.length) rec.typeParams = lowerTypeParams(stmt.typeParameters);
+        }
+      }
+    } else if (ast.isFunctionDeclaration(stmt) && stmt.name) {
+      const tsSym = checker.getSymbolAtLocation(stmt.name);
+      declareSymbol(stmt.name.text, "function", false, { kind: "unknown" }, stmt, tsSym);
+    }
+  }
+
+  // Pass 2: Top-level declarations (functions, vars, forbidden statements)
+  for (const stmt of source.statements) {
+    if (ast.isImportDeclaration(stmt) || ast.isTypeAliasDeclaration(stmt) || ast.isInterfaceDeclaration(stmt)) {
+      continue;
+    }
+
+    if (ast.isClassDeclaration(stmt)) {
+      report("KLOG0001", stmt, "Classes and inheritance are not supported in the Kiln logic profile.");
+      continue;
+    }
+
+    if (ast.isEnumDeclaration(stmt)) {
+      report("KLOG0014", stmt, "Construct enum is not supported in the Kiln logic profile.");
+      continue;
+    }
+
+    if (ast.isFunctionDeclaration(stmt)) {
+      if (!stmt.name || !stmt.body) continue;
+      const isExported = Boolean(stmt.modifiers?.some(m => m.kind === ast.SyntaxKind.ExportKeyword));
+      const isAsync = Boolean(stmt.modifiers?.some(m => m.kind === ast.SyntaxKind.AsyncKeyword));
+      const typeParams = lowerTypeParams(stmt.typeParameters);
+      checkTypeNode(stmt.type);
+      const fnScope = pushScope("function");
+      const params = lowerParams(stmt.parameters);
+      const sig = checker.getSignaturesOfType(checker.getTypeAtLocation(stmt), 0)[0];
+      const retTs = sig ? checker.getReturnTypeOfSignature(sig) : checker.getVoidType();
+      const rawRet = resolveType(retTs, stmt);
+      const returnType = isAsync && rawRet.kind === "promise" ? rawRet.value : rawRet;
+      const body = stmt.body.statements.map(s => lowerStmt(s)).filter((s): s is LogicStmt => s !== null);
+      popScope();
+
+      const effects = computeEffects(isAsync, params, body);
+      const tsSym = checker.getSymbolAtLocation(stmt.name);
+      const symbolId = (tsSym ? tsSymbolToLogicSymbol.get(tsSym.id) : undefined) ?? -1;
+
+      functions.push({
+        name: stmt.name.text,
+        symbolId,
+        exported: isExported,
+        typeParams,
+        params,
+        returnType,
+        effects,
+        scopeId: fnScope,
+        body,
+        span: spanOf(stmt),
+      });
+      continue;
+    }
+
+    if (ast.isVariableStatement(stmt)) {
+      const isExported = Boolean(stmt.modifiers?.some(m => m.kind === ast.SyntaxKind.ExportKeyword));
+      const list = stmt.declarationList;
+      const isConst = Boolean(list.flags & ast.NodeFlags.Const);
+      const isLet = Boolean(list.flags & ast.NodeFlags.Let);
+      if (!isConst && !isLet) {
+        report("KLOG0014", list, "Construct var is not supported in the Kiln logic profile.");
+      }
+      for (const d of list.declarations) {
+        if (!ast.isIdentifier(d.name) || !d.initializer) {
+          report("KLOG0014", d, "Construct complex top-level variable is not supported in the Kiln logic profile.");
+          continue;
+        }
+        checkTypeNode(d.type);
+        const tsType = d.type ? checker.getTypeFromTypeNode(d.type) : checker.getTypeAtLocation(d.name);
+        const type = resolveType(tsType, d.type ?? d);
+        const init = lowerExpr(d.initializer);
+        const tsSym = checker.getSymbolAtLocation(d.name);
+        const symbolId = declareSymbol(d.name.text, isConst ? "const" : "let", !isConst, type, d, tsSym);
+        vars.push({
+          name: d.name.text,
+          symbolId,
+          exported: isExported,
+          mutable: !isConst,
+          type,
+          init,
+          span: spanOf(d),
+        });
+      }
+      continue;
+    }
+
+    if (ast.isExportDeclaration(stmt)) {
+      // Allow re-exports of local modules or type exports; check external npm specifiers
+      if (stmt.moduleSpecifier && ast.isStringLiteral(stmt.moduleSpecifier)) {
+        const spec = stmt.moduleSpecifier.text;
+        const resolved = program.getResolvedModuleFromModuleSpecifier(stmt.moduleSpecifier, absoluteFile);
+        if (!ALLOWED_KILN_IMPORTS.has(spec) && !spec.startsWith(".") && !(resolved && !resolved.isExternalLibraryImport)) {
+          report("KLOG0011", stmt.moduleSpecifier, `Importing external npm package ${spec} is not supported in the Kiln logic profile.`);
+        }
+      }
+      continue;
+    }
+
+    report("KLOG0014", stmt, `Construct ${ast.SyntaxKind[stmt.kind]} is not supported at module top level.`);
+  }
+
+  popScope();
+
+  return {
+    file,
+    imports,
+    records,
+    unions,
+    vars,
+    functions,
+    scopes,
+    symbols,
+    lineStarts,
+  };
+}

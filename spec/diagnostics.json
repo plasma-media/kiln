@@ -453,6 +453,244 @@
         "ru": "Недопустимые параметры маршрута.",
         "en": "Invalid route parameters."
       }
+    },
+    "KLOG0001": {
+      "level": "error",
+      "message": {
+        "ru": "Классы и наследование не поддерживаются в профиле логики Kiln.",
+        "en": "Classes and inheritance are not supported in the Kiln logic profile."
+      },
+      "example": {
+        "args": {},
+        "ru": "Классы и наследование не поддерживаются в профиле логики Kiln.",
+        "en": "Classes and inheritance are not supported in the Kiln logic profile."
+      }
+    },
+    "KLOG0002": {
+      "level": "error",
+      "message": {
+        "ru": "Использование this не поддерживается в профиле логики Kiln.",
+        "en": "Using this is not supported in the Kiln logic profile."
+      },
+      "example": {
+        "args": {},
+        "ru": "Использование this не поддерживается в профиле логики Kiln.",
+        "en": "Using this is not supported in the Kiln logic profile."
+      }
+    },
+    "KLOG0003": {
+      "level": "error",
+      "message": {
+        "ru": "Геттеры и сеттеры не поддерживаются в профиле логики Kiln.",
+        "en": "Getters and setters are not supported in the Kiln logic profile."
+      },
+      "example": {
+        "args": {},
+        "ru": "Геттеры и сеттеры не поддерживаются в профиле логики Kiln.",
+        "en": "Getters and setters are not supported in the Kiln logic profile."
+      }
+    },
+    "KLOG0004": {
+      "level": "error",
+      "message": {
+        "ru": "Нестрогое сравнение {operator} не поддерживается; используйте === или !==.",
+        "en": "Non-strict equality {operator} is not supported; use === or !==."
+      },
+      "example": {
+        "args": {
+          "operator": "=="
+        },
+        "ru": "Нестрогое сравнение == не поддерживается; используйте === или !==.",
+        "en": "Non-strict equality == is not supported; use === or !==."
+      }
+    },
+    "KLOG0005": {
+      "level": "error",
+      "message": {
+        "ru": "Неявное приведение типа не поддерживается: {reason}.",
+        "en": "Implicit type coercion is not supported: {reason}."
+      },
+      "example": {
+        "args": {
+          "reason": "string + number"
+        },
+        "ru": "Неявное приведение типа не поддерживается: string + number.",
+        "en": "Implicit type coercion is not supported: string + number."
+      }
+    },
+    "KLOG0006": {
+      "level": "error",
+      "message": {
+        "ru": "Тип any не поддерживается в профиле логики Kiln.",
+        "en": "The any type is not supported in the Kiln logic profile."
+      },
+      "example": {
+        "args": {},
+        "ru": "Тип any не поддерживается в профиле логики Kiln.",
+        "en": "The any type is not supported in the Kiln logic profile."
+      }
+    },
+    "KLOG0007": {
+      "level": "error",
+      "message": {
+        "ru": "Непроверенное приведение типа {operator} не поддерживается.",
+        "en": "Unchecked type assertion {operator} is not supported."
+      },
+      "example": {
+        "args": {
+          "operator": "as"
+        },
+        "ru": "Непроверенное приведение типа as не поддерживается.",
+        "en": "Unchecked type assertion as is not supported."
+      }
+    },
+    "KLOG0008": {
+      "level": "error",
+      "message": {
+        "ru": "Proxy не поддерживается в профиле логики Kiln.",
+        "en": "Proxy is not supported in the Kiln logic profile."
+      },
+      "example": {
+        "args": {},
+        "ru": "Proxy не поддерживается в профиле логики Kiln.",
+        "en": "Proxy is not supported in the Kiln logic profile."
+      }
+    },
+    "KLOG0009": {
+      "level": "error",
+      "message": {
+        "ru": "Динамическое выполнение кода ({name}) не поддерживается.",
+        "en": "Dynamic code evaluation ({name}) is not supported."
+      },
+      "example": {
+        "args": {
+          "name": "eval"
+        },
+        "ru": "Динамическое выполнение кода (eval) не поддерживается.",
+        "en": "Dynamic code evaluation (eval) is not supported."
+      }
+    },
+    "KLOG0010": {
+      "level": "error",
+      "message": {
+        "ru": "Динамический import() не поддерживается.",
+        "en": "Dynamic import() is not supported."
+      },
+      "example": {
+        "args": {},
+        "ru": "Динамический import() не поддерживается.",
+        "en": "Dynamic import() is not supported."
+      }
+    },
+    "KLOG0011": {
+      "level": "error",
+      "message": {
+        "ru": "Импорт стороннего npm-пакета {specifier} не поддерживается в профиле логики Kiln.",
+        "en": "Importing external npm package {specifier} is not supported in the Kiln logic profile."
+      },
+      "example": {
+        "args": {
+          "specifier": "lodash"
+        },
+        "ru": "Импорт стороннего npm-пакета lodash не поддерживается в профиле логики Kiln.",
+        "en": "Importing external npm package lodash is not supported in the Kiln logic profile."
+      }
+    },
+    "KLOG0012": {
+      "level": "error",
+      "message": {
+        "ru": "Объединение без дискриминанта не поддерживается: {reason}.",
+        "en": "Union without a discriminant is not supported: {reason}."
+      },
+      "example": {
+        "args": {
+          "reason": "no common literal tag field"
+        },
+        "ru": "Объединение без дискриминанта не поддерживается: no common literal tag field.",
+        "en": "Union without a discriminant is not supported: no common literal tag field."
+      }
+    },
+    "KLOG0013": {
+      "level": "error",
+      "message": {
+        "ru": "Date и Date.parse не поддерживаются; используйте API времени Kiln.",
+        "en": "Date and Date.parse are not supported; use the Kiln time API."
+      },
+      "example": {
+        "args": {},
+        "ru": "Date и Date.parse не поддерживаются; используйте API времени Kiln.",
+        "en": "Date and Date.parse are not supported; use the Kiln time API."
+      }
+    },
+    "KLOG0014": {
+      "level": "error",
+      "message": {
+        "ru": "Конструкция {construct} не поддерживается в профиле логики Kiln.",
+        "en": "Construct {construct} is not supported in the Kiln logic profile."
+      },
+      "example": {
+        "args": {
+          "construct": "var"
+        },
+        "ru": "Конструкция var не поддерживается в профиле логики Kiln.",
+        "en": "Construct var is not supported in the Kiln logic profile."
+      }
+    },
+    "KLOG0015": {
+      "level": "error",
+      "message": {
+        "ru": "Операция {name} не поддерживается для типа {type}.",
+        "en": "Operation {name} is not supported for type {type}."
+      },
+      "example": {
+        "args": {
+          "name": "sort()",
+          "type": "Array"
+        },
+        "ru": "Операция sort() не поддерживается для типа Array.",
+        "en": "Operation sort() is not supported for type Array."
+      }
+    },
+    "KLOG0016": {
+      "level": "error",
+      "message": {
+        "ru": "Перебор вариантов объединения {type} не является исчерпывающим.",
+        "en": "Switch over union {type} is not exhaustive."
+      },
+      "example": {
+        "args": {
+          "type": "Shape"
+        },
+        "ru": "Перебор вариантов объединения Shape не является исчерпывающим.",
+        "en": "Switch over union Shape is not exhaustive."
+      }
+    },
+    "KLOG0017": {
+      "level": "error",
+      "message": {
+        "ru": "Оператор return внутри finally не поддерживается.",
+        "en": "Return inside finally is not supported."
+      },
+      "example": {
+        "args": {},
+        "ru": "Оператор return внутри finally не поддерживается.",
+        "en": "Return inside finally is not supported."
+      }
+    },
+    "KLOG0018": {
+      "level": "error",
+      "message": {
+        "ru": "Тип {type} не поддерживается в профиле логики Kiln: {reason}.",
+        "en": "Type {type} is not supported in the Kiln logic profile: {reason}."
+      },
+      "example": {
+        "args": {
+          "type": "symbol",
+          "reason": "unsupported primitive"
+        },
+        "ru": "Тип symbol не поддерживается в профиле логики Kiln: unsupported primitive.",
+        "en": "Type symbol is not supported in the Kiln logic profile: unsupported primitive."
+      }
     }
   }
 }

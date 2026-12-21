@@ -1,0 +1,16 @@
+{
+  "name": "@plasma-media/kiln-logic",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "test:diff": "KILN_DIFF_JVM=1 node --test test/differential.test.ts"
+  },
+  "dependencies": {
+    "@plasma-media/kiln-ir": "workspace:*"
+  },
+  "devDependencies": {
+    "@plasma-media/kiln-runtime-web": "workspace:*"
+  }
+}
