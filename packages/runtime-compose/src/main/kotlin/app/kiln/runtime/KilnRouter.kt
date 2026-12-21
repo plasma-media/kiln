@@ -47,12 +47,15 @@ private fun validField(value: Any?, kind: SearchKind): Boolean = when (kind) {
 
 private fun validSegment(value: String) = value.isNotEmpty() && value != "." && value != ".."
 
+private val DECIMAL_NUMBER = Regex("^[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?$")
+
 private fun decode(value: String, query: Boolean = false): String =
     URLDecoder.decode(if (query) value else value.replace("+", "%2B"), "UTF-8")
 
 fun matchRoute(routes: List<RouteSpec>, url: String): Destination? = runCatching {
     val uri = URI(url)
-    val path = uri.rawPath.split('/').map { decode(it) }
+    val rawPath = uri.rawPath.orEmpty().ifEmpty { "/" }
+    val path = rawPath.split('/').map { decode(it) }
     val query = uri.rawQuery.orEmpty().split('&').filter(String::isNotEmpty).groupBy(
         { decode(it.substringBefore('='), query = true) },
         { decode(it.substringAfter('=', ""), query = true) },
@@ -75,7 +78,11 @@ fun matchRoute(routes: List<RouteSpec>, url: String): Destination? = runCatching
             val raw = values?.singleOrNull() ?: return null
             val value: Any = when (field.kind) {
                 SearchKind.String -> raw
-                SearchKind.Number -> raw.trim().toDoubleOrNull()?.takeIf(Double::isFinite) ?: return null
+                SearchKind.Number -> {
+                    val trimmed = raw.trim()
+                    if (!DECIMAL_NUMBER.matches(trimmed)) return null
+                    trimmed.toDoubleOrNull()?.takeIf(Double::isFinite) ?: return null
+                }
                 SearchKind.Boolean -> raw.toBooleanStrictOrNull() ?: return null
             }
             put(key, value)
