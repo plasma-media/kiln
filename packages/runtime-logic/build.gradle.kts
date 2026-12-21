@@ -48,5 +48,8 @@ tasks.withType<Test>().configureEach {
     providers.systemProperty("kiln.logic.diff.out").orNull?.let {
         systemProperty("kiln.logic.diff.out", it)
     }
+    providers.systemProperty("kiln.number.parity.count").orNull?.let {
+        systemProperty("kiln.number.parity.count", it)
+    }
     testLogging.showStandardStreams = true
 }
