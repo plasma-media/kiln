@@ -138,12 +138,14 @@ class KilnQueryClient : AutoCloseable {
         task.cancel()
     }
 
+    private fun isFresh(entry: Entry, request: Request): Boolean =
+        entry.updatedAt != Double.NEGATIVE_INFINITY && !entry.invalidated &&
+            now() - entry.updatedAt < (request.staleTime ?: 0.0)
+
     private fun start(entry: Entry, request: Request, force: Boolean, defaultRetry: Int): Deferred<Any?>? {
         entry.task?.let { return it }
         val previous = entry.state.value
-        if (!force && previous.status == "success" && !entry.invalidated &&
-            now() - entry.updatedAt < (request.staleTime ?: 0.0)
-        ) return null
+        if (!force && isFresh(entry, request)) return null
         entry.restore = previous
         entry.state.value = previous.copy(
             status = if (entry.updatedAt == Double.NEGATIVE_INFINITY) "pending" else previous.status,
@@ -207,7 +209,10 @@ class KilnQueryClient : AutoCloseable {
     }
 
     private suspend fun fetch(request: Request, force: Boolean = false): Any? {
+        currentCoroutineContext().ensureActive()
         val (entry, task, current) = synchronized(monitor) {
+            val idle = idleEntry(request.key)
+            if (!force && idle != null && isFresh(idle, request)) return idle.state.value.data
             val entry = activate(request.key)
             entry.visitors++
             retain(entry, request)
@@ -267,12 +272,13 @@ class KilnQueryClient : AutoCloseable {
 
     suspend fun invalidateQueries(filter: KilnQueryFilter = KilnQueryFilter()) {
         val prefix = normalize(filter.queryKey.orEmpty())
+        val exact = filter.queryKey != null && filter.exact == true
         val tasks = synchronized(monitor) {
             idle.keys.filterIsInstance<QueryId<*>>()
-                .filter { matches(it.tags.single() as List<*>, prefix, filter.exact == true) }
+                .filter { matches(it.tags.single() as List<*>, prefix, exact) }
                 .forEach { key -> (idle[key]?.reply?.getOrNull() as? Entry)?.invalidated = true }
             active.mapNotNull { (key, entry) ->
-                if (!matches(key, prefix, filter.exact == true)) return@mapNotNull null
+                if (!matches(key, prefix, exact)) return@mapNotNull null
                 entry.invalidated = true
                 val observed = entry.observers.values.lastOrNull { it.enabled != false } ?: return@mapNotNull null
                 if (entry.updatedAt != Double.NEGATIVE_INFINITY) cancelFetch(entry)
@@ -294,7 +300,8 @@ class KilnQueryClient : AutoCloseable {
     fun <T> setQueryData(queryKey: List<Any?>, data: T): T {
         val key = normalize(queryKey)
         synchronized(monitor) {
-            val entry = activate(key)
+            check(!closed) { "Query client is closed" }
+            val entry = active[key] ?: idleEntry(key) ?: activate(key)
             if (entry.retention < 0) entry.retention = 300_000.0
             entry.updatedAt = now()
             entry.invalidated = false

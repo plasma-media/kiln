@@ -85,6 +85,11 @@ class KilnDataTest {
                 assertEquals("episode 2", failed.data)
                 assertEquals("offline", failed.error?.message)
                 assertEquals(3, calls)
+                assertEquals("episode 2", client.fetchQuery(KilnQueryOptions<String>(
+                    key,
+                    queryFn = { error("fresh data should survive a failed refresh") },
+                    staleTime = 60_000.0,
+                )))
                 client.trimMemory()
                 assertNull(client.getQueryData<String>(key))
             }
