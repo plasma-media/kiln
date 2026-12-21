@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.ComposeView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -73,6 +74,43 @@ class KilnFocusModifierTest {
             frame(view)
             assertEquals(id, focus.focus)
             assertNull(focus.pending)
+        }
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(64))
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test
+    fun requestFocusCatchesIllegalStateExceptionAndStaysPending() {
+        val id = "home/row/a/button"
+        val groups = mapOf("row" to FocusGroup("home", "page", FocusKind.Shelf, listOf(id)))
+        val targets = listOf(FocusTarget(id, "row", centerX = 50.0, centerY = 30.0))
+        val focus = KilnFocus(groups, targets, "home", clearFocus = {})
+
+        Robolectric.buildActivity(ComponentActivity::class.java).use { controller ->
+            val activity = controller.setup().get()
+            val view = ComposeView(activity)
+            view.setContent {
+                val targetModifier = Modifier.kilnFocusTarget(focus, id, FocusRequester.Default)
+                KilnLayout(
+                    LayoutNode(
+                        "root",
+                        children = listOf(
+                            LayoutNode(
+                                key = id,
+                                style = LayoutStyle(width = LayoutLength(100.0), height = LayoutLength(60.0)),
+                                modifier = Modifier.also { targetModifier },
+                            ),
+                        ),
+                    ),
+                )
+            }
+            activity.setContentView(view)
+            frame(view)
+
+            // FocusRequester.Default.requestFocus() throws IllegalStateException; runCatching must absorb it.
+            focus.request(id)
+            assertNull(focus.focus)
+            assertEquals(id, focus.pending?.target)
         }
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(64))
         shadowOf(Looper.getMainLooper()).idle()
