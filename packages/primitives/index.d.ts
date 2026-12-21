@@ -98,7 +98,7 @@ export interface UiQueryOptions<T> {
   retryDelay?: number;
 }
 export interface UiQueryResult<T> {
-  readonly status: "pending" | "success" | "error";
+  readonly status: string;
   readonly data: T | null;
   readonly error: string | null;
   readonly isLoading: boolean;
@@ -117,7 +117,7 @@ export interface UiInfiniteQueryOptions<T, P> {
   retryDelay?: number;
 }
 export interface UiInfiniteQueryResult<T, P> {
-  readonly status: "pending" | "success" | "error";
+  readonly status: string;
   readonly pages: readonly T[];
   readonly pageParams: readonly P[];
   readonly error: string | null;
@@ -139,7 +139,13 @@ export interface RouteContextHandle {
   readonly focusKey: Accessor<string | null>;
   save(scrollAnchor: string | null, focusKey: string | null): void;
 }
-export function useNavigate(): (to: string, params?: Readonly<Record<string, string>>, search?: Readonly<Record<string, string | number | boolean>>, replace?: boolean) => void;
+export interface RouteDestinationInput {
+  to: string;
+  params?: Readonly<Record<string, string>>;
+  search?: Readonly<Record<string, string | number | boolean>>;
+  replace?: boolean;
+}
+export function useNavigate(): (destination: RouteDestinationInput) => void;
 export function useGoBack(): () => boolean;
 export function useBackHandler(handler: () => boolean, depth?: number): void;
 export function useRouteParams(): Accessor<Readonly<Record<string, string>>>;

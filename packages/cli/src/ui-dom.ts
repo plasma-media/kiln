@@ -318,9 +318,9 @@ export function useInfiniteQuery(options) {
   return state;
 }
 export function useNavigate() {
-  return (to, params = {}, search = {}, replace = false) => {
+  return destination => {
     const router = getKilnActiveRouter();
-    router?.navigate({ to, params, search, replace });
+    router?.navigate(destination);
   };
 }
 export function useGoBack() {

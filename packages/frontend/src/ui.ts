@@ -96,6 +96,7 @@ export function lowerUi(
   let currentProps: UiProp[] = [];
   const projections = new Map<number, Map<string, LogicExpr>>();
   const translationBindings = new Map<number, { varName: string; namespace: string }>();
+  const navigateBindings = new Set<number>();
   const primitiveDeclaration = (path?: string) => path && path.endsWith(".d.ts") &&
     (path.includes("/kiln-primitives/") || path.includes("/primitives/"));
   const edit = (node: ast.Node, text: string) => edits.push({ ...span(node), text });
@@ -113,8 +114,10 @@ export function lowerUi(
     const css = clause?.name && cssBindings.get(checker.getSymbolAtLocation(clause.name)?.id ?? -1);
     imports.push({ ...span(stmt), specifier, file: target ? fileName(target.resolvedFileName) : null, names, ...(css ? { css } : {}) });
   }
-  function value(node: ast.Expression, lowering: LogicLowering): UiValue {
-    return jsx(node) ? { kind: "node", node: tree(node, lowering) } : { kind: "value", expression: lowering.expression(node) };
+  function value(node: ast.Expression, lowering: LogicLowering, attrName?: string): UiValue {
+    if (jsx(node)) return { kind: "node", node: tree(node, lowering) };
+    if (attrName === "fallback" && ast.isArrowFunction(node)) return { kind: "node", node: tree(node, lowering) };
+    return { kind: "value", expression: lowering.expression(node) };
   }
   function classes(expr: ast.Expression, lowering: LogicLowering): UiValue {
     const entries: UiClass[] = [];
@@ -205,7 +208,7 @@ export function lowerUi(
       if (!init) props[key] = { kind: "value", expression: { kind: "booleanLiteral", value: true, type: { kind: "boolean" }, span: span(attr) } };
       else if (ast.isStringLiteral(init)) props[key] = { kind: "value", expression: { kind: "stringLiteral", value: init.text, type: { kind: "string" }, span: span(init) } };
       else if (ast.isJsxExpression(init) && init.expression) props[key] =
-        key === "class" && category === "primitive" ? classes(init.expression, lowering) : value(init.expression, lowering);
+        key === "class" && category === "primitive" ? classes(init.expression, lowering) : value(init.expression, lowering, key);
       else if (jsx(init)) props[key] = { kind: "node", node: tree(init, lowering) };
     }
     if ((category === "flow" && name === "For") || (category === "primitive" && name === "VirtualList")) {
@@ -251,6 +254,10 @@ export function lowerUi(
               const binding = checker.getSymbolAtLocation(declaration.name);
               if (result && binding) projections.set(binding.id, result);
               return [];
+            }
+            if (name === "useNavigate" && primitiveDeclaration(hook?.declarations[0]?.resolve()?.getSourceFile().fileName)) {
+              const binding = checker.getSymbolAtLocation(declaration.name);
+              if (binding) navigateBindings.add(binding.id);
             }
           }
           if (init && ast.isCallExpression(init)) {
@@ -373,6 +380,24 @@ export function lowerUi(
     if (ast.isCallExpression(node) && ast.isIdentifier(node.expression)) {
       const sym = symbol(node.expression);
       const binding = checker.getSymbolAtLocation(node.expression)?.id;
+      if (binding !== undefined && navigateBindings.has(binding) && node.arguments[0] && ast.isObjectLiteralExpression(node.arguments[0])) {
+        const fields = new Map<string, ast.Expression>();
+        for (const prop of node.arguments[0].properties) {
+          if (ast.isPropertyAssignment(prop) && (ast.isIdentifier(prop.name) || ast.isStringLiteral(prop.name))) {
+            fields.set(prop.name.text, prop.initializer);
+          } else if (ast.isShorthandPropertyAssignment(prop) && ast.isIdentifier(prop.name)) {
+            fields.set(prop.name.text, prop.name);
+          }
+        }
+        const emptyMapExpr = (): LogicExpr => call("emptyMap", [], unknown, range);
+        const falseExpr = (): LogicExpr => ({ kind: "booleanLiteral", value: false, type: { kind: "boolean" }, span: range });
+        return call(node.expression.text, [
+          fields.has("to") ? lowering.expression(fields.get("to")!) : { kind: "stringLiteral", value: "/", type: { kind: "string" }, span: range },
+          fields.has("params") ? lowering.expression(fields.get("params")!) : emptyMapExpr(),
+          fields.has("search") ? lowering.expression(fields.get("search")!) : emptyMapExpr(),
+          fields.has("replace") ? lowering.expression(fields.get("replace")!) : falseExpr(),
+        ], { kind: "void" }, range);
+      }
       const tr = binding !== undefined ? translationBindings.get(binding) : undefined;
       if (tr) {
         const keyArg = node.arguments[0];
@@ -410,8 +435,19 @@ export function lowerUi(
             }
           }
           const getField = (k: string) => fields.has(k) ? lowering.expression(fields.get(k)!) : nullExpr();
+          const queryKeyExpr = fields.has("queryKey") && ast.isArrayLiteralExpression(fields.get("queryKey")!)
+            ? {
+                kind: "arrayLiteral" as const,
+                elements: (fields.get("queryKey") as ast.ArrayLiteralExpression).elements.map(el => ({
+                  value: lowering.expression(el),
+                  spread: false,
+                })),
+                type: { kind: "array" as const, element: { kind: "queryKeyPart" as const } },
+                span: span(fields.get("queryKey")!),
+              }
+            : getField("queryKey");
           return call("kilnUi_useQuery", [
-            getField("queryKey"), getField("queryFn"),
+            queryKeyExpr, getField("queryFn"),
             getField("staleTime"), getField("gcTime"), getField("enabled"), getField("retry"), getField("retryDelay"),
           ], lowering.type(node), range);
         }
@@ -425,8 +461,19 @@ export function lowerUi(
             }
           }
           const getField = (k: string) => fields.has(k) ? lowering.expression(fields.get(k)!) : nullExpr();
+          const queryKeyExpr = fields.has("queryKey") && ast.isArrayLiteralExpression(fields.get("queryKey")!)
+            ? {
+                kind: "arrayLiteral" as const,
+                elements: (fields.get("queryKey") as ast.ArrayLiteralExpression).elements.map(el => ({
+                  value: lowering.expression(el),
+                  spread: false,
+                })),
+                type: { kind: "array" as const, element: { kind: "queryKeyPart" as const } },
+                span: span(fields.get("queryKey")!),
+              }
+            : getField("queryKey");
           return call("kilnUi_useInfiniteQuery", [
-            getField("queryKey"), getField("initialPageParam"), getField("queryFn"), getField("getNextPageParam"),
+            queryKeyExpr, getField("initialPageParam"), getField("queryFn"), getField("getNextPageParam"),
             getField("staleTime"), getField("gcTime"), getField("enabled"), getField("retry"), getField("retryDelay"),
           ], lowering.type(node), range);
         }
@@ -460,10 +507,20 @@ export function lowerUi(
     }
   }, type => {
     const alias = type.getAliasSymbol() ?? type.getSymbol();
-    if (alias?.name === "ElementRef" && primitiveDeclaration(alias.declarations[0]?.resolve()?.getSourceFile().fileName)) {
+    const fromPrims = alias && primitiveDeclaration(alias.declarations[0]?.resolve()?.getSourceFile().fileName);
+    if (fromPrims && alias.name === "ElementRef") {
       return { kind: "record", id: "KilnElementRef", name: "KilnElementRef", typeArgs: [], fields: [] };
     }
-    if (alias?.name === "Setter" && primitiveDeclaration(alias.declarations[0]?.resolve()?.getSourceFile().fileName)) {
+    if (fromPrims && alias.name === "RouteContextHandle") {
+      return { kind: "record", id: "KilnUiRouteContext", name: "KilnUiRouteContext", typeArgs: [], fields: [] };
+    }
+    if (fromPrims && alias.name === "Translator") {
+      return unknown;
+    }
+    if (fromPrims && alias.name === "RouteDestinationInput") {
+      return unknown;
+    }
+    if (fromPrims && alias.name === "Setter") {
       return { kind: "function", typeParams: [], params: [{ name: "value", type: unknown, optional: false }],
         returnType: { kind: "void" }, async: false };
     }
