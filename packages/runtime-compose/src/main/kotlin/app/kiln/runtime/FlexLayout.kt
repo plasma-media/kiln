@@ -380,7 +380,7 @@ internal class FlexLayout(private val root: LayoutNode, width: Double?, height: 
         val innerHeight = max(0.0, rect.height - b.edge.vertical)
         val content = BoxRect(rect.x + b.edge.left, rect.y + b.edge.top, innerWidth, innerHeight)
         contents[node] = content
-        val absoluteBase = if (style.position != LayoutPosition.Static) {
+        val absoluteBase = if (node.establishesContainingBlock()) {
             ContainingBlock(BoxRect(rect.x + b.border.left, rect.y + b.border.top,
                 rect.width - b.border.horizontal, rect.height - b.border.vertical), rtl)
         } else containing

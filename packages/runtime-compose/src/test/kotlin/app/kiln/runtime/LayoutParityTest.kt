@@ -51,7 +51,11 @@ class LayoutParityTest {
             val colors = linkedMapOf<Int, String>()
             val baseline = linkedMapOf<String, Int>()
             val tree = tree(case.getJSONObject("root"), rects, colors, baseline)
-            val observed = render(tree, viewport, case.optJSONArray("probes"), colors)
+            val probes = case.optJSONArray("probes")
+            val pixels = case.optJSONArray("pixelProbes")
+            val observed = render(tree, viewport, probes ?: pixels)
+            val observedHits = if (probes == null) emptyList() else observed.map(colors::get)
+
             val reference = expected.getJSONObject(name)
             val expectedRects = reference.getJSONObject("rects")
             val hidden = reference.optJSONArray("hidden")?.let { ids -> List(ids.length(), ids::getString).toSet() }.orEmpty()
@@ -82,13 +86,23 @@ class LayoutParityTest {
             val expectedHits = reference.optJSONArray("hits")?.let { hits ->
                 List(hits.length()) { if (hits.isNull(it)) null else hits.getString(it) }
             }.orEmpty()
-            if (observed != expectedHits) failures += "$name paint probes expected $expectedHits; got $observed"
+            if (observedHits != expectedHits) failures += "$name paint probes expected $expectedHits; got $observedHits"
+            reference.optJSONArray("pixels")?.let { target ->
+                for (i in observed.indices) {
+                    val actual = observed[i]
+                    val rgba = target.getJSONArray(i).let { pixel -> List(4, pixel::getInt) }
+                    val observedRgba = listOf(android.graphics.Color.red(actual), android.graphics.Color.green(actual),
+                        android.graphics.Color.blue(actual), android.graphics.Color.alpha(actual))
+                    val delta = rgba.zip(observedRgba).maxOf { (a, b) -> abs(a - b) }
+                    if (delta > 3) failures += "$name probe ${pixels!!.getJSONArray(i)} expected $rgba; got $observedRgba (Δ $delta)"
+                }
+            }
             println("$name $maxError")
         }
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
     }
 
-    private fun render(tree: LayoutNode, viewport: JSONArray, probes: JSONArray?, colors: Map<Int, String>): List<String?> {
+    private fun render(tree: LayoutNode, viewport: JSONArray, probes: JSONArray?): List<Int> {
         return Robolectric.buildActivity(ComponentActivity::class.java).use { controller ->
             val activity = controller.setup().get()
             val view = ComposeView(activity).apply { setContent { KilnLayout(tree) } }
@@ -102,10 +116,11 @@ class LayoutParityTest {
             if (probes == null) emptyList() else {
                 val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                 try {
+                    bitmap.eraseColor(android.graphics.Color.WHITE)
                     view.draw(Canvas(bitmap))
                     List(probes.length()) { index ->
                         val probe = probes.getJSONArray(index)
-                        colors[bitmap.getPixel(probe.getInt(0), probe.getInt(1))]
+                        bitmap.getPixel(probe.getInt(0), probe.getInt(1))
                     }
                 } finally {
                     bitmap.recycle()
@@ -124,6 +139,7 @@ class LayoutParityTest {
         val children = value.optJSONArray("children")
         val intrinsic = value.optJSONArray("intrinsic")
         val text = value.optJSONObject("text")?.let(::text)
+        val paint = value.optJSONObject("paint")?.let(::paintFixture)
         val baselineProbe = if (text == null) Modifier else Modifier.layout { measurable, constraints ->
             val placeable = measurable.measure(constraints)
             layout(placeable.width, placeable.height) {
@@ -134,10 +150,11 @@ class LayoutParityTest {
         return LayoutNode(
             key = id,
             text = text,
+            paint = paint,
             style = style(value.getJSONObject("style")),
             children = children?.let { List(it.length()) { index -> tree(it.getJSONObject(index), rects, colors, baselines) } }.orEmpty(),
             intrinsic = intrinsic?.let { LayoutIntrinsic(it.getDouble(0), it.getDouble(1)) },
-            modifier = Modifier.drawBehind { drawRect(Color(argb)) }.then(baselineProbe).onGloballyPositioned {
+            modifier = (if (paint == null) Modifier.drawBehind { drawRect(Color(argb)) } else Modifier).then(baselineProbe).onGloballyPositioned {
                 val p = it.positionInRoot()
                 rects[id] = listOf(p.x.toDouble(), p.y.toDouble(), it.size.width.toDouble(), it.size.height.toDouble())
             },

@@ -1,5 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { chromium } from "playwright";
+import { paint, readPixels } from "./paint.mjs";
+import { motionCases } from "./motion.mjs";
 
 const fixtures = JSON.parse(await readFile(new URL("fixtures.json", import.meta.url), "utf8"));
 const fonts = await Promise.all(["regular", "medium", "semibold", "bold"].map(async (name, index) => {
@@ -14,19 +16,21 @@ function hasText(node) {
 const browser = await chromium.launch();
 try {
   const cases = {};
-  for (const { name, viewport, root, probes = [] } of fixtures) {
+  for (const { name, viewport, root, probes = [], pixelProbes = [] } of fixtures) {
     const [width, height] = viewport;
     const page = await browser.newPage({ viewport: { width, height } });
     try {
       if (hasText(root)) await page.addStyleTag({ content: fonts.join("\n") });
+      if (pixelProbes.length) await page.addScriptTag({ content: `window.kilnPaint = ${paint.toString()}` });
       cases[name] = await page.evaluate(async ({ root, probes }) => {
         document.body.style.margin = "0";
         const nodes = new Map();
         const baselines = new Map();
-        function render({ id, style, children = [], intrinsic, text }) {
+        function render({ id, style, children = [], intrinsic, text, paint }) {
           const element = document.createElement("div");
           Object.assign(element.style, { display: "flex", boxSizing: "border-box" });
           for (const [key, value] of Object.entries(style)) element.style.setProperty(key, value);
+          if (paint) window.kilnPaint(element, paint);
           nodes.set(id, element);
           if (intrinsic) {
             const [width, height] = intrinsic;
@@ -55,7 +59,11 @@ try {
         const baseline = Object.fromEntries([...baselines].map(([id, marker]) =>
           [id, marker.getBoundingClientRect().top - nodes.get(id).getBoundingClientRect().top]));
         const rects = Object.fromEntries([...nodes].map(([id, element]) => {
+          // Paint transforms deliberately leave the flex box unchanged.
+          const saved = element.style.transform;
+          if (saved) element.style.transform = "none";
           const { x, y, width, height } = element.getBoundingClientRect();
+          if (saved) element.style.transform = saved;
           return [id, [x, y, width, height]];
         }));
         const hidden = [...nodes].filter(([, element]) => element.getClientRects().length === 0).map(([id]) => id);
@@ -65,15 +73,18 @@ try {
         });
         return { rects, ...(baselines.size ? { baseline } : {}), ...(hidden.length ? { hidden } : {}), ...(probes.length ? { hits } : {}) };
       }, { root, probes });
+      if (pixelProbes.length) cases[name].pixels = await readPixels(page, pixelProbes);
     } finally {
       await page.close();
     }
   }
-  const output = JSON.stringify({ chromium: browser.version(), cases }, null, 2) + "\n";
+  const motionFixtures = JSON.parse(await readFile(new URL("motion.fixtures.json", import.meta.url), "utf8"));
+  const motion = await motionCases(browser, motionFixtures);
+  const output = JSON.stringify({ chromium: browser.version(), cases, motion }, null, 2) + "\n";
   const path = new URL("chromium.golden.json", import.meta.url);
   if (process.argv.includes("--check")) {
     if (await readFile(path, "utf8") !== output) throw new Error("Chromium golden differs");
-    console.log(`Verified ${fixtures.length} cases with Chromium ${browser.version()}`);
+    console.log(`Verified ${fixtures.length + motionFixtures.length} cases with Chromium ${browser.version()}`);
   } else {
     await writeFile(path, output);
   }
