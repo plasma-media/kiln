@@ -233,6 +233,10 @@ importers:
       '@plasma-media/kiln-ir':
         specifier: workspace:*
         version: link:../ir
+    devDependencies:
+      '@plasma-media/kiln-runtime-web':
+        specifier: workspace:*
+        version: link:../runtime-web
 
   packages/runtime-web: {}
 

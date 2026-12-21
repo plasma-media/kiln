@@ -628,7 +628,7 @@ function analyzeSingleModule(
       checkTypeNode(p.type);
       const name = ast.isIdentifier(p.name) ? p.name.text : "_param";
       const tsType = checker.getTypeAtLocation(p);
-      const type = resolveType(tsType, p);
+      const type = resolveType(tsType, p.type ?? p);
       const tsSym = checker.getSymbolAtLocation(p.name);
       const symbolId = declareSymbol(name, "param", false, type, p, tsSym);
       const defaultValue = p.initializer ? lowerExpr(p.initializer) : undefined;
@@ -717,7 +717,7 @@ function analyzeSingleModule(
           continue;
         }
         const tsType = d.type ? checker.getTypeFromTypeNode(d.type) : checker.getTypeAtLocation(d.name);
-        const type = resolveType(tsType, d);
+        const type = resolveType(tsType, d.type ?? d);
         const init = lowerExpr(d.initializer);
         const tsSym = checker.getSymbolAtLocation(d.name);
         const symbolId = declareSymbol(d.name.text, isConst ? "const" : "let", !isConst, type, d, tsSym);
@@ -1149,9 +1149,23 @@ function analyzeSingleModule(
       }
       const symId = tsSym ? tsSymbolToLogicSymbol.get(tsSym.id) : undefined;
       if (symId !== undefined) recordCapture(symId);
-      const narrowed = symId !== undefined ? narrowedSymbols.get(symId) : undefined;
+      let narrowed = symId !== undefined ? narrowedSymbols.get(symId) : undefined;
       const tsType = checker.getTypeAtLocation(expr);
       const type = resolveType(tsType, expr);
+      if (!narrowed && symId !== undefined) {
+        const declared = unwrapNullable(symbols[symId].type);
+        if (declared.kind === "union" && isObjectLikeTsType(tsType)) {
+          const unionDecl = unionById.get(declared.id);
+          const discProp = unionDecl && tsType.getProperty(unionDecl.discriminant);
+          if (unionDecl && discProp) {
+            const litVal = extractLiteralValue(checker.getTypeOfSymbolAtLocation(discProp, expr));
+            const variant = litVal !== undefined ? unionDecl.variants.find(v => v.tagValue === litVal) : undefined;
+            if (variant) {
+              narrowed = { recordId: variant.recordId, recordName: variant.recordName };
+            }
+          }
+        }
+      }
       return {
         kind: "ident",
         name: expr.text,
@@ -1532,16 +1546,23 @@ function analyzeSingleModule(
             span: spanOf(expr),
           };
         }
-        if (baseType.kind === "map" || baseType.kind === "set" || baseType.kind === "string" || baseType.kind === "abortController" || baseType.kind === "abortSignal") {
-          const canThrow = baseType.kind === "abortSignal" && method === "throwIfAborted";
+        if (
+          baseType.kind === "map" ||
+          baseType.kind === "set" ||
+          isStringType(baseType) ||
+          baseType.kind === "abortController" ||
+          baseType.kind === "abortSignal"
+        ) {
+          const receiverKind = isStringType(baseType) ? "string" : baseType.kind;
+          const canThrow = receiverKind === "abortSignal" && method === "throwIfAborted";
           return {
             kind: "methodCall",
             object: obj,
             optional,
             method,
-            receiverKind: baseType.kind,
+            receiverKind,
             args,
-            effects: { async: false, canThrow, cancellable: baseType.kind === "abortSignal" },
+            effects: { async: false, canThrow, cancellable: receiverKind === "abortSignal" },
             type: retType,
             span: spanOf(expr),
           };
@@ -1573,15 +1594,15 @@ function analyzeSingleModule(
       const optional = Boolean(expr.questionDotToken);
       const baseType = unwrapNullable(object.type);
       const type = resolveType(checker.getTypeAtLocation(expr), expr);
-      const receiverKind =
-        baseType.kind === "array" ||
-        baseType.kind === "map" ||
-        baseType.kind === "set" ||
-        baseType.kind === "string" ||
-        baseType.kind === "union" ||
-        baseType.kind === "abortController" ||
-        baseType.kind === "abortSignal" ||
-        baseType.kind === "error"
+      const receiverKind = isStringType(baseType)
+        ? "string"
+        : baseType.kind === "array" ||
+            baseType.kind === "map" ||
+            baseType.kind === "set" ||
+            baseType.kind === "union" ||
+            baseType.kind === "abortController" ||
+            baseType.kind === "abortSignal" ||
+            baseType.kind === "error"
           ? baseType.kind
           : "record";
       return { kind: "member", object, property, optional, receiverKind, type, span: spanOf(expr) };
@@ -1688,7 +1709,9 @@ function analyzeSingleModule(
         }
         return { value: lowerExpr(el), spread: false };
       });
-      const type = resolveType(checker.getContextualType(expr) ?? checker.getTypeAtLocation(expr), expr);
+      const contextual = checker.getContextualType(expr);
+      const useContextual = contextual && checker.isArrayType(contextual) ? contextual : undefined;
+      const type = resolveType(useContextual ?? checker.getTypeAtLocation(expr), expr);
       return { kind: "arrayLiteral", elements, type, span: spanOf(expr) };
     }
 
@@ -1948,9 +1971,7 @@ function analyzeSingleModule(
       }
     } else if (ast.isFunctionDeclaration(stmt) && stmt.name) {
       const tsSym = checker.getSymbolAtLocation(stmt.name);
-      const tsType = checker.getTypeAtLocation(stmt);
-      const type = resolveType(tsType, stmt);
-      declareSymbol(stmt.name.text, "function", false, type, stmt, tsSym);
+      declareSymbol(stmt.name.text, "function", false, { kind: "unknown" }, stmt, tsSym);
     }
   }
 
@@ -2019,7 +2040,7 @@ function analyzeSingleModule(
         }
         checkTypeNode(d.type);
         const tsType = d.type ? checker.getTypeFromTypeNode(d.type) : checker.getTypeAtLocation(d.name);
-        const type = resolveType(tsType, d);
+        const type = resolveType(tsType, d.type ?? d);
         const init = lowerExpr(d.initializer);
         const tsSym = checker.getSymbolAtLocation(d.name);
         const symbolId = declareSymbol(d.name.text, isConst ? "const" : "let", !isConst, type, d, tsSym);

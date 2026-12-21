@@ -296,6 +296,7 @@ export function emitKotlinModule(
     renames: ReadonlyMap<number, string>;
     inCoroutineScope: boolean;
     directAwait?: boolean;
+    returnLabel?: string;
   }
 
   function emitExpr(e: LogicExpr, ctx: EmitCtx): string {
@@ -431,7 +432,7 @@ export function emitKotlinModule(
         })();
 
         if (e.type.kind === "promise" && !ctx.directAwait && ctx.inCoroutineScope) {
-          return `kotlinx.coroutines.async { ${callStr} }`;
+          return `async { ${callStr} }`;
         }
         return callStr;
       }
@@ -607,8 +608,9 @@ export function emitKotlinModule(
         if (e.body.kind === "expr") {
           return `{ ${header} ${emitExpr(e.body.expr, { ...ctx, directAwait: false })} }`;
         }
-        const bodyLines = emitBlockStmtsToString(e.body.statements, ctx, "    ");
-        return `{ ${header}\n${bodyLines}\n}`;
+        const label = `kilnFn_${++tempCounter}`;
+        const bodyLines = emitBlockStmtsToString(e.body.statements, { ...ctx, returnLabel: label }, "    ");
+        return `${label}@{ ${header}\n${bodyLines}\n}`;
       }
       case "newMap": {
         const k = emitType(e.keyType);
@@ -660,13 +662,15 @@ export function emitKotlinModule(
       case "expr":
         pushLine(`${indent}${emitExpr(stmt.expr, { ...ctx, directAwait: false })}`, stmt.span);
         break;
-      case "return":
+      case "return": {
+        const retKw = ctx.returnLabel ? `return@${ctx.returnLabel}` : "return";
         if (stmt.value) {
-          pushLine(`${indent}return ${emitExpr(stmt.value, { ...ctx, directAwait: false })}`, stmt.span);
+          pushLine(`${indent}${retKw} ${emitExpr(stmt.value, { ...ctx, directAwait: false })}`, stmt.span);
         } else {
-          pushLine(`${indent}return`, stmt.span);
+          pushLine(`${indent}${retKw}`, stmt.span);
         }
         break;
+      }
       case "if": {
         const cond = emitExpr(stmt.condition, { ...ctx, directAwait: false });
         pushLine(`${indent}if (${cond}) {`, stmt.span);
@@ -806,6 +810,8 @@ export function emitKotlinModule(
   pushLine("");
   pushLine("import app.kiln.logic.*");
   pushLine("import kotlinx.coroutines.CancellationException");
+  pushLine("import kotlinx.coroutines.async");
+  pushLine("import kotlinx.coroutines.coroutineScope");
   for (const imp of mod.imports) {
     if (imp.kind === "local" && imp.resolvedFile) {
       pushLine(`import ${kotlinPackageForModule(imp.resolvedFile, options.basePackage)}.*`);
@@ -899,18 +905,10 @@ export function emitKotlinModule(
     const needsScope = fn.effects.async && hasDeferredPromise(fn.body);
 
     if (needsScope) {
-      pushLine(`${suspendKw}fun ${tpSpace}${ktIdent(fn.name)}(${params}): ${retType} = kotlinx.coroutines.coroutineScope {`, fn.span);
-      const ctx: EmitCtx = { renames: new Map(), inCoroutineScope: true };
+      pushLine(`${suspendKw}fun ${tpSpace}${ktIdent(fn.name)}(${params}): ${retType} = coroutineScope {`, fn.span);
+      const ctx: EmitCtx = { renames: new Map(), inCoroutineScope: true, returnLabel: "coroutineScope" };
       for (const s of fn.body) {
-        if (s.kind === "return") {
-          if (s.value) {
-            pushLine(`    return@coroutineScope ${emitExpr(s.value, { ...ctx, directAwait: false })}`, s.span);
-          } else {
-            pushLine(`    return@coroutineScope`, s.span);
-          }
-        } else {
-          emitStmt(s, ctx, "    ");
-        }
+        emitStmt(s, ctx, "    ");
       }
       pushLine("}");
     } else {

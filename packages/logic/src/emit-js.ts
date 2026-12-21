@@ -244,7 +244,12 @@ export function emitJsModule(
         break;
       case "varDecl": {
         const kw = stmt.mutable ? "let" : "const";
-        pushLine(`${indent}${kw} ${stmt.name} = ${emitExpr(stmt.init)};`, stmt.span);
+        const initExpr = emitExpr(stmt.init);
+        const wrapped =
+          stmt.init.kind === "call" && stmt.init.type.kind === "promise"
+            ? `${helper("kilnDeferred")}(${initExpr})`
+            : initExpr;
+        pushLine(`${indent}${kw} ${stmt.name} = ${wrapped};`, stmt.span);
         break;
       }
       case "expr":

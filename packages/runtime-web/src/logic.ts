@@ -174,3 +174,14 @@ export function kilnThrowIfAborted(signal: AbortSignal): void {
     throw new KilnAbortError(typeof signal.reason === "string" ? signal.reason : "Aborted");
   }
 }
+
+export function kilnDeferred<T>(promise: Promise<T>): Promise<T> {
+  promise.catch(err => {
+    if (!isKilnAbortError(err)) {
+      queueMicrotask(() => {
+        throw err;
+      });
+    }
+  });
+  return promise;
+}

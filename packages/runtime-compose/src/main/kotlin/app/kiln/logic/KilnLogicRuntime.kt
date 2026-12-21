@@ -155,7 +155,9 @@ fun kilnStrictNeq(a: Any?, b: Any?): Boolean = !kilnStrictEq(a, b)
 
 fun <K> kilnNormalizeKey(key: K): K {
     @Suppress("UNCHECKED_CAST")
-    if (key is Double && key == 0.0) return 0.0 as K
+    if (key is Double && java.lang.Double.doubleToRawLongBits(key) == java.lang.Double.doubleToRawLongBits(-0.0)) {
+        return 0.0 as K
+    }
     return key
 }
 
