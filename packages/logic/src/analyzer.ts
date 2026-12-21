@@ -382,7 +382,7 @@ function analyzeSingleModule(
       return { kind: "literal", value: lit };
     }
 
-    if (visiting.has(tsType.id)) {
+    if (visiting.has(tsType.id) || visiting.size > 32) {
       const symName = getSymbolName(tsType) ?? "Recursive";
       return { kind: "record", id: symName, name: symName, typeArgs: [], fields: [] };
     }
@@ -407,12 +407,20 @@ function analyzeSingleModule(
         const sym = tsType.getSymbol();
         const name = sym?.name;
 
-        if (name === "Date") {
+        if (name === "Date" || name === "DateConstructor") {
           report("KLOG0013", node, "Date and Date.parse are not supported; use the Kiln time API.");
           return { kind: "unknown" };
         }
         if (name === "Proxy" || name === "ProxyConstructor") {
           report("KLOG0008", node, "Proxy is not supported in the Kiln logic profile.");
+          return { kind: "unknown" };
+        }
+        if (name === "FunctionConstructor") {
+          report("KLOG0009", node, "Dynamic code evaluation (Function) is not supported.");
+          return { kind: "unknown" };
+        }
+        if (name === "Window" || name === "typeof globalThis") {
+          report("KLOG0014", node, "Construct globalThis is not supported in the Kiln logic profile.");
           return { kind: "unknown" };
         }
         if (name === "AbortSignal") return { kind: "abortSignal" };
@@ -1428,10 +1436,16 @@ function analyzeSingleModule(
       const tsSym = checker.getSymbolAtLocation(expr);
       if (isGlobalSymbol(tsSym, "Proxy")) {
         report("KLOG0008", expr, "Proxy is not supported in the Kiln logic profile.");
+        return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
       } else if (isGlobalSymbol(tsSym, "eval") || isGlobalSymbol(tsSym, "Function")) {
         report("KLOG0009", expr, `Dynamic code evaluation (${expr.text}) is not supported.`);
+        return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
       } else if (isGlobalSymbol(tsSym, "Date")) {
         report("KLOG0013", expr, "Date and Date.parse are not supported; use the Kiln time API.");
+        return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+      } else if (expr.text === "globalThis" || isGlobalSymbol(tsSym, "window") || isGlobalSymbol(tsSym, "self")) {
+        report("KLOG0014", expr, `Construct ${expr.text} is not supported in the Kiln logic profile.`);
+        return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
       }
       const symId = tsSym ? tsSymbolToLogicSymbol.get(tsSym.id) : undefined;
       if (symId !== undefined) recordCapture(symId);
@@ -1877,6 +1891,19 @@ function analyzeSingleModule(
     }
 
     if (ast.isPropertyAccessExpression(expr)) {
+      if (ast.isIdentifier(expr.expression) && (expr.expression.text === "globalThis" || expr.expression.text === "window" || expr.expression.text === "self")) {
+        const prop = expr.name.text;
+        if (prop === "Date") {
+          report("KLOG0013", expr, "Date and Date.parse are not supported; use the Kiln time API.");
+        } else if (prop === "Proxy") {
+          report("KLOG0008", expr, "Proxy is not supported in the Kiln logic profile.");
+        } else if (prop === "eval" || prop === "Function") {
+          report("KLOG0009", expr, `Dynamic code evaluation (${prop}) is not supported.`);
+        } else {
+          report("KLOG0014", expr, `Construct ${expr.expression.text}.${prop} is not supported in the Kiln logic profile.`);
+        }
+        return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+      }
       const object = lowerExpr(expr.expression);
       const property = expr.name.text;
       const optional = Boolean(expr.questionDotToken);
