@@ -1,0 +1,8 @@
+:root { --poster-width: 112px; --poster-expanded-width: 299px; --poster-motion: 200ms; }
+.poster { width: var(--poster-width); transition: width var(--poster-motion) linear; }
+.expanded { width: var(--poster-expanded-width); }
+.hero { opacity: 1; transition: opacity 400ms linear; }
+@starting-style { .hero { opacity: 0; } }
+.hero:leaving { opacity: 0; }
+@media (min-width: 600px) and (max-height: 540px) { .poster { width: 299px; } }
+@media (prefers-reduced-motion: reduce) { .hero { transition-duration: 0ms; } }

@@ -1,0 +1,227 @@
+{
+  "version": 1,
+  "selectors": {
+    "grammar": ".class[:state] [, .class[:state]]*",
+    "tokenSelector": ":root",
+    "classScope": "module",
+    "states": [
+      "disabled",
+      "focus-visible",
+      "active",
+      "hover",
+      "focus"
+    ],
+    "presenceState": "leaving",
+    "conjunctions": false,
+    "combinators": false,
+    "important": false
+  },
+  "cascade": {
+    "partition": "longhand",
+    "descendingKeys": [
+      "presence",
+      "state",
+      "specificity",
+      "sourceOrder"
+    ],
+    "statePriority": [
+      "disabled",
+      "focus-visible",
+      "active",
+      "hover",
+      "focus",
+      "base"
+    ],
+    "specificity": [
+      "classCount",
+      "pseudoClassCount"
+    ],
+    "globalValues": [
+      "inherit",
+      "initial",
+      "unset"
+    ],
+    "rules": [
+      "Фильтровать по классу, состоянию и media. Раскрыть сокращения до сравнения. У каждой группы через запятую собственная специфичность.",
+      "При :leaving пропустить остальные интерактивные ветки, сохраняя base как резерв. Каскад выбирает значение каждого свойства отдельно.",
+      "При одинаковом состоянии специфичность сравнивается лексикографически; последний исходный порядок выигрывает. Порядок классов в TSX не влияет. Порядок между модулями задаёт порядок их подключения в итоговом листе.",
+      "inherit берёт вычисленное значение родителя, initial берёт каталог, unset выбирает inherit для наследуемого и initial для остальных. Сокращение с одним глобальным значением назначает его всем составляющим.",
+      "В корне inherit использует initial. currentColor в color означает наследование, в других свойствах — вычисленный color элемента.",
+      "margin-block понижается в margin-top и margin-bottom при горизонтальном режиме письма, включая RTL. Поля не схлопываются.",
+      "Display block/inline-block допустимы у изолированных примитивов; общий блочный и строковый поток отклоняется. Kiln reset задаёт начальные значения и убирает стили UA."
+    ]
+  },
+  "tokens": {
+    "declaration": ":root { --name: value; }",
+    "grammar": "var(--name [, value])",
+    "scope": "build-theme",
+    "resolve": "Разрешить цепочку до грамматики свойства. Необъявленное имя и цикл диагностируются даже при fallback. Fallback допустим для зарегистрированного токена без значения в теме. В v1 один набор активных токенов; произвольные декларации на элементах, подмена из DOM и вложенные токен-правила запрещены."
+  },
+  "units": {
+    "px": {
+      "layout": "dp при логической плотности окна",
+      "typography": "sp для font-size, line-height и letter-spacing"
+    },
+    "em": {
+      "typography": "font-size: вычисленный размер шрифта родителя; остальные текстовые свойства: вычисленный размер элемента"
+    },
+    "rem": {
+      "typography": "вычисленный размер шрифта корня; при вычислении font-size корня — initial font-size"
+    },
+    "%": {
+      "widthAxis": [
+        "width",
+        "min-width",
+        "max-width",
+        "left",
+        "right"
+      ],
+      "heightAxis": [
+        "height",
+        "min-height",
+        "max-height",
+        "top",
+        "bottom"
+      ],
+      "inlineAxis": [
+        "padding-top",
+        "padding-right",
+        "padding-bottom",
+        "padding-left"
+      ],
+      "mainAxis": [
+        "flex-basis"
+      ],
+      "elementBox": [
+        "transform",
+        "transform-origin",
+        "border-radius",
+        "clip-path"
+      ],
+      "background": "position: свободное пространство между областью и размером слоя; size: размер области рисования",
+      "numbers": "brightness/saturate: 100% = 1; градиенты: позиция вдоль градиента (px — логическая длина вдоль той же оси)",
+      "indefinite": "Размеры и basis ведут себя как auto (max как none), inset как auto; циклический padding даёт 0 на intrinsic-проходе и вычисляется после определения базы."
+    },
+    "calc": {
+      "grammar": "calc(<length-percent-term> [[+ | -] <length-percent-term>]*)",
+      "term": "px, %, скобки или умножение/деление размерного терма на безразмерный литерал; делитель ненулевой; сложение требует пробелов вокруг оператора",
+      "normalize": "Свести к коэффициентам px и %; вычислить после определения базы; ограничить неотрицательные результаты снизу нулём."
+    },
+    "unitlessZero": "0 разрешён в позиции длины; нормализуется как 0.",
+    "other": [
+      "deg",
+      "ms",
+      "s"
+    ]
+  },
+  "media": {
+    "features": {
+      "min-width": "<nonnegative-length>",
+      "max-width": "<nonnegative-length>",
+      "min-height": "<nonnegative-length>",
+      "max-height": "<nonnegative-length>",
+      "prefers-reduced-motion": "reduce | no-preference"
+    },
+    "join": "and",
+    "thresholds": "inclusive",
+    "basis": "available-window",
+    "nesting": [
+      "style",
+      "starting-style"
+    ]
+  },
+  "animation": {
+    "transitionTargets": [
+      "numeric",
+      "color",
+      "transform"
+    ],
+    "keyframesTargets": [
+      "numeric",
+      "color",
+      "transform"
+    ],
+    "entry": "@starting-style",
+    "exit": ":leaving",
+    "interpolation": {
+      "numeric": "Линейно по совместимым конечным значениям и единицам; 0 принимает единицу второго конца. Несовместимые auto/none/normal и смесь px/% при переходе диагностируются.",
+      "color": "Интерполяция premultiplied sRGB.",
+      "transform": "Совпадающие функции, порядок и единицы; none разворачивается в нейтральные функции парного конца.",
+      "discrete": "Применить при смене состояния. Явная цель transition или декларация в @keyframes для дискретного свойства — ошибка."
+    },
+    "rules": [
+      "transition: последняя запись для свойства выигрывает. Списки delay/duration/easing циклически повторяются или обрезаются до длины списка property. all запрещено.",
+      "При новой цели переход начинается от текущего вычисленного кадра. Каждая смена layout-величины повторно измеряет layout, размещение, hit-test и границы прокрутки; transform не меняет layout.",
+      "@starting-style применяется только перед первым отображением каждого mount, после обычного каскада, для интерполируемых деклараций; отсутствующие берутся из обычного результата.",
+      "На удалении из Show/For узел получает :leaving. Название обозначает фазу жизненного цикла, совместимую с базовыми классами CSS. Узел сразу исключается из фокуса и hit-test, остаётся в layout и отрисовке до конца конечных переходов и анимаций. Infinite на фазе ухода — ошибка. Уничтожение владельца удаляет узел сразу; отмена ухода с тем же ключом снимает состояние и продолжает с текущего кадра. Завершение старого ухода не удаляет новый mount.",
+      "@keyframes локальны модулю; from/to = 0%/100%, offsets в пределах 0–100%. На одинаковых offsets последняя декларация выигрывает; пропущенные конечные точки берутся из computed style. Списки animation повторяются по длине name. Поздняя анимация выигрывает по свойству, активный transition выше animation. paused останавливает часы; direction и fill применяются до выборки кадра.",
+      "При reduced motion delay и duration равны нулю; бесконечные анимации отключены, конечные завершаются в конечном состоянии; :leaving сразу освобождает узел, кант K2/C1/A3 сохраняется."
+    ]
+  },
+  "shorthand": {
+    "trbl": "1: AAAA; 2: ABAB; 3: ABCB; 4: ABCD. corners использует тот же алгоритм в порядке TL, TR, BR, BL.",
+    "pair": "Один компонент повторить, два распределить по порядку.",
+    "flex": "none → 0 0 auto; auto → 1 1 auto. Число N → N 1 0%; длина/% → 1 1 basis; два числа → grow shrink 0%; grow и basis → grow 1 basis. Полная форма → grow shrink basis.",
+    "border": "Тройка в произвольном порядке; непереданные значения берутся из initial. none задаёт style none; 0 задаёт width 0. При style none используемая ширина 0.",
+    "font": "Порядок style, weight, size, /line-height, family. Отсутствующие значения сбрасываются. Одиночное normal относится к style; после него допускается normal веса.",
+    "background": "Слой изображения: градиент или none, затем необязательные position [/ size] и repeat. Цвет только в конце последнего слоя. Отсутствующие компоненты сбрасываются, цвет сам по себе не создаёт дополнительный слой.",
+    "transition": "property duration [easing] [delay] на элемент списка. none сбрасывает группу; отсутствующее — initial.",
+    "animation": "name duration [easing] [delay] [iteration-count] [direction] [fill-mode] [play-state] на элемент списка. none сбрасывает группу. Опущенные компоненты берутся из initial; при неоднозначности выбрать позицию по грамматике слева направо."
+  },
+  "grammar": {
+    "notation": "| означает выбор, [] группировку (с последующим квантификатором или опциональную группу), + один или более, * ноль или более, # список через запятую, {m,n} предел числа компонентов. CSS comments и whitespace игнорируются вне строк; обычные запятые и / литеральны.",
+    "types": {
+      "length": "конечное число px или 0",
+      "percentage": "конечное число %",
+      "number": "конечное десятичное число",
+      "integer": "целое без единицы",
+      "fraction": "число в диапазоне [0,1]",
+      "positive-number": "число > 0",
+      "positive-integer": "целое > 0",
+      "nonnegative-number": "число ≥ 0",
+      "nonnegative-number-or-percent": "число или процент ≥ 0",
+      "font-weight-number": "целое 100…900",
+      "length-percent": "length | percentage",
+      "length-percent-calc": "length-percent | calc()",
+      "text-length": "length | конечное число em или rem",
+      "nonnegative-X": "X с ограничением ≥0 (calc ограничивается после вычисления)",
+      "color": "#RGB | #RGBA | #RRGGBB | #RRGGBBAA | transparent | currentColor | black | white | rgb(R,G,B) | rgba(R,G,B,A); R/G/B целые 0…255, A fraction",
+      "image-layer": "none | linear-gradient([<angle> | to left | to right | to top | to bottom,] <stop>, <stop> [, <stop>]*) | radial-gradient([circle | ellipse] [<percentage>{1,2}] [at <position>], <stop>, <stop> [, <stop>]*)",
+      "angle": "число deg или 0",
+      "stop": "<color> [<length-percent>]",
+      "position": "одна или две координаты: left/center/right или length-percent для X, top/center/bottom или length-percent для Y; одиночная вертикальная привязка задаёт Y, вторая ось center",
+      "background-size": "cover | contain | [auto | <nonnegative-length-percent>]{1,2}",
+      "background-layer": "[<image-layer>] [<position> [/ <background-size>]] [repeat | no-repeat] [<color>]; минимум один компонент",
+      "shadow": "[inset] <length> <length> [<nonnegative-length>] [<length>] <color>; длины — offsetX/Y, blur, spread",
+      "border-triple": "один или более из <nonnegative-length>, none/solid/dashed, <color>; по одному значению каждого типа",
+      "transform-function": "translate(X[,Y]) | translateX(X) | translateY(Y) | scale(N[,N]) | scaleX(N) | scaleY(N) | rotate(<angle>); X/Y length-percent, N number",
+      "time": "неотрицательное число ms/s",
+      "signed-time": "число ms/s",
+      "easing": "linear | ease | ease-in | ease-out | ease-in-out | cubic-bezier(X1,Y1,X2,Y2); X fraction; Y number",
+      "keyframes-name": "CSS ident, кроме CSS-wide и ключевых слов animation",
+      "interpolable-property": "авторский longhand с animation numeric/color/transform или shorthand, все составляющие которого интерполируемы",
+      "transition-item": "<interpolable-property> <time> [<easing>] [<signed-time>]",
+      "animation-item": "<keyframes-name> <time> [<easing>] [<signed-time>] [<nonnegative-number> | infinite] [normal | reverse | alternate | alternate-reverse] [none | forwards | backwards | both] [running | paused]",
+      "font-family-list": "<Inter-name> | <Inter-name>, sans-serif | <Inter-name>, system-ui, sans-serif",
+      "Inter-name": "Inter | \"Inter\" | 'Inter'",
+      "polygon-coordinate": "<percentage> | 0"
+    }
+  },
+  "normalization": {
+    "representation": "CSS-строки до вычисления размеров: lower-case hex, 0 без единицы, пробел после запятой, Inter без кавычек. В flex-направлениях row/column flex-start и flex-end нормализуются в start и end.",
+    "vendor": "Тройку line clamp собрать из одного правила; при неполной тройке ошибка. В нормализованном IR clamp — отдельное поле maxLines; overflow и text-overflow — обычные декларации.",
+    "diagnostics": {
+      "property": "KCSS0001",
+      "value": "KCSS0002",
+      "unit": "KCSS0003",
+      "selector": "KCSS0004",
+      "important": "KCSS0005",
+      "unknownToken": "KCSS0006",
+      "atRule": "KCSS0007",
+      "animation": "KCSS0008",
+      "tokenCycle": "KCSS0009",
+      "outline": "KCSS0010",
+      "expensive": "KCSS0011"
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "css": "clamp.css",
+  "covers": ["display", "overflow", "text-overflow"],
+  "rules": [
+    {
+      "selector": ".caption",
+      "maxLines": 2,
+      "declarations": {"overflow": "hidden", "text-overflow": "ellipsis"}
+    }
+  ]
+}

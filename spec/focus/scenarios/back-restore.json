@@ -1,0 +1,264 @@
+{
+  "version": 1,
+  "id": "back-restore",
+  "description": "Back восстанавливает запись, ключ, прокрутку и колонку после регистрации цели.",
+  "sources": [
+    "../../../docs/design/plasma-design-system.md#2-сетка-и-единицы",
+    "../../../docs/design/plasma-design-system.md#62-токены-фокуса-v2",
+    "../../../docs/design/plasma-Tokens.kt"
+  ],
+  "screen": {
+    "units": "dp",
+    "geometry": "Прямоугольники нормализованных сцен. Начало контента 112 dp и верх 28 dp (ДС §2); шаг X = ширина + CardGap; шаг Y = PosterHeight + PosterCaptionGap + CaptionHeight + CardGap. Прямоугольник постера здесь — область layout/hit-test картинки; внешний запас для K2 из RowEdgeH/V, проверка paint отдельно.",
+    "zones": {
+      "rail": {
+        "route": "home",
+        "scope": "page",
+        "kind": "rail",
+        "targets": [
+          "home/rail/home/button"
+        ],
+        "edges": {
+          "right": "first"
+        }
+      },
+      "first": {
+        "route": "home",
+        "scope": "page",
+        "kind": "shelf",
+        "targets": [
+          "home/first/a/poster",
+          "home/first/b/poster",
+          "home/first/c/poster"
+        ],
+        "edges": {
+          "left": "rail",
+          "down": "next"
+        }
+      },
+      "next": {
+        "route": "home",
+        "scope": "page",
+        "kind": "shelf",
+        "targets": [
+          "home/next/d/poster",
+          "home/next/e/poster"
+        ],
+        "edges": {
+          "left": "rail",
+          "up": "first"
+        }
+      },
+      "rescue": {
+        "route": "home",
+        "scope": "page",
+        "kind": "anchor",
+        "targets": [
+          "home/rescue/loading/anchor"
+        ],
+        "edges": {}
+      },
+      "actions": {
+        "route": "detail",
+        "scope": "page",
+        "kind": "shelf",
+        "targets": [
+          "detail/actions/play/button"
+        ],
+        "edges": {}
+      }
+    },
+    "targets": [
+      {
+        "id": "home/rail/home/button",
+        "route": "home",
+        "zone": "rail",
+        "key": "home",
+        "control": "button",
+        "rect": [
+          0,
+          28,
+          72,
+          40
+        ]
+      },
+      {
+        "id": "home/first/a/poster",
+        "route": "home",
+        "zone": "first",
+        "key": "a",
+        "control": "poster",
+        "rect": [
+          112,
+          28,
+          112,
+          168
+        ]
+      },
+      {
+        "id": "home/first/b/poster",
+        "route": "home",
+        "zone": "first",
+        "key": "b",
+        "control": "poster",
+        "rect": [
+          242,
+          28,
+          112,
+          168
+        ]
+      },
+      {
+        "id": "home/first/c/poster",
+        "route": "home",
+        "zone": "first",
+        "key": "c",
+        "control": "poster",
+        "rect": [
+          372,
+          28,
+          112,
+          168
+        ]
+      },
+      {
+        "id": "home/next/d/poster",
+        "route": "home",
+        "zone": "next",
+        "key": "d",
+        "control": "poster",
+        "rect": [
+          112,
+          252,
+          112,
+          168
+        ]
+      },
+      {
+        "id": "home/next/e/poster",
+        "route": "home",
+        "zone": "next",
+        "key": "e",
+        "control": "poster",
+        "rect": [
+          242,
+          252,
+          112,
+          168
+        ]
+      },
+      {
+        "id": "home/rescue/loading/anchor",
+        "route": "home",
+        "zone": "rescue",
+        "key": "loading",
+        "control": "anchor",
+        "rect": [
+          112,
+          28,
+          0,
+          0
+        ]
+      },
+      {
+        "id": "detail/actions/play/button",
+        "route": "detail",
+        "zone": "actions",
+        "key": "play",
+        "control": "button",
+        "rect": [
+          112,
+          28,
+          112,
+          44
+        ]
+      }
+    ]
+  },
+  "initial": {
+    "focus": "home/first/b/poster",
+    "modality": "dpad",
+    "focusVisible": true,
+    "scope": "page",
+    "column": 1,
+    "epoch": 1
+  },
+  "steps": [
+    {
+      "event": {
+        "type": "navigate",
+        "route": "detail",
+        "target": "detail/actions/play/button"
+      },
+      "expect": {
+        "focus": "detail/actions/play/button",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "epoch": 2
+      }
+    },
+    {
+      "event": {
+        "type": "back",
+        "route": "home",
+        "unmounted": [
+          "home/first/b/poster"
+        ],
+        "revision": 1,
+        "generation": 1
+      },
+      "expect": {
+        "focus": "home/rescue/loading/anchor",
+        "modality": "dpad",
+        "focusVisible": false,
+        "scope": "page",
+        "column": 1,
+        "epoch": 3,
+        "pending": "home/first/b/poster",
+        "generation": 1,
+        "revision": 1
+      }
+    },
+    {
+      "event": {
+        "type": "placed",
+        "target": "home/first/b/poster",
+        "epoch": 1,
+        "generation": 1,
+        "revision": 1
+      },
+      "expect": {
+        "focus": "home/rescue/loading/anchor",
+        "modality": "dpad",
+        "focusVisible": false,
+        "scope": "page",
+        "column": 1,
+        "epoch": 3,
+        "pending": "home/first/b/poster",
+        "generation": 1,
+        "revision": 1
+      }
+    },
+    {
+      "event": {
+        "type": "placed",
+        "target": "home/first/b/poster",
+        "epoch": 3,
+        "generation": 1,
+        "revision": 1
+      },
+      "expect": {
+        "focus": "home/first/b/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "column": 1,
+        "epoch": 3,
+        "pending": null,
+        "revision": 1,
+        "scrollAnchor": "home/first/b/poster"
+      }
+    }
+  ]
+}

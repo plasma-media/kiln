@@ -1,0 +1,217 @@
+{
+  "version": 1,
+  "diagnostics": {
+    "KCSS0001": {
+      "level": "error",
+      "message": {
+        "ru": "Свойство {property} не поддерживается.",
+        "en": "Property {property} is unsupported."
+      },
+      "example": {
+        "args": {
+          "property": "float"
+        },
+        "ru": "Свойство float не поддерживается.",
+        "en": "Property float is unsupported."
+      }
+    },
+    "KCSS0002": {
+      "level": "error",
+      "message": {
+        "ru": "Значение {value} недопустимо для {property}.",
+        "en": "Value {value} is invalid for {property}."
+      },
+      "example": {
+        "args": {
+          "value": "grid",
+          "property": "display"
+        },
+        "ru": "Значение grid недопустимо для display.",
+        "en": "Value grid is invalid for display."
+      }
+    },
+    "KCSS0003": {
+      "level": "error",
+      "message": {
+        "ru": "Единица {unit} недопустима для {property}.",
+        "en": "Unit {unit} is invalid for {property}."
+      },
+      "example": {
+        "args": {
+          "unit": "vw",
+          "property": "width"
+        },
+        "ru": "Единица vw недопустима для width.",
+        "en": "Unit vw is invalid for width."
+      }
+    },
+    "KCSS0004": {
+      "level": "error",
+      "message": {
+        "ru": "Селектор {selector} не поддерживается.",
+        "en": "Selector {selector} is unsupported."
+      },
+      "example": {
+        "args": {
+          "selector": ".a .b"
+        },
+        "ru": "Селектор .a .b не поддерживается.",
+        "en": "Selector .a .b is unsupported."
+      }
+    },
+    "KCSS0005": {
+      "level": "error",
+      "message": {
+        "ru": "Приоритет !important не поддерживается.",
+        "en": "The !important priority is unsupported."
+      },
+      "example": {
+        "args": {},
+        "ru": "Приоритет !important не поддерживается.",
+        "en": "The !important priority is unsupported."
+      }
+    },
+    "KCSS0006": {
+      "level": "error",
+      "message": {
+        "ru": "Токен {token} не объявлен.",
+        "en": "Token {token} is undeclared."
+      },
+      "example": {
+        "args": {
+          "token": "--missing"
+        },
+        "ru": "Токен --missing не объявлен.",
+        "en": "Token --missing is undeclared."
+      }
+    },
+    "KCSS0007": {
+      "level": "error",
+      "message": {
+        "ru": "Условие или at-правило {rule} не поддерживается.",
+        "en": "Condition or at-rule {rule} is unsupported."
+      },
+      "example": {
+        "args": {
+          "rule": "orientation"
+        },
+        "ru": "Условие или at-правило orientation не поддерживается.",
+        "en": "Condition or at-rule orientation is unsupported."
+      }
+    },
+    "KCSS0008": {
+      "level": "error",
+      "message": {
+        "ru": "Анимация свойства {property} недопустима: {reason}.",
+        "en": "Cannot animate {property}: {reason}."
+      },
+      "example": {
+        "args": {
+          "property": "display",
+          "reason": "discrete"
+        },
+        "ru": "Анимация свойства display недопустима: discrete.",
+        "en": "Cannot animate display: discrete."
+      }
+    },
+    "KCSS0009": {
+      "level": "error",
+      "message": {
+        "ru": "Циклическая ссылка на токен {token}.",
+        "en": "Cyclic reference to token {token}."
+      },
+      "example": {
+        "args": {
+          "token": "--loop"
+        },
+        "ru": "Циклическая ссылка на токен --loop.",
+        "en": "Cyclic reference to token --loop."
+      }
+    },
+    "KCSS0010": {
+      "level": "error",
+      "message": {
+        "ru": "Для {selector} требуется видимый индикатор фокуса.",
+        "en": "Selector {selector} requires a visible focus indicator."
+      },
+      "example": {
+        "args": {
+          "selector": ".button"
+        },
+        "ru": "Для .button требуется видимый индикатор фокуса.",
+        "en": "Selector .button requires a visible focus indicator."
+      }
+    },
+    "KCSS0011": {
+      "level": "warning",
+      "message": {
+        "ru": "Свойство {property} требует замера стоимости на ТВ.",
+        "en": "Measure the cost of {property} on TV."
+      },
+      "example": {
+        "args": {
+          "property": "filter"
+        },
+        "ru": "Свойство filter требует замера стоимости на ТВ.",
+        "en": "Measure the cost of filter on TV."
+      }
+    },
+    "KFOC0001": {
+      "level": "error",
+      "message": {
+        "ru": "Повторный ID цели {id}.",
+        "en": "Duplicate focus target ID {id}."
+      },
+      "example": {
+        "args": {
+          "id": "home/rail/home/button"
+        },
+        "ru": "Повторный ID цели home/rail/home/button.",
+        "en": "Duplicate focus target ID home/rail/home/button."
+      }
+    },
+    "KFOC0002": {
+      "level": "error",
+      "message": {
+        "ru": "Зона {zone} недоступна из {source} в текущем слое.",
+        "en": "Zone {zone} is unreachable from {source} in the current scope."
+      },
+      "example": {
+        "args": {
+          "zone": "feed",
+          "source": "dialog"
+        },
+        "ru": "Зона feed недоступна из dialog в текущем слое.",
+        "en": "Zone feed is unreachable from dialog in the current scope."
+      }
+    },
+    "KFOC0003": {
+      "level": "error",
+      "message": {
+        "ru": "Начальная цель зоны {zone} отсутствует.",
+        "en": "Initial target of zone {zone} is missing."
+      },
+      "example": {
+        "args": {
+          "zone": "content"
+        },
+        "ru": "Начальная цель зоны content отсутствует.",
+        "en": "Initial target of zone content is missing."
+      }
+    },
+    "KFOC0004": {
+      "level": "error",
+      "message": {
+        "ru": "Цели в списке {list} нужен стабильный ключ.",
+        "en": "Focus targets in list {list} require a stable key."
+      },
+      "example": {
+        "args": {
+          "list": "posters"
+        },
+        "ru": "Цели в списке posters нужен стабильный ключ.",
+        "en": "Focus targets in list posters require a stable key."
+      }
+    }
+  }
+}

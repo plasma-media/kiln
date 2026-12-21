@@ -1,0 +1,112 @@
+{
+  "version": 1,
+  "css": "lifecycle.css",
+  "covers": [
+    "width",
+    "transition",
+    "opacity",
+    "transition-duration"
+  ],
+  "rules": [
+    {
+      "selector": ".poster",
+      "declarations": {
+        "width": "112px",
+        "transition-property": "width",
+        "transition-duration": "200ms",
+        "transition-delay": "0ms",
+        "transition-timing-function": "linear"
+      }
+    },
+    {
+      "selector": ".expanded",
+      "declarations": {
+        "width": "299px"
+      }
+    },
+    {
+      "selector": ".hero",
+      "declarations": {
+        "opacity": "1",
+        "transition-property": "opacity",
+        "transition-duration": "400ms",
+        "transition-delay": "0ms",
+        "transition-timing-function": "linear"
+      }
+    },
+    {
+      "selector": ".hero",
+      "phase": "starting",
+      "declarations": {
+        "opacity": "0"
+      }
+    },
+    {
+      "selector": ".hero:leaving",
+      "declarations": {
+        "opacity": "0"
+      }
+    },
+    {
+      "selector": ".poster",
+      "media": {
+        "min-width": "600px",
+        "max-height": "540px"
+      },
+      "declarations": {
+        "width": "299px"
+      }
+    },
+    {
+      "selector": ".hero",
+      "media": {
+        "prefers-reduced-motion": "reduce"
+      },
+      "declarations": {
+        "transition-duration": "0ms"
+      }
+    }
+  ],
+  "assertions": [
+    {
+      "classes": [
+        "poster",
+        "expanded"
+      ],
+      "width": 599,
+      "height": 540,
+      "computed": {
+        "width": "299px"
+      }
+    },
+    {
+      "classes": [
+        "poster"
+      ],
+      "width": 600,
+      "height": 540,
+      "computed": {
+        "width": "299px"
+      }
+    },
+    {
+      "classes": [
+        "poster"
+      ],
+      "width": 600,
+      "height": 541,
+      "computed": {
+        "width": "112px"
+      }
+    },
+    {
+      "classes": [
+        "hero"
+      ],
+      "reducedMotion": true,
+      "computed": {
+        "transition-duration": "0ms"
+      }
+    }
+  ]
+}

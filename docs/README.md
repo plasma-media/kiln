@@ -6,6 +6,7 @@
 | --- | --- |
 | [decisions.md](decisions.md) | Решения владельца по Kiln |
 | [architecture.md](architecture.md) | Архитектура Kiln v2 по решениям владельца от 2026-12-21, на согласовании |
+| [Контракты CSS и фокуса](../spec/README.md) | Каталог, токены, диагностика и машиночитаемые сценарии |
 | [research/tsx-ui-compiler-2026-12.md](research/tsx-ui-compiler-2026-12.md) | Главное исследование: диалект TS, порт ядра, генерация Compose/DOM, проверки, Q1–Q6 |
 | [research/css-catalog-2026-12.md](research/css-catalog-2026-12.md) | Каталог CSS по макетам и отраслевым данным, поправки первого среза в архитектуре |
 | [research/kiln-practice-2026-12.md](research/kiln-practice-2026-12.md) | Практика UI-компиляторов и рантаймов, проба tsrs/Oxc, варианты архитектуры |

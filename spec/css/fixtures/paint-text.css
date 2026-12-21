@@ -1,0 +1,43 @@
+.z-index { z-index: 1; }
+.overflow { overflow: hidden; }
+.visibility { visibility: hidden; }
+.object-fit { object-fit: cover; }
+.pointer-events { pointer-events: none; }
+.outline { outline: none; }
+.background-color { background-color: #0a0a0f; }
+.background-image { background-image: linear-gradient(90deg, transparent, #0a0a0f); }
+.background-position { background-position: center center; }
+.background-size { background-size: cover; }
+.background-repeat { background-repeat: no-repeat; }
+.background { background: linear-gradient(90deg, transparent, #0a0a0f), #121219; }
+.border-top-color { border-top-color: #f4f3f8; }
+.border-top { border-top: 2px solid #f4f3f8; }
+.border-bottom { border-bottom: 2px solid #f4f3f8; }
+.border-left { border-left: 2px solid #f4f3f8; }
+.border { border: none; }
+.border-width { border-width: 2px; }
+.border-style { border-style: solid; }
+.border-color { border-color: #f4f3f8; }
+.border-radius { border-radius: 8px 0; }
+.box-shadow { box-shadow: inset 0 0 0 2px #f4f3f8; }
+.clip-path { clip-path: polygon(0 0, 100% 0%, 100% 100%); }
+.filter { filter: brightness(1) saturate(100%); }
+.color { color: #ffffff; }
+.font-size { font-size: 12px; }
+.font-weight { font-weight: 600; }
+.font-family { font-family: Inter, sans-serif; }
+.font-style { font-style: italic; }
+.line-height { line-height: 15px; }
+.letter-spacing { letter-spacing: -0.02em; }
+.text-align { text-align: center; }
+.white-space { white-space: nowrap; }
+.text-overflow { text-overflow: ellipsis; }
+.overflow-wrap { overflow-wrap: anywhere; }
+.word-break { word-break: break-all; }
+.font-variant-numeric { font-variant-numeric: tabular-nums; }
+.text-decoration { text-decoration: underline; }
+.text-transform { text-transform: uppercase; }
+.font { font: 600 12px/15px Inter, sans-serif; }
+.transform { transform: translateY(-4px) scale(1.04); }
+.transform-origin { transform-origin: 50% 50%; }
+.opacity { opacity: 0.55; }

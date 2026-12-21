@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "css": "bad-grid.css",
+  "diagnostics": [
+    {
+      "code": "KCSS0002",
+      "args": {
+        "value": "grid",
+        "property": "display"
+      },
+      "ru": "Значение grid недопустимо для display.",
+      "en": "Value grid is invalid for display."
+    }
+  ]
+}

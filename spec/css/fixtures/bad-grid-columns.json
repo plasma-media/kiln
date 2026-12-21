@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "css": "bad-grid-columns.css",
+  "diagnostics": [
+    {
+      "code": "KCSS0001",
+      "args": {
+        "property": "grid-template-columns"
+      },
+      "ru": "Свойство grid-template-columns не поддерживается.",
+      "en": "Property grid-template-columns is unsupported."
+    }
+  ]
+}

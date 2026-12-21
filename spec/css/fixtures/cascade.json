@@ -1,0 +1,172 @@
+{
+  "version": 1,
+  "css": "cascade.css",
+  "covers": [
+    "color",
+    "padding",
+    "border",
+    "padding-left",
+    "border-top-color"
+  ],
+  "rules": [
+    {
+      "selector": ".control",
+      "declarations": {
+        "color": "#0a0a0f",
+        "padding-top": "0",
+        "padding-right": "12px",
+        "padding-bottom": "0",
+        "padding-left": "12px",
+        "border-top-width": "2px",
+        "border-top-style": "solid",
+        "border-top-color": "#f4f3f8",
+        "border-right-width": "2px",
+        "border-right-style": "solid",
+        "border-right-color": "#f4f3f8",
+        "border-bottom-width": "2px",
+        "border-bottom-style": "solid",
+        "border-bottom-color": "#f4f3f8",
+        "border-left-width": "2px",
+        "border-left-style": "solid",
+        "border-left-color": "#f4f3f8"
+      }
+    },
+    {
+      "selector": ".control:focus",
+      "declarations": {
+        "color": "#f4f3f8"
+      }
+    },
+    {
+      "selector": ".control:focus-visible",
+      "declarations": {
+        "color": "#ffffff"
+      }
+    },
+    {
+      "selector": ".control:disabled",
+      "declarations": {
+        "color": "#8a889c"
+      }
+    },
+    {
+      "selector": ".control:active",
+      "declarations": {
+        "color": "#4d3f9e"
+      }
+    },
+    {
+      "selector": ".control:hover",
+      "declarations": {
+        "color": "#64647a"
+      }
+    },
+    {
+      "selector": ".control:focus",
+      "declarations": {
+        "color": "#c7b6f7"
+      }
+    },
+    {
+      "selector": ".control",
+      "declarations": {
+        "padding-left": "18px",
+        "border-top-color": "#0a0a0f"
+      }
+    }
+  ],
+  "assertions": [
+    {
+      "classes": [
+        "control"
+      ],
+      "states": [
+        "focus",
+        "active",
+        "hover",
+        "focus-visible",
+        "disabled"
+      ],
+      "computed": {
+        "color": "#8a889c",
+        "padding-top": "0",
+        "padding-left": "18px",
+        "border-top-color": "#0a0a0f"
+      }
+    },
+    {
+      "classes": [
+        "control"
+      ],
+      "states": [
+        "focus",
+        "active",
+        "hover",
+        "focus-visible"
+      ],
+      "computed": {
+        "color": "#ffffff",
+        "padding-top": "0",
+        "padding-left": "18px",
+        "border-top-color": "#0a0a0f"
+      }
+    },
+    {
+      "classes": [
+        "control"
+      ],
+      "states": [
+        "focus",
+        "active",
+        "hover"
+      ],
+      "computed": {
+        "color": "#4d3f9e",
+        "padding-top": "0",
+        "padding-left": "18px",
+        "border-top-color": "#0a0a0f"
+      }
+    },
+    {
+      "classes": [
+        "control"
+      ],
+      "states": [
+        "focus",
+        "hover"
+      ],
+      "computed": {
+        "color": "#64647a",
+        "padding-top": "0",
+        "padding-left": "18px",
+        "border-top-color": "#0a0a0f"
+      }
+    },
+    {
+      "classes": [
+        "control"
+      ],
+      "states": [
+        "focus"
+      ],
+      "computed": {
+        "color": "#c7b6f7",
+        "padding-top": "0",
+        "padding-left": "18px",
+        "border-top-color": "#0a0a0f"
+      }
+    },
+    {
+      "classes": [
+        "control"
+      ],
+      "states": [],
+      "computed": {
+        "color": "#0a0a0f",
+        "padding-top": "0",
+        "padding-left": "18px",
+        "border-top-color": "#0a0a0f"
+      }
+    }
+  ]
+}

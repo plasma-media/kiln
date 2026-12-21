@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "css": "bad-list-style.css",
+  "diagnostics": [
+    {
+      "code": "KCSS0001",
+      "args": {
+        "property": "list-style"
+      },
+      "ru": "Свойство list-style не поддерживается.",
+      "en": "Property list-style is unsupported."
+    }
+  ]
+}

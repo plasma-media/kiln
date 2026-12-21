@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "css": "bad-animation.css",
+  "diagnostics": [
+    {
+      "code": "KCSS0008",
+      "args": {
+        "property": "display",
+        "reason": "discrete"
+      },
+      "ru": "Анимация свойства display недопустима: discrete.",
+      "en": "Cannot animate display: discrete."
+    }
+  ]
+}

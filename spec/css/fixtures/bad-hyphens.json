@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "css": "bad-hyphens.css",
+  "diagnostics": [
+    {
+      "code": "KCSS0001",
+      "args": {
+        "property": "hyphens"
+      },
+      "ru": "Свойство hyphens не поддерживается.",
+      "en": "Property hyphens is unsupported."
+    }
+  ]
+}

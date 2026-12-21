@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "css": "bad-before.css",
+  "diagnostics": [
+    {
+      "code": "KCSS0004",
+      "args": {
+        "selector": ".a::before"
+      },
+      "ru": "Селектор .a::before не поддерживается.",
+      "en": "Selector .a::before is unsupported."
+    }
+  ]
+}

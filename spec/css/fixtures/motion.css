@@ -1,0 +1,15 @@
+@keyframes pulse { from { opacity: 0; } to { opacity: 1; } }
+.transition-property { transition-property: width, opacity; }
+.transition-duration { transition-duration: 200ms; }
+.transition-delay { transition-delay: 150ms; }
+.transition-timing-function { transition-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+.animation-name { animation-name: pulse; }
+.animation-duration { animation-duration: 400ms; }
+.animation-delay { animation-delay: 150ms; }
+.animation-timing-function { animation-timing-function: linear; }
+.animation-iteration-count { animation-iteration-count: infinite; }
+.animation-direction { animation-direction: alternate; }
+.animation-fill-mode { animation-fill-mode: both; }
+.animation-play-state { animation-play-state: paused; }
+.transition { transition: width 200ms cubic-bezier(0.2, 0, 0, 1); }
+.animation { animation: pulse 400ms linear 150ms infinite alternate both paused; }

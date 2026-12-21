@@ -1,0 +1,2 @@
+:root { --loop: var(--loop); }
+.a { color: var(--loop); }

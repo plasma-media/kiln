@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "css": "bad-important.css",
+  "diagnostics": [
+    {
+      "code": "KCSS0005",
+      "args": {},
+      "ru": "Приоритет !important не поддерживается.",
+      "en": "The !important priority is unsupported."
+    }
+  ]
+}

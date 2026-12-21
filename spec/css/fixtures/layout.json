@@ -1,0 +1,294 @@
+{
+  "version": 1,
+  "css": "layout.css",
+  "covers": [
+    "display",
+    "position",
+    "width",
+    "height",
+    "min-width",
+    "min-height",
+    "max-width",
+    "max-height",
+    "top",
+    "right",
+    "bottom",
+    "left",
+    "inset",
+    "flex-direction",
+    "flex-wrap",
+    "align-items",
+    "align-self",
+    "align-content",
+    "justify-content",
+    "box-sizing",
+    "aspect-ratio",
+    "flex-grow",
+    "flex-shrink",
+    "flex-basis",
+    "flex",
+    "row-gap",
+    "column-gap",
+    "gap",
+    "margin-top",
+    "margin-right",
+    "margin-bottom",
+    "margin-left",
+    "margin",
+    "padding-top",
+    "padding-right",
+    "padding-bottom",
+    "padding-left",
+    "padding",
+    "margin-block"
+  ],
+  "rules": [
+    {
+      "selector": ".display",
+      "declarations": {
+        "display": "inline-flex"
+      }
+    },
+    {
+      "selector": ".position",
+      "declarations": {
+        "position": "relative"
+      }
+    },
+    {
+      "selector": ".width",
+      "declarations": {
+        "width": "112px"
+      }
+    },
+    {
+      "selector": ".height",
+      "declarations": {
+        "height": "112px"
+      }
+    },
+    {
+      "selector": ".min-width",
+      "declarations": {
+        "min-width": "112px"
+      }
+    },
+    {
+      "selector": ".min-height",
+      "declarations": {
+        "min-height": "112px"
+      }
+    },
+    {
+      "selector": ".max-width",
+      "declarations": {
+        "max-width": "112px"
+      }
+    },
+    {
+      "selector": ".max-height",
+      "declarations": {
+        "max-height": "112px"
+      }
+    },
+    {
+      "selector": ".top",
+      "declarations": {
+        "top": "12px"
+      }
+    },
+    {
+      "selector": ".right",
+      "declarations": {
+        "right": "12px"
+      }
+    },
+    {
+      "selector": ".bottom",
+      "declarations": {
+        "bottom": "12px"
+      }
+    },
+    {
+      "selector": ".left",
+      "declarations": {
+        "left": "12px"
+      }
+    },
+    {
+      "selector": ".inset",
+      "declarations": {
+        "top": "12px",
+        "right": "0",
+        "bottom": "12px",
+        "left": "0"
+      }
+    },
+    {
+      "selector": ".flex-direction",
+      "declarations": {
+        "flex-direction": "column"
+      }
+    },
+    {
+      "selector": ".flex-wrap",
+      "declarations": {
+        "flex-wrap": "wrap"
+      }
+    },
+    {
+      "selector": ".align-items",
+      "declarations": {
+        "align-items": "center"
+      }
+    },
+    {
+      "selector": ".align-self",
+      "declarations": {
+        "align-self": "end"
+      }
+    },
+    {
+      "selector": ".align-content",
+      "declarations": {
+        "align-content": "space-between"
+      }
+    },
+    {
+      "selector": ".justify-content",
+      "declarations": {
+        "justify-content": "space-between"
+      }
+    },
+    {
+      "selector": ".box-sizing",
+      "declarations": {
+        "box-sizing": "content-box"
+      }
+    },
+    {
+      "selector": ".aspect-ratio",
+      "declarations": {
+        "aspect-ratio": "2 / 3"
+      }
+    },
+    {
+      "selector": ".flex-grow",
+      "declarations": {
+        "flex-grow": "1"
+      }
+    },
+    {
+      "selector": ".flex-shrink",
+      "declarations": {
+        "flex-shrink": "0"
+      }
+    },
+    {
+      "selector": ".flex-basis",
+      "declarations": {
+        "flex-basis": "112px"
+      }
+    },
+    {
+      "selector": ".flex",
+      "declarations": {
+        "flex-grow": "1",
+        "flex-shrink": "1",
+        "flex-basis": "0%"
+      }
+    },
+    {
+      "selector": ".row-gap",
+      "declarations": {
+        "row-gap": "18px"
+      }
+    },
+    {
+      "selector": ".column-gap",
+      "declarations": {
+        "column-gap": "18px"
+      }
+    },
+    {
+      "selector": ".gap",
+      "declarations": {
+        "row-gap": "18px",
+        "column-gap": "12px"
+      }
+    },
+    {
+      "selector": ".margin-top",
+      "declarations": {
+        "margin-top": "-12px"
+      }
+    },
+    {
+      "selector": ".margin-right",
+      "declarations": {
+        "margin-right": "-12px"
+      }
+    },
+    {
+      "selector": ".margin-bottom",
+      "declarations": {
+        "margin-bottom": "-12px"
+      }
+    },
+    {
+      "selector": ".margin-left",
+      "declarations": {
+        "margin-left": "-12px"
+      }
+    },
+    {
+      "selector": ".margin",
+      "declarations": {
+        "margin-top": "-12px",
+        "margin-right": "0",
+        "margin-bottom": "-12px",
+        "margin-left": "0"
+      }
+    },
+    {
+      "selector": ".padding-top",
+      "declarations": {
+        "padding-top": "12px"
+      }
+    },
+    {
+      "selector": ".padding-right",
+      "declarations": {
+        "padding-right": "12px"
+      }
+    },
+    {
+      "selector": ".padding-bottom",
+      "declarations": {
+        "padding-bottom": "12px"
+      }
+    },
+    {
+      "selector": ".padding-left",
+      "declarations": {
+        "padding-left": "12px"
+      }
+    },
+    {
+      "selector": ".padding",
+      "declarations": {
+        "padding-top": "12px",
+        "padding-right": "0",
+        "padding-bottom": "12px",
+        "padding-left": "0"
+      }
+    },
+    {
+      "selector": ".margin-block",
+      "declarations": {
+        "margin-top": "12px",
+        "margin-bottom": "-4px"
+      }
+    }
+  ]
+}

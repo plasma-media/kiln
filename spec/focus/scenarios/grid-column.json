@@ -1,0 +1,171 @@
+{
+  "version": 1,
+  "id": "grid-column",
+  "description": "Сохранение колонки в сетке и зажим в коротком ряду; обратный переход идёт по колонке текущей карточки.",
+  "sources": [
+    "../../../docs/design/plasma-design-system.md#2-сетка-и-единицы",
+    "../../../docs/design/plasma-design-system.md#62-токены-фокуса-v2",
+    "../../../docs/design/plasma-Tokens.kt",
+    "plasma-tv:docs/25-navigation.md §Сетки постеров; GridWidth/GridHeight; шаг Y по той же формуле с GridHeight/GridGap",
+    "plasma-tv:ui/design/src/main/kotlin/app/plasmatv/design/GridFocus.kt#gridTarget"
+  ],
+  "screen": {
+    "units": "dp",
+    "geometry": "Прямоугольники нормализованных сцен. Начало контента 112 dp и верх 28 dp (ДС §2); шаг X = ширина + CardGap; шаг Y = PosterHeight + PosterCaptionGap + CaptionHeight + CardGap. Прямоугольник постера здесь — область layout/hit-test картинки; внешний запас для K2 из RowEdgeH/V, проверка paint отдельно.",
+    "zones": {
+      "grid0": {
+        "route": "catalog",
+        "scope": "page",
+        "kind": "grid",
+        "targets": [
+          "catalog/grid0/a/poster",
+          "catalog/grid0/b/poster",
+          "catalog/grid0/c/poster"
+        ],
+        "edges": {
+          "down": "grid1"
+        }
+      },
+      "grid1": {
+        "route": "catalog",
+        "scope": "page",
+        "kind": "grid",
+        "targets": [
+          "catalog/grid1/d/poster",
+          "catalog/grid1/e/poster"
+        ],
+        "edges": {
+          "up": "grid0"
+        }
+      }
+    },
+    "targets": [
+      {
+        "id": "catalog/grid0/a/poster",
+        "route": "catalog",
+        "zone": "grid0",
+        "key": "a",
+        "control": "poster",
+        "rect": [
+          112,
+          28,
+          116,
+          174
+        ]
+      },
+      {
+        "id": "catalog/grid0/b/poster",
+        "route": "catalog",
+        "zone": "grid0",
+        "key": "b",
+        "control": "poster",
+        "rect": [
+          248,
+          28,
+          116,
+          174
+        ]
+      },
+      {
+        "id": "catalog/grid0/c/poster",
+        "route": "catalog",
+        "zone": "grid0",
+        "key": "c",
+        "control": "poster",
+        "rect": [
+          384,
+          28,
+          116,
+          174
+        ]
+      },
+      {
+        "id": "catalog/grid1/d/poster",
+        "route": "catalog",
+        "zone": "grid1",
+        "key": "d",
+        "control": "poster",
+        "rect": [
+          112,
+          260,
+          116,
+          174
+        ]
+      },
+      {
+        "id": "catalog/grid1/e/poster",
+        "route": "catalog",
+        "zone": "grid1",
+        "key": "e",
+        "control": "poster",
+        "rect": [
+          248,
+          260,
+          116,
+          174
+        ]
+      }
+    ]
+  },
+  "initial": {
+    "focus": "catalog/grid0/a/poster",
+    "modality": "dpad",
+    "focusVisible": true,
+    "scope": "page",
+    "column": 0
+  },
+  "steps": [
+    {
+      "event": {
+        "type": "arrow",
+        "direction": "right"
+      },
+      "expect": {
+        "focus": "catalog/grid0/b/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "column": 1
+      }
+    },
+    {
+      "event": {
+        "type": "arrow",
+        "direction": "right"
+      },
+      "expect": {
+        "focus": "catalog/grid0/c/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "column": 2
+      }
+    },
+    {
+      "event": {
+        "type": "arrow",
+        "direction": "down"
+      },
+      "expect": {
+        "focus": "catalog/grid1/e/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "column": 1
+      }
+    },
+    {
+      "event": {
+        "type": "arrow",
+        "direction": "up"
+      },
+      "expect": {
+        "focus": "catalog/grid0/b/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "column": 1
+      }
+    }
+  ]
+}

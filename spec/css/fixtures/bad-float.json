@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "css": "bad-float.css",
+  "diagnostics": [
+    {
+      "code": "KCSS0001",
+      "args": {
+        "property": "float"
+      },
+      "ru": "Свойство float не поддерживается.",
+      "en": "Property float is unsupported."
+    }
+  ]
+}
