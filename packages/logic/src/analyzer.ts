@@ -175,6 +175,7 @@ function analyzeSingleModule(
 
   let currentScopeId = -1;
   let inFinallyDepth = 0;
+  let abortScopeDepth = 0;
   let tempCounter = 0;
 
   function freshTemp(prefix: string): string {
@@ -1396,7 +1397,10 @@ function analyzeSingleModule(
       const retTs = sig ? checker.getReturnTypeOfSignature(sig) : checker.getVoidType();
       const rawRet = resolveType(retTs, stmt);
       const returnType = isAsync && rawRet.kind === "promise" ? rawRet.value : rawRet;
+      const hasAbortParam = isAsync && params.some(p => unwrapNullable(p.type).kind === "abortSignal");
+      if (hasAbortParam) abortScopeDepth++;
       const bodyStmts = [...preamble, ...stmt.body.statements.map(s => lowerStmt(s)).filter((s): s is LogicStmt => s !== null)];
+      if (hasAbortParam) abortScopeDepth--;
       popScope();
       const effects = computeEffects(isAsync, params, bodyStmts);
       const fnType: LogicType = {
@@ -1742,6 +1746,34 @@ function analyzeSingleModule(
 
     if (ast.isAwaitExpression(expr)) {
       const inner = lowerExpr(expr.expression);
+      if (abortScopeDepth > 0) {
+        const checkAwaitedCall = (e: LogicExpr, node: ast.Node): void => {
+          if (e.kind !== "call") return;
+          if (e.builtin === "withAbort" || e.builtin === "withScopeAbort") return;
+          if (e.builtin === "delay") {
+            const hasSignal = e.args.length >= 2 && unwrapNullable(e.args[1].type).kind === "abortSignal";
+            if (!hasSignal) {
+              report("KLOG0015", node, "Operation delay() inside an abortable scope requires passing AbortSignal.");
+            }
+            return;
+          }
+          if (e.builtin === "promiseAll" || e.builtin === "promiseRace" || e.builtin === "promiseAllSettled") {
+            const arg0 = e.args[0];
+            if (arg0?.kind === "arrayLiteral") {
+              for (const el of arg0.elements) checkAwaitedCall(el.value, node);
+            } else if (arg0?.kind === "methodCall" && arg0.method === "map" && arg0.args[0]?.kind === "arrowFn") {
+              const fnBody = arg0.args[0].body;
+              if (fnBody.kind === "expr") checkAwaitedCall(fnBody.expr, node);
+            }
+            return;
+          }
+          const passesSignal = e.args.some(a => unwrapNullable(a.type).kind === "abortSignal");
+          if (!passesSignal) {
+            report("KLOG0015", node, "Operation await inside an abortable scope requires passing AbortSignal.");
+          }
+        };
+        checkAwaitedCall(inner, expr);
+      }
       const type = resolveType(checker.getTypeAtLocation(expr), expr);
       return { kind: "await", expr: inner, type, span: spanOf(expr) };
     }
@@ -1820,7 +1852,14 @@ function analyzeSingleModule(
         const kilnKey = symId !== undefined ? kilnImportedNames.get(symId) : undefined;
         if (kilnKey && Object.hasOwn(KILN_BUILTINS, kilnKey)) {
           const info = KILN_BUILTINS[kilnKey];
-          const args = expr.arguments.map(a => lowerExpr(a));
+          const isAbortWrapper = info.builtin === "withAbort" || info.builtin === "withScopeAbort";
+          const args = expr.arguments.map((a, idx) => {
+            const isCallback = (info.builtin === "withAbort" && idx === 1) || (info.builtin === "withScopeAbort" && idx === 0);
+            if (isAbortWrapper && isCallback) abortScopeDepth++;
+            const lowered = lowerExpr(a);
+            if (isAbortWrapper && isCallback) abortScopeDepth--;
+            return lowered;
+          });
           const retType = resolveType(checker.getTypeAtLocation(expr), expr);
           return {
             kind: "call",
@@ -2176,6 +2215,8 @@ function analyzeSingleModule(
       const rawRet = resolveType(retTs, expr);
       const returnType = isAsync && rawRet.kind === "promise" ? rawRet.value : rawRet;
 
+      const hasAbortParam = isAsync && params.some(p => unwrapNullable(p.type).kind === "abortSignal");
+      if (hasAbortParam) abortScopeDepth++;
       let body: Extract<LogicExpr, { kind: "arrowFn" }>["body"];
       let bodyStmts: LogicStmt[] = [];
       if (ast.isBlock(expr.body)) {
@@ -2189,6 +2230,7 @@ function analyzeSingleModule(
         const bodyExpr = lowerExpr(expr.body);
         body = { kind: "expr", expr: bodyExpr };
       }
+      if (hasAbortParam) abortScopeDepth--;
       popScope();
 
       const effects = computeEffects(isAsync, params, bodyStmts, body.kind === "expr" ? body.expr : undefined);
@@ -2488,7 +2530,10 @@ function analyzeSingleModule(
       const retTs = sig ? checker.getReturnTypeOfSignature(sig) : checker.getVoidType();
       const rawRet = resolveType(retTs, stmt);
       const returnType = isAsync && rawRet.kind === "promise" ? rawRet.value : rawRet;
+      const hasAbortParam = isAsync && params.some(p => unwrapNullable(p.type).kind === "abortSignal");
+      if (hasAbortParam) abortScopeDepth++;
       const body = [...preamble, ...stmt.body.statements.map(s => lowerStmt(s)).filter((s): s is LogicStmt => s !== null)];
+      if (hasAbortParam) abortScopeDepth--;
       popScope();
 
       const effects = computeEffects(isAsync, params, body);
