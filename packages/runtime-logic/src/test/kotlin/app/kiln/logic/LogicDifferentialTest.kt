@@ -10,7 +10,7 @@ class LogicDifferentialTest {
     @Test
     fun allDifferentialFixturesMatchExpectedOnJvm() {
         val results = LogicDiffRunner.runAll()
-        assertTrue("Expected at least 60 fixtures, got ${results.size}", results.size >= 60)
+        assertTrue("Expected at least 125 fixtures, got ${results.size}", results.size >= 125)
 
         val outDir = System.getProperty("kiln.logic.diff.out")
         if (!outDir.isNullOrBlank()) {

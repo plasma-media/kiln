@@ -14,4 +14,5 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "kiln-android-fixture"
+includeBuild("../../packages/runtime-logic")
 includeBuild("../../packages/runtime-compose")

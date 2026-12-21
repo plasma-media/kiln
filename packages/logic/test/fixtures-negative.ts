@@ -1,6 +1,7 @@
 export interface NegativeFixture {
   id: string;
   source: string;
+  extraFiles?: Record<string, string>;
   code: string;
   line: number;
   column: number;
@@ -42,4 +43,30 @@ export const NEGATIVE_FIXTURES: NegativeFixture[] = [
   { id: "33_reduce_no_init", source: `export function f(a: number[]) {\n  return a.reduce((x, y) => x + y);\n}`, code: "KLOG0015", line: 2, column: 10 },
   { id: "34_non_exhaustive_switch", source: `type S = { kind: "a"; x: number } | { kind: "b"; y: string };\nexport function f(s: S): number {\n  switch (s.kind) {\n    case "a": return s.x;\n  }\n  return 0;\n}`, code: "KLOG0016", line: 3, column: 3 },
   { id: "35_return_in_finally", source: `export function f(): number {\n  try {\n    return 1;\n  } finally {\n    return 2;\n  }\n}`, code: "KLOG0017", line: 5, column: 5 },
+  { id: "36_switch_fallthrough", source: `export function f(x: number): number {\n  let n = 0;\n  switch (x) {\n    case 1: n += 1;\n    case 2: n += 2; break;\n    default: break;\n  }\n  return n;\n}`, code: "KLOG0014", line: 4, column: 5 },
+  { id: "37_delete_operator", source: `export function f(o: { a?: number }): boolean {\n  return delete o.a;\n}`, code: "KLOG0014", line: 2, column: 10 },
+  { id: "38_in_operator", source: `export function f(o: { a: number }): boolean {\n  return "a" in o;\n}`, code: "KLOG0014", line: 2, column: 14 },
+  { id: "39_regexp_literal", source: `export function f(s: string): boolean {\n  const r = /abc/;\n  return r !== null;\n}`, code: "KLOG0014", line: 2, column: 13 },
+  { id: "40_new_regexp", source: `export function f(): unknown {\n  return new RegExp("a+b");\n}`, code: "KLOG0014", line: 2, column: 10 },
+  { id: "41_call_regexp", source: `export function f(): unknown {\n  return RegExp("a+b");\n}`, code: "KLOG0014", line: 2, column: 10 },
+  { id: "42_json_parse_untyped", source: `export function f(s: string): unknown {\n  return JSON.parse(s);\n}`, code: "KLOG0015", line: 2, column: 10 },
+  { id: "43_json_decode_unknown", source: `import { jsonDecode } from "@kiln/logic";\nexport function f(s: string) {\n  return jsonDecode<unknown>(s);\n}`, code: "KLOG0015", line: 3, column: 10 },
+  { id: "44_to_sorted_no_cmp", source: `export function f(a: number[]): number[] {\n  return a.toSorted();\n}`, code: "KLOG0015", line: 2, column: 10 },
+  { id: "45_global_this_date", source: `export function f(): number {\n  return globalThis.Date.parse("2026-12-21");\n}`, code: "KLOG0013", line: 2, column: 10 },
+  { id: "46_global_this_eval", source: `export function f(): unknown {\n  return globalThis.eval("1");\n}`, code: "KLOG0009", line: 2, column: 10 },
+  { id: "47_global_this_proxy", source: `export function f(): unknown {\n  return globalThis.Proxy;\n}`, code: "KLOG0008", line: 2, column: 10 },
+  { id: "48_dts_value_import", extraFiles: { "vendor/api.d.ts": "export declare function ext(): number;" }, source: `import { ext } from "./vendor/api";\nexport function f(): number { return ext(); }`, code: "KLOG0011", line: 1, column: 10 },
+  { id: "49_cyclic_import", extraFiles: { "cyc_b.ts": `import { a } from "./49_cyclic_import";\nexport function b(): number { return a(); }` }, source: `import { b } from "./cyc_b";\nexport function a(): number { return b(); }`, code: "KLOG0014", line: 1, column: 1 },
+  { id: "50_star_reexport", extraFiles: { "star_base.ts": "export const x = 1;" }, source: `export * from "./star_base";`, code: "KLOG0014", line: 1, column: 1 },
+  { id: "51_enum_decl", source: `export enum Color {\n  Red,\n  Blue,\n}`, code: "KLOG0014", line: 1, column: 1 },
+  { id: "52_computed_prop_key", source: `export function f(k: string) {\n  return { [k]: 1 };\n}`, code: "KLOG0014", line: 2, column: 12 },
+  { id: "53_object_method_shorthand", source: `export const obj = {\n  foo() { return 1; }\n};`, code: "KLOG0014", line: 2, column: 3 },
+  { id: "54_arguments_ident", source: `export function f(): number {\n  return arguments.length;\n}`, code: "KLOG0014", line: 2, column: 10 },
+  { id: "55_non_exhaustive_literal_union", source: `type Mode = "a" | "b" | "c";\nexport function f(m: Mode): number {\n  switch (m) {\n    case "a": return 1;\n    case "b": return 2;\n  }\n  return 0;\n}`, code: "KLOG0016", line: 3, column: 3 },
+  { id: "56_labeled_non_loop", source: `export function f(): number {\n  blk: {\n    break blk;\n  }\n  return 1;\n}`, code: "KLOG0014", line: 2, column: 3 },
+  { id: "57_promise_any_unsupported", source: `import { delay } from "@kiln/logic";\nexport async function f(): Promise<void> {\n  await Promise.any([delay(1)]);\n}`, code: "KLOG0015", line: 3, column: 9 },
+  { id: "58_object_assign_unsupported", source: `export function f(a: { x: number }) {\n  return Object.assign({}, a);\n}`, code: "KLOG0015", line: 2, column: 10 },
+  { id: "59_bigint_type_klog0018", source: `export function f(x: bigint): number {\n  return 1;\n}`, code: "KLOG0018", line: 1, column: 22 },
+  { id: "60_symbol_type_klog0018", source: `export function f(x: symbol): number {\n  return 1;\n}`, code: "KLOG0018", line: 1, column: 22 },
+  { id: "61_promise_then_chain", source: `import { delay } from "@kiln/logic";\nexport function f() {\n  return delay(1).then(() => 1);\n}`, code: "KLOG0015", line: 3, column: 10 },
 ];

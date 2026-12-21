@@ -25,6 +25,11 @@ export function generateDifferentialArtifacts(options: { jsOut?: string; ktOut: 
 } {
   const files: Record<string, string> = {};
   for (const fx of POSITIVE_FIXTURES) {
+    if (fx.extraFiles) {
+      for (const [rel, src] of Object.entries(fx.extraFiles)) {
+        files[rel] = src;
+      }
+    }
     files[`${fx.id}.ts`] = fx.source;
   }
   files["stack_probe.ts"] = STACK_PROBE_SOURCE;
@@ -102,7 +107,7 @@ export function generateDifferentialArtifacts(options: { jsOut?: string; ktOut: 
     "            val out = LinkedHashMap<String, String>()",
     "            for (entry in fixtures) {",
     "                val actual = try {",
-    "                    runBlocking { entry.fn() }",
+    "                    runBlocking { kilnWithOwnerScope { entry.fn() } }",
     "                } catch (_: CancellationException) {",
     '                    "__CANCELLED__"',
     "                }",
@@ -135,7 +140,7 @@ export function generateDifferentialArtifacts(options: { jsOut?: string; ktOut: 
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
-  let ktOut = resolve(repoRoot, "packages/runtime-compose/build/generated/logic-diff");
+  let ktOut = resolve(repoRoot, "packages/runtime-logic/build/generated/logic-diff");
   let jsOut: string | undefined;
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--kt-out" && args[i + 1]) ktOut = resolve(args[++i]);

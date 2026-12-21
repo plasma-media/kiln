@@ -16,6 +16,7 @@ export interface KotlinSourceMapEntry {
 
 export interface KotlinSourceMap {
   version: 1;
+  packageName?: string;
   generatedFile: string;
   mappings: KotlinSourceMapEntry[];
 }
@@ -119,13 +120,34 @@ export function lookupKotlinLocation(
 
 export function resolveKotlinStackTrace(
   stackTrace: string,
-  mapsByFileName: ReadonlyMap<string, KotlinSourceMap>,
+  maps: ReadonlyMap<string, KotlinSourceMap> | readonly KotlinSourceMap[],
 ): string {
-  return stackTrace.replace(/\(([A-Za-z0-9_.-]+\.kt):(\d+)\)/g, (full, fileName: string, lineStr: string) => {
-    const map = mapsByFileName.get(fileName);
-    if (!map) return full;
-    const loc = lookupKotlinLocation(map, Number(lineStr));
-    if (!loc) return full;
-    return `(${fileName}:${lineStr} -> ${loc.file}:${loc.line}:${loc.column})`;
-  });
+  const mapList: readonly KotlinSourceMap[] = Array.isArray(maps)
+    ? maps
+    : [...(maps as ReadonlyMap<string, KotlinSourceMap>).values()];
+
+  const findMap = (fqn: string | undefined, fileName: string): KotlinSourceMap | undefined => {
+    if (fqn) {
+      const exact = mapList.find(
+        m => m.generatedFile === fileName && m.packageName && fqn.startsWith(`${m.packageName}.`),
+      );
+      if (exact) return exact;
+    }
+    if (!Array.isArray(maps)) {
+      const direct = (maps as ReadonlyMap<string, KotlinSourceMap>).get(fileName);
+      if (direct) return direct;
+    }
+    return mapList.find(m => m.generatedFile === fileName);
+  };
+
+  return stackTrace.replace(
+    /(\bat\s+([A-Za-z0-9_$.]+)\s*)?\(([A-Za-z0-9_.-]+\.kt):(\d+)\)/g,
+    (full, atPrefix: string | undefined, fqn: string | undefined, fileName: string, lineStr: string) => {
+      const map = findMap(fqn, fileName);
+      if (!map) return full;
+      const loc = lookupKotlinLocation(map, Number(lineStr));
+      if (!loc) return full;
+      return `${atPrefix ?? ""}(${fileName}:${lineStr} -> ${loc.file}:${loc.line}:${loc.column})`;
+    },
+  );
 }

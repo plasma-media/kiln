@@ -64,8 +64,12 @@ export type LogicType =
   | { kind: "literal"; value: string | number | boolean }
   | { kind: "nullable"; inner: LogicType }
   | { kind: "array"; element: LogicType }
+  | { kind: "tuple"; elements: LogicType[] }
+  | { kind: "dict"; value: LogicType }
   | { kind: "map"; key: LogicType; value: LogicType }
   | { kind: "set"; element: LogicType }
+  | { kind: "settledResult"; value: LogicType }
+  | { kind: "jsonResult"; value: LogicType }
   | { kind: "promise"; value: LogicType }
   | { kind: "typeParam"; name: string }
   | { kind: "record"; id: string; name: string; typeArgs: LogicType[]; fields: RecordField[] }
@@ -103,6 +107,8 @@ export interface LogicRecordDecl {
   exported: boolean;
   typeParams: TypeParam[];
   fields: RecordField[];
+  /** Original declaration order of field names (for Object.keys/values/entries) */
+  declFieldOrder?: string[];
   unionId?: string;
   discriminantField?: string;
   discriminantValue?: string | number | boolean;
@@ -128,6 +134,7 @@ export interface LogicParam {
   symbolId: number;
   type: LogicType;
   optional: boolean;
+  rest?: boolean;
   defaultValue?: LogicExpr;
   span: Span;
 }
@@ -155,6 +162,25 @@ export interface LogicTopVarDecl {
   span: Span;
 }
 
+export interface LogicExportDecl {
+  specifier?: string;
+  resolvedFile: string | null;
+  names: {
+    local: string;
+    exported: string;
+    isTypeOnly: boolean;
+    targetKind?: "function" | "var" | "type";
+    fnSignature?: {
+      typeParams: TypeParam[];
+      params: { name: string; type: LogicType; optional: boolean; rest?: boolean }[];
+      returnType: LogicType;
+      async: boolean;
+    };
+    varType?: LogicType;
+    typeParams?: TypeParam[];
+  }[];
+  span: Span;
+}
 export interface LogicImportDecl {
   specifier: string;
   resolvedFile: string | null;
@@ -164,7 +190,7 @@ export interface LogicImportDecl {
 }
 
 export type LogicStmt =
-  | { kind: "block"; scopeId: number; statements: LogicStmt[]; span: Span }
+  | { kind: "block"; scopeId: number; statements: LogicStmt[]; transparent?: boolean; span: Span }
   | {
       kind: "varDecl";
       name: string;
@@ -197,7 +223,7 @@ export type LogicStmt =
       exhaustive: boolean;
       span: Span;
     }
-  | { kind: "while"; condition: LogicExpr; body: LogicStmt; scopeId: number; span: Span }
+  | { kind: "while"; condition: LogicExpr; body: LogicStmt; scopeId: number; label?: string; span: Span }
   | {
       kind: "for";
       init?: LogicStmt;
@@ -205,17 +231,19 @@ export type LogicStmt =
       update?: LogicExpr;
       body: LogicStmt;
       scopeId: number;
+      label?: string;
       span: Span;
     }
   | {
       kind: "forOf";
       binding:
-        | { kind: "ident"; name: string; symbolId: number; type: LogicType }
+        | { kind: "ident"; name: string; symbolId: number; mutable?: boolean; type: LogicType }
         | { kind: "tuple2"; first: { name: string; symbolId: number; type: LogicType }; second: { name: string; symbolId: number; type: LogicType } };
       iterable: LogicExpr;
       iterableKind: "array" | "set" | "map";
       body: LogicStmt;
       scopeId: number;
+      label?: string;
       span: Span;
     }
   | {
@@ -232,8 +260,8 @@ export type LogicStmt =
       span: Span;
     }
   | { kind: "throw"; value: LogicExpr; span: Span }
-  | { kind: "break"; span: Span }
-  | { kind: "continue"; span: Span };
+  | { kind: "break"; label?: string; span: Span }
+  | { kind: "continue"; label?: string; span: Span };
 
 export type BinaryOp =
   | "+"
@@ -272,7 +300,7 @@ export type LogicExpr =
       callee: LogicExpr;
       typeArgs: LogicType[];
       args: LogicExpr[];
-      builtin?: "int" | "intAdd" | "intSub" | "intMul" | "intDiv" | "intMod" | "intNeg" | "intToNumber" | "now" | "monotonicNow" | "delay" | "withAbort" | "withScopeAbort" | "arrayFrom" | "numberIsNaN" | "numberIsFinite" | "numberIsInteger" | "mathFloor" | "mathCeil" | "mathRound" | "mathAbs" | "mathMin" | "mathMax" | "mathTrunc" | "stringFrom" | "errorMessage";
+      builtin?: "int" | "intAdd" | "intSub" | "intMul" | "intDiv" | "intMod" | "intNeg" | "intToNumber" | "now" | "monotonicNow" | "delay" | "withAbort" | "withScopeAbort" | "arrayFrom" | "numberIsNaN" | "numberIsFinite" | "numberIsInteger" | "parseInt" | "parseFloat" | "mathFloor" | "mathCeil" | "mathRound" | "mathAbs" | "mathMin" | "mathMax" | "mathTrunc" | "mathSign" | "mathSqrt" | "mathPow" | "mathLog" | "mathExp" | "mathClz32" | "stringFrom" | "errorMessage" | "promiseAll" | "promiseRace" | "promiseAllSettled" | "objectKeys" | "objectValues" | "objectEntries" | "objectFromEntries" | "jsonDecode" | "jsonEncode";
       effects: CallEffects;
       type: LogicType;
       span: Span;
@@ -282,7 +310,7 @@ export type LogicExpr =
       object: LogicExpr;
       optional: boolean;
       method: string;
-      receiverKind: "array" | "map" | "set" | "string" | "abortController" | "abortSignal" | "record";
+      receiverKind: "array" | "map" | "set" | "string" | "abortController" | "abortSignal" | "record" | "dict";
       args: LogicExpr[];
       effects: CallEffects;
       type: LogicType;
@@ -293,7 +321,7 @@ export type LogicExpr =
       object: LogicExpr;
       property: string;
       optional: boolean;
-      receiverKind: "array" | "map" | "set" | "string" | "record" | "union" | "abortController" | "abortSignal" | "error";
+      receiverKind: "array" | "map" | "set" | "string" | "record" | "union" | "abortController" | "abortSignal" | "error" | "dict";
       type: LogicType;
       span: Span;
     }
@@ -316,6 +344,8 @@ export type LogicExpr =
       span: Span;
     }
   | { kind: "arrayLiteral"; elements: { value: LogicExpr; spread: boolean }[]; type: LogicType; span: Span }
+  | { kind: "tupleLiteral"; elements: LogicExpr[]; type: LogicType; span: Span }
+  | { kind: "spread"; expr: LogicExpr; type: LogicType; span: Span }
   | {
       kind: "template";
       quasis: string[];
@@ -342,6 +372,7 @@ export type LogicExpr =
 export interface LogicModule {
   file: string;
   imports: LogicImportDecl[];
+  exports: LogicExportDecl[];
   records: LogicRecordDecl[];
   unions: LogicUnionDecl[];
   vars: LogicTopVarDecl[];

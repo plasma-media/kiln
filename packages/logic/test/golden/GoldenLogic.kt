@@ -21,6 +21,11 @@ data class Shape_rect(
     val w: Double
 ) : Shape
 
+data class PageMeta(
+    val page: Int,
+    val title: String
+)
+
 data class Rec_1(
     val kind: String,
     val r: Double
@@ -30,6 +35,16 @@ data class Rec_2(
     val h: Double,
     val kind: String,
     val w: Double
+)
+
+data class Rec_3(
+    val ok: Boolean,
+    val value: PageMeta
+)
+
+data class Rec_4(
+    val error: String,
+    val ok: Boolean
 )
 
 fun area(s: Shape): Double {
@@ -43,7 +58,22 @@ fun area(s: Shape): Double {
     }
 }
 
-fun nextPage(p: Int): Int {
-    return kilnIntAdd(p, kilnInt(1.0))
+fun nextPage(p: Int, __p_step: Int? = null): Int {
+    var step: Int = __p_step ?: (kilnInt(1.0))
+    return kilnIntAdd(p, step)
+}
+
+fun pageDelta(a: Int, b: Int): Double {
+    return kilnIntToNumber(kilnIntAdd(a, b))
+}
+
+fun parseTitle(raw: String): String {
+    val res: KilnJsonResult<PageMeta> = kilnJsonDecode(raw) { __jv -> run { val __jo_1 = kilnJsonExpectObject(__jv, "$"); PageMeta(page = kilnJsonExpectInt(kilnJsonExpectField(__jo_1, "page", ("$" + ".page")), ("$" + ".page")), title = kilnJsonExpectString(kilnJsonExpectField(__jo_1, "title", ("$" + ".title")), ("$" + ".title"))) } }
+    if (res.ok) {
+        val __kiln_destr_1: PageMeta = (res as KilnJsonOk<PageMeta>).value
+        val title: String = __kiln_destr_1.title
+        return title
+    }
+    return (res as KilnJsonErr).error
 }
 

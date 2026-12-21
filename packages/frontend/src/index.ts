@@ -445,11 +445,20 @@ export function analyze(configPath: string): FrontendResult {
       const collectValueImports = (fromFile: string, source: ast.SourceFile) => {
         source.forEachChild(node => {
           if (ast.isImportDeclaration(node) && node.moduleSpecifier && ast.isStringLiteral(node.moduleSpecifier)) {
-            if (node.importClause?.phaseModifier === ast.SyntaxKind.TypeKeyword) return;
+            const clause = node.importClause;
+            if (clause?.phaseModifier === ast.SyntaxKind.TypeKeyword) return;
+            if (clause && !clause.name && clause.namedBindings && ast.isNamedImports(clause.namedBindings)) {
+              const hasValueSpecifier = clause.namedBindings.elements.some(el => !el.isTypeOnly);
+              if (!hasValueSpecifier) return;
+            }
             const resolved = program.getResolvedModuleFromModuleSpecifier(node.moduleSpecifier, fromFile);
             if (resolved) enqueueLogic(resolved.resolvedFileName);
           } else if (ast.isExportDeclaration(node) && node.moduleSpecifier && ast.isStringLiteral(node.moduleSpecifier)) {
             if (node.isTypeOnly) return;
+            if (node.exportClause && ast.isNamedExports(node.exportClause)) {
+              const hasValueSpecifier = node.exportClause.elements.some(el => !el.isTypeOnly);
+              if (!hasValueSpecifier) return;
+            }
             const resolved = program.getResolvedModuleFromModuleSpecifier(node.moduleSpecifier, fromFile);
             if (resolved) enqueueLogic(resolved.resolvedFileName);
           }
