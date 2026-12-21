@@ -111,6 +111,12 @@ export function emitKotlinModule(
       }
       case "array":
         return `MutableList<${emitType(t.element)}>`;
+      case "tuple":
+        if (t.elements.length === 2) return `Pair<${emitType(t.elements[0])}, ${emitType(t.elements[1])}>`;
+        if (t.elements.length === 3) return `Triple<${emitType(t.elements[0])}, ${emitType(t.elements[1])}, ${emitType(t.elements[2])}>`;
+        return `MutableList<Any?>`;
+      case "dict":
+        return `LinkedHashMap<String, ${emitType(t.value)}>`;
       case "map":
         return `LinkedHashMap<${emitType(t.key)}, ${emitType(t.value)}>`;
       case "set":
@@ -227,6 +233,12 @@ export function emitKotlinModule(
           break;
         case "arrayLiteral":
           e.elements.forEach(el => walkExpr(el.value, false));
+          break;
+        case "tupleLiteral":
+          e.elements.forEach(el => walkExpr(el, false));
+          break;
+        case "spread":
+          walkExpr(e.expr, false);
           break;
         case "template":
           e.expressions.forEach(ex => walkExpr(ex, false));
@@ -546,6 +558,7 @@ export function emitKotlinModule(
       case "member": {
         const obj = emitExpr(e.object, { ...ctx, directAwait: false });
         const dot = e.optional ? "?." : ".";
+        if (e.receiverKind === "dict") return `${obj}${dot}get(${escapeString(e.property)})`;
         if (e.receiverKind === "array" && e.property === "length") return `${obj}${dot}size${dot}toDouble()`;
         if (e.receiverKind === "string" && e.property === "length") return `${obj}${dot}length${dot}toDouble()`;
         if ((e.receiverKind === "map" || e.receiverKind === "set") && e.property === "size") return `${obj}${dot}size${dot}toDouble()`;
@@ -553,12 +566,36 @@ export function emitKotlinModule(
       }
       case "index": {
         const obj = emitExpr(e.object, { ...ctx, directAwait: false });
+        const objBase = e.object.type.kind === "nullable" ? e.object.type.inner : e.object.type;
+        if (objBase.kind === "tuple" && e.index.kind === "numberLiteral") {
+          const dot = e.optional || e.object.type.kind === "nullable" ? "?." : ".";
+          if (e.index.value === 0) return `${obj}${dot}first`;
+          if (e.index.value === 1) return `${obj}${dot}second`;
+          if (e.index.value === 2) return `${obj}${dot}third`;
+        }
+        if (objBase.kind === "dict") {
+          const idx = emitExpr(e.index, { ...ctx, directAwait: false });
+          const dot = e.optional || e.object.type.kind === "nullable" ? "?." : ".";
+          return `${obj}${dot}get(${idx})`;
+        }
         const idx = emitExpr(e.index, { ...ctx, directAwait: false });
         const idxInt = e.index.type.kind === "int" ? idx : `(${idx}).toInt()`;
         if (e.optional) return `${obj}?.getOrNull(${idxInt})`;
         return `${obj}[${idxInt}]`;
       }
       case "objectLiteral": {
+        const objType = e.type.kind === "nullable" ? e.type.inner : e.type;
+        if (objType.kind === "dict") {
+          const valTy = emitType(objType.value);
+          if (e.spread) {
+            const base = emitExpr(e.spread, { ...ctx, directAwait: false });
+            const puts = e.fields.map(f => `put(${escapeString(f.name)}, ${emitExpr(f.value, { ...ctx, directAwait: false })})`);
+            return `LinkedHashMap<String, ${valTy}>(${base}).apply { ${puts.join("; ")} }`;
+          }
+          if (e.fields.length === 0) return `LinkedHashMap<String, ${valTy}>()`;
+          const pairs = e.fields.map(f => `${escapeString(f.name)} to ${emitExpr(f.value, { ...ctx, directAwait: false })}`);
+          return `linkedMapOf<String, ${valTy}>(${pairs.join(", ")})`;
+        }
         const rec = recordById.get(e.recordId);
         if (e.spread) {
           const base = emitExpr(e.spread, { ...ctx, directAwait: false });
@@ -589,6 +626,20 @@ export function emitKotlinModule(
           el.spread ? `addAll(${emitExpr(el.value, { ...ctx, directAwait: false })})` : `add(${emitExpr(el.value, { ...ctx, directAwait: false })})`,
         );
         return `mutableListOf<${elemType}>().apply { ${parts.join("; ")} }`;
+      }
+      case "tupleLiteral": {
+        const els = e.elements.map(el => emitExpr(el, { ...ctx, directAwait: false }));
+        if (els.length === 2) return `Pair(${els[0]}, ${els[1]})`;
+        if (els.length === 3) return `Triple(${els[0]}, ${els[1]}, ${els[2]})`;
+        return `mutableListOf<Any?>(${els.join(", ")})`;
+      }
+      case "spread": {
+        const inner = emitExpr(e.expr, { ...ctx, directAwait: false });
+        const elemKind = e.expr.type.kind === "array" ? e.expr.type.element.kind : "unknown";
+        if (elemKind === "number") return `*(${inner}).toDoubleArray()`;
+        if (elemKind === "int") return `*(${inner}).toIntArray()`;
+        if (elemKind === "boolean") return `*(${inner}).toBooleanArray()`;
+        return `*(${inner}).toTypedArray()`;
       }
       case "template": {
         const parts: string[] = [];
@@ -683,42 +734,40 @@ export function emitKotlinModule(
         break;
       }
       case "switch": {
-        if (stmt.unionSwitch) {
-          const target = emitExpr(stmt.unionSwitch.targetExpr, { ...ctx, directAwait: false });
-          pushLine(`${indent}when (${target}) {`, stmt.span);
-          for (const c of stmt.cases) {
-            const stmtsNoBreak = c.statements.filter(s => s.kind !== "break");
-            if (c.test === null) {
-              pushLine(`${indent}    else -> {`, c.span);
-            } else if (c.variantRecordName) {
-              pushLine(`${indent}    is ${ktIdent(c.variantRecordName)} -> {`, c.span);
-            } else {
-              pushLine(`${indent}    ${emitExpr(c.test, { ...ctx, directAwait: false })} -> {`, c.span);
-            }
-            for (const s of stmtsNoBreak) emitStmt(s, ctx, indent + "        ");
-            pushLine(`${indent}    }`);
+        const targetStr = stmt.unionSwitch
+          ? emitExpr(stmt.unionSwitch.targetExpr, { ...ctx, directAwait: false })
+          : emitExpr(stmt.discriminant, { ...ctx, directAwait: false });
+        pushLine(`${indent}when (${targetStr}) {`, stmt.span);
+        const pendingPatterns: string[] = [];
+        let pendingHasDefault = false;
+        for (let ci = 0; ci < stmt.cases.length; ci++) {
+          const c = stmt.cases[ci];
+          const stmtsNoBreak = c.statements.filter(s => s.kind !== "break");
+          if (c.test === null) {
+            pendingHasDefault = true;
+          } else if (stmt.unionSwitch && c.variantRecordName) {
+            pendingPatterns.push(`is ${ktIdent(c.variantRecordName)}`);
+          } else {
+            pendingPatterns.push(emitExpr(c.test, { ...ctx, directAwait: false }));
           }
-          pushLine(`${indent}}`);
-        } else {
-          const disc = emitExpr(stmt.discriminant, { ...ctx, directAwait: false });
-          pushLine(`${indent}when (${disc}) {`, stmt.span);
-          for (const c of stmt.cases) {
-            const stmtsNoBreak = c.statements.filter(s => s.kind !== "break");
-            if (c.test === null) {
-              pushLine(`${indent}    else -> {`, c.span);
-            } else {
-              pushLine(`${indent}    ${emitExpr(c.test, { ...ctx, directAwait: false })} -> {`, c.span);
-            }
-            for (const s of stmtsNoBreak) emitStmt(s, ctx, indent + "        ");
-            pushLine(`${indent}    }`);
+          // Group consecutive empty cases into a single Kotlin `when` branch
+          if (c.statements.length === 0 && ci < stmt.cases.length - 1) {
+            continue;
           }
-          pushLine(`${indent}}`);
+          const branchHeader = pendingHasDefault ? "else" : pendingPatterns.join(", ");
+          pushLine(`${indent}    ${branchHeader} -> {`, c.span);
+          for (const s of stmtsNoBreak) emitStmt(s, ctx, indent + "        ");
+          pushLine(`${indent}    }`);
+          pendingPatterns.length = 0;
+          pendingHasDefault = false;
         }
+        pushLine(`${indent}}`);
         break;
       }
       case "while": {
         const cond = emitExpr(stmt.condition, { ...ctx, directAwait: false });
-        pushLine(`${indent}while (${cond}) {`, stmt.span);
+        const lbl = stmt.label ? `${stmt.label}@ ` : "";
+        pushLine(`${indent}${lbl}while (${cond}) {`, stmt.span);
         emitStmtBody(stmt.body, ctx, indent + "    ");
         pushLine(`${indent}}`);
         break;
@@ -728,7 +777,8 @@ export function emitKotlinModule(
         const firstFlag = `__first_${id}`;
         if (stmt.init) emitStmt(stmt.init, ctx, indent);
         pushLine(`${indent}var ${firstFlag} = true`, stmt.span);
-        pushLine(`${indent}while (true) {`, stmt.span);
+        const lbl = stmt.label ? `${stmt.label}@ ` : "";
+        pushLine(`${indent}${lbl}while (true) {`, stmt.span);
         if (stmt.update) {
           pushLine(`${indent}    if (!${firstFlag}) { ${emitExpr(stmt.update, { ...ctx, directAwait: false })} }`);
         }
@@ -751,11 +801,18 @@ export function emitKotlinModule(
       }
       case "forOf": {
         const iter = emitExpr(stmt.iterable, { ...ctx, directAwait: false });
+        const lbl = stmt.label ? `${stmt.label}@ ` : "";
         if (stmt.binding.kind === "ident") {
-          pushLine(`${indent}for (${ktIdent(stmt.binding.name)} in ${iter}) {`, stmt.span);
+          if (stmt.binding.mutable) {
+            const rawVar = `__raw_${stmt.binding.name}_${++tempCounter}`;
+            pushLine(`${indent}${lbl}for (${rawVar} in ${iter}) {`, stmt.span);
+            pushLine(`${indent}    var ${ktIdent(stmt.binding.name)}: ${emitType(stmt.binding.type)} = ${rawVar}`);
+          } else {
+            pushLine(`${indent}${lbl}for (${ktIdent(stmt.binding.name)} in ${iter}) {`, stmt.span);
+          }
         } else {
           pushLine(
-            `${indent}for ((${ktIdent(stmt.binding.first.name)}, ${ktIdent(stmt.binding.second.name)}) in ${iter}) {`,
+            `${indent}${lbl}for ((${ktIdent(stmt.binding.first.name)}, ${ktIdent(stmt.binding.second.name)}) in ${iter}) {`,
             stmt.span,
           );
         }
@@ -788,10 +845,10 @@ export function emitKotlinModule(
         pushLine(`${indent}throw KilnThrownException(${emitExpr(stmt.value, { ...ctx, directAwait: false })})`, stmt.span);
         break;
       case "break":
-        pushLine(`${indent}break`, stmt.span);
+        pushLine(stmt.label ? `${indent}break@${stmt.label}` : `${indent}break`, stmt.span);
         break;
       case "continue":
-        pushLine(`${indent}continue`, stmt.span);
+        pushLine(stmt.label ? `${indent}continue@${stmt.label}` : `${indent}continue`, stmt.span);
         break;
     }
   }
@@ -890,14 +947,25 @@ export function emitKotlinModule(
     const suspendKw = fn.effects.async ? "suspend " : "";
     const tps = emitTypeParams(fn.typeParams);
     const tpSpace = tps ? `${tps} ` : "";
+    const paramPrologue: string[] = [];
     const params = fn.params
       .map(p => {
+        if (p.rest) {
+          const elemTy = p.type.kind === "array" ? emitType(p.type.element) : "Any?";
+          const rawName = `__rest_${p.name}`;
+          paramPrologue.push(`val ${ktIdent(p.name)}: MutableList<${elemTy}> = ${rawName}.toMutableList()`);
+          return `vararg ${rawName}: ${elemTy}`;
+        }
+        if (p.defaultValue) {
+          const ty = emitType(p.type);
+          const nullTy = ty.endsWith("?") ? ty : `${ty}?`;
+          const rawName = `__p_${p.name}`;
+          const defExpr = emitExpr(p.defaultValue, { renames: new Map(), inCoroutineScope: false });
+          paramPrologue.push(`var ${ktIdent(p.name)}: ${ty} = ${rawName} ?: (${defExpr})`);
+          return `${rawName}: ${nullTy} = null`;
+        }
         const ty = emitType(p.type);
-        const def = p.defaultValue
-          ? ` = ${emitExpr(p.defaultValue, { renames: new Map(), inCoroutineScope: false })}`
-          : p.optional
-            ? " = null"
-            : "";
+        const def = p.optional ? " = null" : "";
         return `${ktIdent(p.name)}: ${ty}${def}`;
       })
       .join(", ");
@@ -906,6 +974,7 @@ export function emitKotlinModule(
 
     if (needsScope) {
       pushLine(`${suspendKw}fun ${tpSpace}${ktIdent(fn.name)}(${params}): ${retType} = coroutineScope {`, fn.span);
+      for (const line of paramPrologue) pushLine(`    ${line}`);
       const ctx: EmitCtx = { renames: new Map(), inCoroutineScope: true, returnLabel: "coroutineScope" };
       for (const s of fn.body) {
         emitStmt(s, ctx, "    ");
@@ -913,6 +982,7 @@ export function emitKotlinModule(
       pushLine("}");
     } else {
       pushLine(`${suspendKw}fun ${tpSpace}${ktIdent(fn.name)}(${params}): ${retType} {`, fn.span);
+      for (const line of paramPrologue) pushLine(`    ${line}`);
       const ctx: EmitCtx = { renames: new Map(), inCoroutineScope: false };
       for (const s of fn.body) emitStmt(s, ctx, "    ");
       pushLine("}");

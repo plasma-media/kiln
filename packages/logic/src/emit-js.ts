@@ -180,13 +180,14 @@ export function emitJsModule(
       case "member": {
         const obj = emitExpr(e.object);
         const dot = e.optional ? "?." : ".";
-        if (e.optional) return `(${obj}${dot}${e.property} ?? null)`;
+        if (e.optional || e.receiverKind === "dict") return `(${obj}${dot}${e.property} ?? null)`;
         return `${obj}${dot}${e.property}`;
       }
       case "index": {
         const obj = emitExpr(e.object);
         const idx = emitExpr(e.index);
-        if (e.optional) return `(${obj}?.[${idx}] ?? null)`;
+        const objBase = e.object.type.kind === "nullable" ? e.object.type.inner : e.object.type;
+        if (e.optional || objBase.kind === "dict") return `(${obj}${e.optional ? "?." : ""}[${idx}] ?? null)`;
         return `${obj}[${idx}]`;
       }
       case "objectLiteral": {
@@ -201,6 +202,12 @@ export function emitJsModule(
         const parts = e.elements.map(el => (el.spread ? `...${emitExpr(el.value)}` : emitExpr(el.value)));
         return `[${parts.join(", ")}]`;
       }
+      case "tupleLiteral": {
+        return `[${e.elements.map(el => emitExpr(el)).join(", ")}]`;
+      }
+      case "spread": {
+        return `...${emitExpr(e.expr)}`;
+      }
       case "template": {
         let out = "`";
         for (let i = 0; i < e.quasis.length; i++) {
@@ -214,7 +221,7 @@ export function emitJsModule(
       case "arrowFn": {
         const asyncKw = e.effects.async ? "async " : "";
         const params = e.params
-          .map(p => (p.defaultValue ? `${p.name} = ${emitExpr(p.defaultValue)}` : p.name))
+          .map(p => (p.rest ? `...${p.name}` : p.defaultValue ? `${p.name} = ${emitExpr(p.defaultValue)}` : p.name))
           .join(", ");
         if (e.body.kind === "expr") {
           return `(${asyncKw}(${params}) => (${emitExpr(e.body.expr)}))`;
@@ -277,11 +284,13 @@ export function emitJsModule(
         }
         pushLine(`${indent}}`);
         break;
-      case "while":
-        pushLine(`${indent}while (${emitExpr(stmt.condition)}) {`, stmt.span);
+      case "while": {
+        const lbl = stmt.label ? `${stmt.label}: ` : "";
+        pushLine(`${indent}${lbl}while (${emitExpr(stmt.condition)}) {`, stmt.span);
         emitStmtBody(stmt.body, indent + "  ");
         pushLine(`${indent}}`);
         break;
+      }
       case "for": {
         const initStr = stmt.init
           ? stmt.init.kind === "varDecl"
@@ -292,17 +301,20 @@ export function emitJsModule(
           : "";
         const condStr = stmt.condition ? emitExpr(stmt.condition) : "";
         const updStr = stmt.update ? emitExpr(stmt.update) : "";
-        pushLine(`${indent}for (${initStr}; ${condStr}; ${updStr}) {`, stmt.span);
+        const lbl = stmt.label ? `${stmt.label}: ` : "";
+        pushLine(`${indent}${lbl}for (${initStr}; ${condStr}; ${updStr}) {`, stmt.span);
         emitStmtBody(stmt.body, indent + "  ");
         pushLine(`${indent}}`);
         break;
       }
       case "forOf": {
+        const kw = stmt.binding.kind === "ident" && stmt.binding.mutable ? "let" : "const";
         const bindStr =
           stmt.binding.kind === "ident"
-            ? `const ${stmt.binding.name}`
+            ? `${kw} ${stmt.binding.name}`
             : `const [${stmt.binding.first.name}, ${stmt.binding.second.name}]`;
-        pushLine(`${indent}for (${bindStr} of ${emitExpr(stmt.iterable)}) {`, stmt.span);
+        const lbl = stmt.label ? `${stmt.label}: ` : "";
+        pushLine(`${indent}${lbl}for (${bindStr} of ${emitExpr(stmt.iterable)}) {`, stmt.span);
         emitStmtBody(stmt.body, indent + "  ");
         pushLine(`${indent}}`);
         break;
@@ -326,10 +338,10 @@ export function emitJsModule(
         pushLine(`${indent}throw ${emitExpr(stmt.value)};`, stmt.span);
         break;
       case "break":
-        pushLine(`${indent}break;`, stmt.span);
+        pushLine(stmt.label ? `${indent}break ${stmt.label};` : `${indent}break;`, stmt.span);
         break;
       case "continue":
-        pushLine(`${indent}continue;`, stmt.span);
+        pushLine(stmt.label ? `${indent}continue ${stmt.label};` : `${indent}continue;`, stmt.span);
         break;
     }
   }
@@ -359,7 +371,7 @@ export function emitJsModule(
     const exp = fn.exported ? "export " : "";
     const asyncKw = fn.effects.async ? "async " : "";
     const params = fn.params
-      .map(p => (p.defaultValue ? `${p.name} = ${emitExpr(p.defaultValue)}` : p.name))
+      .map(p => (p.rest ? `...${p.name}` : p.defaultValue ? `${p.name} = ${emitExpr(p.defaultValue)}` : p.name))
       .join(", ");
     pushLine(`${exp}${asyncKw}function ${fn.name}(${params}) {`, fn.span);
     for (const s of fn.body) emitStmt(s, "  ");
