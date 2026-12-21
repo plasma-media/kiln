@@ -173,9 +173,11 @@ fun kilnMathFloor(v: Double): Double = floor(v)
 fun kilnMathCeil(v: Double): Double = ceil(v)
 fun kilnMathRound(v: Double): Double {
     if (v.isNaN() || v.isInfinite() || v == 0.0) return v
-    // JS Math.round rounds half towards +Infinity
-    val r = floor(v + 0.5)
-    return if (r == 0.0 && v < 0.0) -0.0 else r
+    if (v >= -0.5 && v < 0.0) return -0.0
+    if (v > 0.0 && v < 0.5) return 0.0
+    val f = floor(v)
+    if (f == v) return v
+    return if (v - f >= 0.5) f + 1.0 else f
 }
 fun kilnMathAbs(v: Double): Double = abs(v)
 fun kilnMathTrunc(v: Double): Double = truncate(v)
