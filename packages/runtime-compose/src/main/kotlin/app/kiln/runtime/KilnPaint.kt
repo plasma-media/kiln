@@ -65,7 +65,10 @@ data class KilnPaint(
     val filters: List<KilnFilter> = emptyList(),
     val clipPolygon: List<KilnPosition> = emptyList(),
 ) {
-    internal fun modifier(widths: LayoutEdges<Double>): Modifier = Modifier.drawWithCache {
+    internal fun modifier(
+        widths: LayoutEdges<Double>,
+        shadowCache: KilnShadowCache? = null,
+    ): Modifier = Modifier.drawWithCache {
         val bounds = Rect(Offset.Zero, size)
         val outer = radius.resolve(bounds, density)
         val edges = widths.toPixels(density)
@@ -78,27 +81,43 @@ data class KilnPaint(
             side(outer.bottomRight, outer.bottomLeft, inner.bottomLeft, inner.bottomRight, edges.bottom, borders.bottom),
             side(outer.bottomLeft, outer.topLeft, inner.topLeft, inner.bottomLeft, edges.left, borders.left),
         )
+        val nextKeys = LinkedHashSet<ShadowCacheKey>()
         val shadowLayers = shadows.asReversed().map { shadow ->
             val base = if (shadow.inset) inner else outer
             val spread = (if (shadow.inset) shadow.spread else -shadow.spread) * density
             val expanded = base.inset(LayoutEdges(spread))
-            val path = Path().apply {
-                if (shadow.inset) {
-                    val extent = (shadow.blur * 2 + kotlin.math.abs(shadow.x) +
-                        kotlin.math.abs(shadow.y) + kotlin.math.abs(shadow.spread)) * density + 1
-                    addRect(bounds.inflate(extent))
-                    fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
+            val key = ShadowCacheKey(shadow, base, expanded, density)
+            nextKeys += key
+            shadowCache?.get(key) ?: run {
+                val blurPad = if (shadow.blur > 0f) ceil(shadow.blur * density * 2 + 1) else 1f
+                val path = Path().apply {
+                    if (shadow.inset) {
+                        val dx = shadow.x * density
+                        val dy = shadow.y * density
+                        addRect(
+                            Rect(
+                                inner.left - dx - blurPad,
+                                inner.top - dy - blurPad,
+                                inner.right - dx + blurPad,
+                                inner.bottom - dy + blurPad,
+                            ),
+                        )
+                        fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
+                    }
+                    addRoundRect(expanded)
                 }
-                addRoundRect(expanded)
+                val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    color = shadow.color.toArgb()
+                    if (shadow.blur > 0f) maskFilter = android.graphics.BlurMaskFilter(
+                        shadow.blur * density / 2 * 1.7320508f, android.graphics.BlurMaskFilter.Blur.NORMAL,
+                    )
+                }
+                CachedShadow(shadow, path.asAndroidPath(), paint, density).also {
+                    shadowCache?.put(key, it)
+                }
             }
-            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                color = shadow.color.toArgb()
-                if (shadow.blur > 0f) maskFilter = android.graphics.BlurMaskFilter(
-                    shadow.blur * density / 2 * 1.7320508f, android.graphics.BlurMaskFilter.Blur.NORMAL,
-                )
-            }
-            CachedShadow(shadow, path.asAndroidPath(), paint, density)
         }
+        shadowCache?.retainOnly(nextKeys)
         fun androidx.compose.ui.graphics.drawscope.DrawScope.drawShadows(inset: Boolean) {
             for (layer in shadowLayers) {
                 val shadow = layer.shadow
@@ -162,26 +181,93 @@ data class KilnPaint(
     }
 }
 
+internal object KilnShadowStats {
+    var bitmapCreations = 0
+    var bitmapRecycles = 0
+    fun reset() {
+        bitmapCreations = 0
+        bitmapRecycles = 0
+    }
+}
+
+internal data class ShadowCacheKey(
+    val shadow: KilnShadow,
+    val base: RoundRect,
+    val expanded: RoundRect,
+    val density: Float,
+)
+
+internal class KilnShadowCache {
+    private val entries = LinkedHashMap<ShadowCacheKey, CachedShadow>()
+
+    fun get(key: ShadowCacheKey): CachedShadow? = entries[key]
+
+    fun put(key: ShadowCacheKey, shadow: CachedShadow) {
+        entries.put(key, shadow)?.recycle()
+    }
+
+    fun retainOnly(keys: Set<ShadowCacheKey>) {
+        val iterator = entries.entries.iterator()
+        while (iterator.hasNext()) {
+            val (key, value) = iterator.next()
+            if (key !in keys) {
+                value.recycle()
+                iterator.remove()
+            }
+        }
+    }
+
+    fun clear() {
+        entries.values.forEach(CachedShadow::recycle)
+        entries.clear()
+    }
+}
+
+private const val MAX_SHADOW_BITMAP_DIM = 2048
+private const val MAX_SHADOW_BITMAP_PIXELS = 2_097_152L
+
 // BlurMaskFilter needs a software canvas. Store the result in the draw cache, then
 // composite it on either a hardware or a software canvas.
-private class CachedShadow(
+internal class CachedShadow(
     val shadow: KilnShadow,
     private val path: android.graphics.Path,
     private val paint: android.graphics.Paint,
     density: Float,
 ) {
     private val bounds = android.graphics.RectF().also { path.computeBounds(it, true) }
-    private val pad = ceil(shadow.blur * density * 2 + 1)
+    // Inset shadows already inflate their outer cutout path by blurPad; do not expand twice.
+    private val pad = if (shadow.inset) 0f else ceil(shadow.blur * density * 2 + 1)
     private val left = floor(bounds.left - pad)
     private val top = floor(bounds.top - pad)
-    private val bitmap = if (shadow.blur > 0) {
+    private val right = ceil(bounds.right + pad)
+    private val bottom = ceil(bounds.bottom + pad)
+    private val rawWidth = (right - left).toInt()
+    private val rawHeight = (bottom - top).toInt()
+    private val destRect = android.graphics.RectF(left, top, right, bottom)
+    private val bitmapPaint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+    private val bitmap: android.graphics.Bitmap? = if (shadow.blur > 0 && rawWidth > 0 && rawHeight > 0) {
+        val dimScale = min(
+            1f,
+            min(
+                MAX_SHADOW_BITMAP_DIM.toFloat() / rawWidth,
+                MAX_SHADOW_BITMAP_DIM.toFloat() / rawHeight,
+            ),
+        )
+        val area = rawWidth.toDouble() * rawHeight.toDouble() * dimScale * dimScale
+        val scale = if (area > MAX_SHADOW_BITMAP_PIXELS) {
+            dimScale * kotlin.math.sqrt(MAX_SHADOW_BITMAP_PIXELS / area).toFloat()
+        } else dimScale
+        val width = (rawWidth * scale).toInt().coerceAtLeast(1)
+        val height = (rawHeight * scale).toInt().coerceAtLeast(1)
+        KilnShadowStats.bitmapCreations++
         android.graphics.Bitmap.createBitmap(
-            (ceil(bounds.right + pad) - left).toInt(),
-            (ceil(bounds.bottom + pad) - top).toInt(),
+            width,
+            height,
             android.graphics.Bitmap.Config.ARGB_8888,
         ).also { image ->
             image.density = android.graphics.Bitmap.DENSITY_NONE
             android.graphics.Canvas(image).apply {
+                if (scale < 1f) scale(scale, scale)
                 translate(-left, -top)
                 drawPath(path, paint)
             }
@@ -189,7 +275,18 @@ private class CachedShadow(
     } else null
 
     fun draw(canvas: android.graphics.Canvas) {
-        if (bitmap == null) canvas.drawPath(path, paint) else canvas.drawBitmap(bitmap, left, top, null)
+        val image = bitmap
+        if (image == null || image.isRecycled) canvas.drawPath(path, paint)
+        else if (image.width == rawWidth && image.height == rawHeight) canvas.drawBitmap(image, left, top, null)
+        else canvas.drawBitmap(image, null, destRect, bitmapPaint)
+    }
+
+    fun recycle() {
+        val image = bitmap
+        if (image != null && !image.isRecycled) {
+            image.recycle()
+            KilnShadowStats.bitmapRecycles++
+        }
     }
 }
 

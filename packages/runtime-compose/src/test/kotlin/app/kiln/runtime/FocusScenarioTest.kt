@@ -40,6 +40,8 @@ class FocusScenarioTest {
             Robolectric.buildActivity(ComponentActivity::class.java).use { activity ->
                 Scenario(JSONObject(file.readText()), activity.setup().get()).run()
             }
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(64))
+            shadowOf(Looper.getMainLooper()).idle()
         }
     }
 

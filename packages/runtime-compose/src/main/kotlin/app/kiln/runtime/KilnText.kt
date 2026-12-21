@@ -14,6 +14,7 @@ import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.ParagraphIntrinsics
 import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.Font
@@ -24,12 +25,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection as ComposeDirection
 import androidx.compose.ui.unit.sp
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
@@ -67,8 +71,24 @@ private data class CssLineBox(val height: Float, val size: Float) {
 
 private val lineBreaks = Regex("\\r\\n?|\\n")
 
+internal object KilnTextStats {
+    var environmentsCreated = 0
+    var singlePassLineHeightDraws = 0
+    fun reset() {
+        environmentsCreated = 0
+        singlePassLineHeightDraws = 0
+    }
+}
+
+internal class KilnTextEnvironment(
+    val fontFamily: FontFamily,
+    val resolver: FontFamily.Resolver,
+    val measurer: TextMeasurer,
+    val density: Density,
+)
+
 @Composable
-internal fun KilnText.prepare(direction: ComposeDirection, clip: Boolean, interactive: Boolean): PreparedText {
+internal fun rememberKilnTextEnvironment(): KilnTextEnvironment {
     val context = LocalContext.current
     val density = LocalDensity.current
     val fontFamily = remember(context.assets) {
@@ -80,14 +100,35 @@ internal fun KilnText.prepare(direction: ComposeDirection, clip: Boolean, intera
         )
     }
     val resolver = remember(context) { createFontFamilyResolver(context) }
-    val measurer = rememberTextMeasurer(cacheSize = 16)
-    return remember(this, direction, clip, interactive, fontFamily, resolver, measurer, density) {
+    val measurer = rememberTextMeasurer(cacheSize = 64)
+    return remember(fontFamily, resolver, measurer, density) {
+        KilnTextStats.environmentsCreated++
+        KilnTextEnvironment(fontFamily, resolver, measurer, density)
+    }
+}
+
+@Composable
+internal fun KilnText.prepare(
+    direction: ComposeDirection,
+    clip: Boolean,
+    interactive: Boolean,
+    env: KilnTextEnvironment = rememberKilnTextEnvironment(),
+): PreparedText {
+    val fontFamily = env.fontFamily
+    val resolver = env.resolver
+    val measurer = env.measurer
+    val density = env.density
+    return remember(this, direction, clip, interactive, env) {
         val collapsed = if (whiteSpace == KilnWhiteSpace.PreLine) {
             value.split(lineBreaks).joinToString("\n") { it.replace(collapsible, " ").trim(' ') }
         } else value.replace(collapsible, " ").trim(' ')
         val input = AnnotatedString(if (uppercase) collapsed.uppercase() else collapsed)
         val style = TextStyle(
             fontFamily = fontFamily, fontWeight = FontWeight(weight), fontSize = size.sp,
+            lineHeight = lineHeight?.sp ?: androidx.compose.ui.unit.TextUnit.Unspecified,
+            lineHeightStyle = lineHeight?.let {
+                LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
+            },
             fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal,
             fontSynthesis = FontSynthesis.Style,
             letterSpacing = letterSpacing.sp, color = color, textAlign = align,
@@ -129,15 +170,29 @@ internal fun KilnText.prepare(direction: ComposeDirection, clip: Boolean, intera
         val semantics = if (interactive) Modifier.semantics { text = input } else Modifier
         PreparedText(intrinsic, semantics.drawWithCache {
             val result = measure(ceil(size.width).toInt())
+            val singlePassOffset = lineBox?.let { box ->
+                val first = box.baseline - result.getLineBaseline(0)
+                val aligned = (0 until result.lineCount).all { line ->
+                    val target = box.baseline + line * box.height
+                    abs(result.getLineBaseline(line) + first - target) <= 0.5f
+                }
+                if (aligned) first else null
+            }
             onDrawBehind {
-                if (lineBox == null) drawText(result)
-                else for (line in 0 until result.lineCount) {
-                    val offset = lineBox.baseline + line * lineBox.height - result.getLineBaseline(line)
-                    translate(top = offset) {
-                        clipRect(left = -Float.MAX_VALUE, right = Float.MAX_VALUE,
-                            top = if (line == 0) -Float.MAX_VALUE else result.getLineTop(line),
-                            bottom = if (line == result.lineCount - 1) Float.MAX_VALUE else result.getLineBottom(line)) {
-                            drawText(result)
+                when {
+                    lineBox == null -> drawText(result)
+                    singlePassOffset != null -> {
+                        KilnTextStats.singlePassLineHeightDraws++
+                        translate(top = singlePassOffset) { drawText(result) }
+                    }
+                    else -> for (line in 0 until result.lineCount) {
+                        val offset = lineBox.baseline + line * lineBox.height - result.getLineBaseline(line)
+                        translate(top = offset) {
+                            clipRect(left = -Float.MAX_VALUE, right = Float.MAX_VALUE,
+                                top = if (line == 0) -Float.MAX_VALUE else result.getLineTop(line),
+                                bottom = if (line == result.lineCount - 1) Float.MAX_VALUE else result.getLineBottom(line)) {
+                                drawText(result)
+                            }
                         }
                     }
                 }

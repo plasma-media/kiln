@@ -23,8 +23,10 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], qualifiers = "w400dp-h300dp-mdpi")
 class KilnFocusModifierTest {
     private fun frame(view: ComposeView) {
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
         val looper = shadowOf(Looper.getMainLooper())
         looper.idleFor(java.time.Duration.ofMillis(32))
+        looper.idle()
         view.forceLayout()
         view.getChildAt(0)?.forceLayout()
         view.measure(
@@ -72,6 +74,8 @@ class KilnFocusModifierTest {
             assertEquals(id, focus.focus)
             assertNull(focus.pending)
         }
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(64))
+        shadowOf(Looper.getMainLooper()).idle()
     }
 
     @Test
@@ -155,5 +159,7 @@ class KilnFocusModifierTest {
             frame(view)
             assertEquals(listOf(id), activated)
         }
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(64))
+        shadowOf(Looper.getMainLooper()).idle()
     }
 }
