@@ -691,6 +691,20 @@
         "ru": "Тип symbol не поддерживается в профиле логики Kiln: unsupported primitive.",
         "en": "Type symbol is not supported in the Kiln logic profile: unsupported primitive."
       }
+    },
+    "KLOG0019": {
+      "level": "error",
+      "message": {
+        "ru": "Умолчание для типа, допускающего null, не поддерживается в профиле логики Kiln; используйте ?? {fallback}.",
+        "en": "Default value for a nullable type is not supported in the Kiln logic profile; use ?? {fallback}."
+      },
+      "example": {
+        "args": {
+          "fallback": "\"d\""
+        },
+        "ru": "Умолчание для типа, допускающего null, не поддерживается в профиле логики Kiln; используйте ?? \"d\".",
+        "en": "Default value for a nullable type is not supported in the Kiln logic profile; use ?? \"d\"."
+      }
     }
   }
 }
