@@ -80,3 +80,33 @@ test("reports a registered error at a relative, one-based UTF-16 position", () =
   assert.equal(diagnostic.column, source.indexOf("invalid") + 1);
   assert.notEqual(diagnostic.column, Array.from(source.slice(0, source.indexOf("invalid"))).length + 1);
 });
+
+test("reports missing CSS imports with one-based UTF-16 positions across CRLF and BOM", () => {
+  const copy = mkdtempSync(resolve(tmpdir(), "kiln-position-"));
+  try {
+    cpSync(resolve(fixtures, "basic"), copy, { recursive: true });
+    const file = resolve(copy, "src/screens/Home.tsx");
+    writeFileSync(file, '\ufeff// кириллица 😀\r\nimport x from "./missing.module.css";\r\nexport function Home() { return <Box />; }\r\n');
+    const diagnostic = analyze(resolve(copy, "kiln.config.json")).diagnostics.find(d => d.code === "KFR0004");
+    assert.ok(diagnostic);
+    assert.equal(diagnostic.line, 2);
+    assert.equal(diagnostic.column, 15);
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
+  }
+});
+
+test("reports UTF-16 columns after Cyrillic and emoji with CRLF and BOM", () => {
+  const copy = mkdtempSync(resolve(tmpdir(), "kiln-crlf-"));
+  try {
+    cpSync(resolve(fixtures, "basic"), copy, { recursive: true });
+    writeFileSync(resolve(copy, "src/screens/Home.tsx"),
+      '\ufeff// BOM\r\nexport function Home() { const text = "Ё😀"; const invalid: string = 123; return <Box />; }\r\n');
+    const diagnostic = analyze(resolve(copy, "kiln.config.json")).diagnostics.find(d => d.code === "KFR0001");
+    assert.ok(diagnostic);
+    assert.equal(diagnostic.line, 2);
+    assert.equal(diagnostic.column, 52);
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
+  }
+});

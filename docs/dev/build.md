@@ -17,7 +17,13 @@ pnpm typecheck
 pnpm test
 ```
 
-CLI запускается из checkout через Node с поддержкой удаления аннотаций TypeScript. Проверку типов выполняет tsrs.
+CLI запускается из checkout через Node с поддержкой удаления аннотаций TypeScript. Проверку типов выполняет tsrs. `pnpm test` включает dev-тест Vite; отдельно его можно запустить командой `node --test packages/vite-plugin/test/dev.test.ts`.
+
+Gradle TestKit проверяет инкрементальную сборку и переносимый build cache во временных каталогах:
+
+```sh
+./gradlew -p packages/gradle-plugin test --no-daemon
+```
 
 ## Входы и выходы
 
