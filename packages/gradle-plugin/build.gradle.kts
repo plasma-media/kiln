@@ -17,3 +17,13 @@ gradlePlugin {
         }
     }
 }
+
+dependencies {
+    testImplementation(gradleTestKit())
+    testImplementation("junit:junit:4.13.2")
+}
+
+tasks.test {
+    systemProperty("kiln.root", project.projectDir.resolve("../..").canonicalPath)
+    maxHeapSize = "512m"
+}
