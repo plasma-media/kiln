@@ -162,6 +162,11 @@ fun kilnStrictEq(a: Any?, b: Any?): Boolean {
 
 fun kilnStrictNeq(a: Any?, b: Any?): Boolean = !kilnStrictEq(a, b)
 
+fun kilnSameValueZero(a: Any?, b: Any?): Boolean {
+    if (a is Double && b is Double) return (a.isNaN() && b.isNaN()) || a == b
+    return kilnStrictEq(a, b)
+}
+
 fun <K> kilnNormalizeKey(key: K): K {
     @Suppress("UNCHECKED_CAST")
     if (key is Double && java.lang.Double.doubleToRawLongBits(key) == java.lang.Double.doubleToRawLongBits(-0.0)) {

@@ -502,7 +502,7 @@ export function emitKotlinModule(
             case "every":
               return `${obj}${dot}all(${args[0]})`;
             case "includes":
-              return `${obj}${dot}any { kilnStrictEq(it, ${args[0]}) }`;
+              return `${obj}${dot}any { kilnSameValueZero(it, ${args[0]}) }`;
             case "indexOf":
               return `${obj}${dot}indexOfFirst { kilnStrictEq(it, ${args[0]}) }.toDouble()`;
             case "push":
