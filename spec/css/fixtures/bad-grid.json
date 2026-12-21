@@ -4,6 +4,7 @@
   "diagnostics": [
     {
       "code": "KCSS0002",
+      "position": {"line": 1, "column": 15},
       "args": {
         "value": "grid",
         "property": "display"

@@ -4,6 +4,7 @@
   "diagnostics": [
     {
       "code": "KCSS0006",
+      "position": {"line": 1, "column": 13},
       "args": {
         "token": "--missing"
       },

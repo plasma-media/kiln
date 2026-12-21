@@ -4,6 +4,7 @@
   "diagnostics": [
     {
       "code": "KCSS0005",
+      "position": {"line": 1, "column": 17},
       "args": {},
       "ru": "Приоритет !important не поддерживается.",
       "en": "The !important priority is unsupported."

@@ -1,0 +1,13 @@
+@layer kiln-normal-base, kiln-normal-focus, kiln-normal-hover, kiln-normal-active, kiln-normal-focus-visible, kiln-normal-disabled, kiln-normal-leaving, kiln-starting-base, kiln-starting-focus, kiln-starting-hover, kiln-starting-active, kiln-starting-focus-visible, kiln-starting-disabled, kiln-starting-leaving;
+@layer kiln-normal-base {
+  .kiln_c_aeba02c694afe19b70fc6d04 {
+    width: 12px;
+  }
+}
+@layer kiln-normal-focus-visible {
+  @media (min-width: 500px) {
+    .kiln_c_aeba02c694afe19b70fc6d04:focus-visible:where(:not([data-kiln-leaving])) {
+      width: 20px;
+    }
+  }
+}

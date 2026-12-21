@@ -4,6 +4,7 @@
   "diagnostics": [
     {
       "code": "KCSS0002",
+      "position": {"line": 1, "column": 16},
       "args": {
         "value": "sticky",
         "property": "position"

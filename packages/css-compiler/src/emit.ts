@@ -1,0 +1,99 @@
+import { presenceState, statePriority, type CssIr, type CssValue, type StyleRule } from "./model.ts";
+import { dialect, properties } from "./spec.ts";
+import { display } from "./normalize.ts";
+import { split, tokenize } from "./syntax.ts";
+
+const base64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+function vlq(value: number): string {
+  let bits = Math.abs(value) * 2 + Number(value < 0);
+  let result = "";
+  do {
+    const digit = bits % 32;
+    bits = Math.floor(bits / 32);
+    result += base64[digit + (bits ? 32 : 0)];
+  } while (bits);
+  return result;
+}
+
+export function emitCssWithMap(ir: CssIr, sourcesContent: Record<string, string> = {}) {
+  const output: string[] = [];
+  const mapping: string[] = [];
+  let lastSource = 0;
+  let lastLine = 0;
+  let lastColumn = 0;
+  function line(text: string, source?: number, value?: CssValue) {
+    output.push(text);
+    if (source === undefined || !value) {
+      mapping.push("");
+      return;
+    }
+    const { line, column } = value.position;
+    mapping.push([text.search(/\S/), source - lastSource, line - 1 - lastLine, column - 1 - lastColumn].map(vlq).join(""));
+    lastSource = source;
+    lastLine = line - 1;
+    lastColumn = column - 1;
+  }
+
+  const layer = (state: string, phase: StyleRule["phase"]) => `kiln-${phase}-${state}`;
+  const states = [...statePriority].reverse().concat(presenceState);
+  line(`@layer ${(["normal", "starting"] as const).flatMap(phase => states.map(state => layer(state, phase))).join(", ")};`);
+
+  ir.modules.forEach((module, source) => {
+    const animationNames = new Map(module.keyframes.map(entry => [entry.name, entry.scoped]));
+    function declarations(values: Record<string, CssValue>, indent: string) {
+      for (const [name, value] of Object.entries(values)) {
+        const initial = properties[name].initial as string;
+        const normalized = value.css === "initial" || (value.css === "unset" && !properties[name].inherits)
+          ? initial : value.css;
+        const css = name === "animation-name" && !dialect.cascade.globalValues.includes(normalized)
+          ? split(tokenize(normalized), ",").map(tokens => animationNames.get(tokens[0].text) ?? display(tokens, true)).join(", ")
+          : normalized;
+        line(`${indent}${name}: ${css};`, source, value);
+      }
+    }
+    for (const entry of module.keyframes) {
+      line(`@keyframes ${entry.scoped} {`);
+      for (const frame of entry.frames) {
+        line(`  ${frame.offset}% {`);
+        declarations(frame.declarations, "    ");
+        line("  }");
+      }
+      line("}");
+    }
+    for (const rule of module.rules) {
+      for (const selector of rule.selectors) {
+        const suffix = selector.state === "base" ? "" : selector.state === presenceState
+          ? "[data-kiln-leaving]" : `:${selector.state}:where(:not([data-kiln-leaving]))`;
+        const wrappers = [`@layer ${layer(selector.state, rule.phase)}`];
+        if (rule.media.length) wrappers.push(
+          `@media ${rule.media.map(({ feature, value }) => `(${feature}: ${value === "0" ? "0px" : value})`).join(" and ")}`);
+        if (rule.phase === "starting") wrappers.push("@starting-style");
+        wrappers.push(`.${selector.scoped}${suffix}`);
+        wrappers.forEach((wrapper, depth) => line(`${"  ".repeat(depth)}${wrapper} {`));
+        const indent = "  ".repeat(wrappers.length);
+        declarations(rule.declarations, indent);
+        if (rule.maxLines !== undefined) {
+          line(`${indent}display: -webkit-box;`);
+          line(`${indent}-webkit-box-orient: vertical;`);
+          line(`${indent}-webkit-line-clamp: ${rule.maxLines};`);
+          if (!rule.declarations.overflow) line(`${indent}overflow: hidden;`);
+        }
+        wrappers.forEach((_, depth) => line(`${"  ".repeat(wrappers.length - depth - 1)}}`));
+      }
+    }
+  });
+  return {
+    css: output.join("\n") + "\n",
+    map: {
+      version: 3,
+      file: "styles.css",
+      sourceRoot: "kiln:///",
+      sources: ir.modules.map(module => module.file),
+      sourcesContent: ir.modules.map(module => sourcesContent[module.file] ?? null),
+      names: [],
+      mappings: mapping.join(";"),
+    },
+  };
+}
+
+export const emitCss = (ir: CssIr): string => emitCssWithMap(ir).css;

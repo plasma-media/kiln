@@ -25,8 +25,11 @@ kiln {
     config.set(layout.projectDirectory.file("../basic/kiln.config.json"))
     cli.set(layout.projectDirectory.file("../../packages/cli/bin/kiln.mjs"))
     compilerInputs.from(layout.projectDirectory.files("../../.nvmrc", "../../pnpm-lock.yaml"))
+    compilerInputs.from(fileTree("../../spec") {
+        include("css/catalog.json", "css/dialect.json", "css/tokens-v2.json", "diagnostics.json")
+    })
     compilerInputs.from(fileTree("../../packages") {
-        include("cli/src/**", "frontend/src/**", "ir/src/**", "*/package.json")
+        include("cli/src/**", "frontend/src/**", "ir/src/**", "css-compiler/src/**", "*/package.json")
     })
 }
 

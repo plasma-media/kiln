@@ -7,5 +7,5 @@ declare module "*.module.css" {
   export default classes;
 }
 
-declare function Box(props: { title?: string; class?: string; children?: JSX.Element }): JSX.Element;
+declare function Box(props: { title?: string; class?: string | (string | Record<string, boolean>)[]; children?: JSX.Element }): JSX.Element;
 declare function Button(props: { title: string }): JSX.Element;

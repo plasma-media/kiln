@@ -8,6 +8,7 @@
     "kiln": "./bin/kiln.mjs"
   },
   "dependencies": {
+    "@plasma-media/kiln-css-compiler": "workspace:*",
     "@plasma-media/kiln-frontend": "workspace:*",
     "@plasma-media/kiln-ir": "workspace:*"
   }

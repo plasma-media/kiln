@@ -1,0 +1,120 @@
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import test from "node:test";
+import { cascade, compileCss, emitCss, motion, readTheme } from "../src/index.ts";
+
+const fixtures = new URL("../../../spec/css/fixtures/", import.meta.url);
+const cssValues = (values: Record<string, { css: string }>) =>
+  Object.fromEntries(Object.entries(values).map(([name, value]) => [name, value.css]));
+
+for (const name of readdirSync(fixtures).filter(name => name.endsWith(".json")).sort()) {
+  test(name, () => {
+    const expected = JSON.parse(readFileSync(new URL(name, fixtures), "utf8"));
+    const source = readFileSync(new URL(expected.css, fixtures), "utf8");
+    const { diagnostics, ir } = compileCss([{ file: expected.css, source }]);
+    assert.deepEqual(diagnostics.map(diagnostic => ({
+      code: diagnostic.code, args: diagnostic.args, ru: diagnostic.ru, en: diagnostic.message,
+      ...(name.startsWith("bad-") ? { position: { line: diagnostic.line, column: diagnostic.column } } : {}),
+    })), expected.diagnostics ?? []);
+    const [module] = ir.modules;
+    if (expected.rules) {
+      assert.deepEqual(module.rules.map(rule => ({
+        selector: rule.selectors.map(selector => `.${selector.className}${selector.state === "base" ? "" : `:${selector.state}`}`).join(", "),
+        declarations: cssValues(rule.declarations),
+        ...(rule.maxLines === undefined ? {} : { maxLines: rule.maxLines }),
+        ...(rule.phase === "normal" ? {} : { phase: rule.phase }),
+        ...(rule.media.length ? { media: Object.fromEntries(rule.media.map(({ feature, value }) => [feature, value])) } : {}),
+      })), expected.rules);
+    }
+    for (const { computed, ...context } of expected.assertions ?? []) {
+      const result = cascade(module, context);
+      assert.deepEqual(Object.fromEntries(Object.keys(computed).map(key => [key, result[key]?.css])), computed);
+    }
+  });
+}
+
+test("shorthand resets, CSS units and explicit motion", () => {
+  const source = `
+    @keyframes Pulse { 0%, 20% { opacity: 0; } 20% { opacity: .3; } to { opacity: 1; } }
+    .a {
+      border: 4px solid white; border: dashed;
+      font-variant-numeric: tabular-nums; font: 14px Inter;
+      transition-delay: 90ms; transition: width .2s, opacity 1s linear -20ms, width 300ms;
+      animation: Pulse .4s; animation-delay: 10ms;
+      width: calc(2 * (10px + 3%) - 4px);
+    }`;
+  const { ir, diagnostics } = compileCss([{ file: "a.module.css", source }]);
+  assert.deepEqual(diagnostics, []);
+  const [module] = ir.modules;
+  const values = cascade(module, { classes: ["a"] });
+  assert.equal(values["border-top-width"].css, "medium");
+  assert.equal(values["border-top-color"].css, "currentColor");
+  assert.equal(values["font-variant-numeric"].css, "normal");
+  assert.deepEqual(values["font-size"].measurements, [{ unit: "sp", value: 14 }]);
+  assert.deepEqual(values.width.measurements, [{ dp: 16, percent: 6, clampNonnegative: true }]);
+  const resolved = motion(values, module.keyframes);
+  assert.deepEqual(resolved.transitions, [
+    { property: "width", durationMs: 300, delayMs: 0, easing: "ease" },
+    { property: "opacity", durationMs: 1000, delayMs: -20, easing: "linear" },
+  ]);
+  assert.equal(resolved.animations[0].delayMs, 10);
+  assert.equal(resolved.animations[0].frames[1].declarations.opacity.css, "0.3");
+  assert.match(emitCss(ir), new RegExp(`animation-name: ${module.keyframes[0].scoped};`));
+});
+
+test("theme fallback, preserved references, expensive properties and scoped states", () => {
+  const source = `/* 🐈 */ :root { --local: var(--a, 5px); }
+    .a, .b:hover { width: var(--local); filter: brightness(1); }
+    .a:leaving { opacity: 0; }
+    @media (max-width: 0px) { @starting-style { .a { opacity: 0; } } }`;
+  const { ir, diagnostics } = compileCss([{ file: "a.module.css", source }],
+    readTheme('{"version":1,"tokens":{"--a":null}}'));
+  assert.deepEqual(diagnostics.map(entry => entry.code), ["KCSS0011"]);
+  assert.deepEqual(ir.modules[0].rules[0].declarations.width.tokens, ["--local", "--a"]);
+  assert.equal(ir.modules[0].rules[0].declarations.filter.cost, "expensive");
+  assert.match(emitCss(ir), /:hover:where\(:not\(\[data-kiln-leaving\]\)\)/);
+  assert.match(emitCss(ir), /@media \(max-width: 0px\) \{\n\s+@starting-style/);
+});
+
+test("Unicode strings and comments preserve UTF-16 diagnostics across CRLF", () => {
+  const source = '/* 🐈 */\r\n.a { /* 🐈 */ font-family: "Int🐈r"; opacity: 1 ! /* note */ important; }';
+  const { diagnostics } = compileCss([{ file: "a.module.css", source }]);
+  assert.deepEqual(diagnostics.map(({ code, line, column }) => ({ code, line, column })), [
+    { code: "KCSS0002", line: 2, column: 28 },
+    { code: "KCSS0005", line: 2, column: 49 },
+  ]);
+});
+
+test("gradient preambles are optional and require a comma when present", () => {
+  const source = `
+    .a { background-image: linear-gradient(white, black), radial-gradient(white, black); }
+    .b { background-image: linear-gradient(to top, white, black), radial-gradient(circle at top, white, black); }
+    .c { background-image: linear-gradient(to top white, black), radial-gradient(circle white, black); }`;
+  const { diagnostics } = compileCss([{ file: "a.module.css", source }]);
+  assert.deepEqual(diagnostics.map(({ code }) => code), ["KCSS0002"]);
+});
+
+test("sheet order breaks cascade ties and animation names stay private to each module", () => {
+  const { ir, diagnostics } = compileCss([
+    { file: "one.module.css", source: "@keyframes Pulse { to { opacity: 0; } } .a { width: 10px; animation: Pulse 1s; }" },
+    { file: "two.module.css", source: "@keyframes Pulse { to { opacity: 1; } } .b { width: 20px; animation: Pulse 2s; }" },
+  ]);
+  assert.deepEqual(diagnostics, []);
+  const [one, two] = ir.modules;
+  for (const classes of [[two.classes.b, one.classes.a], [one.classes.a, two.classes.b]]) {
+    const computed = cascade(ir, { classes });
+    assert.equal(computed.width.css, "20px");
+    const [animation] = motion(computed, [...one.keyframes, ...two.keyframes]).animations;
+    assert.equal(animation.durationMs, 2000);
+    assert.equal(animation.frames[0].declarations.opacity.css, "1");
+  }
+  assert.notEqual(one.keyframes[0].scoped, two.keyframes[0].scoped);
+});
+
+test("DOM CSS golden for one local class and a window-dependent state", () => {
+  const file = "a.module.css";
+  const source = ".a { width: 12px; } @media (min-width: 500px) { .a:focus-visible { width: 20px; } }";
+  const { ir, diagnostics } = compileCss([{ file, source }]);
+  assert.deepEqual(diagnostics, []);
+  assert.equal(emitCss(ir), readFileSync(new URL("./scoped.golden.css", import.meta.url), "utf8"));
+});

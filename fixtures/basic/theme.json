@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "tokens": {
+    "--poster-width": "112px",
+    "--poster-expanded-width": "299px",
+    "--poster-motion": "200ms",
+    "--focus-rim": "#f4f3f8"
+  }
+}
