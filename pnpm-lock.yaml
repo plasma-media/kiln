@@ -228,6 +228,12 @@ importers:
 
   packages/ir: {}
 
+  packages/logic:
+    dependencies:
+      '@plasma-media/kiln-ir':
+        specifier: workspace:*
+        version: link:../ir
+
   packages/runtime-web: {}
 
   packages/test-harness:

@@ -1,0 +1,358 @@
+import type { Span } from "@plasma-media/kiln-ir";
+
+export const logicIrVersion = 1;
+
+export type LogicDiagnosticCode =
+  | "KLOG0001"
+  | "KLOG0002"
+  | "KLOG0003"
+  | "KLOG0004"
+  | "KLOG0005"
+  | "KLOG0006"
+  | "KLOG0007"
+  | "KLOG0008"
+  | "KLOG0009"
+  | "KLOG0010"
+  | "KLOG0011"
+  | "KLOG0012"
+  | "KLOG0013"
+  | "KLOG0014"
+  | "KLOG0015"
+  | "KLOG0016"
+  | "KLOG0017"
+  | "KLOG0018";
+
+export interface LogicDiagnostic {
+  code: LogicDiagnosticCode;
+  level: "error" | "warning";
+  file: string;
+  line: number;
+  column: number;
+  message: string;
+  span: Span;
+}
+
+export interface CallEffects {
+  async: boolean;
+  canThrow: boolean;
+  cancellable: boolean;
+}
+
+export interface TypeParam {
+  name: string;
+  constraint?: LogicType;
+}
+
+export interface RecordField {
+  name: string;
+  type: LogicType;
+  optional: boolean;
+}
+
+export type LogicType =
+  | { kind: "number" }
+  | { kind: "int" }
+  | { kind: "string" }
+  | { kind: "boolean" }
+  | { kind: "void" }
+  | { kind: "never" }
+  | { kind: "null" }
+  | { kind: "unknown" }
+  | { kind: "error" }
+  | { kind: "abortSignal" }
+  | { kind: "abortController" }
+  | { kind: "literal"; value: string | number | boolean }
+  | { kind: "nullable"; inner: LogicType }
+  | { kind: "array"; element: LogicType }
+  | { kind: "map"; key: LogicType; value: LogicType }
+  | { kind: "set"; element: LogicType }
+  | { kind: "promise"; value: LogicType }
+  | { kind: "typeParam"; name: string }
+  | { kind: "record"; id: string; name: string; typeArgs: LogicType[]; fields: RecordField[] }
+  | { kind: "union"; id: string; name: string; typeArgs: LogicType[]; discriminant: string; variants: string[] }
+  | { kind: "literalUnion"; base: "string" | "number" | "boolean"; values: (string | number | boolean)[] }
+  | {
+      kind: "function";
+      typeParams: TypeParam[];
+      params: { name: string; type: LogicType; optional: boolean }[];
+      returnType: LogicType;
+      async: boolean;
+    };
+
+export interface LogicSymbol {
+  id: number;
+  name: string;
+  kind: "const" | "let" | "param" | "function" | "import" | "catch";
+  mutable: boolean;
+  type: LogicType;
+  scopeId: number;
+  span: Span;
+}
+
+export interface LogicScope {
+  id: number;
+  parentId: number | null;
+  kind: "module" | "function" | "block" | "loop" | "catch";
+  symbols: number[];
+  captures: number[];
+}
+
+export interface LogicRecordDecl {
+  id: string;
+  name: string;
+  exported: boolean;
+  typeParams: TypeParam[];
+  fields: RecordField[];
+  unionId?: string;
+  discriminantField?: string;
+  discriminantValue?: string | number | boolean;
+  span: Span;
+}
+
+export interface LogicUnionDecl {
+  id: string;
+  name: string;
+  exported: boolean;
+  typeParams: TypeParam[];
+  discriminant: string;
+  variants: {
+    tagValue: string | number | boolean;
+    recordId: string;
+    recordName: string;
+  }[];
+  span: Span;
+}
+
+export interface LogicParam {
+  name: string;
+  symbolId: number;
+  type: LogicType;
+  optional: boolean;
+  defaultValue?: LogicExpr;
+  span: Span;
+}
+
+export interface LogicFunctionDecl {
+  name: string;
+  symbolId: number;
+  exported: boolean;
+  typeParams: TypeParam[];
+  params: LogicParam[];
+  returnType: LogicType;
+  effects: CallEffects;
+  scopeId: number;
+  body: LogicStmt[];
+  span: Span;
+}
+
+export interface LogicTopVarDecl {
+  name: string;
+  symbolId: number;
+  exported: boolean;
+  mutable: boolean;
+  type: LogicType;
+  init: LogicExpr;
+  span: Span;
+}
+
+export interface LogicImportDecl {
+  specifier: string;
+  resolvedFile: string | null;
+  kind: "local" | "kiln";
+  names: { imported: string; local: string; symbolId: number; isTypeOnly: boolean }[];
+  span: Span;
+}
+
+export type LogicStmt =
+  | { kind: "block"; scopeId: number; statements: LogicStmt[]; span: Span }
+  | {
+      kind: "varDecl";
+      name: string;
+      symbolId: number;
+      mutable: boolean;
+      type: LogicType;
+      init: LogicExpr;
+      span: Span;
+    }
+  | { kind: "expr"; expr: LogicExpr; span: Span }
+  | { kind: "return"; value?: LogicExpr; span: Span }
+  | { kind: "if"; condition: LogicExpr; thenBranch: LogicStmt; elseBranch?: LogicStmt; span: Span }
+  | {
+      kind: "switch";
+      discriminant: LogicExpr;
+      /** Set when switching on `x.tag` of a discriminated union */
+      unionSwitch?: {
+        targetExpr: LogicExpr;
+        unionId: string;
+        unionName: string;
+        discriminantField: string;
+      };
+      cases: {
+        test: LogicExpr | null; // null = default
+        variantRecordId?: string;
+        variantRecordName?: string;
+        statements: LogicStmt[];
+        span: Span;
+      }[];
+      exhaustive: boolean;
+      span: Span;
+    }
+  | { kind: "while"; condition: LogicExpr; body: LogicStmt; scopeId: number; span: Span }
+  | {
+      kind: "for";
+      init?: LogicStmt;
+      condition?: LogicExpr;
+      update?: LogicExpr;
+      body: LogicStmt;
+      scopeId: number;
+      span: Span;
+    }
+  | {
+      kind: "forOf";
+      binding:
+        | { kind: "ident"; name: string; symbolId: number; type: LogicType }
+        | { kind: "tuple2"; first: { name: string; symbolId: number; type: LogicType }; second: { name: string; symbolId: number; type: LogicType } };
+      iterable: LogicExpr;
+      iterableKind: "array" | "set" | "map";
+      body: LogicStmt;
+      scopeId: number;
+      span: Span;
+    }
+  | {
+      kind: "try";
+      tryBlock: LogicStmt[];
+      catchClause?: {
+        paramName?: string;
+        paramSymbolId?: number;
+        scopeId: number;
+        body: LogicStmt[];
+        span: Span;
+      };
+      finallyBlock?: LogicStmt[];
+      span: Span;
+    }
+  | { kind: "throw"; value: LogicExpr; span: Span }
+  | { kind: "break"; span: Span }
+  | { kind: "continue"; span: Span };
+
+export type BinaryOp =
+  | "+"
+  | "-"
+  | "*"
+  | "/"
+  | "%"
+  | "==="
+  | "!=="
+  | "<"
+  | "<="
+  | ">"
+  | ">=";
+
+export type UnaryOp = "-" | "+" | "!";
+
+export type LogicalOp = "&&" | "||";
+
+export type AssignOp = "=" | "+=" | "-=" | "*=" | "/=" | "%=";
+
+export type LogicExpr =
+  | { kind: "numberLiteral"; value: number; type: LogicType; span: Span }
+  | { kind: "stringLiteral"; value: string; type: LogicType; span: Span }
+  | { kind: "booleanLiteral"; value: boolean; type: LogicType; span: Span }
+  | { kind: "nullLiteral"; type: LogicType; span: Span }
+  | { kind: "ident"; name: string; symbolId?: number; narrowedRecordId?: string; type: LogicType; span: Span }
+  | { kind: "binary"; op: BinaryOp; left: LogicExpr; right: LogicExpr; isIntOp: boolean; isStringConcat: boolean; type: LogicType; span: Span }
+  | { kind: "unary"; op: UnaryOp; operand: LogicExpr; isIntOp: boolean; type: LogicType; span: Span }
+  | { kind: "logical"; op: LogicalOp; left: LogicExpr; right: LogicExpr; type: LogicType; span: Span }
+  | { kind: "nullish"; left: LogicExpr; right: LogicExpr; type: LogicType; span: Span }
+  | { kind: "conditional"; condition: LogicExpr; whenTrue: LogicExpr; whenFalse: LogicExpr; type: LogicType; span: Span }
+  | { kind: "assign"; op: AssignOp; target: LogicExpr; value: LogicExpr; isIntOp: boolean; type: LogicType; span: Span }
+  | { kind: "update"; op: "++" | "--"; prefix: boolean; operand: LogicExpr; isIntOp: boolean; type: LogicType; span: Span }
+  | {
+      kind: "call";
+      callee: LogicExpr;
+      typeArgs: LogicType[];
+      args: LogicExpr[];
+      builtin?: "int" | "intAdd" | "intSub" | "intMul" | "intDiv" | "intMod" | "intNeg" | "intToNumber" | "now" | "monotonicNow" | "delay" | "withAbort" | "withScopeAbort" | "arrayFrom" | "numberIsNaN" | "numberIsFinite" | "numberIsInteger" | "mathFloor" | "mathCeil" | "mathRound" | "mathAbs" | "mathMin" | "mathMax" | "mathTrunc" | "stringFrom" | "errorMessage";
+      effects: CallEffects;
+      type: LogicType;
+      span: Span;
+    }
+  | {
+      kind: "methodCall";
+      object: LogicExpr;
+      optional: boolean;
+      method: string;
+      receiverKind: "array" | "map" | "set" | "string" | "abortController" | "abortSignal" | "record";
+      args: LogicExpr[];
+      effects: CallEffects;
+      type: LogicType;
+      span: Span;
+    }
+  | {
+      kind: "member";
+      object: LogicExpr;
+      property: string;
+      optional: boolean;
+      receiverKind: "array" | "map" | "set" | "string" | "record" | "union" | "abortController" | "abortSignal" | "error";
+      type: LogicType;
+      span: Span;
+    }
+  | {
+      kind: "index";
+      object: LogicExpr;
+      index: LogicExpr;
+      optional: boolean;
+      type: LogicType;
+      span: Span;
+    }
+  | {
+      kind: "objectLiteral";
+      recordId: string;
+      recordName: string;
+      typeArgs: LogicType[];
+      spread?: LogicExpr;
+      fields: { name: string; value: LogicExpr }[];
+      type: LogicType;
+      span: Span;
+    }
+  | { kind: "arrayLiteral"; elements: { value: LogicExpr; spread: boolean }[]; type: LogicType; span: Span }
+  | {
+      kind: "template";
+      quasis: string[];
+      expressions: LogicExpr[];
+      type: LogicType;
+      span: Span;
+    }
+  | {
+      kind: "arrowFn";
+      params: LogicParam[];
+      returnType: LogicType;
+      effects: CallEffects;
+      scopeId: number;
+      body: { kind: "expr"; expr: LogicExpr } | { kind: "block"; statements: LogicStmt[] };
+      type: LogicType;
+      span: Span;
+    }
+  | { kind: "await"; expr: LogicExpr; type: LogicType; span: Span }
+  | { kind: "newMap"; entries?: LogicExpr; keyType: LogicType; valueType: LogicType; type: LogicType; span: Span }
+  | { kind: "newSet"; values?: LogicExpr; elementType: LogicType; type: LogicType; span: Span }
+  | { kind: "newAbortController"; type: LogicType; span: Span }
+  | { kind: "newError"; message: LogicExpr; type: LogicType; span: Span };
+
+export interface LogicModule {
+  file: string;
+  imports: LogicImportDecl[];
+  records: LogicRecordDecl[];
+  unions: LogicUnionDecl[];
+  vars: LogicTopVarDecl[];
+  functions: LogicFunctionDecl[];
+  scopes: LogicScope[];
+  symbols: LogicSymbol[];
+  /** Line start offsets (UTF-16) of original source for source map generation */
+  lineStarts: number[];
+}
+
+export interface LogicProjectIr {
+  version: typeof logicIrVersion;
+  modules: LogicModule[];
+}
