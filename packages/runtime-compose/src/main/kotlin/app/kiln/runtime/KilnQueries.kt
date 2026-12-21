@@ -19,17 +19,20 @@ import app.kiln.logic.KilnQueryState
 
 /** Host-owned clients can call [KilnQueryClient.trimMemory] directly from onTrimMemory. */
 @Composable
-fun rememberQueryClient(): KilnQueryClient {
-    val client = remember { KilnQueryClient() }
+fun rememberQueryClient(idleCapacity: Int = KilnQueryClient.DEFAULT_IDLE_CAPACITY): KilnQueryClient {
+    val client = remember(idleCapacity) { KilnQueryClient(idleCapacity) }
     val context: Context = LocalContext.current.applicationContext
     DisposableEffect(client, context) {
         val callbacks = object : ComponentCallbacks2 {
+            @Suppress("DEPRECATION")
             override fun onTrimMemory(level: Int) {
-                client.trimMemory()
+                val critical = level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+                    level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE
+                client.trimMemory(critical = critical)
             }
 
             @Deprecated("Legacy memory callback")
-            override fun onLowMemory() = client.trimMemory()
+            override fun onLowMemory() = client.trimMemory(critical = true)
 
             override fun onConfigurationChanged(newConfig: Configuration) = Unit
         }
@@ -46,10 +49,11 @@ fun rememberQueryClient(): KilnQueryClient {
 fun <T> rememberQuery(client: KilnQueryClient, options: KilnQueryOptions<T>): State<KilnQueryState<T>> =
     key(client, options.queryKey) {
         val queryFn = rememberUpdatedState(options.queryFn)
+        val initial = remember(client, options.queryKey) { client.peekState<T>(options.queryKey) }
         val flow = remember(client, options.enabled, options.staleTime, options.gcTime, options.retry, options.retryDelay) {
             client.observe(options.copy(queryFn = { queryFn.value(it) }))
         }
-        flow.collectAsState(KilnQueryState())
+        flow.collectAsState(initial)
     }
 
 @Composable
@@ -59,6 +63,7 @@ fun <T, P> rememberInfiniteQuery(
 ): State<KilnQueryState<KilnInfiniteData<T, P>>> = key(client, options.queryKey) {
     val queryFn = rememberUpdatedState(options.queryFn)
     val nextPage = rememberUpdatedState(options.getNextPageParam)
+    val initial = remember(client, options.queryKey) { client.peekState<KilnInfiniteData<T, P>>(options.queryKey) }
     val flow = remember(
         client, options.enabled, options.staleTime, options.gcTime, options.retry, options.retryDelay,
         options.initialPageParam,
@@ -68,5 +73,5 @@ fun <T, P> rememberInfiniteQuery(
             getNextPageParam = { last, pages, param, params -> nextPage.value(last, pages, param, params) },
         ))
     }
-    flow.collectAsState(KilnQueryState())
+    flow.collectAsState(initial)
 }

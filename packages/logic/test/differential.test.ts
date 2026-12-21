@@ -62,6 +62,8 @@ describe("logic compiler differential suite", () => {
           const body: Buffer[] = [];
           for await (const chunk of request) body.push(chunk);
           response.setHeader("X-Row", "trending");
+          response.setHeader("Set-Cookie", "session=fixture-hidden");
+          response.setHeader("Set-Cookie2", "legacy=fixture-hidden");
           response.end(JSON.stringify({
             title: "catalog", received: request.headers["x-fixture"] + ":" + Buffer.concat(body).toString(),
           }));

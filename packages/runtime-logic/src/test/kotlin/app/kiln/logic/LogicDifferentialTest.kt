@@ -16,7 +16,10 @@ class LogicDifferentialTest {
         val results = MockWebServer().use { server ->
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse = when (request.url.encodedPath) {
-                    "/catalog" -> MockResponse.Builder().addHeader("X-Row", "trending")
+                    "/catalog" -> MockResponse.Builder()
+                        .addHeader("X-Row", "trending")
+                        .addHeader("Set-Cookie", "session=fixture-hidden")
+                        .addHeader("Set-Cookie2", "legacy=fixture-hidden")
                         .body("{\"title\":\"catalog\",\"received\":" +
                             kilnJsonQuoteString(request.headers["x-fixture"] + ":" + request.body?.utf8()) + "}")
                         .build()

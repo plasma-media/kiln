@@ -21,7 +21,7 @@ export function ktIdent(name: string): string {
     name.includes("$") || name.includes("__d")
       ? name.replace(/__d|\$/g, m => (m === "$" ? "__d1" : "__d0"))
       : name;
-  return KT_KEYWORDS.has(mangled) ? `\`${mangled}\`` : mangled;
+  return KT_KEYWORDS.has(mangled) || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(mangled) ? `\`${mangled}\`` : mangled;
 }
 
 function ktSafeSuffix(name: string): string {
@@ -694,8 +694,39 @@ export function emitKotlinModule(
               }
               case "invoke":
                 return `kilnInvoke(${args[0]}, { ${emitKtJsonEncoder(e.typeArgs[0], args[1])} }, { __jv -> ${emitKtJsonDecoder(e.typeArgs[1], "__jv", '"$"')} }, { __jv -> ${emitKtJsonDecoder(e.typeArgs[2], "__jv", '"$"')} })`;
-              case "fetch":
+              case "fetch": {
+                if (e.args.length < 2) return `kilnFetch(${args[0]})`;
+                const initExpr = e.args[1];
+                const initNullable = initExpr.type.kind === "nullable";
+                const initTy = initExpr.type.kind === "nullable" ? initExpr.type.inner : initExpr.type;
+                if (initTy.kind === "record" && initTy.id !== "KilnFetchInit") {
+                  const tmp = `__fi_${++tempCounter}`;
+                  const fieldNames = new Set(initTy.fields.map(f => f.name));
+                  const parts: string[] = [];
+                  if (fieldNames.has("method")) parts.push(`method = ${tmp}.method`);
+                  if (fieldNames.has("headers")) {
+                    const hField = initTy.fields.find(f => f.name === "headers")!;
+                    const hNullable = hField.type.kind === "nullable";
+                    const hTy = hField.type.kind === "nullable" ? hField.type.inner : hField.type;
+                    if (hTy.kind === "record") {
+                      const hTmp = `__fh_${++tempCounter}`;
+                      const pairs = hTy.fields.map(f => `${escapeString(f.name)} to ${hTmp}.${ktIdent(f.name)}`).join(", ");
+                      const mapExpr = hNullable
+                        ? `${tmp}.headers?.let { ${hTmp} -> linkedMapOf<String, String>(${pairs}) }`
+                        : `run { val ${hTmp} = ${tmp}.headers; linkedMapOf<String, String>(${pairs}) }`;
+                      parts.push(`headers = ${mapExpr}`);
+                    } else {
+                      parts.push(`headers = ${tmp}.headers`);
+                    }
+                  }
+                  if (fieldNames.has("body")) parts.push(`body = ${tmp}.body`);
+                  const convert = initNullable
+                    ? `(${args[1]})?.let { ${tmp} -> KilnFetchInit(${parts.join(", ")}) }`
+                    : `run { val ${tmp} = ${args[1]}; KilnFetchInit(${parts.join(", ")}) }`;
+                  return `kilnFetch(${args[0]}, ${convert})`;
+                }
                 return `kilnFetch(${args.join(", ")})`;
+              }
               case "fetchText":
                 return `${args[0]}.text()`;
               case "fetchJson":

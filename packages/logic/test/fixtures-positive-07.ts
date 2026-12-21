@@ -9,21 +9,32 @@ import { jsonEncode } from "@kiln/logic";
 type Request = { cursor: number };
 type Row = { title: string; received: string };
 export async function run(base: string): Promise<string> {
-  const reply = await fetch(base + "/catalog", {
-    method: "POST", headers: {"content-type": "application/json", "x-fixture": "catalog"},
-    body: jsonEncode<Request>({cursor: 2}),
-  });
+  const opts = {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-fixture": "catalog" },
+    body: jsonEncode<Request>({ cursor: 2 }),
+  };
+  const reply = await fetch(base + "/catalog", opts);
   const data = await reply.json<Row>();
+  const cookieHidden = reply.headers.get("Set-Cookie") === null && !reply.headers.has("set-cookie") &&
+    reply.headers.get("set-cookie2") === null && !reply.headers.has("Set-Cookie2");
   const missing = await fetch(base + "/missing");
   const body = await missing.text();
+  let rereadFailed = false;
+  try {
+    await missing.text();
+  } catch {
+    rereadFailed = true;
+  }
   const bad = await fetch(base + "/missing");
   const decoded = await bad.json<Row>();
   const result = data.ok ? data.value.title + ":" + data.value.received : "invalid";
   return [String(reply.status), String(reply.ok), reply.headers.get("X-ROW") ?? "",
-    result, String(missing.status), String(missing.ok), body, String(decoded.ok)].join("|");
+    result, String(missing.status), String(missing.ok), body, String(decoded.ok),
+    String(cookieHidden), String(rereadFailed)].join("|");
 }
 `,
-    expected: '200|true|trending|catalog:catalog:{"cursor":2}|404|false|missing|false',
+    expected: '200|true|trending|catalog:catalog:{"cursor":2}|404|false|missing|false|true|true',
   },
   {
     id: "data_query",
@@ -122,5 +133,71 @@ export async function run(): Promise<string> {
 }
 `,
     expected: "Trending|disabled|invalid_result|handler_failed|unsupported",
+  },
+  {
+    id: "data_query_parity",
+    source: `
+import { QueryClient, queryOptions, mutationOptions, delay } from "@kiln/logic";
+export async function run(): Promise<string> {
+  const client = new QueryClient();
+  try {
+    // F1: error state with staleTime > 0 must refetch on next fetchQuery (TanStack v5 parity)
+    client.setQueryData(["history", "continue"], "ep2");
+    try {
+      await client.fetchQuery(queryOptions<string>({
+        queryKey: ["history", "continue"], retry: 0,
+        queryFn: async () => { throw new Error("offline"); },
+      }));
+    } catch {
+      // expected
+    }
+    let recoveryCalls = 0;
+    const recovered = await client.fetchQuery(queryOptions({
+      queryKey: ["history", "continue"], staleTime: 60000,
+      queryFn: async () => { recoveryCalls++; return "ep3"; },
+    }));
+
+    // F4: sub-second gcTime (500ms) retains cached entry immediately after fetchQuery
+    await client.fetchQuery(queryOptions({
+      queryKey: ["catalog", "short-ttl"], gcTime: 500,
+      queryFn: async () => "cached",
+    }));
+    const shortTtl = client.getQueryData<string>(["catalog", "short-ttl"]) ?? "missing";
+
+    // M5: invalidateQueries with exact: true invalidates only the exact key, not children
+    let parentLoads = 0;
+    let childLoads = 0;
+    const parentOpts = queryOptions({
+      queryKey: ["exact"], staleTime: 60000,
+      queryFn: async () => { parentLoads++; return "p" + String(parentLoads); },
+    });
+    const childOpts = queryOptions({
+      queryKey: ["exact", "child"], staleTime: 60000,
+      queryFn: async () => { childLoads++; return "c" + String(childLoads); },
+    });
+    await client.fetchQuery(parentOpts);
+    await client.fetchQuery(childOpts);
+    await client.invalidateQueries({ queryKey: ["exact"], exact: true });
+    const parentAfter = await client.fetchQuery(parentOpts);
+    const childAfter = await client.fetchQuery(childOpts);
+
+    // M8: executeMutation awaits async onSuccess before resolving
+    let onSuccessDone = false;
+    const asyncMutation = mutationOptions<string, string>({
+      mutationFn: async v => v,
+      onSuccess: async () => {
+        await delay(25);
+        onSuccessDone = true;
+      },
+    });
+    await client.executeMutation(asyncMutation, "ok");
+
+    return [String(recoveryCalls), recovered, shortTtl, parentAfter, childAfter, String(onSuccessDone)].join("|");
+  } finally {
+    client.close();
+  }
+}
+`,
+    expected: "1|ep3|cached|p2|c1|true",
   },
 ];

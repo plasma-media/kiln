@@ -2,8 +2,19 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { test } from "node:test";
-import { QueryClient } from "@tanstack/solid-query";
-import { isKilnAbortError, kilnFetch, kilnInvoke, kilnQueryOptions, kilnRunQuery, registerKilnCommand, withAbort } from "../src/index.ts";
+import { QueryClient, QueryObserver } from "@tanstack/solid-query";
+import {
+  KilnQueryClient,
+  isKilnAbortError,
+  kilnExecuteMutation,
+  kilnFetch,
+  kilnInvoke,
+  kilnMutationOptions,
+  kilnQueryOptions,
+  kilnRunQuery,
+  registerKilnCommand,
+  withAbort,
+} from "../src/index.ts";
 
 test("last query owner cancels the body read and closes the response", { timeout: 5000 }, async () => {
   const started = Promise.withResolvers<void>();
@@ -67,5 +78,137 @@ test("invoke cancels even when a handler completes late", { timeout: 5000 }, asy
     assert.equal(validations, 0);
   } finally {
     unregister();
+  }
+});
+
+test("invoke rejects if signal aborts after handler resolves before resumption", { timeout: 5000 }, async () => {
+  const pending = Promise.withResolvers<{ tag: "ok"; value: string }>();
+  const controller = new AbortController();
+  let validations = 0;
+  const unregister = registerKilnCommand("catalog.abort-post-resolve", () => pending.promise);
+  try {
+    const result = kilnInvoke("catalog.abort-post-resolve", () => "null", value => {
+      validations++;
+      return value;
+    }, error => error, controller.signal);
+    // Queue abort right after withAbort's .then() removes the abort listener, so kilnInvoke's
+    // post-await kilnCheckAbort(null, signal) must catch the abort.
+    pending.promise.then(() => controller.abort());
+    pending.resolve({ tag: "ok", value: "stale" });
+    await assert.rejects(result, isKilnAbortError);
+    assert.equal(validations, 0);
+  } finally {
+    unregister();
+  }
+});
+
+test("kilnFetch hides set-cookie headers and rejects second text() read", { timeout: 5000 }, async () => {
+  const server = createServer((_, response) => {
+    response.writeHead(200, {
+      "X-Row": "trending",
+      "Set-Cookie": "session=hidden",
+      "Set-Cookie2": "legacy=hidden",
+    });
+    response.end("payload");
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const response = await kilnFetch(`http://127.0.0.1:${address.port}`, null, null);
+    assert.equal(response.headers.get("x-row"), "trending");
+    assert.equal(response.headers.get("set-cookie"), null);
+    assert.equal(response.headers.has("Set-Cookie"), false);
+    assert.equal(response.headers.get("set-cookie2"), null);
+    assert.equal(response.headers.has("Set-Cookie2"), false);
+    assert.equal(await response.text(), "payload");
+    await assert.rejects(() => response.text(), /already been consumed/);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+test("kilnExecuteMutation awaits async onSuccess before resolving", { timeout: 5000 }, async () => {
+  const client = new KilnQueryClient();
+  try {
+    let finished = false;
+    const mutation = kilnMutationOptions<string, string>({
+      mutationFn: async value => value,
+      onSuccess: async () => {
+        await new Promise(resolve => setTimeout(resolve, 25));
+        finished = true;
+      },
+    });
+    const out = await kilnExecuteMutation(client, mutation, "saved");
+    assert.equal(out, "saved");
+    assert.equal(finished, true);
+  } finally {
+    client.clear();
+  }
+});
+
+test("TanStack parity: error state refetches with staleTime, invalidateQueries resolves concurrent fetchQuery, sub-second gcTime retains entry", { timeout: 5000 }, async () => {
+  const client = new KilnQueryClient();
+  try {
+    // F1: error state refetches even with staleTime > 0
+    client.setQueryData(["history", "continue"], "ep2");
+    await assert.rejects(
+      client.fetchQuery(kilnQueryOptions({
+        queryKey: ["history", "continue"],
+        retry: 0,
+        queryFn: async () => { throw new Error("offline"); },
+      })),
+      /offline/,
+    );
+    let recoveryCalls = 0;
+    const recovered = await client.fetchQuery(kilnQueryOptions({
+      queryKey: ["history", "continue"],
+      staleTime: 60_000,
+      queryFn: async () => { recoveryCalls++; return "ep3"; },
+    }));
+    assert.equal(recoveryCalls, 1);
+    assert.equal(recovered, "ep3");
+    assert.equal(client.getQueryState(["history", "continue"])?.status, "success");
+
+    // F2: invalidateQueries during observer refetch resolves concurrent fetchQuery with new data
+    client.setQueryData(["catalog", "race"], "v0");
+    let n = 0;
+    const first = Promise.withResolvers<void>();
+    const raceOpts = kilnQueryOptions({
+      queryKey: ["catalog", "race"],
+      staleTime: 0,
+      queryFn: async () => {
+        const id = ++n;
+        if (id === 1) await first.promise;
+        return `v${id}`;
+      },
+    });
+    const obs = new QueryObserver(client, raceOpts);
+    const unsub = obs.subscribe(() => {});
+    try {
+      await new Promise(r => setTimeout(r, 10));
+      const concurrent = client.fetchQuery(raceOpts);
+      const invalidation = client.invalidateQueries({ queryKey: ["catalog", "race"] });
+      await new Promise(r => setTimeout(r, 10));
+      first.resolve();
+      const value = await concurrent;
+      await invalidation;
+      assert.equal(value, "v2");
+      assert.equal(client.getQueryData(["catalog", "race"]), "v2");
+    } finally {
+      unsub();
+    }
+
+    // F4: sub-second gcTime (500ms) retains entry immediately after fetchQuery
+    await client.fetchQuery(kilnQueryOptions({
+      queryKey: ["catalog", "short-ttl"],
+      gcTime: 500,
+      queryFn: async () => "cached",
+    }));
+    assert.equal(client.getQueryData(["catalog", "short-ttl"]), "cached");
+  } finally {
+    client.clear();
   }
 });
