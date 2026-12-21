@@ -1,8 +1,37 @@
 plugins {
-    kotlin("jvm") version "2.4.21"
+    id("com.android.library") version "9.5.1"
+    id("org.jetbrains.kotlin.plugin.compose") version "2.4.21"
 }
 
 group = "app.kiln"
 version = "0.1.0"
 
 kotlin { jvmToolchain(21) }
+
+android {
+    namespace = "app.kiln.runtime"
+    compileSdk = 37
+    defaultConfig { minSdk = 28 }
+    buildFeatures { compose = true }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
+    }
+    testOptions.unitTests.isIncludeAndroidResources = true
+}
+
+dependencies {
+    api(platform("androidx.compose:compose-bom:2026.09.00"))
+    api("androidx.compose.ui:ui")
+    testImplementation("androidx.activity:activity-compose:1.13.0")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.16.1")
+}
+
+tasks.withType<Test>().configureEach {
+    val fixtureDir = layout.projectDirectory.dir("../test-harness")
+    inputs.files(fixtureDir.file("fixtures.json"), fixtureDir.file("chromium.golden.json"))
+    systemProperty("kiln.layout.fixtures", fixtureDir.asFile.absolutePath)
+    providers.gradleProperty("layoutTolerance").orNull?.let { systemProperty("kiln.layout.tolerance", it) }
+    testLogging.showStandardStreams = true
+}
