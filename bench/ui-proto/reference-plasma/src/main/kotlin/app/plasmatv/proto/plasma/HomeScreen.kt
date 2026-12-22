@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
@@ -82,14 +83,15 @@ fun HomeScreen(rows: List<FixtureRow>, baseUrl: String) {
                 LazyColumn(state = listState, modifier = Modifier.fillMaxWidth().weight(1f),
                     contentPadding = PaddingValues(bottom = PlasmaSpace.x8),
                     verticalArrangement = Arrangement.spacedBy(PlasmaSpace.x1)) {
-                    items(rows, key = { it.id }) { row ->
-                        val rowIndex = rows.indexOf(row)
+                    itemsIndexed(rows, key = { _, it -> it.id }) { rowIndex, row ->
+                        val rowEntryFocus = remember { FocusRequester() }
+                        var rememberedCard by rememberSaveable { mutableStateOf<String?>(null) }
                         Column(Modifier.onFocusChanged { if (it.hasFocus) selectedRow.value = row.id }.focusGroup()) {
                             Text(row.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = PlasmaSpace.ContentStart))
                             val rowState = rowStates.getOrPut(row.id) { LazyListState() }
-                            MediaRow(rowState) {
-                                items(row.items, key = { it.id }) { item ->
-                                    val itemIndex = row.items.indexOf(item)
+                            val entryId = rememberedCard ?: row.items.firstOrNull()?.id
+                            MediaRow(rowState, fallback = rowEntryFocus) {
+                                itemsIndexed(row.items, key = { _, it -> it.id }) { itemIndex, item ->
                                     MediaArtworkCard(
                                         title = item.title,
                                         posterUrl = resolveUrl(baseUrl, item.poster),
@@ -98,10 +100,12 @@ fun HomeScreen(rows: List<FixtureRow>, baseUrl: String) {
                                         rating = item.rating,
                                         onClick = { },
                                         modifier = Modifier
+                                            .then(if (item.id == entryId) Modifier.focusRequester(rowEntryFocus) else Modifier)
                                             .then(if (rowIndex == 0 && item.id == firstItemId) Modifier.focusRequester(initialFocus) else Modifier)
                                             .onFocusChanged { if (it.isFocused || it.hasFocus) {
                                                 selectedRow.value = row.id
                                                 selectedId.value = item.id
+                                                rememberedCard = item.id
                                                 scope.launch { withFrameNanos { ProtoLog.focus(item.id) } }
                                             } },
                                         onArtworkShown = { if (rowIndex == 0 && itemIndex < 5) shownFirstRow.intValue++ },
