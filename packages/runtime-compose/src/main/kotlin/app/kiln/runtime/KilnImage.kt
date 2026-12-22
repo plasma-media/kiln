@@ -25,6 +25,7 @@ fun KilnImageContent(
     onLoad: (() -> Unit)? = null,
     onError: (() -> Unit)? = null,
 ) {
+    LocalKilnRecompositionObserver.current?.invoke("img:${alt ?: src}")
     val overridePainter = LocalKilnImage.current(src)
     if (overridePainter != null) {
         LaunchedEffect(src, overridePainter) { onLoad?.invoke() }

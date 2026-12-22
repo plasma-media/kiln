@@ -42,6 +42,13 @@ android {
 
 kotlin { jvmToolchain(21) }
 
+providers.gradleProperty("kilnComposeReports").orNull?.let { dir ->
+    composeCompiler {
+        reportsDestination.set(file(dir))
+        metricsDestination.set(file(dir))
+    }
+}
+
 kiln {
     config.set(layout.projectDirectory.file("kiln.config.json"))
     cli.set(layout.projectDirectory.file("../../../packages/cli/bin/kiln.mjs"))

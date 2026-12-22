@@ -8,6 +8,13 @@ version = "0.1.0"
 
 kotlin { jvmToolchain(21) }
 
+providers.gradleProperty("kilnComposeReports").orNull?.let { dir ->
+    composeCompiler {
+        reportsDestination.set(file(dir))
+        metricsDestination.set(file(dir))
+    }
+}
+
 android {
     namespace = "app.kiln.runtime"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
@@ -48,6 +55,8 @@ tasks.withType<Test>().configureEach {
     inputs.dir(layout.projectDirectory.dir("../../docs/evidence/kiln-08b"))
     systemProperty("kiln.layout.fixtures", fixtureDir.asFile.absolutePath)
     systemProperty("kiln.evidence.dir", layout.projectDirectory.dir("../../docs/evidence/kiln-08b").asFile.absolutePath)
+    systemProperty("kiln.generated.home.dir", layout.buildDirectory.dir("generated/home-tests").get().asFile.absolutePath)
+    systemProperty("kiln.generated.ui.dir", layout.buildDirectory.dir("generated/ui-tests").get().asFile.absolutePath)
     providers.gradleProperty("layoutTolerance").orNull?.let { systemProperty("kiln.layout.tolerance", it) }
     providers.systemProperty("kiln.roborazzi.record").orNull?.let { systemProperty("kiln.roborazzi.record", it) }
     testLogging.showStandardStreams = true
@@ -106,11 +115,34 @@ val generateCompiledParityTestSources = tasks.register<GenerateContracts>("gener
         compiledParityOutput.get().asFile)
 }
 
+val homeFixture = layout.projectDirectory.dir("../../bench/ui-proto/kiln-home")
+val homeOutput = layout.buildDirectory.dir("generated/home-tests")
+val generateHomeTestSources = tasks.register<GenerateContracts>("generateHomeTestSources") {
+    inputs.files(fileTree(homeFixture.dir("web")), homeFixture.file("kiln.config.json"), fileTree("../cli/types"))
+    inputs.files(fileTree("../cli/src"), fileTree("../frontend/src"), fileTree("../ir/src"), fileTree("../logic/src"),
+        fileTree("../css-compiler/src"), fileTree("../../spec"))
+    inputs.file(contractCompiler.file("bin/kiln.mjs"))
+    destination.set(homeOutput)
+    commandLine("node", contractCompiler.file("bin/kiln.mjs").asFile, "build",
+        "--config", homeFixture.file("kiln.config.json").asFile, "--target", "compose", "--out", homeOutput.get().asFile)
+    doLast {
+        // Namespace generated TV Home test copy to avoid Screen_HomeKt collision with ui-tests
+        homeOutput.get().asFile.walkTopDown().filter { it.isFile && it.extension == "kt" }.forEach { f ->
+            val updated = f.readText()
+                .replace("package kiln.generated.", "package kiln.generated.benchhome.")
+                .replace("import kiln.generated.", "import kiln.generated.benchhome.")
+                .replace("kiln.generated.m_screens.", "kiln.generated.benchhome.m_screens.")
+            f.writeText(updated)
+        }
+    }
+}
+
 androidComponents.onVariants { variant ->
     variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]?.sources?.kotlin?.let { kt ->
         kt.addGeneratedSourceDirectory(generateContractTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateUiTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateScenarioTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledParityTestSources, GenerateContracts::destination)
+        kt.addGeneratedSourceDirectory(generateHomeTestSources, GenerateContracts::destination)
     }
 }

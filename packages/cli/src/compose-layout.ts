@@ -186,8 +186,8 @@ export function classifySymbolicMainAxis(
       : (s.position === "absolute" && s.inset[0] !== null && s.inset[2] !== null);
     if (ownLen === null && ownMax === null && !dualInset) {
       if (!isRow) {
-        // Column with height: auto -> unbounded unless stretched to a definite height by parent Row
-        const stretchedH = parentCtx.kind !== "root" && parentCtx.isRow && effectiveAlign === "stretch" && parentCtx.basisHExpr !== null;
+        // Column with height: auto -> unbounded unless flex-stretched to a definite height by parent Row
+        const stretchedH = isParentFlex && s.position !== "absolute" && parentCtx.isRow && effectiveAlign === "stretch" && parentCtx.basisHExpr !== null;
         if (!stretchedH) continue; // unbounded for this variant
       } else {
         // Row with width: auto -> unbounded ONLY when inside unbounded horizontal context (LazyRow/Scroll)

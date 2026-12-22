@@ -27,25 +27,28 @@
    - `packages/runtime-compose/scripts/generate-compiled-parity.mjs` компилирует все 59 кейсов раскладки + 6 реальных экранных кейсов + 4 символьных кейса через реальный компилятор `packages/cli` (Задача Gradle `generateCompiledParityTestSources`).
    - Итог на Compose 1.13.1: **53/57 валидных** ≤ 4 dp (52/53 ≤ 1 dp), `phone-360` 0.00 dp, `phone-411` 0.50 dp, **#24 baseline 0.00 dp**, **6/6 реальных** ≤ 1 dp, **4/4 символьных** ≤ 0.09 dp, 5/5 диагностических кейсов (`#5 KCSS0014`, `#37 KCSS0002`, `#46 KCSS0016`, `#51 KCSS0002`, `#58 KCSS0017`) пойманы компилятором; единственный промах — `#13` (`KCSS0015` warning, 60 dp). `docs/dev/compose-differences.md` обновлён.
 
+6. **Release R8 сборка `bench/ui-proto/kiln-home`, исправление `stretchedH` для `hero-text`, отчёты компилятора Compose и регрессионные тесты производительности (шаг 4):**
+   - `classifySymbolicMainAxis` исправлен для `position: absolute` и `Box`-родителей (`hero-text` → `Column`, `0` `FlexBox` на горячем пути Главной; единственный `FlexBox` на загруженной Главной — `rail` на глубине 1, `railItem` — `Row`).
+   - `./gradlew -p bench/ui-proto/kiln-home assembleRelease --no-daemon` (R8 + lintVital) — `BUILD SUCCESSFUL`.
+   - Compose compiler reports (`-PkilnComposeReports`): `Screen_Home`, `Ui_Home`, `Ui_PosterCard` — все `restartable skippable`, `knownUnstableArguments = 0`, `memoizedLambdas = 74/74`.
+   - `HomePerformanceRegressionTest` (на реально сгенерированной `Screen_Home`): перемещение фокуса `r0i0→r0i1` и `r0i1→r0i2` перекомпоновывает ровно 2 карточки (`[r0i0, r0i1]` / `[r0i1, r0i2]`) + 1 hero (`totalEvents=4`, 0 лишних карточек, 0 кнопок рельса); `0` legacy-символов; `0` intrinsics на глубинах 1/3/5.
+
 ## 2. Осталось сделать (в порядке приоритета)
 
-1. **Release R8 сборка `bench/ui-proto/kiln-home` и регрессионные тесты производительности (шаг 4):**
-   - `./gradlew -p bench/ui-proto/kiln-home assembleRelease --no-daemon`.
-   - Тест числа рекомпозиций на сгенерированной `Screen_Home` (≤ 2 карточки + hero на перемещение фокуса), тест `0` intrinsics на Hero/Rows/PosterCards (без роста с глубиной), отчёты компилятора Compose (все `Screen_*` / `Ui_*` — `restartable skippable`, параметры `stable`).
-2. **Удаление замещённого старого кода из `packages/runtime-compose/src/main` и миграция оставшихся тестов:**
-   - Удалить `KilnLayout.kt`, `FlexLayout.kt`, `KilnUiStyle.kt`, `KilnText.kt`, `KilnMotion.kt`, `KilnAnimatedStyle.kt`, `kilnUiNode`/`kilnUiMount` из `KilnUi.kt`, `KilnShadowCache`/`CachedShadow`/`KilnShadowStats`/`LocalKilnShadowCache` из `KilnPaint.kt`.
-   - Перевести оставшиеся старые тесты (`LayoutParityTest`, `MotionParityTest`, `ShadowAndTextCacheTest`, `FocusPaintTest`, `DeclarativeFocusGroupTest`, `FocusScenarioTest`, `KilnFocusModifierTest`, `MaskImageTest`, `KilnImageTest`) на API v2.
-3. **Шаг 3 (визуальный паритет стенда `bench`) и шаг 5 (замеры на эмуляторе `tv34` `-port 5582`):**
-   - Скриншоты `kiln-home` vs `reference-compose` в `docs/evidence/kiln-10/` с таблицей прямоугольников (±4 dp).
+1. **Удаление замещённого старого кода из `packages/runtime-compose/src/main` и миграция оставшихся тестов:**
+   - Удалить `KilnLayout.kt`, `FlexLayout.kt`, `KilnUiStyle.kt`, `KilnText.kt`, `KilnMotion.kt`, `KilnAnimatedStyle.kt`, `kilnUiNode`/`kilnUiMount` из `KilnUi.kt`, `KilnShadowCache`/`CachedShadow`/`KilnShadowStats`/`LocalKilnShadowCache` из `KilnPaint.kt`, `kilnUiVirtualList` из `KilnVirtualList.kt`.
+   - Перевести оставшиеся старые тесты (`FocusPaintTest`, `DeclarativeFocusGroupTest`, `FocusScenarioTest`, `KilnFocusModifierTest`, `MaskImageTest`, `KilnImageTest`, `Kiln08bParityTest`, `LayoutParityTest`/`MotionParityTest`/`ShadowAndTextCacheTest`) на API v2.
+2. **Шаг 3 (визуальный паритет стенда `bench`) и шаг 5 (замеры на эмуляторе `tv34` `-port 5582`):**
+   - Скриншоты `kiln-home` vs `reference-compose` в `docs/evidence/kiln-10/` с таблицей прямоугольников (±4 dp) + Playwright harness (`golden --check`, `focus`, `contracts`, `ui`, `scenario`).
    - Release R8 `measure.py --home-only --runs 3 --warm-runs 2` с живыми картинками (`local/plasma-local.properties`, ключ не печатать/не логировать); цель: ≤ +15% от эталона по gfxinfo p95, KEY→FOCUS p95, холодному READY. Физические ТВ не трогать.
-4. **Мутации (3–6 по Compose + компилятор), полная матрица проверок, отчёт `docs/reviews/KILN-10.md`, `python3 tools/check-privacy.py` последним, коммит, `worker_done`.**
+3. **Мутации (3–6 по Compose + компилятор), полная матрица проверок, отчёт `docs/reviews/KILN-10.md`, `python3 tools/check-privacy.py` последним, коммит, `worker_done`.**
 
 ## 3. Команды проверки текущего состояния
 
 ```bash
 pnpm typecheck && pnpm test
 python3 tools/check-spec.py
-./gradlew -p packages/runtime-compose testDebugUnitTest --no-daemon --tests 'app.kiln.runtime.CompiledLayoutParityTest' --tests 'app.kiln.runtime.KilnInputTest' --tests 'app.kiln.runtime.UiTraceTest' --tests 'app.kiln.runtime.ContractsTest' --tests 'app.kiln.runtime.Kiln08bParityTest' --tests 'app.kiln.runtime.RoborazziVisualGoldenTest' --tests 'app.kiln.runtime.MotionV2ParityTest' --tests 'app.kiln.runtime.StockShadowAndTextParityTest'
+./gradlew -p packages/runtime-compose testDebugUnitTest --no-daemon --tests 'app.kiln.runtime.HomePerformanceRegressionTest' --tests 'app.kiln.runtime.CompiledLayoutParityTest' --tests 'app.kiln.runtime.KilnInputTest' --tests 'app.kiln.runtime.UiTraceTest' --tests 'app.kiln.runtime.ContractsTest' --tests 'app.kiln.runtime.Kiln08bParityTest' --tests 'app.kiln.runtime.RoborazziVisualGoldenTest' --tests 'app.kiln.runtime.MotionV2ParityTest' --tests 'app.kiln.runtime.StockShadowAndTextParityTest'
 ./gradlew -p bench/ui-proto/kiln-home assembleRelease --no-daemon
 ./gradlew -p fixtures/android-app assembleDebug --no-daemon
 ```

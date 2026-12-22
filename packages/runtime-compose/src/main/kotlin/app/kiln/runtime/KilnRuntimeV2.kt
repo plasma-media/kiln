@@ -103,6 +103,7 @@ val KilnEaseInOut: Easing = CubicBezierEasing(0.42f, 0.0f, 0.58f, 1.0f)
 
 val LocalKilnFontFamily = staticCompositionLocalOf<FontFamily?> { null }
 val LocalKilnReducedMotion = compositionLocalOf { false }
+internal val LocalKilnRecompositionObserver = staticCompositionLocalOf<((String) -> Unit)?> { null }
 
 @Immutable
 data class KilnInheritedTextStyle(
@@ -380,8 +381,8 @@ fun BoxScope.KilnAbsoluteSlot(
     val ratioW: Double?
     val ratioH: Double?
     if (aspectRatio != null && (stretchW != stretchH) && padBoxW != null && padBoxH != null) {
-        val sw = if (stretchW) max(0.0, padBoxW - (left ?: 0.0) - (right ?: 0.0)) else null
-        val sh = if (stretchH) max(0.0, padBoxH - (top ?: 0.0) - (bottom ?: 0.0)) else null
+        val sw = if (stretchW) max(0.0, padBoxW - left!! - right!!) else null
+        val sh = if (stretchH) max(0.0, padBoxH - top!! - bottom!!) else null
         ratioW = sw ?: sh?.let { it * aspectRatio }
         ratioH = sh ?: sw?.let { it / aspectRatio }
     } else {
@@ -424,7 +425,7 @@ fun BoxScope.KilnAbsoluteSlot(
             } else if (ratioOverflowsV) {
                 Box(modifier = padMod, contentAlignment = combine(hAlign, Alignment.Top)) {
                     Box(modifier = Modifier.wrapContentSize(align = Alignment.TopStart, unbounded = true)) {
-                        content(stretchW && ratioW == null, stretchH && ratioH == null, ratioW, ratioH)
+                        content(stretchW && ratioW == null, false, ratioW, ratioH)
                     }
                 }
             } else {
@@ -621,6 +622,7 @@ fun Modifier.kilnButton(
     onBlur: (() -> Unit)? = null,
     onClick: (() -> Unit)? = null,
 ): Modifier {
+    LocalKilnRecompositionObserver.current?.invoke("btn:${id ?: ""}")
     val leaving = LocalKilnLeaving.current
     val focusHost = LocalKilnUiFocus.current
     val listRegistry = LocalKilnVirtualListRegistry.current
@@ -877,7 +879,7 @@ fun <T> KilnVirtualList(
     }
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
     val tracker = remember { KilnVirtualAnchorTracker() }
-    var activeFocusKey by remember { mutableStateOf<String?>(null) }
+    val activeFocusKeyRef = remember { arrayOfNulls<String>(1) }
     val latestKeys by rememberUpdatedState(keys)
     val latestOnAnchorChange by rememberUpdatedState(onAnchorChange)
     val latestOnReachEnd by rememberUpdatedState(onReachEnd)
@@ -891,7 +893,7 @@ fun <T> KilnVirtualList(
             registry.lists[id] = KilnVirtualListRegistry.Entry(
                 state = listState,
                 keys = { latestKeys },
-                setActiveKey = { activeFocusKey = it },
+                setActiveKey = { activeFocusKeyRef[0] = it },
             )
             onDispose { registry.lists.remove(id) }
         }
@@ -921,8 +923,9 @@ fun <T> KilnVirtualList(
                     latestOnAnchorChange?.invoke(ak, first.second.toDouble())
                 }
                 val visibleKeyList = visibleIndices.mapNotNull { currentKeys.getOrNull(it) }
+                val activeFocusKey = activeFocusKeyRef[0]
                 val mounted = if (activeFocusKey != null && activeFocusKey in currentKeys && activeFocusKey !in visibleKeyList) {
-                    visibleKeyList + activeFocusKey!!
+                    visibleKeyList + activeFocusKey
                 } else visibleKeyList
                 latestOnVisibleKeys?.invoke(mounted.toMutableList())
 
@@ -951,7 +954,7 @@ fun <T> KilnVirtualList(
                 key = { index, _ -> keys[index] },
                 contentType = { _, item -> contentType?.invoke(item) ?: "default" },
             ) { index, item ->
-                KilnVirtualListItemWrapper(id, keys[index], parentItemScope, { activeFocusKey = it }) {
+                KilnVirtualListItemWrapper(id, keys[index], parentItemScope, { activeFocusKeyRef[0] = it }) {
                     val currentItem = rememberUpdatedState(item)
                     val currentIndex = rememberUpdatedState(index.toDouble())
                     content({ currentItem.value }, { currentIndex.value })
@@ -971,7 +974,7 @@ fun <T> KilnVirtualList(
                 key = { index, _ -> keys[index] },
                 contentType = { _, item -> contentType?.invoke(item) ?: "default" },
             ) { index, item ->
-                KilnVirtualListItemWrapper(id, keys[index], parentItemScope, { activeFocusKey = it }) {
+                KilnVirtualListItemWrapper(id, keys[index], parentItemScope, { activeFocusKeyRef[0] = it }) {
                     val currentItem = rememberUpdatedState(item)
                     val currentIndex = rememberUpdatedState(index.toDouble())
                     content({ currentItem.value }, { currentIndex.value })
