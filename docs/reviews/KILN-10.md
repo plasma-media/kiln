@@ -389,3 +389,145 @@ internal fun Ui_T(modifier: Modifier = Modifier) {
 - Было до задачи и не менялось: дочерние `Text` не наследуют цвет и шрифт контейнера (в том числе `color` в `:focus-visible` кнопки с дочерними элементами); корень компонента без ширины не заполняет окно; `testTag` у `Input` внутри `padding`.
 - Шаги 2–6 задания закоммичены не по одному: эмиттер переписывался целиком.
 - Заменённые `rememberKilnInfinite*Keyframes` и `rememberKilnFiniteFloatKeyframes`, а также неиспользуемый `resolveVariant` удалены; тест `compose-styles.test.ts` переведён на `ElementRules`.
+
+## 9. KILN-10c — ограниченный родитель, корень компонента, отрицательный margin, рантайм
+
+> **Дата:** 2026-12-22. Ветка `kiln-10`. Закрывает F4, F5, R1, R2 [ревью KILN-10-R1](KILN-10-R1.md); F6 — по заданию как отличие. Добавлено по решениям в ходе задачи: `KCSS0018`, перенос `display: none` в принятые отличия. Физический ТВ и эмулятор не использовались.
+
+### 9.1 Дефект → исправление → тест
+
+«Parity» — `CompiledVariantsParityTest`, эталон Chromium, кейсы `packages/test-harness/variants.cases.mjs`.
+
+| Дефект | Исправление | Тест |
+| --- | --- | --- |
+| F5: колонка в ограниченном родителе сжимает последних детей | `wrapContentHeight/Width(..., unbounded = true)` там, где CSS даёт переполнение; не над `Scroll`/`VirtualList` без размера и не там, где содержимое помещается | parity `overflow-*`, `compose-overflow.test.ts`, `ReviewKiln10R1ProbeTest` |
+| F4: корень компонента не растягивается, `flex-basis` стал шириной | Вызывающий строит те же модификаторы, что для обычного элемента; `flex-basis` внутри компонента не пишется | parity `component-item-*`, `compose-overflow.test.ts` |
+| Найдено по пути: растущий элемент с `max-width`/`max-height` в `Row`/`Column` оставался по размеру содержимого | после `widthIn(max)` добавлен `fillMaxWidth()` | parity `element-item-grow-with-max`, `component-item-grow-with-max` |
+| Отрицательный `margin` становился нулём | Известный размер: пара `width` + `wrapContent*(unbounded = true)`. Расстояние до соседа поглощает `margin` на главной оси, `stretch` берёт размер родителя, `inset` складывается с `margin` | parity `negative-margin-*`, `NegativeMarginHitTest` (клик и фокус по выступающей части) |
+| Найдено по пути: `margin` у `position: absolute` пропадал совсем, в том числе положительный | `absoluteOffset` или прибавка к `inset` | parity `negative-margin-absolute*` |
+| F6: `overflow-wrap` | Кода нет: `anywhere` — поведение Compose, `normal` записан на решение | parity `overflow-wrap-anywhere-*`, `KilnOverflowWrapTest` |
+| R1: запись состояния во время композиции | `SideEffect`/`LaunchedEffect` | `KilnBoundariesTest` |
+| R2: `ThreadLocal` границы ошибок без `finally` | `ThreadLocal` удалён, читается только `LocalKilnErrorBoundary` | `KilnBoundariesTest` |
+| Задачи генерации не видели изменений компилятора | Все исходники компилятора объявлены входами | повторный прогон `UP-TO-DATE`, после правки эмиттера задачи перезапускаются |
+| Переход между несовместимыми `transform` молча переключался | Ошибка `KCSS0018` для любой цели; правило совместимости и достижимые варианты общие с эмиттером (перенесены в `frontend`) | `frontend.test.ts`; в fixtures и `bench` новых ошибок нет |
+
+Выбор по взаимоисключающим `@media`: два варианта, между которыми нет прямого перехода по состоянию, всё равно считаются переходом — изменение размера окна в вебе запускает `transition`, эмиттер тоже. `transition: all` компилятор не принимает (`KCSS0008`), поэтому условие касается только `transform`.
+
+### 9.2 Изменения поведения, которые стоит проверить
+
+- **Главная.** Три absolute-контейнера с авто-высотой (ошибка, скелет, `hero-text`) получили `wrapContentHeight(Alignment.Top, unbounded = true)`. `PosterCard`, ряды и рельс не изменились, новых `FlexBox`, слотов и intrinsics нет. Скорость на эмуляторе и ТВ **не замерялась**.
+- Компонент, который сам писал `flex-basis` как ширину, теперь получает размер только от вызывающего.
+- Контейнер с отрицательным `margin` у ребёнка неизвестного размера вместо `spacedBy` раздаёт отступы детям; остальные контейнеры не изменились.
+- `margin` у `position: absolute` начал действовать.
+
+### 9.3 Kotlin до и после
+
+`r1/a` (колонка 150 dp в строке 100 dp):
+
+```kotlin
+// до
+Column(modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Center) }, verticalArrangement = Arrangement.Top) {
+// после
+Column(modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Center) }.wrapContentHeight(Alignment.CenterVertically, unbounded = true), verticalArrangement = Arrangement.Top) {
+```
+
+`r1/b` (корень компонента `flex: 1 1 0px` в ряду):
+
+```kotlin
+// до
+FlexBox(modifier = modifier.width(((0.0).coerceAtLeast(0.0)).dp), config = __kiln_flexCfg_1) { /* ... */ }
+Ui_Item(modifier = Modifier.weight(1f, fill = true).align(Alignment.Top))
+// после
+FlexBox(modifier = modifier, config = __kiln_flexCfg_1) { /* ... */ }
+Ui_Item(modifier = Modifier.weight(1f, fill = true).align(Alignment.Top).fillMaxHeight())
+```
+
+`p/margin` (`margin-left: -20px; width: 100px`):
+
+```kotlin
+// до
+Box(modifier = Modifier.align(Alignment.Top).width((100.0).dp).height((40.0).dp) /* ... */)
+// после
+Box(modifier = Modifier.align(Alignment.Top).width((80.0).dp).wrapContentWidth(AbsoluteAlignment.Right, unbounded = true).width((100.0).dp).height((40.0).dp) /* ... */)
+```
+
+### 9.4 Отрицательный margin в макетах Plasma
+
+Структура повторена с нейтральным текстом, содержимое макетов не переносилось.
+
+| Вид | Кейс | Итог |
+| --- | --- | --- |
+| а: `margin-top` у блока с авто-высотой в колонке с `gap` | `negative-margin-card-caption`, `negative-margin-auto-*` | Совпадает (до 0,32 dp) |
+| б: `margin: 24px -24px 0` у блока с авто-шириной | `negative-margin-highlighted-block`, `negative-margin-stretch-auto-width-block` | Совпадает (до 0,32 dp) |
+| в: `margin-block` у строк и текста | `negative-margin-tight-lines`, `negative-margin-centred-text` | Не совпадает: всё ниже смещено на сумму отрицательных `margin` (в кейсах 8 dp), записано в `differsBy` |
+
+Поглощение расстоянием (пункт 1 письма координатора) было сделано и проверено до того, как объём сократили, поэтому оставлено. Остальные непокрытые случаи и замеры — [расхождения, раздел 5](../dev/compose-differences.md#5-записано-kiln-10b-ждёт-решения-владельца).
+
+### 9.5 Изменённые эталоны
+
+| Файл | Что | Причина |
+| --- | --- | --- |
+| `variants.golden.json` | только новые кейсы, прежние не изменились | новые проверки |
+| `golden/ui/Screen_*.kt` (4 файла) | строка `import androidx.compose.ui.AbsoluteAlignment` | отрицательный `margin` по физическим сторонам |
+| `HomePerformanceRegressionTest` | в ожидаемой строке `hero-text` появился `wrapContentHeight` | F5: авто-высота в ограниченном родителе |
+| `ReviewKiln10R1ProbeTest` | проверяет геометрию Chromium вместо сжатой | F5 |
+| `compose-catalog-coverage.test.ts` | снято исключение для отрицательного `margin`, уточнена причина для `overflow-wrap` | поведение изменилось |
+
+### 9.6 Мутации
+
+Каждая прогнана через `pnpm test` и весь набор `runtime-compose` (для рантайма — только второй), после прогона файл восстановлен.
+
+| Мутация | `pnpm test` | `runtime-compose` |
+| --- | --- | --- |
+| M1: не проверять растяжение при неопределённой поперечной оси | выжила | поймана (variants parity) |
+| M2: не проверять `flex-grow` на неограниченной оси | выжила | сначала выжила; поймана после кейса `grow-in-content-sized-column` |
+| M4: не проверять ненулевой `flex-basis` | выжила | поймана (layout parity) |
+| M5: условие по нерастущим детям | выжила | сначала выжила; поймана после кейса `grow-beside-shrinking-items` |
+| снять `unbounded = true` | поймана | поймана |
+| `Top` вместо `CenterVertically` | поймана | поймана |
+| потерять растяжение компонента | поймана | поймана |
+| перепутать стороны отрицательного `margin` | выжила | поймана (variants parity) |
+| без ускорения развёрнутого перехода | — | поймана (`MotionV2ParityTest`) |
+| без `delay` у `@keyframes` | — | поймана |
+| `alternate` не по тем итерациям | — | поймана |
+
+### 9.7 Остаточные ограничения раскладки (измерены, на решение)
+
+| Случай | Chromium | Compose |
+| --- | --- | --- |
+| Переполненная авто-колонка без сжатия, рядом `flex: 1` и блок 20 px в колонке 100 px | блок и растущий элемент на y = 150 | блок на y = 100 высотой 0, растущий на y = 100 |
+| Авто-строка 150 px внутри строки 100 px с `align-items: center` | строка y = −25, h = 150 | y = 0, h = 100: по поперечной оси строки граница не снимается |
+
+Не покрыто и не замерялось: признак заданного размера не передаётся компоненту, который переезжает между потоком и `absolute` по `@media`; корень компонента с `__kilnParent` и зажимом `max-*` в `FlexBox` не получает обёртку; проценты в `padding` корня компонента по-прежнему отбрасываются; `activeLeaving` (`ThreadLocal`) в `KilnBoundaries.kt` нигде не устанавливается.
+
+`PERF-RECOMP totalEvents=6` в `HomePerformanceRegressionTest` (в handoff — 4) получается и со старым рантаймом из `01563db`, то есть изменился до этой задачи.
+
+### 9.8 Прогоны на финальном коде
+
+`PLAYWRIGHT_BROWSERS_PATH=/tmp/kiln04b-playwright`; после этих прогонов менялась только документация.
+
+| Команда | Exit | Время, с |
+| --- | --- | --- |
+| `pnpm install --frozen-lockfile` | 0 | 1 |
+| `pnpm typecheck` | 0 | 1 |
+| `pnpm test` (126 тестов) | 0 | 9 |
+| `pnpm --dir packages/test-harness golden --check` | 0 | 5 |
+| `pnpm --dir packages/test-harness variants --check` | 0 | 32 |
+| `pnpm --dir packages/test-harness focus` / `contracts` / `ui` / `scenario` | 0 | 1 / 3 / 2 / 2 |
+| `pnpm --dir fixtures/web-app build` | 0 | 1 |
+| `./gradlew -p packages/runtime-logic test --no-daemon` | 0 | 7 |
+| `./gradlew -p packages/runtime-compose test --no-daemon --rerun-tasks` (78 тестов; variants parity 947 проверок, до 0,32 dp и 2/255) | 0 | 52 |
+| `./gradlew -p packages/gradle-plugin test --no-daemon` | 0 | 4 |
+| `./gradlew -p fixtures/android-app assembleDebug --no-daemon` | 0 | 16 |
+| `./gradlew -p bench/ui-proto/kiln-home assembleRelease --no-daemon` | 0 | 46 |
+| `pnpm --dir packages/logic run test:diff` | 0 | 21 |
+| `pnpm -r why typescript` и `lightningcss` — пусто | 0 | <1 |
+| `python3 tools/check-spec.py` | 0 | <1 |
+| `python3 tools/check-privacy.py` (по готовому отчёту) | 0 | <1 |
+
+### 9.9 Не сделано и вне объёма
+
+- Всё в [расхождениях, раздел 5](../dev/compose-differences.md#5-записано-kiln-10b-ждёт-решения-владельца), ждёт решения владельца: отрицательный `margin` там, где он не выражается, `overflow-wrap: normal`, `@keyframes` с разными списками `transform` (в том числе они отключают совместимый `transition` того же элемента), прежние строки KILN-10b.
+- Ограничения из 9.7.
+- Скорость Главной, прокрутка третьего ряда, тёплый старт, маска и градиенты — вне задания.
+- Физический ТВ и эмулятор не использовались.
