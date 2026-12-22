@@ -264,6 +264,50 @@ test("KLOG0022 rejects async work in focus/lifecycle handlers and createEffect, 
   assert.match(k22Effect[0].message, /createEffect/);
 });
 
+// KILN-15-R1 P2-4: пропуски и ложные срабатывания KLOG0022.
+
+test("KLOG0022 detects onFocus={asyncFnRef} (ссылка на async-функцию)", context => {
+  const { source, config, out } = prepare(context);
+  writeFileSync(source, [
+    'import { Box, Button } from "@plasma-media/kiln";',
+    'async function load(): Promise<string> { return "x"; }',
+    'export function Home() {',
+    '  return <Box title={"t"}><Button title={"t"} onFocus={load} /></Box>;',
+    '}',
+  ].join("\n"));
+  const res = build({ config, target: "compose", out });
+  const k22 = res.diagnostics.filter(d => d.code === "KLOG0022");
+  assert.equal(k22.length, 1, `ожидался KLOG0022 для onFocus={load}, получено: ${JSON.stringify(res.diagnostics)}`);
+  assert.match(k22[0].message, /onFocus/);
+});
+
+test("KLOG0022 detects call typed Promise<T> | undefined", context => {
+  const { source, config, out } = prepare(context);
+  writeFileSync(source, [
+    'import { Box, Button } from "@plasma-media/kiln";',
+    'function maybeLoad(): Promise<string> | undefined { return undefined; }',
+    'export function Home() {',
+    '  return <Box title={"t"}><Button title={"t"} onFocus={() => { maybeLoad(); }} /></Box>;',
+    '}',
+  ].join("\n"));
+  const res = build({ config, target: "compose", out });
+  const k22 = res.diagnostics.filter(d => d.code === "KLOG0022");
+  assert.equal(k22.length, 1, `ожидался KLOG0022 для вызова Promise<string>|undefined, получено: ${JSON.stringify(res.diagnostics)}`);
+});
+
+test("KLOG0022 does not false-positive on async declaration that is never called", context => {
+  const { source, config, out } = prepare(context);
+  writeFileSync(source, [
+    'import { Box, Button } from "@plasma-media/kiln";',
+    'export function Home() {',
+    '  return <Box title={"t"}><Button title={"t"} onFocus={() => { const f = async () => {}; }} /></Box>;',
+    '}',
+  ].join("\n"));
+  const res = build({ config, target: "compose", out });
+  const k22 = res.diagnostics.filter(d => d.code === "KLOG0022");
+  assert.equal(k22.length, 0, `ложное срабатывание KLOG0022 на необъявленный вызов: ${JSON.stringify(res.diagnostics)}`);
+});
+
 test("timer component emits clearAll-on-unmount cleanup for DOM", context => {
   const { source, config, out } = prepare(context);
   writeFileSync(source, [

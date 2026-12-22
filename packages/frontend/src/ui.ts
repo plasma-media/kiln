@@ -414,21 +414,36 @@ export function lowerUi(
   }
 
   const asyncAttrNames = new Set(["onFocus", "onBlur", "onLoad", "onError"]);
+  // KILN-15-R1 P2-4: юнион-тип (например `Promise<T> | undefined`) не имеет одного
+  // алиас-символа — проверяем каждого компонента юниона.
+  function isPromiseLikeType(type: Type): boolean {
+    if (type.isUnionType()) return type.getTypes().some(isPromiseLikeType);
+    const name = type.getAliasSymbol()?.name ?? type.getSymbol()?.name;
+    return name === "Promise" || name === "PromiseLike";
+  }
   function isAsyncCall(node: ast.CallExpression): boolean {
     const sigs = checker.getTypeAtLocation(node.expression).getCallSignatures();
     if (!sigs.length) return false;
-    const ret = checker.getReturnTypeOfSignature(sigs[0]);
-    const name = ret.getAliasSymbol()?.name ?? ret.getSymbol()?.name;
-    return name === "Promise" || name === "PromiseLike";
+    return isPromiseLikeType(checker.getReturnTypeOfSignature(sigs[0]));
+  }
+  // Ссылка на async-функцию (`onFocus={load}`): тип-функции с Promise-подобным возвратом.
+  function isAsyncFunctionRef(node: ast.Identifier): boolean {
+    const sigs = checker.getTypeAtLocation(node).getCallSignatures();
+    if (!sigs.length) return false;
+    return isPromiseLikeType(checker.getReturnTypeOfSignature(sigs[0]));
   }
   function findAsyncWork(root: ast.Node): ast.Node | undefined {
+    // Сам обработчик/apply — async-функция: это асинхронная работа (истинное срабатывание).
+    if ((ast.isArrowFunction(root) || ast.isFunctionExpression(root)) &&
+        root.modifiers?.some(m => m.kind === ast.SyntaxKind.AsyncKeyword)) {
+      return root;
+    }
+    // KILN-15-R1 P2-4: объявление `const f = async () => {}` без вызова — не работа;
+    // ложное срабатывание убрано. Вызов такой функции ловится через isAsyncCall.
     let found: ast.Node | undefined;
     const walk = (n: ast.Node): void => {
       if (found) return;
-      if (ast.isAwaitExpression(n) ||
-          (ast.isCallExpression(n) && isAsyncCall(n)) ||
-          ((ast.isArrowFunction(n) || ast.isFunctionExpression(n)) &&
-            n.modifiers?.some(m => m.kind === ast.SyntaxKind.AsyncKeyword))) {
+      if (ast.isAwaitExpression(n) || (ast.isCallExpression(n) && isAsyncCall(n))) {
         found = n;
         return;
       }
@@ -479,6 +494,13 @@ export function lowerUi(
       if (attr && asyncAttrNames.has(original(attr.name))) {
         const offender = findAsyncWork(node);
         if (offender) report("KLOG0022", offender, `Async call in ${original(attr.name)} is not supported; use setTimeout or an async onClick handler.`);
+      }
+    }
+    // KILN-15-R1 P2-4: `onFocus={ref}` — ссылка на async-функцию (пропуск).
+    if (ast.isIdentifier(node) && ast.isJsxExpression(node.parent) && ast.isJsxAttribute(node.parent.parent)) {
+      const attr = node.parent.parent;
+      if (asyncAttrNames.has(original(attr.name)) && isAsyncFunctionRef(node)) {
+        report("KLOG0022", node, `Async call in ${original(attr.name)} is not supported; use setTimeout or an async onClick handler.`);
       }
     }
     if (ast.isCallExpression(node) && ast.isIdentifier(node.expression)) {
