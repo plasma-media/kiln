@@ -39,31 +39,54 @@ interface PosterCardProps {
   baseUrl: string;
   item: FixtureItem;
   rowIndex: number;
+  focusedId: string;
   onFocusCard: (itemId: string) => void;
   onRow0PosterLoaded: (itemId: string) => void;
 }
 
 function PosterCard(props: PosterCardProps) {
+  const { t } = useTranslation("home");
   const posterUrl = createMemo(() => resolveFixtureUrl(props.baseUrl, props.item.poster));
+  const backdropUrl = createMemo(() => resolveFixtureUrl(props.baseUrl, props.item.backdrop));
+  const open = createMemo(() => props.focusedId === props.item.id);
 
   return (
     <Button
       id={props.item.id}
-      class={styles.card}
+      class={[styles.card, { [styles.cardOpen]: open() }]}
       onFocus={() => props.onFocusCard(props.item.id)}
       onClick={() => {}}
     >
-      <Box class={styles.poster}>
+      <Box class={[styles.poster, { [styles.posterOpen]: open() }]}>
         <Image
           src={posterUrl()}
           alt={props.item.title}
-          class={styles.posterImage}
+          class={[styles.posterImage, { [styles.posterImageOpen]: open() }]}
           onLoad={() => {
             if (props.rowIndex === 0) {
               props.onRow0PosterLoaded(props.item.id);
             }
           }}
         />
+        <Show when={open()}>
+          <Box class={styles.cardOpenLayer}>
+            <Image src={backdropUrl()} alt="" class={styles.cardBackdrop} />
+            <Box class={styles.cardScrim} />
+            <Box class={styles.cardCaption}>
+              <Text class={styles.cardTitleText}>{props.item.title}</Text>
+              <Box class={styles.cardBadge}>
+                <Box class={styles.badge}>
+                  <Box class={styles.badgeSource}>
+                    <Text class={styles.badgeSourceText}>{t("tmdb")}</Text>
+                  </Box>
+                  <Box class={styles.badgeValue}>
+                    <Text class={styles.badgeValueText}>{formatRating(props.item.rating)}</Text>
+                  </Box>
+                </Box>
+              </Box>
+            </Box>
+          </Box>
+        </Show>
       </Box>
     </Button>
   );
@@ -222,9 +245,9 @@ export function Home(props: HomeProps) {
             direction="vertical"
             items={rows()}
             keyed={(row: FixtureRow) => row.id}
-            estimatedItemSize={284}
+            estimatedItemSize={220}
             overscan={1}
-            prefetch={2}
+            prefetch={1}
           >
             {(row, rowIdx) => (
               <Box id={"row-block-" + row().id} class={styles.rowBlock}>
@@ -235,15 +258,16 @@ export function Home(props: HomeProps) {
                   direction="horizontal"
                   items={row().items}
                   keyed={(item: FixtureItem) => item.id}
-                  itemSize={166}
-                  overscan={2}
-                  prefetch={4}
+                  estimatedItemSize={124}
+                  overscan={7}
+                  prefetch={7}
                 >
                   {(item) => (
                     <PosterCard
                       baseUrl={baseUrl()}
                       item={item()}
                       rowIndex={rowIdx()}
+                      focusedId={focusedId()}
                       onFocusCard={handleFocusCard}
                       onRow0PosterLoaded={handleRow0PosterLoaded}
                     />
