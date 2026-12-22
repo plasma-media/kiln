@@ -652,7 +652,8 @@ export function emitComposeUi(
         const hasMaxCross = parentIsRow ? opts.effMaxHExpr !== null : opts.effMaxWExpr !== null;
         needsInnerClampBox = (hasMaxMain && (s.grow > 0 || s.shrink > 0)) ||
           (hasMaxCross && effectiveAlign === "stretch" && effectiveCrossExpr === null);
-        mainHandledByParent = !needsInnerClampBox && (effectiveMainExpr !== null || s.basis !== null);
+        // Also keep explicit .width/.height when grow == 0 && shrink == 0 so nested FlexBox/Row intrinsicWidth sees fixed child size
+        mainHandledByParent = !needsInnerClampBox && (effectiveMainExpr !== null || s.basis !== null) && (s.grow > 0 || s.shrink > 0);
 
         const flexOps: string[] = [];
         if (s.grow !== 0) flexOps.push(`grow(${ktFloat(s.grow)})`);
@@ -663,8 +664,15 @@ export function emitComposeUi(
           const mainMargin = (mBefore === "0.0" && mAfter === "0.0")
             ? null
             : mBefore === "0.0" ? mAfter : mAfter === "0.0" ? mBefore : `(${mBefore} + ${mAfter})`;
-          const totalBasis = mainMargin ? `(${effectiveMainExpr} + ${mainMargin})` : effectiveMainExpr;
-          if (parentCtx.wraps && ((s.basis?.percent != null) || (parentIsRow ? s.width?.percent != null : s.height?.percent != null)) && opts.densityExpr) {
+          const isNullable = effectiveMainExpr.includes(".kiln");
+          const totalBasis = mainMargin
+            ? (isNullable ? `(${effectiveMainExpr}).kilnAdd(${mainMargin})` : `(${effectiveMainExpr} + ${mainMargin})`)
+            : effectiveMainExpr;
+          const useFloor = parentCtx.wraps && ((s.basis?.percent != null) || (parentIsRow ? s.width?.percent != null : s.height?.percent != null)) && opts.densityExpr;
+          if (isNullable) {
+            const setB = useFloor ? `basis(kilnFloorPxDp(it, ${opts.densityExpr}))` : "basis(it.dp)";
+            flexOps.push(`(${totalBasis})?.let { ${setB} } ?: basis(FlexBasis.Auto)`);
+          } else if (useFloor) {
             flexOps.push(`basis(kilnFloorPxDp(${totalBasis}, ${opts.densityExpr}))`);
           } else {
             flexOps.push(`basis((${totalBasis}).dp)`);
@@ -788,10 +796,10 @@ export function emitComposeUi(
       const pBottom = resolveD(s.padding[2], pW, stW);
       const pLeft = resolveD(s.padding[3], pW, stW);
 
-      const pTopExpr = pTop.num !== null ? ktDouble(Math.max(0, pTop.num)) : pTop.expr ? `(${pTop.expr}).coerceAtLeast(0.0)` : "0.0";
-      const pRightExpr = pRight.num !== null ? ktDouble(Math.max(0, pRight.num)) : pRight.expr ? `(${pRight.expr}).coerceAtLeast(0.0)` : "0.0";
-      const pBottomExpr = pBottom.num !== null ? ktDouble(Math.max(0, pBottom.num)) : pBottom.expr ? `(${pBottom.expr}).coerceAtLeast(0.0)` : "0.0";
-      const pLeftExpr = pLeft.num !== null ? ktDouble(Math.max(0, pLeft.num)) : pLeft.expr ? `(${pLeft.expr}).coerceAtLeast(0.0)` : "0.0";
+      const pTopExpr = pTop.num !== null ? ktDouble(Math.max(0, pTop.num)) : pTop.expr ? `((${pTop.expr}) ?: 0.0).coerceAtLeast(0.0)` : "0.0";
+      const pRightExpr = pRight.num !== null ? ktDouble(Math.max(0, pRight.num)) : pRight.expr ? `((${pRight.expr}) ?: 0.0).coerceAtLeast(0.0)` : "0.0";
+      const pBottomExpr = pBottom.num !== null ? ktDouble(Math.max(0, pBottom.num)) : pBottom.expr ? `((${pBottom.expr}) ?: 0.0).coerceAtLeast(0.0)` : "0.0";
+      const pLeftExpr = pLeft.num !== null ? ktDouble(Math.max(0, pLeft.num)) : pLeft.expr ? `((${pLeft.expr}) ?: 0.0).coerceAtLeast(0.0)` : "0.0";
 
       const edgeHNum = (pLeft.num !== null && pRight.num !== null)
         ? Math.max(0, pLeft.num) + Math.max(0, pRight.num) + s.borderWidths[3] + s.borderWidths[1]
@@ -814,9 +822,7 @@ export function emitComposeUi(
         if (raw === null) return { expr: null, num: null };
         const edge = horiz ? edgeHExpr : edgeVExpr;
         return {
-          expr: s.boxSizing === "content-box"
-            ? `((${raw}).coerceAtLeast(0.0) + ${edge})`
-            : `kotlin.math.max(${raw}, ${edge})`,
+          expr: `(${raw}).kilnOuter(${s.boxSizing === "content-box"}, ${edge})`,
           num: null,
         };
       };
@@ -824,22 +830,22 @@ export function emitComposeUi(
       const rawMinW = resolveOuter(s.minWidth, true);
       const rawMaxW = resolveOuter(s.maxWidth, true);
       const effMinWNum = rawMinW.num !== null && edgeHNum !== null ? Math.max(rawMinW.num, edgeHNum) : null;
-      const effMinWExpr = effMinWNum !== null ? ktDouble(effMinWNum) : rawMinW.expr ? `kotlin.math.max(${rawMinW.expr}, ${edgeHExpr})` : null;
+      const effMinWExpr = effMinWNum !== null ? ktDouble(effMinWNum) : rawMinW.expr ? `(${rawMinW.expr})?.let { kotlin.math.max(it, ${edgeHExpr}) }` : null;
       const effMaxWNum = rawMaxW.num !== null && (effMinWNum !== null || edgeHNum !== null)
         ? Math.max(rawMaxW.num, effMinWNum ?? edgeHNum!)
         : null;
       const effMaxWExpr = effMaxWNum !== null ? ktDouble(effMaxWNum)
-        : rawMaxW.expr ? `kotlin.math.max(${rawMaxW.expr}, ${effMinWExpr ?? edgeHExpr})` : null;
+        : rawMaxW.expr ? `(${rawMaxW.expr})?.let { kotlin.math.max(it, (${effMinWExpr ?? edgeHExpr}) ?: ${edgeHExpr}) }` : null;
 
       const rawMinH = resolveOuter(s.minHeight, false);
       const rawMaxH = resolveOuter(s.maxHeight, false);
       const effMinHNum = rawMinH.num !== null && edgeVNum !== null ? Math.max(rawMinH.num, edgeVNum) : null;
-      const effMinHExpr = effMinHNum !== null ? ktDouble(effMinHNum) : rawMinH.expr ? `kotlin.math.max(${rawMinH.expr}, ${edgeVExpr})` : null;
+      const effMinHExpr = effMinHNum !== null ? ktDouble(effMinHNum) : rawMinH.expr ? `(${rawMinH.expr})?.let { kotlin.math.max(it, ${edgeVExpr}) }` : null;
       const effMaxHNum = rawMaxH.num !== null && (effMinHNum !== null || edgeVNum !== null)
         ? Math.max(rawMaxH.num, effMinHNum ?? edgeVNum!)
         : null;
       const effMaxHExpr = effMaxHNum !== null ? ktDouble(effMaxHNum)
-        : rawMaxH.expr ? `kotlin.math.max(${rawMaxH.expr}, ${effMinHExpr ?? edgeVExpr})` : null;
+        : rawMaxH.expr ? `(${rawMaxH.expr})?.let { kotlin.math.max(it, (${effMinHExpr ?? edgeVExpr}) ?: ${edgeVExpr}) }` : null;
 
       let wObj = resolveOuter(s.width, true);
       let hObj = resolveOuter(s.height, false);
@@ -858,9 +864,7 @@ export function emitComposeUi(
           if (mxNum !== null) v = Math.min(v, mxNum);
           return { expr: ktDouble(v), num: v };
         }
-        const lo = mnExpr ?? edgeE;
-        const hi = mxExpr ?? "Double.POSITIVE_INFINITY";
-        return { expr: `(${obj.expr}).coerceIn(${lo}, ${hi})`, num: null };
+        return { expr: `(${obj.expr}).kilnClamp(${mnExpr ?? "null"}, ${mxExpr ?? "null"}, ${edgeE})`, num: null };
       };
       wObj = clampObj(wObj, effMinWNum, effMinWExpr, effMaxWNum, effMaxWExpr, edgeHNum, edgeHExpr);
       hObj = clampObj(hObj, effMinHNum, effMinHExpr, effMaxHNum, effMaxHExpr, edgeVNum, edgeVExpr);
@@ -874,9 +878,7 @@ export function emitComposeUi(
             const h = s.boxSizing === "border-box" ? Math.max(rawH, edgeVNum) : Math.max(0, rawH) + edgeVNum;
             hObj = clampObj({ expr: ktDouble(h), num: h }, effMinHNum, effMinHExpr, effMaxHNum, effMaxHExpr, edgeVNum, edgeVExpr);
           } else {
-            const innerW = s.boxSizing === "border-box" ? wObj.expr : `(${wObj.expr} - ${edgeHExpr}).coerceAtLeast(0.0)`;
-            const rawH = `(${innerW} / ${ktDouble(s.aspectRatio)})`;
-            const hExpr = s.boxSizing === "border-box" ? `kotlin.math.max(${rawH}, ${edgeVExpr})` : `((${rawH}).coerceAtLeast(0.0) + ${edgeVExpr})`;
+            const hExpr = `(${wObj.expr}).kilnRatio(${ktDouble(s.aspectRatio)}, false, ${s.boxSizing === "content-box"}, ${edgeVExpr}, ${edgeHExpr})`;
             hObj = clampObj({ expr: hExpr, num: null }, effMinHNum, effMinHExpr, effMaxHNum, effMaxHExpr, edgeVNum, edgeVExpr);
           }
         } else if (hObj.expr !== null && wObj.expr === null) {
@@ -886,9 +888,7 @@ export function emitComposeUi(
             const w = s.boxSizing === "border-box" ? Math.max(rawW, edgeHNum) : Math.max(0, rawW) + edgeHNum;
             wObj = clampObj({ expr: ktDouble(w), num: w }, effMinWNum, effMinWExpr, effMaxWNum, effMaxWExpr, edgeHNum, edgeHExpr);
           } else {
-            const innerH = s.boxSizing === "border-box" ? hObj.expr : `(${hObj.expr} - ${edgeVExpr}).coerceAtLeast(0.0)`;
-            const rawW = `(${innerH} * ${ktDouble(s.aspectRatio)})`;
-            const wExpr = s.boxSizing === "border-box" ? `kotlin.math.max(${rawW}, ${edgeHExpr})` : `((${rawW}).coerceAtLeast(0.0) + ${edgeHExpr})`;
+            const wExpr = `(${hObj.expr}).kilnRatio(${ktDouble(s.aspectRatio)}, true, ${s.boxSizing === "content-box"}, ${edgeHExpr}, ${edgeVExpr})`;
             wObj = clampObj({ expr: wExpr, num: null }, effMinWNum, effMinWExpr, effMaxWNum, effMaxWExpr, edgeHNum, edgeHExpr);
           }
         }
@@ -899,20 +899,25 @@ export function emitComposeUi(
       const mRight = resolveD(s.margin[1], pW, stW);
       const mBottom = resolveD(s.margin[2], pW, stW);
       const mLeft = resolveD(s.margin[3], pW, stW);
-      const mTopExpr = mTop.num !== null ? ktDouble(Math.max(0, mTop.num)) : mTop.expr ? `(${mTop.expr}).coerceAtLeast(0.0)` : "0.0";
-      const mRightExpr = mRight.num !== null ? ktDouble(Math.max(0, mRight.num)) : mRight.expr ? `(${mRight.expr}).coerceAtLeast(0.0)` : "0.0";
-      const mBottomExpr = mBottom.num !== null ? ktDouble(Math.max(0, mBottom.num)) : mBottom.expr ? `(${mBottom.expr}).coerceAtLeast(0.0)` : "0.0";
-      const mLeftExpr = mLeft.num !== null ? ktDouble(Math.max(0, mLeft.num)) : mLeft.expr ? `(${mLeft.expr}).coerceAtLeast(0.0)` : "0.0";
+      const mTopExpr = mTop.num !== null ? ktDouble(Math.max(0, mTop.num)) : mTop.expr ? `((${mTop.expr}) ?: 0.0).coerceAtLeast(0.0)` : "0.0";
+      const mRightExpr = mRight.num !== null ? ktDouble(Math.max(0, mRight.num)) : mRight.expr ? `((${mRight.expr}) ?: 0.0).coerceAtLeast(0.0)` : "0.0";
+      const mBottomExpr = mBottom.num !== null ? ktDouble(Math.max(0, mBottom.num)) : mBottom.expr ? `((${mBottom.expr}) ?: 0.0).coerceAtLeast(0.0)` : "0.0";
+      const mLeftExpr = mLeft.num !== null ? ktDouble(Math.max(0, mLeft.num)) : mLeft.expr ? `((${mLeft.expr}) ?: 0.0).coerceAtLeast(0.0)` : "0.0";
 
       // flex-basis
       const basisRes = resolveD(s.basis, parentCtx.isRow ? pW : pH, parentCtx.isRow ? stW : stH);
       let resolvedBasisExpr: string | null = null;
       if (basisRes.expr !== null) {
         const extra = s.boxSizing === "content-box" ? (parentCtx.isRow ? edgeHExpr : edgeVExpr) : "0.0";
-        const b = extra === "0.0" ? `(${basisRes.expr}).coerceAtLeast(0.0)` : `((${basisRes.expr}).coerceAtLeast(0.0) + ${extra})`;
+        const isNull = basisRes.expr.includes(".kiln");
+        const b = isNull
+          ? `(${basisRes.expr}).kilnOuter(${s.boxSizing === "content-box"}, ${extra})`
+          : extra === "0.0" ? `(${basisRes.expr}).coerceAtLeast(0.0)` : `((${basisRes.expr}).coerceAtLeast(0.0) + ${extra})`;
         const mn = parentCtx.isRow ? effMinWExpr : effMinHExpr;
         const mx = parentCtx.isRow ? effMaxWExpr : effMaxHExpr;
-        resolvedBasisExpr = (mn || mx) ? `(${b}).coerceIn(${mn ?? "0.0"}, ${mx ?? "Double.POSITIVE_INFINITY"})` : b;
+        resolvedBasisExpr = (mn || mx)
+          ? (isNull ? `(${b}).kilnClamp(${mn ?? "null"}, ${mx ?? "null"}, 0.0)` : `(${b}).coerceIn(${mn ?? "0.0"}, ${mx ?? "Double.POSITIVE_INFINITY"})`)
+          : b;
       }
 
       // Own definite content-box sizes for passing down to children
@@ -924,20 +929,20 @@ export function emitComposeUi(
         ownStaticW = Math.max(0, wObj.num - edgeHNum);
         ownBasisWExpr = ktDouble(ownStaticW);
       } else if (wObj.expr !== null) {
-        ownBasisWExpr = `(${wObj.expr} - ${edgeHExpr}).coerceAtLeast(0.0)`;
+        ownBasisWExpr = `(${wObj.expr}).kilnSub(${edgeHExpr})`;
       } else if (isParentFlex && s.position !== "absolute" && !parentCtx.isRow && effectiveAlign === "stretch" && pW !== null) {
         if (stW !== null && mLeft.num !== null && mRight.num !== null && edgeHNum !== null) {
           ownStaticW = Math.max(0, stW - mLeft.num - mRight.num - edgeHNum);
           ownBasisWExpr = ktDouble(ownStaticW);
         } else {
-          ownBasisWExpr = `(${pW} - ${mLeftExpr} - ${mRightExpr} - ${edgeHExpr}).coerceAtLeast(0.0)`;
+          ownBasisWExpr = `(${pW}).kilnSub(${mLeftExpr} + ${mRightExpr} + ${edgeHExpr})`;
         }
       } else if (isRoot && s.width === null && s.display !== "inline-flex" && s.display !== "inline-block" && pW !== null) {
         if (stW !== null && edgeHNum !== null) {
           ownStaticW = Math.max(0, stW - edgeHNum);
           ownBasisWExpr = ktDouble(ownStaticW);
         } else {
-          ownBasisWExpr = `(${pW} - ${edgeHExpr}).coerceAtLeast(0.0)`;
+          ownBasisWExpr = `(${pW}).kilnSub(${edgeHExpr})`;
         }
       }
 
@@ -947,13 +952,13 @@ export function emitComposeUi(
         ownStaticH = Math.max(0, hObj.num - edgeVNum);
         ownBasisHExpr = ktDouble(ownStaticH);
       } else if (hObj.expr !== null) {
-        ownBasisHExpr = `(${hObj.expr} - ${edgeVExpr}).coerceAtLeast(0.0)`;
+        ownBasisHExpr = `(${hObj.expr}).kilnSub(${edgeVExpr})`;
       } else if (isParentFlex && s.position !== "absolute" && parentCtx.isRow && effectiveAlign === "stretch" && pH !== null) {
         if (stH !== null && mTop.num !== null && mBottom.num !== null && edgeVNum !== null) {
           ownStaticH = Math.max(0, stH - mTop.num - mBottom.num - edgeVNum);
           ownBasisHExpr = ktDouble(ownStaticH);
         } else {
-          ownBasisHExpr = `(${pH} - ${mTopExpr} - ${mBottomExpr} - ${edgeVExpr}).coerceAtLeast(0.0)`;
+          ownBasisHExpr = `(${pH}).kilnSub(${mTopExpr} + ${mBottomExpr} + ${edgeVExpr})`;
         }
       }
 
@@ -1008,8 +1013,10 @@ export function emitComposeUi(
       opts: {
         isComponentRoot?: boolean;
         rootModifierExpr?: string;
-        absStretchW?: boolean;
-        absStretchH?: boolean;
+        absStretchW?: boolean | string;
+        absStretchH?: boolean | string;
+        absRatioWExpr?: string;
+        absRatioHExpr?: string;
       } = {},
     ) {
       if (node.kind === "fragment") {
@@ -1062,8 +1069,9 @@ export function emitComposeUi(
             if (simple) {
               callModExpr = `Modifier${simple.mod}`;
             } else {
-              emitAbsoluteWrapper(node, s, indent, parentCtx, (wStretch, hStretch) => {
-                emitComponentInvoke(node, targetComp, pkg, slot, indent + "    ", "Modifier", wStretch, hStretch);
+              emitAbsoluteWrapper(node, s, indent, parentCtx, (swExpr, shExpr, rwExpr, rhExpr) => {
+                void swExpr; void shExpr; void rwExpr; void rhExpr;
+                emitComponentInvoke(node, targetComp, pkg, slot, indent + "    ", "Modifier", false, false);
               });
               return;
             }
@@ -1283,7 +1291,7 @@ export function emitComposeUi(
       s: ResolvedElementStyle,
       indent: string,
       parentCtx: ParentLayoutContext,
-      renderInner: (stretchW: boolean, stretchH: boolean) => void,
+      renderInner: (stretchWExpr: string, stretchHExpr: string, ratioWExpr: string, ratioHExpr: string) => void,
     ) {
       const pW = parentCtx.basisWExpr;
       const pH = parentCtx.basisHExpr;
@@ -1322,13 +1330,9 @@ export function emitComposeUi(
 
       const swVar = next("__kiln_sw_");
       const shVar = next("__kiln_sh_");
-      line(indent, `KilnAbsoluteSlot(${args.join(", ")}) { ${swVar}, ${shVar} ->`, node.span);
-      // We pass stretch flags via runtime booleans only when needed; for static dual-inset we know statically
-      void swVar;
-      void shVar;
-      const dualX = left !== null && right !== null && explicitW === null;
-      const dualY = top !== null && bottom !== null && explicitH === null;
-      renderInner(dualX, dualY);
+      const ratioArg = s.aspectRatio !== null ? `, aspectRatio = ${ktDouble(s.aspectRatio)}` : "";
+      line(indent, `KilnAbsoluteSlot(${args.join(", ")}${ratioArg}) { ${swVar}, ${shVar}, __kiln_rw, __kiln_rh ->`, node.span);
+      renderInner(swVar, shVar, "__kiln_rw", "__kiln_rh");
       line(indent, "}");
     }
 
@@ -1339,8 +1343,10 @@ export function emitComposeUi(
       opts: {
         isComponentRoot?: boolean;
         rootModifierExpr?: string;
-        absStretchW?: boolean;
-        absStretchH?: boolean;
+        absStretchW?: boolean | string;
+        absStretchH?: boolean | string;
+        absRatioWExpr?: string;
+        absRatioHExpr?: string;
       } = {},
     ) {
       const cls = collectClassScoped(node.attributes.class, css);
@@ -1362,8 +1368,8 @@ export function emitComposeUi(
 
       // Handle position: absolute inside parent Box (unless component root where caller handled it)
       let absSimpleMod = "";
-      let absStretchW = opts.absStretchW ?? false;
-      let absStretchH = opts.absStretchH ?? false;
+      let absStretchW: boolean | string = opts.absStretchW ?? false;
+      let absStretchH: boolean | string = opts.absStretchH ?? false;
       if (s.position === "absolute" && parentCtx.kind === "box" && !opts.isComponentRoot) {
         const simple = trySimpleAbsoluteModifier(s, parentCtx);
         if (simple) {
@@ -1371,10 +1377,12 @@ export function emitComposeUi(
           absStretchW = simple.stretchW;
           absStretchH = simple.stretchH;
         } else {
-          emitAbsoluteWrapper(node, s, indent, parentCtx, (sw, sh) => {
+          emitAbsoluteWrapper(node, s, indent, parentCtx, (swExpr, shExpr, rwExpr, rhExpr) => {
             emitPrimitiveNode(node, indent + "    ", { ...defaultRootContext(), basisWExpr: parentCtx.basisWExpr, basisHExpr: parentCtx.basisHExpr, staticW: parentCtx.staticW, staticH: parentCtx.staticH }, {
-              absStretchW: sw,
-              absStretchH: sh,
+              absStretchW: swExpr,
+              absStretchH: shExpr,
+              absRatioWExpr: s.aspectRatio !== null ? rwExpr : undefined,
+              absRatioHExpr: s.aspectRatio !== null ? rhExpr : undefined,
             });
           });
           return;
@@ -1642,13 +1650,23 @@ export function emitComposeUi(
         if (condVars.length === 1 && condAltStyle?.width?.percent === null && s.width?.percent === null && condAltStyle.width.dp !== s.width.dp) {
           boxMod += `.width(if (${condVars[0].varName}) ${ktDp(condAltStyle.width.dp)} else ${ktDp(s.width.dp)})`;
         } else if (wForMain !== null) {
-          if (densityExpr && parentIsRow && ((s.basis?.percent != null) || (s.width?.percent != null))) {
+          const isNull = wForMain.includes(".kiln");
+          const useFloor = densityExpr && parentIsRow && ((s.basis?.percent != null) || (s.width?.percent != null));
+          if (isNull) {
+            boxMod += useFloor
+              ? `.let { __m -> (${wForMain})?.let { __m.width(kilnFloorPxDp(it, ${densityExpr})) } ?: __m }`
+              : `.let { __m -> (${wForMain})?.let { __m.width(it.dp) } ?: __m }`;
+          } else if (useFloor) {
             boxMod += `.width(kilnFloorPxDp(${wForMain}, ${densityExpr}))`;
           } else {
             boxMod += `.width((${wForMain}).dp)`;
           }
-        } else if (absStretchW) {
+        } else if (opts.absRatioWExpr) {
+          boxMod += `.let { __m -> ${opts.absRatioWExpr}?.let { __m.width(it.dp) } ?: if (${typeof absStretchW === "string" ? absStretchW : String(absStretchW)}) __m.fillMaxWidth() else __m }`;
+        } else if (absStretchW === true) {
           if (!boxMod.includes(".matchParentSize()") && !boxMod.includes(".fillMaxWidth()")) boxMod += ".fillMaxWidth()";
+        } else if (typeof absStretchW === "string") {
+          boxMod += `.let { __m -> if (${absStretchW}) __m.fillMaxWidth() else __m }`;
         } else if (scopeRes.crossStretchViaModifier && !parentIsRow) {
           if (dims.effMinWExpr || dims.effMaxWExpr) {
             boxMod += `.widthIn(min = ${dims.effMinWExpr ? `(${dims.effMinWExpr}).dp` : "Dp.Unspecified"}, max = ${dims.effMaxWExpr ? `(${dims.effMaxWExpr}).dp` : "Dp.Unspecified"})`;
@@ -1666,13 +1684,23 @@ export function emitComposeUi(
         if (condVars.length === 1 && condAltStyle?.height?.percent === null && s.height?.percent === null && condAltStyle.height.dp !== s.height.dp) {
           boxMod += `.height(if (${condVars[0].varName}) ${ktDp(condAltStyle.height.dp)} else ${ktDp(s.height.dp)})`;
         } else if (hForMain !== null) {
-          if (densityExpr && !parentIsRow && ((s.basis?.percent != null) || (s.height?.percent != null))) {
+          const isNull = hForMain.includes(".kiln");
+          const useFloor = densityExpr && !parentIsRow && ((s.basis?.percent != null) || (s.height?.percent != null));
+          if (isNull) {
+            boxMod += useFloor
+              ? `.let { __m -> (${hForMain})?.let { __m.height(kilnFloorPxDp(it, ${densityExpr})) } ?: __m }`
+              : `.let { __m -> (${hForMain})?.let { __m.height(it.dp) } ?: __m }`;
+          } else if (useFloor) {
             boxMod += `.height(kilnFloorPxDp(${hForMain}, ${densityExpr}))`;
           } else {
             boxMod += `.height((${hForMain}).dp)`;
           }
-        } else if (absStretchH) {
+        } else if (opts.absRatioHExpr) {
+          boxMod += `.let { __m -> ${opts.absRatioHExpr}?.let { __m.height(it.dp) } ?: if (${typeof absStretchH === "string" ? absStretchH : String(absStretchH)}) __m.fillMaxHeight() else __m }`;
+        } else if (absStretchH === true) {
           if (!boxMod.includes(".matchParentSize()") && !boxMod.includes(".fillMaxHeight()")) boxMod += ".fillMaxHeight()";
+        } else if (typeof absStretchH === "string") {
+          boxMod += `.let { __m -> if (${absStretchH}) __m.fillMaxHeight() else __m }`;
         } else if (scopeRes.crossStretchViaModifier && parentIsRow) {
           if (dims.effMinHExpr || dims.effMaxHExpr) {
             boxMod += `.heightIn(min = ${dims.effMinHExpr ? `(${dims.effMinHExpr}).dp` : "Dp.Unspecified"}, max = ${dims.effMaxHExpr ? `(${dims.effMaxHExpr}).dp` : "Dp.Unspecified"})`;
@@ -1682,12 +1710,16 @@ export function emitComposeUi(
       }
 
       if (dims.effMinWExpr || dims.effMaxWExpr) {
-        boxMod += `.widthIn(min = ${dims.effMinWExpr ? `(${dims.effMinWExpr}).dp` : "Dp.Unspecified"}, max = ${dims.effMaxWExpr ? `(${dims.effMaxWExpr}).dp` : "Dp.Unspecified"})`;
+        const mnDp = dims.effMinWExpr ? `(${dims.effMinWExpr})?.dp ?: Dp.Unspecified` : "Dp.Unspecified";
+        const mxDp = dims.effMaxWExpr ? `(${dims.effMaxWExpr})?.dp ?: Dp.Unspecified` : "Dp.Unspecified";
+        boxMod += `.widthIn(min = ${mnDp}, max = ${mxDp})`;
       }
       if (dims.effMinHExpr || dims.effMaxHExpr) {
-        boxMod += `.heightIn(min = ${dims.effMinHExpr ? `(${dims.effMinHExpr}).dp` : "Dp.Unspecified"}, max = ${dims.effMaxHExpr ? `(${dims.effMaxHExpr}).dp` : "Dp.Unspecified"})`;
+        const mnDp = dims.effMinHExpr ? `(${dims.effMinHExpr})?.dp ?: Dp.Unspecified` : "Dp.Unspecified";
+        const mxDp = dims.effMaxHExpr ? `(${dims.effMaxHExpr})?.dp ?: Dp.Unspecified` : "Dp.Unspecified";
+        boxMod += `.heightIn(min = ${mnDp}, max = ${mxDp})`;
       }
-      if (s.aspectRatio !== null && dims.resolvedWExpr === null && dims.resolvedHExpr === null) {
+      if (s.aspectRatio !== null && dims.resolvedWExpr === null && dims.resolvedHExpr === null && !opts.absRatioWExpr && !opts.absRatioHExpr) {
         boxMod += `.aspectRatio(${ktFloat(s.aspectRatio)})`;
       }
 
@@ -1871,7 +1903,15 @@ export function emitComposeUi(
           node.children, css, ownSheets, keyframes, compMeta,
         );
         const thisIsRow = s.direction === "row";
-        const hasDefiniteCross = thisIsRow ? (dims.ownBasisHExpr !== null) : (dims.ownBasisWExpr !== null);
+        // Rule C: BoxWithConstraints ONLY when direct children use %/calc whose basis isn't already known statically
+        const needsBwc = childUsesPercent &&
+          (dims.ownStaticW === null || dims.ownStaticH === null) &&
+          parentCtx.kind !== "flexbox";
+        // Root block/flex Column (width: auto, not inline-flex) fills viewport width -> definite cross width!
+        const rootFillsCrossW = isRoot && !thisIsRow && s.width === null && s.display !== "inline-flex" && s.display !== "inline-block";
+        const hasDefiniteCross = thisIsRow
+          ? (dims.ownBasisHExpr !== null)
+          : (dims.ownBasisWExpr !== null || rootFillsCrossW || needsBwc);
         const decision = pickStockContainer(variants, parentCtx, flowSummaries, isRoot, hasDefiniteCross);
 
         const isScroll = node.name === "Scroll";
@@ -1881,11 +1921,6 @@ export function emitComposeUi(
         const scrollSuffix = isScroll
           ? (scrollHoriz ? ".horizontalScroll(rememberScrollState())" : ".verticalScroll(rememberScrollState())")
           : "";
-
-        // Rule C: BoxWithConstraints ONLY when direct children use %/calc whose basis isn't already known statically
-        const needsBwc = childUsesPercent &&
-          (dims.ownStaticW === null || dims.ownStaticH === null) &&
-          parentCtx.kind !== "flexbox";
 
         const emitContainerBody = (
           innerIndent: string,
@@ -1905,7 +1940,7 @@ export function emitComposeUi(
 
           const makeChildCtx = (kind: ContainerKind, singleFlexMax: boolean): ParentLayoutContext => ({
             kind,
-            isRow: kind === "row" || (kind === "flexbox" && thisIsRow),
+            isRow: thisIsRow,
             wraps: kind === "flexbox" && s.wrap,
             alignItems: s.alignItems,
             justifyContent: s.justifyContent,

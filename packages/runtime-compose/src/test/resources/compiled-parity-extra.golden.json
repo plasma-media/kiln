@@ -1,0 +1,884 @@
+{
+  "chromium": "145.0.7632.6",
+  "fixtures": [
+    {
+      "name": "real-title-flex1-min0-ellipsis",
+      "viewport": [
+        480,
+        200
+      ],
+      "root": {
+        "id": "row",
+        "style": {
+          "width": "320px",
+          "align-items": "center",
+          "column-gap": "12px"
+        },
+        "children": [
+          {
+            "id": "title",
+            "style": {
+              "display": "block",
+              "flex-grow": "1",
+              "flex-shrink": "1",
+              "flex-basis": "0%",
+              "min-width": "0",
+              "overflow": "hidden"
+            },
+            "text": {
+              "value": "The Lord of the Rings: The Fellowship of the Ring Extended Edition",
+              "size": 18,
+              "lineHeight": 24,
+              "weight": 600,
+              "whiteSpace": "nowrap",
+              "ellipsis": true
+            }
+          },
+          {
+            "id": "badge",
+            "style": {
+              "width": "64px",
+              "height": "24px",
+              "flex-shrink": "0"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "real-title-flex1-overflow-hidden",
+      "viewport": [
+        480,
+        200
+      ],
+      "root": {
+        "id": "row",
+        "style": {
+          "width": "320px",
+          "align-items": "center",
+          "column-gap": "12px"
+        },
+        "children": [
+          {
+            "id": "title",
+            "style": {
+              "display": "block",
+              "flex-grow": "1",
+              "flex-shrink": "1",
+              "flex-basis": "0%",
+              "overflow": "hidden"
+            },
+            "text": {
+              "value": "The Lord of the Rings: The Fellowship of the Ring Extended Edition",
+              "size": 18,
+              "lineHeight": 24,
+              "weight": 600,
+              "whiteSpace": "nowrap",
+              "ellipsis": true
+            }
+          },
+          {
+            "id": "badge",
+            "style": {
+              "width": "64px",
+              "height": "24px",
+              "flex-shrink": "0"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "real-two-texts-row",
+      "viewport": [
+        480,
+        200
+      ],
+      "root": {
+        "id": "row",
+        "style": {
+          "width": "320px",
+          "align-items": "baseline",
+          "column-gap": "12px"
+        },
+        "children": [
+          {
+            "id": "left",
+            "style": {
+              "display": "block",
+              "flex-grow": "1",
+              "flex-shrink": "1",
+              "flex-basis": "0%",
+              "min-width": "0",
+              "overflow": "hidden"
+            },
+            "text": {
+              "value": "Blade Runner 2049 Director's Cut UHD",
+              "size": 16,
+              "lineHeight": 22,
+              "weight": 600,
+              "whiteSpace": "nowrap",
+              "ellipsis": true
+            }
+          },
+          {
+            "id": "right",
+            "style": {
+              "display": "block",
+              "flex-shrink": "0"
+            },
+            "text": {
+              "value": "2h 44m · 4K",
+              "size": 13,
+              "lineHeight": 18,
+              "weight": 400,
+              "whiteSpace": "nowrap"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "real-text-flex1-max-width",
+      "viewport": [
+        540,
+        200
+      ],
+      "root": {
+        "id": "row",
+        "style": {
+          "width": "480px",
+          "align-items": "start",
+          "column-gap": "16px"
+        },
+        "children": [
+          {
+            "id": "body",
+            "style": {
+              "display": "block",
+              "flex-grow": "1",
+              "flex-shrink": "1",
+              "flex-basis": "0%",
+              "max-width": "240px"
+            },
+            "text": {
+              "value": "Watch movies and series in 4K HDR with instant resume across TV and phone.",
+              "size": 16,
+              "lineHeight": 22,
+              "weight": 400,
+              "whiteSpace": "normal"
+            }
+          },
+          {
+            "id": "action",
+            "style": {
+              "width": "100px",
+              "height": "40px",
+              "flex-shrink": "0"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "real-wrapping-chips",
+      "viewport": [
+        480,
+        200
+      ],
+      "root": {
+        "id": "chips",
+        "style": {
+          "width": "320px",
+          "flex-wrap": "wrap",
+          "row-gap": "8px",
+          "column-gap": "8px"
+        },
+        "children": [
+          {
+            "id": "chip0",
+            "style": {
+              "padding-top": "4px",
+              "padding-bottom": "4px",
+              "padding-left": "12px",
+              "padding-right": "12px"
+            },
+            "text": {
+              "value": "Action",
+              "size": 13,
+              "lineHeight": 18,
+              "weight": 500,
+              "whiteSpace": "nowrap"
+            }
+          },
+          {
+            "id": "chip1",
+            "style": {
+              "padding-top": "4px",
+              "padding-bottom": "4px",
+              "padding-left": "12px",
+              "padding-right": "12px"
+            },
+            "text": {
+              "value": "Science Fiction",
+              "size": 13,
+              "lineHeight": 18,
+              "weight": 500,
+              "whiteSpace": "nowrap"
+            }
+          },
+          {
+            "id": "chip2",
+            "style": {
+              "padding-top": "4px",
+              "padding-bottom": "4px",
+              "padding-left": "12px",
+              "padding-right": "12px"
+            },
+            "text": {
+              "value": "4K HDR",
+              "size": 13,
+              "lineHeight": 18,
+              "weight": 500,
+              "whiteSpace": "nowrap"
+            }
+          },
+          {
+            "id": "chip3",
+            "style": {
+              "padding-top": "4px",
+              "padding-bottom": "4px",
+              "padding-left": "12px",
+              "padding-right": "12px"
+            },
+            "text": {
+              "value": "Dolby Atmos",
+              "size": 13,
+              "lineHeight": 18,
+              "weight": 500,
+              "whiteSpace": "nowrap"
+            }
+          },
+          {
+            "id": "chip4",
+            "style": {
+              "padding-top": "4px",
+              "padding-bottom": "4px",
+              "padding-left": "12px",
+              "padding-right": "12px"
+            },
+            "text": {
+              "value": "2026",
+              "size": 13,
+              "lineHeight": 18,
+              "weight": 500,
+              "whiteSpace": "nowrap"
+            }
+          },
+          {
+            "id": "chip5",
+            "style": {
+              "padding-top": "4px",
+              "padding-bottom": "4px",
+              "padding-left": "12px",
+              "padding-right": "12px"
+            },
+            "text": {
+              "value": "Director's Cut",
+              "size": 13,
+              "lineHeight": 18,
+              "weight": 500,
+              "whiteSpace": "nowrap"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "real-card-aspect-ratio",
+      "viewport": [
+        540,
+        320
+      ],
+      "root": {
+        "id": "row",
+        "style": {
+          "width": "480px",
+          "align-items": "start",
+          "column-gap": "16px"
+        },
+        "children": [
+          {
+            "id": "poster",
+            "style": {
+              "width": "150px",
+              "aspect-ratio": "2 / 3",
+              "position": "relative",
+              "overflow": "hidden",
+              "flex-shrink": "0"
+            },
+            "children": [
+              {
+                "id": "caption",
+                "style": {
+                  "display": "block",
+                  "position": "absolute",
+                  "left": "8px",
+                  "right": "8px",
+                  "bottom": "8px"
+                },
+                "text": {
+                  "value": "Dune: Part Two",
+                  "size": 12,
+                  "lineHeight": 16,
+                  "weight": 700,
+                  "whiteSpace": "nowrap",
+                  "ellipsis": true
+                }
+              }
+            ]
+          },
+          {
+            "id": "backdrop",
+            "style": {
+              "width": "calc(50% - 8px)",
+              "aspect-ratio": "16 / 9",
+              "position": "relative",
+              "overflow": "hidden",
+              "flex-shrink": "0"
+            },
+            "children": [
+              {
+                "id": "playBadge",
+                "style": {
+                  "position": "absolute",
+                  "right": "10px",
+                  "bottom": "10px",
+                  "width": "36px",
+                  "height": "36px"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "sym-auto-row-two-long-texts",
+      "viewport": [
+        320,
+        200
+      ],
+      "root": {
+        "id": "outer",
+        "style": {
+          "width": "260px",
+          "flex-direction": "column"
+        },
+        "children": [
+          {
+            "id": "row",
+            "style": {
+              "flex-direction": "row",
+              "align-items": "start",
+              "column-gap": "12px"
+            },
+            "children": [
+              {
+                "id": "left",
+                "style": {
+                  "display": "block"
+                },
+                "text": {
+                  "value": "Interstellar IMAX Edition with Director Commentary",
+                  "size": 14,
+                  "lineHeight": 20,
+                  "weight": 500,
+                  "whiteSpace": "normal"
+                }
+              },
+              {
+                "id": "right",
+                "style": {
+                  "display": "block"
+                },
+                "text": {
+                  "value": "Available in Dolby Vision and Atmos HDR",
+                  "size": 14,
+                  "lineHeight": 20,
+                  "weight": 400,
+                  "whiteSpace": "normal"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "sym-pct-row-fixed-360",
+      "viewport": [
+        360,
+        200
+      ],
+      "root": {
+        "id": "page",
+        "style": {
+          "width": "360px",
+          "padding-left": "16px",
+          "padding-right": "16px",
+          "flex-direction": "column"
+        },
+        "children": [
+          {
+            "id": "row",
+            "style": {
+              "width": "100%",
+              "flex-direction": "row",
+              "column-gap": "12px",
+              "align-items": "start"
+            },
+            "children": [
+              {
+                "id": "a",
+                "style": {
+                  "width": "120px",
+                  "height": "40px",
+                  "flex-shrink": "0"
+                }
+              },
+              {
+                "id": "b",
+                "style": {
+                  "width": "120px",
+                  "height": "40px",
+                  "flex-shrink": "0"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "sym-pct-row-fixed-411",
+      "viewport": [
+        411,
+        200
+      ],
+      "root": {
+        "id": "page",
+        "style": {
+          "width": "411px",
+          "padding-left": "16px",
+          "padding-right": "16px",
+          "flex-direction": "column"
+        },
+        "children": [
+          {
+            "id": "row",
+            "style": {
+              "width": "100%",
+              "flex-direction": "row",
+              "column-gap": "12px",
+              "align-items": "start"
+            },
+            "children": [
+              {
+                "id": "a",
+                "style": {
+                  "width": "120px",
+                  "height": "40px",
+                  "flex-shrink": "0"
+                }
+              },
+              {
+                "id": "b",
+                "style": {
+                  "width": "120px",
+                  "height": "40px",
+                  "flex-shrink": "0"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "sym-shared-component-row-and-flexbox",
+      "viewport": [
+        320,
+        240
+      ],
+      "sharedComponent": true,
+      "root": {
+        "id": "page",
+        "style": {
+          "width": "320px",
+          "flex-direction": "column",
+          "row-gap": "12px",
+          "align-items": "start"
+        },
+        "children": [
+          {
+            "id": "stockRow",
+            "style": {
+              "width": "320px",
+              "flex-direction": "row",
+              "column-gap": "8px",
+              "align-items": "start"
+            },
+            "children": [
+              {
+                "id": "c1",
+                "style": {
+                  "width": "80px",
+                  "height": "28px",
+                  "flex-shrink": "0"
+                }
+              },
+              {
+                "id": "c2",
+                "style": {
+                  "width": "80px",
+                  "height": "28px",
+                  "flex-shrink": "0"
+                }
+              }
+            ]
+          },
+          {
+            "id": "wrapRow",
+            "style": {
+              "width": "140px",
+              "flex-direction": "row",
+              "flex-wrap": "wrap",
+              "column-gap": "8px",
+              "row-gap": "8px",
+              "align-items": "start"
+            },
+            "children": [
+              {
+                "id": "c3",
+                "style": {
+                  "width": "80px",
+                  "height": "28px",
+                  "flex-shrink": "0"
+                }
+              },
+              {
+                "id": "c4",
+                "style": {
+                  "width": "80px",
+                  "height": "28px",
+                  "flex-shrink": "0"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "cases": {
+    "real-title-flex1-min0-ellipsis": {
+      "rects": {
+        "row": [
+          0,
+          0,
+          320,
+          24
+        ],
+        "title": [
+          0,
+          0,
+          244,
+          24
+        ],
+        "badge": [
+          256,
+          0,
+          64,
+          24
+        ]
+      }
+    },
+    "real-title-flex1-overflow-hidden": {
+      "rects": {
+        "row": [
+          0,
+          0,
+          320,
+          24
+        ],
+        "title": [
+          0,
+          0,
+          244,
+          24
+        ],
+        "badge": [
+          256,
+          0,
+          64,
+          24
+        ]
+      }
+    },
+    "real-two-texts-row": {
+      "rects": {
+        "row": [
+          0,
+          0,
+          320,
+          22
+        ],
+        "left": [
+          0,
+          0,
+          232,
+          22
+        ],
+        "right": [
+          244,
+          3,
+          76,
+          18
+        ]
+      }
+    },
+    "real-text-flex1-max-width": {
+      "rects": {
+        "row": [
+          0,
+          0,
+          480,
+          66
+        ],
+        "body": [
+          0,
+          0,
+          240,
+          66
+        ],
+        "action": [
+          256,
+          0,
+          100,
+          40
+        ]
+      }
+    },
+    "real-wrapping-chips": {
+      "rects": {
+        "chips": [
+          0,
+          0,
+          320,
+          60
+        ],
+        "chip0": [
+          0,
+          0,
+          64,
+          26
+        ],
+        "chip1": [
+          72,
+          0,
+          120,
+          26
+        ],
+        "chip2": [
+          200,
+          0,
+          72,
+          26
+        ],
+        "chip3": [
+          0,
+          34,
+          102,
+          26
+        ],
+        "chip4": [
+          110,
+          34,
+          56,
+          26
+        ],
+        "chip5": [
+          174,
+          34,
+          110,
+          26
+        ]
+      }
+    },
+    "real-card-aspect-ratio": {
+      "rects": {
+        "row": [
+          0,
+          0,
+          480,
+          225
+        ],
+        "poster": [
+          0,
+          0,
+          150,
+          225
+        ],
+        "caption": [
+          8,
+          201,
+          134,
+          16
+        ],
+        "backdrop": [
+          166,
+          0,
+          232,
+          130.5
+        ],
+        "playBadge": [
+          352,
+          84.5,
+          36,
+          36
+        ]
+      }
+    },
+    "sym-auto-row-two-long-texts": {
+      "rects": {
+        "outer": [
+          0,
+          0,
+          260,
+          60
+        ],
+        "row": [
+          0,
+          0,
+          260,
+          60
+        ],
+        "left": [
+          0,
+          0,
+          139.09375,
+          60
+        ],
+        "right": [
+          151.09375,
+          0,
+          108.90625,
+          60
+        ]
+      }
+    },
+    "sym-pct-row-fixed-360": {
+      "rects": {
+        "page": [
+          0,
+          0,
+          360,
+          40
+        ],
+        "row": [
+          16,
+          0,
+          328,
+          40
+        ],
+        "a": [
+          16,
+          0,
+          120,
+          40
+        ],
+        "b": [
+          148,
+          0,
+          120,
+          40
+        ]
+      }
+    },
+    "sym-pct-row-fixed-411": {
+      "rects": {
+        "page": [
+          0,
+          0,
+          411,
+          40
+        ],
+        "row": [
+          16,
+          0,
+          379,
+          40
+        ],
+        "a": [
+          16,
+          0,
+          120,
+          40
+        ],
+        "b": [
+          148,
+          0,
+          120,
+          40
+        ]
+      }
+    },
+    "sym-shared-component-row-and-flexbox": {
+      "rects": {
+        "page": [
+          0,
+          0,
+          320,
+          104
+        ],
+        "stockRow": [
+          0,
+          0,
+          320,
+          28
+        ],
+        "c1": [
+          0,
+          0,
+          80,
+          28
+        ],
+        "c2": [
+          88,
+          0,
+          80,
+          28
+        ],
+        "wrapRow": [
+          0,
+          40,
+          140,
+          64
+        ],
+        "c3": [
+          0,
+          40,
+          80,
+          28
+        ],
+        "c4": [
+          0,
+          76,
+          80,
+          28
+        ]
+      }
+    }
+  }
+}

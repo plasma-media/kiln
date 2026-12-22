@@ -94,10 +94,23 @@ val generateScenarioTestSources = tasks.register<GenerateContracts>("generateSce
         "--config", uiFixture.file("scenario.kiln.config.json").asFile, "--target", "compose", "--out", scenarioOutput.get().asFile)
 }
 
+val compiledParityOutput = layout.buildDirectory.dir("generated/compiled-parity-tests")
+val generateCompiledParityTestSources = tasks.register<GenerateContracts>("generateCompiledParityTestSources") {
+    inputs.file(layout.projectDirectory.file("scripts/generate-compiled-parity.mjs"))
+    inputs.file(layout.projectDirectory.file("../test-harness/fixtures.json"))
+    inputs.file(layout.projectDirectory.file("src/test/resources/compiled-parity-extra.golden.json"))
+    inputs.files(fileTree("../cli/src"), fileTree("../frontend/src"), fileTree("../ir/src"), fileTree("../logic/src"),
+        fileTree("../css-compiler/src"), fileTree("../../spec"))
+    destination.set(compiledParityOutput)
+    commandLine("node", layout.projectDirectory.file("scripts/generate-compiled-parity.mjs").asFile,
+        compiledParityOutput.get().asFile)
+}
+
 androidComponents.onVariants { variant ->
     variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]?.sources?.kotlin?.let { kt ->
         kt.addGeneratedSourceDirectory(generateContractTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateUiTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateScenarioTestSources, GenerateContracts::destination)
+        kt.addGeneratedSourceDirectory(generateCompiledParityTestSources, GenerateContracts::destination)
     }
 }

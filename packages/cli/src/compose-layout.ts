@@ -542,17 +542,14 @@ export function styleUsesPercent(s: ResolvedElementStyle): boolean {
 }
 
 /**
- * Emits a Kotlin Double expression resolving a ParsedLength against a parent basis Double expression.
+ * Emits a Kotlin Double? expression resolving a ParsedLength against a parent basis Double? expression.
  * Returns null when the length is null or uses % while basisExpr is null.
  */
 export function ktResolveLenDouble(len: ParsedLength | null, basisExpr: string | null): string | null {
   if (!len) return null;
   if (len.percent === null) return ktDouble(len.dp);
   if (basisExpr === null) return null;
-  const pct = len.percent / 100;
-  const scaled = pct === 1 ? basisExpr : `(${basisExpr} * ${ktDouble(pct)})`;
-  if (len.dp === 0) return scaled;
-  return len.dp > 0 ? `(${scaled} + ${ktDouble(len.dp)})` : `(${scaled} - ${ktDouble(-len.dp)})`;
+  return `(${basisExpr}).kilnPct(${ktDouble(len.percent / 100)}, ${ktDouble(len.dp)})`;
 }
 
 /**

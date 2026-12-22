@@ -153,6 +153,20 @@ fun kilnTextValue(value: Any?): String = when (value) {
 fun kilnFloorPxDp(dpValue: Double, density: Float): Dp =
     (floor(dpValue * density.toDouble()) / density.toDouble()).dp
 
+fun Double?.kilnPct(pct: Double, dp: Double): Double? = this?.let { it * pct + dp }
+fun Double?.kilnOuter(contentBox: Boolean, edge: Double): Double? =
+    this?.let { if (contentBox) it.coerceAtLeast(0.0) + edge else max(it, edge) }
+fun Double?.kilnClamp(min: Double?, max: Double?, floorEdge: Double): Double? =
+    this?.coerceIn(min ?: floorEdge, max ?: Double.POSITIVE_INFINITY)
+fun Double?.kilnSub(edge: Double): Double? = this?.let { (it - edge).coerceAtLeast(0.0) }
+fun Double?.kilnAdd(other: Double): Double? = this?.let { it + other }
+fun Double?.kilnRatio(ratio: Double, deriveWidth: Boolean, contentBox: Boolean, ownEdge: Double, otherEdge: Double): Double? =
+    this?.let { outer ->
+        val inner = if (!contentBox) outer else (outer - otherEdge).coerceAtLeast(0.0)
+        val raw = if (deriveWidth) inner * ratio else inner / ratio
+        if (!contentBox) max(raw, ownEdge) else raw.coerceAtLeast(0.0) + ownEdge
+    }
+
 @Composable
 fun kilnIsFocusVisible(focused: Boolean, id: String? = null): Boolean {
     if (!focused) return false
@@ -296,7 +310,8 @@ fun BoxScope.KilnAbsoluteSlot(
     parentJustify: LayoutAlignment = LayoutAlignment.Start,
     parentIsRow: Boolean = true,
     zIndex: Float? = null,
-    content: @Composable (stretchW: Boolean, stretchH: Boolean) -> Unit,
+    aspectRatio: Double? = null,
+    content: @Composable (stretchW: Boolean, stretchH: Boolean, ratioW: Double?, ratioH: Double?) -> Unit,
 ) {
     val dualX = left != null && right != null
     val dualY = top != null && bottom != null
@@ -350,7 +365,7 @@ fun BoxScope.KilnAbsoluteSlot(
             ),
             contentAlignment = combine(hAlign, vAlign),
         ) {
-            content(false, false)
+            content(false, false, null, null)
         }
         return
     }
@@ -359,8 +374,20 @@ fun BoxScope.KilnAbsoluteSlot(
     val autoMY = autoMarginTop || autoMarginBottom
     val blockStretch = alignSelf == LayoutAlignment.Auto ||
         (alignSelf == LayoutAlignment.Stretch && !autoMarginTop && !autoMarginBottom)
-    val stretchH = dualY && explicitH == null && blockStretch
-    val stretchW = dualX && explicitW == null
+    val stretchH = dualY && explicitH == null && blockStretch && (aspectRatio == null || alignSelf == LayoutAlignment.Stretch || (!dualX && explicitW == null))
+    val stretchW = dualX && explicitW == null && (aspectRatio == null || (!stretchH && explicitH == null))
+
+    val ratioW: Double?
+    val ratioH: Double?
+    if (aspectRatio != null && (stretchW != stretchH) && padBoxW != null && padBoxH != null) {
+        val sw = if (stretchW) max(0.0, padBoxW - (left ?: 0.0) - (right ?: 0.0)) else null
+        val sh = if (stretchH) max(0.0, padBoxH - (top ?: 0.0) - (bottom ?: 0.0)) else null
+        ratioW = sw ?: sh?.let { it * aspectRatio }
+        ratioH = sh ?: sw?.let { it / aspectRatio }
+    } else {
+        ratioW = null
+        ratioH = null
+    }
 
     if (dualX || dualY) {
         val hAlign = when {
@@ -378,19 +405,26 @@ fun BoxScope.KilnAbsoluteSlot(
         }
         val overflowsV = dualY && explicitH != null && padBoxH != null && (padBoxH - top - bottom) < explicitH
         val overflowsH = dualX && explicitW != null && padBoxW != null && (padBoxW - left - right) < explicitW
+        val ratioOverflowsV = aspectRatio != null && dualY && ratioH != null && padBoxH != null && ratioH > (padBoxH - top - bottom)
         val padMod = wrapper.matchParentSize().absolutePadding(
             left = (left ?: 0.0).coerceAtLeast(0.0).dp,
             top = (top ?: 0.0).coerceAtLeast(0.0).dp,
             right = (right ?: 0.0).coerceAtLeast(0.0).dp,
             bottom = (bottom ?: 0.0).coerceAtLeast(0.0).dp,
         )
-        if (overflowsV || overflowsH) {
+        if (overflowsV || overflowsH || ratioOverflowsV) {
             if (autoMX || autoMY) {
                 val effH = if (overflowsH && autoMX) Alignment.Start else hAlign
                 val alignBox = combine(effH, vAlign)
                 Box(modifier = padMod, contentAlignment = alignBox) {
                     Box(modifier = Modifier.wrapContentSize(align = alignBox, unbounded = true)) {
-                        content(stretchW, stretchH)
+                        content(stretchW && ratioW == null, stretchH && ratioH == null, ratioW, ratioH)
+                    }
+                }
+            } else if (ratioOverflowsV) {
+                Box(modifier = padMod, contentAlignment = combine(hAlign, Alignment.Top)) {
+                    Box(modifier = Modifier.wrapContentSize(align = Alignment.TopStart, unbounded = true)) {
+                        content(stretchW && ratioW == null, stretchH && ratioH == null, ratioW, ratioH)
                     }
                 }
             } else {
@@ -404,12 +438,12 @@ fun BoxScope.KilnAbsoluteSlot(
                 }
                 val clampedY = alignedY.coerceIn(0.0, max(0.0, availH - usedH))
                 Box(modifier = wrapper.matchParentSize().offset(x = (left ?: 0.0).dp, y = clampedY.dp), contentAlignment = Alignment.TopStart) {
-                    content(stretchW, stretchH)
+                    content(stretchW && ratioW == null, stretchH && ratioH == null, ratioW, ratioH)
                 }
             }
         } else {
             Box(modifier = padMod, contentAlignment = combine(hAlign, vAlign)) {
-                content(stretchW, stretchH)
+                content(stretchW && ratioW == null, stretchH && ratioH == null, ratioW, ratioH)
             }
         }
     } else {
@@ -423,7 +457,7 @@ fun BoxScope.KilnAbsoluteSlot(
         val oy = (top ?: bottom?.unaryMinus() ?: 0.0).dp
         Box(modifier = wrapper.matchParentSize().offset(x = ox, y = oy), contentAlignment = align) {
             Box(modifier = Modifier.wrapContentSize(align = align, unbounded = true)) {
-                content(false, false)
+                content(false, false, null, null)
             }
         }
     }

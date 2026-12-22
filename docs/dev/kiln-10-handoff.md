@@ -23,33 +23,33 @@
    - `#24` (`baseline` с `margin-bottom`) понижается в штатный `FlexBox` `alignSelf { it.measuredHeight - marginBottomPx }`.
    - Обновлены эталоны `packages/cli/test/golden/ui/Screen_*.kt`; пройдены `UiTraceTest`, `ContractsTest`, `Kiln08bParityTest`, `RoborazziVisualGoldenTest` (`home` 0.03%, `catalog` 0.93%, `details` 0.23% против Chromium), `pnpm typecheck`, `pnpm test` (108/108), `python3 tools/check-spec.py`.
 
+5. **Прогон 59 + 6 реальных + 4 символьных кейсов через реально сгенерированный Kotlin (`CompiledLayoutParityTest.kt`):**
+   - `packages/runtime-compose/scripts/generate-compiled-parity.mjs` компилирует все 59 кейсов раскладки + 6 реальных экранных кейсов + 4 символьных кейса через реальный компилятор `packages/cli` (Задача Gradle `generateCompiledParityTestSources`).
+   - Итог на Compose 1.13.1: **53/57 валидных** ≤ 4 dp (52/53 ≤ 1 dp), `phone-360` 0.00 dp, `phone-411` 0.50 dp, **#24 baseline 0.00 dp**, **6/6 реальных** ≤ 1 dp, **4/4 символьных** ≤ 0.09 dp, 5/5 диагностических кейсов (`#5 KCSS0014`, `#37 KCSS0002`, `#46 KCSS0016`, `#51 KCSS0002`, `#58 KCSS0017`) пойманы компилятором; единственный промах — `#13` (`KCSS0015` warning, 60 dp). `docs/dev/compose-differences.md` обновлён.
+
 ## 2. Осталось сделать (в порядке приоритета)
 
-1. **Прогон 59 + 6 реальных + 4 символьных кейсов через реально сгенерированный Kotlin (`CompiledLayoutParityTest.kt`):**
-   - Доделать `packages/runtime-compose/scripts/generate-compiled-parity.mjs` (нормализовать `border-*-width/style` → `border-*: W solid #000` и обработать `direction: rtl` для `#41`) и подключить в `packages/runtime-compose/build.gradle.kts`.
-   - Прогнать на Compose 1.13.1, убедиться: `>= 52/57` (с `#24` ожидается `53/57`), `phone-360`, `phone-411` и 6/6 реальных кейсов ≤ 4 dp, 3 новых символьных кейса проходят; подтвердить `#24` и обновить `docs/dev/compose-differences.md`.
-2. **Release R8 сборка `bench/ui-proto/kiln-home` и регрессионные тесты производительности (шаг 4):**
+1. **Release R8 сборка `bench/ui-proto/kiln-home` и регрессионные тесты производительности (шаг 4):**
    - `./gradlew -p bench/ui-proto/kiln-home assembleRelease --no-daemon`.
    - Тест числа рекомпозиций на сгенерированной `Screen_Home` (≤ 2 карточки + hero на перемещение фокуса), тест `0` intrinsics на Hero/Rows/PosterCards (без роста с глубиной), отчёты компилятора Compose (все `Screen_*` / `Ui_*` — `restartable skippable`, параметры `stable`).
-3. **Удаление замещённого старого кода из `packages/runtime-compose/src/main` и миграция оставшихся тестов:**
+2. **Удаление замещённого старого кода из `packages/runtime-compose/src/main` и миграция оставшихся тестов:**
    - Удалить `KilnLayout.kt`, `FlexLayout.kt`, `KilnUiStyle.kt`, `KilnText.kt`, `KilnMotion.kt`, `KilnAnimatedStyle.kt`, `kilnUiNode`/`kilnUiMount` из `KilnUi.kt`, `KilnShadowCache`/`CachedShadow`/`KilnShadowStats`/`LocalKilnShadowCache` из `KilnPaint.kt`.
    - Перевести оставшиеся старые тесты (`LayoutParityTest`, `MotionParityTest`, `ShadowAndTextCacheTest`, `FocusPaintTest`, `DeclarativeFocusGroupTest`, `FocusScenarioTest`, `KilnFocusModifierTest`, `MaskImageTest`, `KilnImageTest`) на API v2.
-4. **Шаг 3 (визуальный паритет стенда `bench`) и шаг 5 (замеры на эмуляторе `tv34` `-port 5582`):**
+3. **Шаг 3 (визуальный паритет стенда `bench`) и шаг 5 (замеры на эмуляторе `tv34` `-port 5582`):**
    - Скриншоты `kiln-home` vs `reference-compose` в `docs/evidence/kiln-10/` с таблицей прямоугольников (±4 dp).
    - Release R8 `measure.py --home-only --runs 3 --warm-runs 2` с живыми картинками (`local/plasma-local.properties`, ключ не печатать/не логировать); цель: ≤ +15% от эталона по gfxinfo p95, KEY→FOCUS p95, холодному READY. Физические ТВ не трогать.
-5. **Мутации (3–6 по Compose + компилятор), полная матрица проверок, отчёт `docs/reviews/KILN-10.md`, `python3 tools/check-privacy.py` последним, коммит, `worker_done`.**
+4. **Мутации (3–6 по Compose + компилятор), полная матрица проверок, отчёт `docs/reviews/KILN-10.md`, `python3 tools/check-privacy.py` последним, коммит, `worker_done`.**
 
 ## 3. Команды проверки текущего состояния
 
 ```bash
 pnpm typecheck && pnpm test
 python3 tools/check-spec.py
-./gradlew -p packages/runtime-compose testDebugUnitTest --no-daemon --tests 'app.kiln.runtime.KilnInputTest' --tests 'app.kiln.runtime.UiTraceTest' --tests 'app.kiln.runtime.ContractsTest' --tests 'app.kiln.runtime.Kiln08bParityTest' --tests 'app.kiln.runtime.RoborazziVisualGoldenTest' --tests 'app.kiln.runtime.MotionV2ParityTest' --tests 'app.kiln.runtime.StockShadowAndTextParityTest'
+./gradlew -p packages/runtime-compose testDebugUnitTest --no-daemon --tests 'app.kiln.runtime.CompiledLayoutParityTest' --tests 'app.kiln.runtime.KilnInputTest' --tests 'app.kiln.runtime.UiTraceTest' --tests 'app.kiln.runtime.ContractsTest' --tests 'app.kiln.runtime.Kiln08bParityTest' --tests 'app.kiln.runtime.RoborazziVisualGoldenTest' --tests 'app.kiln.runtime.MotionV2ParityTest' --tests 'app.kiln.runtime.StockShadowAndTextParityTest'
 ./gradlew -p bench/ui-proto/kiln-home assembleRelease --no-daemon
 ./gradlew -p fixtures/android-app assembleDebug --no-daemon
 ```
 
 ## 4. Известные проблемы / заметки
 
-- В `packages/runtime-compose/scripts/generate-compiled-parity.mjs` ещё не нормализованы `border-*-width`/`border-*-style` → `border-*` и `direction: rtl` (`#41`, т. к. `direction` не входит в CSS-каталог — в Compose задаётся через `CompositionLocalProvider(LocalLayoutDirection provides Rtl)`).
 - Старый рантайм (`KilnLayout.kt` и др.) временно сохранён до перевода оставшихся старых юнит-тестов, но сгенерированный код его уже не использует.
