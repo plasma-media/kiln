@@ -11,8 +11,10 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -23,6 +25,8 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -466,19 +470,61 @@ fun kilnUiNode(
     return LayoutNode(key, frame.layout, if (text == null && tag != "Scroll") children else emptyList(), modifier = modifier,
         text = frame.text, paint = frame.paint, interactive = interactiveNode, textColor = ownTextColor) {
         when (tag) {
-            "Input" -> BasicTextField(
-                value.orEmpty(),
-                { onInput?.invoke(it) },
-                modifier = if (leaving && id != null) Modifier.testTag(id) else Modifier,
-                enabled = interactiveNode,
-                singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { onSubmit?.invoke(value.orEmpty()) }),
-                decorationBox = { input ->
-                    Box {
-                        if (value.isNullOrEmpty() && placeholder != null) androidx.compose.foundation.text.BasicText(placeholder)
-                        input()
+            "Input" -> {
+                val externalText = value.orEmpty()
+                val textFieldState = rememberTextFieldState(initialText = externalText)
+                val sync = remember(textFieldState) {
+                    object {
+                        var lastExternal: String = externalText
+                        var lastSyncedText: String = externalText
+                        val pendingEchoes = ArrayDeque<String>()
                     }
-                })
+                }
+                val latestOnInput by rememberUpdatedState(onInput)
+                val latestOnSubmit by rememberUpdatedState(onSubmit)
+                SideEffect {
+                    if (externalText != sync.lastExternal) {
+                        val echoIndex = sync.pendingEchoes.indexOf(externalText)
+                        if (echoIndex >= 0) {
+                            repeat(echoIndex + 1) { sync.pendingEchoes.removeFirst() }
+                            sync.lastExternal = externalText
+                        } else {
+                            sync.pendingEchoes.clear()
+                            sync.lastExternal = externalText
+                            sync.lastSyncedText = externalText
+                            if (textFieldState.text.toString() != externalText) {
+                                textFieldState.setTextAndPlaceCursorAtEnd(externalText)
+                            }
+                        }
+                    }
+                }
+                LaunchedEffect(textFieldState) {
+                    snapshotFlow { textFieldState.text.toString() }.collect { current ->
+                        if (current != sync.lastSyncedText) {
+                            sync.lastSyncedText = current
+                            if (sync.pendingEchoes.size >= 64) sync.pendingEchoes.removeFirst()
+                            sync.pendingEchoes.addLast(current)
+                            latestOnInput?.invoke(current)
+                        }
+                    }
+                }
+                BasicTextField(
+                    state = textFieldState,
+                    modifier = if (leaving && id != null) Modifier.testTag(id) else Modifier,
+                    enabled = interactiveNode,
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    onKeyboardAction = { latestOnSubmit?.invoke(textFieldState.text.toString()) },
+                    decorator = { innerTextField ->
+                        Box {
+                            if (textFieldState.text.isEmpty() && placeholder != null) {
+                                androidx.compose.foundation.text.BasicText(placeholder)
+                            }
+                            innerTextField()
+                        }
+                    },
+                )
+            }
             "Image" -> if (src != null) KilnImageContent(src, alt, styles["object-fit"], onLoad, onError)
             "Scroll" -> {
                 val scroll = rememberScrollState()

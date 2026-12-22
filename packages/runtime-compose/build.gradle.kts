@@ -10,7 +10,7 @@ kotlin { jvmToolchain(21) }
 
 android {
     namespace = "app.kiln.runtime"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
     defaultConfig { minSdk = 28 }
     buildFeatures { compose = true }
     compileOptions {
@@ -22,7 +22,7 @@ android {
 
 dependencies {
     api("app.kiln:kiln-runtime-logic:0.1.0")
-    api(platform("androidx.compose:compose-bom:2026.09.00"))
+    api(platform("androidx.compose:compose-bom:2026.12.00"))
     api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
     api("androidx.compose.ui:ui")
     api("androidx.compose.foundation:foundation")
@@ -31,8 +31,8 @@ dependencies {
     implementation("io.coil-kt.coil3:coil-compose:3.6.3")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.6.3")
     testImplementation("androidx.compose.material3:material3")
-    testImplementation("androidx.compose.ui:ui-test-junit4:1.12.1")
-    testImplementation("androidx.compose.ui:ui-test-manifest:1.12.1")
+    testImplementation("androidx.compose.ui:ui-test-junit4:1.13.1")
+    testImplementation("androidx.compose.ui:ui-test-manifest:1.13.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16.1")
     testImplementation("io.github.takahirom.roborazzi:roborazzi:1.82.0")

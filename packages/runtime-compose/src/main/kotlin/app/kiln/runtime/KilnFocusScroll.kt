@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import kotlin.math.abs
 import kotlinx.coroutines.launch
 
 /** Materializes the logical index. The owner acknowledges its tagged placement separately. */
@@ -27,6 +28,8 @@ fun rememberKilnFocusMaterializer(listFor: (String) -> LazyListState?): (FocusRe
 /** Pivot used by the screen's LocalBringIntoViewSpec provider. */
 @OptIn(ExperimentalFoundationApi::class)
 class KilnFocusPivot(private val leadingPixels: Float) : BringIntoViewSpec {
-    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
-        offset - leadingPixels.coerceIn(0f, (containerSize - size).coerceAtLeast(0f))
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        val distance = offset - leadingPixels.coerceIn(0f, (containerSize - size).coerceAtLeast(0f))
+        return if (abs(distance) <= 0.5f) 0f else distance
+    }
 }
