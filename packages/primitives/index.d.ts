@@ -13,7 +13,12 @@ export interface Common {
 }
 export function Box(props: Common): Element;
 export function Text(props: Common & { heading?: 1 | 2 | 3 | 4 | 5 | 6 }): Element;
-export function Image(props: Omit<Common, "children"> & { src: string; alt?: string }): Element;
+export function Image(props: Omit<Common, "children"> & {
+  src: string;
+  alt?: string;
+  onLoad?: () => void;
+  onError?: () => void;
+}): Element;
 export function Button(props: Common & { disabled?: boolean; onClick?: (() => void) | ((signal: AbortSignal) => Promise<void>) }): Element;
 export function Input(props: Omit<Common, "children"> & {
   value: string;
@@ -42,7 +47,19 @@ export function VirtualList<T>(props: {
   children: (item: Accessor<T>, index: Accessor<number>) => Children;
 }): Element;
 export function Overlay(props: Common & { modal?: boolean }): Element;
-export function FocusGroup(props: Common): Element;
+export function FocusGroup(props: Common & {
+  kind?: "shelf" | "grid" | "rail" | "modal" | "anchor" | "spatial";
+  targets?: readonly string[];
+  left?: string;
+  right?: string;
+  up?: string;
+  down?: string;
+  entry?: string;
+  initialFocus?: string;
+  listId?: string;
+  outerListId?: string;
+  outerKey?: string;
+}): Element;
 export type Accessor<T> = () => T;
 export type Setter<T> = (value: T | ((previous: T) => T)) => void;
 export function createSignal<T>(value: T): [Accessor<T>, Setter<T>];
@@ -151,6 +168,7 @@ export function useGoBack(): () => void;
 export function useBackHandler(handler: () => boolean, depth?: number): void;
 export function useRouteParams(): Accessor<Readonly<Record<string, string>>>;
 export function useRouteContext(): RouteContextHandle;
+export function logFrame(tag: string, message: string): void;
 type KilnElement = Element;
 declare global {
   namespace JSX {

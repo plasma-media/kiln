@@ -49,6 +49,9 @@ export function emitCssWithMap(ir: CssIr, sourcesContent: Record<string, string>
           ? split(tokenize(normalized), ",").map(tokens => animationNames.get(tokens[0].text) ?? display(tokens, true)).join(", ")
           : normalized;
         line(`${indent}${name}: ${css};`, source, value);
+        if (name === "mask-image") {
+          line(`${indent}-webkit-mask-image: ${css};`, source, value);
+        }
       }
     }
     for (const entry of module.keyframes) {

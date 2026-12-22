@@ -301,6 +301,7 @@ export function emitComposeUi(module: UiModule, modules: UiModule[], css: CssIr 
     line("", "private val __kilnStyles = listOf<KilnUiRule>(");
     for (const { rule, selector } of rules) {
       const declarations = Object.entries(rule.declarations).map(([property, value]) => `${string(property)} to ${string(value.css)}`);
+      if (rule.maxLines !== undefined) declarations.push(`"max-lines" to ${string(String(rule.maxLines))}`);
       const media = rule.media.map(item => `${string(item.feature)} to ${string(item.value)}`);
       const phaseArg = rule.phase === "starting" ? `, phase = "starting"` : "";
       line("    ", `KilnUiRule(${string(selector.scoped)}, ${string(selector.state)}, mapOf(${media.join(", ")}), mapOf(${declarations.join(", ")})${phaseArg}),`);
@@ -335,7 +336,7 @@ export function emitComposeUi(module: UiModule, modules: UiModule[], css: CssIr 
         line("", "@Composable");
         line("", `fun Screen_${name}(${parameters(false)}) {`);
         const args = component.props.map(prop => prop.name === "children" ? "children" : `{ ${ktIdent(prop.name)} }`);
-        line("    ", `kilnUiMount(Ui_${name}(${args.join(", ")}))`);
+        line("    ", `kilnUiMount { Ui_${name}(${args.join(", ")}) }`);
         line("", "}");
       }
       line("", "@Composable");

@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -86,6 +87,19 @@ internal fun Modifier.kilnFocusTarget(focus: KilnFocus, id: String, requester: F
     DisposableEffect(focus, id, requester) {
         val unmount = focus.mount(id) { runCatching { requester.requestFocus() } }
         onDispose(unmount)
+    }
+    if (focus.autoPlace) {
+        LaunchedEffect(focus, id, requester, focus.pending) {
+            val req = focus.pending
+            if (req != null && req.target == id && focus.focus != id) {
+                var attempts = 0
+                while (attempts < 10 && focus.pending == req && focus.focus != id) {
+                    withFrameNanos { }
+                    focus.placed(req)
+                    attempts++
+                }
+            }
+        }
     }
     return onFocusChanged { state ->
         if (state.isFocused) focus.confirm(id)

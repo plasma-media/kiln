@@ -19,7 +19,7 @@ private val __kilnStyles = listOf<KilnUiRule>(
 )
 @Composable
 fun Screen_Home(label: String, count: Double? = null) {
-    kilnUiMount(Ui_Home({ label }, { count }))
+    kilnUiMount { Ui_Home({ label }, { count }) }
 }
 @Composable
 internal fun Ui_Home(__kiln_prop_label: () -> String, __kiln_prop_count: () -> Double? = { null }): List<LayoutNode> {

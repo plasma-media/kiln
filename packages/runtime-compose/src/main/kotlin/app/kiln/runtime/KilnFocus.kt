@@ -38,13 +38,16 @@ data class FocusRequest(val target: String, val epoch: Int, val revision: Int, v
 data class FocusPosition(val id: String, val index: Int)
 
 class KilnFocus(
-    val groups: Map<String, FocusGroup>,
+    groups: Map<String, FocusGroup>,
     targets: List<FocusTarget>,
     route: String,
     private val clearFocus: () -> Unit,
     private val activate: (String, Boolean) -> Unit = { _, _ -> },
     private val materialize: (FocusRequest, Int) -> (() -> Unit)? = { _, _ -> null },
+    private val onTargetRequest: ((String) -> Unit)? = null,
+    internal val autoPlace: Boolean = false,
 ) {
+    val groups: MutableMap<String, FocusGroup> = groups.toMutableMap()
     private val targets = targets.associateBy { it.id }.toMutableMap()
     private val mounted = mutableMapOf<String, () -> Unit>()
     private val anchors = mutableMapOf<Pair<String, String?>, FocusPosition>()
@@ -60,7 +63,7 @@ class KilnFocus(
         private set
     var modality by mutableStateOf(FocusModality.Dpad)
         private set
-    var pending: FocusRequest? = null
+    var pending by mutableStateOf<FocusRequest?>(null)
         private set
     private var waitingPosition: FocusPosition? = null
     private var stopMaterialization: (() -> Unit)? = null
@@ -186,6 +189,7 @@ class KilnFocus(
 
     fun request(id: String?, rescue: Boolean = false) {
         val target = id?.takeIf { usable(it) } ?: first(false) ?: first(true)
+        if (target != null) onTargetRequest?.invoke(target)
         if (target == null || usable(target, true)) {
             wait(null)
             apply(target)
@@ -417,5 +421,23 @@ class KilnFocus(
         if ((focus == target.id || pending?.target == target.id) && !usable(target.id)) {
             request(resolve(old), rescue = true)
         }
+    }
+
+    fun registerGroup(id: String, group: FocusGroup) {
+        groups[id] = group
+        rows[id] = group.targets
+        for (targetId in group.targets) {
+            targets.putIfAbsent(targetId, FocusTarget(targetId, id))
+        }
+        availability++
+    }
+
+    fun unregisterGroup(id: String) {
+        val old = groups.remove(id) ?: return
+        rows.remove(id)
+        for (targetId in old.targets) {
+            if (targets[targetId]?.zone == id) targets.remove(targetId)
+        }
+        availability++
     }
 }

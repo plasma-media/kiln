@@ -5,11 +5,13 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Cache
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.coroutines.executeAsync
+import java.io.File
 import java.io.IOException
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
@@ -42,7 +44,23 @@ class KilnFetchResponse internal constructor(
     }
 }
 
-private val fetchClient = OkHttpClient.Builder().retryOnConnectionFailure(false).build()
+@Volatile
+private var fetchClient: OkHttpClient = OkHttpClient.Builder().retryOnConnectionFailure(false).build()
+
+/**
+ * Configures an optional OkHttp disk HTTP cache for [kilnFetch].
+ * Off by default; pass a non-null [directory] and positive [maxSizeBytes] to enable,
+ * or `null` to disable and close any previously configured cache.
+ */
+fun configureKilnFetchCache(directory: File?, maxSizeBytes: Long = 20L * 1024 * 1024) {
+    val previous = fetchClient
+    val builder = OkHttpClient.Builder().retryOnConnectionFailure(false)
+    if (directory != null && maxSizeBytes > 0L) {
+        builder.cache(Cache(directory, maxSizeBytes))
+    }
+    fetchClient = builder.build()
+    runCatching { previous.cache?.close() }
+}
 
 suspend fun kilnFetch(url: String, init: KilnFetchInit? = null): KilnFetchResponse =
     fetchClient.fetch(url, init)

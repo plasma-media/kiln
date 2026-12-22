@@ -5,7 +5,10 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 
 data class KilnPosition(
@@ -27,11 +30,27 @@ sealed interface KilnFilter {
 }
 
 internal val KilnPaint.groupsContent: Boolean
-    get() = opacity != 1f || transform.isNotEmpty() || filters.isNotEmpty() || clipPolygon.isNotEmpty()
+    get() = opacity != 1f || transform.isNotEmpty() || filters.isNotEmpty() || clipPolygon.isNotEmpty() || maskImage != null
 
 internal fun KilnPaint.effectModifier(): Modifier {
     if (!groupsContent) return Modifier
-    return Modifier.drawWithCache {
+    val mask = maskImage
+    val maskModifier = if (mask != null) {
+        Modifier
+            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+            .drawWithCache {
+                val maskBrush = KilnBackground(gradient = mask).brush(size, density)?.second
+                onDrawWithContent {
+                    drawContent()
+                    if (maskBrush != null) {
+                        drawRect(brush = maskBrush, blendMode = BlendMode.DstIn)
+                    }
+                }
+            }
+    } else Modifier
+    val hasCanvasEffects = opacity != 1f || transform.isNotEmpty() || filters.isNotEmpty() || clipPolygon.isNotEmpty()
+    if (!hasCanvasEffects) return maskModifier
+    return maskModifier.drawWithCache {
         fun coordinate(length: LayoutLength, extent: Float) =
             (length.resolve(extent.toDouble() / density)!! * density).toFloat()
         val affine = transformMatrix(transform, transformOrigin, size.width, size.height, density)

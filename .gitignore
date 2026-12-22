@@ -12,3 +12,6 @@ local.properties
 .orchestration/
 *.hprof
 CLAUDE.local.md
+bench/ui-proto/fixture/out/
+bench/ui-proto/results/
+__pycache__/

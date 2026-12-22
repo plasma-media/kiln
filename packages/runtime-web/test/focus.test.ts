@@ -72,3 +72,40 @@ test("group.edges pointing to a missing zone returns null without throwing", () 
   assert.doesNotThrow(() => controller.arrow("right"));
   assert.equal(controller.focus, "home/row/a/card");
 });
+
+test("registerGroup adds dynamic rail and shelf zones with column memory", () => {
+  const controller = new FocusController({}, [], "home", {
+    request(id) { controller.confirm(id); },
+    clear() { controller.confirm(null); },
+  });
+  controller.registerGroup("rail", {
+    route: "home", scope: "page", kind: "rail",
+    targets: ["rail-0", "rail-1"], edges: { right: "row-r0" },
+  });
+  controller.registerGroup("row-r0", {
+    route: "home", scope: "page", kind: "shelf",
+    targets: ["r0i0", "r0i1", "r0i2"], edges: { left: "rail", down: "row-r1" },
+  });
+  controller.registerGroup("row-r1", {
+    route: "home", scope: "page", kind: "shelf",
+    targets: ["r1i0", "r1i1"], edges: { left: "rail", up: "row-r0" },
+  });
+  for (const id of ["rail-0", "rail-1", "r0i0", "r0i1", "r0i2", "r1i0", "r1i1"]) controller.mount(id);
+  controller.request("r0i0");
+  assert.equal(controller.focus, "r0i0");
+  controller.arrow("right");
+  assert.equal(controller.focus, "r0i1");
+  controller.arrow("down");
+  assert.equal(controller.focus, "r1i0");
+  controller.arrow("up");
+  assert.equal(controller.focus, "r0i1");
+  controller.arrow("left");
+  assert.equal(controller.focus, "r0i0");
+  controller.arrow("left");
+  assert.equal(controller.focus, "rail-0");
+  controller.arrow("right");
+  assert.equal(controller.focus, "r0i0");
+  controller.unregisterGroup("row-r1");
+  controller.arrow("down");
+  assert.equal(controller.focus, "r0i0");
+});

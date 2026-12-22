@@ -12,7 +12,7 @@ private val __kilnStyles = listOf<KilnUiRule>(
 )
 @Composable
 fun Screen_Label(label: String, children: @Composable () -> List<LayoutNode> = { emptyList() }) {
-    kilnUiMount(Ui_Label({ label }, children))
+    kilnUiMount { Ui_Label({ label }, children) }
 }
 @Composable
 internal fun Ui_Label(__kiln_prop_label: () -> String, __kiln_prop_children: @Composable () -> List<LayoutNode> = { emptyList() }): List<LayoutNode> {

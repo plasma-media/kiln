@@ -75,7 +75,7 @@ export class FocusController {
   private pressSource: Modality | null = null;
   private okHeld = false;
 
-  readonly groups: Readonly<Record<string, FocusGroup>>;
+  readonly groups: Record<string, FocusGroup>;
   private readonly host: FocusHost;
 
   constructor(groups: Readonly<Record<string, FocusGroup>>, targets: readonly FocusTarget[],
@@ -450,5 +450,27 @@ export class FocusController {
     if (this.active === id && !this.usable(id, true)) this.cancelPress();
     if ((this.focus === id || this.pending?.target === id) && !this.usable(id)) this.request(this.resolve(old), true);
     else this.host.changed?.();
+  }
+
+  registerGroup(id: string, group: FocusGroup) {
+    this.groups[id] = group;
+    this.rows.set(id, group.targets);
+    for (const targetId of group.targets) {
+      if (!this.targets.has(targetId)) {
+        this.targets.set(targetId, { id: targetId, zone: id, rect: [0, 0, 0, 0] });
+      }
+    }
+    this.host.changed?.();
+  }
+
+  unregisterGroup(id: string) {
+    const old = this.groups[id];
+    if (!old) return;
+    delete this.groups[id];
+    this.rows.delete(id);
+    for (const targetId of old.targets) {
+      if (this.targets.get(targetId)?.zone === id) this.targets.delete(targetId);
+    }
+    this.host.changed?.();
   }
 }

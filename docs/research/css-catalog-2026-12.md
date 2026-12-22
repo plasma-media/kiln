@@ -242,6 +242,7 @@
 | `background-size` | позиция, cover/contain, no-repeat/repeat | 0 | — | Brush/Image / L | CSS | внутренняя геометрия источника | Tier 2 |
 | `background-repeat` | позиция, cover/contain, no-repeat/repeat | 0 | — | Brush/Image / L | CSS | внутренняя геометрия источника | Tier 2 |
 | `object-fit` | contain, cover | 0 | — | ContentScale / M | CSS | crop и размеры intrinsic | Tier 2 |
+| `mask-image` | none, linear-gradient(направление, стопы с прозрачностью) | 0 | — | graphicsLayer(Offscreen) + DstIn / M | CSS (+ -webkit-mask-image) | стоимость offscreen-слоя на ТВ (решение 2026-12-22) | Tier 2 |
 | `grid-template-rows` | length, fr, repeat | 0 | — | Grid Layout / L | CSS | intrinsic и tracks | Tier 2 |
 | `visibility` | visible, hidden | 0 | — | placement+semantics / M | CSS | скрытый элемент сохраняет размер | Tier 2 |
 | `float` | left, right | 0 | 12† | — / L | CSS | текстовый flow | Отказ: не нужен для экранов и не воспроизведён |

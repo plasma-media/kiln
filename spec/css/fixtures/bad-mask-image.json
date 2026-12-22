@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "css": "bad-mask-image.css",
+  "diagnostics": [
+    {
+      "code": "KCSS0002",
+      "position": { "line": 1, "column": 18 },
+      "args": {
+        "value": "radial-gradient(circle, transparent, #000000)",
+        "property": "mask-image"
+      },
+      "ru": "Значение radial-gradient(circle, transparent, #000000) недопустимо для mask-image.",
+      "en": "Value radial-gradient(circle, transparent, #000000) is invalid for mask-image."
+    }
+  ]
+}

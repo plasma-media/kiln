@@ -2,6 +2,7 @@ package app.kiln.runtime
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListPrefetchStrategy
@@ -71,6 +72,11 @@ class KilnVirtualListRegistry {
 
     fun clearNestedFocus(routeId: String) {
         nestedTargets.remove(routeId)
+    }
+
+    fun requestFocus(targetId: String): Boolean {
+        val requester = focusRequesters[targetId] ?: return false
+        return runCatching { requester.requestFocus() }.isSuccess
     }
 
     suspend fun scrollToKey(listId: String, itemKey: String, offset: Int = 0): Boolean {
@@ -313,17 +319,25 @@ fun <T> kilnUiVirtualList(
     val nodeKey = remember { Any() }
     val styles = resolveUiStyles(rules, classes, disabled = false, hovered = false, pressed = false, focused = false, focusVisible = false)
     val style = layoutStyle(styles, "VirtualList")
+    val listPadding = PaddingValues(
+        start = (style.padding.left.dp).dp,
+        top = (style.padding.top.dp).dp,
+        end = (style.padding.right.dp).dp,
+        bottom = (style.padding.bottom.dp).dp,
+    )
+    val nodeStyle = style.copy(padding = LayoutEdges(LayoutLength()))
     val paint = paintStyle(styles)
     var modifier: Modifier = Modifier
     if (id != null) modifier = modifier.testTag(id)
 
     return listOf(
-        LayoutNode(nodeKey, style, emptyList(), modifier = modifier, paint = paint) {
+        LayoutNode(nodeKey, nodeStyle, emptyList(), modifier = modifier, paint = paint) {
             val listModifier = Modifier.fillMaxSize()
             if (horizontal) {
                 LazyRow(
                     state = listState,
                     modifier = listModifier,
+                    contentPadding = listPadding,
                     horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(style.columnGap.dp),
                 ) {
                     itemsIndexed(
@@ -355,6 +369,7 @@ fun <T> kilnUiVirtualList(
                 LazyColumn(
                     state = listState,
                     modifier = listModifier,
+                    contentPadding = listPadding,
                     verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(style.rowGap.dp),
                 ) {
                     itemsIndexed(
