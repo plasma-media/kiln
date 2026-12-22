@@ -23,16 +23,20 @@ android {
 
 kotlin { jvmToolchain(21) }
 
+// Everything the CLI loads while it compiles: a change to any of it must regenerate the sources.
+val compilerSources = files(
+    "../../.nvmrc",
+    "../../pnpm-lock.yaml",
+    fileTree("../../spec") { include("css/catalog.json", "css/dialect.json", "css/tokens-v2.json", "diagnostics.json") },
+    fileTree("../../packages") {
+        include("cli/bin/**", "cli/src/**", "cli/types/*.d.ts", "frontend/src/**", "ir/src/**", "css-compiler/src/**", "logic/src/**", "*/package.json")
+    },
+)
+
 kiln {
     config.set(layout.projectDirectory.file("../basic/kiln.config.json"))
     cli.set(layout.projectDirectory.file("../../packages/cli/bin/kiln.mjs"))
-    compilerInputs.from(layout.projectDirectory.files("../../.nvmrc", "../../pnpm-lock.yaml"))
-    compilerInputs.from(fileTree("../../spec") {
-        include("css/catalog.json", "css/dialect.json", "css/tokens-v2.json", "diagnostics.json")
-    })
-    compilerInputs.from(fileTree("../../packages") {
-        include("cli/src/**", "cli/types/*.d.ts", "frontend/src/**", "ir/src/**", "css-compiler/src/**", "logic/src/**", "*/package.json")
-    })
+    compilerInputs.from(compilerSources)
 }
 
 dependencies {
@@ -49,7 +53,7 @@ abstract class GenerateScenario : Exec() {
 }
 val generateScenarioSources = tasks.register<GenerateScenario>("generateScenarioSources") {
     inputs.files(fileTree("../basic/scenario"), file("../basic/scenario.kiln.config.json"), file("../basic/theme.json"))
-    inputs.file(file("../../packages/cli/bin/kiln.mjs"))
+    inputs.files(compilerSources)
     destination.set(scenarioOutput)
     commandLine(
         "node", file("../../packages/cli/bin/kiln.mjs"), "build",

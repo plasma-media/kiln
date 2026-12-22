@@ -64,6 +64,16 @@ tasks.withType<Test>().configureEach {
     testLogging.showStandardStreams = true
 }
 
+// Everything the CLI loads while it compiles: a change to any of it must regenerate the sources.
+val compilerSources = files(
+    "../../.nvmrc",
+    "../../pnpm-lock.yaml",
+    fileTree("../../spec") { include("css/catalog.json", "css/dialect.json", "css/tokens-v2.json", "diagnostics.json") },
+    fileTree("..") {
+        include("cli/bin/**", "cli/src/**", "cli/types/*.d.ts", "frontend/src/**", "ir/src/**", "css-compiler/src/**", "logic/src/**", "*/package.json")
+    },
+)
+
 // Compile the same application contract exercised by the Chromium fixture.
 val contracts = layout.projectDirectory.dir("../../fixtures/contracts")
 val contractCompiler = layout.projectDirectory.dir("../cli")
@@ -74,8 +84,7 @@ abstract class GenerateContracts : Exec() {
 }
 val generateContractTestSources = tasks.register<GenerateContracts>("generateContractTestSources") {
     inputs.dir(contracts)
-    inputs.files(fileTree("../cli/src"), fileTree("../frontend/src"), fileTree("../ir/src"), fileTree("../logic/src"))
-    inputs.file(contractCompiler.file("bin/kiln.mjs"))
+    inputs.files(compilerSources)
     destination.set(contractOutput)
     commandLine("node", contractCompiler.file("bin/kiln.mjs").asFile, "build",
         "--config", contracts.file("kiln.config.json").asFile, "--target", "compose",
@@ -85,10 +94,8 @@ val generateContractTestSources = tasks.register<GenerateContracts>("generateCon
 val uiFixture = layout.projectDirectory.dir("../../fixtures/basic")
 val uiOutput = layout.buildDirectory.dir("generated/ui-tests")
 val generateUiTestSources = tasks.register<GenerateContracts>("generateUiTestSources") {
-    inputs.files(fileTree(uiFixture) { exclude("node_modules/**") }, fileTree("../cli/types"))
-    inputs.files(fileTree("../cli/src"), fileTree("../frontend/src"), fileTree("../ir/src"), fileTree("../logic/src"),
-        fileTree("../css-compiler/src"), fileTree("../../spec"))
-    inputs.file(contractCompiler.file("bin/kiln.mjs"))
+    inputs.files(fileTree(uiFixture) { exclude("node_modules/**") })
+    inputs.files(compilerSources)
     destination.set(uiOutput)
     commandLine("node", contractCompiler.file("bin/kiln.mjs").asFile, "build",
         "--config", uiFixture.file("ui.kiln.config.json").asFile, "--target", "compose", "--out", uiOutput.get().asFile)
@@ -96,10 +103,8 @@ val generateUiTestSources = tasks.register<GenerateContracts>("generateUiTestSou
 
 val scenarioOutput = layout.buildDirectory.dir("generated/scenario-tests")
 val generateScenarioTestSources = tasks.register<GenerateContracts>("generateScenarioTestSources") {
-    inputs.files(fileTree(uiFixture) { exclude("node_modules/**") }, fileTree("../cli/types"))
-    inputs.files(fileTree("../cli/src"), fileTree("../frontend/src"), fileTree("../ir/src"), fileTree("../logic/src"),
-        fileTree("../css-compiler/src"), fileTree("../../spec"))
-    inputs.file(contractCompiler.file("bin/kiln.mjs"))
+    inputs.files(fileTree(uiFixture) { exclude("node_modules/**") })
+    inputs.files(compilerSources)
     destination.set(scenarioOutput)
     commandLine("node", contractCompiler.file("bin/kiln.mjs").asFile, "build",
         "--config", uiFixture.file("scenario.kiln.config.json").asFile, "--target", "compose", "--out", scenarioOutput.get().asFile)
@@ -110,8 +115,7 @@ val generateCompiledParityTestSources = tasks.register<GenerateContracts>("gener
     inputs.file(layout.projectDirectory.file("scripts/generate-compiled-parity.mjs"))
     inputs.file(layout.projectDirectory.file("../test-harness/fixtures.json"))
     inputs.file(layout.projectDirectory.file("src/test/resources/compiled-parity-extra.golden.json"))
-    inputs.files(fileTree("../cli/src"), fileTree("../frontend/src"), fileTree("../ir/src"), fileTree("../logic/src"),
-        fileTree("../css-compiler/src"), fileTree("../../spec"))
+    inputs.files(compilerSources)
     destination.set(compiledParityOutput)
     commandLine("node", layout.projectDirectory.file("scripts/generate-compiled-parity.mjs").asFile,
         compiledParityOutput.get().asFile)
@@ -121,8 +125,7 @@ val compiledVariantsOutput = layout.buildDirectory.dir("generated/compiled-varia
 val generateCompiledVariantsTestSources = tasks.register<GenerateContracts>("generateCompiledVariantsTestSources") {
     inputs.file(layout.projectDirectory.file("scripts/generate-compiled-variants.mjs"))
     inputs.file(layout.projectDirectory.file("../test-harness/variants.cases.mjs"))
-    inputs.files(fileTree("../cli/src"), fileTree("../frontend/src"), fileTree("../ir/src"), fileTree("../logic/src"),
-        fileTree("../css-compiler/src"), fileTree("../../spec"))
+    inputs.files(compilerSources)
     destination.set(compiledVariantsOutput)
     commandLine("node", layout.projectDirectory.file("scripts/generate-compiled-variants.mjs").asFile,
         compiledVariantsOutput.get().asFile)
@@ -131,10 +134,8 @@ val generateCompiledVariantsTestSources = tasks.register<GenerateContracts>("gen
 val homeFixture = layout.projectDirectory.dir("../../bench/ui-proto/kiln-home")
 val homeOutput = layout.buildDirectory.dir("generated/home-tests")
 val generateHomeTestSources = tasks.register<GenerateContracts>("generateHomeTestSources") {
-    inputs.files(fileTree(homeFixture.dir("web")), homeFixture.file("kiln.config.json"), fileTree("../cli/types"))
-    inputs.files(fileTree("../cli/src"), fileTree("../frontend/src"), fileTree("../ir/src"), fileTree("../logic/src"),
-        fileTree("../css-compiler/src"), fileTree("../../spec"))
-    inputs.file(contractCompiler.file("bin/kiln.mjs"))
+    inputs.files(fileTree(homeFixture.dir("web")), homeFixture.file("kiln.config.json"))
+    inputs.files(compilerSources)
     destination.set(homeOutput)
     commandLine("node", contractCompiler.file("bin/kiln.mjs").asFile, "build",
         "--config", homeFixture.file("kiln.config.json").asFile, "--target", "compose", "--out", homeOutput.get().asFile)
