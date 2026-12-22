@@ -1,0 +1,5 @@
+.page { width: 960px; flex-direction: column; }
+.card { width: 120px; height: 40px; background-color: #222233; }
+.cardOpen { background-color: #445566; }
+.openMark { color: #ffffff; }
+.trigger { width: 200px; height: 40px; background-color: #333344; }

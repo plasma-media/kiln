@@ -46,12 +46,13 @@ import kiln.generated.logic.m_model.m_pending.*
 
 @Composable
 fun Screen_Trace(label: String? = null, record: (String, Double) -> Unit) {
-    KilnScreenHost { Ui_Trace(label = label, record = record) }
+    val __kiln_state_label = rememberUpdatedState(label)
+    KilnScreenHost { Ui_Trace(label = { __kiln_state_label.value }, record = record) }
 }
 @Composable
-internal fun Ui_Trace(label: String? = null, record: (String, Double) -> Unit, modifier: Modifier = Modifier) {
+internal fun Ui_Trace(label: () -> String? = { null }, record: (String, Double) -> Unit, modifier: Modifier = Modifier) {
     val __kiln_state_label = rememberUpdatedState(label)
-    val __kiln_prop_label = remember(__kiln_state_label) { { __kiln_state_label.value } }
+    val __kiln_prop_label = remember(__kiln_state_label) { { __kiln_state_label.value() } }
     val __kiln_state_record = rememberUpdatedState(record)
     val __kiln_prop_record = remember(__kiln_state_record) { { __kiln_state_record.value } }
     val __kiln_owner_1 = kilnUiOwner()
@@ -147,7 +148,7 @@ internal fun Ui_Trace(label: String? = null, record: (String, Double) -> Unit, m
                     val key = requireNotNull(__kiln_e_20)
                     kiln.generated.m_screens.m_Trace_2e_tsx.Ui_TraceBranch(
                         record = __kiln_prop_record(),
-                        value = key,
+                        value = { key },
                         modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) },
                     )
                 }
@@ -160,7 +161,7 @@ internal fun Ui_Trace(label: String? = null, record: (String, Double) -> Unit, m
             }) { __item, __index ->
                 val item = __item
                 kiln.generated.m_screens.m_Trace_2e_tsx.Ui_TraceRow(
-                    keyValue = item(),
+                    keyValue = { item() },
                     record = log,
                     modifier = Modifier.flex { shrink(0f); basis((80.0).dp); alignSelf(FlexAlignSelf.Start) },
                 )
@@ -170,14 +171,15 @@ internal fun Ui_Trace(label: String? = null, record: (String, Double) -> Unit, m
 }
 @Composable
 fun Screen_TraceBranch(record: (String, Double) -> Unit, value: Double) {
-    KilnScreenHost { Ui_TraceBranch(record = record, value = value) }
+    val __kiln_state_value = rememberUpdatedState(value)
+    KilnScreenHost { Ui_TraceBranch(record = record, value = { __kiln_state_value.value }) }
 }
 @Composable
-internal fun Ui_TraceBranch(record: (String, Double) -> Unit, value: Double, modifier: Modifier = Modifier) {
+internal fun Ui_TraceBranch(record: (String, Double) -> Unit, value: () -> Double, modifier: Modifier = Modifier) {
     val __kiln_state_record = rememberUpdatedState(record)
     val __kiln_prop_record = remember(__kiln_state_record) { { __kiln_state_record.value } }
     val __kiln_state_value = rememberUpdatedState(value)
-    val __kiln_prop_value = remember(__kiln_state_value) { { __kiln_state_value.value } }
+    val __kiln_prop_value = remember(__kiln_state_value) { { __kiln_state_value.value() } }
     val __kiln_owner_23 = kilnUiOwner()
     val __kiln_prev_24 = __kiln_owner_23.enter()
     val log: (String, Double) -> Unit = __kiln_prop_record()
@@ -187,9 +189,9 @@ internal fun Ui_TraceBranch(record: (String, Double) -> Unit, value: Double, mod
     BasicText(text = kilnTextValue(__kiln_prop_value()), modifier = modifier, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
 }
 @Composable
-internal fun Ui_TraceRow(keyValue: Double, record: (String, Double) -> Unit, modifier: Modifier = Modifier) {
+internal fun Ui_TraceRow(keyValue: () -> Double, record: (String, Double) -> Unit, modifier: Modifier = Modifier) {
     val __kiln_state_keyValue = rememberUpdatedState(keyValue)
-    val __kiln_prop_keyValue = remember(__kiln_state_keyValue) { { __kiln_state_keyValue.value } }
+    val __kiln_prop_keyValue = remember(__kiln_state_keyValue) { { __kiln_state_keyValue.value() } }
     val __kiln_state_record = rememberUpdatedState(record)
     val __kiln_prop_record = remember(__kiln_state_record) { { __kiln_state_record.value } }
     val log: (String, Double) -> Unit = __kiln_prop_record()
