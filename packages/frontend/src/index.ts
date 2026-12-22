@@ -598,6 +598,45 @@ export function analyze(configPath: string): FrontendResult {
       diagnostics.push(cssDiagnostic("KCSS0002", { property: "display", value: display.css },
         declaration.file, cssInputs.get(declaration.file)!.source, display.span));
     }
+
+    const transparentFlow = new Set(["Show", "Switch", "Match", "For", "Loading", "Errored"]);
+    function directPrimitiveChildren(node: JsxNode): JsxNode[] {
+      const out: JsxNode[] = [];
+      for (const child of node.children) {
+        if (child.kind === "fragment" || (child.kind === "component" && transparentFlow.has(child.name))) {
+          out.push(...directPrimitiveChildren(child));
+        } else if (child.kind === "primitive") {
+          out.push(child);
+        }
+      }
+      return out;
+    }
+    for (const parent of directChildren.keys()) {
+      if (parent.kind !== "primitive" || parent.name === "Overlay") continue;
+      const parentClasses = nodeClasses(parent);
+      if (parentClasses === undefined) continue;
+      const parentPos = parentClasses.length ? cascade(compiled.ir, { classes: parentClasses }).position?.css : undefined;
+      const parentPositioned = parentPos === "relative" || parentPos === "absolute" ||
+        matching(parentClasses).some(({ rule }) =>
+          rule.declarations.position?.css === "relative" || rule.declarations.position?.css === "absolute");
+      if (parentPositioned) continue;
+      for (const child of directPrimitiveChildren(parent)) {
+        if (child.name === "Overlay") continue;
+        const childClasses = nodeClasses(child);
+        if (!childClasses?.length) continue;
+        const childPos = cascade(compiled.ir, { classes: childClasses }).position;
+        if (childPos?.css !== "absolute") continue;
+        const childRules = matching(childClasses);
+        const decl = childRules.find(({ rule }) => rule.declarations.position === childPos);
+        if (!decl) continue;
+        const base = cssDiagnostic("KCSS0002", { property: "position", value: "absolute" },
+          decl.file, cssInputs.get(decl.file)!.source, childPos.span);
+        diagnostics.push({
+          ...base,
+          message: `${base.message} Direct parent must have position: relative or position: absolute.`,
+        });
+      }
+    }
   }
   result.inputFiles = [...inputs].sort(compareText);
   result.diagnostics = [...new Map(diagnostics.map(d => [JSON.stringify(d), d])).values()]

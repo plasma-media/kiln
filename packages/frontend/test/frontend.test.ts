@@ -18,7 +18,7 @@ test("diagnoses a statically known in-flow child in an isolated block", () => {
       '<Box class={styles.block}><Box class={styles.absolute} /></Box>' +
       '<Box class={styles.block}><Box class={styles.hidden} /></Box></>; }\n');
     writeFileSync(resolve(copy, "src/screens/Home.module.css"),
-      ".block { display: block; }\n.absolute { position: absolute; }\n.hidden { display: none; }\n");
+      ".block { display: block; position: relative; }\n.absolute { position: absolute; }\n.hidden { display: none; }\n");
     const blockErrors = analyze(resolve(copy, "kiln.config.json")).diagnostics;
     assert.equal(blockErrors.length, 1);
     assert.equal(blockErrors[0].code, "KCSS0002");
@@ -28,6 +28,28 @@ test("diagnoses a statically known in-flow child in an isolated block", () => {
       'import styles from "./Home.module.css";\n' +
       'export function Home() { return <Box class={styles.block}><Box class={styles.absolute} />' +
       '<Box class={styles.hidden} /></Box>; }\n');
+    assert.deepEqual(analyze(resolve(copy, "kiln.config.json")).diagnostics, []);
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
+  }
+});
+
+test("diagnoses position: absolute inside a static direct parent", () => {
+  const copy = mkdtempSync(resolve(tmpdir(), "kiln-abs-parent-"));
+  try {
+    cpSync(resolve(fixtures, "basic"), copy, { recursive: true });
+    writeFileSync(resolve(copy, "src/screens/Home.tsx"),
+      'import styles from "./Home.module.css";\n' +
+      'export function Home() { return <Box class={styles.staticBox}><Box class={styles.abs} /></Box>; }\n');
+    writeFileSync(resolve(copy, "src/screens/Home.module.css"),
+      ".staticBox { width: 100px; }\n.abs { position: absolute; left: 0; top: 0; }\n");
+    const errors = analyze(resolve(copy, "kiln.config.json")).diagnostics;
+    assert.equal(errors.length, 1);
+    assert.equal(errors[0].code, "KCSS0002");
+    assert.match(errors[0].message, /position: relative or position: absolute/);
+
+    writeFileSync(resolve(copy, "src/screens/Home.module.css"),
+      ".staticBox { position: relative; width: 100px; }\n.abs { position: absolute; left: 0; top: 0; }\n");
     assert.deepEqual(analyze(resolve(copy, "kiln.config.json")).diagnostics, []);
   } finally {
     rmSync(copy, { recursive: true, force: true });
