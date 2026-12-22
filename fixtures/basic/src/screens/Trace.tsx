@@ -1,5 +1,5 @@
 import { Button, FocusGroup, For, Show, Text, createEffect, createMemo, createSignal,
-  flush, merge, omit, onCleanup, untrack } from "@plasma-media/kiln-primitives";
+  flush, merge, omit, onCleanup, untrack } from "@plasma-media/kiln";
 
 import { pending } from "../model/pending";
 import styles from "./Trace.module.css";

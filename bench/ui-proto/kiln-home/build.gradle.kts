@@ -50,7 +50,7 @@ kiln {
         include("css/catalog.json", "css/dialect.json", "css/tokens-v2.json", "diagnostics.json")
     })
     compilerInputs.from(fileTree("../../../packages") {
-        include("cli/src/**", "frontend/src/**", "ir/src/**", "css-compiler/src/**", "logic/src/**", "primitives/*.d.ts", "*/package.json")
+        include("cli/src/**", "cli/types/*.d.ts", "frontend/src/**", "ir/src/**", "css-compiler/src/**", "logic/src/**", "*/package.json")
     })
 }
 

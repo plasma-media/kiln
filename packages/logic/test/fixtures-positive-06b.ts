@@ -240,7 +240,7 @@ export function run(): string {
     id: "77_promise_all_concurrent",
     async: true,
     source: `
-import { delay } from "@kiln/logic";
+import { delay } from "@plasma-media/kiln";
 async function fetchItem(id: number): Promise<string> {
   await delay(1);
   return "item-" + String(id);
@@ -257,7 +257,7 @@ export async function run(): Promise<string> {
     id: "78_promise_all_reject_cancels",
     async: true,
     source: `
-import { delay, errorMessage } from "@kiln/logic";
+import { delay, errorMessage } from "@plasma-media/kiln";
 async function failFast(): Promise<string> {
   await delay(1);
   throw new Error("boom");
@@ -281,7 +281,7 @@ export async function run(): Promise<string> {
     id: "79_promise_race_cancels_loser",
     async: true,
     source: `
-import { delay } from "@kiln/logic";
+import { delay } from "@plasma-media/kiln";
 async function fast(): Promise<string> {
   await delay(5);
   return "fast";
@@ -301,7 +301,7 @@ export async function run(): Promise<string> {
     id: "80_promise_all_settled_mixed",
     async: true,
     source: `
-import { delay, errorMessage } from "@kiln/logic";
+import { delay, errorMessage } from "@plasma-media/kiln";
 async function task(ok: boolean, label: string): Promise<string> {
   await delay(1);
   if (!ok) throw new Error("err:" + label);
@@ -594,7 +594,7 @@ export function run(): string {
   {
     id: "97_json_decode_record_valid",
     source: `
-import { jsonDecode, intToNumber, type Int } from "@kiln/logic";
+import { jsonDecode, intToNumber, type Int } from "@plasma-media/kiln";
 type PageDto = { version: Int; title: string; tags: string[]; note?: string; scores: Record<string, number> };
 export function run(): string {
   const raw = '{"version":2,"title":"Home","tags":["a","b"],"scores":{"drama":4.5}}';
@@ -611,7 +611,7 @@ export function run(): string {
   {
     id: "98_json_decode_union",
     source: `
-import { jsonDecode } from "@kiln/logic";
+import { jsonDecode } from "@plasma-media/kiln";
 type Event = { kind: "play"; pos: number } | { kind: "stop"; reason: string };
 export function run(): string {
   const r1 = jsonDecode<Event>('{"kind":"play","pos":120}');
@@ -632,7 +632,7 @@ export function run(): string {
   {
     id: "99_json_decode_errors_no_leak",
     source: `
-import { jsonDecode, type Int } from "@kiln/logic";
+import { jsonDecode, type Int } from "@plasma-media/kiln";
 type User = { id: string; age: Int };
 export function run(): string {
   const r1 = jsonDecode<User>('{bad SECRET_TOKEN_XYZ');
@@ -652,7 +652,7 @@ export function run(): string {
   {
     id: "100_json_encode_roundtrip",
     source: `
-import { jsonDecode, jsonEncode, int, intToNumber, type Int } from "@kiln/logic";
+import { jsonDecode, jsonEncode, int, intToNumber, type Int } from "@plasma-media/kiln";
 type Item = { id: string; page: Int; active: boolean };
 export function run(): string {
   const orig: Item = { id: "x1", page: int(3), active: true };
@@ -671,7 +671,7 @@ export function run(): string {
   {
     id: "101_int_inferred_ops",
     source: `
-import { int, intToNumber, errorMessage, type Int } from "@kiln/logic";
+import { int, intToNumber, errorMessage, type Int } from "@plasma-media/kiln";
 function sumNum(a: Int, b: Int): number {
   const s = a + b;
   return s;
@@ -750,7 +750,7 @@ export function run(): string {
   {
     id: "105_plasma_near_row_end",
     source: `
-import { int, type Int } from "@kiln/logic";
+import { int, type Int } from "@plasma-media/kiln";
 const ROW_PRELOAD_AHEAD: Int = int(6);
 function nearRowEnd(lastVisible: Int, total: Int, ahead: Int = ROW_PRELOAD_AHEAD): boolean {
   return total > int(0) && lastVisible >= total - ahead;
@@ -1094,7 +1094,7 @@ export function run(): string {
   {
     id: "113_plasma_home_page_cache_age",
     source: `
-import { jsonDecode, now, intToNumber, type Int } from "@kiln/logic";
+import { jsonDecode, now, intToNumber, type Int } from "@plasma-media/kiln";
 const FRESH_PAGE_MS = 60 * 60 * 1000;
 const USABLE_PAGE_MS = 7 * 24 * 60 * 60 * 1000;
 type StoredFirstPage = { version: Int; totalPages: Int; items: string[] };
@@ -1190,7 +1190,7 @@ export function run(): string {
     id: "115_async_saved_promise_later",
     async: true,
     source: `
-import { delay } from "@kiln/logic";
+import { delay } from "@plasma-media/kiln";
 async function fetchTag(tag: string, log: string[]): Promise<string> {
   log.push("begin:" + tag);
   await delay(10);
@@ -1211,7 +1211,7 @@ export async function run(): Promise<string> {
     id: "116_async_promise_outlives_fn",
     async: true,
     source: `
-import { delay } from "@kiln/logic";
+import { delay } from "@plasma-media/kiln";
 async function bgTask(log: string[]): Promise<void> {
   log.push("bg-start");
   await delay(15);
@@ -1236,7 +1236,7 @@ export async function run(): Promise<string> {
     id: "117_async_promise_all_saved_and_new",
     async: true,
     source: `
-import { delay } from "@kiln/logic";
+import { delay } from "@plasma-media/kiln";
 async function load(name: string, ms: number): Promise<string> {
   await delay(ms);
   return name;
@@ -1253,7 +1253,7 @@ export async function run(): Promise<string> {
     id: "118_async_owner_cancel_unawaited",
     async: true,
     source: `
-import { delay, withAbort } from "@kiln/logic";
+import { delay, withAbort } from "@plasma-media/kiln";
 async function orphan(log: string[]): Promise<void> {
   try {
     log.push("orphan-start");

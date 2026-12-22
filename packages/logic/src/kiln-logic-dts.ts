@@ -1,4 +1,4 @@
-export const KILN_LOGIC_DTS = `declare module "@kiln/logic" {
+export const KILN_LOGIC_DTS = `declare module "@plasma-media/kiln" {
   export type Int = number & { readonly __kilnBrand: "Int" };
   export function int(value: number): Int;
   export function intAdd(a: Int, b: Int): Int;
@@ -93,5 +93,5 @@ export const KILN_LOGIC_DTS = `declare module "@kiln/logic" {
     executeMutation<V, T>(options: KilnMutationOptions<V, T>, value: V): Promise<T>;
   }
 }
-declare function fetch(url: string, init?: import("@kiln/logic").KilnFetchInit): Promise<import("@kiln/logic").KilnFetchResponse>;
+declare function fetch(url: string, init?: import("@plasma-media/kiln").KilnFetchInit): Promise<import("@plasma-media/kiln").KilnFetchResponse>;
 `;

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { analyzeLogicSources, emitJsModule, emitKotlinModule, resolveKotlinStackTrace } from "../src/index.ts";
 
-const kiln = 'import { delay, withAbort, errorMessage, int, jsonDecode } from "@kiln/logic";';
+const kiln = 'import { delay, withAbort, errorMessage, int, jsonDecode } from "@plasma-media/kiln";';
 const task = `async function task(log: string[], label: string, ms: number): Promise<string> {
   log.push(label + ":start");
   try { await delay(ms); log.push(label + ":late"); return label; }
@@ -159,7 +159,7 @@ if (mode === "--diagnostics") {
   }).join("\n");
   console.log(resolveKotlinStackTrace(stack, emitted.map(kt => kt.sourceMap)));
 } else if (mode === "--map") {
-  const source = `import { delay, withAbort } from "@kiln/logic";
+  const source = `import { delay, withAbort } from "@plasma-media/kiln";
 export async function run(s: AbortSignal): Promise<void> {
   await delay(1);
   await withAbort(s, async (): Promise<void> => {

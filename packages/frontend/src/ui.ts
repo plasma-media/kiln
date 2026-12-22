@@ -115,7 +115,7 @@ export function lowerUi(
   const translationBindings = new Map<number, { varName: string; namespace: string }>();
   const navigateBindings = new Set<number>();
   const primitiveDeclaration = (path?: string) => path && path.endsWith(".d.ts") &&
-    (path.includes("/kiln-primitives/") || path.includes("/primitives/"));
+    (path.includes("/cli/types/") || path.includes("/node_modules/@plasma-media/kiln/types/"));
   const edit = (node: ast.Node, text: string) => edits.push({ ...span(node), text });
   for (const stmt of source.statements) {
     if (!ast.isImportDeclaration(stmt) || !ast.isStringLiteral(stmt.moduleSpecifier)) continue;

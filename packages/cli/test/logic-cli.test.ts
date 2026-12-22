@@ -98,7 +98,7 @@ test("CLI rejects forbidden constructs in imported logic module with file:line:c
 
 test("CLI emits portable data operations from a screen's logic module", context => {
   const dir = createProject(context, `
-import { QueryClient, invoke } from "@kiln/logic";
+import { QueryClient, invoke } from "@plasma-media/kiln";
 export function doubleVal(x: number): number { return x * 2; }
 export async function run(url: string): Promise<string> {
   const client = new QueryClient();

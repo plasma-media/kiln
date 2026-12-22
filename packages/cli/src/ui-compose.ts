@@ -17,7 +17,7 @@ export function emitComposeUi(module: UiModule, modules: UiModule[], css: CssIr 
   const fileName = `Screen_${identifier(first.name)}.kt`;
   const packageName = uiPackage(module.file);
   const imports = ["app.kiln.runtime.*", "androidx.compose.runtime.*"];
-  const usesTranslation = module.imports.some(entry => entry.specifier === "@plasma-media/kiln-primitives" &&
+  const usesTranslation = module.imports.some(entry => entry.specifier === "@plasma-media/kiln" &&
     entry.names.some(name => !name.typeOnly && name.imported === "useTranslation"));
   if (usesTranslation) imports.push(`${contractsPackage}.*`);
   for (const entry of module.imports) {

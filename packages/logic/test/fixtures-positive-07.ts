@@ -5,7 +5,7 @@ export const POSITIVE_FIXTURES_07: PositiveFixture[] = [
     id: "data_http",
     http: true,
     source: `
-import { jsonEncode } from "@kiln/logic";
+import { jsonEncode } from "@plasma-media/kiln";
 type Request = { cursor: number };
 type Row = { title: string; received: string };
 export async function run(base: string): Promise<string> {
@@ -40,7 +40,7 @@ export async function run(base: string): Promise<string> {
     id: "data_query",
     http: true,
     source: `
-import { QueryClient, queryOptions, infiniteQueryOptions, mutationOptions, delay } from "@kiln/logic";
+import { QueryClient, queryOptions, infiniteQueryOptions, mutationOptions, delay } from "@plasma-media/kiln";
 export async function run(base: string): Promise<string> {
   const client = new QueryClient();
   try {
@@ -108,7 +108,7 @@ export async function run(base: string): Promise<string> {
   {
     id: "data_invoke",
     source: `
-import { invoke } from "@kiln/logic";
+import { invoke } from "@plasma-media/kiln";
 type Args = { row: string };
 type Data = { title: string };
 type Err = { code: string };
@@ -137,7 +137,7 @@ export async function run(): Promise<string> {
   {
     id: "data_query_parity",
     source: `
-import { QueryClient, queryOptions, mutationOptions, delay } from "@kiln/logic";
+import { QueryClient, queryOptions, mutationOptions, delay } from "@plasma-media/kiln";
 export async function run(): Promise<string> {
   const client = new QueryClient();
   try {

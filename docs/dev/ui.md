@@ -6,8 +6,8 @@
 > **Связанные:** [архитектура](../architecture.md), [сборка](build.md), [CSS](css.md), [логика](logic.md)
 
 Импортируйте примитивы, управляющие компоненты и реактивные функции из
-`@plasma-media/kiln-primitives`. Для проекта с глобальными `Box` и `Button`
-подключите `@plasma-media/kiln-primitives/prelude` в `compilerOptions.types`.
+`@plasma-media/kiln`. Для проекта с глобальными `Box` и `Button`
+подключите `@plasma-media/kiln/prelude` в `compilerOptions.types`.
 Пакет поставляет декларации. Компилятор заменяет импорт на соответствующие
 привязки Solid 2.0, DOM и Compose. [Фикстура](../../fixtures/basic/src/screens/Controls.tsx).
 

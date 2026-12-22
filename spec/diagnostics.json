@@ -370,6 +370,20 @@
         "en": "TS2322: Type mismatch"
       }
     },
+    "KFR0006": {
+      "level": "error",
+      "message": {
+        "ru": "Импорт из {specifier} устарел; используйте \"@plasma-media/kiln\".",
+        "en": "Import from {specifier} is deprecated; use \"@plasma-media/kiln\"."
+      },
+      "example": {
+        "args": {
+          "specifier": "@plasma-media/kiln-primitives"
+        },
+        "ru": "Импорт из @plasma-media/kiln-primitives устарел; используйте \"@plasma-media/kiln\".",
+        "en": "Import from @plasma-media/kiln-primitives is deprecated; use \"@plasma-media/kiln\"."
+      }
+    },
     "KI18N0001": {
       "level": "error",
       "message": {

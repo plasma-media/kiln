@@ -23,8 +23,8 @@
 | `Object.keys`/`values`/`entries`/`fromEntries` | Порядок объявления полей для записей и `LinkedHashMap` для `Record<string, V>` | `Object.keys`/`values`/`entries`/`fromEntries` |
 | `Map<K, V>` / `Set<T>` | `LinkedHashMap` / `LinkedHashSet` с нормализацией ключа `-0.0 → 0.0`, `entries()`/`keys()`/`values()` | `Map` / `Set` |
 | `number`, `Math.*`, `Number.*` | `Double` (IEEE 754, кратчайшая запись ECMAScript в `kilnFormatNumber` через порт Schubfach `DoubleFormatter` из Rhino, без `BigDecimal`; точный `kilnMathRound`, `floor`/`ceil`/`trunc`/`abs`/`min`/`max`/`sign`/`sqrt`/`pow`/`log`/`exp`/`clz32`, `kilnParseInt`/`kilnParseFloat`) | JS `number`, `Math.*`, `Number.*` |
-| Явный `Int` (`import { int, intAdd, type Int } from "@kiln/logic"`) | `kotlin.Int` + `kilnIntAdd`/`Sub`/`Mul`/`Div`/`Mod`/`Neg`; вывод `Int` для `+ - *` над двумя `Int` с проверкой переполнения и расширением в `Double` при ожидании `number` | Бренд-тип `Int` + проверка `[-2147483648, 2147483647]` (в т. ч. для `a + b`, `a - b`, `a * b` над двумя `Int`) |
-| `JSON` (`jsonDecode<T>`, `jsonEncode<T>` из `@kiln/logic`) | Типизированный декодер из `LogicType` поверх pure-Kotlin парсера `KilnJsonParser` (без отражения и без утечки payload в ошибки) | `kilnJsonDecode` с валидатором из `LogicType` с теми же кодами ошибок |
+| Явный `Int` (`import { int, intAdd, type Int } from "@plasma-media/kiln"`) | `kotlin.Int` + `kilnIntAdd`/`Sub`/`Mul`/`Div`/`Mod`/`Neg`; вывод `Int` для `+ - *` над двумя `Int` с проверкой переполнения и расширением в `Double` при ожидании `number` | Бренд-тип `Int` + проверка `[-2147483648, 2147483647]` (в т. ч. для `a + b`, `a - b`, `a * b` над двумя `Int`) |
+| `JSON` (`jsonDecode<T>`, `jsonEncode<T>` из `@plasma-media/kiln`) | Типизированный декодер из `LogicType` поверх pure-Kotlin парсера `KilnJsonParser` (без отражения и без утечки payload в ошибки) | `kilnJsonDecode` с валидатором из `LogicType` с теми же кодами ошибок |
 | `async` / `await`, `Promise.all`/`race`/`allSettled`, `AbortSignal` | `suspend fun`, `kilnPromiseAll`/`Race`/`AllSettled` с `CoroutineStart.UNDISPATCHED` и отменой проигравших, двусторонний `KilnAbortController`/`KilnAbortSignal` | `async`/`await`, `kilnPromiseAll`/`Race`/`AllSettled`, `AbortController` |
 | `try` / `catch` / `finally` и `throw expr` | `KilnThrownException(expr)`, в `catch` обязательный проброс `CancellationException` | `throw expr`, в `catch` обязательный проброс `isKilnAbortError(e)` |
 | Время (`now()`, `monotonicNow()`) | `kilnNow()` / `kilnMonotonicNow()` с подменяемым `KilnClock` | `now()` / `monotonicNow()` с подменяемым `KilnClock` |
@@ -35,7 +35,7 @@
 - **Договор по `async` и отмене (решение владельца 2026-12-21):**
   1. **Промисы как в JS:** async-вызов стартует сразу, промис можно сохранить в переменную и дождаться позже, поддерживаются `Promise.all`, `Promise.race` и `Promise.allSettled` (в т. ч. поверх сохранённых и новых промисов). В Kotlin сохранённые промисы запускаются через `kilnLaunchDeferred` (`owner.async(start = CoroutineStart.UNDISPATCHED)`) в области владельца (`KilnOwnerScope` — экран, запрос или `withAbort`/`withScopeAbort`), а не функции: если функция вернулась, не дождавшись промиса, он продолжает работать и отменяется вместе с владельцем. Цепочки `.then`/`.catch`/`.finally` запрещены (`KLOG0015`, используйте `await` и `try`/`catch`). Порядок продолжений при одновременном завершении нескольких промисов не гарантируется (своей очереди микрозадач нет).
   2. **Неявный сигнал отмены:** автор не протягивает `AbortSignal` вручную через каждый `await`; явный `signal` передаётся только в `withAbort(signal, fn)` со своим `AbortController`. Компилятор автоматически протягивает `AbortSignal` через все пользовательские `async`-функции и границы Kiln (`delay`, `fetch`, запросы и `invoke`): в JS добавляет скрытый параметр `__kiln_signal = null`, передаёт его в `delay(ms, __kiln_signal)` и пользовательские `async`-вызовы, и вставляет `if (__kiln_signal) kilnThrowIfAborted(__kiln_signal);` после каждого `await` (карта исходников ведёт добавленную строку к соответствующему `await`). В Kotlin используется штатная структурированная отмена корутины.
-- **Типизированный `JSON`:** нетипизированный `JSON.parse` запрещён (`KLOG0015`). Для декодирования используется `jsonDecode<T>(text): JsonResult<T>` (`{ ok: true; value: T } | { ok: false; error: string }`) из `@kiln/logic`: схема валидатора генерируется на обеих целях напрямую из `LogicType` типа `T`, сырой JSON никогда не попадает в `error`.
+- **Типизированный `JSON`:** нетипизированный `JSON.parse` запрещён (`KLOG0015`). Для декодирования используется `jsonDecode<T>(text): JsonResult<T>` (`{ ok: true; value: T } | { ok: false; error: string }`) из `@plasma-media/kiln`: схема валидатора генерируется на обеих целях напрямую из `LogicType` типа `T`, сырой JSON никогда не попадает в `error`.
 - **Регулярные выражения (`RegExp`):** запрещены (`KLOG0014` на литерал `/…/`, `new RegExp(...)` и `RegExp(...)`) — инвентарь Главной Plasma не требует `RegExp`, а движки V8 и `java.util.regex` расходятся на сложных паттернах.
 - **Арифметика `Int`:** для `+`, `-`, `*` над двумя операндами типа `Int` компилятор выводит проверку переполнения `Int32` (`intAdd`/`intSub`/`intMul` в JS, `kilnIntAdd`/`Sub`/`Mul` в Kotlin) и автоматически расширяет результат до `Double`, если контекст ожидает `number`. Поскольку TypeScript не поддерживает перегрузку операторов и `tsrs` типизирует `a + b` как `number`, для выражений, результат которых должен иметь TS-тип `Int`, сохраняются функции `intAdd`/`intSub`/`intMul`/`intDiv`/`intMod`/`intNeg` или обёртка `int(a + b)`.
 - **Умолчания и `null` (решение владельца 2026-12-22):** в профиле нет `undefined`, поэтому умолчание в деструктуризации (объекта или массива) и в параметрах функций для поля/элемента/параметра, тип которого допускает `null`, запрещено с диагностикой `KLOG0019` и подсказкой `?? <default>`. Для типов без `null` умолчание разрешено.
@@ -46,7 +46,7 @@
 Исходник (`golden.ts`):
 
 ```ts
-import { int, intAdd, type Int } from "@kiln/logic";
+import { int, intAdd, type Int } from "@plasma-media/kiln";
 
 export type Shape =
   | { kind: "circle"; r: number }
@@ -116,7 +116,7 @@ fun nextPage(p: Int): Int {
 | `KLOG0008` | `Proxy` |
 | `KLOG0009` | `eval` и `Function` |
 | `KLOG0010` | Динамический `import()` |
-| `KLOG0011` | Импорт произвольных сторонних npm-пакетов (разрешены локальные модули, пути из `tsconfig` внутри проекта и `@kiln/logic` / `@plasma-media/kiln-runtime-web`) |
+| `KLOG0011` | Импорт произвольных сторонних npm-пакетов (разрешены локальные модули, пути из `tsconfig` внутри проекта и `@plasma-media/kiln`; старые внутренние пакеты дают `KFR0006` с подсказкой) |
 | `KLOG0012` | Union без общего поля-дискриминанта с литеральными значениями (разрешены `T \| null`, литеральные объединения и discriminated unions) |
 | `KLOG0013` | `Date`, `new Date()`, `Date.parse` |
 | `KLOG0014` | Неподдержанные конструкции (`var`, `for..in`, `with`, `delete`, `in`, `arguments`, `yield`, `enum`, вычисляемые ключи, `RegExp`, `globalThis`, fallthrough в `switch`, `export *`, циклические импорты значений) |

@@ -37,7 +37,7 @@ export const probes = [
   } catch(e) { out.push(errorMessage(e));
   } out.push(String(intToNumber(intDiv(int(-7),int(3)))));
   return out.join("|");
-`, "IntOverflow: 2147483648|IntOverflow: -2147483649|IntOverflow: 4611686014132420600|IntOverflow: -2147483648 / -1|IntDivideByZero|IntOverflow: 1.5|-2", 'import { int, intAdd, intSub, intMul, intDiv, intToNumber, errorMessage } from "@kiln/logic";'),
+`, "IntOverflow: 2147483648|IntOverflow: -2147483649|IntOverflow: 4611686014132420600|IntOverflow: -2147483648 / -1|IntDivideByZero|IntOverflow: 1.5|-2", 'import { int, intAdd, intSub, intMul, intDiv, intToNumber, errorMessage } from "@plasma-media/kiln";'),
   sync("spread", 'const a: Row = {x: 1, y: 2}; const b: Row = {...a, y: 5}; return String(b.x) + "|" + String(b.y);', "1|5", 'type Row = {x: number; y: number};'),
   sync("bindings", 'const f: (() => number)[] = []; for(let i=0;i<3;i++){ let n=i; f.push(()=>n+i); n+=10; } return f.map(g=>g()).join("|");', "10|12|14"),
   sync("sort", 'const n: string[]=["b1","a1","b2","a2"]; n.sort((a,b)=>a[0]===b[0] ? 0/0 : a < b ? -0.5 : 0.5); return n.join("|");', "a1|a2|b1|b2"),
@@ -66,7 +66,7 @@ export const probes = [
   await delay(100);
   if (!c.signal.aborted) await p;
   return a.join("|");
-`, "start|late|finally", 'import { delay, withAbort } from "@kiln/logic"; async function work(s: AbortSignal, log: string[]): Promise<string> { return await withAbort<string>(s, async (): Promise<string> => { try { log.push("start"); await delay(60); log.push("late"); return "late"; } catch(e) { log.push("caught"); return "caught"; } finally { log.push("finally"); } }); }'),
+`, "start|late|finally", 'import { delay, withAbort } from "@plasma-media/kiln"; async function work(s: AbortSignal, log: string[]): Promise<string> { return await withAbort<string>(s, async (): Promise<string> => { try { log.push("start"); await delay(60); log.push("late"); return "late"; } catch(e) { log.push("caught"); return "caught"; } finally { log.push("finally"); } }); }'),
   sync("names", 'const val = 1; const when = 2; const object = 3; const fun=4; const is=5; const $x=6; const _x=7; return [val,when,object,fun,is,$x,_x].join("|");', "1|2|3|4|5|6|7"),
   sync("sealed", 'return name({kind:"a", x: 2}) + "|" + name({kind:"b", y:"b"});', "2|b", 'type V = {kind:"a";x:number} | {kind:"b";y:string}; function name(v:V):string { switch(v.kind) { case "a": return String(v.x); case "b": return v.y; } }'),
 ];

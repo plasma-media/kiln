@@ -66,7 +66,7 @@ for (const eol of ["\n", "\r\n"]) test(`UI maps authored UTF-16 spans with ${eol
 test("diagnoses dialect boundaries and duplicate static keys at authored positions", context => {
   const { source, config, out } = prepare(context);
   const text = [
-    'import { Box, For } from "@plasma-media/kiln-primitives";',
+    'import { Box, For } from "@plasma-media/kiln";',
     'import { Label } from "./Label";',
     'export function Bad() {',
     '  const Dynamic = Box;',
@@ -101,7 +101,7 @@ test("KILN-08a-R1 regressions: F2 conditional onCleanup, F4 multiline span, F5 n
 
   // F2: conditional onCleanup in component body wraps setup with kilnUiOwner().withActive.
   writeFileSync(source, [
-    'import { Box, onCleanup } from "@plasma-media/kiln-primitives";',
+    'import { Box, onCleanup } from "@plasma-media/kiln";',
     'export function Home(props: { active: boolean }) {',
     '  if (props.active) { onCleanup(() => {}); }',
     '  return <Box />;',
@@ -115,7 +115,7 @@ test("KILN-08a-R1 regressions: F2 conditional onCleanup, F4 multiline span, F5 n
 
   // F5: merge default on nullable prop is rejected with KLOG0019 and ?? hint.
   writeFileSync(source, [
-    'import { Box, merge } from "@plasma-media/kiln-primitives";',
+    'import { Box, merge } from "@plasma-media/kiln";',
     'export function Home(props: { label?: string | null }) {',
     '  const m = merge({ label: "fallback" }, props);',
     '  return <Box title={m.label ?? ""} />;',
@@ -128,7 +128,7 @@ test("KILN-08a-R1 regressions: F2 conditional onCleanup, F4 multiline span, F5 n
 
   // F6: static duplicate keys in <For> without selector and with keyed={true} both emit K201.
   writeFileSync(source, [
-    'import { For, Text } from "@plasma-media/kiln-primitives";',
+    'import { For, Text } from "@plasma-media/kiln";',
     'export function Home() {',
     '  return <><For each={[1, 1]}>{item => <Text>{item}</Text>}</For><For each={[2, 2]} keyed={true}>{item => <Text>{item}</Text>}</For></>;',
     '}',
@@ -138,7 +138,7 @@ test("KILN-08a-R1 regressions: F2 conditional onCleanup, F4 multiline span, F5 n
 
   // F7: narrowed Class and For.each reject false via tsrs; explicit children prop compiles cleanly.
   writeFileSync(source, [
-    'import { Box } from "@plasma-media/kiln-primitives";',
+    'import { Box } from "@plasma-media/kiln";',
     'import styles from "./Home.module.css";',
     'export function Home() {',
     '  return <Box class={[styles.root]} children={<Box />} />;',
@@ -148,7 +148,7 @@ test("KILN-08a-R1 regressions: F2 conditional onCleanup, F4 multiline span, F5 n
   assert.deepEqual(f7Ok.diagnostics, []);
 
   writeFileSync(source, [
-    'import { For, Text } from "@plasma-media/kiln-primitives";',
+    'import { For, Text } from "@plasma-media/kiln";',
     'export function Home() {',
     '  return <For each={false as any} keyed={(item: number) => item}>{item => <Text>{item()}</Text>}</For>;',
     '}',
@@ -158,7 +158,7 @@ test("KILN-08a-R1 regressions: F2 conditional onCleanup, F4 multiline span, F5 n
 
   // F8: calling same-file component as plain function emits K128.
   writeFileSync(source, [
-    'import { Box } from "@plasma-media/kiln-primitives";',
+    'import { Box } from "@plasma-media/kiln";',
     'function Sub(props: { label: string }) { return <Box title={props.label} />; }',
     'export function Home() {',
     '  Sub({ label: "x" });',
@@ -199,7 +199,7 @@ test("Image primitive compiles onLoad and onError for both Compose and DOM", con
   const { config, out } = prepare(context);
   const screenPath = join(out, "../inputs/src/screens/ImageCard.tsx");
   writeFileSync(screenPath, `
-import { Image, createSignal } from "@plasma-media/kiln-primitives";
+import { Image, createSignal } from "@plasma-media/kiln";
 export function ImageCard(props: { url: string; alt: string }) {
   const [loaded, setLoaded] = createSignal(false);
   return <Image src={props.url} alt={loaded() ? props.alt : ""} onLoad={() => setLoaded(true)} onError={() => setLoaded(false)} />;
@@ -221,4 +221,16 @@ export function ImageCard(props: { url: string; alt: string }) {
       assert.match(code, /onError=/);
     }
   }
+});
+
+test("diagnoses deprecated internal Kiln imports with KFR0006 and hint", context => {
+  const { source, config, out } = prepare(context);
+  writeFileSync(source, [
+    'import { Box } from "@plasma-media/kiln-primitives";',
+    'export function Home() { return <Box />; }',
+  ].join("\n"));
+  const uiRes = build({ config, target: "compose", out });
+  const kfr = uiRes.diagnostics.filter(d => d.code === "KFR0006");
+  assert.equal(kfr.length, 1);
+  assert.match(kfr[0].message, /@plasma-media\/kiln/);
 });

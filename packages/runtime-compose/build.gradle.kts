@@ -74,7 +74,7 @@ val generateContractTestSources = tasks.register<GenerateContracts>("generateCon
 val uiFixture = layout.projectDirectory.dir("../../fixtures/basic")
 val uiOutput = layout.buildDirectory.dir("generated/ui-tests")
 val generateUiTestSources = tasks.register<GenerateContracts>("generateUiTestSources") {
-    inputs.files(fileTree(uiFixture) { exclude("node_modules/**") }, fileTree("../primitives"))
+    inputs.files(fileTree(uiFixture) { exclude("node_modules/**") }, fileTree("../cli/types"))
     inputs.files(fileTree("../cli/src"), fileTree("../frontend/src"), fileTree("../ir/src"), fileTree("../logic/src"),
         fileTree("../css-compiler/src"), fileTree("../../spec"))
     inputs.file(contractCompiler.file("bin/kiln.mjs"))
@@ -85,7 +85,7 @@ val generateUiTestSources = tasks.register<GenerateContracts>("generateUiTestSou
 
 val scenarioOutput = layout.buildDirectory.dir("generated/scenario-tests")
 val generateScenarioTestSources = tasks.register<GenerateContracts>("generateScenarioTestSources") {
-    inputs.files(fileTree(uiFixture) { exclude("node_modules/**") }, fileTree("../primitives"))
+    inputs.files(fileTree(uiFixture) { exclude("node_modules/**") }, fileTree("../cli/types"))
     inputs.files(fileTree("../cli/src"), fileTree("../frontend/src"), fileTree("../ir/src"), fileTree("../logic/src"),
         fileTree("../css-compiler/src"), fileTree("../../spec"))
     inputs.file(contractCompiler.file("bin/kiln.mjs"))

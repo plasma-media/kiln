@@ -17,13 +17,20 @@ import { readTranslations, type TranslationCatalog, type TranslationCode } from 
 import { lowerUi, type ComponentDecl, type UiDiagnosticCode, type UiModule } from "./ui.ts";
 export { contains, readConfig, relativePath };
 export * from "./ui.ts";
-export const primitiveTypeUrls = ["index.d.ts", "prelude.d.ts", "css.d.ts", "package.json"].map(
-  file => new URL(`../../primitives/${file}`, import.meta.url),
+export const primitiveTypeUrls = ["types/index.d.ts", "types/prelude.d.ts", "types/css.d.ts", "package.json"].map(
+  file => new URL(`../../cli/${file}`, import.meta.url),
 );
 const primitiveTypePaths = new Set(primitiveTypeUrls.map(url => fileURLToPath(url)));
+const DEPRECATED_KILN_IMPORTS = new Set([
+  "@plasma-media/kiln-primitives",
+  "@plasma-media/kiln-primitives/prelude",
+  "@kiln/logic",
+  "@plasma-media/kiln-runtime-web",
+  "@plasma-media/kiln-runtime-web/logic",
+]);
 
 export interface Diagnostic {
-  code: "KFR0001" | "KFR0002" | "KFR0003" | "KFR0004" | "KFR0005" | CssDiagnostic["code"] | TranslationCode | RouteCode | LogicDiagnostic["code"] | UiDiagnosticCode;
+  code: "KFR0001" | "KFR0002" | "KFR0003" | "KFR0004" | "KFR0005" | "KFR0006" | CssDiagnostic["code"] | TranslationCode | RouteCode | LogicDiagnostic["code"] | UiDiagnosticCode;
   level: "error" | "warning";
   file: string;
   line: number;
@@ -179,7 +186,7 @@ export function analyze(configPath: string): FrontendResult {
       }
 
       for (const [file, source] of applicationFiles) {
-        if (!primitiveTypePaths.has(file) && !file.includes("/node_modules/@plasma-media/kiln-primitives/")) inputs.add(file);
+        if (!primitiveTypePaths.has(file) && !file.includes("/node_modules/@plasma-media/kiln/") && !file.includes("/node_modules/@plasma-media/kiln-primitives/")) inputs.add(file);
         collect(program.getSyntacticDiagnostics(file));
         collect(program.getSemanticDiagnostics(file));
         if (!contains(sourceRoot, file)) continue;
@@ -366,17 +373,17 @@ export function analyze(configPath: string): FrontendResult {
               optional: Boolean(prop.flags & SymbolFlags.Optional),
             }))
             .sort((a, b) => compareText(a.name, b.name)) : [];
-          // Legacy contracts fixtures use ambient useTranslation/navigate without kiln-primitives;
-          // screens importing hooks from @plasma-media/kiln-primitives are compiled to full UI.
+          // Legacy contracts fixtures use ambient useTranslation/navigate without @plasma-media/kiln;
+          // screens importing hooks from @plasma-media/kiln are compiled to full UI.
           let usesAmbientAdapter = false;
           function checkAdapter(node: ast.Node) {
             if (ast.isCallExpression(node) && /^(?:useTranslation|navigate)$/.test(node.expression.getText(source))) {
               const sym = checker.getSymbolAtLocation(node.expression);
               const resolved = sym && unalias(sym);
               const declFile = resolved?.declarations[0]?.resolve()?.getSourceFile().fileName;
-              const fromPrimitives = declFile?.endsWith(".d.ts") && (declFile.includes("/kiln-primitives/") || declFile.includes("/primitives/"));
+              const fromKiln = declFile?.endsWith(".d.ts") && (declFile.includes("/cli/types/") || declFile.includes("/node_modules/@plasma-media/kiln/types/"));
               const isLocalVar = declFile === file;
-              if (!fromPrimitives && !isLocalVar) usesAmbientAdapter = true;
+              if (!fromKiln && !isLocalVar) usesAmbientAdapter = true;
             }
             node.forEachChild(checkAdapter);
           }
@@ -411,9 +418,17 @@ export function analyze(configPath: string): FrontendResult {
               }
               return;
             }
+            if (DEPRECATED_KILN_IMPORTS.has(reference)) {
+              const { line, character } = source.getLineAndCharacterOfPosition(specifier.getStart(source));
+              diagnostics.push({
+                code: "KFR0006", level: "error", file: module.file, line: line + 1, column: character + 1,
+                message: `Import from ${reference} is deprecated; use "@plasma-media/kiln".`,
+                span: span(specifier),
+              });
+            }
             const resolved = program.getResolvedModuleFromModuleSpecifier(specifier, file);
             module.imports.push({ specifier: reference, file: resolved &&
-              reference !== "@plasma-media/kiln-primitives" ? fileName(resolved.resolvedFileName) : null });
+              reference !== "@plasma-media/kiln" && !DEPRECATED_KILN_IMPORTS.has(reference) ? fileName(resolved.resolvedFileName) : null });
           } else if (ast.isFunctionDeclaration(node)) {
             addComponent(node.name, node, node.modifiers?.some(m => m.kind === ast.SyntaxKind.DefaultKeyword));
           } else if (ast.isExportAssignment(node) && !node.isExportEquals) {

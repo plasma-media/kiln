@@ -184,7 +184,7 @@ describe("logic compiler differential suite", () => {
 
 describe("logic compiler golden outputs", () => {
   it("matches golden Kotlin and JS output deterministically", () => {
-    const sample = `import { int, intAdd, jsonDecode, type Int } from "@kiln/logic";
+    const sample = `import { int, intAdd, jsonDecode, type Int } from "@plasma-media/kiln";
 
 export type Shape =
   | { kind: "circle"; r: number }
@@ -262,7 +262,7 @@ describe("KILN-06-fix2 targeted unit tests (F1, F6, F10)", () => {
   });
 
   it("F6: JS source map maps every inserted kilnThrowIfAborted to its own await, including multiline callbacks", () => {
-    const source = `import { delay, withAbort } from "@kiln/logic";
+    const source = `import { delay, withAbort } from "@plasma-media/kiln";
 export async function run(s: AbortSignal): Promise<void> {
   await delay(1);
   await withAbort(s, async (): Promise<void> => {

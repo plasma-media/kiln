@@ -15,7 +15,7 @@ import {
   logFrame,
   useQuery,
   useTranslation,
-} from "@plasma-media/kiln-primitives";
+} from "@plasma-media/kiln";
 import {
   RAIL_ITEMS,
   RAIL_TARGET_IDS,

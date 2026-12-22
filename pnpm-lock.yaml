@@ -178,15 +178,15 @@ importers:
 
   fixtures/basic:
     dependencies:
-      '@plasma-media/kiln-primitives':
+      '@plasma-media/kiln':
         specifier: workspace:*
-        version: link:../../packages/primitives
+        version: link:../../packages/cli
 
   fixtures/contracts:
     dependencies:
-      '@plasma-media/kiln-primitives':
+      '@plasma-media/kiln':
         specifier: workspace:*
-        version: link:../../packages/primitives
+        version: link:../../packages/cli
 
   fixtures/web-app:
     dependencies:

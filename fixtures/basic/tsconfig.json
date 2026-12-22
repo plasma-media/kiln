@@ -6,7 +6,7 @@
     "jsx": "preserve",
     "strict": true,
     "noEmit": true,
-    "types": ["@plasma-media/kiln-primitives/prelude"],
+    "types": ["@plasma-media/kiln/prelude"],
     "paths": { "@model/*": ["./src/routes/*"] }
   },
   "include": ["src"]

@@ -5,12 +5,12 @@
 > **Обновлено:** 2026-12-22 · **Решения:** 2026-12-21, 2026-12-22
 > **Связанные:** [профиль логики](logic.md), [решения](../decisions.md), [проверки KILN-07](../reviews/KILN-07.md)
 
-Включите в `tsconfig.json` декларации `KILN_LOGIC_DTS`, экспортируемые из `@plasma-media/kiln-logic`. В них объявлен модуль `@kiln/logic`, вызовы которого компилятор связывает с рантаймом своей цели. Такой проект собирает [тест CLI](../../packages/cli/test/logic-cli.test.ts).
+Подключите типы пакета `@plasma-media/kiln` (включают `fetch`, `invoke`, `QueryClient` и все примитивы UI). Вызовы из `@plasma-media/kiln` компилятор связывает с рантаймом своей цели. Такой проект собирает [тест CLI](../../packages/cli/test/logic-cli.test.ts).
 
 ## HTTP
 
 ```ts
-import { fetch, jsonEncode } from "@kiln/logic";
+import { fetch, jsonEncode } from "@plasma-media/kiln";
 
 type Filters = { genre: string };
 type Row = { title: string };
@@ -35,7 +35,7 @@ export async function catalog(url: string): Promise<string> {
 ## Запросы
 
 ```ts
-import { QueryClient, queryOptions, mutationOptions } from "@kiln/logic";
+import { QueryClient, queryOptions, mutationOptions } from "@plasma-media/kiln";
 
 const data = new QueryClient();
 
@@ -72,7 +72,7 @@ export async function loadRow(url: string, page: number): Promise<string> {
 ## Команды ядра
 
 ```ts
-import { invoke } from "@kiln/logic";
+import { invoke } from "@plasma-media/kiln";
 
 type Args = { row: string };
 type Value = { count: number };
