@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "app.kiln.fixture"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
     defaultConfig {
         applicationId = "app.kiln.fixture"
         minSdk = 28
@@ -36,7 +36,7 @@ kiln {
 }
 
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("app.kiln:kiln-runtime-compose:0.1.0")
