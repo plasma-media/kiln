@@ -323,7 +323,45 @@ inline fun KilnFlex(
 3. **23 остальных кейса из 26, где сработало правило A:** расхождение A vs B равно **0.00 dp**.
 4. **Пограничные случаи, сознательно исключённые из правила A условиями 1–7** (при ослаблении условий A разошлось бы с B): `Σ(flex-grow) < 1` (`#2`), `flex-grow > 0` с ненулевым `basis` (`#1`), `justify-content: center/end` при переполнении (`#20`), `gap > 0` + `space-*` (`#19`), cross-`stretch` при неопределённом cross-размере.
 
-*(Решение о выборе контейнера — правило A/B/C на 1.13.1 vs `KilnFlex` — остаётся за владельцем.)*
+*(Утверждено решением владельца от 2026-12-22: **stock-only правило A/B/C на Compose 1.13.1**; `KilnFlex` удалён.)*
+
+#### Символьное правило компилятора (без знания размеров в dp на этапе сборки)
+
+В реальном компиляторе (`packages/cli/src/compose-layout.ts` + `ui-compose.ts`) многие размеры неизвестны статически (зависят от экрана, родителя, пропов, сигналов, переводов, масштаба шрифта). Поэтому правило пробы переведено в **символьную** форму:
+
+1. **Разделение «неизвестно компилятору» и «CSS-indefinite (не ограничено)»:**
+   - **`FixedPx(M)`** — главный размер задан константой `px` во всех ветках варианта (без `%`/`calc`).
+   - **`UnboundedCssIndefinite`** — главный размер `auto` **и** главная ось гарантированно не ограничена родителем (например, `Column` с `height: auto` без `max-height`, не растянутый родителем и не зажатый `top+bottom`; либо `Row` внутри горизонтального `LazyRow`). В этом случае сжатие невозможно по правилам CSS.
+   - **`BoundedUnknown`** — размер зависит от родителя/экрана/`%`/`calc`/пропов/`@media`, **либо это `Row` с `width: auto` внутри ограниченного родителя** (доступная ширина ограничена → дети с `flex-shrink > 0` могут сжиматься!). `BoundedUnknown` выбирает **`FlexBox`**, если не доказана эквивалентность (например, `Row` с `flex: 1` `basis: 0` и `flex-shrink: 0` на остальных детях при отсутствии переполнения).
+2. **Варианты и `@media`:** предикат правила A проверяется по **всем** достижимым комбинациям `@media` и условных классов; если варианты не согласуются (например, `flex-direction: column` на телефоне и `row` на ТВ), компилятор эмитирует выбор контейнера **по статической ветке** (`if (...) { Row(...) } else { Column(...) }`) либо `FlexBox`.
+3. **Границы компонентов (`RowScope` / `ColumnScope` / `FlexBoxScope` / `BoxScope`):**
+   - Каждый сгенерированный `Ui_<Name>` принимает `modifier: Modifier = Modifier` и применяет его первым на своём корневом composable (идиоматичный Compose). Внутри тела `Ui_<Name>` ссылки на scope родителя отсутствуют, поэтому один и тот же компонент свободно вызывается и в `Row`, и в `Column`, и в `FlexBox`, и в `Box`.
+   - Компилятор извлекает метаданные корневого элемента компонента (`ComponentRootMeta`: `grow`, `shrink`, `basis`, `alignSelf`, `width`/`height`/`min`/`max`, `margin`, `position`, `inset`, `zIndex`) и в **месте вызова** навешивает scope-зависимые модификаторы (`RowScope.weight`/`align`/`alignByBaseline`, `ColumnScope.weight`/`align`, `FlexBoxScope.flex { ... }`, `BoxScope.align`/`matchParentSize`) на передаваемый `modifier`.
+   - `KilnScope`, `KilnFor`, `KilnShowPresence`, `KilnLoading`, `KilnErrored` не создают обёрточных `Layout`-узлов и сохраняют receiver-scope родительского контейнера внутри своих лямбд.
+   - Для слота `props.children`: если родительский контейнер слота содержит неизвестных детей, он выбирает `FlexBox` (или `Column` при `UnboundedCssIndefinite` / `Box` при `absolute`), а сам слот передаётся как `@Composable () -> Unit = {}`.
+4. **Аудит TV Home (`bench/ui-proto/kiln-home/web/src/screens/Home.tsx`) по строгому символьному правилу:**
+   - `root` (`#home-root`, `960×540`, все дети `absolute`/`display: none`) → **`Box`** (depth 0, 0 intrinsics).
+   - `heroBackdrop` (все дети `absolute`) → **`Box`** (depth 0, 0 intrinsics).
+   - `heroText` (`Column`, `height: auto`, `UnboundedCssIndefinite`) → **`Column`** (depth 0, 0 intrinsics).
+   - `rowsList` → **`LazyColumn`**; `rowBlock` (`Column`, `height: auto` внутри `LazyColumn`) → **`Column`** (depth 0, 0 intrinsics); `rowItems` → **`LazyRow`**.
+   - `PosterCard` (`.card`, все дети `absolute`) → **`Box`** (depth 0, 0 intrinsics).
+   - **`.rail`** (`height: 540px` фиксировано, дети через `<For each={RAIL_ITEMS}>` с неизвестным компилятору числом элементов, у `.railItem` CSS-дефолт `flex-shrink: 1`): строгое символьное правило **консервативно выбирает `FlexBox` (depth 1)**, а `.railItem` внутри него (`40×40`, 1 ребёнок `18×18 ≤ 40`) получает **`Row` (правило A)**.
+   - **Итог для TV Home:** вложенных `FlexBox` внутри `FlexBox` — **0** (на всём горячем пути Hero / ряды / `PosterCard` — **0 `FlexBox` и 0 intrinsics**; единственный `FlexBox` depth 1 — `.rail` из-за динамического `<For>` + `height: 540px` + дефолтного `flex-shrink: 1` у `.railItem`, правило не ослаблялось).
+
+#### Предложение диагностик для 5 невыразимых в штатном Compose паттернов (на утверждение владельца; ошибки пока НЕ включены)
+
+**Предварительная проверка `#13` (`automatic-min-hidden`) по байткоду Compose `1.13.1`:**
+- В `foundation-layout-android:1.13.1` `FlexBoxMeasurePolicy` безусловно вычисляет минимальный размер при сжатии через `ResolvedFlexItemInfo.getMinMainAxisSize()` → `measurable.minIntrinsicWidth(flexBoxCrossAxisMaxPx)` (или `minIntrinsicHeight`).
+- `FlexConfigScope` содержит только `order`, `grow`, `shrink`, `basis`, `alignSelf` — переопределения минимального размера нет.
+- Ни один штатный модификатор `foundation-layout` и `foundation` (`SizeNode`/`widthIn`/`requiredWidthIn`, `UnspecifiedConstraintsNode`/`defaultMinSize`, `IntrinsicWidthNode`, `AspectRatioNode`, `WrapContentNode`, `ScrollNode`) не позволяет понизить `minIntrinsicWidth` ниже собственной минимальной ширины ребёнка без обнуления `maxWidth` (`width(0.dp)` схлопывает элемент в 0). Следовательно, `#13` действительно не выражается штатными средствами Compose `1.13.1`.
+
+| № | Кейс | Точный статически детектируемый CSS-паттерн | Предлагаемая диагностика и подсказка | Затрагивает TV Home / телефон / обычный UI? |
+| --- | --- | --- | --- | --- |
+| 1 | `#5 grow-refreeze-at-max` | В одном контейнере `≥ 2` flow-детей имеют `flex-grow > 0`, и хотя бы у одного из них задан `max-width` (в `row`) / `max-height` (в `column`) (или `min-width`/`min-height > 0` при ненулевом `basis`). | `KCSS0003`: «Несколько растущих flex-элементов с `max-width`/`max-height` не поддерживаются штатным `FlexBox` (нет перераспределения остатка после упора в предел). Задайте фиксированный размер ограниченному элементу или оставьте `flex-grow` на одном элементе.» | **Нет:** TV Home, `phone-360`/`411`, заголовок с ellipsis + бейдж, один `flex: 1; max-width` (`Row` + `weight(1, fill=false)`) **не** попадают под правило. |
+| 2 | `#13 automatic-min-hidden` | Flow-ребёнок внутри контейнера правила B (`FlexBox`) имеет `overflow: hidden`, `flex-shrink > 0`, `flex-basis` не `0`/`0%` (т. е. `auto` или ненулевой размер), и не является пустым/фиксированным листом без сжимаемого содержимого (т. е. опирается на сжатие ниже `min-content` при `overflow: hidden`). | `KCSS0004`: «Штатный `FlexBox` не сжимает элемент с `overflow: hidden` ниже минимальной ширины его содержимого. Используйте `flex: 1` (`flex-basis: 0`) для заполнения остатка с обрезкой/многоточием или задайте явный размер.» | **Нет:** обычный заголовок с ellipsis + бейдж использует `flex: 1` (`basis: 0`, правило A `Row.weight(1f)`) → **не** попадает. TV Home и телефонные макеты **не** попадают. |
+| 3 | `#24 baseline` | Контейнер с `align-items: baseline` (или ребёнок с `align-self: baseline`), у которого хотя бы один выравниваемый ребёнок — не `<Text>` и имеет ненулевой `margin-bottom` (или не предоставляет `FirstBaseline`). | `KCSS0005`: «`align-items: baseline` / `align-self: baseline` поддерживается только для текстовых элементов `<Text>`. Для блоков используйте `align-items: flex-end` или `center`.» | **Нет:** `real-two-texts-row` (два `<Text>` с `baseline`) **проходит**; TV Home и телефонные макеты не используют не-текстовый `baseline`. |
+| 4 | `#46 nested-baseline` | Контейнер с `align-items: baseline` (или ребёнок с `align-self: baseline`), у которого ребёнок — вложенный контейнер (`Box`/`Row`/`Column`/`FlexBox`), а не `<Text>`. | Покрывается той же диагностикой `KCSS0005` (запрет не-текстового ребёнка в `baseline`-контейнере). | **Нет:** TV Home, телефонные макеты и обычный текстовый UI **не** попадают. |
+| 5 | `#58 negative-stack-behind-root` | Элемент с `z-index < 0` внутри родителя с собственным фоном (`background-color`/`background-image`), не создающего промежуточного stacking context. | `KCSS0006`: «Отрицательный `z-index` не может рисовать элемент позади фона родителя в Compose. Используйте неотрицательный `z-index` и порядок дочерних элементов (фон отдельным слоем под контентом).» | **Нет:** TV Home (`z-index: 2` на фокусе карточки), телефонные макеты и обычный UI **не** используют отрицательный `z-index`. |
 
 #### Аудит `KilnFocus` относительно Compose 2D focus search
 
