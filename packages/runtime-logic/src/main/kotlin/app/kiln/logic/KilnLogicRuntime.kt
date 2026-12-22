@@ -371,6 +371,9 @@ fun kilnResetTimerDispatcher() {
 
 internal fun kilnTimerMillis(ms: Double): Long = if (ms.isNaN() || ms < 0.0) 0L else ms.toLong()
 
+/** P2-2: один счётчик id на все экземпляры [KilnTimers], чтобы id были уникальны на весь процесс. */
+private val kilnTimerIdCounter = AtomicLong(0)
+
 /**
  * Timer registry owned by one scope (component instance or `.ts` module).
  * Callbacks run on the scope dispatcher (else [Dispatchers.Main]); `ms` NaN/negative → 0,
@@ -381,7 +384,6 @@ class KilnTimers(
     private val scope: CoroutineScope,
     private val onError: ((Throwable) -> Unit)? = null,
 ) {
-    private val nextId = AtomicLong(0)
     private val jobs = ConcurrentHashMap<Long, Job>()
 
     private fun dispatcher(): CoroutineDispatcher =
@@ -390,7 +392,7 @@ class KilnTimers(
             ?: Dispatchers.Main
 
     fun setTimeout(callback: () -> Unit, ms: Double = 0.0): Double {
-        val id = nextId.incrementAndGet()
+        val id = kilnTimerIdCounter.incrementAndGet()
         jobs[id] = scope.launch(dispatcher()) {
             val millis = kilnTimerMillis(ms)
             if (millis > 0L) coroutinesDelay(millis)
@@ -400,7 +402,7 @@ class KilnTimers(
     }
 
     fun setInterval(callback: () -> Unit, ms: Double = 0.0): Double {
-        val id = nextId.incrementAndGet()
+        val id = kilnTimerIdCounter.incrementAndGet()
         jobs[id] = scope.launch(dispatcher()) {
             while (isActive) {
                 // P1-1: каждая итерация обязана приостанавливаться; минимальный период 4 мс,

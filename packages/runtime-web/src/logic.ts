@@ -130,11 +130,13 @@ export interface KilnTimers {
  * tolerates unknown/repeated/null ids. Callback exceptions propagate natively (other timers
  * keep running), matching browser `setTimeout`/`setInterval` semantics.
  */
+/** P2-2: один счётчик id на все экземпляры, чтобы id были уникальны на весь процесс. */
+let kilnTimerIdCounter = 0;
+
 export function createKilnTimers(): KilnTimers {
-  let nextId = 0;
   const handles = new Map<number, ReturnType<typeof setTimeout>>();
   const schedule = (callback: () => void, ms: number | undefined, repeat: boolean): number => {
-    const id = ++nextId;
+    const id = ++kilnTimerIdCounter;
     const delay = kilnTimerMs(ms ?? 0);
     handles.set(id, repeat ? setInterval(callback, delay) : setTimeout(callback, delay));
     return id;

@@ -13,12 +13,29 @@ describe("kilnTimerMs normalization", () => {
 });
 
 describe("createKilnTimers", () => {
-  it("returns unique ids starting at 1", (t) => {
+  it("returns unique increasing ids", (t) => {
     t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
     const timers = createKilnTimers();
-    assert.equal(timers.setTimeout(() => {}), 1);
-    assert.equal(timers.setInterval(() => {}), 2);
-    assert.equal(timers.setTimeout(() => {}), 3);
+    const first = timers.setTimeout(() => {});
+    const second = timers.setInterval(() => {});
+    const third = timers.setTimeout(() => {});
+    assert.ok(second > first && third > second, "id должны быть уникальны и возрастать");
+    t.mock.timers.reset();
+  });
+
+  it("ids are unique process-wide; clearing a foreign id touches nothing", (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const a = createKilnTimers();
+    const b = createKilnTimers();
+    let aFired = false;
+    let bFired = false;
+    const idA = a.setTimeout(() => { aFired = true; }, 10);
+    const idB = b.setTimeout(() => { bFired = true; }, 10);
+    assert.notEqual(idA, idB, "id должны быть уникальны между экземплярами");
+    b.clear(idA);
+    t.mock.timers.tick(100);
+    assert.equal(aFired, true, "таймер a не должен сниматься чужим clear");
+    assert.equal(bFired, true, "чужой clear не должен снимать таймер b");
     t.mock.timers.reset();
   });
 

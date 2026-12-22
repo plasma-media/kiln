@@ -50,6 +50,32 @@ class KilnTimersTest {
     }
 
     /**
+     * P2-2: id уникальны на весь процесс (общий счётчик), поэтому `clear(id)` чужого
+     * экземпляра ничего не снимает. На текущем коде у каждого экземпляра свой счётчик
+     * (оба начинают с 1), и `b.clear(idA)` снимает таймер b с совпадающим id → провал.
+     */
+    @Test
+    fun clearForeignIdDoesNotTouchOtherInstance() {
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob())
+            try {
+                val a = KilnTimers(scope)
+                val b = KilnTimers(scope)
+                var aFired = false
+                var bFired = false
+                val idA = a.setTimeout({ aFired = true }, 10.0)
+                b.setTimeout({ bFired = true }, 10.0)
+                b.clear(idA)
+                delay(60)
+                assertTrue("таймер первого экземпляра не должен сниматься чужим clear", aFired)
+                assertTrue("чужой clear не должен снимать таймер второго экземпляра", bFired)
+            } finally {
+                scope.cancel()
+            }
+        }
+    }
+
+    /**
      * Интервал, снятый из своего колбэка, больше не вызывается (нулевой период тоже).
      */
     @Test
