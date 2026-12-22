@@ -44,6 +44,8 @@
 
 9. **Итоговый отчёт [`docs/reviews/KILN-10.md`](../reviews/KILN-10.md) готов**, `python3 tools/check-privacy.py` пройден.
 
+10. **KILN-10b: варианты стилей** ([отчёт, раздел 8](../reviews/KILN-10.md#8-kiln-10b--варианты-стилей)): находки F1–F3 [ревью](../reviews/KILN-10-R1.md) закрыты. Один механизм `compose-variants.ts` + `compose-motion.ts`; новые проверки — сверка каталога, `CompiledVariantsParityTest`, `CompiledVariantsStateTest`. F4, F5, F6, R1, R2 — задача KILN-10c.
+
 ## 2. Осталось сделать (на стороне оркестратора)
 
 - Приёмка на физическом ТВ (Google TV, 4K HDR), финальный прогон полной матрицы проверок и при необходимости мутационные проверки (пропущены по указанию оркестратора из-за лимита квоты).
@@ -55,6 +57,7 @@ pnpm typecheck && pnpm test
 python3 tools/check-spec.py
 ./gradlew -p packages/runtime-compose test --no-daemon
 PLAYWRIGHT_BROWSERS_PATH=/tmp/kiln04b-playwright pnpm --dir packages/test-harness golden --check
+PLAYWRIGHT_BROWSERS_PATH=/tmp/kiln04b-playwright pnpm --dir packages/test-harness variants --check
 ./gradlew -p bench/ui-proto/kiln-home assembleRelease --no-daemon
 ./gradlew -p fixtures/android-app assembleDebug --no-daemon
 python3 tools/check-privacy.py

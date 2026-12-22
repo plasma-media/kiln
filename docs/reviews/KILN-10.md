@@ -1,6 +1,6 @@
 # KILN-10 — статический эмиттер Compose v2 и единый импорт `@plasma-media/kiln`
 
-> **Статус:** готово к приёмке оркестратором (на физическом ТВ и с полной матрицей проверок)
+> **Статус:** готово к приёмке оркестратором (на физическом ТВ и с полной матрицей проверок); [раздел 8](#8-kiln-10b--варианты-стилей) — KILN-10b
 > **Дата:** 2026-12-22
 > **Связанные:** [проект эмиттера](../dev/compose-emitter-v2.md), [расхождения CSS/Compose](../dev/compose-differences.md), [KILN-09c](KILN-09c.md), [KILN-11](KILN-11.md), [доказательства](../evidence/kiln-10/)
 
@@ -210,3 +210,182 @@ restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun kiln.gene
 2. **Финальный последовательный прогон полной матрицы проверок после последнего коммита** — отложен на приёмку оркестратором (по указанию оркестратора); все наборы проходили до финального добавления скриншотов и отчёта.
 3. **Приёмка на физическом ТВ (Google TV, 4K HDR)** — выполняет оркестратор.
 4. **Холодный `READY home` (+25.7% на tv34, прогоны 798/739/665 против 554/698/588 мс)** и **сдвиг прокрутки +11.0 dp на `r2i0`** — открытые пункты для оценки оркестратором и владельцем.
+
+
+## 8. KILN-10b — варианты стилей
+
+> **Дата:** 2026-12-22. Закрывает F1, F2, F3 [ревью KILN-10-R1](KILN-10-R1.md). F4, F5, F6, R1, R2 не трогались (KILN-10c). Физический ТВ и эмулятор не использовались.
+
+Вместо отдельных веток под свойства — один механизм: `packages/cli/src/compose-variants.ts` (оси, достижимые сочетания, минимальное выражение) и `compose-motion.ts` (движение). Устройство — в [проекте эмиттера, раздел 4](../dev/compose-emitter-v2.md#4-стратегия-стилей-вариантов-media-и-токенов).
+
+### 8.1 Потеря → исправление → тест
+
+«Parity» — `CompiledVariantsParityTest` (кейс в `packages/test-harness/variants.cases.mjs`), эталон Chromium.
+
+| Потеря | Как исправлено | Тест |
+| --- | --- | --- |
+| `@media` не меняет модификаторы (F1, `r1/f`, `r1/c`) | `rememberKilnViewport()` + `derivedStateOf` на условие; `__cfg` и `ktMediaConditionExpr` удалены | parity `media-height-siblings`, `media-max-width-siblings`, `media-min-and-max-width-leave-a-gap` |
+| Два соседа с `@media` — повторный `val __cfg` (F2) | Условия объявляются один раз на composable | те же parity-кейсы: компилируются настоящим Kotlin |
+| Условный класс меняет только ширину (`r1/e`) или ничего во `FlexBox` (`r1/d`) (F3) | Все свойства через `variants.expr` | parity `class-width-and-colour`, `class-width-in-flexbox` |
+| `:hover`, `:active`, `:focus`, `:disabled` (`p/hover`) | Оси состояний; `hoverable` и `kilnPressSource` для не-кнопок; фокус и `interactionSource` у `KilnInput` | parity `hover-active-focus-disabled`, `hover-active-on-a-box-and-focus-on-an-input` |
+| `:focus-visible`: текст, радиус, opacity, padding, рамка, фон, `transform` (`p/fv`) | Вариант вычисляется целиком, а не накладывается на базовый | parity `focus-visible-paint` |
+| Переходы только для пяти свойств (`p/trans`) | Каналы на все интерполируемые longhand, длительность нового состояния | parity `class-transition`, `transition-takes-the-duration-of-the-new-state` |
+| Конечная `@keyframes` (`p/anim`), `infinite` только цвет и opacity | `rememberKilnAnimationClock` | parity `finite-keyframes`, `keyframes-of-geometry-and-colour` |
+| `VirtualList`: `flex`, margin, `@media` gap (`p/list`) | Общий путь размеров и parent-scope | parity `virtual-list` |
+| `display: none` в варианте игнорируется | `if (!hidden)` | parity `display-none-by-media-and-class`; `CompiledVariantsStateTest` |
+| `position` меняется между вариантами | `movableContentOf`, один из двух слоёв | parity `position-by-media`; `CompiledVariantsStateTest` (состояние цело) |
+| Корень компонента с условным классом | `__kilnParent`; `z-index` ставит сам компонент | parity `component-root-follows-its-own-class`, `component-root-z-index-by-state` |
+| Контекст ребёнка зависит от варианта родителя | Ребёнок наследует оси родителя | parity `parent-alignment-and-direction-by-media`, `parent-padding-and-justify-by-class`, `absolute-insets-by-media`, `border-presence-and-absolute-child` |
+| Порядок функций `transform`, `transform-origin` в px | Отдельные `graphicsLayer` | parity `transform-function-order` |
+| `:leaving` и `@starting-style` только opacity | Те же варианты и каналы | parity `starting-style`, `leaving-every-property` |
+
+Итог parity: **427 проверок, прямоугольники до 0,32 dp, цвета до 2/255**. Переходы и анимации сверяются в начале, середине и конце с управляемыми часами.
+
+Найдено по пути и исправлено:
+
+- `KilnShowPresence` вызывал `content()` из двух мест: уходящий элемент пересоздавался и переход `:leaving` не шёл.
+- `KilnAbsoluteSlot` при смене вставок между вариантами переносил содержимое в другую ветку; теперь переносит с состоянием.
+- Перезапуск перехода при смене только длительности обрывал идущую анимацию.
+- Эмиттер был квадратичным по числу модулей: сверка каталога шла 200 с, стала 7 с.
+
+### 8.2 Изменения поведения, которые стоит проверить
+
+- **Главная, `PosterCard`.** `border: 3px` в фокусе теперь, как в вебе, уменьшает padding box: постер и подписи сдвигаются на 3 dp внутрь. Раньше рамка рисовалась поверх неподвижной картинки. Сделано стоковыми `offset`/`absolutePadding`, без слотов: `FlexBox(` на Главной 4, `KilnAbsoluteSlot(` 0 — как на базе ветки.
+- `HomePerformanceRegressionTest`: сдвиг фокуса по-прежнему перекомпоновывает две карточки и героя, 0 intrinsics. На эмуляторе и ТВ скорость после этих изменений **не замерялась**.
+- `Ui_*` получает параметр `__kilnParent`, если parent-scope корня зависит от класса или состояния.
+
+### 8.3 Kotlin до и после
+
+`p/fv` до:
+
+```kotlin
+internal fun Ui_T(t: String, xs: MutableList<String>, modifier: Modifier = Modifier) {
+    val __kiln_c_1 = kilnUiTruthy(on())
+    var __kiln_foc_2 by remember { mutableStateOf(false) }
+    val __kiln_fv_3 = kilnIsFocusVisible(__kiln_foc_2, "a")
+    val __kiln_e_4 = "a"
+    val __kiln_e_5 = __kiln_prop_t()
+    Box(modifier = modifier.width((100.0).dp).height((40.0).dp).background(Color(0x80FF0000), RoundedCornerShape(4.dp)).border(2.dp, Color(0xFFFFFFFF), RoundedCornerShape(4.dp)).kilnButton(id = __kiln_e_4, title = __kiln_e_5, onFocusChange = { __kiln_foc_2 = it }, onClick = {  setOn(true) }).absolutePadding(left = ((0.0 + 2.0)).dp, top = ((0.0 + 2.0)).dp, right = ((0.0 + 2.0)).dp, bottom = ((0.0 + 2.0)).dp), contentAlignment = Alignment.TopStart) {
+        BasicText(text = __kiln_e_5, style = kilnMergeTextStyle(__kiln_text_1, explicitColor = true, explicitSize = false), softWrap = false, maxLines = 1)
+    }
+}
+
+private val __kiln_text_1 = TextStyle(fontSize = 16.sp, fontWeight = FontWeight(400), platformStyle = KilnDefaultPlatformTextStyle, color = Color(0xFFFFFFFF))
+```
+
+после:
+
+```kotlin
+internal fun Ui_T(t: String, xs: MutableList<String>, modifier: Modifier = Modifier) {
+    val __kiln_c_1 = kilnUiTruthy(on())
+    var __kiln_foc_2 by remember { mutableStateOf(false) }
+    val __kiln_fv_3 = kilnIsFocusVisible(__kiln_foc_2, "a")
+    val __kiln_e_4 = "a"
+    val __kiln_e_5 = __kiln_prop_t()
+    Box(modifier = modifier.width((100.0).dp).height((40.0).dp).then(if (__kiln_fv_3) Modifier.graphicsLayer { alpha = 0.8f; translationX = 10f * density } else Modifier).then(if (__kiln_fv_3) Modifier else Modifier.background(Color(0x80FF0000), RoundedCornerShape(4.dp))).then(if (__kiln_fv_3) Modifier else Modifier.border(2.dp, Color(0xFFFFFFFF), RoundedCornerShape(4.dp))).kilnButton(id = __kiln_e_4, title = __kiln_e_5, onFocusChange = { __kiln_foc_2 = it }, onClick = {  setOn(true) }).then(if (__kiln_fv_3) Modifier.absolutePadding(left = ((20.0 + 0.0)).dp, top = (0.0).dp, right = (0.0).dp, bottom = (0.0).dp) else Modifier.absolutePadding(left = ((0.0 + 2.0)).dp, top = ((0.0 + 2.0)).dp, right = ((0.0 + 2.0)).dp, bottom = ((0.0 + 2.0)).dp)), contentAlignment = Alignment.TopStart) {
+        BasicText(text = __kiln_e_5, style = kilnMergeTextStyle((if (__kiln_fv_3) __kiln_text_3 else (if (__kiln_c_1) __kiln_text_2 else __kiln_text_1)), explicitColor = true, explicitSize = false), softWrap = false, maxLines = 1)
+    }
+}
+
+private val __kiln_text_1 = TextStyle(fontSize = 16.sp, fontWeight = FontWeight(400), platformStyle = KilnDefaultPlatformTextStyle, color = Color(0xFFFFFFFF))
+private val __kiln_text_2 = TextStyle(fontSize = 16.sp, fontWeight = FontWeight(400), platformStyle = KilnDefaultPlatformTextStyle, color = Color(0xFFFFFF00))
+private val __kiln_text_3 = TextStyle(fontSize = 16.sp, fontWeight = FontWeight(400), platformStyle = KilnDefaultPlatformTextStyle, color = Color(0xFF000000))
+```
+
+`r1/f` до (не компилируется):
+
+```kotlin
+internal fun Ui_T(modifier: Modifier = Modifier) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.Top) {
+        val __cfg = LocalConfiguration.current
+        Box(modifier = Modifier.width((100.0).dp).height((50.0).dp))
+        val __cfg = LocalConfiguration.current
+        Box(modifier = Modifier.width((100.0).dp).height((50.0).dp))
+    }
+}
+```
+
+после:
+
+```kotlin
+internal fun Ui_T(modifier: Modifier = Modifier) {
+    val __kiln_vp_2 = rememberKilnViewport()
+    val __kiln_m_1 by remember(__kiln_vp_2) { derivedStateOf { __kiln_vp_2.width >= 600.0 } }
+    Column(modifier = modifier, verticalArrangement = Arrangement.Top) {
+        Box(modifier = Modifier.width((100.0).dp).then(if (__kiln_m_1) Modifier.height((80.0).dp) else Modifier.height((50.0).dp)))
+        Box(modifier = Modifier.width((100.0).dp).then(if (__kiln_m_1) Modifier.height((80.0).dp) else Modifier.height((50.0).dp)))
+    }
+}
+```
+
+### 8.4 Изменённые эталоны
+
+Изменён только `packages/cli/test/golden/ui/Screen_Home.kt`; строки — `fixtures/basic/src/screens/Home.module.css`.
+
+| Изменение | CSS |
+| --- | --- |
+| `rememberKilnViewport` + `__kiln_m_1`; цель ширины `if (c) 299 else if (m1) 299 else 112` | строки 12–14 `@media (min-width: 600px)`, строка 8 `.expanded` |
+| `durationMs = if (reduced) 0 else 200` | строки 15–17 `prefers-reduced-motion` |
+| `graphicsLayer { alpha = 0.9f }` и `hoverable` | строка 10 `.root:hover` |
+| рамка `if (fv) … else …` вместо двух рамок друг на друге | строки 6 и 9 |
+| `rememberKilnFloatTransition` вместо `rememberKilnDpTransition` | строка 5 `transition: width` |
+| параметр `__kilnParent` | строка 8: ширина корня зависит от условного класса |
+
+`:disabled` (строка 11) не даёт кода: у элемента нет атрибута `disabled`, условие невозможно и в вебе.
+
+### 8.5 Мутации
+
+Прогон: `pnpm test` и `CompiledVariantsParityTest`; откат `git checkout -- <файл>`.
+
+| Мутация | Node | Parity |
+| --- | --- | --- |
+| Ветки `if` переставлены | поймана (юнит-тесты `expr`, эталон) | 193 расхождения |
+| Потеряна первая ось `@media` | поймана (эталон, сверка каталога) | 49 |
+| Рамка берётся из базового стиля | поймана (эталон, сверка) | 6 |
+| Порог `min-width` строгий | поймана (эталон) | 13 |
+| `focus` пропущен вместе с `focus-visible` | выжила | поймана, 2 |
+| Длительность из старого состояния | поймана (эталон, сверка) | 3 |
+
+### 8.6 Сверка каталога
+
+`compose-catalog-coverage.test.ts`: 97 свойств и отрицательный margin, по два значения из base, `@media`, условного класса и `:focus-visible`. На финальном коде все 780 сгенерированных файлов разово скомпилированы Kotlin за 29 с (`KILN_CATALOG_OUT=<каталог в src/test/kotlin>`, `-Dorg.gradle.jvmargs=-Xmx6g -Pkotlin.daemon.jvmargs=-Xmx6g`; с кучей по умолчанию — `OutOfMemoryError`); 0 ошибок.
+
+| Исключение | Причина |
+| --- | --- |
+| `outline` | `0` и `none` одинаково убирают обводку |
+| `overflow-wrap` | KILN-10c (F6): не реализовано |
+| отрицательный `margin` | KILN-10c (решение 2026-12-22) |
+| `font-family` | шрифт берётся из `LocalKilnFontFamily` приложения, CSS не читается |
+| `pointer-events` | не реализовано: элементы без обработчиков касаний и так не перехватывают, но `Button` остаётся нажимаемой |
+
+### 8.7 Прогоны на финальном коде
+
+`PLAYWRIGHT_BROWSERS_PATH=/tmp/kiln04b-playwright`; после этих прогонов менялась только документация.
+
+| Команда | Exit | Время, с |
+| --- | --- | --- |
+| `pnpm install --frozen-lockfile` | 0 | <1 |
+| `pnpm typecheck` | 0 | <1 |
+| `pnpm test` (118 тестов) | 0 | 8 |
+| `pnpm --dir packages/logic run test:diff` | 0 | 21 |
+| `./gradlew -p packages/runtime-logic test --no-daemon` | 0 | 7 |
+| `./gradlew -p packages/runtime-compose test --no-daemon --rerun-tasks` | 0 | 45 |
+| `./gradlew -p packages/gradle-plugin test --no-daemon` | 0 | 4 |
+| `pnpm --dir packages/test-harness golden --check` | 0 | 4 |
+| `pnpm --dir packages/test-harness variants --check` | 0 | 16 |
+| `pnpm --dir packages/test-harness focus` / `contracts` / `ui` / `scenario` | 0 | 1 / 3 / 2 / 2 |
+| `./gradlew -p fixtures/android-app assembleDebug --no-daemon` | **1** | 14 |
+| то же с `--rerun-tasks` | 0 | 27 |
+| `pnpm --dir fixtures/web-app build` | 0 | 1 |
+| `./gradlew -p bench/ui-proto/kiln-home assembleRelease --no-daemon` | 0 | 44 |
+| `python3 tools/check-spec.py` | 0 | <1 |
+
+Первый `assembleDebug` в `android-app` упал на старом сгенерированном файле: задача `generateScenarioSources` в `fixtures/android-app/build.gradle.kts` не объявляет исходники компилятора своими входами. Дефект вне объёма, не правился.
+
+### 8.8 Не сделано и вне объёма
+
+- **Состояние при `display: none` теряется**, и **разные списки `transform` переключаются без перехода** — [расхождения, раздел 5](../dev/compose-differences.md#5-записано-kiln-10b-ждёт-решения), нужно решение.
+- Не анимируется свойство, которое в одном из вариантов `auto`, `none` или наследуется; смена `position` не переносит элемент внутри `For`/`Switch`/`Loading`/`Errored` и у корня компонента по классу или состоянию; `:active` от клавиши пульта у элементов `FocusGroup` — там же.
+- Было до задачи и не менялось: дочерние `Text` не наследуют цвет и шрифт контейнера (в том числе `color` в `:focus-visible` кнопки с дочерними элементами); корень компонента без ширины не заполняет окно; `testTag` у `Input` внутри `padding`.
+- Шаги 2–6 задания закоммичены не по одному: эмиттер переписывался целиком.
+- Заменённые `rememberKilnInfinite*Keyframes` и `rememberKilnFiniteFloatKeyframes`, а также неиспользуемый `resolveVariant` удалены; тест `compose-styles.test.ts` переведён на `ElementRules`.

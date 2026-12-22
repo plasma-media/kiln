@@ -402,15 +402,19 @@ inline fun KilnFlex(
 
 ## 4. Стратегия стилей, вариантов, `@media` и токенов
 
-Вся работа каскада переносится из рантайма в компилятор (`packages/cli/src/compose-styles.ts` + `ui-compose.ts`):
+Вся работа каскада переносится из рантайма в компилятор. Единственный каскад — `cascade` из `css-compiler`; один механизм вариантов — `packages/cli/src/compose-variants.ts`.
 
-1. **Статические элементы (~85% узлов экрана).** Если у элемента нет условных классов, псевдосостояний, `@media` и анимаций, компилятор вычисляет каскад один раз при сборке и эмитирует константы уровня файла: `private val __kilnMod_...`, `private val __kilnFlex_...`, `private val __kilnItem_...`, `private val __kilnText_...`. Ноль аллокаций, ноль `MutableInteractionSource`, ноль парсинга строк в рантайме.
-2. **Предвычисленные варианты динамических состояний.**
-   - Для `:focus-visible` (как `.card`, `.railItem`) генерируются ровно два предвычисленных варианта (`base` и `focusVisible`) и локальный `isFocused`; `focusHost.controller.focusVisible` читается только при `isFocused == true`, чтобы соседи не инвалидировались.
-   - Для `:hover`, `:active`, `:disabled`, `:leaving` и условных классов (`[s.rail, { [s.railExpanded]: railOpen() }]`) компилятор эмитирует переключение между предвычисленными вариантами, подключая `MutableInteractionSource` только если класс реально использует `:hover` или `:active`.
-   - Для `@media` (`min-width`, `max-width`, `min-height`, `max-height`, `prefers-reduced-motion`) компилятор генерирует ветвления по `LocalConfiguration.current` / `LocalKilnReducedMotion.current` только для элементов, чьи классы имеют `@media`-правила.
-3. **Анимации без рекомпозиций.** `scale`, `opacity`, `translate`, `rotate`, `background-color` (включая `shimmer` и `pulse`) читают `State.value` внутри `Modifier.graphicsLayer {}` / `Modifier.drawBehind {}` → **0 рекомпозиций на кадр анимации**. Layout-анимации (`width`/`height`, например `.rail` 80 → 260 dp или `.poster` 112 → 299 dp) используют `animateDpAsState` и передают `Dp` в модификатор размера.
-4. **Токены (`var(--...)`).** В v1 разрешаются `css-compiler` на этапе сборки в Kotlin-константы; при добавлении второй темы заменяются ссылками на `LocalKilnTheme.current`.
+1. **Оси и миры.** Ось — булево условие времени выполнения: условный класс, условие `@media`, состояние (`leaving`, `disabled`, `focus-visible`, `active`, `hover`, `focus`). Мир — одно достижимое сочетание осей: `focus-visible` только вместе с `focus`; точки ширины и высоты — каждый порог, середины между соседними и по единице за краями, поэтому дробные ширины учтены, а невозможные сочетания отброшены. Больше 12 осей на элементе — внутренняя ошибка компилятора с файлом и строкой.
+2. **Выражение.** `StyleVariants.expr(project)` строит по значениям во всех мирах минимальное Kotlin-выражение: константа, если значение не меняется, иначе дерево `if` только по значимым осям. Элемент без вариантов даёт тот же Kotlin, что и раньше: константы уровня файла.
+3. **Модификаторы.** Цепочка собирается группами в порядке CSS: parent-scope, размеры, `graphicsLayer`, внешние тени, фон, внутренние тени, clip, рамка, эффекты, интерактивность, padding. Группа вычисляется для варианта целиком и подключается через `.then(if …)`. `kilnButton`, `testTag`, `semantics` от вариантов не зависят.
+4. **Родитель и ребёнок.** Если от условий контейнера зависит контекст ребёнка (`align-items`, `flex-direction`, `padding`, рамка…), его оси наследует ребёнок. Вид контейнера один на все варианты: при расхождении берётся `FlexBox`, дети не пересоздаются.
+5. **`@media`.** `rememberKilnViewport()` читает размер окна из `LocalWindowInfo` в dp; каждое условие — `derivedStateOf` в начале `Ui_*`, поэтому смена ширины без перехода порога не перекомпоновывает. `prefers-reduced-motion` — `LocalKilnReducedMotion`.
+6. **`display` и `position`.** Скрытый вариант — `if (!hidden)`. Ребёнок, который бывает и в потоке, и `absolute`, объявляется через `movableContentOf` и вызывается в одном из двух мест.
+7. **Корень компонента.** Оси `@media` вызывающий вычисляет сам. Если parent-scope корня (`flex-*`, `align-self`, `margin`, `position`, `inset`, размеры) зависит от класса или состояния, у `Ui_*` есть параметр `__kilnParent: ((Int) -> Modifier)?`: компонент передаёт номер варианта. Такой `z-index` компонент ставит сам.
+8. **Движение** (`compose-motion.ts`). Анимируемое значение подменяется в стиле выражением, читающим текущее значение, поэтому обычные генераторы модификаторов работают без изменений. Переходы — `rememberKiln{Float,Color}Transition` с длительностью, задержкой и кривой нового состояния; `@keyframes` — `rememberKilnAnimationClock`. Интерполируется всё, что каталог помечает `numeric`, `color`, `transform`. Opacity и transform читаются в `graphicsLayer {}`, фон — в `drawBehind {}`, относительный `inset` — в `offset {}`; размеры — в композиции.
+9. **Токены (`var(--...)`).** В v1 разрешаются `css-compiler` на этапе сборки в Kotlin-константы; при добавлении второй темы заменяются ссылками на `LocalKilnTheme.current`.
+
+Проверки: `compose-catalog-coverage.test.ts` (каждое свойство каталога из четырёх мест), `CompiledVariantsParityTest` (кейсы `test-harness/variants.cases.mjs` против Chromium), `CompiledVariantsStateTest`.
 
 ## 5. Реактивность, стабильность и skip
 
