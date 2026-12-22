@@ -8,3 +8,5 @@
 ```sh
 ./gradlew -p bench/ui-proto/reference-compose assembleRelease --no-daemon
 ```
+
+> **Примечание для честного сравнения (KILN-09):** в эталон добавлены те же файлы шрифта Inter (`inter_regular/medium/semibold/bold.ttf`, OFL) через `LocalTextStyle` в `ProtoApp.kt`, чтобы оба APK использовали один шрифт; вся остальная разметка, логика, скримы и фокус эталона не менялись.

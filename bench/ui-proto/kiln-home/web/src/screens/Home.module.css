@@ -81,11 +81,15 @@
   pointer-events: none;
 }
 
+.zoneDecl {
+  display: none;
+}
+
 .heroText {
   position: absolute;
   left: 112px;
   top: 64px;
-  width: 520px;
+  width: 408px;
   flex-direction: column;
   pointer-events: none;
 }
@@ -160,7 +164,7 @@
   transition: transform 150ms ease;
 }
 
-.cardFocused {
+.card:focus-visible {
   transform: scale(1.1);
   border: 3px solid var(--focus);
   box-shadow: 0 16px 48px rgba(0, 0, 0, 0.6);
@@ -264,7 +268,7 @@
   justify-content: center;
 }
 
-.railItemFocused {
+.railItem:focus-visible {
   border: 3px solid var(--focus);
   background-color: var(--plasma-container);
 }

@@ -35,6 +35,15 @@ export const RAIL_ITEMS: RailItem[] = [
   { id: "settings", index: 5, icon: "icon:rail-settings" },
 ];
 
+export const RAIL_TARGET_IDS: string[] = [
+  "rail-0",
+  "rail-1",
+  "rail-2",
+  "rail-3",
+  "rail-4",
+  "rail-5",
+];
+
 export const SKELETON_ROWS: number[] = [0, 1];
 export const SKELETON_CARDS: number[] = [0, 1, 2, 3, 4];
 
@@ -45,11 +54,23 @@ export function resolveFixtureUrl(baseUrl: string, path: string): string {
   return cleanBase + cleanPath;
 }
 
-export function getFocusedItem(rows: readonly FixtureRow[], rowIdx: number, colIdx: number): FixtureItem | null {
-  if (rowIdx < 0 || rowIdx >= rows.length) return null;
-  const row = rows[rowIdx];
-  if (colIdx < 0 || colIdx >= row.items.length) return null;
-  return row.items[colIdx];
+export function findItemById(rows: readonly FixtureRow[], itemId: string): FixtureItem | null {
+  for (const row of rows) {
+    for (const item of row.items) {
+      if (item.id === itemId) return item;
+    }
+  }
+  if (rows.length > 0 && rows[0].items.length > 0) return rows[0].items[0];
+  return null;
+}
+
+export function rowTargetIds(row: FixtureRow): string[] {
+  return row.items.map((item) => item.id);
+}
+
+export function rowZoneId(rows: readonly FixtureRow[], index: number): string | null {
+  if (index < 0 || index >= rows.length) return null;
+  return "row-" + rows[index].id;
 }
 
 export async function loadFixture(baseUrl: string): Promise<FixtureData> {

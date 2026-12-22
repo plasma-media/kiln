@@ -12,16 +12,20 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  logFrame,
   useQuery,
   useTranslation,
 } from "@plasma-media/kiln-primitives";
 import {
   RAIL_ITEMS,
+  RAIL_TARGET_IDS,
   SKELETON_CARDS,
   SKELETON_ROWS,
-  getFocusedItem,
+  findItemById,
   loadFixture,
   resolveFixtureUrl,
+  rowTargetIds,
+  rowZoneId,
   type FixtureData,
   type FixtureItem,
   type FixtureRow,
@@ -31,24 +35,14 @@ import styles from "./Home.module.css";
 
 export interface HomeProps {
   baseUrl?: string;
-  focusRow?: number;
-  focusCol?: number;
-  menuOpen?: boolean;
-  menuIndex?: number;
-  onFocusCard?: (itemId: string) => void;
-  onFocusRail?: (index: number) => void;
-  onRow0PosterLoaded?: (col: number) => void;
-  onDataLoaded?: (rowCount: number) => void;
 }
 
 interface PosterCardProps {
   baseUrl: string;
   item: FixtureItem;
   rowIndex: number;
-  colIndex: number;
-  focused: boolean;
-  onFocusCard?: (itemId: string) => void;
-  onRow0PosterLoaded?: (col: number) => void;
+  onFocusCard: (itemId: string) => void;
+  onRow0PosterLoaded: (itemId: string) => void;
 }
 
 function PosterCard(props: PosterCardProps) {
@@ -58,11 +52,8 @@ function PosterCard(props: PosterCardProps) {
   return (
     <Button
       id={props.item.id}
-      class={[styles.card, { [styles.cardFocused]: props.focused }]}
-      onFocus={() => {
-        const cb = props.onFocusCard;
-        if (cb !== undefined) cb(props.item.id);
-      }}
+      class={styles.card}
+      onFocus={() => props.onFocusCard(props.item.id)}
       onClick={() => {}}
     >
       <Show when={!loaded()}>
@@ -75,8 +66,7 @@ function PosterCard(props: PosterCardProps) {
         onLoad={() => {
           setLoaded(true);
           if (props.rowIndex === 0) {
-            const cb = props.onRow0PosterLoaded;
-            if (cb !== undefined) cb(props.colIndex);
+            props.onRow0PosterLoaded(props.item.id);
           }
         }}
       />
@@ -89,6 +79,10 @@ function PosterCard(props: PosterCardProps) {
 export function Home(props: HomeProps) {
   const { t } = useTranslation("home");
   const baseUrl = createMemo(() => props.baseUrl ?? "http://10.0.2.2:8765/");
+  const [focusedId, setFocusedId] = createSignal("");
+  const [railOpen, setRailOpen] = createSignal(false);
+  const [row0LoadedIds, setRow0LoadedIds] = createSignal<string[]>([]);
+  const [readyLogged, setReadyLogged] = createSignal(false);
   const [prevBackdrop, setPrevBackdrop] = createSignal("");
   const [lastBackdrop, setLastBackdrop] = createSignal("");
   const [heroLoaded, setHeroLoaded] = createSignal(false);
@@ -105,18 +99,8 @@ export function Home(props: HomeProps) {
     return data !== null ? data.rows : [];
   });
 
-  createEffect(
-    () => rows().length,
-    (count) => {
-      if (count > 0) {
-        const cb = props.onDataLoaded;
-        if (cb !== undefined) cb(count);
-      }
-    },
-  );
-
   const focusedItem = createMemo<FixtureItem | null>(() =>
-    getFocusedItem(rows(), props.focusRow ?? 0, props.focusCol ?? 0),
+    findItemById(rows(), focusedId()),
   );
 
   const currentBackdrop = createMemo(() => {
@@ -134,6 +118,26 @@ export function Home(props: HomeProps) {
       }
     },
   );
+
+  createEffect(
+    () => rows().length > 0 && row0LoadedIds().length >= 5 && focusedId() === "r0i0" && !readyLogged(),
+    (ready) => {
+      if (ready) {
+        setReadyLogged(true);
+        logFrame("UIPROTO", "READY home");
+      }
+    },
+  );
+
+  function handleFocusCard(itemId: string) {
+    setRailOpen(false);
+    setFocusedId(itemId);
+    logFrame("UIPROTO", "FOCUS " + itemId);
+  }
+
+  function handleRow0PosterLoaded(itemId: string) {
+    setRow0LoadedIds((prev) => (prev.includes(itemId) ? prev : [...prev, itemId]));
+  }
 
   return (
     <Box id="home-root" class={styles.root}>
@@ -167,6 +171,24 @@ export function Home(props: HomeProps) {
             </Box>
           }
         >
+          <For each={rows()} keyed={(row: FixtureRow) => row.id}>
+            {(row, rowIdx) => (
+              <FocusGroup
+                id={"row-" + row().id}
+                class={styles.zoneDecl}
+                kind="shelf"
+                targets={rowTargetIds(row())}
+                left="rail"
+                up={rowZoneId(rows(), rowIdx() - 1) ?? undefined}
+                down={rowZoneId(rows(), rowIdx() + 1) ?? undefined}
+                initialFocus={rowIdx() === 0 ? "r0i0" : undefined}
+                listId={"row-" + row().id}
+                outerListId="home-rows"
+                outerKey={row().id}
+              />
+            )}
+          </For>
+
           <Box id="hero-backdrop" class={styles.heroBackdrop}>
             <Show when={!heroLoaded()}>
               <Box class={styles.shimmer} />
@@ -224,15 +246,13 @@ export function Home(props: HomeProps) {
                   overscan={2}
                   prefetch={4}
                 >
-                  {(item, colIdx) => (
+                  {(item) => (
                     <PosterCard
                       baseUrl={baseUrl()}
                       item={item()}
                       rowIndex={rowIdx()}
-                      colIndex={colIdx()}
-                      focused={!(props.menuOpen ?? false) && (props.focusRow ?? 0) === rowIdx() && (props.focusCol ?? 0) === colIdx()}
-                      onFocusCard={props.onFocusCard}
-                      onRow0PosterLoaded={props.onRow0PosterLoaded}
+                      onFocusCard={handleFocusCard}
+                      onRow0PosterLoaded={handleRow0PosterLoaded}
                     />
                   )}
                 </VirtualList>
@@ -241,25 +261,25 @@ export function Home(props: HomeProps) {
           </VirtualList>
 
           <Show
-            when={props.menuOpen ?? false}
+            when={railOpen()}
             fallback={<Box class={styles.railScrim} />}
           >
             <Box class={styles.menuScrim} />
           </Show>
 
-          <FocusGroup id="home-rail" class={[styles.rail, { [styles.railExpanded]: props.menuOpen ?? false }]}>
+          <FocusGroup
+            id="rail"
+            class={[styles.rail, { [styles.railExpanded]: railOpen() }]}
+            kind="rail"
+            targets={RAIL_TARGET_IDS}
+            right="row-r0"
+          >
             <For each={RAIL_ITEMS} keyed={(item: RailItem) => item.id}>
               {(item) => (
                 <Button
                   id={"rail-" + String(item().index)}
-                  class={[
-                    styles.railItem,
-                    { [styles.railItemFocused]: (props.menuOpen ?? false) && (props.menuIndex ?? 0) === item().index },
-                  ]}
-                  onFocus={() => {
-                    const cb = props.onFocusRail;
-                    if (cb !== undefined) cb(item().index);
-                  }}
+                  class={styles.railItem}
+                  onFocus={() => setRailOpen(true)}
                   onClick={() => {}}
                 >
                   <Image src={item().icon} alt={item().id} class={styles.railIcon} />
