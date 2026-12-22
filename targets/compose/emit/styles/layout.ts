@@ -774,7 +774,7 @@ export function ktPaintGroups(
   }
   if (s.maskImage) effects += `.kilnMaskImage(${ktLinearGradient(s.maskImage)})`;
 
-  return [
+  const groups = [
     ktGraphicsLayers(s),
     ktStockDropShadowChain(s.shadows, s.radii),
     background,
@@ -783,6 +783,18 @@ export function ktPaintGroups(
     ktBorderModifier(s),
     effects,
   ];
+
+  // KILN-17 item 2: a clean Image whose only paint is an alpha-bearing graphicsLayer composites
+  // with modulated alpha — an opacity animation modulates the layer at composite time instead of
+  // re-rendering the image every frame. Any other paint group (shadow, background, border, clip,
+  // polygon/filter/mask) keeps the default strategy.
+  if (opts.isImage && groups[0].startsWith(".graphicsLayer { ") && groups.slice(1).every(group => group === "")) {
+    const alpha = s.visibilityHidden ? null : s.dyn?.opacity ?? (s.opacity !== 1 ? ktFloat(s.opacity) : null);
+    if (alpha !== null) {
+      groups[0] = groups[0].replace(".graphicsLayer { ", ".graphicsLayer { compositingStrategy = CompositingStrategy.ModulateAlpha; ");
+    }
+  }
+  return groups;
 }
 
 /**

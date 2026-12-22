@@ -15,6 +15,7 @@ import {
   resolveDeclarations,
 } from "../emit/styles/styles.ts";
 import { ElementRules } from "../emit/styles/variants.ts";
+import { ktPaintGroups } from "../emit/styles/layout.ts";
 
 test("compose-styles parses lengths, calc, and colors accurately", () => {
   assert.deepEqual(parseLength("16px"), { dp: 16, percent: null });
@@ -79,6 +80,23 @@ test("compose-styles lowers axial linear-gradient to stock Compose Brush and kee
     "background-image": "linear-gradient(135deg, #000000 0%, #ffffff 100%)",
   }, "Box");
   assert.equal(ktStockBackgroundBrush(angled.backgrounds), null);
+});
+
+test("compose-styles composites clean Image alpha layers with ModulateAlpha", () => {
+  const clean = resolveDeclarations({ opacity: "0.5" }, "Image");
+  const groups = ktPaintGroups(clean, { isImage: true });
+  assert.match(groups[0], /^\.graphicsLayer \{ compositingStrategy = CompositingStrategy\.ModulateAlpha; alpha = 0\.5f \}$/);
+
+  // A non-image keeps the default strategy.
+  assert.doesNotMatch(ktPaintGroups(clean, {})[0], /ModulateAlpha/);
+  // Any other paint group (shadow, background, border, clip, effects) disables it.
+  const shadowed = resolveDeclarations({ opacity: "0.5", "box-shadow": "0 0 8px rgba(0, 0, 0, 0.5)" }, "Image");
+  assert.doesNotMatch(ktPaintGroups(shadowed, { isImage: true })[0], /ModulateAlpha/);
+  const rounded = resolveDeclarations({ opacity: "0.5", "border-top-left-radius": "8px" }, "Image");
+  assert.doesNotMatch(ktPaintGroups(rounded, { isImage: true })[0], /ModulateAlpha/);
+  // A transform-only layer without alpha keeps the default too.
+  const scaled = resolveDeclarations({ transform: "scale(1.2)" }, "Image");
+  assert.doesNotMatch(ktPaintGroups(scaled, { isImage: true })[0], /ModulateAlpha/);
 });
 
 test("compose-styles emits BasicText TextStyle with KilnDefaultLineHeightStyle, Hyphens, and LineBreak", () => {
