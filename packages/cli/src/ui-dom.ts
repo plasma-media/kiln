@@ -50,9 +50,13 @@ export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map
   const customFlow = ["For", "Loading", "Errored"];
   const bindings = [...primitives, ...customFlow].filter(name => used.has(`__kiln${name}`));
   const flow = flowTags.filter(name => !customFlow.includes(name) && used.has(`__kiln${name}`));
+  const usesTimers = module.edits.some(edit => edit.text.includes("__kiln_timers."));
+  const hasOnCleanup = module.imports.some(entry => entry.names.some(name => name.imported === "onCleanup" && !name.typeOnly));
   const imports = [
     bindings.length ? `import { ${bindings.map(name => `${name} as __kiln${name}`).join(", ")} } from ${JSON.stringify(relativeImport(file, "dom/ui-primitives.tsx"))};` : "",
     flow.length ? `import { ${flow.map(name => `${name} as __kiln${name}`).join(", ")} } from "solid-js";` : "",
+    usesTimers ? `import { createKilnTimers } from "@plasma-media/kiln-runtime-web";` : "",
+    usesTimers && !hasOnCleanup ? `import { onCleanup } from "solid-js";` : "",
   ].filter(Boolean);
   const { code, mappings, lines } = mappedEdits(module.source, edits, imports.length ? imports.join("\n") + "\n" : "");
   // Keep source path relative to the emitted map's directory so Rollup/Vite doesn't duplicate directory segments (F9).

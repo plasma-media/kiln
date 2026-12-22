@@ -389,8 +389,35 @@ export function lowerUi(
     return fields;
   }
 
+  const timerNames = new Set(["setTimeout", "setInterval", "clearTimeout", "clearInterval"]);
+  let componentDepth = 0;
+  let componentHasTimer = false;
+  function globalTimerName(expr: ast.Expression): string | undefined {
+    if (!ast.isIdentifier(expr)) return undefined;
+    const sym = symbol(expr);
+    if (!sym || !timerNames.has(sym.name)) return undefined;
+    const decl = sym.declarations[0]?.resolve();
+    if (!decl) return sym.name;
+    return program.isSourceFileDefaultLibrary(decl.getSourceFile()) ? sym.name : undefined;
+  }
+  function injectKilnTimers(body: ast.ConciseBody) {
+    if (ast.isBlock(body)) {
+      const start = body.getStart(source);
+      edits.push({ start: start + 1, end: start + 1,
+        text: `\n  const __kiln_timers = createKilnTimers();\n  onCleanup(() => __kiln_timers.clearAll());\n  ` });
+    } else {
+      const start = body.getStart(source);
+      const end = body.getEnd();
+      edits.push({ start, end: start, text: `{ const __kiln_timers = createKilnTimers(); onCleanup(() => __kiln_timers.clearAll()); return ` });
+      edits.push({ start: end, end, text: `; }` });
+    }
+  }
+
   const logic = lowerLogicFragments(program, checker, input, fileName, logicDiagnostics, lowering => {
     for (const { name, exported, exportName, declaration } of declarations) lowering.scope(() => {
+      componentDepth++;
+      componentHasTimer = false;
+      try {
       const parameter = declaration.parameters[0];
       propBinding = parameter && checker.getSymbolAtLocation(parameter.name)?.id;
       if (parameter && (!ast.isIdentifier(parameter.name) || declaration.parameters.length > 1)) {
@@ -406,8 +433,19 @@ export function lowerUi(
       projections.clear();
       const { setup, body } = functionBody(declaration.body!, lowering);
       components.push({ name, exported, exportName, props: currentProps, setup, body, span: span(declaration) });
+      if (componentHasTimer) injectKilnTimers(declaration.body!);
+      } finally {
+        componentDepth--;
+      }
     });
   }, (node, lowering) => {
+    if (componentDepth > 0 && ast.isCallExpression(node) && ast.isIdentifier(node.expression)) {
+      const timer = globalTimerName(node.expression);
+      if (timer) {
+        edit(node.expression, `__kiln_timers.${timer.startsWith("clear") ? "clear" : timer}`);
+        componentHasTimer = true;
+      }
+    }
     const range = span(node);
     if (ast.isPropertyAccessExpression(node)) {
       const binding = checker.getSymbolAtLocation(node.expression)?.id;

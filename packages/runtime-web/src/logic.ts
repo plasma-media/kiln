@@ -116,6 +116,47 @@ export function kilnTimerMs(ms: number): number {
   return Number.isNaN(ms) || ms < 0 ? 0 : Math.trunc(ms);
 }
 
+export interface KilnTimers {
+  setTimeout(callback: () => void, ms?: number): number;
+  setInterval(callback: () => void, ms?: number): number;
+  /** `clearTimeout`/`clearInterval` share this: unknown, repeated and null ids are no-ops. */
+  clear(id: number | null | undefined): void;
+  clearAll(): void;
+}
+
+/**
+ * Component-scoped timer registry mirroring the JVM `KilnTimers`: unique ids from 1, `ms`
+ * normalized (NaN/negative → 0, fraction truncated), callbacks never synchronous, `clear`
+ * tolerates unknown/repeated/null ids. Callback exceptions propagate natively (other timers
+ * keep running), matching browser `setTimeout`/`setInterval` semantics.
+ */
+export function createKilnTimers(): KilnTimers {
+  let nextId = 0;
+  const handles = new Map<number, ReturnType<typeof setTimeout>>();
+  const schedule = (callback: () => void, ms: number | undefined, repeat: boolean): number => {
+    const id = ++nextId;
+    const delay = kilnTimerMs(ms ?? 0);
+    handles.set(id, repeat ? setInterval(callback, delay) : setTimeout(callback, delay));
+    return id;
+  };
+  return {
+    setTimeout: (callback, ms) => schedule(callback, ms, false),
+    setInterval: (callback, ms) => schedule(callback, ms, true),
+    clear: (id) => {
+      if (id == null) return;
+      const handle = handles.get(id);
+      if (handle === undefined) return;
+      handles.delete(id);
+      clearTimeout(handle);
+      clearInterval(handle);
+    },
+    clearAll: () => {
+      for (const handle of handles.values()) { clearTimeout(handle); clearInterval(handle); }
+      handles.clear();
+    },
+  };
+}
+
 export async function withAbort<T>(
   signal: AbortSignal,
   fn: (signal: AbortSignal, __kiln_signal?: AbortSignal) => Promise<T>,
