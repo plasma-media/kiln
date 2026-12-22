@@ -1,0 +1,63 @@
+plugins {
+    id("com.android.application") version "9.5.1"
+    id("org.jetbrains.kotlin.plugin.compose") version "2.4.21"
+    id("app.kiln.android")
+}
+
+android {
+    namespace = "app.plasmatv.proto.kiln"
+    compileSdk = 37
+
+    defaultConfig {
+        applicationId = "app.plasmatv.proto.kiln"
+        minSdk = 28
+        targetSdk = 37
+        versionCode = 1
+        versionName = "0.1.0"
+        ndk {
+            abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86")
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            signingConfig = signingConfigs.getByName("debug")
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
+    }
+
+    buildFeatures {
+        compose = true
+    }
+}
+
+kotlin { jvmToolchain(21) }
+
+kiln {
+    config.set(layout.projectDirectory.file("kiln.config.json"))
+    cli.set(layout.projectDirectory.file("../../../packages/cli/bin/kiln.mjs"))
+    compilerInputs.from(layout.projectDirectory.files("../../../.nvmrc", "../../../pnpm-lock.yaml"))
+    compilerInputs.from(fileTree("../../../spec") {
+        include("css/catalog.json", "css/dialect.json", "css/tokens-v2.json", "diagnostics.json")
+    })
+    compilerInputs.from(fileTree("../../../packages") {
+        include("cli/src/**", "frontend/src/**", "ir/src/**", "css-compiler/src/**", "logic/src/**", "primitives/*.d.ts", "*/package.json")
+    })
+}
+
+dependencies {
+    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("app.kiln:kiln-runtime-compose:0.1.0")
+}

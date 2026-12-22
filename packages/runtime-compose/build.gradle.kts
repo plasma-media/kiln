@@ -28,6 +28,8 @@ dependencies {
     api("androidx.compose.foundation:foundation")
     api("androidx.navigation3:navigation3-ui:1.2.1")
     implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("io.coil-kt.coil3:coil-compose:3.6.3")
+    implementation("io.coil-kt.coil3:coil-network-okhttp:3.6.3")
     testImplementation("androidx.compose.material3:material3")
     testImplementation("androidx.compose.ui:ui-test-junit4:1.12.1")
     testImplementation("androidx.compose.ui:ui-test-manifest:1.12.1")

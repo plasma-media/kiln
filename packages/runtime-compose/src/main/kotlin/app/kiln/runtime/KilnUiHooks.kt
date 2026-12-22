@@ -1,6 +1,7 @@
 package app.kiln.runtime
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -67,7 +68,9 @@ fun <T> kilnUi_useQuery(
         )
     }
     val state = rememberQuery(client, options)
+    LaunchedEffect(state.value) { kilnUiNotifyDep(state) }
     return {
+        kilnUiTrackDep(state)
         val current = state.value
         KilnUiQueryResult(
             status = current.status,
@@ -108,7 +111,9 @@ fun <T, P> kilnUi_useInfiniteQuery(
         )
     }
     val state = rememberInfiniteQuery(client, options)
+    LaunchedEffect(state.value) { kilnUiNotifyDep(state) }
     return {
+        kilnUiTrackDep(state)
         val current = state.value
         val data: KilnInfiniteData<T, P>? = current.data
         val pages = data?.pages ?: mutableListOf()

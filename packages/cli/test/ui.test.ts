@@ -194,3 +194,31 @@ test("UI golden Kotlin and Oxc/Solid JavaScript compile from the same fixture", 
     }
   }
 });
+
+test("Image primitive compiles onLoad and onError for both Compose and DOM", context => {
+  const { config, out } = prepare(context);
+  const screenPath = join(out, "../inputs/src/screens/ImageCard.tsx");
+  writeFileSync(screenPath, `
+import { Image, createSignal } from "@plasma-media/kiln-primitives";
+export function ImageCard(props: { url: string; alt: string }) {
+  const [loaded, setLoaded] = createSignal(false);
+  return <Image src={props.url} alt={loaded() ? props.alt : ""} onLoad={() => setLoaded(true)} onError={() => setLoaded(false)} />;
+}
+`);
+  for (const target of ["compose", "dom"] as const) {
+    const { manifest, diagnostics } = build({ config, target, out });
+    assert.deepEqual(diagnostics, []);
+    const file = manifest!.outputs.find(p => p.includes("ImageCard") && (target === "compose" ? p.endsWith(".kt") : p.endsWith(".tsx")));
+    assert.ok(file, `Expected ImageCard output for ${target}`);
+    const code = readFileSync(join(out, file!), "utf8");
+    if (target === "compose") {
+      assert.match(code, /kilnUiNode\("Image"/);
+      assert.match(code, /onLoad =/);
+      assert.match(code, /onError =/);
+    } else {
+      assert.match(code, /<__kilnImage/);
+      assert.match(code, /onLoad=/);
+      assert.match(code, /onError=/);
+    }
+  }
+});

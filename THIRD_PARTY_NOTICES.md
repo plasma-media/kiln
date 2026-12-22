@@ -73,3 +73,10 @@ Kiln uses the MIT-licensed `@solidjs/compiler@2.0.5` for the JavaScript UI
 golden tests. The Vite integration already uses this version through
 `@solidjs/vite-plugin`. The package includes its MIT license with copyright
 2016–2025 Ryan Carniato.
+
+## Coil 3 (`coil-compose`, `coil-network-okhttp`)
+
+- **Repository:** https://github.com/coil-kt/coil
+- **Version:** `3.6.3`
+- **Usage:** `packages/runtime-compose/build.gradle.kts` (`KilnImage.kt`)
+- **License:** Apache-2.0

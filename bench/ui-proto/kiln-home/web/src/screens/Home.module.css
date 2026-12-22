@@ -1,0 +1,337 @@
+@keyframes shimmer {
+  0% {
+    background-color: var(--surface2);
+  }
+  50% {
+    background-color: var(--surface3);
+  }
+  100% {
+    background-color: var(--surface2);
+  }
+}
+
+.root {
+  position: relative;
+  width: 960px;
+  height: 540px;
+  overflow: hidden;
+  background-color: var(--bg);
+}
+
+.heroBackdrop {
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 800px;
+  height: 380px;
+  overflow: hidden;
+  background-color: var(--surface1);
+}
+
+.heroImageBase {
+  position: absolute;
+  inset: 0;
+  width: 800px;
+  height: 380px;
+  object-fit: cover;
+}
+
+@starting-style {
+  .heroImage {
+    opacity: 0;
+  }
+}
+
+.heroImage {
+  position: absolute;
+  inset: 0;
+  width: 800px;
+  height: 380px;
+  object-fit: cover;
+  opacity: 1;
+  transition: opacity 250ms ease 250ms;
+}
+
+.scrimLeft {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 800px;
+  height: 540px;
+  background-image: linear-gradient(
+    90deg,
+    var(--bg) 0%,
+    var(--scrim-h760) 47.5%,
+    var(--scrim-h1180) 73.75%,
+    transparent 100%
+  );
+  pointer-events: none;
+}
+
+.scrimBottom {
+  position: absolute;
+  inset: 0;
+  width: 960px;
+  height: 540px;
+  background-image: linear-gradient(
+    180deg,
+    transparent 35.19%,
+    var(--bg) 70.37%
+  );
+  pointer-events: none;
+}
+
+.heroText {
+  position: absolute;
+  left: 112px;
+  top: 64px;
+  width: 520px;
+  flex-direction: column;
+  pointer-events: none;
+}
+
+.heroTitle {
+  font-size: 34px;
+  font-weight: 700;
+  color: var(--text-primary);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.heroMeta {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.heroOverview {
+  margin-top: 16px;
+  font-size: 15px;
+  color: var(--text-secondary);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
+.rowsList {
+  position: absolute;
+  left: 0;
+  top: 270px;
+  width: 960px;
+  height: 270px;
+  row-gap: 32px;
+  padding-bottom: 32px;
+}
+
+.rowBlock {
+  width: 960px;
+  flex-direction: column;
+}
+
+.rowTitle {
+  margin-left: 112px;
+  margin-bottom: 2px;
+  font-size: 16px;
+  color: var(--text-secondary);
+}
+
+.rowItems {
+  width: 960px;
+  height: 248px;
+  padding-left: 112px;
+  padding-top: 10px;
+  padding-right: 32px;
+  padding-bottom: 12px;
+  column-gap: 16px;
+  mask-image: linear-gradient(90deg, transparent 72px, #000000 100px);
+}
+
+.card {
+  position: relative;
+  width: 150px;
+  height: 225px;
+  border-radius: 8px;
+  overflow: hidden;
+  background-color: var(--surface2);
+  transform: scale(1);
+  transition: transform 150ms ease;
+}
+
+.cardFocused {
+  transform: scale(1.1);
+  border: 3px solid var(--focus);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.6);
+  z-index: 2;
+}
+
+.posterImage {
+  position: absolute;
+  inset: 0;
+  width: 150px;
+  height: 225px;
+  object-fit: cover;
+}
+
+.shimmer {
+  position: absolute;
+  inset: 0;
+  background-color: var(--surface2);
+  animation: shimmer 1200ms ease-in-out infinite;
+}
+
+.captionScrim {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 124px;
+  background-image: linear-gradient(180deg, transparent 0%, var(--caption-end) 100%);
+  pointer-events: none;
+}
+
+.captionText {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--caption-text);
+  text-align: center;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.railScrim {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 130px;
+  height: 540px;
+  background-image: linear-gradient(
+    90deg,
+    var(--scrim-rail0) 0%,
+    var(--scrim-rail110) 42.31%,
+    transparent 100%
+  );
+  pointer-events: none;
+}
+
+.menuScrim {
+  position: absolute;
+  inset: 0;
+  width: 960px;
+  height: 540px;
+  background-image: linear-gradient(
+    90deg,
+    var(--bg) 0%,
+    var(--scrim-menu200) 20.83%,
+    var(--scrim-menu320) 33.33%,
+    var(--scrim-menu500) 52.08%,
+    var(--scrim-menu-end) 100%
+  );
+  pointer-events: none;
+}
+
+.rail {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 80px;
+  height: 540px;
+  padding-top: 28px;
+  flex-direction: column;
+  align-items: center;
+  row-gap: 8px;
+  transition: width 200ms ease;
+}
+
+.railExpanded {
+  width: 260px;
+}
+
+.railItem {
+  width: 40px;
+  height: 40px;
+  border-radius: 20px;
+  align-items: center;
+  justify-content: center;
+}
+
+.railItemFocused {
+  border: 3px solid var(--focus);
+  background-color: var(--plasma-container);
+}
+
+.railIcon {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}
+
+.skeletonScreen {
+  position: absolute;
+  inset: 0;
+  width: 960px;
+  height: 540px;
+  background-color: var(--bg);
+}
+
+.skeletonHero {
+  position: absolute;
+  left: 112px;
+  top: 40px;
+  width: 480px;
+  height: 160px;
+  border-radius: 8px;
+  background-color: var(--surface2);
+  animation: shimmer 1200ms ease-in-out infinite;
+}
+
+.skeletonRows {
+  position: absolute;
+  left: 112px;
+  top: 270px;
+  flex-direction: column;
+  row-gap: 32px;
+}
+
+.skeletonRow {
+  flex-direction: row;
+  column-gap: 16px;
+}
+
+.skeletonCard {
+  width: 150px;
+  height: 225px;
+  border-radius: 8px;
+  background-color: var(--surface2);
+  animation: shimmer 1200ms ease-in-out infinite;
+}
+
+.errorBox {
+  position: absolute;
+  left: 112px;
+  top: 200px;
+  flex-direction: column;
+  row-gap: 16px;
+}
+
+.errorText {
+  font-size: 16px;
+  color: var(--text-primary);
+}
+
+.retryButton {
+  padding: 12px 24px;
+  border-radius: 8px;
+  background-color: var(--plasma-container);
+  color: var(--text-primary);
+  font-size: 15px;
+}

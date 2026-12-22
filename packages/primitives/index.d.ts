@@ -13,7 +13,12 @@ export interface Common {
 }
 export function Box(props: Common): Element;
 export function Text(props: Common & { heading?: 1 | 2 | 3 | 4 | 5 | 6 }): Element;
-export function Image(props: Omit<Common, "children"> & { src: string; alt?: string }): Element;
+export function Image(props: Omit<Common, "children"> & {
+  src: string;
+  alt?: string;
+  onLoad?: () => void;
+  onError?: () => void;
+}): Element;
 export function Button(props: Common & { disabled?: boolean; onClick?: (() => void) | ((signal: AbortSignal) => Promise<void>) }): Element;
 export function Input(props: Omit<Common, "children"> & {
   value: string;

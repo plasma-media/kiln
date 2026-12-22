@@ -21,7 +21,7 @@ const kotlinId = (name: string) => Array.from(name, char => /[a-zA-Z0-9]/.test(c
   ? char : `_${char.codePointAt(0)!.toString(16)}_`).join("");
 const commonAttrs = ["id", "title", "class", "ref", "onFocus", "onBlur", "children"];
 const attributes: Record<string, readonly string[]> = {
-  Box: [], Text: ["heading"], Image: ["src", "alt"], Button: ["disabled", "onClick"],
+  Box: [], Text: ["heading"], Image: ["src", "alt", "onLoad", "onError"], Button: ["disabled", "onClick"],
   Input: ["value", "placeholder", "disabled", "onInput", "onSubmit"],
   Scroll: ["direction"],
   VirtualList: ["items", "keyed", "contentType", "direction", "itemSize", "estimatedItemSize", "overscan", "prefetch", "anchorKey", "onAnchorChange", "onReachEnd", "onVisibleKeys", "fallback"],

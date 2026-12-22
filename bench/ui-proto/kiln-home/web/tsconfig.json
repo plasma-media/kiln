@@ -1,0 +1,16 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "preserve",
+    "strict": true,
+    "noEmit": true,
+    "paths": {
+      "@plasma-media/kiln-primitives": ["../../../../packages/primitives/index.d.ts"],
+      "@plasma-media/kiln-primitives/prelude": ["../../../../packages/primitives/prelude.d.ts"]
+    },
+    "types": ["../../../../packages/primitives/prelude"]
+  },
+  "include": ["src", "../../../../packages/primitives/css.d.ts"]
+}

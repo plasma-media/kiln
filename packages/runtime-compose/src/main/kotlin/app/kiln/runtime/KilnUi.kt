@@ -153,6 +153,8 @@ fun kilnUiNode(
     direction: String? = null,
     modal: Boolean? = null,
     keyframes: Map<String, List<Pair<Double, Map<String, String>>>> = emptyMap(),
+    onLoad: (() -> Unit)? = null,
+    onError: (() -> Unit)? = null,
 ): LayoutNode {
     val key = remember { Any() }
     val focusHost = LocalKilnUiFocus.current
@@ -281,7 +283,6 @@ fun kilnUiNode(
         KilnStyleFrame(layoutStyle(merged, tag), paintStyle(merged), text?.let { textStyle(it, merged) })
     } else null
     val frame = uiAnimatedStyle(KilnStyleFrame(style, paint, text), styles, reduced, starting = startingFrame, keyframes = keyframes)
-    val image = if (tag == "Image" && src != null) LocalKilnImage.current(src) else null
     return LayoutNode(key, frame.layout, if (text == null && tag != "Scroll") children else emptyList(), modifier = modifier,
         text = frame.text, paint = frame.paint, interactive = interactiveNode, textColor = ownTextColor) {
         when (tag) {
@@ -298,7 +299,7 @@ fun kilnUiNode(
                         input()
                     }
                 })
-            "Image" -> if (image != null) Image(image, contentDescription = alt)
+            "Image" -> if (src != null) KilnImageContent(src, alt, styles["object-fit"], onLoad, onError)
             "Scroll" -> {
                 val scroll = rememberScrollState()
                 Box(if (direction == "horizontal") Modifier.horizontalScroll(scroll) else Modifier.verticalScroll(scroll)) {

@@ -85,6 +85,20 @@ private class UiWrites {
 }
 private val writes = ThreadLocal.withInitial(::UiWrites)
 
+internal fun kilnUiTrackDep(dep: Any) {
+    depCollector.get()?.add(dep)
+}
+
+internal fun kilnUiNotifyDep(dep: Any) {
+    val batch = writes.get() ?: return
+    val snapshot = batch.effects.toList()
+    for (effect in snapshot) {
+        if (effect in batch.effects && dep in effect.deps) {
+            effect.run()
+        }
+    }
+}
+
 @Composable
 fun <T> kilnUi_createSignal(initial: T): Pair<() -> T, (Any?) -> Unit> {
     val state = remember {
