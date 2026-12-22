@@ -163,7 +163,7 @@ class StockShadowAndTextParityTest {
     @Composable
     private fun RenderShadowTree(node: JSONObject) {
         val style = node.optJSONObject("style")
-        val paint = node.optJSONObject("paint")?.let(::paintFixture) ?: KilnPaint()
+        val paint = node.optJSONObject("paint")?.let(::paintFixture) ?: TestPaintSpec()
         val w = parsePx(style, "width")
         val h = parsePx(style, "height")
         val shape = if (paint.radius == KilnCorners(LayoutLength())) RectangleShape else KilnCornersShape(paint.radius)

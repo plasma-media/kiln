@@ -483,24 +483,18 @@ fun KilnScope(content: @Composable () -> Unit) {
 
 /**
  * Screen-level host providing shared focus controller, virtual list registry,
- * Inter 4.1 font family, shared LRU shadow bitmap cache, and reduced-motion flag.
+ * Inter 4.1 font family, and reduced-motion flag.
  */
 @Composable
 fun KilnScreenHost(content: @Composable () -> Unit) {
     val existingHost = LocalKilnUiFocus.current
     val existingRegistry = LocalKilnVirtualListRegistry.current
-    val existingShadowCache = LocalKilnShadowCache.current
     val fontFamily = rememberKilnFontFamily()
     val reduced = !android.animation.ValueAnimator.areAnimatorsEnabled()
-
-    val shadowCache = existingShadowCache ?: remember { KilnShadowCache(shared = true, maxEntries = 32) }.also {
-        DisposableEffect(it) { onDispose { it.clear() } }
-    }
 
     if (existingHost != null) {
         CompositionLocalProvider(
             LocalKilnFontFamily provides fontFamily,
-            LocalKilnShadowCache provides shadowCache,
             LocalKilnReducedMotion provides reduced,
         ) {
             Box(Modifier.kilnFocusHost(existingHost.controller)) {
@@ -520,7 +514,6 @@ fun KilnScreenHost(content: @Composable () -> Unit) {
         LocalKilnVirtualListRegistry provides registry,
         LocalKilnUiFocus provides host,
         LocalKilnFontFamily provides fontFamily,
-        LocalKilnShadowCache provides shadowCache,
         LocalKilnReducedMotion provides reduced,
     ) {
         Box(Modifier.kilnFocusHost(host.controller)) {

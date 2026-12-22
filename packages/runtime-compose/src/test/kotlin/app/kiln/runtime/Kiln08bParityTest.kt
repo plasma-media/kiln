@@ -3,15 +3,17 @@ package app.kiln.runtime
 import android.os.Looper
 import android.view.View
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -20,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.unit.dp
 import app.kiln.logic.KilnQueryClient
 import com.sun.net.httpserver.HttpServer
 import java.io.File
@@ -154,21 +157,24 @@ class Kiln08bParityTest {
 
     @Test fun f6_duplicateKeysInForAndVirtualListRenderFallback() {
         compose.setContent {
-            val forNodes = kilnUiFor(
-                items = listOf("a", "a"),
-                selector = { item, _ -> item },
-                fallback = { listOf(kilnUiNode("Text", emptyList(), emptyList(), kilnUiTextNodes("dup-for"), id = "dup-for")) },
-            ) { item, _ ->
-                listOf(kilnUiNode("Text", emptyList(), emptyList(), kilnUiTextNodes(item()), id = "item"))
+            KilnScreenHost {
+                Column {
+                    KilnFor(
+                        items = listOf("a", "a"),
+                        selector = { item, _ -> item },
+                        fallback = { BasicText("dup-for", Modifier.testTag("dup-for")) },
+                    ) { item, _ ->
+                        BasicText(item(), Modifier.testTag("item"))
+                    }
+                    KilnVirtualList(
+                        items = listOf("x", "x"),
+                        keyed = { it },
+                        fallback = { BasicText("dup-vlist", Modifier.testTag("dup-vlist")) },
+                    ) { item, _ ->
+                        BasicText(item(), Modifier.testTag("vitem"))
+                    }
+                }
             }
-            val listNodes = kilnUiVirtualList(
-                items = listOf("x", "x"),
-                keyed = { it },
-                fallback = { listOf(kilnUiNode("Text", emptyList(), emptyList(), kilnUiTextNodes("dup-vlist"), id = "dup-vlist")) },
-            ) { item, _ ->
-                listOf(kilnUiNode("Text", emptyList(), emptyList(), kilnUiTextNodes(item()), id = "vitem"))
-            }
-            kilnUiMount(forNodes + listNodes)
         }
         compose.onNodeWithTag("dup-for").assertIsDisplayed()
         compose.onNodeWithTag("dup-vlist").assertIsDisplayed()
@@ -181,27 +187,28 @@ class Kiln08bParityTest {
         var resetCount = 0
 
         compose.setContent {
-            val nodes = kilnUiErrored(
-                error = errState.value,
-                onReset = {
-                    resetCount++
-                    errState.value = null
-                },
-                fallback = { msg, reset ->
-                    listOf(
-                        kilnUiNode("Button", emptyList(), emptyList(), emptyList(), id = "err-reset", title = "ERR:$msg", onClick = reset),
-                    )
-                },
-            ) {
-                kilnUiLoading(
-                    whenLoading = loading.value,
-                    keepPrevious = keepPrev.value,
-                    fallback = { listOf(kilnUiNode("Text", emptyList(), emptyList(), kilnUiTextNodes("loading-fallback"), id = "loading-fb")) },
+            KilnScreenHost {
+                KilnErrored(
+                    error = errState.value,
+                    onReset = {
+                        resetCount++
+                        errState.value = null
+                    },
+                    fallback = { msg, reset ->
+                        Box(Modifier.kilnButton(id = "err-reset", title = "ERR:$msg", onClick = reset)) {
+                            BasicText("ERR:$msg")
+                        }
+                    },
                 ) {
-                    listOf(kilnUiNode("Text", emptyList(), emptyList(), kilnUiTextNodes("loaded-body"), id = "loaded-body"))
+                    KilnLoading(
+                        whenLoading = loading.value,
+                        keepPrevious = keepPrev.value,
+                        fallback = { BasicText("loading-fallback", Modifier.testTag("loading-fb")) },
+                    ) {
+                        BasicText("loaded-body", Modifier.testTag("loaded-body"))
+                    }
                 }
             }
-            kilnUiMount(nodes)
         }
 
         // Initial load shows fallback
@@ -247,39 +254,21 @@ class Kiln08bParityTest {
         assertEquals("k-16", tracker.anchorKey)
     }
 
-    @Test fun fullComposeCssPaintKeyframesLeavingAndModalIsolation() {
-        val paint = paintStyle(
-            mapOf(
-                "background-color" to "#222232",
-                "background-image" to "linear-gradient(180deg, #2a2a3d, #181824)",
-                "box-shadow" to "0 4px 12px rgba(0, 0, 0, 0.45), inset 0 0 0 2px #f4f3f8",
-                "transform" to "translate(4px, -2px) scale(1.04)",
-                "transform-origin" to "50% 50%",
-                "filter" to "brightness(1.1) saturate(120%)",
-                "clip-path" to "polygon(0% 0%, 100% 0%, 100% 100%, 0% 100%)",
-            ),
-        )
-        assertEquals(1, paint.backgrounds.size)
-        assertEquals(2, paint.shadows.size)
-        assertFalse(paint.shadows[0].inset)
-        assertTrue(paint.shadows[1].inset)
-        assertEquals(2, paint.transform.size)
-        assertEquals(2, paint.filters.size)
-        assertEquals(4, paint.clipPolygon.size)
-
-        // Modal isolation opens modal scope on KilnFocus and restores on close
+    @Test fun modalIsolationOpensAndRestoresScope() {
         val groups = mapOf("page" to FocusGroup("r1", "page", FocusKind.Shelf, listOf("bg-btn")))
         val focus = KilnUiFocus(groups, listOf(FocusTarget("bg-btn", "page")), "r1") {}
         val modalOpen = mutableStateOf(false)
         compose.setContent {
             CompositionLocalProvider(LocalKilnUiFocus provides focus) {
-                val nodes = buildList {
-                    add(kilnUiNode("Button", emptyList(), emptyList(), emptyList(), id = "bg-btn", title = "BG"))
-                    if (modalOpen.value) {
-                        add(kilnUiNode("Overlay", emptyList(), emptyList(), emptyList(), id = "dlg", modal = true))
+                KilnScreenHost {
+                    Column {
+                        Box(Modifier.size(100.dp, 40.dp).kilnButton(id = "bg-btn", title = "BG"))
+                        if (modalOpen.value) {
+                            KilnModalOverlayEffect(id = "dlg", modal = true)
+                            Box(Modifier.size(100.dp, 40.dp).testTag("dlg"))
+                        }
                     }
                 }
-                kilnUiMount(nodes)
             }
         }
         compose.waitForIdle()
@@ -362,115 +351,6 @@ class Kiln08bParityTest {
         }
     }
 
-    @Test fun compiledUiNodeMatchesAllCssHarnessGeometryFixtures() {
-        val dir = File(System.getProperty("kiln.layout.fixtures"))
-        val cases = JSONArray(File(dir, "fixtures.json").readText())
-        val goldenCases = JSONObject(File(dir, "chromium.golden.json").readText()).getJSONObject("cases")
-        val tolerance = 4.0
-        var checkedCases = 0
-        var checkedBoxes = 0
-        val failures = mutableListOf<String>()
-
-        for (i in 0 until cases.length()) {
-            val fixture = cases.getJSONObject(i)
-            val name = fixture.getString("name")
-            if (!goldenCases.has(name)) continue
-            val golden = goldenCases.getJSONObject(name)
-            val expectedRects = golden.getJSONObject("rects")
-            val hidden = golden.optJSONArray("hidden")?.let { ids -> List(ids.length(), ids::getString).toSet() }.orEmpty()
-            val viewport = fixture.getJSONArray("viewport")
-            val rects = linkedMapOf<String, List<Double>>()
-
-            fun toCssMap(spec: JSONObject): Map<String, String> = buildMap {
-                val s = spec.optJSONObject("style") ?: return@buildMap
-                val keys = s.keys()
-                while (keys.hasNext()) {
-                    val k = keys.next()
-                    val v = s.opt(k)
-                    if (v != null && v != JSONObject.NULL) put(k, v.toString())
-                }
-            }
-
-            fun buildNode(spec: JSONObject): LayoutNode {
-                val id = spec.getString("id")
-                val cssMap = toCssMap(spec)
-                val childrenArr = spec.optJSONArray("children")
-                val children = if (childrenArr != null) {
-                    List(childrenArr.length()) { idx -> buildNode(childrenArr.getJSONObject(idx)) }
-                } else emptyList()
-                val textSpec = spec.optJSONObject("text")
-                val text = textSpec?.let {
-                    textStyle(
-                        KilnText(
-                            value = it.getString("value"),
-                            size = it.optDouble("size", 16.0).toFloat(),
-                            weight = it.optInt("weight", 400),
-                            lineHeight = it.optDouble("lineHeight", Double.NaN).takeIf(Double::isFinite)?.toFloat(),
-                            maxLines = if (it.has("maxLines")) it.getInt("maxLines") else null,
-                            ellipsis = it.optBoolean("ellipsis", false),
-                            whiteSpace = when (it.optString("whiteSpace")) {
-                                "nowrap" -> KilnWhiteSpace.Nowrap
-                                "pre-line" -> KilnWhiteSpace.PreLine
-                                else -> KilnWhiteSpace.Normal
-                            },
-                        ),
-                        cssMap,
-                    )
-                }
-                val intrinsic = spec.optJSONArray("intrinsic")?.let { LayoutIntrinsic(it.getDouble(0), it.getDouble(1)) }
-                val mod = Modifier.onGloballyPositioned { coords ->
-                    val pos = coords.positionInRoot()
-                    rects[id] = listOf(pos.x.toDouble(), pos.y.toDouble(), coords.size.width.toDouble(), coords.size.height.toDouble())
-                }
-                return LayoutNode(
-                    key = id,
-                    style = layoutStyle(cssMap, "Box"),
-                    children = children,
-                    intrinsic = intrinsic,
-                    modifier = mod,
-                    text = text,
-                    paint = paintStyle(cssMap),
-                )
-            }
-
-            // Skip paint-only / text-scale-only cases that use non-CSS fixture overrides not representable as flat style map
-            if (fixture.has("fontScale") || fixture.has("paint")) continue
-            val root = buildNode(fixture.getJSONObject("root"))
-            Robolectric.buildActivity(ComponentActivity::class.java).use { controller ->
-                val activity = controller.setup().get()
-                val view = ComposeView(activity).apply { setContent { KilnLayout(root) } }
-                activity.setContentView(view)
-                val w = viewport.getInt(0)
-                val h = viewport.getInt(1)
-                repeat(2) {
-                    view.measure(
-                        View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
-                        View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY),
-                    )
-                    view.layout(0, 0, w, h)
-                    shadowOf(Looper.getMainLooper()).idle()
-                }
-            }
-
-            val visible = expectedRects.keys().asSequence().toSet() - hidden
-            for (id in visible) {
-                val target = expectedRects.getJSONArray(id).let { r -> List(4, r::getDouble) }
-                val got = rects[id]
-                if (got == null) {
-                    failures += "$name/$id missing in Compose rects"
-                    continue
-                }
-                val error = got.zip(target).maxOf { (a, b) -> abs(a - b) }
-                if (error > tolerance) failures += "$name/$id expected $target; got $got (Δ $error)"
-                checkedBoxes++
-            }
-            checkedCases++
-        }
-        assertTrue("Expected at least 70 CSS geometry cases via UI style adapter, got $checkedCases", checkedCases >= 70)
-        assertTrue("Geometry failures:\n" + failures.joinToString("\n"), failures.isEmpty())
-        println("UI style adapter geometry parity: $checkedCases cases, $checkedBoxes boxes within ±$tolerance dp")
-    }
-
     // --- Migrated KILN-08b-R1 reviewer probes & fixes ---
 
     @Test fun r3_refreshingKeepsRememberedContentWithoutDisposing() {
@@ -479,10 +359,12 @@ class Kiln08bParityTest {
         var disposed = 0
         compose.setContent {
             if (mounted.value) {
-                kilnUiMount(kilnUiLoading(loading.value, keepPrevious = true, fallback = { emptyList() }) {
-                    DisposableEffect(Unit) { onDispose { disposed++ } }
-                    kilnUiTextNodes("loaded")
-                })
+                KilnScreenHost {
+                    KilnLoading(loading.value, keepPrevious = true, fallback = {}) {
+                        DisposableEffect(Unit) { onDispose { disposed++ } }
+                        BasicText("loaded")
+                    }
+                }
             }
         }
         compose.runOnIdle { loading.value = true }
@@ -634,18 +516,19 @@ class Kiln08bParityTest {
     @Test fun r5a_childEffectErrorCaughtByNearestErroredBoundary() {
         val trigger = mutableStateOf(false)
         compose.setContent {
-            val nodes = kilnUiErrored(
-                fallback = { msg, _ ->
-                    listOf(kilnUiNode("Text", emptyList(), emptyList(), kilnUiTextNodes("caught:$msg"), id = "caught-err"))
-                },
-            ) {
-                val shouldFail = trigger.value
-                kilnUi_createEffect({ shouldFail }) { fail ->
-                    if (fail) throw IllegalStateException("child-boom")
+            KilnScreenHost {
+                KilnErrored(
+                    fallback = { msg, _ ->
+                        BasicText("caught:$msg", Modifier.testTag("caught-err"))
+                    },
+                ) {
+                    val shouldFail = trigger.value
+                    kilnUi_createEffect({ shouldFail }) { fail ->
+                        if (fail) throw IllegalStateException("child-boom")
+                    }
+                    BasicText("ok", Modifier.testTag("ok-body"))
                 }
-                listOf(kilnUiNode("Text", emptyList(), emptyList(), kilnUiTextNodes("ok"), id = "ok-body"))
             }
-            kilnUiMount(nodes)
         }
         compose.onNodeWithTag("ok-body").assertIsDisplayed()
         compose.runOnIdle { trigger.value = true }
@@ -656,18 +539,16 @@ class Kiln08bParityTest {
     @Test fun r8_showLeavingAppliesLeavingStyleAndDisablesSubtreeInput() {
         val visible = mutableStateOf(true)
         var leavingSeen = false
-        val rules = listOf(
-            KilnUiRule("box", "base", emptyMap(), mapOf("opacity" to "1", "transition-property" to "opacity", "transition-duration" to "200ms")),
-            KilnUiRule("box", "leaving", emptyMap(), mapOf("opacity" to "0")),
-        )
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            val nodes = kilnUiShowPresence(visible.value, rules, fallback = { emptyList() }) {
-                leavingSeen = kilnIsLeaving()
-                val input = kilnUiNode("Input", rules, listOf("box"), emptyList(), id = "leaving-input", value = "hi")
-                listOf(kilnUiNode("Box", rules, listOf("box"), listOf(input), id = "leaving-box"))
+            KilnScreenHost {
+                KilnShowPresence(visible = visible.value, exitDurationMs = 200L) {
+                    leavingSeen = kilnIsLeaving()
+                    Box(Modifier.testTag("leaving-box")) {
+                        KilnInput(value = "hi", id = "leaving-input")
+                    }
+                }
             }
-            kilnUiMount(nodes)
         }
         compose.mainClock.advanceTimeBy(50)
         assertFalse(leavingSeen)
@@ -681,29 +562,6 @@ class Kiln08bParityTest {
         compose.onNodeWithTag("leaving-input").assertIsNotEnabled()
     }
 
-    @Test fun textDoesNotBreakSingleWordMidWordUnderNormalWrap() {
-        var normalHeight = 0.0
-        var breakAllHeight = 0.0
-        val normalBox = LayoutNode(
-            key = "normal",
-            style = LayoutStyle(width = LayoutLength(dp = 42.0)),
-            text = KilnText("Gamma", size = 16f, wordBreak = KilnWordBreak.Normal, wrapAnywhere = false),
-            modifier = Modifier.onGloballyPositioned { normalHeight = it.size.height.toDouble() },
-        )
-        val breakAllBox = LayoutNode(
-            key = "breakAll",
-            style = LayoutStyle(width = LayoutLength(dp = 42.0)),
-            text = KilnText("Gamma", size = 16f, wordBreak = KilnWordBreak.BreakAll, wrapAnywhere = false),
-            modifier = Modifier.onGloballyPositioned { breakAllHeight = it.size.height.toDouble() },
-        )
-        compose.setContent {
-            KilnLayout(LayoutNode("root", style = LayoutStyle(direction = FlexDirection.Column), children = listOf(normalBox, breakAllBox)))
-        }
-        compose.waitForIdle()
-        assertTrue("Normal word-break must stay 1 line (got $normalHeight vs breakAll $breakAllHeight)",
-            normalHeight > 0.0 && breakAllHeight > normalHeight * 1.5)
-    }
-
     @Test fun r2_nestedVirtualRowBackRestoresPhysicalFocusViaNavDisplay() {
         val routes = listOf(
             RouteSpec("/", null, emptyList(), emptyMap(), history = true),
@@ -711,64 +569,48 @@ class Kiln08bParityTest {
         )
         val router = KilnRouter(routes, Destination("/"))
         val registry = KilnVirtualListRegistry()
-        val outerRules = listOf(
-            KilnUiRule("outer", "base", emptyMap(), mapOf("width" to "200px", "height" to "100px")),
-            KilnUiRule("inner", "base", emptyMap(), mapOf("width" to "200px", "height" to "100px")),
-            KilnUiRule("card", "base", emptyMap(), mapOf("width" to "100px", "height" to "80px")),
-        )
         compose.setContent {
             CompositionLocalProvider(LocalKilnVirtualListRegistry provides registry) {
                 KilnNavDisplay(router) { entry ->
                     when (entry.destination.to) {
-                        "/details" -> kilnUiMount(
-                            listOf(kilnUiNode("Text", emptyList(), emptyList(), kilnUiTextNodes("Details"), id = "nested-details")),
-                        )
-                        else -> kilnUiMount(
-                            kilnUiVirtualList(
+                        "/details" -> BasicText("Details", Modifier.testTag("nested-details"))
+                        else -> KilnScreenHost {
+                            KilnVirtualList(
                                 items = listOf("r0", "r1", "r2"),
                                 keyed = { it },
                                 direction = "vertical",
                                 overscan = 0.0,
                                 prefetch = 0.0,
-                                rules = outerRules,
-                                classes = listOf("outer"),
                                 id = "outer-rows",
+                                modifier = Modifier.size(200.dp, 100.dp),
                             ) { rowKey, _ ->
-                                kilnUiVirtualList(
+                                KilnVirtualList(
                                     items = listOf("c0", "c1", "c2", "c3", "c4", "c5"),
                                     keyed = { it },
                                     direction = "horizontal",
                                     overscan = 0.0,
                                     prefetch = 0.0,
-                                    rules = outerRules,
-                                    classes = listOf("inner"),
                                     id = "inner-${rowKey()}",
+                                    modifier = Modifier.size(200.dp, 100.dp),
                                 ) { cardKey, _ ->
-                                    listOf(
-                                        kilnUiNode(
-                                            tag = "Button",
-                                            rules = outerRules,
-                                            classes = listOf("card"),
-                                            children = emptyList(),
-                                            id = "${rowKey()}-${cardKey()}",
-                                            title = "${rowKey()}:${cardKey()}",
-                                        ),
+                                    Box(
+                                        Modifier
+                                            .size(100.dp, 80.dp)
+                                            .kilnButton(id = "${rowKey()}-${cardKey()}", title = "${rowKey()}:${cardKey()}"),
                                     )
                                 }
-                            },
-                        )
+                            }
+                        }
                     }
                 }
             }
         }
         compose.waitForIdle()
-        // Switch InputModeManager to Keyboard mode so focus is allowed on Button
         compose.runOnUiThread {
             compose.activity.window.decorView.dispatchKeyEvent(
                 android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_TAB),
             )
         }
-        // Scroll to r2 and c4, then physically focus r2-c4
         kotlinx.coroutines.runBlocking {
             assertTrue(registry.scrollToKey("outer-rows", "r2"))
         }
@@ -783,7 +625,6 @@ class Kiln08bParityTest {
         compose.waitForIdle()
         compose.onNodeWithTag("r2-c4").assertIsFocused()
 
-        // Navigate forward to /details, then perform REAL router.back() (no direct restoreRowBack call)
         compose.runOnUiThread {
             router.navigate(Destination("/details"))
             Snapshot.sendApplyNotifications()
@@ -803,29 +644,22 @@ class Kiln08bParityTest {
         val items = mutableStateOf((0 until 20).map { "i$it" })
         val registry = KilnVirtualListRegistry()
         var lastAnchor: String? = null
-        val rules = listOf(
-            KilnUiRule("row", "base", emptyMap(), mapOf("width" to "200px", "height" to "100px")),
-            KilnUiRule("card", "base", emptyMap(), mapOf("width" to "100px", "height" to "80px")),
-        )
         compose.setContent {
             CompositionLocalProvider(LocalKilnVirtualListRegistry provides registry) {
-                kilnUiMount(
-                    kilnUiVirtualList(
+                KilnScreenHost {
+                    KilnVirtualList(
                         items = items.value,
                         keyed = { it },
                         direction = "horizontal",
                         overscan = 0.0,
                         prefetch = 0.0,
                         onAnchorChange = { key, _ -> lastAnchor = key },
-                        rules = rules,
-                        classes = listOf("row"),
                         id = "r7-compose-row",
+                        modifier = Modifier.size(200.dp, 100.dp),
                     ) { item, _ ->
-                        listOf(
-                            kilnUiNode("Button", rules, listOf("card"), emptyList(), id = item(), title = item()),
-                        )
-                    },
-                )
+                        Box(Modifier.size(100.dp, 80.dp).kilnButton(id = item(), title = item()))
+                    }
+                }
             }
         }
         compose.waitForIdle()
@@ -833,7 +667,6 @@ class Kiln08bParityTest {
             assertTrue(registry.scrollToKey("r7-compose-row", "i18"))
         }
         compose.waitUntil(3000) { lastAnchor == "i18" }
-        // Prepend a new item at index 0: anchor must stay on i18 (now at index 19)
         compose.runOnUiThread {
             items.value = listOf("pre") + items.value
             Snapshot.sendApplyNotifications()

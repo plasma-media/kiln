@@ -5,12 +5,15 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -83,22 +86,15 @@ class KilnFocusModifierTest {
             val view = ComposeView(activity)
             view.setContent {
                 val targetModifier = Modifier.kilnFocusTarget(focus, id)
-                val node = LayoutNode(
-                    key = id,
-                    style = LayoutStyle(width = LayoutLength(100.0), height = LayoutLength(60.0)),
-                    modifier = if (attachModifier) targetModifier else Modifier,
-                )
-                KilnLayout(LayoutNode("root", children = listOf(node)))
+                Box(Modifier.size(100.dp, 60.dp).then(if (attachModifier) targetModifier else Modifier))
             }
             activity.setContentView(view)
             frame(view)
 
-            // FocusRequester is mounted via DisposableEffect but not attached to a FocusTargetNode yet.
             focus.request(id)
             assertNull(focus.focus)
             assertEquals(id, focus.pending?.target)
 
-            // Once attached, placed() confirms focus.
             attachModifier = true
             frame(view)
             val pending = requireNotNull(focus.pending)
@@ -123,23 +119,11 @@ class KilnFocusModifierTest {
             val view = ComposeView(activity)
             view.setContent {
                 val targetModifier = Modifier.kilnFocusTarget(focus, id, FocusRequester.Default)
-                KilnLayout(
-                    LayoutNode(
-                        "root",
-                        children = listOf(
-                            LayoutNode(
-                                key = id,
-                                style = LayoutStyle(width = LayoutLength(100.0), height = LayoutLength(60.0)),
-                                modifier = Modifier.also { targetModifier },
-                            ),
-                        ),
-                    ),
-                )
+                Box(Modifier.size(100.dp, 60.dp).also { targetModifier })
             }
             activity.setContentView(view)
             frame(view)
 
-            // FocusRequester.Default.requestFocus() throws IllegalStateException; runCatching must absorb it.
             focus.request(id)
             assertNull(focus.focus)
             assertEquals(id, focus.pending?.target)
@@ -162,12 +146,7 @@ class KilnFocusModifierTest {
             val activity = controller.setup().get()
             val view = ComposeView(activity)
             view.setContent {
-                val node = LayoutNode(
-                    key = id,
-                    style = LayoutStyle(width = LayoutLength(100.0), height = LayoutLength(60.0)),
-                    modifier = Modifier.kilnFocusTarget(focus, id),
-                )
-                KilnLayout(LayoutNode("root", children = listOf(node)))
+                Box(Modifier.size(100.dp, 60.dp).kilnFocusTarget(focus, id))
             }
             activity.setContentView(view)
             frame(view)
@@ -187,7 +166,6 @@ class KilnFocusModifierTest {
                 )
             }
 
-            // Hover enter without any subsequent move must set hover immediately.
             val t0 = android.os.SystemClock.uptimeMillis()
             val enter = mouseEvent(MotionEvent.ACTION_HOVER_ENTER, 0, t0, t0)
             try {
@@ -199,7 +177,6 @@ class KilnFocusModifierTest {
             assertEquals(id, focus.hover)
             assertEquals(FocusModality.Pointer, focus.modality)
 
-            // Secondary mouse button press/release must not press or activate.
             val t1 = t0 + 20
             val rightDown = mouseEvent(MotionEvent.ACTION_DOWN, MotionEvent.BUTTON_SECONDARY, t1, t1)
             val rightUp = mouseEvent(MotionEvent.ACTION_UP, 0, t1, t1 + 10)
@@ -214,7 +191,6 @@ class KilnFocusModifierTest {
             frame(view)
             assertEquals(emptyList<String>(), activated)
 
-            // Primary mouse button press/release activates once.
             val t2 = t1 + 40
             val leftDown = mouseEvent(MotionEvent.ACTION_DOWN, MotionEvent.BUTTON_PRIMARY, t2, t2)
             val leftUp = mouseEvent(MotionEvent.ACTION_UP, 0, t2, t2 + 10)

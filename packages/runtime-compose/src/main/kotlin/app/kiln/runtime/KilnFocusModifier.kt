@@ -138,14 +138,3 @@ internal fun Modifier.kilnFocusTarget(focus: KilnFocus, id: String, requester: F
             }
         }
 }
-
-/** Feed the same resolved pseudo-state used by the CSS cascade into the frame clock. */
-fun KilnAnimatedStyle.updateFocus(
-    focus: KilnFocus,
-    id: String,
-    now: Double,
-    resolve: (focused: Boolean, visible: Boolean) -> KilnStyleFrame,
-) {
-    val focused = focus.focus == id
-    update(resolve(focused, focused && focus.focusVisible), now)
-}

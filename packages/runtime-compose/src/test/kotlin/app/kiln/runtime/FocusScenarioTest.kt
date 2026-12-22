@@ -6,6 +6,13 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import androidx.activity.ComponentActivity
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
@@ -16,6 +23,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.unit.dp
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -99,7 +107,7 @@ class FocusScenarioTest {
             }
             view.setContent {
                 manager = LocalFocusManager.current
-                KilnLayout(tree(), Modifier.kilnFocusKeys(focus))
+                ScreenTree()
             }
             activity.setContentView(view)
         }
@@ -114,62 +122,48 @@ class FocusScenarioTest {
         private fun zone(id: String?) = record(id)?.getString("zone")
 
         @Composable
-        private fun targetNode(id: String, style: LayoutStyle): LayoutNode = LayoutNode(
-            key = id,
-            style = style,
-            modifier = key(id) { Modifier.kilnFocusTarget(focus, id) }.onGloballyPositioned {
-                val position = it.positionInRoot()
-                rects[id] = listOf(position.x.toDouble(), position.y.toDouble(),
-                    it.size.width.toDouble(), it.size.height.toDouble())
-            },
-        )
+        private fun TargetBox(id: String, modifier: Modifier) {
+            Box(
+                modifier = modifier
+                    .then(key(id) { Modifier.kilnFocusTarget(focus, id) })
+                    .onGloballyPositioned {
+                        val position = it.positionInRoot()
+                        rects[id] = listOf(
+                            position.x.toDouble(),
+                            position.y.toDouble(),
+                            it.size.width.toDouble(),
+                            it.size.height.toDouble(),
+                        )
+                    },
+            )
+        }
 
         @Composable
-        private fun tree(): LayoutNode {
-            val children = mutableListOf<LayoutNode>()
-            for ((zoneName, group) in groups) {
-                if (zoneName in flexZones) {
-                    val mountedIds = group.targets.filter { mounted[it] == true }
-                    if (mountedIds.isEmpty()) continue
-                    val origin = records.getValue(group.targets.first()).getJSONArray("rect").numbers()
-                    val rowItems = mountedIds.map { id ->
-                        val (_, _, width, height) = records.getValue(id).getJSONArray("rect").numbers()
-                        targetNode(
-                            id,
-                            LayoutStyle(
-                                width = LayoutLength(widths[id] ?: width),
-                                height = LayoutLength(height),
-                                shrink = 0.0,
-                            ),
-                        )
-                    }
-                    children += LayoutNode(
-                        key = "flex:$zoneName",
-                        style = LayoutStyle(
-                            display = LayoutDisplay.Flex,
-                            position = LayoutPosition.Absolute,
-                            inset = LayoutEdges(LayoutLength(origin[1]), null, null, LayoutLength(origin[0])),
-                            columnGap = 18.0,
-                        ),
-                        children = rowItems,
-                    )
-                } else {
-                    for (id in group.targets) {
-                        if (mounted[id] != true) continue
-                        val (x, y, width, height) = records.getValue(id).getJSONArray("rect").numbers()
-                        children += targetNode(
-                            id,
-                            LayoutStyle(
-                                position = LayoutPosition.Absolute,
-                                inset = LayoutEdges(LayoutLength(y), null, null, LayoutLength(x)),
-                                width = LayoutLength(widths[id] ?: width),
-                                height = LayoutLength(height),
-                            ),
-                        )
+        private fun ScreenTree() {
+            Box(Modifier.size(1000.dp, 640.dp).kilnFocusKeys(focus)) {
+                for ((zoneName, group) in groups) {
+                    if (zoneName in flexZones) {
+                        val mountedIds = group.targets.filter { mounted[it] == true }
+                        if (mountedIds.isEmpty()) continue
+                        val origin = records.getValue(group.targets.first()).getJSONArray("rect").numbers()
+                        Row(
+                            modifier = Modifier.offset(origin[0].dp, origin[1].dp),
+                            horizontalArrangement = Arrangement.spacedBy(18.dp),
+                        ) {
+                            for (id in mountedIds) {
+                                val (_, _, width, height) = records.getValue(id).getJSONArray("rect").numbers()
+                                TargetBox(id, Modifier.size((widths[id] ?: width).dp, height.dp))
+                            }
+                        }
+                    } else {
+                        for (id in group.targets) {
+                            if (mounted[id] != true) continue
+                            val (x, y, width, height) = records.getValue(id).getJSONArray("rect").numbers()
+                            TargetBox(id, Modifier.offset(x.dp, y.dp).size((widths[id] ?: width).dp, height.dp))
+                        }
                     }
                 }
             }
-            return LayoutNode("screen", children = children)
         }
 
         private fun frame() {
@@ -266,16 +260,14 @@ class FocusScenarioTest {
                     publish(event.getInt("revision"), event.optBoolean("loading"))
                 }
                 "motionFrame" -> {
-                    val width = KilnLonghand(
-                        { it.layout.width!!.dp },
-                        { frame, value -> frame.copy(layout = frame.layout.copy(width = LayoutLength(value))) },
-                        { from, to, progress -> from + (to - from) * progress },
+                    val track = KilnReversingTrack(event.getDouble("fromValue").toFloat(), Float.VectorConverter)
+                    track.update(
+                        nextTarget = event.getDouble("toValue").toFloat(),
+                        durationMs = event.getDouble("durationMs"),
+                        easing = LinearEasing,
+                        nowMs = 0.0,
                     )
-                    fun style(value: Double) = KilnStyleFrame(LayoutStyle(width = LayoutLength(value)))
-                    val animation = KilnAnimatedStyle(style(event.getDouble("fromValue")),
-                        listOf(width.transition(KilnTiming(event.getDouble("durationMs"), easing = KilnEasing.Linear))), now = 0.0)
-                    animation.update(style(event.getDouble("toValue")), 0.0)
-                    widths[target!!] = animation.sample(event.getDouble("elapsedMs")).layout.width!!.dp
+                    widths[target!!] = track.sample(event.getDouble("elapsedMs")).toDouble()
                 }
                 else -> error("Unknown event $type")
             }

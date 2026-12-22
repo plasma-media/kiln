@@ -1,10 +1,24 @@
 package app.kiln.runtime
 
 import androidx.compose.ui.graphics.Color
-import org.json.JSONObject
 import org.json.JSONArray
+import org.json.JSONObject
 
-internal fun paintFixture(value: JSONObject): KilnPaint {
+internal data class TestPaintSpec(
+    val background: Color = Color.Transparent,
+    val backgrounds: List<KilnBackground> = emptyList(),
+    val borders: LayoutEdges<KilnBorder> = LayoutEdges(KilnBorder()),
+    val borderWidth: Double = 0.0,
+    val radius: KilnCorners = KilnCorners(LayoutLength()),
+    val shadows: List<KilnShadow> = emptyList(),
+    val opacity: Float = 1f,
+    val transform: List<KilnTransform> = emptyList(),
+    val transformOrigin: KilnPosition = KilnPosition(),
+    val filters: List<KilnFilter> = emptyList(),
+    val clipPolygon: List<KilnPosition> = emptyList(),
+)
+
+internal fun paintFixture(value: JSONObject): TestPaintSpec {
     fun color(css: String): Color {
         if (!css.startsWith("rgba(")) return Color(android.graphics.Color.parseColor(css))
         val (r, g, b, a) = css.removePrefix("rgba(").removeSuffix(")").split(',').map(String::toFloat)
@@ -12,20 +26,27 @@ internal fun paintFixture(value: JSONObject): KilnPaint {
     }
     fun JSONObject.color(key: String) = optString(key).takeIf(String::isNotEmpty)?.let(::color)
     fun JSONArray.float(index: Int) = getDouble(index).toFloat()
-    fun scalar(value: String) = if (value.endsWith('%')) LayoutLength(percent = value.dropLast(1).toDouble())
-        else LayoutLength(value.removeSuffix("px").toDouble())
-    fun position(value: JSONArray) = KilnPosition(LayoutLength(percent = value.getDouble(0)), LayoutLength(percent = value.getDouble(1)))
+    fun scalar(v: String) = if (v.endsWith('%')) LayoutLength(percent = v.dropLast(1).toDouble())
+        else LayoutLength(v.removeSuffix("px").toDouble())
+    fun position(v: JSONArray) = KilnPosition(LayoutLength(percent = v.getDouble(0)), LayoutLength(percent = v.getDouble(1)))
     val radius = value.optString("radius").ifEmpty { "0" }.split(' ').map(::scalar)
-    val border = value.optJSONArray("border")?.let {
+    val borderArr = value.optJSONArray("border")
+    val border = borderArr?.let {
         KilnBorder(color(it.getString(2)), if (it.getString(1) == "dashed") KilnBorderStyle.Dashed else KilnBorderStyle.Solid)
     }
+    val borderWidth = borderArr?.getDouble(0) ?: 0.0
     fun <T> convert(array: JSONArray?, read: (JSONArray) -> T): List<T> =
         if (array == null) emptyList() else List(array.length()) { read(array.getJSONArray(it)) }
-    return KilnPaint(
+    return TestPaintSpec(
         background = value.color("color") ?: Color.Transparent,
         borders = LayoutEdges(border ?: KilnBorder()),
-        radius = KilnCorners(radius[0], radius.getOrElse(1) { radius[0] },
-            radius.getOrElse(2) { radius[0] }, radius.getOrElse(3) { radius.getOrElse(1) { radius[0] } }),
+        borderWidth = borderWidth,
+        radius = KilnCorners(
+            radius[0],
+            radius.getOrElse(1) { radius[0] },
+            radius.getOrElse(2) { radius[0] },
+            radius.getOrElse(3) { radius.getOrElse(1) { radius[0] } },
+        ),
         opacity = value.optDouble("opacity", 1.0).toFloat(),
         transformOrigin = value.optJSONArray("origin")?.let(::position) ?: KilnPosition(),
         transform = convert(value.optJSONArray("transform")) {
@@ -56,8 +77,12 @@ internal fun paintFixture(value: JSONObject): KilnPaint {
                 else -> error("Unknown fixture gradient")
             }
             val size = gradient.optJSONArray("size")
-            KilnBackground(image, width = size?.let { LayoutLength(it.getDouble(0)) },
-                height = size?.let { LayoutLength(it.getDouble(1)) }, repeat = !gradient.optBoolean("noRepeat"))
+            KilnBackground(
+                image,
+                width = size?.let { LayoutLength(it.getDouble(0)) },
+                height = size?.let { LayoutLength(it.getDouble(1)) },
+                repeat = !gradient.optBoolean("noRepeat"),
+            )
         }),
     )
 }

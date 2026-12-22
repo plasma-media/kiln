@@ -33,26 +33,29 @@
    - Compose compiler reports (`-PkilnComposeReports`): `Screen_Home`, `Ui_Home`, `Ui_PosterCard` — все `restartable skippable`, `knownUnstableArguments = 0`, `memoizedLambdas = 74/74`.
    - `HomePerformanceRegressionTest` (на реально сгенерированной `Screen_Home`): перемещение фокуса `r0i0→r0i1` и `r0i1→r0i2` перекомпоновывает ровно 2 карточки (`[r0i0, r0i1]` / `[r0i1, r0i2]`) + 1 hero (`totalEvents=4`, 0 лишних карточек, 0 кнопок рельса); `0` legacy-символов; `0` intrinsics на глубинах 1/3/5.
 
+7. **Удаление замещённого старого рантайма и перевод всех юнит-тестов на v2:**
+   - Удалены из `packages/runtime-compose/src/main`: `FlexLayout.kt`, `KilnLayout.kt`, `KilnUiStyle.kt`, `KilnText.kt`, `KilnMotion.kt`, `KilnAnimatedStyle.kt`, а также `kilnUiMount`/`kilnUiNode`/`KilnUiRule`/`kilnUiLoading`/`kilnUiErrored`/`kilnUiShowPresence`/`kilnUiVirtualList`/`kilnUiFor`/`KilnShadowCache`/`CachedShadow`/`KilnShadowStats`/`LocalKilnShadowCache`/`KilnPaint.modifier`.
+   - Все тесты переведены на штатный Compose 1.13.1 API (`StockPaintParityTest` — 23/23 `paint-*` фикстур Δ ≤ 1, `StockShadowAndTextParityTest` — 12/12 текст + 3/3 тени, `MotionV2ParityTest` — 14/14, `CompiledLayoutParityTest` — 53/57 + 6/6 + 4/4, `HomePerformanceRegressionTest`, `FocusPaintTest`, `FocusScenarioTest`, `DeclarativeFocusGroupTest`, `KilnFocusModifierTest`, `KilnImageTest`, `MaskImageTest`, `Kiln08bParityTest`, `RoborazziVisualGoldenTest`, `KilnInputTest`, `ContractsTest`, `UiTraceTest`, `ProcessDeathRestoreTest`).
+   - `./gradlew -p packages/runtime-compose test --no-daemon` — **67/67 PASS** (0 предупреждений об устаревших API); все 5 Playwright-наборов (`golden --check`, `focus`, `contracts`, `ui`, `scenario`) — PASS.
+
 ## 2. Осталось сделать (в порядке приоритета)
 
-1. **Удаление замещённого старого кода из `packages/runtime-compose/src/main` и миграция оставшихся тестов:**
-   - Удалить `KilnLayout.kt`, `FlexLayout.kt`, `KilnUiStyle.kt`, `KilnText.kt`, `KilnMotion.kt`, `KilnAnimatedStyle.kt`, `kilnUiNode`/`kilnUiMount` из `KilnUi.kt`, `KilnShadowCache`/`CachedShadow`/`KilnShadowStats`/`LocalKilnShadowCache` из `KilnPaint.kt`, `kilnUiVirtualList` из `KilnVirtualList.kt`.
-   - Перевести оставшиеся старые тесты (`FocusPaintTest`, `DeclarativeFocusGroupTest`, `FocusScenarioTest`, `KilnFocusModifierTest`, `MaskImageTest`, `KilnImageTest`, `Kiln08bParityTest`, `LayoutParityTest`/`MotionParityTest`/`ShadowAndTextCacheTest`) на API v2.
-2. **Шаг 3 (визуальный паритет стенда `bench`) и шаг 5 (замеры на эмуляторе `tv34` `-port 5582`):**
-   - Скриншоты `kiln-home` vs `reference-compose` в `docs/evidence/kiln-10/` с таблицей прямоугольников (±4 dp) + Playwright harness (`golden --check`, `focus`, `contracts`, `ui`, `scenario`).
+1. **Шаг 3 (визуальный паритет стенда `bench`) и шаг 5 (замеры на эмуляторе `tv34` `-port 5582`):**
+   - Скриншоты `kiln-home` vs `reference-compose` в `docs/evidence/kiln-10/` с таблицей прямоугольников (±4 dp).
    - Release R8 `measure.py --home-only --runs 3 --warm-runs 2` с живыми картинками (`local/plasma-local.properties`, ключ не печатать/не логировать); цель: ≤ +15% от эталона по gfxinfo p95, KEY→FOCUS p95, холодному READY. Физические ТВ не трогать.
-3. **Мутации (3–6 по Compose + компилятор), полная матрица проверок, отчёт `docs/reviews/KILN-10.md`, `python3 tools/check-privacy.py` последним, коммит, `worker_done`.**
+2. **Мутации (3–6 по Compose + компилятор), полная матрица проверок, отчёт `docs/reviews/KILN-10.md`, `python3 tools/check-privacy.py` последним, коммит, `worker_done`.**
 
 ## 3. Команды проверки текущего состояния
 
 ```bash
 pnpm typecheck && pnpm test
 python3 tools/check-spec.py
-./gradlew -p packages/runtime-compose testDebugUnitTest --no-daemon --tests 'app.kiln.runtime.HomePerformanceRegressionTest' --tests 'app.kiln.runtime.CompiledLayoutParityTest' --tests 'app.kiln.runtime.KilnInputTest' --tests 'app.kiln.runtime.UiTraceTest' --tests 'app.kiln.runtime.ContractsTest' --tests 'app.kiln.runtime.Kiln08bParityTest' --tests 'app.kiln.runtime.RoborazziVisualGoldenTest' --tests 'app.kiln.runtime.MotionV2ParityTest' --tests 'app.kiln.runtime.StockShadowAndTextParityTest'
+./gradlew -p packages/runtime-compose test --no-daemon
+PLAYWRIGHT_BROWSERS_PATH=/tmp/kiln04b-playwright pnpm --dir packages/test-harness golden --check
 ./gradlew -p bench/ui-proto/kiln-home assembleRelease --no-daemon
 ./gradlew -p fixtures/android-app assembleDebug --no-daemon
 ```
 
 ## 4. Известные проблемы / заметки
 
-- Старый рантайм (`KilnLayout.kt` и др.) временно сохранён до перевода оставшихся старых юнит-тестов, но сгенерированный код его уже не использует.
+- Старый рантайм (`KilnLayout.kt`, `FlexLayout.kt`, `KilnUiStyle.kt`, `KilnText.kt`, `KilnMotion.kt`, `KilnAnimatedStyle.kt`, `KilnShadowCache`) полностью удалён; сгенерированный код и весь тестовый набор работают исключительно на штатном Compose 1.13.1.

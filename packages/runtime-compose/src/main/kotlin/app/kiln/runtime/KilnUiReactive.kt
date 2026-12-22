@@ -389,22 +389,3 @@ fun kilnUiAsyncHandler(action: suspend (KilnAbortSignal) -> Unit): () -> Unit {
         }
     }
 }
-
-@Composable
-fun <T> kilnUiFor(items: List<T>, selector: (T, Double) -> Any?,
-    fallback: @Composable () -> List<LayoutNode>, content: @Composable (() -> T, () -> Double) -> List<LayoutNode>): List<LayoutNode> {
-    val keys = items.mapIndexed { index, item -> selector(item, index.toDouble()) }
-    if (keys.toSet().size != keys.size) {
-        SideEffect { android.util.Log.e("Kiln", "K201: duplicate list key") }
-        return fallback()
-    }
-    return buildList {
-        items.forEachIndexed { index, item ->
-            key(keys[index]) {
-                val current = rememberUpdatedState(item)
-                val position = rememberUpdatedState(index.toDouble())
-                addAll(content({ current.value }, { position.value }))
-            }
-        }
-    }
-}
