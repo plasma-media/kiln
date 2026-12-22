@@ -23,6 +23,16 @@ describe("createKilnTimers", () => {
     t.mock.timers.reset();
   });
 
+  it("fired timeouts leave the registry empty", (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const timers = createKilnTimers();
+    for (let i = 0; i < 1000; i++) timers.setTimeout(() => {}, 1);
+    assert.equal(timers.pendingCount(), 1000);
+    t.mock.timers.tick(1000);
+    assert.equal(timers.pendingCount(), 0, "сработавшие таймеры должны удаляться из реестра");
+    t.mock.timers.reset();
+  });
+
   it("ids are unique process-wide; clearing a foreign id touches nothing", (t) => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
     const a = createKilnTimers();

@@ -386,6 +386,9 @@ class KilnTimers(
 ) {
     private val jobs = ConcurrentHashMap<Long, Job>()
 
+    /** Размер реестра ожидающих таймеров (диагностика/тесты). */
+    internal val pendingTimers: Int get() = jobs.size
+
     private fun dispatcher(): CoroutineDispatcher =
         customTimerDispatcher
             ?: scope.coroutineContext[ContinuationInterceptor] as? CoroutineDispatcher
@@ -393,11 +396,16 @@ class KilnTimers(
 
     fun setTimeout(callback: () -> Unit, ms: Double = 0.0): Double {
         val id = kilnTimerIdCounter.incrementAndGet()
-        jobs[id] = scope.launch(dispatcher()) {
+        // P2-1: LAZY-старт гарантирует, что jobs[id] записан до начала колбэка (гонка на
+        // многопоточном диспетчере исключён); сработавший таймер удаляется из реестра до вызова.
+        val job = scope.launch(context = dispatcher(), start = CoroutineStart.LAZY) {
             val millis = kilnTimerMillis(ms)
             if (millis > 0L) coroutinesDelay(millis)
+            jobs.remove(id)
             runCallback(callback)
         }
+        jobs[id] = job
+        job.start()
         return id.toDouble()
     }
 

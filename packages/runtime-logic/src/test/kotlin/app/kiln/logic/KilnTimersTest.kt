@@ -50,6 +50,25 @@ class KilnTimersTest {
     }
 
     /**
+     * P2-1: сработавший `setTimeout` удаляется из реестра до вызова колбэка, поэтому после
+     * 1000 отработавших таймеров реестр пуст. На текущем коде записи остаются навсегда → провал.
+     */
+    @Test
+    fun firedTimeoutsLeaveRegistryEmpty() {
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob())
+            val timers = KilnTimers(scope)
+            try {
+                repeat(1000) { timers.setTimeout({}, 1.0) }
+                delay(500)
+                assertEquals("сработавшие таймеры должны удаляться из реестра", 0, timers.pendingTimers)
+            } finally {
+                scope.cancel()
+            }
+        }
+    }
+
+    /**
      * P2-2: id уникальны на весь процесс (общий счётчик), поэтому `clear(id)` чужого
      * экземпляра ничего не снимает. На текущем коде у каждого экземпляра свой счётчик
      * (оба начинают с 1), и `b.clear(idA)` снимает таймер b с совпадающим id → провал.

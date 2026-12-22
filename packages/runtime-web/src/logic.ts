@@ -122,6 +122,8 @@ export interface KilnTimers {
   /** `clearTimeout`/`clearInterval` share this: unknown, repeated and null ids are no-ops. */
   clear(id: number | null | undefined): void;
   clearAll(): void;
+  /** Размер реестра ожидающих таймеров (диагностика/тесты). */
+  pendingCount(): number;
 }
 
 /**
@@ -138,7 +140,14 @@ export function createKilnTimers(): KilnTimers {
   const schedule = (callback: () => void, ms: number | undefined, repeat: boolean): number => {
     const id = ++kilnTimerIdCounter;
     const delay = kilnTimerMs(ms ?? 0);
-    handles.set(id, repeat ? setInterval(callback, delay) : setTimeout(callback, delay));
+    if (repeat) {
+      // Интервал удаляется только при clear (P2-1).
+      handles.set(id, setInterval(callback, delay));
+    } else {
+      // P2-1: сработавший таймер удаляется из реестра до вызова колбэка.
+      const handle = setTimeout(() => { handles.delete(id); callback(); }, delay);
+      handles.set(id, handle);
+    }
     return id;
   };
   return {
@@ -156,6 +165,7 @@ export function createKilnTimers(): KilnTimers {
       for (const handle of handles.values()) { clearTimeout(handle); clearInterval(handle); }
       handles.clear();
     },
+    pendingCount: () => handles.size,
   };
 }
 
