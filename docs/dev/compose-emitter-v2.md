@@ -403,7 +403,7 @@ inline fun KilnFlex(
 
 ## 4. Стратегия стилей, вариантов, `@media` и токенов
 
-Вся работа каскада переносится из рантайма в компилятор. Единственный каскад — `cascade` из `css-compiler`; один механизм вариантов — `targets/compose/emit/styles/variants.ts`.
+Вся работа каскада переносится из рантайма в компилятор. Единственный каскад — `cascade` из `core/style`; один механизм вариантов — `targets/compose/emit/styles/variants.ts`.
 
 1. **Оси и миры.** Ось — булево условие времени выполнения: условный класс, условие `@media`, состояние (`leaving`, `disabled`, `focus-visible`, `active`, `hover`, `focus`). Мир — одно достижимое сочетание осей: `focus-visible` только вместе с `focus`; точки ширины и высоты — каждый порог, середины между соседними и по единице за краями, поэтому дробные ширины учтены, а невозможные сочетания отброшены. Больше 12 осей на элементе — внутренняя ошибка компилятора с файлом и строкой.
 2. **Выражение.** `StyleVariants.expr(project)` строит по значениям во всех мирах минимальное Kotlin-выражение: константа, если значение не меняется, иначе дерево `if` только по значимым осям. Элемент без вариантов даёт тот же Kotlin, что и раньше: константы уровня файла.
@@ -413,9 +413,9 @@ inline fun KilnFlex(
 6. **`display` и `position`.** Скрытый вариант — `if (!hidden)`. Ребёнок, который бывает и в потоке, и `absolute`, объявляется через `movableContentOf` и вызывается в одном из двух мест.
 7. **Корень компонента.** Оси `@media` вызывающий вычисляет сам. Если parent-scope корня (`flex-*`, `align-self`, `margin`, `position`, `inset`, размеры) зависит от класса или состояния, у `Ui_*` есть параметр `__kilnParent: ((Int) -> Modifier)?`: компонент передаёт номер варианта. Такой `z-index` компонент ставит сам.
 8. **Движение** (`compose-motion.ts`). Анимируемое значение подменяется в стиле выражением, читающим текущее значение, поэтому обычные генераторы модификаторов работают без изменений. Переходы — `rememberKiln{Float,Color}Transition` с длительностью, задержкой и кривой нового состояния; `@keyframes` — `rememberKilnAnimationClock`. Интерполируется всё, что каталог помечает `numeric`, `color`, `transform`. Opacity и transform читаются в `graphicsLayer {}`, фон — в `drawBehind {}`, относительный `inset` — в `offset {}`; размеры — в композиции.
-9. **Токены (`var(--...)`).** В v1 разрешаются `css-compiler` на этапе сборки в Kotlin-константы; при добавлении второй темы заменяются ссылками на `LocalKilnTheme.current`.
+9. **Токены (`var(--...)`).** В v1 разрешаются `core/style` на этапе сборки в Kotlin-константы; при добавлении второй темы заменяются ссылками на `LocalKilnTheme.current`.
 
-Проверки: `compose-catalog-coverage.test.ts` (каждое свойство каталога из четырёх мест), `CompiledVariantsParityTest` (кейсы `test-harness/variants.cases.mjs` против Chromium), `CompiledVariantsStateTest`.
+Проверки: `compose-catalog-coverage.test.ts` (каждое свойство каталога из четырёх мест), `CompiledVariantsParityTest` (кейсы `conformance/variants.cases.mjs` против Chromium), `CompiledVariantsStateTest`.
 
 ### 4.1 Ограниченный родитель, корень компонента, отрицательный margin (KILN-10c)
 

@@ -42,12 +42,12 @@ node cli/bin/kiln.mjs build --config fixtures/basic/kiln.config.json --target do
 
 | Пакет | Роль |
 | --- | --- |
-| [frontend](../../core/parse/index.ts) | Проект tsrs, статические импорты и re-export, типы props, JSX и диагностика |
+| [parse](../../core/parse/index.ts) | Проект tsrs, статические импорты и re-export, типы props, JSX и диагностика |
 | [ir](../../core/ir/index.ts) | Версионированный формат и стабильная JSON-сериализация |
 | [cli](../../cli/src/index.ts) | Команда `kiln build`, manifest, эмиттеры UI и публикация |
 | [gradle-plugin](../../targets/compose/gradle-plugin/build.gradle.kts) | `compileKiln<Variant>`, входы Gradle и регистрация Kotlin через AGP |
 | [vite-plugin](../../targets/web/vite-plugin/src/index.ts) | Prebuild, `virtual:kiln/screens` и пересборка в dev |
-| [runtime-compose](../../targets/compose/runtime/ui/build.gradle.kts), [runtime-web](../../targets/web/runtime/src/index.ts) | Привязки UI и экспорт версии рантайма |
+| [compose runtime](../../targets/compose/runtime/ui/build.gradle.kts), [web runtime](../../targets/web/runtime/src/index.ts) | Привязки UI и экспорт версии рантайма |
 
 ```sh
 ./gradlew -p fixtures/android-app assembleDebug

@@ -131,7 +131,7 @@ fun nextPage(p: Int): Int {
 
 ## 3. IR логики и пакет `core/logic`
 
-Пакет [`@plasma-media/kiln-logic`](../../core/logic/ir.ts) отделён от IR разметки (`core/ir`):
+Пакет [`@plasma-media/kiln-core/logic`](../../core/logic/ir.ts) отделён от IR разметки (`core/ir`):
 
 - `LogicType` — структурное представление типов из checker `tsrs` (без парсинга `typeToString`).
 - `LogicSymbol` и `LogicScope` — лексические области, флаги изменяемости и списки захваченных переменных (`captures`, используются для per-iteration захвата в циклах `for`).
@@ -143,7 +143,7 @@ fun nextPage(p: Int): Int {
 
 - **Веб:** [`targets/web/runtime/src/logic.ts`](../../targets/web/runtime/src/logic.ts) — `Int` и арифметика с проверкой переполнения, `KilnClock` (`now`, `monotonicNow`, `setClock`, `resetClock`), `KilnAbortError`/`isKilnAbortError`, `delay`, `withAbort`, `withScopeAbort`, `kilnPromiseAll`/`Race`/`AllSettled`, `kilnArraySort`/`ToSorted`, `kilnLocaleCompare`, `kilnJsonDecode`/`Encode`, `errorMessage`.
 - **Android/JVM (pure-JVM модуль `targets/compose/runtime/logic`):** [`targets/compose/runtime/logic/src/main/kotlin/app/kiln/logic/KilnLogicRuntime.kt`](../../targets/compose/runtime/logic/src/main/kotlin/app/kiln/logic/KilnLogicRuntime.kt) (Gradle-артефакт `app.kiln:kiln-runtime-logic:0.1.0`, пакет `app.kiln.logic`).
-  - **Модуль без Android и Compose (Q1 KILN-06 закрыт):** `targets/compose/runtime/logic` собирается плагином `org.jetbrains.kotlin.jvm` (Kotlin 2.4.21, `kotlinx-coroutines-core:1.11.0`, JUnit 4), без Android SDK, Compose и Robolectric. `targets/compose/runtime/ui` подключает его через `includeBuild("../runtime-logic")` и `api("app.kiln:kiln-runtime-logic:0.1.0")`.
+  - **Модуль без Android и Compose (Q1 KILN-06 закрыт):** `targets/compose/runtime/logic` собирается плагином `org.jetbrains.kotlin.jvm` (Kotlin 2.4.21, `kotlinx-coroutines-core:1.11.0`, JUnit 4), без Android SDK, Compose и Robolectric. `targets/compose/runtime/ui` подключает его через `includeBuild("../logic")` и `api("app.kiln:kiln-runtime-logic:0.1.0")`.
   - **Двусторонняя отмена:** `kilnWithAbort(signal)` отменяет корутину при `controller.abort()`; `kilnWithScopeAbort` привязывает `KilnAbortController` к родительскому `Job` через `invokeOnCompletion`.
 - **Таймеры (`setTimeout`/`setInterval`/`clearTimeout`/`clearInterval`):** в экранах `.tsx` таймеры принадлежат компоненту (`rememberKilnTimers` + `onCleanup(clearAll)` при размонтировании). Таймер, созданный в `.ts`-функции логики, уходит в общий экземпляр модуля и **не снимается при уходе с экрана** — его снимают сами (`clearTimeout`/`clearInterval`). Правила задержки общие для обеих целей: не конечное число (NaN/±Infinity), отрицательное или > 2147483647 → 0, дробная часть усекается; минимальный период интервала — 4 мс (нулевой/отрицательный интервал не голодает диспетчер). Id уникальны на весь процесс, `clear(id)` чужого экземпляра — no-op.
 
