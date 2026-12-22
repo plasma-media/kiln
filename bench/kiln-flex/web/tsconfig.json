@@ -1,0 +1,16 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "preserve",
+    "strict": true,
+    "noEmit": true,
+    "paths": {
+      "@plasma-media/kiln": ["../../../packages/cli/types/index.d.ts"],
+      "@plasma-media/kiln/prelude": ["../../../packages/cli/types/prelude.d.ts"]
+    },
+    "types": ["../../../packages/cli/types/prelude"]
+  },
+  "include": ["src", "../../../packages/cli/types/css.d.ts"]
+}

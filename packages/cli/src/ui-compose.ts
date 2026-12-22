@@ -18,6 +18,8 @@ import {
   ktAlignEnum,
   ktColumnArrangement,
   ktFlexBoxConfigExpr,
+  ktKilnFlexStyleExpr,
+  kilnFlexContainer,
   ktPaintGroups,
   ktResolveLenDouble,
   ktRowArrangement,
@@ -785,6 +787,7 @@ export function emitComposeUi(
   contractsPackage = "kiln.generated.contracts",
 ) {
   const css = withMaxLines(authoredCss);
+  const flexContainer = kilnFlexContainer();
   const first = module.components.find(component => component.exported) ?? module.components[0];
   const fileName = `Screen_${identifier(first.name)}.kt`;
   const packageName = uiPackage(module.file);
@@ -917,12 +920,20 @@ export function emitComposeUi(
         resolvedBasisExpr: string | null;
         effMaxWExpr: string | null;
         effMaxHExpr: string | null;
+        effMinWExpr: string | null;
+        effMinHExpr: string | null;
         mLeftExpr: string;
         mTopExpr: string;
         mRightExpr: string;
         mBottomExpr: string;
         margins: Margins;
         densityExpr?: string;
+        /** `KilnFlex` only: the item scrolls or clips; unclamped sizes and signed margins. */
+        clips: boolean;
+        rawBasisExpr: string | null;
+        rawWExpr: string | null;
+        rawHExpr: string | null;
+        signedMargins: (string | null)[];
       },
     ): {
       outerMod: string;
@@ -949,15 +960,21 @@ export function emitComposeUi(
       let crossStretchViaModifier = false;
       let stretchesInWrapper = false;
 
-      const overlapH = overlapping(s, parentCtx, "h", opts.margins, opts.resolvedWExpr, opts.resolvedBasisExpr);
-      const overlapV = overlapping(s, parentCtx, "v", opts.margins, opts.resolvedHExpr, opts.resolvedBasisExpr);
+      /** The item data of `KilnFlex` carries margins, limits and flex factors. */
+      const kiln = flexContainer !== "flexbox" && parentCtx.kind === "flexbox";
+      const overlapH = kiln ? null : overlapping(s, parentCtx, "h", opts.margins, opts.resolvedWExpr, opts.resolvedBasisExpr);
+      const overlapV = kiln ? null : overlapping(s, parentCtx, "v", opts.margins, opts.resolvedHExpr, opts.resolvedBasisExpr);
 
       const effectiveMainExpr = s.basis !== null
         ? opts.resolvedBasisExpr
         : parentIsRow ? opts.resolvedWExpr : opts.resolvedHExpr;
       const effectiveCrossExpr = parentIsRow ? opts.resolvedHExpr : opts.resolvedWExpr;
 
-      if (parentCtx.kind === "flexbox") {
+      if (kiln) {
+        mainHandledByParent = (effectiveMainExpr !== null || s.basis !== null) && (s.grow > 0 || s.shrink > 0);
+        const item = kilnItemExpr(s, parentIsRow, parentCtx.wraps, opts);
+        if (item) mod += `.kilnFlexItem(${item})`;
+      } else if (parentCtx.kind === "flexbox") {
         const hasMaxMain = parentIsRow ? opts.effMaxWExpr !== null : opts.effMaxHExpr !== null;
         const hasMaxCross = parentIsRow ? opts.effMaxHExpr !== null : opts.effMaxWExpr !== null;
         needsInnerClampBox = (hasMaxMain && (s.grow > 0 || s.shrink > 0)) ||
@@ -1071,7 +1088,7 @@ export function emitComposeUi(
           mod += `.offset(x = (${dx ?? "0.0"}).dp, y = (${dy ?? "0.0"}).dp)`;
         }
       }
-      if (opts.mLeftExpr !== "0.0" || opts.mTopExpr !== "0.0" || opts.mRightExpr !== "0.0" || opts.mBottomExpr !== "0.0") {
+      if (!kiln && (opts.mLeftExpr !== "0.0" || opts.mTopExpr !== "0.0" || opts.mRightExpr !== "0.0" || opts.mBottomExpr !== "0.0")) {
         const parts: string[] = [];
         if (opts.mLeftExpr !== "0.0") parts.push(`left = (${opts.mLeftExpr}).coerceAtLeast(0.0).dp`);
         if (opts.mTopExpr !== "0.0") parts.push(`top = (${opts.mTopExpr}).coerceAtLeast(0.0).dp`);
@@ -1088,9 +1105,55 @@ export function emitComposeUi(
         crossStretchViaModifier,
         stretchesInWrapper,
         overlaps: { h: overlapH !== null, v: overlapV !== null },
-        mainAutoBefore,
-        mainAutoAfter,
+        mainAutoBefore: !kiln && mainAutoBefore,
+        mainAutoAfter: !kiln && mainAutoAfter,
       };
+    }
+
+    /** `KilnFlexItem(...)` of one variant, or null when everything is the default. */
+    function kilnItemExpr(
+      s: ResolvedElementStyle,
+      parentIsRow: boolean,
+      wraps: boolean,
+      opts: Parameters<typeof buildParentScopeMod>[2],
+    ): string | null {
+      const args: string[] = [];
+      const number = (name: string, property: string, value: number, fallback: number) => {
+        const dyn = s.dyn?.[property];
+        if (dyn) args.push(`${name} = (${dyn}).toDouble()`);
+        else if (value !== fallback) args.push(`${name} = ${ktDouble(value)}`);
+      };
+      const optional = (name: string, expr: string | null) => {
+        if (expr !== null) args.push(`${name} = ${expr}`);
+      };
+      number("grow", "flex-grow", s.grow, 0);
+      number("shrink", "flex-shrink", s.shrink, 1);
+      // The side which `aspect-ratio` derives has no declaration of its own.
+      let basis = s.basis !== null ? opts.rawBasisExpr
+        : parentIsRow ? opts.rawWExpr ?? opts.resolvedWExpr : opts.rawHExpr ?? opts.resolvedHExpr;
+      const percent = s.basis?.percent != null || (parentIsRow ? s.width : s.height)?.percent != null;
+      if (basis !== null && wraps && percent && opts.densityExpr) {
+        basis = basis.includes(".kiln")
+          ? `(${basis})?.let { kilnFloorPxDp(it, ${opts.densityExpr}).value.toDouble() }`
+          : `kilnFloorPxDp(${basis}, ${opts.densityExpr}).value.toDouble()`;
+      }
+      optional("basis", basis);
+      if (s.alignSelf !== "auto") args.push(`alignSelf = ${ktAlignEnum(s.alignSelf)}`);
+      optional("width", opts.resolvedWExpr);
+      optional("height", opts.resolvedHExpr);
+      optional("minWidth", s.minWidth && opts.effMinWExpr);
+      optional("maxWidth", opts.effMaxWExpr);
+      optional("minHeight", s.minHeight && opts.effMinHExpr);
+      optional("maxHeight", opts.effMaxHExpr);
+      ["marginTop", "marginRight", "marginBottom", "marginLeft"].forEach((name, i) => {
+        const margin = opts.signedMargins[i];
+        if (margin !== "0.0") args.push(`${name} = ${margin ?? "null"}`);
+      });
+      if (opts.clips) args.push("clips = true");
+      if (!args.length) return null;
+      const expr = `KilnFlexItem(${args.join(", ")})`;
+      const constant = args.every(arg => /^\w+ = (-?[\d.]+(E-?\d+)?|null|true|LayoutAlignment\.\w+)$/.test(arg));
+      return constant ? hoist("item", expr) : expr;
     }
 
     /**
@@ -1179,6 +1242,9 @@ export function emitComposeUi(
       let wObj = resolveOuter(s.width, true);
       let hObj = resolveOuter(s.height, false);
 
+      const rawWExpr = wObj.expr;
+      const rawHExpr = hObj.expr;
+
       // Clamp resolvedW/H against effMin/effMax
       const clampObj = (
         obj: { expr: string | null; num: number | null },
@@ -1240,12 +1306,14 @@ export function emitComposeUi(
       // flex-basis
       const basisRes = resolveD(s.basis, parentCtx.isRow ? pW : pH, parentCtx.isRow ? stW : stH);
       let resolvedBasisExpr: string | null = null;
+      let rawBasisExpr: string | null = null;
       if (basisRes.expr !== null) {
         const extra = s.boxSizing === "content-box" ? (parentCtx.isRow ? edgeHExpr : edgeVExpr) : "0.0";
         const isNull = basisRes.expr.includes(".kiln");
         const b = isNull
           ? `(${basisRes.expr}).kilnOuter(${s.boxSizing === "content-box"}, ${extra})`
           : extra === "0.0" ? `(${basisRes.expr}).coerceAtLeast(0.0)` : `((${basisRes.expr}).coerceAtLeast(0.0) + ${extra})`;
+        rawBasisExpr = b;
         const mn = parentCtx.isRow ? effMinWExpr : effMinHExpr;
         const mx = parentCtx.isRow ? effMaxWExpr : effMaxHExpr;
         resolvedBasisExpr = (mn || mx)
@@ -1302,6 +1370,9 @@ export function emitComposeUi(
         resolvedWExpr: wObj.expr, resolvedWNum: wObj.num,
         resolvedHExpr: hObj.expr, resolvedHNum: hObj.num,
         resolvedBasisExpr,
+        rawBasisExpr, rawWExpr, rawHExpr,
+        signedMargins: [mTop, mRight, mBottom, mLeft].map((m, i) => s.margin[i] === null ? null
+          : m.num !== null ? ktDouble(m.num) : m.expr ? `((${m.expr}) ?: 0.0)` : "0.0"),
         mTopExpr, mRightExpr, mBottomExpr, mLeftExpr,
         margins: [mTop.num, mRight.num, mBottom.num, mLeft.num],
         ownStaticW, ownBasisWExpr,
@@ -1514,12 +1585,19 @@ export function emitComposeUi(
             resolvedBasisExpr: dims.resolvedBasisExpr,
             effMaxWExpr: dims.effMaxWExpr,
             effMaxHExpr: dims.effMaxHExpr,
+            effMinWExpr: dims.effMinWExpr,
+            effMinHExpr: dims.effMinHExpr,
             mLeftExpr: dims.mLeftExpr,
             mTopExpr: dims.mTopExpr,
             mRightExpr: dims.mRightExpr,
             mBottomExpr: dims.mBottomExpr,
             margins: dims.margins,
             densityExpr,
+            clips: s.overflowHidden,
+            rawBasisExpr: dims.rawBasisExpr,
+            rawWExpr: dims.rawWExpr,
+            rawHExpr: dims.rawHExpr,
+            signedMargins: dims.signedMargins,
           });
           cache.set(world, found = { ctx, dims, scope, stretchW: false, stretchH: false });
         }
@@ -1963,7 +2041,7 @@ export function emitComposeUi(
 
       const given = spacing.get(node);
       if (given) variants = variants.override(given);
-      if (!["Text", "Image", "Input", "VirtualList"].includes(node.name)) {
+      if (flexContainer !== "kiln-margins" && !["Text", "Image", "Input", "VirtualList"].includes(node.name)) {
         variants = absorbNegativeSpacing(node, variants, styles, compMeta, spacing);
       }
 
@@ -2013,12 +2091,19 @@ export function emitComposeUi(
               resolvedBasisExpr: dims.resolvedBasisExpr,
               effMaxWExpr: dims.effMaxWExpr,
               effMaxHExpr: dims.effMaxHExpr,
+              effMinWExpr: dims.effMinWExpr,
+              effMinHExpr: dims.effMinHExpr,
               mLeftExpr: dims.mLeftExpr,
               mTopExpr: dims.mTopExpr,
               mRightExpr: dims.mRightExpr,
               mBottomExpr: dims.mBottomExpr,
               margins: dims.margins,
               densityExpr,
+              clips: s.overflowHidden || node.name === "Scroll" || node.name === "VirtualList",
+              rawBasisExpr: dims.rawBasisExpr,
+              rawWExpr: dims.rawWExpr,
+              rawHExpr: dims.rawHExpr,
+              signedMargins: dims.signedMargins,
             });
         found = {
           ctx,
@@ -2309,6 +2394,8 @@ export function emitComposeUi(
       hasAbsolute: boolean;
       needsBwc: boolean;
       decision: ReturnType<typeof pickStockContainer>;
+      /** KILN-12: the parent aligns this container by its baseline. */
+      reportsBaseline: boolean;
     }
 
     /** Chooses the stock container of an element, one for all its variants. */
@@ -2350,7 +2437,20 @@ export function emitComposeUi(
         : decisions.every(d => d.kind === decisions[0].kind && d.singleFlexMaxIndex === decisions[0].singleFlexMaxIndex)
           ? { ...decisions[0], reason: decisions.find(d => d.reason === "A:flex-none-no-shrink")?.reason ?? decisions[0].reason }
           : { kind: "flexbox" as const, reason: "variant-container", singleFlexMaxIndex: null };
-      return { flowSummaries, hasAbsolute, needsBwc, decision };
+      const negative = flexContainer === "kiln-margins" && (decision.kind === "row" || decision.kind === "column") &&
+        flowSummaries.some(child => child.variants.some(v => v.margin.some(m => m !== null && m.dp < 0)));
+      // A container which its parent aligns by baseline has to report the CSS one (that of its first
+      // item when none of its own is baseline-aligned), which stock containers do not synthesize.
+      const reportsBaseline = flexContainer !== "flexbox" && flowSummaries.length > 0 &&
+        variants.worlds.some((world, i) => {
+          const s = variants.styleAt(i);
+          const { ctx } = layoutOf(s, world);
+          return ctx.kind === "flexbox" && (s.alignSelf === "auto" ? ctx.alignItems : s.alignSelf) === "baseline";
+        });
+      const forced = negative ? "negative-margin"
+        : reportsBaseline && decision.kind !== "flexbox" ? "nested-baseline" : null;
+      return { flowSummaries, hasAbsolute, needsBwc, reportsBaseline,
+        decision: forced ? { kind: "flexbox" as const, reason: forced, singleFlexMaxIndex: null } : decision };
     }
 
     /**
@@ -2637,6 +2737,15 @@ export function emitComposeUi(
             const shared = childCtx(kind, false);
             const single = decision.singleFlexMaxIndex === null ? null : childCtx(kind, true);
             children(index => single && index === decision.singleFlexMaxIndex ? single : shared);
+            line(fIndent, "}");
+          } else if (flexContainer !== "flexbox") {
+            const style = variants.expr(s => {
+              const expr = ktKilnFlexStyleExpr(s, plan.reportsBaseline);
+              return s.dyn?.["row-gap"] || s.dyn?.["column-gap"] ? expr : hoist("flexStyle", expr);
+            });
+            line(fIndent, `KilnFlex(modifier = ${fMod}, style = ${style}) {`, node.span);
+            const ctx = childCtx("flexbox", false);
+            children(() => ctx);
             line(fIndent, "}");
           } else {
             const config = variants.expr(s => {

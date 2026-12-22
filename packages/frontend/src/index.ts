@@ -848,7 +848,10 @@ export function analyze(configPath: string): FrontendResult {
       const n = Number.parseFloat(t);
       return Number.isFinite(n) && n > 0;
     };
+    // KILN-12 comparison: `KilnFlex` lays out what these three forbid for the stock `FlexBox`.
+    const kilnFlex = process.env.KILN_FLEX_CONTAINER?.startsWith("kiln");
     const emitCssDiag = (code: "KCSS0014" | "KCSS0015" | "KCSS0016" | "KCSS0017", args: Record<string, string>, classes: string[], prop: string, val: { css: string; span: { start: number; end: number } }) => {
+      if (kilnFlex && code !== "KCSS0017") return;
       const decl = matching(classes).find(({ rule }) => rule.declarations[prop] === val);
       if (!decl) return;
       diagnostics.push(cssDiagnostic(code, args, decl.file, cssInputs.get(decl.file)!.source, val.span));

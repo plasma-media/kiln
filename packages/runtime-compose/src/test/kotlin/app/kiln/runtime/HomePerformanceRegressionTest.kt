@@ -161,7 +161,9 @@ class HomePerformanceRegressionTest {
         val allKt = (homeDir.walkTopDown() + uiDir.walkTopDown()).filter { it.isFile && it.extension == "kt" }.toList()
         assertTrue("Expected generated Kotlin files", allKt.isNotEmpty())
 
-        val forbidden = listOf(
+        // KILN-12 switch: `KilnFlex` then stands where `FlexBox` did.
+        val kiln = System.getProperty("kiln.flex.container", "flexbox") != "flexbox"
+        val forbidden = listOfNotNull(
             "LayoutNode",
             "kilnUiNode",
             "kilnUiMount",
@@ -170,7 +172,7 @@ class HomePerformanceRegressionTest {
             "KilnUiRule",
             "KilnUiStyle",
             "KilnShadowCache",
-            "KilnFlex",
+            "KilnFlex".takeUnless { kiln },
             "SubcomposeLayout",
             "MeasurePolicy",
             "Modifier.layout(",
@@ -184,10 +186,12 @@ class HomePerformanceRegressionTest {
 
         val homeKt = allKt.first { it.name == "Screen_Home.kt" }.readText()
         val posterCardSection = homeKt.substringBefore("fun Screen_Home")
-        assertFalse("Ui_PosterCard must not use FlexBox", posterCardSection.contains("FlexBox("))
+        assertFalse("Ui_PosterCard must not use FlexBox", posterCardSection.contains(if (kiln) "KilnFlex(" else "FlexBox("))
         assertTrue("hero-text must use stock Column", homeKt.contains("Column(modifier = Modifier.align(Alignment.TopStart).offset(x = 112.dp, y = 64.dp).wrapContentHeight(Alignment.Top, unbounded = true).width((408.0).dp).testTag(__kiln_e_"))
         assertTrue("row-block must use stock Column", homeKt.contains("Column(modifier = Modifier.width((960.0).dp).testTag(__kiln_e_"))
-        assertTrue("railItem must use stock Row", homeKt.contains("Row(modifier = Modifier.flex { basis((40.0).dp); alignSelf(FlexAlignSelf.Center) }"))
+        val railItem = if (kiln) "Row(modifier = Modifier.kilnFlexItem(__kiln_item_"
+            else "Row(modifier = Modifier.flex { basis((40.0).dp); alignSelf(FlexAlignSelf.Center) }"
+        assertTrue("railItem must use stock Row", homeKt.contains(railItem))
     }
 
     @Test

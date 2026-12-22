@@ -1,0 +1,6 @@
+{
+  "tokens": "web/theme.json",
+  "sourceRoot": "web/src",
+  "routeRoot": "web/src/routes",
+  "tsconfig": "web/tsconfig.json"
+}
