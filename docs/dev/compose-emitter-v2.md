@@ -98,79 +98,139 @@ inline fun KilnFlex(
 | **Анимации и переходы** | `KilnTransition`, `KilnAnimation`, `interpolate*` (`KilnMotion.kt`, `KilnAnimatedStyle.kt`) | `animate*AsState`, `updateTransition`, `tween(CubicBezierEasing)`, `keyframes {}`, `infiniteRepeatable`, `AnimatedVisibility` / `Transition`, чтение в `graphicsLayer {}` / `drawBehind {}` | `hero-crossfade`: 0.0000; `hero-scrim-fade`: 0.0000; `poster-width`: 0.0000 px; `navigation-width` (`ease-in-out`): 0.0117 px; `button-focus-plate` (`Color.VectorConverter(Srgb)`): Δ=1/255; `hero-delayed`: 0.0000; `poster-negative-delay`: 0.0000; `hero-keyframes`: 0.0000 | **Заменить на штатный Compose Animation** (примечание: CSS reversing shortening factor и `fill-mode: backwards` с задержкой не встроены в `animate*AsState`, для `:leaving` в `<Show>` — `AnimatedVisibility`, в `<For>` — `Transition`) |
 | **Текст** | `KilnTextEnvironment`, `TextMeasurer`, `Paragraph` в `KilnText.kt` | `BasicText` с предвычисленным `TextStyle` (`LineHeightStyle(Center, Trim.None, Mode.Tight)`, `PlatformTextStyle(includeFontPadding = false)`, `TextOverflow.Ellipsis`, `maxLines`, `Hyphens`, `LineBreak`) | 10/12 кейсов `text-*`: **0.00 dp** rect, **0.00 dp** baseline; `text-hero-title`: 1.00 dp / 1.00 dp; `text-detail-title`: **3.00 dp** rect (95 vs 92 dp) / 2.00 dp baseline (все ≤ 4 dp) | **Заменить на `BasicText`**; оставить только 6-строчный хелпер `kilnCollapseWhitespace` для CSS `white-space: normal`/`pre-line` и `text-transform: uppercase` |
 | **VirtualList overscan/prefetch** | Свой подсчёт `prefetchCount` + `LazyListPrefetchStrategy(nestedPrefetchItemCount)` | `@ExperimentalFoundationApi` `LazyLayoutCacheWindow(ahead: Dp, behind: Dp)` / `LazyLayoutCacheWindow(aheadFraction, behindFraction)` в `rememberLazyListState(cacheWindow = ...)` | Сохраняет видимое поведение и кэш-окно впереди/позади | **Заменить prefetch-стратегию на `LazyLayoutCacheWindow`** (`overscan`/`prefetch` × `itemSize`/`estimatedItemSize` в dp, либо доля вьюпорта); сохранить `KilnVirtualAnchorTracker`, проверку `K201` и `KilnVirtualListRegistry` (двухэтапное восстановление фокуса Back) |
-| **Flex-контейнер** | `FlexLayout.kt` + `KilnLayout.kt` (`SubcomposeLayout` + дерево `LayoutNode`) | `@ExperimentalFlexBoxApi` `androidx.compose.foundation.layout.FlexBox` vs единый `KilnFlex` (`MeasurePolicy` по прямым `Measurable`-детям) | `FlexBox` прошёл **31/59** (≤ 1 dp и ≤ 4 dp), **26/57 валидных кейсов > 4 dp** (включая `phone-360` Δ=486 dp, `phone-411` Δ=562.5 dp; подробная таблица ниже) | **Свой единый `KilnFlex` (`MeasurePolicy`)** — `FlexBox` не покрывает 9 структурных CSS-возможностей без изменения смысла |
+| **Flex-контейнер** | `FlexLayout.kt` + `KilnLayout.kt` (`SubcomposeLayout` + дерево `LayoutNode`) | `androidx.compose.foundation.layout.FlexBox` (1.12.1 и 1.13.1) vs `Row`/`Column` vs `KilnFlex` (`MeasurePolicy`) | Повторная проба с полными штатными понижениями: **48/59 (48/57 валидных)** на 1.12.1, **49/59 (49/57 валидных)** на 1.13.1; 5/6 реальных экранных кейсов; на глубине 5 у `FlexBox` 1216 intrinsic-вызовов против 0 у `Row`/`Column` (подробные таблицы ниже) | **На решении владельца** (старый вывод пробы отменён / superseded) |
 | **Фокус** | `KilnFocus.kt`, `KilnFocusModifier.kt`, `KilnFocusRows.kt` | Штатные `focusGroup`, `focusProperties`, `focusRestorer`, `FocusRequester`, `BringIntoViewSpec` | — | Оставить `KilnFocus` для виртуализированных списков и детерминированных сценариев; дублирование с Compose 2D-поиском зафиксировано ниже |
 | **Grid** | Не реализуется | Compose 1.12.1 содержит экспериментальный `androidx.compose.foundation.layout.Grid` (`@ExperimentalGridApi`, `GridTrackSize`, `GridFlow`) | — | Вне области по решению владельца; зафиксировано для справки |
 
-#### Проба `androidx.compose.foundation.layout.FlexBox` (1.12.1) на всех 59 layout-кейсах Chromium golden
+#### Повторная проба `androidx.compose.foundation.layout.FlexBox` (1.12.1 и 1.13.1) с полными штатными понижениями
 
-Проба запускала все 59 layout-кейсов `packages/test-harness/fixtures.json` через официальный `FlexBox` с максимально честным compile-time понижением: явный `alignSelf` вместо `FlexAlignSelf.Auto` (обход бага 1.12.1 в `FlexBoxMeasurePolicy.measureFlexItems`, где `alignContent == Stretch` растягивает всех `Auto`-детей даже при `alignItems = Start/Center`), `alignSelf(Start)` для детей с явным cross-size под `align-items: stretch`, `alignContent(Start)` для `nowrap`, `Modifier.flex { grow; shrink; basis(dp / Percent); alignSelf }`, `Box`-обёртка для `position: absolute` детей.
+> [!NOTE]
+> **Предыдущий вывод пробы `FlexBox` (31/59) признан устаревшим (superseded):** в первой пробе отбрасывалась `px`-часть `calc()`, не применялись `BoxWithConstraints`, `Spacer` для `margin: auto`, `absolutePadding` для RTL, `max` для border+padding floor и внешняя/внутренняя обёртка `widthIn`/`heightIn`. Ниже — повторная проба строго на штатных API Compose (без `Layout`, `MeasurePolicy`, `Modifier.layout`) на двух версиях библиотеки. **Выбор контейнера остаётся за владельцем.**
 
-**Итог пробы `FlexBox`: 31 / 59 PASS (≤ 1 dp и ≤ 4 dp), 28 / 59 FAIL (26 / 57 валидных кейсов FAIL после исключения 2 запрещённых правилом `KCSS0002` кейсов #37 и #51).**
+##### Версии `foundation-layout` и требования к обновлению
 
-| # | Кейс (`fixtures.json`) | Макс. Δ (dp) | Probes | Статус | Отсутствующая/расходящаяся фича в `FlexBox` |
-| --- | --- | ---: | --- | --- | --- |
-| 1 | `grow-weighted` | 0.33 | — | PASS | — |
-| 2 | `grow-factors-under-one` | 0.00 | — | PASS | — |
-| 3 | `shrink-scaled-by-base` | 0.00 | — | PASS | — |
-| 4 | `shrink-factors-under-one` | 0.00 | — | PASS | — |
-| 5 | `grow-refreeze-at-max` | **20.00** | — | FAIL | Нет `min`/`max` в `FlexConfigScope` и цикла refreeze; `FlexBox` измеряет `Constraints.fixed(targetMain)` поверх `widthIn(max)` |
-| 6 | `shrink-refreeze-at-min` | 0.00 | — | PASS | — |
-| 7 | `conflicting-min-and-max` | **10.00** | — | FAIL | Нет разрешения конфликта `min-width > max-width` и зажимания `basis` по `min`/`max` |
-| 8 | `basis-overrides-width` | 0.00 | — | PASS | — |
-| 9 | `zero-percent-definite` | 0.00 | — | PASS | — |
-| 10 | `zero-percent-indefinite` | 0.00 | — | PASS | — |
-| 11 | `content-basis` | 0.00 | — | PASS | — |
-| 12 | `automatic-min-visible` | 0.00 | — | PASS | — |
-| 13 | `automatic-min-hidden` | **60.00** | — | FAIL | Безусловно ограничивает shrink по `minIntrinsicWidth`; нет обнуления automatic min-size при `overflow: hidden` |
-| 14 | `row-wrap-stretch` | 0.00 | — | PASS | — |
-| 15 | `row-wrap-space-between` | 1.00 | — | PASS | — |
-| 16 | `row-wrap-space-around` | 0.75 | — | PASS | — |
-| 17 | `column-wrap-gap` | 0.00 | — | PASS | — |
-| 18 | `wrap-single-line-align-content` | **96.00** | — | FAIL | Игнорирует `alignContent` на однострочном `wrap`-контейнере; также отсутствует `FlexAlignContent.SpaceEvenly` |
-| 19 | `justify-space-evenly` | 0.00 | — | PASS | `gap` + `space-evenly` работает |
-| 20 | `justify-center-overflow` | 0.00 | — | PASS | — |
-| 21 | `main-auto-margins` | **41.67** | — | FAIL | Нет `margin: auto` на главной оси |
-| 22 | `cross-auto-margins` | **100.00** | — | FAIL | Нет `margin: auto` на поперечной оси |
-| 23 | `cross-align-self-and-stretch` | **28.00** | — | FAIL | `Constraints.fixed` при `Stretch` игнорирует `max-height: 85px` (`c` получает 113 dp вместо 85 dp) |
-| 24 | `baseline` | **5.00** | — | FAIL | `FirstBaseline` не синтезирует CSS-baseline по нижнему **margin**-краю не-текстового блока (отличается на `margin-bottom: 5px`) |
-| 25 | `percent-calc` | **65.00** | — | FAIL | Нет `calc(A% ± Bpx)` и `%` на `padding`/`max-height` |
-| 26 | `indefinite-percent-cross` | **454.00** | — | FAIL | `fillMaxHeight(f)` разрешается от вьюпорта вместо CSS-правила «`%` при неопределённой высоте родителя = `auto`» |
-| 27 | `content-and-border-box` | 0.00 | — | PASS | (При compile-time сложении фиксированного `padding+border`) |
-| 28 | `border-padding-floor` | **18.00** | — | FAIL | `Modifier.height(8.dp).padding(13.dp)` не поднимает border-box до `padding+border = 26dp` (понижаемо лишь для фиксированных dp, не для `%`-padding) |
-| 29 | `percentage-padding-uses-width` | **24.00** | — | FAIL | Нет `%`-padding (в CSS всегда от ширины containing block, даже в `column`) |
-| 30 | `aspect-width-and-height` | **27.00** | — | FAIL | `FlexBox` запрашивает `maxIntrinsicWidth` до измерения поперечной высоты — `height: 36px; aspect-ratio: 3/2` даёт неверный main-размер |
-| 31 | `aspect-both-explicit` | 0.00 | — | PASS | — |
-| 32 | `relative-offset` | 0.00 | — | PASS | — |
-| 33 | `absolute-inset-stretches` | **11.39** | — | FAIL | Нет out-of-flow `position: absolute` и `%`-inset (`top: 10%`) |
-| 34 | `absolute-end-and-explicit-size` | 0.00 | — | PASS | (Через обёртку `Box`) |
-| 35 | `absolute-static-position` | **90.00** | — | FAIL | `Box`-обёртка не знает flex static position (`justify-content: center; align-items: end`) |
-| 36 | `absolute-intrinsic-inset` | 0.00 | — | PASS | (Через обёртку `Box`) |
-| 37 | `absolute-skips-static-ancestor` | **130.00** | — | N/A (`KCSS0002`) | Запрещено утверждённым правилом: `position: absolute` требует прямого `relative`/`absolute` родителя |
-| 38 | `display-variants` | **40.00** | — | FAIL | Нет семантики `display: block` / `inline-block` / `inline-flex` внутри flex |
-| 39 | `positioned-stacking` | 0.00 | OK | PASS | (Через обёртку `Box` + `zIndex`) |
-| 40 | `overflow-clip` | 0.00 | OK | PASS | — |
-| 41 | `rtl-axes` | **8.00** | — | FAIL | Физический `margin-right` в RTL (можно понизить через `absolutePadding`, но требует отслеживания physical vs logical) |
-| 42 | `phone-360` | **486.00** | — | FAIL | Реальный макет Plasma: `width: calc(50% - 6px)` + `aspect-ratio: 2/3` внутри `flex-wrap: wrap` |
-| 43 | `phone-411` | **562.50** | — | FAIL | Реальный макет Plasma: `width: calc(50% - 6px)` + `aspect-ratio: 2/3` внутри `flex-wrap: wrap` |
-| 44 | `plasma-tv-home` | 0.00 | — | PASS | (Через обёртку `Box` для `position: absolute` рейла) |
-| 45 | `plasma-tv-poster-expanded` | 0.00 | — | PASS | (Через обёртку `Box`) |
-| 46 | `nested-baseline` | **28.00** | — | FAIL | `FlexBox` не пробрасывает baseline от первого flex-ребёнка вверх |
-| 47 | `indefinite-basis-falls-back-to-content` | 0.00 | — | PASS | — |
-| 48 | `column-percent-after-stretch` | 0.00 | — | PASS | — |
-| 49 | `absolute-auto-margins` | **75.00** | — | FAIL | Нет центрирования `position: absolute` через `margin: auto` |
-| 50 | `nested-stacking-context` | 0.00 | OK | PASS | — |
-| 51 | `absolute-escapes-intervening-clip` | 0.00 | FAIL | N/A (`KCSS0002`) | Запрещено утверждённым правилом `KCSS0002` |
-| 52 | `absolute-clipped-by-containing-box` | 0.00 | OK | PASS | — |
-| 53 | `absolute-dual-inset-alignment` | **90.00** | — | FAIL | Нет выравнивания `align-self` у `absolute`-ребёнка между двумя inset |
-| 54 | `absolute-negative-auto-margins` | **100.00** | — | FAIL | Нет отрицательных `margin: auto` у `absolute` |
-| 55 | `absolute-insets-with-ratio` | **90.00** | — | FAIL | Нет `aspect-ratio` совместно с `inset` у `absolute` |
-| 56 | `root-auto-inline-margins` | **60.00** | — | FAIL | Нет центрирования корневого элемента через `margin-left/right: auto` |
-| 57 | `wrap-column-intrinsic-width` | 0.00 | — | PASS | — |
-| 58 | `negative-stack-behind-root` | 0.00 | FAIL | FAIL | Отрицательный `z-index` у `absolute`-ребёнка не может уйти под фон родительского `Box` |
-| 59 | `negative-stack-inside-root-context` | 0.00 | OK | PASS | — |
+- **Текущая версия проекта:** `androidx.compose.foundation:foundation-layout:1.12.1` (`compose-bom:2026.09.00`). `FlexBox` помечен `@ExperimentalFlexBoxApi`.
+- **Новейшая стабильная версия с стабильным `FlexBox`:** `androidx.compose.foundation:foundation-layout:1.13.1` (также `1.13.0` стабильна; поставляется в `androidx.compose:compose-bom:2026.12.00`, Google Maven `lastUpdated: 2026-12-16`). Аннотация `@ExperimentalFlexBoxApi` удалена — API стабильный; свойства `FlexConfigScope.flexBoxMainAxisMax` переименованы в `flexBoxMainAxisMaxPx`, добавлен `maxItemsInEachLine(Int)`.
+- **Требования к обновлению на `1.13.0` / `1.13.1` (из `aar-metadata.properties` и `.pom`):**
+  - `compileSdk`: **37.1** (`minCompileSdk=37`, `minCompileMinorSdk=1` — требует установки `platforms;android-37.1` в SDK Manager; локально сейчас установлена только `android-37.0`).
+  - `AGP`: `>= 9.1.0` (в проекте уже `9.5.1` — обновление не требуется).
+  - `Kotlin`: `kotlin-stdlib >= 2.2.20` (в проекте уже `2.4.21` — обновление не требуется).
+  - Зависимости: `compose-bom:2026.12.00` (`foundation`/`foundation-layout`/`ui`/`runtime` `1.13.1`), `androidx.core:core:1.16.0`, `androidx.collection:collection-jvm:1.6.0`.
+- Проект при пробе **не обновлялся**: прогон 1.13.1 выполнен через изолированный Gradle init-скрипт в scratch-каталоге (`-x checkDebugAarMetadata -x checkDebugUnitTestAarMetadata`).
 
-**Вывод по правилу выбора:** `androidx.compose.foundation.layout.FlexBox` 1.12.1 хорошо реализует базовый flex (`grow`, `shrink`, `basis`, `order`, `gap` + `space-*`, `wrap` с несколькими строками), но проваливает **26 из 57** валидных кейсов Chromium golden (> 4 dp), включая реальные мобильные макеты Plasma (`phone-360`, `phone-411`), из-за 9 структурных пробелов (отсутствие `min`/`max` refreeze, `overflow: hidden` min-size=0, однострочный `align-content`, `margin: auto`/отрицательные margin, `calc(% ± px)` и `%`-padding/inset, `aspect-ratio` внутри flex, не-текстовый/вложенный `baseline`, полноценный `position: absolute` с `z-index`-чередованием и static position, `display`-варианты), которые нельзя понизить при компиляции без потери CSS-семантики. Поэтому единым flex-контейнером выбирается собственный **`KilnFlex` (`MeasurePolicy`)**, а для теней, текста, анимаций и кэш-окна `VirtualList` используются штатные API Compose 1.12.1.
+##### Сводка по 59 layout-кейсам Chromium golden (`fixtures.json` / `chromium.golden.json`)
+
+- **1.12.1:** без понижений **5 / 59** PASS (≤ 1 dp и ≤ 4 dp) → со штатными понижениями **48 / 59** PASS (**48 / 57** валидных кейсов после исключения запрещённых `KCSS0002` #37 и #51; **9 / 57** валидных кейсов FAIL).
+- **1.13.1:** без понижений **7 / 59** PASS → со штатными понижениями **49 / 59** PASS (**49 / 57** валидных кейсов; **8 / 57** валидных кейсов FAIL). В 1.13.1 исправлены баг 1.12.1 с `alignContent == Stretch` (который растягивал `alignSelf = Auto` даже при `alignItems = Start/Center`) и однострочный `align-content` на `wrap`-контейнере (#18: 96 dp → 0.00 dp).
+
+Применённые штатные понижения (без собственного `Layout`/`MeasurePolicy`/`Modifier.layout`):
+- **`explicit-alignSelf`**: явный `alignSelf(Start)` для детей с заданным cross-size под `align-items: stretch` (и явный `alignSelf` вместо `Auto` + `alignContent(Start)` для `nowrap` на 1.12.1) — **общее** (для 1.13.1 нужно только правило «explicit cross-size не растягивается»).
+- **`BoxWithConstraints` / `propagated-BWC-size`**: разрешение `%` и `calc(A% ± Bpx)` на `width`/`height`/`min`/`max`/`padding`/`inset` (с учётом того, что `%`-padding всегда от ширины, а при неопределённой высоте родителя `%`-высота = `auto`). **Критическая оговорка:** `BoxWithConstraints` (это `SubcomposeLayout`) **падает с `IllegalStateException: Asking for intrinsic measurements of SubcomposeLayout layouts is not supported`**, если является auto-sized ребёнком `FlexBox` (поскольку `FlexBox` вызывает `min/maxIntrinsic` на auto-sized детях). Поэтому ширина от `BoxWithConstraints` на корневом узле должна пробрасываться вниз (`propagated-BWC-size`) — это **условно общее** (работает только когда ширина предка определима сверху).
+- **`computed-aspect-ratio`**: вычисление второй оси (`w / ratio` или `h * ratio`), когда одна ось известна — **условно общее** (работает при известной оси от dp/`BoxWithConstraints`, не работает когда ось приходит от контента или `flex-grow`/`shrink`).
+- **`Spacer-auto-margin` / `cross-auto-alignSelf` / `root-Box-center`**: `Spacer(Modifier.flex { grow(1f); shrink(0f); basis(0.dp) })` для main-axis `margin: auto`, `alignSelf` для cross-axis `margin: auto`, `Box(fillMaxWidth(), TopCenter)` для корня — **условно общее** (`Spacer` ломается при ненулевом `gap`, т. к. добавляет лишний `gap`, и в `wrap`-контейнерах при переносе строк).
+- **`Box-absolute`** (`Box-abs-static-align`, `Box-abs-auto-margin`, `Box-abs-dual-align`, `Box-abs-ratio`, `offset`, `wrapContentSize(unbounded = true)`): обёртка `Box` с `FlexBox` для flow-детей + позиционированные `Box` для `absolute`-детей — **частично общее / условное** (ломает чередование `z-index` между flow- и `absolute`-детьми; для переполнения dual-inset с `align-self` #53 и `aspect-ratio` #55 требует знания размеров родителя через `BoxWithConstraints`).
+- **`border-pad-floor`**, **`content-box`**, **`min>max-clamp`**, **`absolutePadding-rtl`**: compile-time `max(size, padding+border)`, сложение `padding+border` для `content-box`, `max(min, max)`, `Modifier.absolutePadding` (с добавлением внешнего margin в `basis`) — **общие**.
+- **`outer+inner-maxClamp`**: внешний `Box(Modifier.flex { ... })` + внутренний `widthIn`/`heightIn` — **частичное** (работает для cross-axis `stretch` + `max-height` #23, но **НЕ** работает для main-axis `flex-grow` + `max-width` #5 и `real-text-flex1-max-width`, т. к. `FlexBox` не перераспределяет освободившееся место между соседями).
+
+| # | Кейс (`fixtures.json`) | 1.12.1 без (dp) | 1.12.1 с (dp) | 1.13.1 без (dp) | 1.13.1 с (dp) | Понижение (общее / условное) | Что не выражается / комментарий |
+| --- | --- | ---: | ---: | ---: | ---: | --- | --- |
+| 1 | `grow-weighted` | 100.00 | 0.33 | 100.00 | 0.33 | `explicit-alignSelf` (общее) | PASS |
+| 2 | `grow-factors-under-one` | 100.00 | 0.00 | 100.00 | 0.00 | `explicit-alignSelf` (общее) | PASS |
+| 3 | `shrink-scaled-by-base` | 100.00 | 0.00 | 100.00 | 0.00 | `explicit-alignSelf` (общее) | PASS |
+| 4 | `shrink-factors-under-one` | 100.00 | 0.00 | 100.00 | 0.00 | `explicit-alignSelf` (общее) | PASS |
+| 5 | `grow-refreeze-at-max` | 100.00 | **20.00** | 100.00 | **20.00** | `outer+inner-maxClamp` (недостаточно) | **Не выражается:** `FlexBox` не делает refreeze по `max-width` — слот `a` остаётся 80 dp вместо 60 dp, `b`/`c` получают 80 вместо 90 dp |
+| 6 | `shrink-refreeze-at-min` | 100.00 | 0.00 | 100.00 | 0.00 | `explicit-alignSelf` (общее) | PASS |
+| 7 | `conflicting-min-and-max` | 100.00 | 0.00 | 100.00 | 0.00 | `min>max-clamp` (общее) | PASS |
+| 8 | `basis-overrides-width` | 100.00 | 0.00 | 100.00 | 0.00 | `explicit-alignSelf` (общее) | PASS |
+| 9 | `zero-percent-definite` | 100.00 | 0.00 | 100.00 | 0.00 | `explicit-alignSelf` (общее) | PASS |
+| 10 | `zero-percent-indefinite` | 200.00 | 0.00 | 200.00 | 0.00 | `BoxWithConstraints` + `explicit-alignSelf` (общее) | PASS |
+| 11 | `content-basis` | 100.00 | 0.00 | 100.00 | 0.00 | `explicit-alignSelf` (общее) | PASS |
+| 12 | `automatic-min-visible` | 95.00 | 0.00 | 95.00 | 0.00 | `explicit-alignSelf` (общее) | PASS |
+| 13 | `automatic-min-hidden` | 95.00 | **60.00** | 95.00 | **60.00** | `explicit-alignSelf` | **Не выражается:** `FlexBox` безусловно ограничивает shrink по `minIntrinsicWidth` (200 dp), игнорируя `overflow: hidden` (ожидается 140 dp) |
+| 14 | `row-wrap-stretch` | 31.00 | 0.00 | 31.00 | 0.00 | `explicit-alignSelf` (общее) | PASS |
+| 15 | `row-wrap-space-between` | 1.00 | 1.00 | 1.00 | 1.00 | `explicit-alignSelf` (общее) | PASS |
+| 16 | `row-wrap-space-around` | 0.75 | 0.75 | 0.75 | 0.75 | `explicit-alignSelf` (общее) | PASS |
+| 17 | `column-wrap-gap` | 11.00 | 0.00 | 11.00 | 0.00 | `explicit-alignSelf` (общее) | PASS |
+| 18 | `wrap-single-line-align-content` | 96.00 | **96.00** | **0.00** | **0.00** | — | **Исправлено в 1.13.1** (на 1.12.1 — баг `FlexBox`; `FlexAlignContent.SpaceEvenly` отсутствует в обеих версиях) |
+| 19 | `justify-space-evenly` | 100.00 | 0.00 | 100.00 | 0.00 | `explicit-alignSelf` (общее) | PASS |
+| 20 | `justify-center-overflow` | 100.00 | 0.00 | 100.00 | 0.00 | `explicit-alignSelf` (общее) | PASS |
+| 21 | `main-auto-margins` | 100.00 | 0.33 | 100.00 | 0.33 | `Spacer-auto-margin` (условное: только `gap=0`, `nowrap`) | PASS (в фикстуре `gap=0`) |
+| 22 | `cross-auto-margins` | 100.00 | 0.00 | 100.00 | 0.00 | `cross-auto-alignSelf` (общее) | PASS |
+| 23 | `cross-align-self-and-stretch` | 98.00 | 0.00 | 28.00 | 0.00 | `outer+inner-maxClamp` (общее для cross `stretch`) | PASS |
+| 24 | `baseline` | 5.00 | **5.00** | 5.00 | **5.00** | — | **Не выражается:** `FirstBaseline` не синтезирует baseline по нижнему **margin**-краю не-текстового блока (ошибка = `margin-bottom: 5px`) |
+| 25 | `percent-calc` | 96.00 | 0.00 | 96.00 | 0.00 | `BWC-pct-padding`, `BWC-calc`, `BWC-pct` (условное: не в auto-child `FlexBox`) | PASS |
+| 26 | `indefinite-percent-cross` | 454.00 | 0.00 | 454.00 | 0.00 | `BoxWithConstraints` (условное: отслеживание definite H) | PASS |
+| 27 | `content-and-border-box` | 80.00 | 0.00 | 16.00 | 0.00 | `content-box` (общее) | PASS |
+| 28 | `border-padding-floor` | 100.00 | 0.00 | 100.00 | 0.00 | `border-pad-floor` (общее) | PASS |
+| 29 | `percentage-padding-uses-width` | 118.00 | 0.00 | 24.00 | 0.00 | `BWC-pct-padding`, `content-box` (условное) | PASS |
+| 30 | `aspect-width-and-height` | 126.00 | 0.00 | 223.00 | 0.00 | `computed-aspect-ratio` (условное: 1 ось известна) | PASS |
+| 31 | `aspect-both-explicit` | 96.00 | 0.00 | 96.00 | 0.00 | `explicit-alignSelf` (общее) | PASS |
+| 32 | `relative-offset` | 90.00 | 0.00 | 90.00 | 0.00 | `explicit-alignSelf` (общее) | PASS |
+| 33 | `absolute-inset-stretches` | 204.00 | 0.39 | 204.00 | 0.39 | `Box-absolute`, `BWC-pct-inset` (условное) | PASS |
+| 34 | `absolute-end-and-explicit-size` | 162.00 | 0.00 | 162.00 | 0.00 | `Box-absolute` (условное) | PASS |
+| 35 | `absolute-static-position` | 80.00 | 0.00 | 0.00 | 0.00 | `Box-absolute`, `Box-abs-static-align` (условное) | PASS |
+| 36 | `absolute-intrinsic-inset` | 160.00 | 0.00 | 160.00 | 0.00 | `Box-absolute` (условное) | PASS |
+| 37 | `absolute-skips-static-ancestor` | 188.00 | 130.00 | 188.00 | 130.00 | `Box-absolute` | **N/A (`KCSS0002`):** запрещено утверждённым правилом |
+| 38 | `display-variants` | 100.00 | **40.00** | 100.00 | **40.00** | `explicit-alignSelf` | **Не выражается:** `display: inline-flex` ребёнок в flex-строке схлопывается в `width=0` вместо `40` |
+| 39 | `positioned-stacking` | 160.00 | 0.00 (OK) | 160.00 | 0.00 (OK) | `Box-absolute` (условное: без чередования `z-index` с flow) | PASS |
+| 40 | `overflow-clip` | 30.00 | 0.00 (OK) | 30.00 | 0.00 (OK) | `explicit-alignSelf` (общее) | PASS |
+| 41 | `rtl-axes` | 100.00 | 0.00 | 100.00 | 0.00 | `absolutePadding-rtl` + margin в `basis` (общее) | PASS |
+| 42 | `phone-360` | 486.00 | **249.00** | 486.00 | **249.00** | `BoxWithConstraints`, `propagated-BWC-size`, `BWC-calc`, `computed-aspect-ratio` | **Не выражается при вложении `FlexBox(wrap)` в `FlexBox(Column)`:** `FlexBox.maxIntrinsicHeight(w)` не симулирует перенос строк и возвращает высоту 1 строки (237 dp вместо 486 dp), из-за чего `root` обрезает сетку до 1 ряда (317 вместо 566 dp). (При `Column` вместо `FlexBox` у `root` проблема пропадает.) |
+| 43 | `phone-411` | 562.50 | **287.50** | 562.50 | **287.50** | То же | **Та же причина**, что #42: 355 вместо 642.5 dp (пропадает 2-й ряд карточек) |
+| 44 | `plasma-tv-home` | 774.00 | 0.00 | 728.00 | 0.00 | `Box-absolute`, `explicit-alignSelf` (условное) | PASS |
+| 45 | `plasma-tv-poster-expanded` | 774.00 | 0.00 | 728.00 | 0.00 | `Box-absolute`, `explicit-alignSelf` (условное) | PASS |
+| 46 | `nested-baseline` | 56.00 | **28.00** | 28.00 | **28.00** | — | **Не выражается:** `FlexBox` не пробрасывает `FirstBaseline` от первого flex-ребёнка наружу |
+| 47 | `indefinite-basis-falls-back-to-content` | 0.00 | 0.00 | 0.00 | 0.00 | `BoxWithConstraints` (условное) | PASS |
+| 48 | `column-percent-after-stretch` | 0.00 | 0.00 | 0.00 | 0.00 | `propagated-BWC-size`, `BWC-pct` (условное) | PASS |
+| 49 | `absolute-auto-margins` | 100.00 | 0.00 | 100.00 | 0.00 | `Box-absolute`, `Box-abs-auto-margin` (условное) | PASS |
+| 50 | `nested-stacking-context` | 80.00 | 0.00 (OK) | 80.00 | 0.00 (OK) | `Box-absolute` (условное) | PASS |
+| 51 | `absolute-escapes-intervening-clip` | 100.00 | 0.00 (FAIL) | 100.00 | 0.00 (FAIL) | `Box-absolute` | **N/A (`KCSS0002`):** запрещено утверждённым правилом |
+| 52 | `absolute-clipped-by-containing-box` | 100.00 | 0.00 (OK) | 100.00 | 0.00 (OK) | `Box-absolute` + `offset` + `wrapContentSize(unbounded)` (условное) | PASS |
+| 53 | `absolute-dual-inset-alignment` | 120.00 | 0.00 | 120.00 | 0.00 | `Box-absolute`, `Box-abs-dual-align` (под фикстуру/условное: требует известных размеров родителя и формулы зажима при переполнении) | PASS |
+| 54 | `absolute-negative-auto-margins` | 40.00 | 0.00 | 40.00 | 0.00 | `Box-absolute`, `Box-abs-auto-margin` + `wrapContentSize(unbounded)` (условное) | PASS |
+| 55 | `absolute-insets-with-ratio` | 200.00 | 0.00 | 470.00 | 0.00 | `Box-absolute`, `Box-abs-ratio`, `computed-aspect-ratio` (условное) | PASS |
+| 56 | `root-auto-inline-margins` | 100.00 | 0.00 | 100.00 | 0.00 | `root-Box-center` (общее для корня) | PASS |
+| 57 | `wrap-column-intrinsic-width` | 0.00 | 0.00 | 0.00 | 0.00 | `explicit-alignSelf` (общее) | PASS |
+| 58 | `negative-stack-behind-root` | 80.00 | 0.00 (**FAIL probe**) | 80.00 | 0.00 (**FAIL probe**) | `Box-absolute` | **Не выражается в Compose:** `zIndex(-1f)` на ребёнке не уходит под `Modifier.background`/`drawBehind` родителя |
+| 59 | `negative-stack-inside-root-context` | 80.00 | 0.00 (OK) | 80.00 | 0.00 (OK) | `Box-absolute` (условное) | PASS |
+
+##### Реальные экранные кейсы (эталон: Chromium 145.0.7632.6, Inter 4.1)
+
+| Кейс | 1.12.1 без (dp) | 1.12.1 с (dp) | 1.13.1 без (dp) | 1.13.1 с (dp) | Статус | Примечание |
+| --- | ---: | ---: | ---: | ---: | --- | --- |
+| `real-title-flex1-min0-ellipsis` (длинный заголовок `flex: 1; min-width: 0; ellipsis` + бейдж 64 px) | 0.00 | 0.00 | 0.00 | 0.00 | **PASS** | `title=[0,0,244,24]`, `badge=[256,0,64,24]` |
+| `real-title-flex1-overflow-hidden` (то же без `min-width: 0`, только `overflow: hidden`) | 0.00 | 0.00 | 0.00 | 0.00 | **PASS** | Проходит, т. к. `flex: 1` задаёт `basis: 0%` + `grow: 1` (текст не уходит в shrink) |
+| `real-two-texts-row` (два текста в строке с `align-items: baseline` и ellipsis слева) | 1.00 | 1.00 | 1.00 | 1.00 | **PASS** | `right.y = 2` против `3` (Δ = 1 dp) |
+| `real-text-flex1-max-width` (текстовый блок `flex: 1; max-width: 240px` + кнопка 100 px в строке 480 px) | **124.00** | **124.00** | **124.00** | **124.00** | **FAIL** | **Не выражается в `FlexBox`:** `action.x = 380` вместо `256` — даже с внешней обёрткой + внутренним `widthIn(max = 240.dp)` слот `FlexBox` занимает все 364 dp и отталкивает кнопку на +124 dp |
+| `real-wrapping-chips` (строка 320 px с 6 чипами, `flex-wrap: wrap`, `gap: 8px`) | 0.00 | 0.00 | 0.00 | 0.00 | **PASS** | 2 строки чипов совпадают точно |
+| `real-card-aspect-ratio` (карточка `150px` `2/3` с `absolute`-подписью + карточка `calc(50% - 8px)` `16/9` с бейджем) | 209.00 | 0.50 | 337.00 | 0.50 | **PASS** | Требует `BoxWithConstraints` + `computed-aspect-ratio` + `Box-absolute` |
+
+**Итог по реальным экранным кейсам:** **5 / 6 PASS (≤ 1 dp)**; проваливается только **`real-text-flex1-max-width` (Δ = 124 dp)** на обеих версиях `FlexBox` (1.12.1 и 1.13.1).
+
+##### Производительность и счётчики `measure()` / `intrinsic`-вызовов (`FlexBox` vs `Row`/`Column`/`Box`)
+
+**Среда замера:** JVM Robolectric 4.16.1 (`sdk = 35`, `w960dp-h720dp-mdpi`), хост Linux `amd64`, 12 ядер CPU; 40 прогревочных проходов + 100 измеренных проходов (`view.measure` + `view.layout` с чередованием ширины на 1 px для обхода view-кэша), листья — `CountingLeaf` с подсчётом `measure` и всех 4 intrinsic-вызовов.
+
+| Сценарий (одинаковые дети) | Движок | Leaf `measure()` | Intrinsic-вызовы (`minW/maxW/minH/maxH`) | 1.12.1 медиана (µs) | 1.12.1 среднее (µs) | 1.13.1 медиана (µs) | 1.13.1 среднее (µs) |
+| --- | --- | ---: | --- | ---: | ---: | ---: | ---: |
+| `tv-poster-card` (150×225, 4 overlay-слоя) | `Box` | 4 | **0** (`0/0/0/0`) | 377.7 | 455.9 | 469.2 | 934.9 |
+| `tv-poster-card` (150×225, 4 overlay-слоя) | `FlexBox+Box` | 4 | **0** (`0/0/0/0`) | 308.3 | 458.5 | 479.0 | 793.3 |
+| `tv-home-row` (заголовок + ряд из 6 карточек, 25 листьев) | `Row+Column` | 5 (кэш неизм. карточек) | **0** (`0/0/0/0`) | 321.6 | 338.7 | 446.0 | 746.5 |
+| `tv-home-row` (заголовок + ряд из 6 карточек, 25 листьев) | `FlexBox` | 25 | **74** (`48/25/1/0`) | 540.1 (**1.7×**) | 636.5 | 1446.7 (**3.2×**) | 1789.2 |
+| `tv-home-hero` (заголовок, 3 чипа, текст, 2 кнопки; 7 листьев) | `Row+Column` | 7 | **0** (`0/0/0/0`) | 185.0 | 247.0 | 174.6 | 461.1 |
+| `tv-home-hero` (7 листьев) | `FlexBox` | 7 | **27** (`10/5/7/5`) | 227.4 (**1.2×**) | 437.9 | 375.6 (**2.2×**) | 800.8 |
+| Вложенность 1 (2 auto-листа) | `Row/Column` | 2 | **0** (`0/0/0/0`) | 83.7 | 176.5 | 109.9 | 277.3 |
+| Вложенность 1 (2 auto-листа) | `FlexBox` | 2 | **4** (`2/2/0/0`) | 118.0 (**1.4×**) | 219.5 | 138.6 (**1.3×**) | 370.9 |
+| Вложенность 3 (8 auto-листьев) | `Row/Column` | 8 | **0** (`0/0/0/0`) | 105.5 | 265.7 | 138.0 | 284.0 |
+| Вложенность 3 (8 auto-листьев) | `FlexBox` | 8 | **96** (`32/32/16/16`) | 226.3 (**2.1×**) | 471.6 | 323.3 (**2.3×**) | 753.2 |
+| Вложенность 5 (32 auto-листа) | `Row/Column` | 32 | **0** (`0/0/0/0`) | 161.7 | 300.6 | 191.0 | 314.2 |
+| Вложенность 5 (32 auto-листа) | `FlexBox` | 32 | **1 216** (`384/384/224/224`) | 618.6 (**3.8×**) | 1098.8 | 828.7 (**4.3×**) | 1126.2 |
+
+**Ключевые факты по производительности `FlexBox` (одинаково на 1.12.1 и 1.13.1):**
+- Количество `measure()` на каждом листе = 1 (не умножается), но **`FlexBox` вызывает `minIntrinsic*` и `maxIntrinsic*` рекурсивно на каждом уровне вложенности** (`4 → 96 → 1 216` вызовов при глубине `1 → 3 → 5`, т. е. 38 intrinsic-вызовов на лист на глубине 5 против `0` у `Row`/`Column`), из-за чего время measure+layout растёт в **2–4.3×** относительно `Row`/`Column`.
+- На `tv-home-row` с фиксированными `basis(150.dp)` `FlexBox` всё равно делает **74 intrinsic-вызова** (и ре-измеряет все 25 листьев при изменении ширины на 1 px), тогда как `Row+Column` делает **0 intrinsic-вызовов**.
+
+*(Решение о выборе контейнера — `FlexBox` 1.13.1, гибрид `Row`/`Column` + `FlexBox`, или `KilnFlex` — передано владельцу через оркестратора.)*
 
 #### Аудит `KilnFocus` относительно Compose 2D focus search
 
