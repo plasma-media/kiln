@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
@@ -14,6 +15,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -29,10 +31,12 @@ class DeclarativeFocusGroupTest {
     @Test
     fun movingWithinMountedCardsOnlyRecomposesTheTwoChangingCards() {
         val ids = listOf("a", "b", "c", "d")
+        val allIds = ids + "offscreen"
         val host = KilnUiFocus(
-            mapOf("row" to FocusGroup("home", "page", FocusKind.Shelf, ids)),
-            ids.map { FocusTarget(it, "row") },
+            mapOf("row" to FocusGroup("home", "page", FocusKind.Shelf, allIds)),
+            allIds.map { FocusTarget(it, "row") },
             "home",
+            registry = KilnVirtualListRegistry(),
         ) {}
         val recomposed = mutableListOf<String>()
         val rules = listOf(
@@ -53,7 +57,15 @@ class DeclarativeFocusGroupTest {
             host.controller.arrow(FocusDirection.Right)
         }
         compose.onNodeWithTag("b").assertIsFocused()
-        compose.runOnIdle { assertEquals(setOf("a", "b"), recomposed.toSet()) }
+        compose.runOnIdle {
+            assertEquals(setOf("a", "b"), recomposed.toSet())
+            recomposed.clear()
+            host.controller.request("offscreen")
+        }
+        compose.runOnIdle {
+            assertEquals("offscreen", host.controller.pending?.target)
+            assertEquals(emptyList<String>(), recomposed)
+        }
     }
 
     @Composable
@@ -98,6 +110,30 @@ class DeclarativeFocusGroupTest {
             host.controller.request(ids[15])
         }
         compose.onNodeWithTag(ids[15]).assertIsFocused()
+    }
+
+    @Test
+    fun unchangedCascadeIsReusedAndFocusStylesStillUpdate() {
+        val pass = mutableIntStateOf(0)
+        val results = mutableListOf<Map<String, String>>()
+        val rules = listOf(
+            KilnUiRule("card", "base", emptyMap(), mapOf("color" to "#111111")),
+            KilnUiRule("card", "focus-visible", emptyMap(), mapOf("color" to "#ffffff")),
+        )
+        compose.setContent {
+            val focused = pass.intValue == 2
+            val styles = resolveUiStyles(
+                rules, listOf("card"), disabled = false, hovered = false, pressed = false,
+                focused = focused, focusVisible = focused,
+            )
+            SideEffect { results.add(styles) }
+        }
+        compose.runOnIdle { pass.intValue = 1 }
+        compose.runOnIdle { pass.intValue = 2 }
+        compose.runOnIdle {
+            assertEquals(listOf("#111111", "#111111", "#ffffff"), results.map { it["color"] })
+            assertSame(results[0], results[1])
+        }
     }
 
     @Test

@@ -222,30 +222,36 @@ internal fun resolveUiStyles(
 ): Map<String, String> {
     val config = LocalConfiguration.current
     val reduced = !android.animation.ValueAnimator.areAnimatorsEnabled()
-    return buildMap {
-        for (rule in rules) {
-            if (rule.className !in classes) continue
-            if (rule.phase != phase) continue
-            if (!rule.media.all { (feature, bound) ->
+    val width = config.screenWidthDp
+    val height = config.screenHeightDp
+    val matching = remember(rules, classes, phase, width, height, reduced) {
+        rules.filter { rule ->
+            rule.className in classes && rule.phase == phase && rule.media.all { (feature, bound) ->
                 val number = bound.removeSuffix("px").toDoubleOrNull()
-                val size = if (feature.endsWith("width")) config.screenWidthDp else config.screenHeightDp
+                val size = if (feature.endsWith("width")) width else height
                 when {
                     number == null -> feature == "prefers-reduced-motion" && (bound == "reduce") == reduced
                     feature.startsWith("min-") -> size >= number
                     else -> size <= number
                 }
-            }) continue
-            val active = when (rule.state) {
-                "base" -> true
-                "leaving" -> leaving
-                "disabled" -> !leaving && disabled
-                "hover" -> !leaving && hovered && !disabled
-                "active" -> !leaving && pressed && !disabled
-                "focus" -> !leaving && focused && !disabled
-                "focus-visible" -> !leaving && focused && !disabled && focusVisible
-                else -> false
             }
-            if (active) putAll(rule.values)
+        }
+    }
+    return remember(matching, leaving, disabled, hovered, pressed, focused, focusVisible) {
+        buildMap {
+            for (rule in matching) {
+                val active = when (rule.state) {
+                    "base" -> true
+                    "leaving" -> leaving
+                    "disabled" -> !leaving && disabled
+                    "hover" -> !leaving && hovered && !disabled
+                    "active" -> !leaving && pressed && !disabled
+                    "focus" -> !leaving && focused && !disabled
+                    "focus-visible" -> !leaving && focused && !disabled && focusVisible
+                    else -> false
+                }
+                if (active) putAll(rule.values)
+            }
         }
     }
 }
@@ -310,8 +316,8 @@ fun kilnUiNode(
     val startingDecls = remember(rules, classes) {
         rules.filter { it.className in classes && it.phase == "starting" }
     }
-    val style = layoutStyle(styles, tag)
-    val paint = paintStyle(styles)
+    val style = remember(styles, tag) { layoutStyle(styles, tag) }
+    val paint = remember(styles) { paintStyle(styles) }
     val requester = remember { FocusRequester() }
     val handle = remember(requester) { KilnElementRef(requester) }
     val interactiveNode = !leaving && disabled != true
