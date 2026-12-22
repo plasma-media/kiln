@@ -1,7 +1,7 @@
 {
   "version": 2,
   "id": "root-back",
-  "description": "Корень раздела → начало → рельс → Главная → системный выход.",
+  "description": "Пример политики приложения (цепочка Plasma через useBackHandler, не встроенное правило Kiln; решение 2026-12-22): корень раздела → начало → рельс → Главная → системный выход.",
   "sources": [
     "../../../docs/design/plasma-design-system.md#2-сетка-и-единицы",
     "../../../docs/design/plasma-design-system.md#62-токены-фокуса-v2",
