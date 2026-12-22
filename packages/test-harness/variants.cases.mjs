@@ -613,7 +613,7 @@ export const cases = [
   // Compose measures without a bound, and a row which has to shrink the items beside it.
   {
     name: "grow-in-content-sized-column",
-    css: `.row { flex-direction: row; width: 300px; height: 100px; align-items: flex-start } .col { flex-direction: column }
+    css: `.row { flex-direction: row; width: 300px; height: 100px; align-items: flex-start } .col { flex-direction: column; align-items: flex-start }
       .g { flex: 1; flex-direction: column } .d { width: 40px; height: 30px; flex-shrink: 0 } .s { width: 40px; height: 20px } ${red}`,
     root: box("row", "row", { children: [box("col", "col", { children: [
       box("a", ["g"], { children: [box("f", ["d", "r"])] }), box("c", ["s", "b"])] })] }),
