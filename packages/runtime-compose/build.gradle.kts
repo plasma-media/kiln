@@ -52,6 +52,8 @@ tasks.withType<Test>().configureEach {
     inputs.dir(layout.projectDirectory.dir("../../spec/focus/scenarios"))
     inputs.file(fixtureDir.file("focus/paint.json"))
     inputs.file(fixtureDir.file("ui-trace.json"))
+    inputs.file(fixtureDir.file("variants.golden.json"))
+    providers.systemProperty("kiln.variants.case").orNull?.let { systemProperty("kiln.variants.case", it) }
     inputs.dir(layout.projectDirectory.dir("../../docs/evidence/kiln-08b"))
     systemProperty("kiln.layout.fixtures", fixtureDir.asFile.absolutePath)
     systemProperty("kiln.evidence.dir", layout.projectDirectory.dir("../../docs/evidence/kiln-08b").asFile.absolutePath)
@@ -115,6 +117,17 @@ val generateCompiledParityTestSources = tasks.register<GenerateContracts>("gener
         compiledParityOutput.get().asFile)
 }
 
+val compiledVariantsOutput = layout.buildDirectory.dir("generated/compiled-variants-tests")
+val generateCompiledVariantsTestSources = tasks.register<GenerateContracts>("generateCompiledVariantsTestSources") {
+    inputs.file(layout.projectDirectory.file("scripts/generate-compiled-variants.mjs"))
+    inputs.file(layout.projectDirectory.file("../test-harness/variants.cases.mjs"))
+    inputs.files(fileTree("../cli/src"), fileTree("../frontend/src"), fileTree("../ir/src"), fileTree("../logic/src"),
+        fileTree("../css-compiler/src"), fileTree("../../spec"))
+    destination.set(compiledVariantsOutput)
+    commandLine("node", layout.projectDirectory.file("scripts/generate-compiled-variants.mjs").asFile,
+        compiledVariantsOutput.get().asFile)
+}
+
 val homeFixture = layout.projectDirectory.dir("../../bench/ui-proto/kiln-home")
 val homeOutput = layout.buildDirectory.dir("generated/home-tests")
 val generateHomeTestSources = tasks.register<GenerateContracts>("generateHomeTestSources") {
@@ -144,5 +157,6 @@ androidComponents.onVariants { variant ->
         kt.addGeneratedSourceDirectory(generateScenarioTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledParityTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateHomeTestSources, GenerateContracts::destination)
+        kt.addGeneratedSourceDirectory(generateCompiledVariantsTestSources, GenerateContracts::destination)
     }
 }

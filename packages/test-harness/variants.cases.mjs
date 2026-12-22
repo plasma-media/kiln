@@ -1,0 +1,253 @@
+// Conditional CSS cases shared by the Chromium reference (variants.mjs) and the compiled Compose
+// screens (../runtime-compose/scripts/generate-compiled-variants.mjs).
+//
+// A node is rendered as <Box>/<Text>/<Button> in TSX and as div/button in HTML. `toggle` classes
+// follow the `on` prop, which the steps switch while the screen is running. Motion lasts seconds, so
+// that one 16 ms frame of offset between the targets stays inside the tolerances.
+
+const box = (id, classes, extra = {}) => ({ tag: "Box", id, classes: [classes].flat(), ...extra });
+const text = (id, classes, extra = {}) => ({ tag: "Text", id, classes: [classes].flat(), ...extra });
+const button = (id, classes, extra = {}) => ({ tag: "Button", id, classes: [classes].flat(), ...extra });
+
+const widths = [360, 411, 599.5, 600, 700, 960].map(width => ({ width }));
+const toggled = [{ width: 960 }, { width: 960, on: true }, { width: 960 }];
+/** Samples of a motion which starts when `on` becomes true. */
+const timeline = (times, width = 960) => times.map(time => ({ width, on: true, time }));
+const red = ".r { background-color: #ff0000 } .g { background-color: #00ff00 } .b { background-color: #0000ff }";
+const page = ".page { width: 320px; height: 200px; flex-direction: column; align-items: start }";
+// Text colours are checked by presence: the exact colour of a glyph core inside a region.
+
+export const cases = [
+  {
+    name: "media-height-siblings",
+    css: `.page { width: 320px; flex-direction: column; align-items: start }
+      .sq { width: 100px; height: 50px; flex-shrink: 0 }
+      @media (min-width: 600px) { .sq { height: 80px } } ${red}`,
+    root: box("page", "page", { children: [box("a", ["sq", "r"]), box("c", ["sq", "g"])] }),
+    steps: widths,
+    probes: [["a", 5, 70], ["c", 5, 5]],
+  },
+  {
+    name: "media-max-width-siblings",
+    css: `.row { flex-direction: row; width: 300px; height: 100px; justify-content: center }
+      .sq { width: 100px; height: 50px; flex-shrink: 1 } @media (max-width: 599px) { .sq { width: 200px } } ${red}`,
+    root: box("row", "row", { children: [box("a", ["sq", "r"]), box("c", ["sq", "g"])] }),
+    steps: widths,
+    probes: [["a", 5, 5], ["c", 5, 5]],
+  },
+  {
+    name: "media-min-and-max-width-leave-a-gap",
+    css: `.row { flex-direction: row; width: 300px; height: 60px } .sq { width: 50px; height: 40px; flex-shrink: 0 }
+      @media (max-width: 599px) { .sq { width: 100px } } @media (min-width: 600px) { .sq { width: 150px } } ${red}`,
+    root: box("row", "row", { children: [box("a", ["sq", "r"])] }),
+    steps: widths,
+    probes: [["a", 5, 5]],
+  },
+  {
+    name: "class-width-in-flexbox",
+    css: `.row { flex-direction: row; width: 300px; height: 100px; justify-content: center }
+      .sq { width: 100px; height: 50px } .big { width: 250px } ${red}`,
+    root: box("row", "row", { children: [box("a", ["sq", "r"], { toggle: ["big"] }), box("c", ["sq", "g"])] }),
+    steps: toggled,
+    probes: [["a", 5, 5], ["c", 5, 5]],
+  },
+  {
+    name: "class-width-and-colour",
+    css: `.row { flex-direction: row; width: 300px; height: 100px }
+      .sq { width: 100px; height: 50px; background-color: #ff0000; flex-shrink: 0 }
+      .big { width: 150px; background-color: #00ff00 } .st { width: 20px; background-color: #0000ff; flex-shrink: 0 }`,
+    root: box("row", "row", { children: [box("a", "sq", { toggle: ["big"] }), box("c", "st")] }),
+    steps: toggled,
+    probes: [["a", 5, 5], ["c", 5, 5]],
+  },
+  {
+    name: "hover-active-focus-disabled",
+    css: `${page} .k { width: 100px; height: 40px; background-color: #ff0000; border: 2px solid #ffffff }
+      .k:hover { background-color: #00ff00 } .k:active { opacity: 0.5 } .k:focus { border-color: #0000ff }
+      .k:disabled { opacity: 0.3 }`,
+    root: box("page", "page", { children: [button("a", "k"), button("d", "k", { disabled: true })] }),
+    steps: [
+      { width: 960 },
+      { width: 960, hover: "a" },
+      { width: 960, press: "a" },
+      { width: 960 },
+      { width: 960, focus: "a" },
+      { width: 960, on: true },
+    ],
+    probes: [["a", 1, 20], ["a", 50, 20], ["d", 50, 20]],
+  },
+  {
+    name: "focus-visible-paint",
+    css: `${page} .k { width: 100px; height: 40px; color: #ffffff; border: 2px solid #ffffff; border-radius: 4px;
+        background-color: rgba(255, 0, 0, 0.5); margin-left: 20px; font-size: 20px }
+      .hot { color: #ffff00 }
+      .k:focus-visible { color: #000000; border-radius: 20px; opacity: 0.8; padding-left: 20px; border: 0;
+        background-color: transparent; transform: translate(10px, 0) }
+      .dark { background-color: #000080; width: 320px; height: 200px }`,
+    root: box("page", ["page", "dark"], { children: [button("a", "k", { toggle: ["hot"], title: "IIII" })] }),
+    steps: [{ width: 960 }, { width: 960, on: true }, { width: 960, focus: "a" }, { width: 960 }],
+    probes: [["a", 1, 20], ["a", 10, 1], ["a", 90, 20], ["a", 100, 20]],
+    ink: [{ id: "a" }],
+  },
+  {
+    name: "class-transition",
+    css: `${page} .k { width: 100px; height: 40px; background-color: #ff0000; border: 8px solid #ffffff;
+        transition: transform 1600ms linear, border-color 1600ms linear, background-color 1600ms linear,
+          opacity 1600ms linear }
+      .hot { transform: translate(64px, 0); border-color: #00ff00; background-color: #0000ff; opacity: 0.5 }`,
+    root: box("page", "page", { children: [box("a", "k", { toggle: ["hot"] })] }),
+    steps: timeline([0, 800, 1600]),
+    probes: [["a", 80, 20], ["a", 68, 4]],
+  },
+  {
+    name: "transition-takes-the-duration-of-the-new-state",
+    css: `${page} .k { width: 40px; height: 40px; background-color: #ff0000; transition: width 6400ms linear }
+      .hot { width: 200px; transition-duration: 1600ms }`,
+    root: box("page", "page", { children: [box("a", "k", { toggle: ["hot"] })] }),
+    steps: timeline([0, 800, 1600]),
+    probes: [],
+  },
+  {
+    name: "finite-keyframes",
+    css: `@keyframes rise { from { opacity: 0; transform: translate(0, 64px) } to { opacity: 1; transform: translate(0, 0) } }
+      ${page} .k { width: 100px; height: 40px; background-color: #ff0000; animation: rise 3200ms linear 1 both }`,
+    root: box("page", "page", { children: [box("a", "k")] }),
+    steps: [0, 1600, 3200, 3600].map(time => ({ width: 960, time })),
+    probes: [["a", 50, 20]],
+    onMount: true,
+  },
+  {
+    name: "keyframes-of-geometry-and-colour",
+    css: `@keyframes grow { 0% { width: 40px; background-color: #ff0000 } 50% { width: 200px; background-color: #00ff00 }
+        100% { width: 40px; background-color: #0000ff } }
+      ${page} .k { width: 40px; height: 40px; background-color: #000000 }
+      .hot { animation: grow 6400ms linear 1 }`,
+    root: box("page", "page", { children: [box("a", "k", { toggle: ["hot"] })] }),
+    steps: timeline([0, 1600, 3200, 4800, 6800]),
+    probes: [["a", 20, 20]],
+  },
+  {
+    name: "starting-style",
+    css: `${page} .k { width: 100px; height: 40px; background-color: #ff0000; opacity: 1; transition: opacity 3200ms linear }
+      @starting-style { .k { opacity: 0 } }`,
+    root: box("page", "page", { children: [box("a", "k")] }),
+    steps: [0, 1600, 3200].map(time => ({ width: 960, time })),
+    probes: [["a", 50, 20]],
+    onMount: true,
+  },
+  {
+    name: "leaving-every-property",
+    css: `${page} .k { width: 100px; height: 40px; background-color: #ff0000;
+        transition: background-color 3200ms linear, transform 3200ms linear, width 3200ms linear }
+      .k:leaving { background-color: #0000ff; transform: translate(64px, 0); width: 200px }`,
+    root: box("page", "page", { children: [box("a", "k", { leaveWhenOn: true })] }),
+    steps: timeline([0, 1600]),
+    probes: [["a", 90, 20]],
+  },
+  {
+    name: "virtual-list",
+    css: `.r { width: 300px; height: 100px; flex-direction: row } .l { flex: 1; margin-left: 20px; column-gap: 8px }
+      .i { width: 60px; height: 20px; flex-shrink: 0; background-color: #ff0000 }
+      @media (min-width: 600px) { .l { column-gap: 16px } }`,
+    root: box("r", "r", { children: [{ tag: "VirtualList", id: "l", classes: ["l"], item: "i", count: 3 }] }),
+    steps: widths,
+    probes: [],
+  },
+  {
+    name: "display-none-by-media-and-class",
+    css: `.row { flex-direction: row; column-gap: 10px; width: 300px; height: 60px }
+      .sq { width: 50px; height: 50px; flex-shrink: 0 } .tablet { display: none } .gone { display: none }
+      @media (min-width: 600px) { .tablet { display: flex } } ${red}`,
+    root: box("row", "row", {
+      children: [box("a", ["sq", "r"], { toggle: ["gone"] }), box("t", ["sq", "g", "tablet"]), box("c", ["sq", "b"])],
+    }),
+    steps: [{ width: 360 }, { width: 960 }, { width: 960, on: true }, { width: 360, on: true }, { width: 360 }],
+    probes: [],
+  },
+  {
+    name: "position-by-media",
+    css: `.wrap { position: relative; width: 300px; height: 200px; flex-direction: column; row-gap: 10px }
+      .sq { width: 80px; height: 40px; flex-shrink: 0 }
+      @media (min-width: 600px) { .float { position: absolute; right: 8px; bottom: 8px } } ${red}`,
+    root: box("wrap", "wrap", { children: [box("a", ["sq", "r"]), box("f", ["sq", "g", "float"]), box("c", ["sq", "b"])] }),
+    steps: widths,
+    probes: [],
+  },
+  {
+    name: "component-root-follows-its-own-class",
+    css: `.row { flex-direction: row; width: 300px; height: 100px; align-items: start }
+      .sq { width: 50px; height: 40px; flex-shrink: 0 } .hot { flex-grow: 1; align-self: flex-end; margin-left: 12px }
+      ${red}`,
+    root: box("row", "row", {
+      children: [box("a", ["sq", "r"]), box("x", ["sq", "g"], { toggle: ["hot"], component: true })],
+    }),
+    steps: toggled,
+    probes: [],
+  },
+  {
+    name: "component-root-z-index-by-state",
+    css: `.row { flex-direction: row; width: 300px; height: 60px }
+      .k { width: 60px; height: 40px; flex-shrink: 0; position: relative }
+      .hot { z-index: 2 } .over { width: 60px; height: 40px; flex-shrink: 0; position: relative; left: -30px; z-index: 1 }
+      ${red}`,
+    root: box("row", "row", { children: [box("x", ["k", "r"], { toggle: ["hot"], component: true }), box("c", ["over", "g"])] }),
+    steps: toggled,
+    probes: [["x", 45, 20]],
+  },
+  {
+    name: "parent-alignment-and-direction-by-media",
+    css: `.row { flex-direction: column; width: 300px; height: 120px; align-items: center }
+      .sq { width: 50px; height: 30px; flex-shrink: 0 }
+      @media (min-width: 600px) { .row { flex-direction: row; align-items: end; column-gap: 12px } } ${red}`,
+    root: box("row", "row", { children: [box("a", ["sq", "r"]), box("c", ["sq", "g"])] }),
+    steps: widths,
+    probes: [],
+  },
+  {
+    name: "parent-padding-and-justify-by-class",
+    css: `.row { flex-direction: row; width: 300px; height: 80px } .hot { justify-content: end; padding: 10px; column-gap: 6px }
+      .sq { width: 50px; height: 30px; flex-shrink: 0 } ${red}`,
+    root: box("row", "row", { toggle: ["hot"], children: [box("a", ["sq", "r"]), box("c", ["sq", "g"])] }),
+    steps: toggled,
+    probes: [],
+  },
+  {
+    name: "absolute-insets-by-media",
+    css: `.wrap { position: relative; width: 300px; height: 200px }
+      .p { position: absolute; left: 10px; right: 10px; top: 10px; height: 40px }
+      @media (min-width: 600px) { .p { left: auto; width: 80px; height: 60px; top: 30px } } ${red}`,
+    root: box("wrap", "wrap", { children: [box("a", ["p", "r"])] }),
+    steps: widths,
+    probes: [["a", 5, 5]],
+  },
+  {
+    name: "border-presence-and-absolute-child",
+    css: `.wrap { position: relative; width: 120px; height: 80px; background-color: #0000ff }
+      .hot { border: 4px solid #ffffff } .p { position: absolute; left: 0; top: 0; width: 40px; height: 30px } ${red}`,
+    root: box("wrap", "wrap", { toggle: ["hot"], children: [box("a", ["p", "r"])] }),
+    steps: toggled,
+    probes: [["a", 2, 2], ["wrap", 2, 60]],
+  },
+  {
+    name: "transform-function-order",
+    css: `${page} .k { width: 40px; height: 40px; margin-left: 60px; transform-origin: 0 0 }
+      .one { transform: scale(2) translate(10px, 0) } .two { transform: translate(10px, 0) scale(2) }
+      .turn { transform: translate(40px, 0) rotate(90deg) } ${red}`,
+    root: box("page", "page", { children: [box("a", ["k", "r", "one"]), box("c", ["k", "g", "two"]), box("e", ["k", "b", "turn"])] }),
+    steps: [{ width: 960 }],
+    probes: [["a", 2, 2], ["c", 2, 2], ["e", 2, 2]],
+    // Rectangles of transformed boxes: Compose reports the moved origin and the layout size.
+    originsOnly: ["a", "c"],
+    skipRects: ["e"],
+  },
+  {
+    name: "text-by-media-and-class",
+    css: `${page} .t { font-size: 14px; line-height: 20px; color: #ff0000; width: 200px }
+      .hot { color: #00ff00; font-size: 28px; line-height: 40px }
+      @media (min-width: 600px) { .t { text-align: end } }`,
+    root: box("page", "page", { children: [text("a", "t", { toggle: ["hot"] })] }),
+    steps: [{ width: 360 }, { width: 960 }, { width: 960, on: true }],
+    probes: [],
+    ink: [{ id: "a", to: 0.5 }, { id: "a", from: 0.5 }],
+  },
+];

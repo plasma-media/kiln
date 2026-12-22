@@ -836,12 +836,12 @@ fun KilnShowPresence(
         }
     }
 
-    when {
-        visible -> content()
-        keepLeaving -> CompositionLocalProvider(LocalKilnLeaving provides true) {
-            content()
-        }
-        else -> fallback()
+    // One call site for the content: an element which leaves keeps its state and can animate away.
+    if (visible || keepLeaving) {
+        val inherited = LocalKilnLeaving.current
+        CompositionLocalProvider(LocalKilnLeaving provides (inherited || !visible)) { content() }
+    } else {
+        fallback()
     }
 }
 
