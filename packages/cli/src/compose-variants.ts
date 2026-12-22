@@ -15,91 +15,31 @@ import {
   type Keyframes,
   type MediaCondition,
 } from "@plasma-media/kiln-css-compiler";
+import {
+  matchesMedia,
+  mediaKey,
+  reachableWorlds,
+  stateOrder,
+  type ConditionAxis,
+  type ConditionWorld,
+} from "@plasma-media/kiln-frontend";
 import { resolveDeclarations, type ResolvedElementStyle } from "./compose-styles.ts";
 
 export const maxVariantAxes = 12;
-/** Fixed test order of state axes in generated expressions. */
-export const stateOrder = ["leaving", "disabled", "focus-visible", "active", "hover", "focus"] as const;
+export { mediaKey };
 const maxLinesProperty = "-kiln-max-lines";
 
-export interface VariantAxis {
-  id: string;
-  kind: "class" | "media" | "state";
+export interface VariantAxis extends ConditionAxis {
   /** Kotlin boolean expression; assigned by the emitter. */
   kt: string;
-  /** Element which owns a class or state axis. */
-  owner?: string;
-  state?: string;
-  media?: MediaCondition;
 }
 
-export interface World {
-  /** Ids of the axes which are true. */
-  bits: Set<string>;
-  width?: number;
-  height?: number;
-  reducedMotion?: boolean;
-}
+export type World = ConditionWorld;
 
-export const mediaKey = (media: MediaCondition) => `${media.feature}:${media.value}`;
 export const mediaAxisId = (media: MediaCondition) => `m:${mediaKey(media)}`;
 
 export function mediaAxis(media: MediaCondition, kt = ""): VariantAxis {
   return { id: mediaAxisId(media), kind: "media", media, kt };
-}
-
-/** Test points for one viewport dimension: every threshold, the midpoints and one step outside. */
-function points(conditions: MediaCondition[]): (number | undefined)[] {
-  const thresholds = [...new Set(conditions.map(media => Number.parseFloat(media.value)).filter(Number.isFinite))]
-    .sort((a, b) => a - b);
-  if (!thresholds.length) return [undefined];
-  const out = [Math.max(0, thresholds[0] - 1)];
-  thresholds.forEach((value, index) => {
-    out.push(value);
-    if (index + 1 < thresholds.length) out.push((value + thresholds[index + 1]) / 2);
-  });
-  out.push(thresholds[thresholds.length - 1] + 1);
-  return out;
-}
-
-function matchesMedia(media: MediaCondition, world: World): boolean {
-  if (media.feature === "prefers-reduced-motion") return Boolean(world.reducedMotion) === (media.value === "reduce");
-  const size = media.feature.endsWith("width") ? world.width : world.height;
-  const value = Number.parseFloat(media.value);
-  return size !== undefined && (media.feature.startsWith("min-") ? size >= value : size <= value);
-}
-
-function mediaWorlds(axes: VariantAxis[]): World[] {
-  const media = axes.filter(axis => axis.kind === "media");
-  const widths = points(media.map(axis => axis.media!).filter(m => m.feature.endsWith("width")));
-  const heights = points(media.map(axis => axis.media!).filter(m => m.feature.endsWith("height")));
-  const reduced = media.some(axis => axis.media!.feature === "prefers-reduced-motion") ? [false, true] : [undefined];
-  const seen = new Set<string>();
-  const out: World[] = [];
-  for (const width of widths) for (const height of heights) for (const reducedMotion of reduced) {
-    const world: World = { bits: new Set(), width, height, reducedMotion };
-    for (const axis of media) if (matchesMedia(axis.media!, world)) world.bits.add(axis.id);
-    const key = [...world.bits].join("|");
-    if (!seen.has(key)) {
-      seen.add(key);
-      out.push(world);
-    }
-  }
-  return out;
-}
-
-/** All reachable assignments: `:focus-visible` implies `:focus` of the same element. */
-function reachableWorlds(axes: VariantAxis[]): World[] {
-  let worlds = mediaWorlds(axes);
-  for (const axis of axes) {
-    if (axis.kind === "media") continue;
-    worlds = worlds.flatMap(world => [world, { ...world, bits: new Set([...world.bits, axis.id]) }]);
-  }
-  const implied = axes.filter(axis => axis.state === "focus-visible").flatMap(visible => {
-    const focus = axes.find(axis => axis.state === "focus" && axis.owner === visible.owner);
-    return focus ? [[visible.id, focus.id]] : [];
-  });
-  return worlds.filter(world => implied.every(([visible, focus]) => !world.bits.has(visible) || world.bits.has(focus)));
 }
 
 function axisRank(axis: VariantAxis): number {

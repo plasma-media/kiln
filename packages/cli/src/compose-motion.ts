@@ -4,6 +4,7 @@
  * ordinary modifier emitters animate it without knowing about motion.
  */
 import { motion, type Keyframes } from "@plasma-media/kiln-css-compiler";
+import { compatibleTransforms } from "@plasma-media/kiln-frontend";
 import {
   ktEasing,
   ktFloat,
@@ -123,12 +124,11 @@ const identity = (op: ParsedTransformOp): ParsedTransformOp => op.kind === "scal
 
 /**
  * The common function list of several transform values: `none` and shorter lists are padded with
- * identities. Returns null when the lists differ in kind and cannot be interpolated per function.
+ * identities. Returns null when the lists cannot be interpolated per function (`KCSS0018`).
  */
 export function commonTransform(lists: ParsedTransformOp[][]): ParsedTransformOp[] | null {
   const longest = lists.reduce((a, b) => b.length > a.length ? b : a, []);
-  const compatible = lists.every(list => list.every((op, i) => op.kind === longest[i].kind));
-  return compatible ? longest.map(identity) : null;
+  return compatibleTransforms(lists.map(list => list.map(op => op.kind))) ? longest.map(identity) : null;
 }
 
 const padTransform = (style: Style, shape: ParsedTransformOp[]): Style => ({

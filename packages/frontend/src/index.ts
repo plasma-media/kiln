@@ -6,21 +6,213 @@ import * as ast from "tsrs/ast";
 import { serverFS } from "tsrs/fs";
 import { compareText, irVersion, primitives } from "@plasma-media/kiln-ir";
 import type { Component, JsxNode, Module, ProjectIr, Span } from "@plasma-media/kiln-ir";
-import { cascade, compileCss, cssDiagnostic, defaultTheme, readTheme } from "@plasma-media/kiln-css-compiler";
-import type { CssDiagnostic, CssInput, CssIr } from "@plasma-media/kiln-css-compiler";
+import { cascade, compileCss, cssDiagnostic, defaultTheme, motion, readTheme } from "@plasma-media/kiln-css-compiler";
+import type { CssDiagnostic, CssInput, CssIr, CssModule, MediaCondition } from "@plasma-media/kiln-css-compiler";
 import { analyzeLogicProject, type LogicDiagnostic, type LogicProjectIr, type LogicSourceInput } from "@plasma-media/kiln-logic";
 import { contains, filesBelow, readConfig, relativePath } from "./config.ts";
 
 import { compileRoutes, type RouteCode, type RouteDefinition } from "./routes.ts";
 import { readTranslations, type TranslationCatalog, type TranslationCode } from "./translations.ts";
 
-import { lowerUi, type ComponentDecl, type UiDiagnosticCode, type UiModule } from "./ui.ts";
+import { lowerUi, type ComponentDecl, type UiDiagnosticCode, type UiModule, type UiNode } from "./ui.ts";
 export { contains, readConfig, relativePath };
 export * from "./ui.ts";
 export const primitiveTypeUrls = ["types/index.d.ts", "types/prelude.d.ts", "types/css.d.ts", "package.json"].map(
   file => new URL(`../../cli/${file}`, import.meta.url),
 );
 const primitiveTypePaths = new Set(primitiveTypeUrls.map(url => fileURLToPath(url)));
+/*
+ * The runtime conditions of one element's CSS and the rule for `transform` lists. A diagnostic here
+ * and the Compose emitter have to agree on both.
+ */
+
+/** Fixed test order of state axes in generated expressions. */
+export const stateOrder = ["leaving", "disabled", "focus-visible", "active", "hover", "focus"] as const;
+export const mediaKey = (media: MediaCondition) => `${media.feature}:${media.value}`;
+
+export interface ConditionAxis {
+  id: string;
+  kind: "class" | "media" | "state";
+  /** Element which owns a class or state axis. */
+  owner?: string;
+  state?: string;
+  media?: MediaCondition;
+}
+
+/** One reachable assignment of all axes. */
+export interface ConditionWorld {
+  /** Ids of the axes which are true. */
+  bits: Set<string>;
+  width?: number;
+  height?: number;
+  reducedMotion?: boolean;
+}
+
+/** Test points for one viewport dimension: every threshold, the midpoints and one step outside. */
+function points(conditions: MediaCondition[]): (number | undefined)[] {
+  const thresholds = [...new Set(conditions.map(media => Number.parseFloat(media.value)).filter(Number.isFinite))]
+    .sort((a, b) => a - b);
+  if (!thresholds.length) return [undefined];
+  const out = [Math.max(0, thresholds[0] - 1)];
+  thresholds.forEach((value, index) => {
+    out.push(value);
+    if (index + 1 < thresholds.length) out.push((value + thresholds[index + 1]) / 2);
+  });
+  out.push(thresholds[thresholds.length - 1] + 1);
+  return out;
+}
+
+export function matchesMedia(media: MediaCondition, world: ConditionWorld): boolean {
+  if (media.feature === "prefers-reduced-motion") return Boolean(world.reducedMotion) === (media.value === "reduce");
+  const size = media.feature.endsWith("width") ? world.width : world.height;
+  const value = Number.parseFloat(media.value);
+  return size !== undefined && (media.feature.startsWith("min-") ? size >= value : size <= value);
+}
+
+function mediaWorlds(axes: ConditionAxis[]): ConditionWorld[] {
+  const media = axes.filter(axis => axis.kind === "media");
+  const widths = points(media.map(axis => axis.media!).filter(m => m.feature.endsWith("width")));
+  const heights = points(media.map(axis => axis.media!).filter(m => m.feature.endsWith("height")));
+  const reduced = media.some(axis => axis.media!.feature === "prefers-reduced-motion") ? [false, true] : [undefined];
+  const seen = new Set<string>();
+  const out: ConditionWorld[] = [];
+  for (const width of widths) for (const height of heights) for (const reducedMotion of reduced) {
+    const world: ConditionWorld = { bits: new Set(), width, height, reducedMotion };
+    for (const axis of media) if (matchesMedia(axis.media!, world)) world.bits.add(axis.id);
+    const key = [...world.bits].join("|");
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(world);
+    }
+  }
+  return out;
+}
+
+/** All reachable assignments: `:focus-visible` implies `:focus` of the same element. */
+export function reachableWorlds(axes: ConditionAxis[]): ConditionWorld[] {
+  let worlds = mediaWorlds(axes);
+  for (const axis of axes) {
+    if (axis.kind === "media") continue;
+    worlds = worlds.flatMap(world => [world, { ...world, bits: new Set([...world.bits, axis.id]) }]);
+  }
+  const implied = axes.filter(axis => axis.state === "focus-visible").flatMap(visible => {
+    const focus = axes.find(axis => axis.state === "focus" && axis.owner === visible.owner);
+    return focus ? [[visible.id, focus.id]] : [];
+  });
+  return worlds.filter(world => implied.every(([visible, focus]) => !world.bits.has(visible) || world.bits.has(focus)));
+}
+
+export type TransformKind = "translate" | "scale" | "rotate";
+
+/** The function a `transform` entry is animated as, e.g. `translateX` as `translate`. */
+export function transformKind(name: string): TransformKind | undefined {
+  return /^(translate|scale)[xy]?$|^rotate$/.test(name) ? name.replace(/[xy]$/, "") as TransformKind : undefined;
+}
+
+/**
+ * Transform lists can be interpolated function by function when they have the same functions in the
+ * same order; `none` and a shorter list which begins a longer one are padded with identities.
+ */
+export function compatibleTransforms(lists: readonly (readonly string[])[]): boolean {
+  const longest = lists.reduce((a, b) => b.length > a.length ? b : a, []);
+  return lists.every(list => list.every((kind, i) => kind === longest[i]));
+}
+
+/** The functions of a `transform` value in order. */
+function transformFunctions(css: string | undefined): TransformKind[] {
+  const out: TransformKind[] = [];
+  let depth = 0;
+  let name = "";
+  for (const char of css && css !== "none" ? css : "") {
+    if (char === "(") {
+      const kind = depth++ ? undefined : transformKind(name.toLowerCase());
+      if (kind) out.push(kind);
+      name = "";
+    } else if (char === ")") {
+      depth--;
+    } else if (!depth) {
+      name = /\s/.test(char) ? "" : name + char;
+    }
+  }
+  return out;
+}
+
+/**
+ * KCSS0018: elements with a `transition` of `transform` which have two reachable styles whose
+ * function lists cannot be interpolated. Returns the classes and the two declarations of each.
+ */
+function incompatibleTransitions(views: UiModule[], css: CssIr) {
+  const found: { module: string; first: string; second: { css: string; span: { start: number; end: number } } }[] = [];
+  const seen = new Set<object>();
+  for (const view of views) {
+    const imported = new Set(view.imports.flatMap(entry => entry.css ? [entry.css] : []));
+    const sheets = css.modules.filter(sheet => imported.has(sheet.file));
+    const walk = (node: UiNode): void => {
+      if (node.kind === "fragment") node.children.forEach(walk);
+      else if (node.kind === "conditional") [node.yes, node.no].forEach(walk);
+      else if (node.kind === "callback") walk(node.body);
+      else if (node.kind === "tag") {
+        if (node.category === "primitive") check(node);
+        for (const value of Object.values(node.attributes)) if (value.kind === "node") walk(value.node);
+        node.children.forEach(walk);
+      }
+    };
+    const check = (node: Extract<UiNode, { kind: "tag" }>) => {
+      const attribute = node.attributes.class;
+      if (attribute?.kind !== "classes") return;
+      const entries = attribute.entries.flatMap(entry => {
+        const scoped = css.modules.find(sheet => sheet.file === entry.module)?.classes[entry.name];
+        return scoped ? [{ scoped, conditional: Boolean(entry.test) }] : [];
+      });
+      const classes = new Set(entries.map(entry => entry.scoped));
+      const own = sheets.flatMap(sheet => sheet.rules.flatMap(rule =>
+        rule.selectors.some(selector => classes.has(selector.scoped)) ? [{ file: sheet.file, rule }] : []));
+      if (!own.some(({ rule }) => rule.declarations.transform)) return;
+      const states = new Set(own.flatMap(({ rule }) =>
+        rule.selectors.filter(selector => classes.has(selector.scoped)).map(selector => selector.state)));
+      const media = new Map(own.flatMap(({ rule }) => rule.media.map(entry => [mediaKey(entry), entry] as const)));
+      const axes: ConditionAxis[] = [
+        ...stateOrder.filter(state => states.has(state) && (state !== "disabled" || node.attributes.disabled))
+          .map(state => ({ id: `s:${state}`, kind: "state" as const, state })),
+        ...entries.flatMap((entry, i) => entry.conditional ? [{ id: `c:${i}`, kind: "class" as const }] : []),
+        ...[...media].map(([key, entry]) => ({ id: `m:${key}`, kind: "media" as const, media: entry })),
+      ];
+      // More axes than the emitter allows are its own error.
+      if (axes.length > 12) return;
+      const starting = own.some(({ rule }) => rule.phase === "starting") ? [false, true] : [false];
+      let transitions = false;
+      const values: CssModule["rules"][number]["declarations"][string][] = [];
+      for (const world of reachableWorlds(axes)) {
+        const active = entries.filter((entry, i) => !entry.conditional || world.bits.has(`c:${i}`));
+        const present = [...states].filter(state => world.bits.has(`s:${state}`));
+        for (const phase of starting) {
+          const declarations = cascade({ ...css, modules: sheets }, { classes: active.map(entry => entry.scoped),
+            states: present, leaving: present.includes("leaving"), starting: phase, width: world.width,
+            height: world.height, reducedMotion: world.reducedMotion });
+          if (declarations.display?.css === "none") continue;
+          transitions ||= motion(declarations, []).transitions.some(transition =>
+            transition.property === "transform" && (transition.durationMs > 0 || transition.delayMs > 0));
+          if (declarations.transform) values.push(declarations.transform);
+        }
+      }
+      if (!transitions) return;
+      const lists = values.map(value => transformFunctions(value.css));
+      for (const [index, list] of lists.entries()) {
+        const other = lists.findIndex(earlier => !compatibleTransforms([earlier, list]));
+        if (other < 0 || other >= index) continue;
+        const second = values[index];
+        if (seen.has(second)) return;
+        seen.add(second);
+        const source = own.find(({ rule }) => rule.declarations.transform === second)!;
+        found.push({ module: source.file, first: values[other].css, second });
+        return;
+      }
+    };
+    for (const component of view.components) walk(component.body);
+  }
+  return found;
+}
+
 const DEPRECATED_KILN_IMPORTS = new Set([
   "@plasma-media/kiln-primitives",
   "@plasma-media/kiln-primitives/prelude",
@@ -638,7 +830,12 @@ export function analyze(configPath: string): FrontendResult {
       }
     }
 
-    // Owner-approved stock Compose layout diagnostics (KCSS0014-KCSS0017)
+    // Owner-approved stock Compose diagnostics (KCSS0014-KCSS0018)
+    for (const { module, first, second } of incompatibleTransitions(result.ui ?? [], compiled.ir)) {
+      diagnostics.push(cssDiagnostic("KCSS0018", { first, second: second.css }, module,
+        cssInputs.get(module)!.source, second.span));
+    }
+
     const isZeroBasisCss = (cssVal: string | undefined): boolean => {
       if (!cssVal) return false;
       const t = cssVal.trim();

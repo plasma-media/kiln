@@ -295,6 +295,21 @@
         "en": "Negative z-index (-1) cannot paint behind the parent background in Compose. Use non-negative z-index and place the background as a separate lower layer."
       }
     },
+    "KCSS0018": {
+      "level": "error",
+      "message": {
+        "ru": "transition не может плавно переключить transform: у «{first}» и «{second}» несовместимые списки функций. Запишите в обоих состояниях один набор функций в одном порядке, например translate(0, 0) rotate(90deg) и translate(40px, 0) rotate(0deg).",
+        "en": "A transition cannot interpolate transform: the function lists of '{first}' and '{second}' are incompatible. Write the same functions in the same order in both states, e.g. translate(0, 0) rotate(90deg) and translate(40px, 0) rotate(0deg)."
+      },
+      "example": {
+        "args": {
+          "first": "rotate(90deg)",
+          "second": "translate(40px, 0)"
+        },
+        "ru": "transition не может плавно переключить transform: у «rotate(90deg)» и «translate(40px, 0)» несовместимые списки функций. Запишите в обоих состояниях один набор функций в одном порядке, например translate(0, 0) rotate(90deg) и translate(40px, 0) rotate(0deg).",
+        "en": "A transition cannot interpolate transform: the function lists of 'rotate(90deg)' and 'translate(40px, 0)' are incompatible. Write the same functions in the same order in both states, e.g. translate(0, 0) rotate(90deg) and translate(40px, 0) rotate(0deg)."
+      }
+    },
     "KFOC0001": {
       "level": "error",
       "message": {

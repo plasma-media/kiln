@@ -278,3 +278,53 @@ test("KCSS0017 diagnoses negative z-index behind parent background, but allows n
     rmSync(copy, { recursive: true, force: true });
   }
 });
+
+test("KCSS0018 diagnoses a transition between transform lists which cannot be interpolated", () => {
+  const copy = mkdtempSync(resolve(tmpdir(), "kiln-kcss0018-"));
+  try {
+    cpSync(resolve(fixtures, "basic"), copy, { recursive: true });
+    writeFileSync(resolve(copy, "src/screens/Home.tsx"), [
+      'import { Box, createSignal } from "@plasma-media/kiln";',
+      'import s from "./Home.module.css";',
+      "export function Home() {",
+      "  const [on] = createSignal(false);",
+      "  return <Box class={[s.box, { [s.on]: on() }]} />;",
+      "}",
+    ].join("\n"));
+    const check = (css: string) => {
+      writeFileSync(resolve(copy, "src/screens/Home.module.css"), `${css}\n`);
+      return analyze(resolve(copy, "kiln.config.json")).diagnostics.filter(d => d.code === "KCSS0018");
+    };
+    const moving = ".box { width: 40px; height: 40px; transition: transform 1s }";
+    const pair = (from: string, to: string) => `${moving} .box { transform: ${from} } .on { transform: ${to} }`;
+
+    const bad = check(pair("rotate(90deg)", "translate(40px, 0)"));
+    assert.equal(bad.length, 1);
+    assert.equal(bad[0].level, "error");
+    assert.match(bad[0].message, /rotate\(90deg\).*translate\(40px, 0\)/);
+    assert.equal(check(pair("translateX(1px) scale(1)", "scale(1) translateY(1px)")).length, 1, "order");
+    assert.equal(check(pair("rotate(10deg) scale(1)", "scale(2)")).length, 1, "a tail is not a start");
+    assert.equal(check(`.box { width: 40px; transform: rotate(10deg); transition: transform 0s 1s } .on { transform: scale(2) }`).length, 1,
+      "a delay alone");
+    assert.equal(check(`${moving} .box { transform: rotate(9deg) } .box:focus { transform: scale(2) }`).length, 1, "state");
+    assert.equal(check(`${moving} .box { transform: rotate(9deg) } @starting-style { .box { transform: scale(2) } }`).length, 1,
+      "@starting-style");
+    assert.equal(check(`${moving} .box { transform: rotate(9deg) } .box:leaving { transform: scale(2) }`).length, 1, ":leaving");
+    assert.equal(check(`${moving} @media (max-width: 599px) { .box { transform: rotate(9deg) } }
+      @media (min-width: 600px) { .box { transform: scale(2) } }`).length, 1, "a resize starts a transition too");
+
+    assert.deepEqual(check(pair("scale(1)", "scale(1.1)")), []);
+    assert.deepEqual(check(pair("none", "rotate(90deg)")), []);
+    assert.deepEqual(check(pair("translate(1px, 0)", "translateX(2px) rotate(3deg)")), [], "a shorter start");
+    assert.deepEqual(check(`.box { width: 40px; transform: rotate(90deg) } .on { transform: translate(40px, 0) }`), [],
+      "no transition");
+    assert.deepEqual(check(`.box { width: 40px; transform: rotate(90deg); transition: opacity 1s }
+      .on { transform: translate(40px, 0) }`), [], "another property");
+    assert.deepEqual(check(`${moving} .box:disabled { transform: rotate(9deg) } .on { transform: scale(2) }`), [],
+      "the element is never disabled");
+    assert.deepEqual(check(`${moving} .box { transform: rotate(9deg) } .on { display: none; transform: scale(2) }`), [],
+      "a hidden element does not move");
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
+  }
+});
