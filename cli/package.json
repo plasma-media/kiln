@@ -1,0 +1,28 @@
+{
+  "name": "@plasma-media/kiln",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./types.d.ts",
+      "default": "./src/index.ts"
+    },
+    "./prelude": {
+      "types": "./prelude.d.ts"
+    },
+    "./cli": "./src/index.ts",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "kiln": "./bin/kiln.mjs"
+  },
+  "dependencies": {
+    "@plasma-media/kiln-core": "workspace:*",
+    "@plasma-media/kiln-target-compose": "workspace:*",
+    "@plasma-media/kiln-target-web": "workspace:*"
+  },
+  "devDependencies": {
+    "@solidjs/compiler": "2.0.5"
+  }
+}

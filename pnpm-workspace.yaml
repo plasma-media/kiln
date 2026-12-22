@@ -1,5 +1,9 @@
 packages:
-  - 'packages/*'
+  - 'core'
+  - 'cli'
+  - 'conformance'
+  - 'targets/*'
+  - 'targets/web/*'
   - 'fixtures/*'
 minimumReleaseAgeExclude:
   - vite@8.4.5

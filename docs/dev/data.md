@@ -5,7 +5,7 @@
 > **Обновлено:** 2026-12-22 · **Решения:** 2026-12-21, 2026-12-22
 > **Связанные:** [профиль логики](logic.md), [решения](../decisions.md), [проверки KILN-07](../reviews/KILN-07.md)
 
-Подключите типы пакета `@plasma-media/kiln` (включают `fetch`, `invoke`, `QueryClient` и все примитивы UI). Вызовы из `@plasma-media/kiln` компилятор связывает с рантаймом своей цели. Такой проект собирает [тест CLI](../../packages/cli/test/logic-cli.test.ts).
+Подключите типы пакета `@plasma-media/kiln` (включают `fetch`, `invoke`, `QueryClient` и все примитивы UI). Вызовы из `@plasma-media/kiln` компилятор связывает с рантаймом своей цели. Такой проект собирает [тест CLI](../../cli/test/logic-cli.test.ts).
 
 ## HTTP
 

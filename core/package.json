@@ -1,0 +1,19 @@
+{
+  "name": "@plasma-media/kiln-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./ir": "./ir/index.ts",
+    "./style": "./style/index.ts",
+    "./logic": "./logic/index.ts",
+    "./parse": "./parse/index.ts",
+    "./api": { "types": "./api/index.d.ts" },
+    "./api/prelude": { "types": "./api/prelude.d.ts" },
+    "./api/css": { "types": "./api/css.d.ts" }
+  },
+  "dependencies": {
+    "@jridgewell/gen-mapping": "0.3.13",
+    "tsrs": "7.1.0"
+  }
+}

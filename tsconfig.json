@@ -10,6 +10,6 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["packages/**/*.ts"],
+  "include": ["core/**/*.ts", "cli/**/*.ts", "conformance/**/*.ts", "targets/**/*.ts"],
   "exclude": ["**/node_modules"]
 }

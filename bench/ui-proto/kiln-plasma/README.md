@@ -24,7 +24,7 @@ applicationId `…kilnplasma.kilnflex`, метка «Kiln KilnFlex».
 DOM-сборка (проверка без устройства):
 
 ```sh
-node packages/cli/bin/kiln.mjs build --config bench/ui-proto/kiln-plasma/kiln.config.json --target dom --out /tmp/kiln14-dom
+node cli/bin/kiln.mjs build --config bench/ui-proto/kiln-plasma/kiln.config.json --target dom --out /tmp/kiln14-dom
 ```
 
 ## Не хватает в Kiln

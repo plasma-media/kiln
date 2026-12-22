@@ -3,7 +3,7 @@
 > **Цель:** описать вход Kotlin-рантайма раскладки и проверку его геометрии.
 > **Статус:** действует
 > **Обновлено:** 2026-12-21 · **Решения:** 2026-12-19, 2026-12-21
-> **Связанные:** [CSS IR](css.md), [каталог](../../spec/css/catalog.json), [диалект](../../spec/css/dialect.json), [фикстуры](../../packages/test-harness/fixtures.json)
+> **Связанные:** [CSS IR](css.md), [каталог](../../spec/css/catalog.json), [диалект](../../spec/css/dialect.json), [фикстуры](../../conformance/fixtures.json)
 
 ## Kotlin API
 
@@ -54,7 +54,7 @@
   участвуют в flex-раскладке родителя. Общий блочный и строчный потоки,
   в том числе схлопывание полей, находятся за пределами диалекта.
   Если по статическим классам и прямым дочерним примитивам однозначно
-  виден блочный поток, frontend выдаёт `KCSS0002` на `display`.
+  виден блочный поток, парсер выдаёт `KCSS0002` на `display`.
   Рантайм проверяет это ограничение после вычисления динамических стилей.
 
 ## Стенд
@@ -68,21 +68,21 @@ Robolectric монтирует `KilnLayout` в ComposeView, измеряет ф�
 цветов для контрольных точек перекрытия и обрезки.
 
 ```sh
-./gradlew -p packages/runtime-compose test
-./gradlew -p packages/runtime-compose test -PlayoutTolerance=1
+./gradlew -p targets/compose/runtime/ui test
+./gradlew -p targets/compose/runtime/ui test -PlayoutTolerance=1
 ```
 
 Сравниваются `x`, `y`, ширина и высота. Допуск по умолчанию равен 1 dp
 для каждой величины. JVM читает закоммиченный
-[эталон](../../packages/test-harness/chromium.golden.json), где указана
+[эталон](../../conformance/chromium.golden.json), где указана
 версия Chromium. Для повторной генерации и побайтной сверки:
 
 ```sh
 pnpm install --frozen-lockfile
 export PLAYWRIGHT_BROWSERS_PATH=/tmp/kiln04b-playwright
-pnpm --dir packages/test-harness exec playwright install chromium --only-shell
-pnpm --dir packages/test-harness golden
-pnpm --dir packages/test-harness golden --check
+pnpm --dir conformance exec playwright install chromium --only-shell
+pnpm --dir conformance golden
+pnpm --dir conformance golden --check
 ```
 
 Если выбран другой кэш Chromium, задайте его один раз для трёх команд.

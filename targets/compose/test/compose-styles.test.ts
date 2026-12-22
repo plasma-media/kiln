@@ -1,0 +1,170 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { compileCss } from "@plasma-media/kiln-core/style";
+import {
+  analyzeElementStyles,
+  ktComposeShape,
+  ktEasing,
+  ktShadowShape,
+  ktStockBackgroundBrush,
+  ktStockDropShadowChain,
+  ktStockInnerShadowChain,
+  ktTextStyle,
+  parseColor,
+  parseLength,
+  resolveDeclarations,
+} from "../emit/styles/styles.ts";
+import { ElementRules } from "../emit/styles/variants.ts";
+
+test("compose-styles parses lengths, calc, and colors accurately", () => {
+  assert.deepEqual(parseLength("16px"), { dp: 16, percent: null });
+  assert.deepEqual(parseLength("50%"), { dp: 0, percent: 50 });
+  assert.deepEqual(parseLength("calc(50% - 6px)"), { dp: -6, percent: 50 });
+  assert.equal(parseLength("auto"), null);
+
+  assert.deepEqual(parseColor("#ffffff"), { kt: "Color(0xFFFFFFFF)", alpha: 1 });
+  assert.deepEqual(parseColor("#0a0a0f"), { kt: "Color(0xFF0A0A0F)", alpha: 1 });
+  assert.deepEqual(parseColor("rgba(0, 0, 0, 0.6)"), { kt: "Color(0x99000000)", alpha: 0.6 });
+  assert.deepEqual(parseColor("transparent"), { kt: "Color.Transparent", alpha: 0 });
+});
+
+test("compose-styles emits stock Compose dropShadow and innerShadow chains in CSS paint order", () => {
+  const s = resolveDeclarations({
+    "border-top-left-radius": "8px",
+    "border-top-right-radius": "8px",
+    "border-bottom-right-radius": "8px",
+    "border-bottom-left-radius": "8px",
+    "box-shadow": "0 16px 48px rgba(0, 0, 0, 0.6), 0 2px 4px 1px #112233, inset 0 1px 2px rgba(255, 255, 255, 0.2)",
+  }, "Box");
+
+  assert.equal(ktComposeShape(s.radii), "RoundedCornerShape(8.dp)");
+  assert.equal(ktShadowShape(s.radii), "RoundedCornerShape(8.dp)");
+
+  const dropChain = ktStockDropShadowChain(s.shadows, s.radii);
+  // Second outer shadow drawn first, topmost CSS shadow drawn last
+  assert.equal(
+    dropChain,
+    ".dropShadow(RoundedCornerShape(8.dp), Shadow(radius = 4.dp, color = Color(0xFF112233), spread = 1.dp, offset = DpOffset(0.dp, 2.dp)))" +
+    ".dropShadow(RoundedCornerShape(8.dp), Shadow(radius = 48.dp, color = Color(0x99000000), offset = DpOffset(0.dp, 16.dp)))",
+  );
+
+  const innerChain = ktStockInnerShadowChain(s.shadows, s.radii);
+  assert.equal(
+    innerChain,
+    ".innerShadow(RoundedCornerShape(8.dp), Shadow(radius = 2.dp, color = Color(0x33FFFFFF), offset = DpOffset(0.dp, 1.dp)))",
+  );
+});
+
+test("compose-styles emits KilnCornersShape for mixed percent/px border-radius", () => {
+  const s = resolveDeclarations({
+    "border-top-left-radius": "50%",
+    "border-top-right-radius": "8px",
+    "border-bottom-right-radius": "8px",
+    "border-bottom-left-radius": "8px",
+  }, "Box");
+  assert.equal(ktComposeShape(s.radii), null);
+  assert.match(ktShadowShape(s.radii), /^KilnCornersShape\(KilnCorners\(/);
+});
+
+test("compose-styles lowers axial linear-gradient to stock Compose Brush and keeps complex layers", () => {
+  const axial = resolveDeclarations({
+    "background-image": "linear-gradient(180deg, transparent 0%, rgba(10, 10, 15, 0.9) 100%)",
+  }, "Box");
+  assert.equal(
+    ktStockBackgroundBrush(axial.backgrounds),
+    "Brush.verticalGradient(0f to Color.Transparent, 1f to Color(0xE60A0A0F))",
+  );
+
+  const angled = resolveDeclarations({
+    "background-image": "linear-gradient(135deg, #000000 0%, #ffffff 100%)",
+  }, "Box");
+  assert.equal(ktStockBackgroundBrush(angled.backgrounds), null);
+});
+
+test("compose-styles emits BasicText TextStyle with KilnDefaultLineHeightStyle, Hyphens, and LineBreak", () => {
+  const s = resolveDeclarations({
+    "font-size": "18px",
+    "font-weight": "700",
+    "line-height": "24px",
+    "letter-spacing": "0.5px",
+    color: "#ffffff",
+    "text-align": "center",
+    "word-break": "keep-all",
+    hyphens: "auto",
+    "text-overflow": "ellipsis",
+    "white-space": "nowrap",
+  }, "Text", 2);
+
+  const kt = ktTextStyle(s.text);
+  assert.match(kt, /fontSize = 18\.sp/);
+  assert.match(kt, /fontWeight = FontWeight\(700\)/);
+  assert.match(kt, /platformStyle = KilnDefaultPlatformTextStyle/);
+  assert.match(kt, /lineHeight = 24\.sp/);
+  assert.match(kt, /lineHeightStyle = KilnDefaultLineHeightStyle/);
+  assert.match(kt, /lineBreak = LineBreak\.Simple\.copy\(wordBreak = LineBreak\.WordBreak\.Phrase\)/);
+  assert.match(kt, /hyphens = Hyphens\.Auto/);
+  assert.equal(s.text.ellipsis, true);
+  assert.equal(s.text.nowrap, true);
+  assert.equal(s.text.maxLines, 2);
+});
+
+test("compose-styles analyzes compile-time focus-visible, media, starting-style, leaving, and keyframes", () => {
+  const res = compileCss([
+    {
+      file: "src/screens/Card.module.css",
+      source: `
+        @keyframes shimmer {
+          0% { background-color: #1a1a23; }
+          50% { background-color: #24242f; }
+          100% { background-color: #1a1a23; }
+        }
+        .card {
+          width: 150px;
+          height: 225px;
+          border-radius: 8px;
+          background-color: #1a1a23;
+          transition: transform 150ms cubic-bezier(0.2, 0, 0, 1);
+          animation: shimmer 1200ms linear infinite;
+        }
+        .card:focus-visible {
+          transform: scale(1.1);
+          box-shadow: 0 16px 48px rgba(0, 0, 0, 0.6);
+        }
+        .card:leaving {
+          opacity: 0;
+          animation: none;
+          transition: opacity 200ms ease-out;
+        }
+        @starting-style {
+          .card { opacity: 0; }
+        }
+        @media (max-width: 600px) {
+          .card { width: 120px; }
+        }
+      `,
+    },
+  ]);
+  assert.deepEqual(res.diagnostics, []);
+  const sheet = res.ir.modules[0];
+  const cardScoped = sheet.classes.card;
+  const analysis = analyzeElementStyles(res.ir, [sheet], sheet.keyframes, "Button", [cardScoped], [cardScoped]);
+
+  assert.equal(analysis.hasFocusVisible, true);
+  assert.equal(analysis.hasHover, false);
+  assert.equal(analysis.hasLeaving, true);
+  assert.equal(analysis.hasStarting, true);
+  assert.equal(analysis.hasMediaWidth, true);
+  assert.equal(analysis.exitDurationMs, 200);
+  assert.equal(analysis.starting?.opacity, 0);
+  assert.equal(analysis.transitions.length, 1);
+  assert.equal(ktEasing(analysis.transitions[0].easing), "CubicBezierEasing(0.2f, 0f, 0f, 1f)");
+  assert.equal(analysis.animations.length, 1);
+
+  const rules = new ElementRules(res.ir, [sheet], "Button", "card", [cardScoped], []);
+  const focused = rules.at({ bits: new Set([rules.axis("focus-visible")!.id]) }).style;
+  assert.equal(focused.shadows.length, 1);
+  assert.deepEqual(focused.transform, [{ kind: "scale", sx: 1.1, sy: 1.1 }]);
+
+  const compact = rules.at({ bits: new Set(), width: 400 }).style;
+  assert.deepEqual(compact.width, { dp: 120, percent: null });
+});

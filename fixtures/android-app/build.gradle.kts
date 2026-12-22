@@ -28,14 +28,14 @@ val compilerSources = files(
     "../../.nvmrc",
     "../../pnpm-lock.yaml",
     fileTree("../../spec") { include("css/catalog.json", "css/dialect.json", "css/tokens-v2.json", "diagnostics.json") },
-    fileTree("../../packages") {
-        include("cli/bin/**", "cli/src/**", "cli/types/*.d.ts", "frontend/src/**", "ir/src/**", "css-compiler/src/**", "logic/src/**", "*/package.json")
-    },
+    fileTree("../../core") { include("ir/**", "style/**", "logic/**", "parse/**", "api/*.d.ts", "package.json") },
+    fileTree("../../cli") { include("bin/**", "src/**", "package.json") },
+    fileTree("../../targets") { include("compose/emit/**", "compose/package.json", "web/emit/**", "web/package.json") },
 )
 
 kiln {
     config.set(layout.projectDirectory.file("../basic/kiln.config.json"))
-    cli.set(layout.projectDirectory.file("../../packages/cli/bin/kiln.mjs"))
+    cli.set(layout.projectDirectory.file("../../cli/bin/kiln.mjs"))
     compilerInputs.from(compilerSources)
 }
 
@@ -56,7 +56,7 @@ val generateScenarioSources = tasks.register<GenerateScenario>("generateScenario
     inputs.files(compilerSources)
     destination.set(scenarioOutput)
     commandLine(
-        "node", file("../../packages/cli/bin/kiln.mjs"), "build",
+        "node", file("../../cli/bin/kiln.mjs"), "build",
         "--config", file("../basic/scenario.kiln.config.json"),
         "--target", "compose",
         "--out", scenarioOutput.get().asFile,

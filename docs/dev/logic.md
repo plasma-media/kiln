@@ -129,9 +129,9 @@ fun nextPage(p: Int): Int {
 | `KLOG0021` | Для `invoke` нужны три явных JSON-совместимых типа |
 | `KLOG0022` | Асинхронный вызов или `await` в `onFocus`/`onBlur`/`onLoad`/`onError` и в `apply`/`compute` `createEffect` (подсказка: `setTimeout` или асинхронный `onClick`) |
 
-## 3. IR логики и пакет `packages/logic`
+## 3. IR логики и пакет `core/logic`
 
-Пакет [`@plasma-media/kiln-logic`](../../packages/logic/src/ir.ts) отделён от IR разметки (`packages/ir`):
+Пакет [`@plasma-media/kiln-core/logic`](../../core/logic/ir.ts) отделён от IR разметки (`core/ir`):
 
 - `LogicType` — структурное представление типов из checker `tsrs` (без парсинга `typeToString`).
 - `LogicSymbol` и `LogicScope` — лексические области, флаги изменяемости и списки захваченных переменных (`captures`, используются для per-iteration захвата в циклах `for`).
@@ -141,9 +141,9 @@ fun nextPage(p: Int): Int {
 
 ## 4. Рантайм
 
-- **Веб:** [`packages/runtime-web/src/logic.ts`](../../packages/runtime-web/src/logic.ts) — `Int` и арифметика с проверкой переполнения, `KilnClock` (`now`, `monotonicNow`, `setClock`, `resetClock`), `KilnAbortError`/`isKilnAbortError`, `delay`, `withAbort`, `withScopeAbort`, `kilnPromiseAll`/`Race`/`AllSettled`, `kilnArraySort`/`ToSorted`, `kilnLocaleCompare`, `kilnJsonDecode`/`Encode`, `errorMessage`.
-- **Android/JVM (pure-JVM модуль `packages/runtime-logic`):** [`packages/runtime-logic/src/main/kotlin/app/kiln/logic/KilnLogicRuntime.kt`](../../packages/runtime-logic/src/main/kotlin/app/kiln/logic/KilnLogicRuntime.kt) (Gradle-артефакт `app.kiln:kiln-runtime-logic:0.1.0`, пакет `app.kiln.logic`).
-  - **Модуль без Android и Compose (Q1 KILN-06 закрыт):** `packages/runtime-logic` собирается плагином `org.jetbrains.kotlin.jvm` (Kotlin 2.4.21, `kotlinx-coroutines-core:1.11.0`, JUnit 4), без Android SDK, Compose и Robolectric. `packages/runtime-compose` подключает его через `includeBuild("../runtime-logic")` и `api("app.kiln:kiln-runtime-logic:0.1.0")`.
+- **Веб:** [`targets/web/runtime/src/logic.ts`](../../targets/web/runtime/src/logic.ts) — `Int` и арифметика с проверкой переполнения, `KilnClock` (`now`, `monotonicNow`, `setClock`, `resetClock`), `KilnAbortError`/`isKilnAbortError`, `delay`, `withAbort`, `withScopeAbort`, `kilnPromiseAll`/`Race`/`AllSettled`, `kilnArraySort`/`ToSorted`, `kilnLocaleCompare`, `kilnJsonDecode`/`Encode`, `errorMessage`.
+- **Android/JVM (pure-JVM модуль `targets/compose/runtime/logic`):** [`targets/compose/runtime/logic/src/main/kotlin/app/kiln/logic/KilnLogicRuntime.kt`](../../targets/compose/runtime/logic/src/main/kotlin/app/kiln/logic/KilnLogicRuntime.kt) (Gradle-артефакт `app.kiln:kiln-runtime-logic:0.1.0`, пакет `app.kiln.logic`).
+  - **Модуль без Android и Compose (Q1 KILN-06 закрыт):** `targets/compose/runtime/logic` собирается плагином `org.jetbrains.kotlin.jvm` (Kotlin 2.4.21, `kotlinx-coroutines-core:1.11.0`, JUnit 4), без Android SDK, Compose и Robolectric. `targets/compose/runtime/ui` подключает его через `includeBuild("../logic")` и `api("app.kiln:kiln-runtime-logic:0.1.0")`.
   - **Двусторонняя отмена:** `kilnWithAbort(signal)` отменяет корутину при `controller.abort()`; `kilnWithScopeAbort` привязывает `KilnAbortController` к родительскому `Job` через `invokeOnCompletion`.
 - **Таймеры (`setTimeout`/`setInterval`/`clearTimeout`/`clearInterval`):** в экранах `.tsx` таймеры принадлежат компоненту (`rememberKilnTimers` + `onCleanup(clearAll)` при размонтировании). Таймер, созданный в `.ts`-функции логики, уходит в общий экземпляр модуля и **не снимается при уходе с экрана** — его снимают сами (`clearTimeout`/`clearInterval`). Правила задержки общие для обеих целей: не конечное число (NaN/±Infinity), отрицательное или > 2147483647 → 0, дробная часть усекается; минимальный период интервала — 4 мс (нулевой/отрицательный интервал не голодает диспетчер). Id уникальны на весь процесс, `clear(id)` чужого экземпляра — no-op.
 
@@ -154,7 +154,7 @@ fun nextPage(p: Int): Int {
 
 ## 6. Интеграция в сборку
 
-Новые соглашения о раскладке файлов не вводятся. В `packages/frontend` модули логики выбираются из `sourceRoot` по правилу:
+Новые соглашения о раскладке файлов не вводятся. В `core/parse` модули логики выбираются из `sourceRoot` по правилу:
 
 1. Все `.ts`-файлы под `sourceRoot` (кроме `.d.ts` и файлов под `routeRoot`), транзитивно импортируемые **по значению** (не `import type`) из экранов `.tsx` или маршрутов `routeRoot`.
 2. Плюс необязательный явный список `"logic": ["domain/calc.ts"]` в `kiln.config.json` (пути относительно `sourceRoot`).
@@ -169,19 +169,19 @@ CLI `kiln build` записывает `logic-ir.json`, для `compose` — `com
 
 ```sh
 # Быстрый прогон в Node (149 позитивных + 65 негативных + golden + source maps)
-node --test packages/logic/test/differential.test.ts
+node --test conformance/logic/differential.test.ts
 
 # Полный дифференциальный прогон Node + pure-JVM (побайтное сравнение всех 149 фикстур + стектрейс JVM)
-pnpm --dir packages/logic run test:diff
+pnpm --dir core/logic run test:diff
 
 # Только pure-JVM модуль runtime-logic (без Android, Compose и Robolectric)
-./gradlew -p packages/runtime-logic test --no-daemon
+./gradlew -p targets/compose/runtime/logic test --no-daemon
 ```
 
 ## 8. Ограничения и открытые вопросы
 
 - **Вне текущего среза:** сигналы Solid внутри модулей логики (KILN-08); `RegExp` (запрещён с `KLOG0014`, для Главной не требуется); нетипизированный `JSON.parse` (запрещён с `KLOG0015`, заменён на `jsonDecode<T>`).
 - **Открытые вопросы:**
-  - Q1 (KILN-06) закрыт: `app.kiln.logic` вынесен в pure-JVM модуль `packages/runtime-logic`.
+  - Q1 (KILN-06) закрыт: `app.kiln.logic` вынесен в pure-JVM модуль `targets/compose/runtime/logic`.
   - Q2 (KILN-06) закрыт: стандартная библиотека профиля расширена по инвентарю Главной Plasma.
   - Q3 (новый): Понадобится ли ограниченное подмножество `RegExp` для экрана Browse (`subgenreLabel` с `\p{L}+`) в KILN-09, или капитализация поджанров останется в адаптере/таблице?

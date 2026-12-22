@@ -1,0 +1,27 @@
+{
+  "name": "@plasma-media/kiln-layout-parity",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./variants.cases": "./variants.cases.mjs"
+  },
+  "dependencies": {
+    "@plasma-media/kiln-core": "workspace:*"
+  },
+  "scripts": {
+    "golden": "node chromium.mjs",
+    "variants": "node variants.mjs",
+    "focus": "node focus/chromium.mjs",
+    "contracts": "node contracts.mjs",
+    "ui": "node ui.mjs",
+    "scenario": "node scenario.mjs",
+    "test:diff": "KILN_DIFF_JVM=1 node --test logic/differential.test.ts"
+  },
+  "devDependencies": {
+    "@plasma-media/kiln-runtime-web": "workspace:*",
+    "@plasma-media/kiln-target-compose": "workspace:*",
+    "@plasma-media/kiln-target-web": "workspace:*",
+    "playwright": "1.58.2",
+    "@plasma-media/kiln": "workspace:*"
+  }
+}

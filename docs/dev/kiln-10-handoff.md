@@ -9,7 +9,7 @@
 1. **Единый импорт `@plasma-media/kiln` и диагностика `KFR0006`** (`5b380ab`): все экраны, фикстуры, `bench/ui-proto/kiln-home`, тесты и документация переведены; старые импорты диагностируются.
 2. **Ограничения CSS, утверждённые владельцем**:
    - `KCSS0002` (`position: absolute` требует прямого `relative|absolute` родителя, `015d11f`).
-   - `KCSS0014` (`error`, `#5` multi-grow + max/min), `KCSS0015` (`warning`, `#13` `overflow: hidden` shrink без `basis: 0`), `KCSS0016` (`error`, `#46` вложенный контейнер с детьми в `baseline`), `KCSS0017` (`error`, `#58` `z-index < 0` за фоном родителя) — добавлены в `spec/diagnostics.json`, `packages/frontend/src/index.ts` и `packages/frontend/test/frontend.test.ts` (каждая с падающим и проходящим тестом, `64f1cee`).
+   - `KCSS0014` (`error`, `#5` multi-grow + max/min), `KCSS0015` (`warning`, `#13` `overflow: hidden` shrink без `basis: 0`), `KCSS0016` (`error`, `#46` вложенный контейнер с детьми в `baseline`), `KCSS0017` (`error`, `#58` `z-index < 0` за фоном родителя) — добавлены в `spec/diagnostics.json`, `core/parse/index.ts` и `core/test/parse/frontend.test.ts` (каждая с падающим и проходящим тестом, `64f1cee`).
 3. **Штатные API Compose 1.13.1 вместо собственного рантайма** (`db738f7` + текущее слияние `KILN-11`):
    - `KilnFlex.kt` удалён.
    - Тени: `Modifier.dropShadow` / `Modifier.innerShadow` + `KilnCornersShape` (`KilnPaint.kt`, `StockShadowAndTextParityTest.kt` — Δ=0/0/1 на 3 фикстурах).
@@ -18,13 +18,13 @@
    - `VirtualList`: `KilnVirtualList` переведён на `LazyRow(..., cacheWindow = ...)` / `LazyColumn(..., cacheWindow = ...)` Compose 1.13.1.
    - `Input`: `KilnInput` переведён на `BasicTextField(state: TextFieldState)` с очередью эха и очисткой отклонённых значений (`KilnInputTest.kt` — 7 тестов).
 4. **Статический Compose-эмиттер v2 (символьное правило A/B/C)** (`64f1cee` + обновление 1.13.1):
-   - `packages/cli/src/compose-layout.ts`, `packages/cli/src/compose-styles.ts`, `packages/cli/src/ui-compose.ts`.
+   - `targets/compose/emit/styles/layout.ts`, `targets/compose/emit/styles/styles.ts`, `targets/compose/emit/ui.ts`.
    - Прямые вызовы `Box`/`Row`/`Column`/`FlexBox`/`BasicText`/`KilnImageContent`/`KilnInput`/`KilnVirtualList`, `Ui_*` с прямыми параметрами и `modifier: Modifier = Modifier`, без `LayoutNode`/`KilnLayout`/`KilnUiRule`/`kilnUiNode`/`FlexLayout`, без `@OptIn(ExperimentalFlexBoxApi::class)`.
    - `#24` (`baseline` с `margin-bottom`) понижается в штатный `FlexBox` `alignSelf { it.measuredHeight - marginBottomPx }`.
-   - Обновлены эталоны `packages/cli/test/golden/ui/Screen_*.kt`; пройдены `UiTraceTest`, `ContractsTest`, `Kiln08bParityTest`, `RoborazziVisualGoldenTest` (`home` 0.03%, `catalog` 0.93%, `details` 0.23% против Chromium), `pnpm typecheck`, `pnpm test` (108/108), `python3 tools/check-spec.py`.
+   - Обновлены эталоны `cli/test/golden/ui/Screen_*.kt`; пройдены `UiTraceTest`, `ContractsTest`, `Kiln08bParityTest`, `RoborazziVisualGoldenTest` (`home` 0.03%, `catalog` 0.93%, `details` 0.23% против Chromium), `pnpm typecheck`, `pnpm test` (108/108), `python3 tools/check-spec.py`.
 
 5. **Прогон 59 + 6 реальных + 4 символьных кейсов через реально сгенерированный Kotlin (`CompiledLayoutParityTest.kt`):**
-   - `packages/runtime-compose/scripts/generate-compiled-parity.mjs` компилирует все 59 кейсов раскладки + 6 реальных экранных кейсов + 4 символьных кейса через реальный компилятор `packages/cli` (Задача Gradle `generateCompiledParityTestSources`).
+   - `cli/scripts/generate-compiled-parity.mjs` компилирует все 59 кейсов раскладки + 6 реальных экранных кейсов + 4 символьных кейса через реальный компилятор `cli` (Задача Gradle `generateCompiledParityTestSources`).
    - Итог на Compose 1.13.1: **53/57 валидных** ≤ 4 dp (52/53 ≤ 1 dp), `phone-360` 0.00 dp, `phone-411` 0.50 dp, **#24 baseline 0.00 dp**, **6/6 реальных** ≤ 1 dp, **4/4 символьных** ≤ 0.09 dp, 5/5 диагностических кейсов (`#5 KCSS0014`, `#37 KCSS0002`, `#46 KCSS0016`, `#51 KCSS0002`, `#58 KCSS0017`) пойманы компилятором; единственный промах — `#13` (`KCSS0015` warning, 60 dp). `docs/dev/compose-differences.md` обновлён.
 
 6. **Release R8 сборка `bench/ui-proto/kiln-home`, исправление `stretchedH` для `hero-text`, отчёты компилятора Compose и регрессионные тесты производительности (шаг 4):**
@@ -34,9 +34,9 @@
    - `HomePerformanceRegressionTest` (на реально сгенерированной `Screen_Home`): перемещение фокуса `r0i0→r0i1` и `r0i1→r0i2` перекомпоновывает ровно 2 карточки (`[r0i0, r0i1]` / `[r0i1, r0i2]`) + 1 hero (`totalEvents=4`, 0 лишних карточек, 0 кнопок рельса); `0` legacy-символов; `0` intrinsics на глубинах 1/3/5.
 
 7. **Удаление замещённого старого рантайма и перевод всех юнит-тестов на v2:**
-   - Удалены из `packages/runtime-compose/src/main`: `FlexLayout.kt`, `KilnLayout.kt`, `KilnUiStyle.kt`, `KilnText.kt`, `KilnMotion.kt`, `KilnAnimatedStyle.kt`, а также `kilnUiMount`/`kilnUiNode`/`KilnUiRule`/`kilnUiLoading`/`kilnUiErrored`/`kilnUiShowPresence`/`kilnUiVirtualList`/`kilnUiFor`/`KilnShadowCache`/`CachedShadow`/`KilnShadowStats`/`LocalKilnShadowCache`/`KilnPaint.modifier`.
+   - Удалены из `targets/compose/runtime/ui/src/main`: `FlexLayout.kt`, `KilnLayout.kt`, `KilnUiStyle.kt`, `KilnText.kt`, `KilnMotion.kt`, `KilnAnimatedStyle.kt`, а также `kilnUiMount`/`kilnUiNode`/`KilnUiRule`/`kilnUiLoading`/`kilnUiErrored`/`kilnUiShowPresence`/`kilnUiVirtualList`/`kilnUiFor`/`KilnShadowCache`/`CachedShadow`/`KilnShadowStats`/`LocalKilnShadowCache`/`KilnPaint.modifier`.
    - Все тесты переведены на штатный Compose 1.13.1 API (`StockPaintParityTest` — 23/23 `paint-*` фикстур Δ ≤ 1, `StockShadowAndTextParityTest` — 12/12 текст + 3/3 тени, `MotionV2ParityTest` — 14/14, `CompiledLayoutParityTest` — 53/57 + 6/6 + 4/4, `HomePerformanceRegressionTest`, `FocusPaintTest`, `FocusScenarioTest`, `DeclarativeFocusGroupTest`, `KilnFocusModifierTest`, `KilnImageTest`, `MaskImageTest`, `Kiln08bParityTest`, `RoborazziVisualGoldenTest`, `KilnInputTest`, `ContractsTest`, `UiTraceTest`, `ProcessDeathRestoreTest`).
-   - `./gradlew -p packages/runtime-compose test --no-daemon` — **67/67 PASS** (0 предупреждений об устаревших API); все 5 Playwright-наборов (`golden --check`, `focus`, `contracts`, `ui`, `scenario`) — PASS.
+   - `./gradlew -p targets/compose/runtime/ui test --no-daemon` — **67/67 PASS** (0 предупреждений об устаревших API); все 5 Playwright-наборов (`golden --check`, `focus`, `contracts`, `ui`, `scenario`) — PASS.
 
 8. **Замеры на эмуляторе `tv34` (release R8, живые картинки TMDB 8×40) и визуальные скриншоты стенда `bench`:**
    - Скриншоты `docs/evidence/kiln-10/{reference,kiln,diff}-{r0i0,r2i0}.png` сняты на `emulator-5582` (`1920x1080`, `320dpi`). На `r0i0` расхождение пикселей **0.40%**, прямоугольники совпадают с точностью **0.0 dp**. На `r2i0` hero и горизонтальная геометрия карточек совпадают (**0.0 dp**), вертикальный сдвиг прокрутки `LazyColumn` на +11.0 dp (25.39% пикселей).
@@ -57,9 +57,9 @@
 ```bash
 pnpm typecheck && pnpm test
 python3 tools/check-spec.py
-./gradlew -p packages/runtime-compose test --no-daemon
-PLAYWRIGHT_BROWSERS_PATH=/tmp/kiln04b-playwright pnpm --dir packages/test-harness golden --check
-PLAYWRIGHT_BROWSERS_PATH=/tmp/kiln04b-playwright pnpm --dir packages/test-harness variants --check
+./gradlew -p targets/compose/runtime/ui test --no-daemon
+PLAYWRIGHT_BROWSERS_PATH=/tmp/kiln04b-playwright pnpm --dir conformance golden --check
+PLAYWRIGHT_BROWSERS_PATH=/tmp/kiln04b-playwright pnpm --dir conformance variants --check
 ./gradlew -p bench/ui-proto/kiln-home assembleRelease --no-daemon
 ./gradlew -p fixtures/android-app assembleDebug --no-daemon
 python3 tools/check-privacy.py

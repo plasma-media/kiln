@@ -176,29 +176,76 @@ importers:
         specifier: 7.1.0
         version: 7.1.0
 
+  cli:
+    dependencies:
+      '@plasma-media/kiln-core':
+        specifier: workspace:*
+        version: link:../core
+      '@plasma-media/kiln-target-compose':
+        specifier: workspace:*
+        version: link:../targets/compose
+      '@plasma-media/kiln-target-web':
+        specifier: workspace:*
+        version: link:../targets/web
+    devDependencies:
+      '@solidjs/compiler':
+        specifier: 2.0.5
+        version: 2.0.5
+
+  conformance:
+    dependencies:
+      '@plasma-media/kiln-core':
+        specifier: workspace:*
+        version: link:../core
+    devDependencies:
+      '@plasma-media/kiln':
+        specifier: workspace:*
+        version: link:../cli
+      '@plasma-media/kiln-runtime-web':
+        specifier: workspace:*
+        version: link:../targets/web/runtime
+      '@plasma-media/kiln-target-compose':
+        specifier: workspace:*
+        version: link:../targets/compose
+      '@plasma-media/kiln-target-web':
+        specifier: workspace:*
+        version: link:../targets/web
+      playwright:
+        specifier: 1.58.2
+        version: 1.58.2
+
+  core:
+    dependencies:
+      '@jridgewell/gen-mapping':
+        specifier: 0.3.13
+        version: 0.3.13
+      tsrs:
+        specifier: 7.1.0
+        version: 7.1.0
+
   fixtures/basic:
     dependencies:
       '@plasma-media/kiln':
         specifier: workspace:*
-        version: link:../../packages/cli
+        version: link:../../cli
 
   fixtures/contracts:
     dependencies:
       '@plasma-media/kiln':
         specifier: workspace:*
-        version: link:../../packages/cli
+        version: link:../../cli
 
   fixtures/effect-return:
     dependencies:
       '@plasma-media/kiln':
         specifier: workspace:*
-        version: link:../../packages/cli
+        version: link:../../cli
 
   fixtures/web-app:
     dependencies:
       '@plasma-media/kiln-runtime-web':
         specifier: workspace:*
-        version: link:../../packages/runtime-web
+        version: link:../../targets/web/runtime
       '@solidjs/web':
         specifier: 2.0.6
         version: 2.0.6(solid-js@2.0.6)
@@ -208,7 +255,7 @@ importers:
     devDependencies:
       '@plasma-media/kiln-vite-plugin':
         specifier: workspace:*
-        version: link:../../packages/vite-plugin
+        version: link:../../targets/web/vite-plugin
       '@solidjs/vite-plugin':
         specifier: 3.0.1
         version: 3.0.1(@solidjs/web@2.0.6(solid-js@2.0.6))(solid-js@2.0.6)(vite@8.4.5(@types/node@26.0.0))
@@ -216,60 +263,19 @@ importers:
         specifier: 8.4.5
         version: 8.4.5(@types/node@26.0.0)
 
-  packages/cli:
+  targets/compose:
     dependencies:
-      '@plasma-media/kiln-css-compiler':
+      '@plasma-media/kiln-core':
         specifier: workspace:*
-        version: link:../css-compiler
-      '@plasma-media/kiln-frontend':
-        specifier: workspace:*
-        version: link:../frontend
-      '@plasma-media/kiln-ir':
-        specifier: workspace:*
-        version: link:../ir
-      '@plasma-media/kiln-logic':
-        specifier: workspace:*
-        version: link:../logic
-    devDependencies:
-      '@solidjs/compiler':
-        specifier: 2.0.5
-        version: 2.0.5
+        version: link:../../core
 
-  packages/css-compiler: {}
-
-  packages/frontend:
+  targets/web:
     dependencies:
-      '@plasma-media/kiln-css-compiler':
+      '@plasma-media/kiln-core':
         specifier: workspace:*
-        version: link:../css-compiler
-      '@plasma-media/kiln-ir':
-        specifier: workspace:*
-        version: link:../ir
-      '@plasma-media/kiln-logic':
-        specifier: workspace:*
-        version: link:../logic
-      tsrs:
-        specifier: 7.1.0
-        version: 7.1.0
+        version: link:../../core
 
-  packages/ir: {}
-
-  packages/logic:
-    dependencies:
-      '@jridgewell/gen-mapping':
-        specifier: 0.3.13
-        version: 0.3.13
-      '@plasma-media/kiln-ir':
-        specifier: workspace:*
-        version: link:../ir
-    devDependencies:
-      '@plasma-media/kiln-runtime-web':
-        specifier: workspace:*
-        version: link:../runtime-web
-
-  packages/primitives: {}
-
-  packages/runtime-web:
+  targets/web/runtime:
     dependencies:
       '@tanstack/solid-query':
         specifier: 5.108.9
@@ -278,17 +284,11 @@ importers:
         specifier: 1.9.21
         version: 1.9.21
 
-  packages/test-harness:
-    devDependencies:
-      playwright:
-        specifier: 1.58.2
-        version: 1.58.2
-
-  packages/vite-plugin:
+  targets/web/vite-plugin:
     dependencies:
-      '@plasma-media/kiln':
+      '@plasma-media/kiln-core':
         specifier: workspace:*
-        version: link:../cli
+        version: link:../../../core
     devDependencies:
       vite:
         specifier: 8.4.5
