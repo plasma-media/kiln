@@ -264,6 +264,24 @@ test("KLOG0022 rejects async work in focus/lifecycle handlers and createEffect, 
   assert.match(k22Effect[0].message, /createEffect/);
 });
 
+test("timer component emits clearAll-on-unmount cleanup for DOM", context => {
+  const { source, config, out } = prepare(context);
+  writeFileSync(source, [
+    'import type { HomeProps as Props } from "@model/types";',
+    'import { Box, Button } from "@plasma-media/kiln";',
+    'export function Home(props: Props) {',
+    '  const id = setTimeout(() => {}, 700);',
+    '  clearTimeout(id);',
+    '  return <Box title={props.label}><Button title={props.label} /></Box>;',
+    '}',
+  ].join("\n"));
+  const res = build({ config, target: "dom", out });
+  assert.deepEqual(res.diagnostics, []);
+  const code = readFileSync(join(out, dom), "utf8");
+  assert.match(code, /createKilnTimers/);
+  assert.match(code, /onCleanup\(\(\) => __kiln_timers\.clearAll\(\)\)/);
+});
+
 test("diagnoses deprecated internal Kiln imports with KFR0006 and hint", context => {
   const { source, config, out } = prepare(context);
   writeFileSync(source, [

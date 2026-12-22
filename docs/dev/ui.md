@@ -21,6 +21,7 @@
 | `createSignal`, `flush` | Snapshot state, очередь updater-функций и синхронный планировщик эффектов Kiln | Solid 2 |
 | `createMemo`, `untrack` | `derivedStateOf` с транзитивным сбором зависимостей, чтение без наблюдения | Solid 2 |
 | `createEffect`, `onCleanup` | Планировщик Kiln поверх snapshot state, LIFO-очистка владельца и эффекта, `onCleanup` внутри `apply` игнорируется | Solid 2 |
+| `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval` | `rememberKilnTimers`: очистка при размонтировании, ошибка колбэка в ближайший `Errored` | `createKilnTimers` + `onCleanup(clearAll)` |
 | `Show`, `Switch`/`Match`, `For` | Области композиции; ключ по значению/selector, `:leaving`-присутствие; статический и рантайм `K201` | Управляющие компоненты Solid 2 |
 | `Loading`, `Errored` | Удержание прежнего содержимого (`keepPrevious`), граница ошибки с `reset` и очисткой по владельцу | Границы Solid 2 (`Loading`/`Errored`) |
 | `useQuery`, `useInfiniteQuery`, `useTranslation`, роутер | `rememberQuery`/`rememberInfiniteQuery`, сгенерированный `useTranslation(Key_*)`, `LocalKilnRouter` (`useNavigate`, `useBackHandler`, `useRouteContext`) | `@tanstack/solid-query` observers, `translations.mjs`, `createRouter` |
@@ -38,6 +39,18 @@
 => { … }}` и передавайте `signal` функциям логики. На Android обработчик
 выполняется в coroutine scope владельца. В DOM владелец отменяет активные
 `AbortController` при очистке. [Сценарий](../../fixtures/basic/src/screens/Trace.tsx).
+
+Таймеры (`setTimeout`/`setInterval`/`clearTimeout`/`clearInterval`) в компоненте
+принадлежат его экземпляру: при размонтировании все таймеры компонента
+отменяются, перезапуск эффекта таймер не отменяет (отменяет возвращённый
+`cleanup` из `apply`). `ms` нормализуется (NaN/отрицательное → 0, дробное
+усекается), колбэк никогда не синхронный даже при `0`, `clearTimeout`/
+`clearInterval` взаимозаменяемы и терпимы к неизвестным, повторным и `null` id.
+Исключение в колбэке уходит в ближайший `Errored` (как у асинхронного `onClick`),
+остальные таймеры продолжают работать. [`KLOG0022`](logic.md) запрещает
+асинхронные вызовы и `await` в `onFocus`/`onBlur`/`onLoad`/`onError` и в
+`apply`/`compute` `createEffect`; для асинхронной работы используйте
+асинхронный `onClick` или `setTimeout`.
 
 Привязка фокуса принимает ID контролов из графа экрана. На Android хост
 передаётся через `LocalKilnUiFocus`. В DOM оболочка создаёт `createDomFocus`

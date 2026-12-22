@@ -95,6 +95,21 @@ class KilnTimersTest {
         }
     }
 
+    @Test fun timerAtZeroFiresOnTickNotSynchronously() {
+        withManualTimers { clock ->
+            var fired = false
+            compose.setContent {
+                val timers = rememberKilnTimers()
+                timers.setTimeout({ fired = true }, 0.0)
+                BasicText("body")
+            }
+            compose.waitForIdle()
+            assertFalse("callback must not run synchronously at ms=0", fired)
+            clock.tick(0)
+            assertTrue(fired)
+        }
+    }
+
     @Test fun effectRestartCleanupCancelsPreviousTimer() {
         withManualTimers { clock ->
             val dep = mutableStateOf(0)

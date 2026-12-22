@@ -120,7 +120,7 @@ fun nextPage(p: Int): Int {
 | `KLOG0012` | Union без общего поля-дискриминанта с литеральными значениями (разрешены `T \| null`, литеральные объединения и discriminated unions) |
 | `KLOG0013` | `Date`, `new Date()`, `Date.parse` |
 | `KLOG0014` | Неподдержанные конструкции (`var`, `for..in`, `with`, `delete`, `in`, `arguments`, `yield`, `enum`, вычисляемые ключи, `RegExp`, `globalThis`, fallthrough в `switch`, `export *`, циклические импорты значений) |
-| `KLOG0015` | Неподдержанные вызовы (`sort()`/`toSorted()` без компаратора, `reduce()` без начального значения, нетипизированный `JSON.parse`, цепочки `Promise.then`/`.catch`/`.finally`, неподдержанные методы `Object`/`Promise`) |
+| `KLOG0015` | Неподдержанные вызовы (`sort()`/`toSorted()` без компаратора, `reduce()` без начального значения, нетипизированный `JSON.parse`, цепочки `Promise.then`/`.catch`/`.finally`, неподдержанные методы `Object`/`Promise`, таймеры со строковым колбэком, лишними аргументами или async-колбэком) |
 | `KLOG0016` | Неисчерпывающий `switch` по discriminated union или literal union |
 | `KLOG0017` | `return` внутри `finally` |
 | `KLOG0018` | Неподдержанные типы (`symbol`, `bigint`, несовместимые пересечения) |
