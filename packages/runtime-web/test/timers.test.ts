@@ -3,10 +3,14 @@ import assert from "node:assert/strict";
 import { createKilnTimers, kilnTimerMs } from "../src/logic.ts";
 
 describe("kilnTimerMs normalization", () => {
-  it("maps NaN and negative to 0 and truncates fractions", () => {
+  it("normalizes delays: non-finite, negative and over-cap to 0; truncates fractions", () => {
     assert.equal(kilnTimerMs(NaN), 0);
+    assert.equal(kilnTimerMs(Infinity), 0);
+    assert.equal(kilnTimerMs(-Infinity), 0);
     assert.equal(kilnTimerMs(-5), 0);
+    assert.equal(kilnTimerMs(2147483648), 0);
     assert.equal(kilnTimerMs(5.7), 5);
+    assert.equal(kilnTimerMs(2147483647), 2147483647);
     assert.equal(kilnTimerMs(0), 0);
     assert.equal(kilnTimerMs(700), 700);
   });

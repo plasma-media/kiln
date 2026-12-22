@@ -369,7 +369,11 @@ fun kilnResetTimerDispatcher() {
     customTimerDispatcher = null
 }
 
-internal fun kilnTimerMillis(ms: Double): Long = if (ms.isNaN() || ms < 0.0) 0L else ms.toLong()
+/** P1-3: общее правило задержки — не конечное число, отрицательное или > 2147483647 → 0; дробное усекается. */
+internal fun kilnTimerMillis(ms: Double): Long {
+    if (ms.isNaN() || ms.isInfinite() || ms < 0.0 || ms > 2147483647.0) return 0L
+    return ms.toLong()
+}
 
 /** P2-2: один счётчик id на все экземпляры [KilnTimers], чтобы id были уникальны на весь процесс. */
 private val kilnTimerIdCounter = AtomicLong(0)

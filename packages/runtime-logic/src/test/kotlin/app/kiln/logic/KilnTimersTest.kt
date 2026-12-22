@@ -50,6 +50,24 @@ class KilnTimersTest {
     }
 
     /**
+     * P1-3: правило задержки общее — не конечное число (NaN, ±Infinity), отрицательное или
+     * больше 2147483647 → 0; дробная часть отбрасывается. На текущем коде Infinity и >2^31-1
+     * не нормализуются (Infinity → Long.MAX_VALUE) → провал.
+     */
+    @Test
+    fun kilnTimerMillisNormalizesDelays() {
+        assertEquals(0L, kilnTimerMillis(Double.NaN))
+        assertEquals(0L, kilnTimerMillis(Double.POSITIVE_INFINITY))
+        assertEquals(0L, kilnTimerMillis(Double.NEGATIVE_INFINITY))
+        assertEquals(0L, kilnTimerMillis(-5.0))
+        assertEquals(0L, kilnTimerMillis(2147483648.0))
+        assertEquals(5L, kilnTimerMillis(5.7))
+        assertEquals(2147483647L, kilnTimerMillis(2147483647.0))
+        assertEquals(0L, kilnTimerMillis(0.0))
+        assertEquals(700L, kilnTimerMillis(700.0))
+    }
+
+    /**
      * P2-1: сработавший `setTimeout` удаляется из реестра до вызова колбэка, поэтому после
      * 1000 отработавших таймеров реестр пуст. На текущем коде записи остаются навсегда → провал.
      */

@@ -112,8 +112,10 @@ export function delay(ms: number, signal?: AbortSignal): Promise<void> {
 }
 
 /** Timer delay normalization shared by both targets: NaN/negative → 0, fraction truncated. */
+/** P1-3: общее правило задержки — не конечное число, отрицательное или > 2147483647 → 0; дробное усекается. */
 export function kilnTimerMs(ms: number): number {
-  return Number.isNaN(ms) || ms < 0 ? 0 : Math.trunc(ms);
+  if (!Number.isFinite(ms) || ms < 0 || ms > 2147483647) return 0;
+  return Math.trunc(ms);
 }
 
 export interface KilnTimers {
