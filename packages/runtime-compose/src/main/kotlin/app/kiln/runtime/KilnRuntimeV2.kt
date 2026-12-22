@@ -1,0 +1,791 @@
+package app.kiln.runtime
+
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import androidx.compose.animation.animateColor
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListPrefetchStrategy
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.LocalPinnableContainer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+
+val KilnEase: Easing = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1.0f)
+val KilnEaseIn: Easing = CubicBezierEasing(0.42f, 0.0f, 1.0f, 1.0f)
+val KilnEaseOut: Easing = CubicBezierEasing(0.0f, 0.0f, 0.58f, 1.0f)
+val KilnEaseInOut: Easing = CubicBezierEasing(0.42f, 0.0f, 0.58f, 1.0f)
+
+val LocalKilnFontFamily = staticCompositionLocalOf<FontFamily?> { null }
+val LocalKilnReducedMotion = compositionLocalOf { false }
+
+@Immutable
+data class KilnInheritedTextStyle(
+    val color: Color = Color(0xFFF4F3F8),
+    val fontSizeSp: Float = 16f,
+    val fontWeight: Int = 400,
+    val italic: Boolean = false,
+    val lineHeightSp: Float? = null,
+    val letterSpacingSp: Float = 0f,
+    val uppercase: Boolean = false,
+    val tabular: Boolean = false,
+)
+
+val LocalKilnTextStyle = compositionLocalOf { KilnInheritedTextStyle() }
+
+@Composable
+fun rememberKilnFontFamily(): FontFamily {
+    val inherited = LocalKilnFontFamily.current
+    if (inherited != null) return inherited
+    val assets = LocalContext.current.assets
+    return remember(assets) {
+        FontFamily(
+            Font("inter/inter_regular.ttf", assets, FontWeight.Normal),
+            Font("inter/inter_medium.ttf", assets, FontWeight.Medium),
+            Font("inter/inter_semibold.ttf", assets, FontWeight.SemiBold),
+            Font("inter/inter_bold.ttf", assets, FontWeight.Bold),
+        )
+    }
+}
+
+private val kilnCollapsibleWs = Regex("[ \\t\\r\\n\\u000c]+")
+private val kilnLineBreaks = Regex("\\r\\n?|\\n")
+
+fun kilnCollapseWhitespace(value: String, preLine: Boolean = false, uppercase: Boolean = false): String {
+    val collapsed = if (preLine) {
+        value.split(kilnLineBreaks).joinToString("\n") { it.replace(kilnCollapsibleWs, " ").trim(' ') }
+    } else {
+        value.replace(kilnCollapsibleWs, " ").trim(' ')
+    }
+    return if (uppercase) collapsed.uppercase() else collapsed
+}
+
+val KilnDefaultPlatformTextStyle = PlatformTextStyle(includeFontPadding = false)
+
+/**
+ * Non-inline restartable recomposition boundary.
+ * Isolates signal reads inside `<Show>`, `<Switch>`, `<For>`, or dynamic-class subtrees
+ * so state changes only recompose the affected branch instead of the enclosing screen.
+ */
+@Composable
+fun KilnScope(content: @Composable () -> Unit) {
+    content()
+}
+
+/**
+ * Screen-level host providing shared focus controller, virtual list registry,
+ * Inter 4.1 font family, shared LRU shadow bitmap cache, and reduced-motion flag.
+ */
+@Composable
+fun KilnScreenHost(content: @Composable () -> Unit) {
+    val existingHost = LocalKilnUiFocus.current
+    val existingRegistry = LocalKilnVirtualListRegistry.current
+    val existingShadowCache = LocalKilnShadowCache.current
+    val fontFamily = rememberKilnFontFamily()
+    val reduced = !android.animation.ValueAnimator.areAnimatorsEnabled()
+
+    val shadowCache = existingShadowCache ?: remember { KilnShadowCache(shared = true, maxEntries = 32) }.also {
+        DisposableEffect(it) { onDispose { it.clear() } }
+    }
+
+    if (existingHost != null) {
+        CompositionLocalProvider(
+            LocalKilnFontFamily provides fontFamily,
+            LocalKilnShadowCache provides shadowCache,
+            LocalKilnReducedMotion provides reduced,
+        ) {
+            Box(Modifier.kilnFocusHost(existingHost.controller)) {
+                content()
+            }
+        }
+        return
+    }
+
+    val focusManager = LocalFocusManager.current
+    val scope = rememberCoroutineScope()
+    val registry = existingRegistry ?: remember { KilnVirtualListRegistry() }
+    val host = remember(registry, scope) {
+        KilnUiFocus(registry = registry, scope = scope, clear = { focusManager.clearFocus() })
+    }
+    CompositionLocalProvider(
+        LocalKilnVirtualListRegistry provides registry,
+        LocalKilnUiFocus provides host,
+        LocalKilnFontFamily provides fontFamily,
+        LocalKilnShadowCache provides shadowCache,
+        LocalKilnReducedMotion provides reduced,
+    ) {
+        Box(Modifier.kilnFocusHost(host.controller)) {
+            content()
+        }
+    }
+}
+
+/**
+ * Declarative focus group registration (works both with a visual container and with `display: none`).
+ */
+@Composable
+fun KilnFocusGroupHost(
+    id: String?,
+    kind: String? = null,
+    targets: List<String>? = null,
+    left: String? = null,
+    right: String? = null,
+    up: String? = null,
+    down: String? = null,
+    entry: String? = null,
+    initialFocus: String? = null,
+    listId: String? = null,
+    outerListId: String? = null,
+    outerKey: String? = null,
+) {
+    val focusHost = LocalKilnUiFocus.current ?: return
+    val leaving = LocalKilnLeaving.current
+    if (leaving || id == null || targets == null) return
+    val focusKind = when (kind) {
+        "rail" -> FocusKind.Rail
+        "grid" -> FocusKind.Grid
+        "modal" -> FocusKind.Modal
+        "anchor" -> FocusKind.Anchor
+        "spatial" -> FocusKind.Spatial
+        else -> FocusKind.Shelf
+    }
+    val edges = remember(left, right, up, down) {
+        buildMap {
+            left?.let { put(FocusDirection.Left, it) }
+            right?.let { put(FocusDirection.Right, it) }
+            up?.let { put(FocusDirection.Up, it) }
+            down?.let { put(FocusDirection.Down, it) }
+        }
+    }
+    val group = remember(focusHost.controller.route, focusHost.controller.scope, focusKind, targets, edges, entry) {
+        FocusGroup(
+            route = focusHost.controller.route,
+            scope = focusHost.controller.scope ?: "page",
+            kind = focusKind,
+            targets = targets,
+            edges = edges,
+            entry = entry,
+        )
+    }
+    val binding = remember(listId, outerListId, outerKey) {
+        if (listId != null || outerListId != null) FocusGroupScrollBinding(listId, outerListId, outerKey) else null
+    }
+    DisposableEffect(focusHost, id, group, binding) {
+        focusHost.registerGroup(id, group, binding)
+        onDispose { focusHost.unregisterGroup(id) }
+    }
+    if (initialFocus != null) {
+        LaunchedEffect(focusHost, initialFocus, targets) {
+            var attempts = 0
+            while (attempts < 40) {
+                withFrameNanos { }
+                if (focusHost.claimInitialFocus(initialFocus)) break
+                attempts++
+            }
+        }
+    }
+}
+
+@Composable
+fun KilnModalOverlayEffect(id: String?, modal: Boolean) {
+    if (!modal || LocalKilnLeaving.current) return
+    val focusHost = LocalKilnUiFocus.current ?: return
+    val modalScope = id ?: remember { "modal-${Any().hashCode()}" }
+    DisposableEffect(focusHost, modalScope) {
+        focusHost.controller.open(modalScope, null)
+        onDispose { focusHost.controller.back() }
+    }
+}
+
+/**
+ * Interactive button modifier wiring Compose focus, KilnFocus target registration,
+ * nested virtual list focus tracking, keyboard OK activation, click, and semantics.
+ */
+@Composable
+fun Modifier.kilnButton(
+    id: String? = null,
+    disabled: Boolean = false,
+    title: String? = null,
+    ref: ((KilnElementRef) -> Unit)? = null,
+    interactionSource: MutableInteractionSource? = null,
+    onFocusChange: ((Boolean) -> Unit)? = null,
+    onFocus: (() -> Unit)? = null,
+    onBlur: (() -> Unit)? = null,
+    onClick: (() -> Unit)? = null,
+): Modifier {
+    val leaving = LocalKilnLeaving.current
+    val focusHost = LocalKilnUiFocus.current
+    val listRegistry = LocalKilnVirtualListRegistry.current
+    val listItemScope = LocalKilnVirtualListItem.current
+    val routeEntry = LocalKilnRouteEntry.current
+    val interactiveNode = !leaving && !disabled
+    val requester = remember { FocusRequester() }
+    val handle = remember(requester) { KilnElementRef(requester) }
+    val interaction = interactionSource ?: remember { MutableInteractionSource() }
+    val target = if (!leaving && id != null) focusHost?.targets?.get(id) else null
+
+    if (listRegistry != null && id != null) {
+        DisposableEffect(listRegistry, id, requester, interactiveNode) {
+            if (interactiveNode) listRegistry.focusRequesters[id] = requester
+            else listRegistry.focusRequesters.remove(id)
+            onDispose {
+                if (listRegistry.focusRequesters[id] === requester) listRegistry.focusRequesters.remove(id)
+            }
+        }
+    }
+    if (!leaving && ref != null) {
+        DisposableEffect(handle) { ref(handle); onDispose {} }
+    }
+
+    val latestOnFocus = rememberUpdatedState(onFocus)
+    val latestOnBlur = rememberUpdatedState(onBlur)
+    val latestOnFocusChange = rememberUpdatedState(onFocusChange)
+    val latestOnClick = rememberUpdatedState(onClick)
+    var wasFocused by remember { mutableStateOf(false) }
+
+    var mod = this
+    if (id != null) mod = mod.testTag(id)
+    if (title != null) mod = mod.semantics { contentDescription = title }
+    if (leaving) return mod
+
+    if (interactiveNode) {
+        mod = mod.hoverable(interaction, enabled = true)
+    }
+    mod = mod.onFocusChanged { state ->
+        val next = state.isFocused
+        if (next != wasFocused) {
+            wasFocused = next
+            latestOnFocusChange.value?.invoke(next)
+            if (next) {
+                if (id != null && listRegistry != null && routeEntry != null && listItemScope?.parent != null) {
+                    listRegistry.recordNestedFocus(
+                        routeEntry.id,
+                        NestedVirtualFocusTarget(
+                            outerListId = listItemScope.parent.listId,
+                            rowKey = listItemScope.parent.itemKey,
+                            innerListId = listItemScope.listId,
+                            itemKey = listItemScope.itemKey,
+                            targetId = id,
+                        ),
+                    )
+                }
+                latestOnFocus.value?.invoke()
+            } else {
+                latestOnBlur.value?.invoke()
+            }
+        }
+    }.focusRequester(requester)
+
+    return if (focusHost != null && target != null) {
+        SideEffect {
+            focusHost.update(target.copy(disabled = disabled, leaving = false))
+            val click = latestOnClick.value
+            if (click == null) focusHost.actions.remove(target.id) else focusHost.actions[target.id] = click
+        }
+        DisposableEffect(focusHost, target.id) { onDispose { focusHost.actions.remove(target.id) } }
+        mod.kilnFocusTarget(focusHost.controller, target.id, requester).semantics {
+            role = Role.Button
+            onClick { if (disabled) false else { focusHost.actions[target.id]?.invoke(); true } }
+        }
+    } else {
+        mod
+            .onKeyEvent { event ->
+                if (event.type == KeyEventType.KeyUp &&
+                    (event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.NumPadEnter) &&
+                    !disabled
+                ) {
+                    latestOnClick.value?.invoke()
+                    true
+                } else false
+            }
+            .focusable(enabled = !disabled, interactionSource = interaction)
+            .clickable(interaction, null, enabled = !disabled, role = Role.Button) {
+                latestOnClick.value?.invoke()
+            }
+    }
+}
+
+@Composable
+fun KilnLoading(
+    whenLoading: Boolean,
+    keepPrevious: Boolean = true,
+    fallback: @Composable () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    var hasLoaded by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) { onDispose { hasLoaded = false } }
+    val showContent = !whenLoading || (keepPrevious && hasLoaded)
+    if (showContent) {
+        content()
+        if (!whenLoading) hasLoaded = true
+    } else {
+        fallback()
+    }
+}
+
+@Composable
+fun KilnErrored(
+    error: String? = null,
+    onReset: (() -> Unit)? = null,
+    fallback: @Composable (String, () -> Unit) -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val boundary = remember { KilnErrorBoundaryState() }
+    var dismissedPropError by remember { mutableStateOf<String?>(null) }
+    if (error != dismissedPropError && error == null) dismissedPropError = null
+    DisposableEffect(boundary) { onDispose { boundary.caughtError = null } }
+    val effectiveError = boundary.caughtError ?: error?.takeIf { it != dismissedPropError }
+    if (effectiveError != null) {
+        val reset: () -> Unit = {
+            if (error != null) dismissedPropError = error
+            boundary.reset()
+            onReset?.invoke()
+        }
+        fallback(effectiveError, reset)
+    } else {
+        CompositionLocalProvider(LocalKilnErrorBoundary provides boundary) {
+            val prev = activeErrorBoundary.get()
+            activeErrorBoundary.set(boundary)
+            key(boundary.resetEpoch) { content() }
+            activeErrorBoundary.set(prev)
+        }
+    }
+}
+
+@Composable
+fun <T> KilnFor(
+    items: List<T>?,
+    selector: (T, Double) -> Any?,
+    fallback: @Composable () -> Unit = {},
+    content: @Composable (() -> T, () -> Double) -> Unit,
+) {
+    if (items.isNullOrEmpty()) {
+        fallback()
+        return
+    }
+    val keys = items.mapIndexed { index, item -> selector(item, index.toDouble()) }
+    if (keys.toSet().size != keys.size) {
+        SideEffect { android.util.Log.e("Kiln", "K201: duplicate list key") }
+        fallback()
+        return
+    }
+    items.forEachIndexed { index, item ->
+        key(keys[index]) {
+            val current = rememberUpdatedState(item)
+            val position = rememberUpdatedState(index.toDouble())
+            content({ current.value }, { position.value })
+        }
+    }
+}
+
+@Composable
+fun KilnShowPresence(
+    visible: Boolean,
+    exitDurationMs: Long,
+    fallback: @Composable () -> Unit = {},
+    content: @Composable () -> Unit,
+) {
+    val reduced = LocalKilnReducedMotion.current
+    var keepLeaving by remember { mutableStateOf(false) }
+    var wasVisible by remember { mutableStateOf(visible) }
+
+    if (visible) {
+        wasVisible = true
+        keepLeaving = false
+    } else if (wasVisible && !reduced && exitDurationMs > 0L) {
+        wasVisible = false
+        keepLeaving = true
+    } else if (wasVisible) {
+        wasVisible = false
+        keepLeaving = false
+    }
+
+    LaunchedEffect(keepLeaving, exitDurationMs, reduced) {
+        if (keepLeaving) {
+            if (reduced || exitDurationMs <= 0L) {
+                keepLeaving = false
+            } else {
+                delay(exitDurationMs.coerceAtLeast(1L))
+                keepLeaving = false
+            }
+        }
+    }
+
+    when {
+        visible -> content()
+        keepLeaving -> CompositionLocalProvider(LocalKilnLeaving provides true) {
+            content()
+        }
+        else -> fallback()
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun <T> KilnVirtualList(
+    items: List<T>?,
+    keyed: (T) -> Any?,
+    contentType: ((T) -> String)? = null,
+    direction: String? = null,
+    itemSize: Double? = null,
+    estimatedItemSize: Double? = null,
+    overscan: Double? = null,
+    prefetch: Double? = null,
+    anchorKey: Any? = null,
+    onAnchorChange: ((String, Double) -> Unit)? = null,
+    onReachEnd: (() -> Unit)? = null,
+    onVisibleKeys: ((MutableList<String>) -> Unit)? = null,
+    id: String? = null,
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    itemSpacing: Dp = 0.dp,
+    fallback: @Composable () -> Unit = {},
+    content: @Composable (() -> T, () -> Double) -> Unit,
+) {
+    val list = items.orEmpty()
+    if (list.isEmpty()) {
+        fallback()
+        return
+    }
+    val (keys, duplicate) = remember(list) { checkDuplicateVirtualKeys(list, keyed) }
+    if (duplicate != null) {
+        SideEffect { android.util.Log.e("Kiln", "K201: duplicate list key \"$duplicate\"") }
+        fallback()
+        return
+    }
+
+    val prefetchCount = (prefetch?.toInt() ?: overscan?.toInt() ?: 2).coerceAtLeast(0)
+    val strategy = remember(prefetchCount) { LazyListPrefetchStrategy(nestedPrefetchItemCount = prefetchCount) }
+    val initialIndex = remember(anchorKey) {
+        val wanted = anchorKey?.toString()
+        if (wanted != null) keys.indexOf(wanted).coerceAtLeast(0) else 0
+    }
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex, prefetchStrategy = strategy)
+    val tracker = remember { KilnVirtualAnchorTracker() }
+    var activeFocusKey by remember { mutableStateOf<String?>(null) }
+    val latestKeys by rememberUpdatedState(keys)
+    val latestOnAnchorChange by rememberUpdatedState(onAnchorChange)
+    val latestOnReachEnd by rememberUpdatedState(onReachEnd)
+    val latestOnVisibleKeys by rememberUpdatedState(onVisibleKeys)
+    var reachEndTriggeredForSize by remember { mutableStateOf(-1) }
+
+    val registry = LocalKilnVirtualListRegistry.current
+    val parentItemScope = LocalKilnVirtualListItem.current
+    if (registry != null && id != null) {
+        DisposableEffect(registry, id, listState) {
+            registry.lists[id] = KilnVirtualListRegistry.Entry(
+                state = listState,
+                keys = { latestKeys },
+                setActiveKey = { activeFocusKey = it },
+            )
+            onDispose { registry.lists.remove(id) }
+        }
+    }
+
+    LaunchedEffect(keys) {
+        val target = tracker.relocate(keys)
+        if (target != null) {
+            listState.scrollToItem(target.first, target.second)
+        }
+    }
+
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val visibleIndices = info.visibleItemsInfo.map { it.index }
+            Triple(
+                listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset,
+                visibleIndices,
+                info.totalItemsCount,
+            )
+        }.distinctUntilChanged().collect { (first, visibleIndices, total) ->
+            val currentKeys = latestKeys
+            if (currentKeys.isNotEmpty()) {
+                tracker.recordPosition(currentKeys, first.first, first.second)
+                tracker.anchorKey?.let { ak ->
+                    latestOnAnchorChange?.invoke(ak, first.second.toDouble())
+                }
+                val visibleKeyList = visibleIndices.mapNotNull { currentKeys.getOrNull(it) }
+                val mounted = if (activeFocusKey != null && activeFocusKey in currentKeys && activeFocusKey !in visibleKeyList) {
+                    visibleKeyList + activeFocusKey!!
+                } else visibleKeyList
+                latestOnVisibleKeys?.invoke(mounted.toMutableList())
+
+                val lastVisible = visibleIndices.maxOrNull() ?: -1
+                val threshold = (total - 1 - prefetchCount.coerceAtLeast(1)).coerceAtLeast(0)
+                if (total > 0 && lastVisible >= threshold && reachEndTriggeredForSize != total) {
+                    reachEndTriggeredForSize = total
+                    latestOnReachEnd?.invoke()
+                }
+            }
+        }
+    }
+
+    val listModifier = if (id != null) modifier.testTag(id) else modifier
+    val horizontal = direction == "horizontal"
+    if (horizontal) {
+        LazyRow(
+            state = listState,
+            modifier = listModifier,
+            contentPadding = contentPadding,
+            horizontalArrangement = Arrangement.spacedBy(itemSpacing),
+        ) {
+            itemsIndexed(
+                items = list,
+                key = { index, _ -> keys[index] },
+                contentType = { _, item -> contentType?.invoke(item) ?: "default" },
+            ) { index, item ->
+                KilnVirtualListItemWrapper(id, keys[index], parentItemScope, { activeFocusKey = it }) {
+                    val currentItem = rememberUpdatedState(item)
+                    val currentIndex = rememberUpdatedState(index.toDouble())
+                    content({ currentItem.value }, { currentIndex.value })
+                }
+            }
+        }
+    } else {
+        LazyColumn(
+            state = listState,
+            modifier = listModifier,
+            contentPadding = contentPadding,
+            verticalArrangement = Arrangement.spacedBy(itemSpacing),
+        ) {
+            itemsIndexed(
+                items = list,
+                key = { index, _ -> keys[index] },
+                contentType = { _, item -> contentType?.invoke(item) ?: "default" },
+            ) { index, item ->
+                KilnVirtualListItemWrapper(id, keys[index], parentItemScope, { activeFocusKey = it }) {
+                    val currentItem = rememberUpdatedState(item)
+                    val currentIndex = rememberUpdatedState(index.toDouble())
+                    content({ currentItem.value }, { currentIndex.value })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KilnVirtualListItemWrapper(
+    listId: String?,
+    itemKey: String,
+    parentScope: VirtualListItemScope?,
+    onActiveKey: (String) -> Unit,
+    content: @Composable () -> Unit,
+) {
+    var itemFocused by remember(itemKey) { mutableStateOf(false) }
+    val pinnable = LocalPinnableContainer.current
+    DisposableEffect(itemFocused, pinnable) {
+        val handle = if (itemFocused) pinnable?.pin() else null
+        onDispose { handle?.release() }
+    }
+    val itemScope = remember(listId, itemKey, parentScope) {
+        if (listId != null) VirtualListItemScope(listId, itemKey, parentScope) else parentScope
+    }
+    Box(Modifier.onFocusChanged { state ->
+        itemFocused = state.hasFocus
+        if (state.hasFocus) onActiveKey(itemKey)
+    }) {
+        CompositionLocalProvider(LocalKilnVirtualListItem provides itemScope) {
+            content()
+        }
+    }
+}
+
+fun Modifier.kilnMaskImage(mask: KilnGradient.Linear): Modifier = this
+    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+    .drawWithCache {
+        val maskBrush = KilnBackground(gradient = mask).brush(size, density)?.second
+        onDrawWithContent {
+            drawContent()
+            if (maskBrush != null) {
+                drawRect(brush = maskBrush, blendMode = BlendMode.DstIn)
+            }
+        }
+    }
+
+fun Modifier.kilnFilter(filters: List<KilnFilter>): Modifier {
+    if (filters.isEmpty()) return this
+    return this.drawWithCache {
+        val matrix = filters.fold(ColorMatrix()) { result, effect ->
+            val amount = effect.amount
+            val next = when (effect) {
+                is KilnFilter.Brightness -> ColorMatrix().apply { setScale(amount, amount, amount, 1f) }
+                is KilnFilter.Saturate -> ColorMatrix(floatArrayOf(
+                    .213f + .787f * amount, .715f - .715f * amount, .072f - .072f * amount, 0f, 0f,
+                    .213f - .213f * amount, .715f + .285f * amount, .072f - .072f * amount, 0f, 0f,
+                    .213f - .213f * amount, .715f - .715f * amount, .072f + .928f * amount, 0f, 0f,
+                    0f, 0f, 0f, 1f, 0f,
+                ))
+            }
+            result.apply { postConcat(next) }
+        }
+        val paint = android.graphics.Paint().apply { colorFilter = ColorMatrixColorFilter(matrix) }
+        onDrawWithContent {
+            drawIntoCanvas { canvas ->
+                val native = canvas.nativeCanvas
+                val restore = native.saveLayer(null, paint)
+                try {
+                    drawContent()
+                } finally {
+                    native.restoreToCount(restore)
+                }
+            }
+        }
+    }
+}
+
+fun Modifier.kilnClipPolygon(points: List<KilnPosition>): Modifier {
+    if (points.isEmpty()) return this
+    return this.drawWithCache {
+        fun coordinate(length: LayoutLength, extent: Float) =
+            (length.resolve(extent.toDouble() / density)!! * density).toFloat()
+        val path = android.graphics.Path().apply {
+            for ((index, point) in points.withIndex()) {
+                val x = coordinate(point.x, size.width)
+                val y = coordinate(point.y, size.height)
+                if (index == 0) moveTo(x, y) else lineTo(x, y)
+            }
+            close()
+        }
+        onDrawWithContent {
+            drawIntoCanvas { canvas ->
+                val native = canvas.nativeCanvas
+                val restore = native.save()
+                try {
+                    native.clipPath(path)
+                    drawContent()
+                } finally {
+                    native.restoreToCount(restore)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun rememberKilnInfiniteColorKeyframes(
+    durationMs: Int,
+    easing: Easing = KilnEaseInOut,
+    reduced: Boolean = LocalKilnReducedMotion.current,
+    fallback: Color,
+    vararg stops: Pair<Float, Color>,
+): State<Color> {
+    if (reduced || durationMs <= 0 || stops.isEmpty()) {
+        return remember(fallback) { mutableStateOf(fallback) }
+    }
+    val transition = rememberInfiniteTransition(label = "kiln-color-kf")
+    val initial = stops.first().second
+    val target = stops.last().second
+    return transition.animateColor(
+        initialValue = initial,
+        targetValue = target,
+        animationSpec = infiniteRepeatable(
+            animation = keyframes {
+                durationMillis = durationMs
+                for ((fraction, color) in stops) {
+                    color at (fraction * durationMs).toInt() using easing
+                }
+            },
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "kiln-color",
+    )
+}
+
+@Composable
+fun rememberKilnInfiniteFloatKeyframes(
+    durationMs: Int,
+    easing: Easing = LinearEasing,
+    reduced: Boolean = LocalKilnReducedMotion.current,
+    fallback: Float,
+    vararg stops: Pair<Float, Float>,
+): State<Float> {
+    if (reduced || durationMs <= 0 || stops.isEmpty()) {
+        return remember(fallback) { mutableStateOf(fallback) }
+    }
+    val transition = rememberInfiniteTransition(label = "kiln-float-kf")
+    val initial = stops.first().second
+    val target = stops.last().second
+    return transition.animateFloat(
+        initialValue = initial,
+        targetValue = target,
+        animationSpec = infiniteRepeatable(
+            animation = keyframes {
+                durationMillis = durationMs
+                for ((fraction, value) in stops) {
+                    value at (fraction * durationMs).toInt() using easing
+                }
+            },
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "kiln-float",
+    )
+}

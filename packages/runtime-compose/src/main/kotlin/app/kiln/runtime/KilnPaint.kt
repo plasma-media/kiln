@@ -1,5 +1,9 @@
 package app.kiln.runtime
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
@@ -198,16 +202,25 @@ internal data class ShadowCacheKey(
     val density: Float,
 )
 
-internal class KilnShadowCache {
-    private val entries = LinkedHashMap<ShadowCacheKey, CachedShadow>()
+class KilnShadowCache internal constructor(
+    internal val shared: Boolean = false,
+    private val maxEntries: Int = 32,
+) {
+    private val entries = LinkedHashMap<ShadowCacheKey, CachedShadow>(16, 0.75f, true)
 
-    fun get(key: ShadowCacheKey): CachedShadow? = entries[key]
+    internal fun get(key: ShadowCacheKey): CachedShadow? = entries[key]
 
-    fun put(key: ShadowCacheKey, shadow: CachedShadow) {
+    internal fun put(key: ShadowCacheKey, shadow: CachedShadow) {
         entries.put(key, shadow)?.recycle()
+        if (shared && entries.size > maxEntries) {
+            val eldest = entries.entries.iterator().next()
+            eldest.value.recycle()
+            entries.remove(eldest.key)
+        }
     }
 
-    fun retainOnly(keys: Set<ShadowCacheKey>) {
+    internal fun retainOnly(keys: Set<ShadowCacheKey>) {
+        if (shared) return
         val iterator = entries.entries.iterator()
         while (iterator.hasNext()) {
             val (key, value) = iterator.next()
@@ -221,6 +234,174 @@ internal class KilnShadowCache {
     fun clear() {
         entries.values.forEach(CachedShadow::recycle)
         entries.clear()
+    }
+}
+
+val LocalKilnShadowCache = compositionLocalOf<KilnShadowCache?> { null }
+
+@Composable
+fun rememberKilnShadowCache(): KilnShadowCache {
+    val inherited = LocalKilnShadowCache.current
+    if (inherited != null) return inherited
+    val local = remember { KilnShadowCache(shared = false) }
+    DisposableEffect(local) { onDispose { local.clear() } }
+    return local
+}
+
+fun Modifier.kilnBoxShadow(
+    shadows: List<KilnShadow>,
+    corners: KilnCorners = KilnCorners(LayoutLength()),
+    borderWidths: LayoutEdges<Double> = LayoutEdges(0.0),
+    shadowCache: KilnShadowCache? = null,
+): Modifier {
+    if (shadows.isEmpty()) return this
+    return this.drawWithCache {
+        val bounds = Rect(Offset.Zero, size)
+        val outer = corners.resolve(bounds, density)
+        val edges = borderWidths.toPixels(density)
+        val inner = outer.inset(edges)
+        val outline = Path().apply { addRoundRect(outer) }
+        val innerOutline = Path().apply { addRoundRect(inner) }
+        val nextKeys = LinkedHashSet<ShadowCacheKey>()
+        val shadowLayers = shadows.asReversed().map { shadow ->
+            val base = if (shadow.inset) inner else outer
+            val spread = (if (shadow.inset) shadow.spread else -shadow.spread) * density
+            val expanded = base.inset(LayoutEdges(spread))
+            val key = ShadowCacheKey(shadow, base, expanded, density)
+            nextKeys += key
+            shadowCache?.get(key) ?: run {
+                val blurPad = if (shadow.blur > 0f) ceil(shadow.blur * density * 2 + 1) else 1f
+                val path = Path().apply {
+                    if (shadow.inset) {
+                        val dx = shadow.x * density
+                        val dy = shadow.y * density
+                        addRect(
+                            Rect(
+                                inner.left - dx - blurPad,
+                                inner.top - dy - blurPad,
+                                inner.right - dx + blurPad,
+                                inner.bottom - dy + blurPad,
+                            ),
+                        )
+                        fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
+                    }
+                    addRoundRect(expanded)
+                }
+                val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    color = shadow.color.toArgb()
+                    if (shadow.blur > 0f) maskFilter = android.graphics.BlurMaskFilter(
+                        shadow.blur * density / 2 * 1.7320508f, android.graphics.BlurMaskFilter.Blur.NORMAL,
+                    )
+                }
+                CachedShadow(shadow, path.asAndroidPath(), paint, density).also {
+                    shadowCache?.put(key, it)
+                }
+            }
+        }
+        shadowCache?.retainOnly(nextKeys)
+        val hasOuter = shadowLayers.any { !it.shadow.inset }
+        val hasInset = shadowLayers.any { it.shadow.inset }
+        fun androidx.compose.ui.graphics.drawscope.DrawScope.drawShadows(inset: Boolean) {
+            for (layer in shadowLayers) {
+                val shadow = layer.shadow
+                if (shadow.inset != inset) continue
+                clipPath(if (inset) innerOutline else outline, if (inset) ClipOp.Intersect else ClipOp.Difference) {
+                    drawIntoCanvas {
+                        val canvas = it.nativeCanvas
+                        val restore = canvas.save()
+                        canvas.translate(shadow.x * density, shadow.y * density)
+                        layer.draw(canvas)
+                        canvas.restoreToCount(restore)
+                    }
+                }
+            }
+        }
+        onDrawWithContent {
+            if (hasOuter) drawShadows(false)
+            drawContent()
+            if (hasInset) drawShadows(true)
+        }
+    }
+}
+
+fun Modifier.kilnBorder(
+    widths: LayoutEdges<Double>,
+    borders: LayoutEdges<KilnBorder>,
+    corners: KilnCorners = KilnCorners(LayoutLength()),
+): Modifier {
+    if (widths.top == 0.0 && widths.right == 0.0 && widths.bottom == 0.0 && widths.left == 0.0) return this
+    return this.drawWithCache {
+        val bounds = Rect(Offset.Zero, size)
+        val outer = corners.resolve(bounds, density)
+        val edges = widths.toPixels(density)
+        val inner = outer.inset(edges)
+        val outline = Path().apply { addRoundRect(outer) }
+        val innerOutline = Path().apply { addRoundRect(inner) }
+        val sides = listOf(
+            side(outer.topLeft, outer.topRight, inner.topRight, inner.topLeft, edges.top, borders.top),
+            side(outer.topRight, outer.bottomRight, inner.bottomRight, inner.topRight, edges.right, borders.right),
+            side(outer.bottomRight, outer.bottomLeft, inner.bottomLeft, inner.bottomRight, edges.bottom, borders.bottom),
+            side(outer.bottomLeft, outer.topLeft, inner.topLeft, inner.bottomLeft, edges.left, borders.left),
+        )
+        onDrawWithContent {
+            drawContent()
+            clipPath(innerOutline, ClipOp.Difference) {
+                for ((segment, width, paint, start, end) in sides) {
+                    if (width <= 0f || paint.color.alpha == 0f) continue
+                    if (paint.style == KilnBorderStyle.Solid) clipPath(segment) { drawPath(outline, paint.color) }
+                    else clipPath(outline) {
+                        clipPath(segment) {
+                            val dash = width * 3
+                            drawLine(
+                                paint.color, start, end, width * 2,
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash)),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fun Modifier.kilnBackgroundLayers(
+    backgrounds: List<KilnBackground>,
+    corners: KilnCorners = KilnCorners(LayoutLength()),
+): Modifier {
+    if (backgrounds.isEmpty()) return this
+    return this.drawWithCache {
+        val bounds = Rect(Offset.Zero, size)
+        val outer = corners.resolve(bounds, density)
+        val outline = Path().apply { addRoundRect(outer) }
+        val layers = backgrounds.asReversed().mapNotNull { layer ->
+            val (origin, brush) = layer.brush(size, density) ?: return@mapNotNull null
+            fun resolve(value: LayoutLength?, axis: Float) = value?.resolve(axis.toDouble() / density)
+                ?.times(density)?.toFloat() ?: axis
+            val tile = Size(resolve(layer.width, size.width), resolve(layer.height, size.height))
+            Triple(origin, brush, tile to layer.repeat)
+        }
+        onDrawBehind {
+            if (layers.isNotEmpty()) clipPath(outline) {
+                for ((origin, brush, sizeAndRepeat) in layers) {
+                    val (tile, repeat) = sizeAndRepeat
+                    fun aligned(offset: Float, width: Float): Float =
+                        if (repeat) ((offset % width) + width) % width - width else offset
+                    var x = aligned(origin.x, tile.width)
+                    do {
+                        var y = aligned(origin.y, tile.height)
+                        do {
+                            translate(x, y) { drawRect(brush, size = tile) }
+                            val next = y + tile.height
+                            if (next <= y) break
+                            y = next
+                        } while (repeat && y < size.height)
+                        val next = x + tile.width
+                        if (next <= x) break
+                        x = next
+                    } while (repeat && x < size.width)
+                }
+            }
+        }
     }
 }
 
