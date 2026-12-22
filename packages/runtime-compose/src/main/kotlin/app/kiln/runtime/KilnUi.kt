@@ -128,6 +128,7 @@ class KilnUiFocus(
             } else null
         },
         onTargetRequest = { targetId -> scrollToTarget(targetId) },
+        autoPlace = registry != null,
     )
 
     internal fun registerGroup(
@@ -161,11 +162,14 @@ class KilnUiFocus(
     }
 
     internal fun claimInitialFocus(targetId: String): Boolean {
-        if (initialFocusClaimed || controller.focus != null) return false
-        if (!controller.usable(targetId)) return false
-        initialFocusClaimed = true
+        if (initialFocusClaimed) return true
+        if (!controller.usable(targetId, live = true)) return false
         controller.request(targetId)
-        return true
+        if (controller.focus == targetId) {
+            initialFocusClaimed = true
+            return true
+        }
+        return false
     }
 }
 
@@ -436,7 +440,6 @@ fun kilnUiNode(
                         var attempts = 0
                         while (attempts < 40) {
                             withFrameNanos { }
-                            if (focusHost.controller.focus != null) break
                             if (focusHost.claimInitialFocus(initialFocus)) break
                             attempts++
                         }

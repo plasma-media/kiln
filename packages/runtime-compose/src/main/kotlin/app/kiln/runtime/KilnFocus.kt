@@ -45,6 +45,7 @@ class KilnFocus(
     private val activate: (String, Boolean) -> Unit = { _, _ -> },
     private val materialize: (FocusRequest, Int) -> (() -> Unit)? = { _, _ -> null },
     private val onTargetRequest: ((String) -> Unit)? = null,
+    internal val autoPlace: Boolean = false,
 ) {
     val groups: MutableMap<String, FocusGroup> = groups.toMutableMap()
     private val targets = targets.associateBy { it.id }.toMutableMap()
@@ -62,7 +63,7 @@ class KilnFocus(
         private set
     var modality by mutableStateOf(FocusModality.Dpad)
         private set
-    var pending: FocusRequest? = null
+    var pending by mutableStateOf<FocusRequest?>(null)
         private set
     private var waitingPosition: FocusPosition? = null
     private var stopMaterialization: (() -> Unit)? = null
@@ -110,10 +111,6 @@ class KilnFocus(
         require(id in targets) { "Unknown focus target: $id" }
         check(id !in mounted) { "KFOC0001: $id" }
         mounted[id] = request
-        val pendingReq = pending
-        if (pendingReq != null && pendingReq.target == id && usable(id, true)) {
-            placed(pendingReq)
-        }
         return {
             if (mounted.remove(id) != null) {
                 if (active == id) cancelPress()
