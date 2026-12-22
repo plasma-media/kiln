@@ -379,7 +379,7 @@ internal fun kilnTimerMillis(ms: Double): Long = if (ms.isNaN() || ms < 0.0) 0L 
  */
 class KilnTimers(
     private val scope: CoroutineScope,
-    private val onError: ((String) -> Unit)? = null,
+    private val onError: ((Throwable) -> Unit)? = null,
 ) {
     private val nextId = AtomicLong(0)
     private val jobs = ConcurrentHashMap<Long, Job>()
@@ -428,7 +428,7 @@ class KilnTimers(
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
             val sink = onError
-            if (sink != null) sink(error.message ?: error.toString()) else throw error
+            if (sink != null) sink(error) else throw error
         }
     }
 }

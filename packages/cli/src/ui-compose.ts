@@ -358,6 +358,23 @@ const scrollCache = new WeakMap<UiModule[], Map<string, boolean>>();
  * Whether a subtree scrolls along `axis` without a size of its own. Compose rejects such a child
  * (`Scroll`, `VirtualList`) inside unbounded constraints, so no ancestor may lift its bound.
  */
+const TIMER_BUILTINS = new Set(["setTimeout", "setInterval", "clearTimeout", "clearInterval"]);
+
+/** Whether the component's own IR (setup + body tree) contains a global timer call. */
+function componentUsesTimers(component: UiComponent): boolean {
+  let found = false;
+  const walk = (value: unknown): void => {
+    if (found || !value || typeof value !== "object") return;
+    if (Array.isArray(value)) { value.forEach(walk); return; }
+    const obj = value as Record<string, unknown>;
+    if (obj.kind === "call" && typeof obj.builtin === "string" && TIMER_BUILTINS.has(obj.builtin)) { found = true; return; }
+    Object.values(obj).forEach(walk);
+  };
+  walk(component.setup);
+  walk(component.body);
+  return found;
+}
+
 function needsBound(
   value: unknown,
   axis: Axis,
@@ -3080,6 +3097,9 @@ export function emitComposeUi(
       }
       mediaKt = new Map();
       declareMedia(mediaConditionsOf(component, styles, compMeta), "    ");
+      if (componentUsesTimers(component)) {
+        line("    ", "val __kiln_timers = rememberKilnTimers()");
+      }
       runSetup(component.setup, "    ");
       emitting = component;
       emitNode(component.body, "    ", defaultRootContext(), {

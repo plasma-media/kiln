@@ -13,6 +13,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshots.Snapshot
 import app.kiln.logic.KilnAbortController
 import app.kiln.logic.KilnAbortSignal
+import app.kiln.logic.KilnTimers
 import app.kiln.logic.kilnWithOwnerScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
@@ -388,4 +389,25 @@ fun kilnUiAsyncHandler(action: suspend (KilnAbortSignal) -> Unit): () -> Unit {
             }
         }
     }
+}
+
+/**
+ * Per-component-instance timer registry: timers belong to the component and are all
+ * cancelled when it unmounts. Callback exceptions go to the nearest error boundary,
+ * like [kilnUiAsyncHandler]; effect restart does not cancel timers (the returned cleanup does).
+ */
+@Composable
+fun rememberKilnTimers(): KilnTimers {
+    val scope = rememberCoroutineScope()
+    val errorBoundary = rememberUpdatedState(LocalKilnErrorBoundary.current)
+    val timers = remember {
+        KilnTimers(scope) { error ->
+            val sink = errorBoundary.value
+            if (sink != null) sink.report(error.message ?: error.toString()) else throw error
+        }
+    }
+    DisposableEffect(timers) {
+        onDispose { timers.clearAll() }
+    }
+    return timers
 }
