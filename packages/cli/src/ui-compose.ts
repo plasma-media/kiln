@@ -534,8 +534,7 @@ export function emitComposeUi(
       if (existing) return existing;
       const name = `__kiln_${prefix}_${hoistedDecls.length + 1}`;
       hoistedExprToName.set(key, name);
-      const optIn = prefix === "flexCfg" ? "@OptIn(ExperimentalFlexBoxApi::class) " : "";
-      hoistedDecls.push(`${optIn}private val ${name} = ${expr}`);
+      hoistedDecls.push(`private val ${name} = ${expr}`);
       return name;
     };
 
@@ -1856,10 +1855,11 @@ export function emitComposeUi(
           : hAl === "center" ? "Alignment.TopCenter"
             : vAl === "center" ? "Alignment.CenterStart"
               : "Alignment.TopStart";
+        const singleLineBtn = s.text.maxLines === null && !s.text.preLine;
         const btArgs = [
           `text = ${titleExprVal}`,
           `style = kilnMergeTextStyle(${tsConst}, explicitColor = ${s.text.hasExplicitColor}, explicitSize = ${s.text.hasExplicitFontSize})`,
-          ...(s.text.nowrap ? ["softWrap = false"] : []),
+          ...(s.text.nowrap || singleLineBtn ? ["softWrap = false", "maxLines = 1"] : []),
           ...(s.text.ellipsis ? ["overflow = TextOverflow.Ellipsis"] : s.overflowHidden ? ["overflow = TextOverflow.Clip"] : []),
         ];
         line(bodyIndent, `Box(modifier = ${paddedMod}, contentAlignment = ${boxAlign}) {`, node.span);
@@ -2168,10 +2168,7 @@ export function emitComposeUi(
         line("", "}");
       }
 
-      // Check whether this component might emit FlexBox so we attach @OptIn(ExperimentalFlexBoxApi::class) on Compose 1.12.1
-      // (removed cleanly when KILN-11 merges Compose 1.13.1)
       componentUsesFlexBox = false;
-      line("", "@OptIn(ExperimentalFlexBoxApi::class)");
       line("", "@Composable");
       line("", `internal fun Ui_${name}(${paramList(true)}) {`, component.span);
       for (const prop of component.props) {

@@ -46,7 +46,6 @@ import androidx.compose.ui.unit.sp
 fun Screen_Home(label: String, count: Double? = null) {
     KilnScreenHost { Ui_Home(label = label, count = count) }
 }
-@OptIn(ExperimentalFlexBoxApi::class)
 @Composable
 internal fun Ui_Home(label: String, count: Double? = null, modifier: Modifier = Modifier) {
     val __kiln_state_label = rememberUpdatedState(label)
@@ -66,10 +65,10 @@ internal fun Ui_Home(label: String, count: Double? = null, modifier: Modifier = 
     FlexBox(modifier = modifier.width(__kiln_w_7.value).height((168.0).dp).border(2.dp, Color.Transparent, RectangleShape).then(if (__kiln_fv_4) Modifier.border(2.dp, Color(0xFFF4F3F8), RectangleShape) else Modifier).testTag(__kiln_e_8).semantics { contentDescription = __kiln_e_9 }.absolutePadding(left = ((0.0 + 2.0)).dp, top = ((0.0 + 2.0)).dp, right = ((0.0 + 2.0)).dp, bottom = ((0.0 + 2.0)).dp), config = __kiln_flexCfg_1) {
         val __kiln_e_10 = __kiln_prop_label()
         Box(modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }.kilnButton(title = __kiln_e_10), contentAlignment = Alignment.TopStart) {
-            BasicText(text = __kiln_e_10, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+            BasicText(text = __kiln_e_10, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false), softWrap = false, maxLines = 1)
         }
     }
 }
 
-@OptIn(ExperimentalFlexBoxApi::class) private val __kiln_flexCfg_1 = FlexBoxConfig { direction(ComposeFlexDirection.Row); alignItems(FlexAlignItems.Stretch) }
+private val __kiln_flexCfg_1 = FlexBoxConfig { direction(ComposeFlexDirection.Row); alignItems(FlexAlignItems.Stretch) }
 private val __kiln_text_2 = TextStyle(fontSize = 16.sp, fontWeight = FontWeight(400), platformStyle = KilnDefaultPlatformTextStyle)

@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalFlexBoxApi
 import androidx.compose.foundation.layout.FlexAlignContent
 import androidx.compose.foundation.layout.FlexAlignItems
 import androidx.compose.foundation.layout.FlexAlignSelf
@@ -92,7 +91,6 @@ import kotlin.math.roundToInt
  *   Rule B: FlexBox when shrink, non-zero basis with grow/shrink, wrap, gap+space-*, align-content, or overflow-center can take effect.
  *   Rule C: Box for empty leaves & absolute children; BoxWithConstraints ONLY on containers with definite size.
  */
-@OptIn(ExperimentalFlexBoxApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w960dp-h720dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

@@ -47,7 +47,6 @@ import kiln.generated.logic.m_model.m_increment.*
 fun Screen_Controls(label: String, image: String) {
     KilnScreenHost { Ui_Controls(label = label, image = image) }
 }
-@OptIn(ExperimentalFlexBoxApi::class)
 @Composable
 internal fun Ui_Controls(label: String, image: String, modifier: Modifier = Modifier) {
     val __kiln_state_label = rememberUpdatedState(label)
@@ -85,7 +84,7 @@ internal fun Ui_Controls(label: String, image: String, modifier: Modifier = Modi
             )
             val __kiln_e_3 = __kiln_prop_label()
             Box(modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }.kilnButton(title = __kiln_e_3, onClick = change), contentAlignment = Alignment.TopStart) {
-                BasicText(text = __kiln_e_3, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+                BasicText(text = __kiln_e_3, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false), softWrap = false, maxLines = 1)
             }
             val __kiln_e_4 = text()
             val __kiln_e_5 = kilnFn_4@{ value: String ->
@@ -158,5 +157,5 @@ internal fun Ui_Controls(label: String, image: String, modifier: Modifier = Modi
     }
 }
 
-@OptIn(ExperimentalFlexBoxApi::class) private val __kiln_flexCfg_1 = FlexBoxConfig { direction(ComposeFlexDirection.Row); alignItems(FlexAlignItems.Stretch) }
+private val __kiln_flexCfg_1 = FlexBoxConfig { direction(ComposeFlexDirection.Row); alignItems(FlexAlignItems.Stretch) }
 private val __kiln_text_2 = TextStyle(fontSize = 16.sp, fontWeight = FontWeight(400), platformStyle = KilnDefaultPlatformTextStyle)

@@ -30,8 +30,10 @@ import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.zIndex
@@ -190,20 +192,72 @@ fun KilnInput(
     val leaving = LocalKilnLeaving.current
     val interactive = !leaving && !disabled
     val mod = if (id != null) modifier.testTag(id) else modifier
+    val externalText = value.orEmpty()
+    val textFieldState = rememberTextFieldState(initialText = externalText)
+    val sync = remember(textFieldState) {
+        object {
+            var lastExternal: String = externalText
+            var lastSyncedText: String = externalText
+            val pendingEchoes = ArrayDeque<String>()
+        }
+    }
+    val latestOnInput by rememberUpdatedState(onInput)
+    val latestOnSubmit by rememberUpdatedState(onSubmit)
+
+    SideEffect {
+        if (externalText != sync.lastExternal) {
+            val echoIndex = sync.pendingEchoes.indexOf(externalText)
+            if (echoIndex >= 0) {
+                repeat(echoIndex + 1) { sync.pendingEchoes.removeFirst() }
+                sync.lastExternal = externalText
+            } else {
+                sync.pendingEchoes.clear()
+                sync.lastExternal = externalText
+                sync.lastSyncedText = externalText
+                if (textFieldState.text.toString() != externalText) {
+                    textFieldState.setTextAndPlaceCursorAtEnd(externalText)
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(textFieldState) {
+        snapshotFlow { textFieldState.text.toString() }.collect { current ->
+            if (current != sync.lastSyncedText) {
+                sync.lastSyncedText = current
+                if (current == sync.lastExternal) {
+                    // User returned to the last acknowledged external value -> discard stale rejected echoes.
+                    sync.pendingEchoes.clear()
+                } else {
+                    // Drop rejected/divergent pending echoes that are neither prefixes of nor prefixed by `current`.
+                    val iter = sync.pendingEchoes.iterator()
+                    while (iter.hasNext()) {
+                        val pending = iter.next()
+                        if (!current.startsWith(pending) && !pending.startsWith(current)) {
+                            iter.remove()
+                        }
+                    }
+                    if (sync.pendingEchoes.size >= 64) sync.pendingEchoes.removeFirst()
+                    sync.pendingEchoes.addLast(current)
+                }
+                latestOnInput?.invoke(current)
+            }
+        }
+    }
+
     BasicTextField(
-        value = value.orEmpty(),
-        onValueChange = { onInput?.invoke(it) },
+        state = textFieldState,
         modifier = mod,
         enabled = interactive,
-        singleLine = true,
+        lineLimits = TextFieldLineLimits.SingleLine,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { onSubmit?.invoke(value.orEmpty()) }),
-        decorationBox = { input ->
+        onKeyboardAction = { latestOnSubmit?.invoke(textFieldState.text.toString()) },
+        decorator = { innerTextField ->
             Box {
-                if (value.isNullOrEmpty() && placeholder != null) {
+                if (textFieldState.text.isEmpty() && placeholder != null) {
                     BasicText(placeholder)
                 }
-                input()
+                innerTextField()
             }
         },
     )
@@ -787,8 +841,7 @@ fun <T> KilnVirtualList(
         val wanted = anchorKey?.toString()
         if (wanted != null) keys.indexOf(wanted).coerceAtLeast(0) else 0
     }
-    // Note: when KILN-11 merges Compose 1.13.1, move `cacheWindow` parameter directly onto LazyRow/LazyColumn.
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex, cacheWindow = cacheWindow)
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
     val tracker = remember { KilnVirtualAnchorTracker() }
     var activeFocusKey by remember { mutableStateOf<String?>(null) }
     val latestKeys by rememberUpdatedState(keys)
@@ -857,6 +910,7 @@ fun <T> KilnVirtualList(
             modifier = listModifier,
             contentPadding = contentPadding,
             horizontalArrangement = Arrangement.spacedBy(itemSpacing),
+            cacheWindow = cacheWindow,
         ) {
             itemsIndexed(
                 items = list,
@@ -876,6 +930,7 @@ fun <T> KilnVirtualList(
             modifier = listModifier,
             contentPadding = contentPadding,
             verticalArrangement = Arrangement.spacedBy(itemSpacing),
+            cacheWindow = cacheWindow,
         ) {
             itemsIndexed(
                 items = list,

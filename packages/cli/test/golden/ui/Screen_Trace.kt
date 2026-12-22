@@ -47,7 +47,6 @@ import kiln.generated.logic.m_model.m_pending.*
 fun Screen_Trace(label: String? = null, record: (String, Double) -> Unit) {
     KilnScreenHost { Ui_Trace(label = label, record = record) }
 }
-@OptIn(ExperimentalFlexBoxApi::class)
 @Composable
 internal fun Ui_Trace(label: String? = null, record: (String, Double) -> Unit, modifier: Modifier = Modifier) {
     val __kiln_state_label = rememberUpdatedState(label)
@@ -90,7 +89,7 @@ internal fun Ui_Trace(label: String? = null, record: (String, Double) -> Unit, m
         val __kiln_e_5 = {  log("focus", 1.0) }
         val __kiln_e_6 = {  log("blur", 1.0) }
         Box(modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }.kilnButton(id = __kiln_e_3, title = __kiln_e_4, onFocus = __kiln_e_5, onBlur = __kiln_e_6, onClick = advance), contentAlignment = Alignment.TopStart) {
-            BasicText(text = __kiln_e_4, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+            BasicText(text = __kiln_e_4, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false), softWrap = false, maxLines = 1)
         }
         val __kiln_e_7 = "noise"
         val __kiln_e_8 = (__kiln_prop_label() ?: "")
@@ -100,7 +99,7 @@ internal fun Ui_Trace(label: String? = null, record: (String, Double) -> Unit, m
     setNoise(1.0)
     kilnUi_flush()
 }), contentAlignment = Alignment.TopStart) {
-            BasicText(text = __kiln_e_8, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+            BasicText(text = __kiln_e_8, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false), softWrap = false, maxLines = 1)
         }
         val __kiln_e_11 = "effect"
         val __kiln_e_12 = (__kiln_prop_label() ?: "")
@@ -108,7 +107,7 @@ internal fun Ui_Trace(label: String? = null, record: (String, Double) -> Unit, m
     setEffect({ old: Double -> (old + 1.0) })
     kilnUi_flush()
 }), contentAlignment = Alignment.TopStart) {
-            BasicText(text = __kiln_e_12, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+            BasicText(text = __kiln_e_12, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false), softWrap = false, maxLines = 1)
         }
         val __kiln_e_13 = "branch"
         val __kiln_e_14 = (__kiln_prop_label() ?: "")
@@ -116,7 +115,7 @@ internal fun Ui_Trace(label: String? = null, record: (String, Double) -> Unit, m
     setBranch({ old: Double -> (old + 1.0) })
     kilnUi_flush()
 }), contentAlignment = Alignment.TopStart) {
-            BasicText(text = __kiln_e_14, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+            BasicText(text = __kiln_e_14, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false), softWrap = false, maxLines = 1)
         }
         val __kiln_e_15 = "close"
         val __kiln_e_16 = (__kiln_prop_label() ?: "")
@@ -124,7 +123,7 @@ internal fun Ui_Trace(label: String? = null, record: (String, Double) -> Unit, m
     setBranch(0.0)
     kilnUi_flush()
 }), contentAlignment = Alignment.TopStart) {
-            BasicText(text = __kiln_e_16, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+            BasicText(text = __kiln_e_16, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false), softWrap = false, maxLines = 1)
         }
         val __kiln_e_17 = "async"
         val __kiln_e_18 = (__kiln_prop_label() ?: "")
@@ -138,7 +137,7 @@ internal fun Ui_Trace(label: String? = null, record: (String, Double) -> Unit, m
     }
 })
         Box(modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }.kilnButton(id = __kiln_e_17, title = __kiln_e_18, onClick = __kiln_async_19), contentAlignment = Alignment.TopStart) {
-            BasicText(text = __kiln_e_18, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+            BasicText(text = __kiln_e_18, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false), softWrap = false, maxLines = 1)
         }
         KilnScope {
             val __kiln_e_20 = branch()
@@ -172,7 +171,6 @@ internal fun Ui_Trace(label: String? = null, record: (String, Double) -> Unit, m
 fun Screen_TraceBranch(record: (String, Double) -> Unit, value: Double) {
     KilnScreenHost { Ui_TraceBranch(record = record, value = value) }
 }
-@OptIn(ExperimentalFlexBoxApi::class)
 @Composable
 internal fun Ui_TraceBranch(record: (String, Double) -> Unit, value: Double, modifier: Modifier = Modifier) {
     val __kiln_state_record = rememberUpdatedState(record)
@@ -187,7 +185,6 @@ internal fun Ui_TraceBranch(record: (String, Double) -> Unit, value: Double, mod
     __kiln_owner_23.leave(__kiln_prev_24)
     BasicText(text = kilnTextValue(__kiln_prop_value()), modifier = modifier, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
 }
-@OptIn(ExperimentalFlexBoxApi::class)
 @Composable
 internal fun Ui_TraceRow(keyValue: Double, record: (String, Double) -> Unit, modifier: Modifier = Modifier) {
     val __kiln_state_keyValue = rememberUpdatedState(keyValue)
@@ -208,5 +205,5 @@ internal fun Ui_TraceRow(keyValue: Double, record: (String, Double) -> Unit, mod
     }
 }
 
-@OptIn(ExperimentalFlexBoxApi::class) private val __kiln_flexCfg_1 = FlexBoxConfig { direction(ComposeFlexDirection.Row); alignItems(FlexAlignItems.Stretch) }
+private val __kiln_flexCfg_1 = FlexBoxConfig { direction(ComposeFlexDirection.Row); alignItems(FlexAlignItems.Stretch) }
 private val __kiln_text_2 = TextStyle(fontSize = 16.sp, fontWeight = FontWeight(400), platformStyle = KilnDefaultPlatformTextStyle)

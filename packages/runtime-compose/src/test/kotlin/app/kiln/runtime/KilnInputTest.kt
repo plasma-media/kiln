@@ -6,7 +6,9 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -30,29 +32,19 @@ class KilnInputTest {
         val external = mutableStateOf("")
         val received = mutableListOf<String>()
         compose.setContent {
-            kilnUiMount(
-                listOf(
-                    kilnUiNode(
-                        tag = "Input",
-                        rules = emptyList(),
-                        classes = emptyList(),
-                        children = emptyList(),
-                        id = "search",
-                        value = external.value,
-                        onInput = { received.add(it) },
-                    ),
-                ),
+            KilnInput(
+                id = "search",
+                value = external.value,
+                onInput = { received.add(it) },
             )
         }
         compose.waitForIdle()
 
-        // User types "a", app has not echoed it yet.
         compose.onNode(hasSetTextAction()).performTextInput("a")
         compose.waitForIdle()
         assertEquals(listOf("a"), received)
         assertEquals("a", currentInputText())
 
-        // User types "b" before the echo of "a" arrives.
         compose.onNode(hasSetTextAction()).performTextInput("b")
         compose.waitForIdle()
         assertEquals(listOf("a", "ab"), received)
@@ -74,21 +66,13 @@ class KilnInputTest {
         val external = mutableStateOf("")
         val received = mutableListOf<String>()
         compose.setContent {
-            kilnUiMount(
-                listOf(
-                    kilnUiNode(
-                        tag = "Input",
-                        rules = emptyList(),
-                        classes = emptyList(),
-                        children = emptyList(),
-                        id = "search",
-                        value = external.value,
-                        onInput = {
-                            received.add(it)
-                            external.value = it
-                        },
-                    ),
-                ),
+            KilnInput(
+                id = "search",
+                value = external.value,
+                onInput = {
+                    received.add(it)
+                    external.value = it
+                },
             )
         }
         compose.waitForIdle()
@@ -99,7 +83,6 @@ class KilnInputTest {
         assertEquals(listOf("hello"), received)
 
         received.clear()
-        // Programmatic clear back to "" after user typed.
         compose.runOnIdle { external.value = "" }
         compose.waitForIdle()
         assertEquals("", currentInputText())
@@ -110,21 +93,13 @@ class KilnInputTest {
         val external = mutableStateOf("")
         val received = mutableListOf<String>()
         compose.setContent {
-            kilnUiMount(
-                listOf(
-                    kilnUiNode(
-                        tag = "Input",
-                        rules = emptyList(),
-                        classes = emptyList(),
-                        children = emptyList(),
-                        id = "code",
-                        value = external.value,
-                        onInput = {
-                            received.add(it)
-                            external.value = it.uppercase()
-                        },
-                    ),
-                ),
+            KilnInput(
+                id = "code",
+                value = external.value,
+                onInput = {
+                    received.add(it)
+                    external.value = it.uppercase()
+                },
             )
         }
         compose.waitForIdle()
@@ -139,19 +114,11 @@ class KilnInputTest {
         val external = mutableStateOf("")
         val submitted = mutableListOf<String>()
         compose.setContent {
-            kilnUiMount(
-                listOf(
-                    kilnUiNode(
-                        tag = "Input",
-                        rules = emptyList(),
-                        classes = emptyList(),
-                        children = emptyList(),
-                        id = "search",
-                        value = external.value,
-                        onInput = { /* delayed echo: external not updated yet */ },
-                        onSubmit = { submitted.add(it) },
-                    ),
-                ),
+            KilnInput(
+                id = "search",
+                value = external.value,
+                onInput = { /* delayed echo */ },
+                onSubmit = { submitted.add(it) },
             )
         }
         compose.waitForIdle()
@@ -167,18 +134,10 @@ class KilnInputTest {
         val external = mutableStateOf("one")
         val received = mutableListOf<String>()
         compose.setContent {
-            kilnUiMount(
-                listOf(
-                    kilnUiNode(
-                        tag = "Input",
-                        rules = emptyList(),
-                        classes = emptyList(),
-                        children = emptyList(),
-                        id = "field",
-                        value = external.value,
-                        onInput = { received.add(it) },
-                    ),
-                ),
+            KilnInput(
+                id = "field",
+                value = external.value,
+                onInput = { received.add(it) },
             )
         }
         compose.waitForIdle()
@@ -198,18 +157,10 @@ class KilnInputTest {
         val external = mutableStateOf("fixed")
         val received = mutableListOf<String>()
         compose.setContent {
-            kilnUiMount(
-                listOf(
-                    kilnUiNode(
-                        tag = "Input",
-                        rules = emptyList(),
-                        classes = emptyList(),
-                        children = emptyList(),
-                        id = "readonly-ish",
-                        value = external.value,
-                        onInput = { received.add(it) },
-                    ),
-                ),
+            KilnInput(
+                id = "readonly-ish",
+                value = external.value,
+                onInput = { received.add(it) },
             )
         }
         compose.waitForIdle()
@@ -217,8 +168,49 @@ class KilnInputTest {
         compose.onNode(hasSetTextAction()).performTextInput("x")
         compose.waitForIdle()
         assertEquals(listOf("fixedx"), received)
-        // Matches Solid DOM (<input value={signal()} onInput={...} />):
-        // signal did not change, so the input keeps the typed text.
         assertEquals("fixedx", currentInputText())
+    }
+
+    @Test fun rejectedValueStillAppliesOnLaterProgrammaticChange() {
+        val external = mutableStateOf("")
+        val received = mutableListOf<String>()
+        compose.setContent {
+            KilnInput(
+                id = "search",
+                value = external.value,
+                onInput = { received.add(it) },
+            )
+        }
+        compose.waitForIdle()
+
+        // Subcase A: user types "bad" (app rejects, external stays ""), then clears back to ""
+        compose.onNode(hasSetTextAction()).performTextInput("bad")
+        compose.waitForIdle()
+        assertEquals("bad", currentInputText())
+        compose.onNode(hasSetTextAction()).performTextClearance()
+        compose.waitForIdle()
+        assertEquals("", currentInputText())
+
+        // Later programmatic change to "bad" must be applied (not swallowed as stale echo)
+        received.clear()
+        compose.runOnIdle { external.value = "bad" }
+        compose.waitForIdle()
+        assertEquals("bad", currentInputText())
+        assertEquals(emptyList<String>(), received)
+
+        // Subcase B: user replaces with "other" (app rejects, external stays "bad"), then replaces with "zzz"
+        compose.onNode(hasSetTextAction()).performTextReplacement("other")
+        compose.waitForIdle()
+        assertEquals("other", currentInputText())
+        compose.onNode(hasSetTextAction()).performTextReplacement("zzz")
+        compose.waitForIdle()
+        assertEquals("zzz", currentInputText())
+
+        // Later programmatic change to "other" must be applied!
+        received.clear()
+        compose.runOnIdle { external.value = "other" }
+        compose.waitForIdle()
+        assertEquals("other", currentInputText())
+        assertEquals(emptyList<String>(), received)
     }
 }

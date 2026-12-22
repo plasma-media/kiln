@@ -46,7 +46,6 @@ import androidx.compose.ui.unit.sp
 fun Screen_Label(label: String, children: @Composable () -> Unit = {}) {
     KilnScreenHost { Ui_Label(label = label, children = children) }
 }
-@OptIn(ExperimentalFlexBoxApi::class)
 @Composable
 internal fun Ui_Label(label: String, children: @Composable () -> Unit = {}, modifier: Modifier = Modifier) {
     val __kiln_state_label = rememberUpdatedState(label)
@@ -57,5 +56,5 @@ internal fun Ui_Label(label: String, children: @Composable () -> Unit = {}, modi
     }
 }
 
-@OptIn(ExperimentalFlexBoxApi::class) private val __kiln_flexCfg_1 = FlexBoxConfig { direction(ComposeFlexDirection.Row); alignItems(FlexAlignItems.Stretch) }
+private val __kiln_flexCfg_1 = FlexBoxConfig { direction(ComposeFlexDirection.Row); alignItems(FlexAlignItems.Stretch) }
 private val __kiln_text_2 = TextStyle(fontSize = 16.sp, fontWeight = FontWeight(400), platformStyle = KilnDefaultPlatformTextStyle)
