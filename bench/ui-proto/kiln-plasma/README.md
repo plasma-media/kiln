@@ -14,11 +14,11 @@
 
 ```sh
 KILN_FLEX_CONTAINER=flexbox ./gradlew -p bench/ui-proto/kiln-plasma assembleRelease --no-daemon
-KILN_FLEX_CONTAINER=kilnflex ./gradlew -p bench/ui-proto/kiln-plasma assembleRelease --no-daemon
+KILN_FLEX_CONTAINER=kiln ./gradlew -p bench/ui-proto/kiln-plasma assembleRelease --no-daemon
 ```
 
 `flexbox` — Google FlexBox (значение по умолчанию), applicationId `…kilnplasma.flexbox`,
-метка «Kiln FlexBox»; `kilnflex` — своя раскладка Kiln, заработает после KILN-12,
+метка «Kiln FlexBox»; `kiln` — своя раскладка Kiln, со своим контейнером `KilnFlex`,
 applicationId `…kilnplasma.kilnflex`, метка «Kiln KilnFlex».
 
 DOM-сборка (проверка без устройства):
