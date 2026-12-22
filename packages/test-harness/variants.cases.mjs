@@ -64,7 +64,7 @@ export const cases = [
     name: "hover-active-focus-disabled",
     css: `${page} .k { width: 100px; height: 40px; background-color: #ff0000; border: 2px solid #ffffff }
       .k:hover { background-color: #00ff00 } .k:active { opacity: 0.5 } .k:focus { border-color: #0000ff }
-      .k:disabled { opacity: 0.3 }`,
+      .k:focus-visible { opacity: 0.8 } .k:disabled { opacity: 0.3 }`,
     root: box("page", "page", { children: [button("a", "k"), button("d", "k", { disabled: true })] }),
     steps: [
       { width: 960 },
