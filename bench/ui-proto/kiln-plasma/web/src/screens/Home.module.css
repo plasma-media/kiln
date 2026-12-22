@@ -1,0 +1,409 @@
+.root {
+  position: relative;
+  width: 960px;
+  height: 540px;
+  overflow: hidden;
+  background-color: var(--bg);
+}
+
+.heroBackdrop {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 960px;
+  height: 360px;
+  overflow: hidden;
+  background-color: var(--surface1);
+}
+
+.heroImageBase {
+  position: absolute;
+  inset: 0;
+  width: 960px;
+  height: 360px;
+  object-fit: cover;
+}
+
+@starting-style {
+  .heroImage {
+    opacity: 0;
+  }
+}
+
+.heroImage {
+  position: absolute;
+  inset: 0;
+  width: 960px;
+  height: 360px;
+  object-fit: cover;
+  opacity: 1;
+  transition: opacity 400ms linear;
+}
+
+.scrimLeft {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 616px;
+  height: 360px;
+  background-image: linear-gradient(
+    90deg,
+    #0a0a0f 0%,
+    #0a0a0fe0 48%,
+    #0a0a0f00 100%
+  );
+  pointer-events: none;
+}
+
+.scrimBottom {
+  position: absolute;
+  left: 0;
+  top: 180px;
+  width: 960px;
+  height: 180px;
+  background-image: linear-gradient(
+    180deg,
+    #0a0a0f00 0%,
+    #0a0a0f 100%
+  );
+  pointer-events: none;
+}
+
+.zoneDecl {
+  display: none;
+}
+
+.heroText {
+  position: absolute;
+  left: 112px;
+  top: 64px;
+  width: 520px;
+  flex-direction: column;
+  pointer-events: none;
+}
+
+.heroTitle {
+  font-size: 34px;
+  line-height: 40px;
+  font-weight: 700;
+  color: var(--text-primary);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.heroMeta {
+  margin-top: 12px;
+  align-items: center;
+  column-gap: 12px;
+}
+
+.heroMetaText {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--text-secondary);
+}
+
+.heroOverview {
+  margin-top: 12px;
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--text-secondary);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
+.badge {
+  height: 20px;
+  border-radius: 5px;
+  overflow: hidden;
+  align-items: center;
+}
+
+.badgeSource {
+  height: 20px;
+  background-color: #01b4e4;
+  padding-left: 6px;
+  padding-right: 6px;
+  align-items: center;
+  justify-content: center;
+}
+
+.badgeSourceText {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 700;
+  color: #04121a;
+}
+
+.badgeValue {
+  height: 20px;
+  background-color: #0a0a0f1f;
+  padding-left: 6px;
+  padding-right: 6px;
+  align-items: center;
+  justify-content: center;
+}
+
+.badgeValueText {
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.rowsList {
+  position: absolute;
+  left: 0;
+  top: 300px;
+  width: 960px;
+  height: 240px;
+  row-gap: 4px;
+  padding-bottom: 32px;
+}
+
+.rowBlock {
+  width: 960px;
+  height: 216px;
+  flex-direction: column;
+}
+
+.rowTitle {
+  margin-left: 112px;
+  height: 24px;
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.rowItems {
+  width: 960px;
+  height: 192px;
+  padding: 7px 43px 7px 107px;
+  column-gap: 2px;
+  mask-image: linear-gradient(90deg, transparent 72px, #000000 100px);
+}
+
+.card {
+  position: relative;
+  width: 122px;
+  height: 178px;
+  border: 2px solid transparent;
+  padding: 3px;
+  border-radius: 17px;
+  transition: width 200ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.card:focus-visible {
+  border-color: var(--focus);
+}
+
+.cardOpen {
+  width: 309px;
+  transition: width 200ms cubic-bezier(0.2, 0, 0, 1) 1500ms;
+}
+
+.poster {
+  position: relative;
+  width: 112px;
+  height: 168px;
+  border-radius: 12px;
+  overflow: hidden;
+  background-color: var(--surface2);
+  transition: width 200ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.posterOpen {
+  width: 299px;
+  transition: width 200ms cubic-bezier(0.2, 0, 0, 1) 1500ms;
+}
+
+.posterImage {
+  position: absolute;
+  inset: 0;
+  width: 112px;
+  height: 168px;
+  object-fit: cover;
+  transition: width 200ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.posterImageOpen {
+  width: 299px;
+  transition: width 200ms cubic-bezier(0.2, 0, 0, 1) 1500ms;
+}
+
+@starting-style {
+  .cardOpenLayer {
+    opacity: 0;
+  }
+}
+
+.cardOpenLayer {
+  position: absolute;
+  inset: 0;
+  opacity: 1;
+  transition: opacity 200ms linear 1500ms;
+}
+
+.cardBackdrop {
+  position: absolute;
+  inset: 0;
+  width: 299px;
+  height: 168px;
+  object-fit: cover;
+}
+
+.cardScrim {
+  position: absolute;
+  inset: 0;
+  background-image: linear-gradient(
+    180deg,
+    #0a0a0f00 0%,
+    #0a0a0f 100%
+  );
+  pointer-events: none;
+}
+
+.cardCaption {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  right: 12px;
+  flex-direction: column;
+  pointer-events: none;
+}
+
+.cardTitleText {
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--text-primary);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.cardBadge {
+  margin-top: 4px;
+  align-self: flex-start;
+}
+
+.menu {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 72px;
+  height: 540px;
+  background-image: linear-gradient(
+    90deg,
+    #0a0a0fd9 0%,
+    #0a0a0f8c 50%,
+    #0a0a0f00 100%
+  );
+  pointer-events: none;
+}
+
+.menuMark {
+  position: absolute;
+  left: 24px;
+  top: 31px;
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+
+.menuIcon {
+  position: absolute;
+  left: 27px;
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}
+
+.menuIconHome {
+  top: 158px;
+}
+
+.menuIconCatalog {
+  top: 206px;
+}
+
+.menuIconSearch {
+  top: 254px;
+}
+
+.menuIconFavorites {
+  top: 302px;
+}
+
+.menuIconHistory {
+  top: 350px;
+}
+
+.menuIconSettings {
+  top: 483px;
+}
+
+.skeletonScreen {
+  position: absolute;
+  inset: 0;
+  width: 960px;
+  height: 540px;
+  background-color: var(--bg);
+}
+
+.skeletonHero {
+  position: absolute;
+  left: 112px;
+  top: 64px;
+  width: 520px;
+  height: 160px;
+  border-radius: 8px;
+  background-color: var(--surface2);
+}
+
+.skeletonRows {
+  position: absolute;
+  left: 107px;
+  top: 300px;
+  flex-direction: column;
+  row-gap: 4px;
+}
+
+.skeletonRow {
+  flex-direction: row;
+  column-gap: 2px;
+}
+
+.skeletonCard {
+  width: 122px;
+  height: 178px;
+  border-radius: 17px;
+  background-color: var(--surface2);
+}
+
+.errorBox {
+  position: absolute;
+  left: 112px;
+  top: 200px;
+  flex-direction: column;
+  row-gap: 16px;
+}
+
+.errorText {
+  font-size: 16px;
+  color: var(--text-primary);
+}
+
+.retryButton {
+  padding: 12px 24px;
+  border-radius: 8px;
+  background-color: var(--plasma-container);
+  color: var(--text-primary);
+  font-size: 15px;
+}

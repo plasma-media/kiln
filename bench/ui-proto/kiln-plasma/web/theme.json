@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "tokens": {
+    "--bg": "#0a0a0f",
+    "--surface1": "#121219",
+    "--surface2": "#1a1a23",
+    "--text-primary": "#f4f3f8",
+    "--text-secondary": "#b9b7c6",
+    "--focus": "#ffffff",
+    "--plasma-container": "#2b2645"
+  }
+}
