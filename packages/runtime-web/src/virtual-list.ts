@@ -400,7 +400,15 @@ export interface DomVirtualListHandle {
   getKeys(): readonly string[];
 }
 
+export interface DomNestedFocusTarget {
+  readonly outerListId: string;
+  readonly rowKey: string;
+  readonly innerListId: string;
+  readonly itemKey: string;
+}
+
 const domVirtualLists = new Map<string, DomVirtualListHandle>();
+const domNestedFocusByRoute = new Map<string, DomNestedFocusTarget>();
 
 export function registerDomVirtualList(id: string, handle: DomVirtualListHandle): () => void {
   domVirtualLists.set(id, handle);
@@ -413,10 +421,30 @@ export function getDomVirtualList(id: string): DomVirtualListHandle | undefined 
   return domVirtualLists.get(id);
 }
 
+export function recordDomNestedFocus(routeId: string, target: DomNestedFocusTarget): void {
+  domNestedFocusByRoute.set(routeId, target);
+}
+
+export function getDomNestedFocus(routeId: string): DomNestedFocusTarget | undefined {
+  return domNestedFocusByRoute.get(routeId);
+}
+
+export function clearDomNestedFocus(routeId?: string): void {
+  if (routeId === undefined) domNestedFocusByRoute.clear();
+  else domNestedFocusByRoute.delete(routeId);
+}
+
+function waitNextFrame(): Promise<void> {
+  if (typeof requestAnimationFrame === "function") {
+    return new Promise(resolve => requestAnimationFrame(() => resolve()));
+  }
+  return Promise.resolve();
+}
+
 /**
  * Live DOM two-stage Back restoration for nested virtual lists:
  * 1) materialize outer row in vertical list,
- * 2) wait a microtask if needed and materialize + focus inner item (or nearest neighbor).
+ * 2) wait for inner list to mount, materialize + physically focus inner item (or nearest focusable neighbor).
  */
 export async function restoreDomVirtualRowBack(
   outerListId: string,
@@ -424,17 +452,49 @@ export async function restoreDomVirtualRowBack(
   innerListId: string,
   itemKey: string,
 ): Promise<{ rowRestored: boolean; itemRestored: boolean; focusedKey: string | null }> {
-  const outer = domVirtualLists.get(outerListId);
+  let outer = domVirtualLists.get(outerListId);
+  if (!outer) {
+    await Promise.resolve();
+    outer = domVirtualLists.get(outerListId);
+    if (!outer) {
+      await waitNextFrame();
+      outer = domVirtualLists.get(outerListId);
+    }
+  }
   if (!outer || !outer.scrollToKey(rowKey)) {
     return { rowRestored: false, itemRestored: false, focusedKey: null };
   }
   await Promise.resolve();
+  if (!domVirtualLists.has(innerListId)) {
+    await waitNextFrame();
+  }
   const inner = domVirtualLists.get(innerListId);
   if (!inner) {
     return { rowRestored: true, itemRestored: false, focusedKey: null };
   }
-  const itemRestored = inner.scrollToKey(itemKey);
+  const scrolled = inner.scrollToKey(itemKey);
   await Promise.resolve();
-  const focusedKey = inner.focusKey(itemKey);
-  return { rowRestored: true, itemRestored, focusedKey };
+  if (scrolled) {
+    let focused = inner.focusKey(itemKey);
+    if (focused === null) {
+      await waitNextFrame();
+      focused = inner.focusKey(itemKey);
+    }
+    if (focused !== null) {
+      return { rowRestored: true, itemRestored: true, focusedKey: focused };
+    }
+  }
+  // Target item is missing or unfocusable (e.g. disabled): try nearest focusable neighbor.
+  const keys = inner.getKeys();
+  const targetIdx = keys.indexOf(itemKey);
+  const ordered = targetIdx >= 0
+    ? keys.filter(k => k !== itemKey).sort((a, b) => Math.abs(keys.indexOf(a) - targetIdx) - Math.abs(keys.indexOf(b) - targetIdx))
+    : [...keys];
+  for (const candidate of ordered) {
+    const focused = inner.focusKey(candidate);
+    if (focused !== null) {
+      return { rowRestored: true, itemRestored: false, focusedKey: focused };
+    }
+  }
+  return { rowRestored: true, itemRestored: false, focusedKey: null };
 }

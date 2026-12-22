@@ -1,4 +1,5 @@
 import type { FocusController } from "./focus.ts";
+import { clearDomNestedFocus, getDomNestedFocus, restoreDomVirtualRowBack } from "./virtual-list.ts";
 
 export type SearchValue = string | number | boolean;
 export interface RouteSpec {
@@ -113,6 +114,10 @@ export function restoreRouteFocus(
   restoreScroll: (anchor: string) => void,
   initialFocus?: string,
 ) {
+  const nested = getDomNestedFocus(entry.id);
+  if (nested) {
+    void restoreDomVirtualRowBack(nested.outerListId, nested.rowKey, nested.innerListId, nested.itemKey);
+  }
   if (entry.context.scrollAnchor !== undefined) restoreScroll(entry.context.scrollAnchor);
   focus.switchRoute(entry.id, entry.context.focusKey ?? initialFocus);
 }
@@ -143,11 +148,21 @@ export function createBrowserRouter(routes: readonly RouteSpec[], browser: Windo
   entries.set(active.index, current);
 
   function publish(next: Marker, entry: RouteEntry) {
+    const returning = next.index < active.index;
     closeLayers();
     screens.length = 0;
     active = next;
     current = entry;
     listeners.forEach(listener => listener(entry));
+    if (returning) {
+      const nested = getDomNestedFocus(entry.id);
+      if (nested) {
+        queueMicrotask(() => {
+          if (current.id !== entry.id) return;
+          void restoreDomVirtualRowBack(nested.outerListId, nested.rowKey, nested.innerListId, nested.itemKey);
+        });
+      }
+    }
   }
 
   function closeLayers() {
@@ -237,7 +252,12 @@ export function createBrowserRouter(routes: readonly RouteSpec[], browser: Windo
         history.replaceState({ kiln: next }, "", url);
       } else {
         history.pushState({ kiln: next }, "", url);
-        for (const index of entries.keys()) if (index >= next.index) entries.delete(index);
+        for (const [index, stale] of entries.entries()) {
+          if (index >= next.index) {
+            clearDomNestedFocus(stale.id);
+            entries.delete(index);
+          }
+        }
         upper = next.index;
       }
       entries.set(next.index, entry);
@@ -277,6 +297,7 @@ export function createBrowserRouter(routes: readonly RouteSpec[], browser: Windo
       closeLayers();
       screens.length = 0;
       listeners.clear();
+      for (const entry of entries.values()) clearDomNestedFocus(entry.id);
       browser.removeEventListener("popstate", onPop);
     },
   };

@@ -154,19 +154,28 @@ fun <T> kilnUi_createMemo(compute: () -> T): () -> T {
 
 class KilnUiOwner internal constructor() {
     internal val cleanups = mutableListOf<() -> Unit>()
-    private var composed = false
+    private val registeredCounts = mutableMapOf<Any, Int>()
+    private val passCounts = mutableMapOf<Any, Int>()
     private var disposed = false
 
-    internal fun register(cleanup: () -> Unit) {
-        if (!disposed && !composed) cleanups.add(cleanup)
+    internal fun register(cleanup: () -> Unit, siteKey: Any = cleanup.javaClass) {
+        if (disposed) return
+        val seen = (passCounts[siteKey] ?: 0) + 1
+        passCounts[siteKey] = seen
+        val registered = registeredCounts[siteKey] ?: 0
+        if (seen > registered) {
+            cleanups.add(cleanup)
+            registeredCounts[siteKey] = seen
+        }
     }
 
-    internal fun markComposed() {
-        composed = true
+    internal fun endPass() {
+        passCounts.clear()
     }
 
     fun enter(): KilnUiOwner? {
         val prev = activeOwner.get()
+        if (prev !== this) passCounts.clear()
         activeOwner.set(this)
         return prev
     }
@@ -180,6 +189,8 @@ class KilnUiOwner internal constructor() {
         // LIFO order matches Solid 2.0 onCleanup semantics (F2).
         val callbacks = cleanups.asReversed().toList()
         cleanups.clear()
+        registeredCounts.clear()
+        passCounts.clear()
         callbacks.forEach { it() }
     }
 }
@@ -187,14 +198,14 @@ class KilnUiOwner internal constructor() {
 @Composable
 fun kilnUiOwner(): KilnUiOwner {
     val owner = remember { KilnUiOwner() }
-    SideEffect { owner.markComposed() }
+    SideEffect { owner.endPass() }
     DisposableEffect(owner) { onDispose(owner::dispose) }
     return owner
 }
 
 @Composable
 fun KilnUiOwner.cleanup(site: Int, cleanup: () -> Unit) {
-    register(cleanup)
+    register(cleanup, site)
 }
 
 fun kilnUi_onCleanup(cleanup: () -> Unit) {
@@ -276,9 +287,10 @@ private class EffectNode<T>(
 
     fun recheckIfChanged() {
         if (disposed || !hasLastValue) return
+        val nextDeps = linkedSetOf<Any>()
         val prevDeps = depCollector.get()
         val prevCleanup = effectCleanup.get()
-        depCollector.set(null)
+        depCollector.set(nextDeps)
         effectCleanup.set(null)
         val probe = try {
             Snapshot.withoutReadObservation { compute() }
@@ -294,6 +306,7 @@ private class EffectNode<T>(
             depCollector.set(prevDeps)
             effectCleanup.set(prevCleanup)
         }
+        deps = nextDeps
         if (!equal(probe, lastValue)) run()
     }
 

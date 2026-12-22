@@ -13,11 +13,13 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.requestFocus
 import app.kiln.logic.KilnQueryClient
 import com.sun.net.httpserver.HttpServer
 import java.io.File
@@ -530,6 +532,55 @@ class Kiln08bParityTest {
         compose.runOnIdle { assertEquals(1, cleanups) }
     }
 
+    @Test fun n1_f2_lateOwnerCleanupRegistrationRunsOnceOnUnmount() {
+        val mounted = mutableStateOf(true)
+        val register = mutableStateOf(false)
+        val bump = mutableStateOf(0)
+        var registrations = 0
+        var cleanups = 0
+        compose.setContent {
+            if (mounted.value) {
+                bump.value
+                val owner = kilnUiOwner()
+                val previousOwner = owner.enter()
+                if (register.value) {
+                    registrations++
+                    kilnUi_onCleanup { cleanups++ }
+                }
+                owner.leave(previousOwner)
+            }
+        }
+        compose.runOnIdle { assertEquals(0, registrations) }
+        compose.runOnIdle { register.value = true }
+        compose.runOnIdle { assertEquals(1, registrations) }
+        compose.runOnIdle { bump.value = 1 }
+        compose.runOnIdle { assertEquals(2, registrations) }
+        compose.runOnIdle { mounted.value = false }
+        compose.runOnIdle { assertEquals(1, cleanups) }
+    }
+
+    @Test fun r4_effectTracksNewSignalAfterPropSwitchWithSameValue() {
+        val useSecond = mutableStateOf(false)
+        lateinit var writeSecond: (Any?) -> Unit
+        val log = mutableListOf<Int>()
+        compose.setContent {
+            val (first, _) = kilnUi_createSignal(0)
+            val (second, setSecond) = kilnUi_createSignal(0)
+            writeSecond = setSecond
+            val pickSecond = useSecond.value
+            kilnUi_createEffect({ if (pickSecond) second() else first() }) { value ->
+                log.add(value)
+            }
+        }
+        compose.runOnIdle { assertEquals(listOf(0), log) }
+        compose.runOnIdle { useSecond.value = true }
+        compose.runOnIdle {
+            writeSecond(1)
+            kilnUi_flush()
+            assertEquals(listOf(0, 1), log)
+        }
+    }
+
     @Test fun r6_changingQueryKeyAndUnmountingCancelRequests() {
         val client = KilnQueryClient()
         val mounted = mutableStateOf(true)
@@ -651,5 +702,144 @@ class Kiln08bParityTest {
         compose.waitForIdle()
         assertTrue("Normal word-break must stay 1 line (got $normalHeight vs breakAll $breakAllHeight)",
             normalHeight > 0.0 && breakAllHeight > normalHeight * 1.5)
+    }
+
+    @Test fun r2_nestedVirtualRowBackRestoresPhysicalFocusViaNavDisplay() {
+        val routes = listOf(
+            RouteSpec("/", null, emptyList(), emptyMap(), history = true),
+            RouteSpec("/details", null, emptyList(), emptyMap(), history = true),
+        )
+        val router = KilnRouter(routes, Destination("/"))
+        val registry = KilnVirtualListRegistry()
+        val outerRules = listOf(
+            KilnUiRule("outer", "base", emptyMap(), mapOf("width" to "200px", "height" to "100px")),
+            KilnUiRule("inner", "base", emptyMap(), mapOf("width" to "200px", "height" to "100px")),
+            KilnUiRule("card", "base", emptyMap(), mapOf("width" to "100px", "height" to "80px")),
+        )
+        compose.setContent {
+            CompositionLocalProvider(LocalKilnVirtualListRegistry provides registry) {
+                KilnNavDisplay(router) { entry ->
+                    when (entry.destination.to) {
+                        "/details" -> kilnUiMount(
+                            listOf(kilnUiNode("Text", emptyList(), emptyList(), kilnUiTextNodes("Details"), id = "nested-details")),
+                        )
+                        else -> kilnUiMount(
+                            kilnUiVirtualList(
+                                items = listOf("r0", "r1", "r2"),
+                                keyed = { it },
+                                direction = "vertical",
+                                overscan = 0.0,
+                                prefetch = 0.0,
+                                rules = outerRules,
+                                classes = listOf("outer"),
+                                id = "outer-rows",
+                            ) { rowKey, _ ->
+                                kilnUiVirtualList(
+                                    items = listOf("c0", "c1", "c2", "c3", "c4", "c5"),
+                                    keyed = { it },
+                                    direction = "horizontal",
+                                    overscan = 0.0,
+                                    prefetch = 0.0,
+                                    rules = outerRules,
+                                    classes = listOf("inner"),
+                                    id = "inner-${rowKey()}",
+                                ) { cardKey, _ ->
+                                    listOf(
+                                        kilnUiNode(
+                                            tag = "Button",
+                                            rules = outerRules,
+                                            classes = listOf("card"),
+                                            children = emptyList(),
+                                            id = "${rowKey()}-${cardKey()}",
+                                            title = "${rowKey()}:${cardKey()}",
+                                        ),
+                                    )
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        // Switch InputModeManager to Keyboard mode so focus is allowed on Button
+        compose.runOnUiThread {
+            compose.activity.window.decorView.dispatchKeyEvent(
+                android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_TAB),
+            )
+        }
+        // Scroll to r2 and c4, then physically focus r2-c4
+        kotlinx.coroutines.runBlocking {
+            assertTrue(registry.scrollToKey("outer-rows", "r2"))
+        }
+        compose.waitUntil(3000) { "inner-r2" in registry.lists }
+        kotlinx.coroutines.runBlocking {
+            assertTrue(registry.scrollToKey("inner-r2", "c4"))
+        }
+        compose.waitUntil(3000) {
+            runCatching { compose.onNodeWithTag("r2-c4").fetchSemanticsNode(); true }.getOrDefault(false)
+        }
+        compose.onNodeWithTag("r2-c4").requestFocus()
+        compose.waitForIdle()
+        compose.onNodeWithTag("r2-c4").assertIsFocused()
+
+        // Navigate forward to /details, then perform REAL router.back() (no direct restoreRowBack call)
+        compose.runOnUiThread {
+            router.navigate(Destination("/details"))
+            Snapshot.sendApplyNotifications()
+        }
+        compose.onNodeWithTag("nested-details").assertIsDisplayed()
+        compose.runOnUiThread {
+            assertTrue(router.back())
+            Snapshot.sendApplyNotifications()
+        }
+        compose.waitUntil(3000) {
+            runCatching { compose.onNodeWithTag("r2-c4").assertIsFocused(); true }.getOrDefault(false)
+        }
+        compose.onNodeWithTag("r2-c4").assertIsFocused()
+    }
+
+    @Test fun r7_composeVirtualListPreservesAnchorOnPrepend() {
+        val items = mutableStateOf((0 until 20).map { "i$it" })
+        val registry = KilnVirtualListRegistry()
+        var lastAnchor: String? = null
+        val rules = listOf(
+            KilnUiRule("row", "base", emptyMap(), mapOf("width" to "200px", "height" to "100px")),
+            KilnUiRule("card", "base", emptyMap(), mapOf("width" to "100px", "height" to "80px")),
+        )
+        compose.setContent {
+            CompositionLocalProvider(LocalKilnVirtualListRegistry provides registry) {
+                kilnUiMount(
+                    kilnUiVirtualList(
+                        items = items.value,
+                        keyed = { it },
+                        direction = "horizontal",
+                        overscan = 0.0,
+                        prefetch = 0.0,
+                        onAnchorChange = { key, _ -> lastAnchor = key },
+                        rules = rules,
+                        classes = listOf("row"),
+                        id = "r7-compose-row",
+                    ) { item, _ ->
+                        listOf(
+                            kilnUiNode("Button", rules, listOf("card"), emptyList(), id = item(), title = item()),
+                        )
+                    },
+                )
+            }
+        }
+        compose.waitForIdle()
+        kotlinx.coroutines.runBlocking {
+            assertTrue(registry.scrollToKey("r7-compose-row", "i18"))
+        }
+        compose.waitUntil(3000) { lastAnchor == "i18" }
+        // Prepend a new item at index 0: anchor must stay on i18 (now at index 19)
+        compose.runOnUiThread {
+            items.value = listOf("pre") + items.value
+            Snapshot.sendApplyNotifications()
+        }
+        compose.waitForIdle()
+        compose.waitUntil(3000) { registry.lists["r7-compose-row"]?.state?.firstVisibleItemIndex == 19 }
+        assertEquals("i18", lastAnchor)
     }
 }

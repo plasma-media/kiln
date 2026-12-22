@@ -4,7 +4,12 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Looper
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -63,12 +68,29 @@ class RoborazziVisualGoldenTest {
         assertTrue("Roborazzi golden must exist: ${golden.name}", golden.isFile && golden.length() > 0)
     }
 
+    private fun requireChromiumRects(dir: File, screen: String): JSONObject {
+        val rectsFile = File(dir, "chromium-scenario-rects.json")
+        assertTrue("Missing mandatory Chromium geometry fixture: ${rectsFile.name}", rectsFile.isFile && rectsFile.length() > 0)
+        val json = JSONObject(rectsFile.readText())
+        assertTrue("Missing '$screen' section in ${rectsFile.name}", json.has(screen))
+        return json.getJSONObject(screen)
+    }
+
+    private fun requireChromiumPng(dir: File, name: String): File {
+        val file = File(dir, name)
+        assertTrue("Missing mandatory Chromium screenshot: $name", file.isFile && file.length() > 0)
+        return file
+    }
+
     private fun pixelDiffAndWriteMap(first: File, second: File, diffOut: File): Double {
-        val a = BitmapFactory.decodeFile(first.absolutePath) ?: return 1.0
-        val b = BitmapFactory.decodeFile(second.absolutePath) ?: return 1.0
-        val w = minOf(a.width, b.width)
-        val h = minOf(a.height, b.height)
-        if (w <= 0 || h <= 0) return 1.0
+        val a = requireNotNull(BitmapFactory.decodeFile(first.absolutePath)) { "Failed to decode ${first.name}" }
+        val b = requireNotNull(BitmapFactory.decodeFile(second.absolutePath)) { "Failed to decode ${second.name}" }
+        assertTrue(
+            "Frame size mismatch between ${first.name} (${a.width}x${a.height}) and ${second.name} (${b.width}x${b.height})",
+            a.width == b.width && a.height == b.height && a.width > 0 && a.height > 0,
+        )
+        val w = a.width
+        val h = a.height
         val diffBitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         var diffPixels = 0L
         for (y in 0 until h) {
@@ -127,8 +149,10 @@ class RoborazziVisualGoldenTest {
 
         val catalogPng = File(dir, "compose-catalog.png")
         val detailsPng = File(dir, "compose-details.png")
-        val rectsFile = File(dir, "chromium-scenario-rects.json")
-        val rectsJson = if (rectsFile.isFile) JSONObject(rectsFile.readText()) else null
+        val catalogRects = requireChromiumRects(dir, "catalog")
+        val detailsRects = requireChromiumRects(dir, "details")
+        val chromiumCatalog = requireChromiumPng(dir, "chromium-catalog.png")
+        val chromiumDetails = requireChromiumPng(dir, "chromium-details.png")
 
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/catalog") { exchange ->
@@ -183,9 +207,7 @@ class RoborazziVisualGoldenTest {
             }
             compose.mainClock.advanceTimeBy(350)
             verifyOrRecord(catalogPng, record)
-            if (rectsJson != null && rectsJson.has("catalog")) {
-                assertCompiledBoundsMatchChromium("catalog", rectsJson.getJSONObject("catalog"))
-            }
+            assertCompiledBoundsMatchChromium("catalog", catalogRects)
 
             // Navigate to Details and capture
             compose.runOnUiThread {
@@ -194,22 +216,15 @@ class RoborazziVisualGoldenTest {
             }
             compose.mainClock.advanceTimeBy(700)
             verifyOrRecord(detailsPng, record)
-            if (rectsJson != null && rectsJson.has("details")) {
-                assertCompiledBoundsMatchChromium("details", rectsJson.getJSONObject("details"))
-            }
+            assertCompiledBoundsMatchChromium("details", detailsRects)
 
-            val chromiumCatalog = File(dir, "chromium-catalog.png")
-            val chromiumDetails = File(dir, "chromium-details.png")
-            if (chromiumCatalog.isFile) {
-                val ratio = pixelDiffAndWriteMap(catalogPng, chromiumCatalog, File(dir, "diff-catalog.png"))
-                println("Roborazzi vs Chromium catalog pixel diff: %.2f%%".format(ratio * 100))
-                assertTrue("Cross-target catalog diff too high: %.2f%%".format(ratio * 100), ratio <= 0.03)
-            }
-            if (chromiumDetails.isFile) {
-                val ratio = pixelDiffAndWriteMap(detailsPng, chromiumDetails, File(dir, "diff-details.png"))
-                println("Roborazzi vs Chromium details pixel diff: %.2f%%".format(ratio * 100))
-                assertTrue("Cross-target details diff too high: %.2f%%".format(ratio * 100), ratio <= 0.03)
-            }
+            val catalogRatio = pixelDiffAndWriteMap(catalogPng, chromiumCatalog, File(dir, "diff-catalog.png"))
+            println("Roborazzi vs Chromium catalog pixel diff: %.2f%%".format(catalogRatio * 100))
+            assertTrue("Cross-target catalog diff too high: %.2f%%".format(catalogRatio * 100), catalogRatio <= 0.03)
+
+            val detailsRatio = pixelDiffAndWriteMap(detailsPng, chromiumDetails, File(dir, "diff-details.png"))
+            println("Roborazzi vs Chromium details pixel diff: %.2f%%".format(detailsRatio * 100))
+            assertTrue("Cross-target details diff too high: %.2f%%".format(detailsRatio * 100), detailsRatio <= 0.03)
         } finally {
             client.close()
             server.stop(0)
@@ -220,20 +235,19 @@ class RoborazziVisualGoldenTest {
         val dir = evidenceDir()
         val record = System.getProperty("kiln.roborazzi.record") == "true"
         val homePng = File(dir, "compose-home.png")
-        val rectsFile = File(dir, "chromium-scenario-rects.json")
-        val rectsJson = if (rectsFile.isFile) JSONObject(rectsFile.readText()) else null
+        val homeRects = requireChromiumRects(dir, "home")
+        val chromiumHome = requireChromiumPng(dir, "chromium-home.png")
 
-        compose.setContent { Screen_Home("Kiln") }
+        compose.setContent {
+            Box(Modifier.fillMaxSize().background(Color.White)) {
+                Screen_Home("Kiln")
+            }
+        }
         compose.waitForIdle()
         verifyOrRecord(homePng, record)
-        if (rectsJson != null && rectsJson.has("home")) {
-            assertCompiledBoundsMatchChromium("home", rectsJson.getJSONObject("home"))
-        }
-        val chromiumHome = File(dir, "chromium-home.png")
-        if (chromiumHome.isFile) {
-            val ratio = pixelDiffAndWriteMap(homePng, chromiumHome, File(dir, "diff-home.png"))
-            println("Roborazzi vs Chromium home pixel diff: %.2f%%".format(ratio * 100))
-            assertTrue("Cross-target home diff too high: %.2f%%".format(ratio * 100), ratio <= 0.03)
-        }
+        assertCompiledBoundsMatchChromium("home", homeRects)
+        val ratio = pixelDiffAndWriteMap(homePng, chromiumHome, File(dir, "diff-home.png"))
+        println("Roborazzi vs Chromium home pixel diff: %.2f%%".format(ratio * 100))
+        assertTrue("Cross-target home diff too high: %.2f%%".format(ratio * 100), ratio <= 0.03)
     }
 }

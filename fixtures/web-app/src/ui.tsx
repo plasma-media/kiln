@@ -1,5 +1,11 @@
 import { render } from "@solidjs/web";
-import { createDomFocus, restoreDomVirtualRowBack } from "@plasma-media/kiln-runtime-web";
+import {
+  createBrowserRouter,
+  createDomFocus,
+  getDomVirtualList,
+  restoreDomVirtualRowBack,
+  setKilnActiveRouter,
+} from "@plasma-media/kiln-runtime-web";
 import { screens } from "virtual:kiln/screens";
 
 export function mountUi(root: HTMLElement) {
@@ -168,40 +174,158 @@ export function mountUi(root: HTMLElement) {
       };
       live.cleaned();
 
-      // R2: Live nested VirtualList two-stage Back restoration (outer vertical -> inner horizontal -> focus)
+      // R7 prepend at max scroll with browser scroll anchoring disabled
       root.replaceChildren();
-      const disposeNested = mount(prims.VirtualList, {
-        id: "outer-rows",
-        items: ["r0", "r1", "r2"],
-        keyed: (r: string) => r,
-        direction: "vertical",
+      const [prependItems, setPrependItems] = solid.createSignal(Array.from({ length: 20 }, (_, i) => String(i)));
+      const disposePrepend = mount(prims.VirtualList, {
+        id: "r7-prepend-list",
+        get items() { return prependItems(); },
+        keyed: (v: string) => v,
+        direction: "horizontal",
         itemSize: 100,
         overscan: 0,
+        prefetch: 0,
         get children() {
-          return (rowKey: () => string) => solid.createComponent(prims.VirtualList, {
-            id: "inner-" + rowKey(),
-            items: ["c0", "c1", "c2", "c3", "c4", "c5"],
-            keyed: (c: string) => c,
-            direction: "horizontal",
-            itemSize: 100,
-            overscan: 0,
-            get children() {
-              return (cardKey: () => string) => {
-                const b = element("button", rowKey() + ":" + cardKey());
-                b.id = rowKey() + "-" + cardKey();
-                return b;
-              };
-            },
-          });
+          return (it: () => string) => {
+            const b = element("button", it());
+            b.style.width = "100px";
+            return b;
+          };
         },
       });
-      const outerEl = root.querySelector<HTMLElement>("#outer-rows")!;
-      outerEl.style.height = "100px";
-      outerEl.style.width = "200px";
+      const prependEl = root.querySelector<HTMLElement>("#r7-prepend-list")!;
+      prependEl.style.width = "200px";
+      prependEl.style.overflowAnchor = "none";
       await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-      const nestedRestore = await restoreDomVirtualRowBack("outer-rows", "r2", "inner-r2", "c4");
-      const nestedActive = (document.activeElement as HTMLElement | null)?.id ?? "";
+      prependEl.scrollLeft = 1800;
+      prependEl.dispatchEvent(new Event("scroll"));
+      await new Promise(r => requestAnimationFrame(r));
+      setPrependItems(["pre", ...prependItems()]);
+      solid.flush();
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const r7Prepend = {
+        scrollLeft: prependEl.scrollLeft,
+        scrollWidth: prependEl.scrollWidth,
+      };
+      disposePrepend();
+
+      // N2: focusKey returns key ONLY when physical DOM focus actually moves (disabled button returns null)
+      root.replaceChildren();
+      const disposeN2 = mount(prims.VirtualList, {
+        id: "n2-list",
+        items: ["0", "1", "2"],
+        keyed: (v: string) => v,
+        direction: "horizontal",
+        itemSize: 100,
+        overscan: 2,
+        get children() {
+          return (it: () => string) => {
+            const b = element("button", it()) as HTMLButtonElement;
+            b.id = "n2-btn-" + it();
+            if (it() === "1") b.disabled = true;
+            return b;
+          };
+        },
+      });
+      const n2El = root.querySelector<HTMLElement>("#n2-list")!;
+      n2El.style.width = "300px";
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      (document.getElementById("n2-btn-0") as HTMLButtonElement).focus();
+      const n2Handle = getDomVirtualList("n2-list")!;
+      const n2DisabledResult = n2Handle.focusKey("1");
+      const n2ActiveAfterDisabled = (document.activeElement as HTMLElement | null)?.id ?? "";
+      const n2EnabledResult = n2Handle.focusKey("2");
+      const n2ActiveAfterEnabled = (document.activeElement as HTMLElement | null)?.id ?? "";
+      disposeN2();
+
+      // R2: Live nested VirtualList Back restoration via real createBrowserRouter navigation + Back (no direct helper call)
+      root.replaceChildren();
+      const nestedRoutes = [
+        { path: "/", parent: null, params: [], search: {}, history: true },
+        { path: "/details", parent: null, params: [], search: {}, history: true },
+      ];
+      const savedPath = window.location.pathname + window.location.search;
+      window.history.replaceState(null, "", "/");
+      const nestedRouter = createBrowserRouter(nestedRoutes, window);
+      setKilnActiveRouter(nestedRouter);
+      const [nestedEntry, setNestedEntry] = solid.createSignal(nestedRouter.current);
+      const unsubNested = nestedRouter.subscribe(next => setNestedEntry(next));
+      const [disableC4, setDisableC4] = solid.createSignal(false);
+      const disposeNested = render(() => (
+        <solid.Show when={nestedEntry()} keyed>{(cur: any) => (
+          cur.destination.to === "/details"
+            ? <div id="nested-details">details</div>
+            : <prims.VirtualList
+                id="outer-rows"
+                items={["r0", "r1", "r2"]}
+                keyed={(r: string) => r}
+                direction="vertical"
+                itemSize={100}
+                overscan={0}
+              >
+                {(rowKey: () => string) => (
+                  <prims.VirtualList
+                    id={"inner-" + rowKey()}
+                    items={["c0", "c1", "c2", "c3", "c4", "c5"]}
+                    keyed={(c: string) => c}
+                    direction="horizontal"
+                    itemSize={100}
+                    overscan={0}
+                  >
+                    {(cardKey: () => string) => (
+                      <button
+                        id={rowKey() + "-" + cardKey()}
+                        disabled={rowKey() === "r2" && cardKey() === "c4" && disableC4()}
+                      >
+                        {rowKey() + ":" + cardKey()}
+                      </button>
+                    )}
+                  </prims.VirtualList>
+                )}
+              </prims.VirtualList>
+        )}</solid.Show>
+      ), root);
+      const styleOuter = () => {
+        const el = root.querySelector<HTMLElement>("#outer-rows");
+        if (el) {
+          el.style.height = "100px";
+          el.style.width = "200px";
+        }
+      };
+      styleOuter();
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      styleOuter();
+      // Scroll to r2 and c4, focus #r2-c4
+      getDomVirtualList("outer-rows")!.scrollToKey("r2");
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      getDomVirtualList("inner-r2")!.scrollToKey("c4");
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      (document.getElementById("r2-c4") as HTMLButtonElement).focus();
+      // Navigate forward to /details, then perform REAL router.back()
+      nestedRouter.navigate({ to: "/details" });
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      nestedRouter.back();
+      for (let i = 0; i < 20 && (document.activeElement as HTMLElement | null)?.id !== "r2-c4"; i++) {
+        styleOuter();
+        await new Promise(r => requestAnimationFrame(r));
+      }
+      const nestedActiveAfterRealBack = (document.activeElement as HTMLElement | null)?.id ?? "";
+      // Now disable r2-c4 and navigate forward + back again: N2 fallback must physically focus a neighbor (not report c4)
+      setDisableC4(true);
+      nestedRouter.navigate({ to: "/details" });
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      nestedRouter.back();
+      for (let i = 0; i < 20 && !((document.activeElement as HTMLElement | null)?.id?.startsWith("r2-")); i++) {
+        styleOuter();
+        await new Promise(r => requestAnimationFrame(r));
+      }
+      const nestedDisabledFallbackActive = (document.activeElement as HTMLElement | null)?.id ?? "";
+      const nestedDisabledResult = await restoreDomVirtualRowBack("outer-rows", "r2", "inner-r2", "c4");
+      unsubNested();
       disposeNested();
+      nestedRouter.dispose();
+      setKilnActiveRouter(undefined);
+      window.history.replaceState(null, "", savedPath);
 
       // R6: Reactive useQuery key cancels previous request and starts new request
       root.replaceChildren();
@@ -236,8 +360,16 @@ export function mountUi(root: HTMLElement) {
         layout,
         requestedScroll,
         retained,
-        nestedRestore,
-        nestedActive,
+        r7Prepend,
+        n2: {
+          disabledResult: n2DisabledResult,
+          activeAfterDisabled: n2ActiveAfterDisabled,
+          enabledResult: n2EnabledResult,
+          activeAfterEnabled: n2ActiveAfterEnabled,
+        },
+        nestedActiveAfterRealBack,
+        nestedDisabledFallbackActive,
+        nestedDisabledResult,
         query: { requests, aborted },
       };
     },
