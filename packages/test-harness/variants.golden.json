@@ -7651,6 +7651,1209 @@
      ]
     }
    ]
+  },
+  "negative-margin-left": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "row": [
+       0,
+       0,
+       300,
+       100
+      ],
+      "a": [
+       0,
+       0,
+       60,
+       40
+      ],
+      "c": [
+       40,
+       0,
+       100,
+       40
+      ],
+      "e": [
+       140,
+       0,
+       60,
+       40
+      ]
+     },
+     "hidden": [],
+     "points": [
+      [
+       41,
+       1
+      ],
+      [
+       141,
+       1
+      ]
+     ],
+     "pixels": [
+      [
+       0,
+       255,
+       0
+      ],
+      [
+       0,
+       0,
+       255
+      ]
+     ],
+     "regions": [],
+     "inks": []
+    }
+   ]
+  },
+  "negative-margin-right": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "row": [
+       0,
+       0,
+       300,
+       100
+      ],
+      "a": [
+       0,
+       0,
+       60,
+       40
+      ],
+      "c": [
+       60,
+       0,
+       100,
+       40
+      ],
+      "e": [
+       140,
+       0,
+       60,
+       40
+      ]
+     },
+     "hidden": [],
+     "points": [
+      [
+       150,
+       1
+      ],
+      [
+       141,
+       1
+      ]
+     ],
+     "pixels": [
+      [
+       0,
+       0,
+       255
+      ],
+      [
+       0,
+       0,
+       255
+      ]
+     ],
+     "regions": [],
+     "inks": []
+    }
+   ]
+  },
+  "negative-margin-both-sides": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "row": [
+       0,
+       0,
+       300,
+       100
+      ],
+      "a": [
+       0,
+       0,
+       60,
+       40
+      ],
+      "c": [
+       40,
+       0,
+       100,
+       40
+      ],
+      "e": [
+       130,
+       0,
+       60,
+       40
+      ]
+     },
+     "hidden": [],
+     "points": [
+      [
+       41,
+       1
+      ],
+      [
+       131,
+       1
+      ]
+     ],
+     "pixels": [
+      [
+       0,
+       255,
+       0
+      ],
+      [
+       0,
+       0,
+       255
+      ]
+     ],
+     "regions": [],
+     "inks": []
+    }
+   ]
+  },
+  "negative-margin-mixed-signs": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "row": [
+       0,
+       0,
+       300,
+       100
+      ],
+      "a": [
+       0,
+       0,
+       60,
+       40
+      ],
+      "c": [
+       40,
+       0,
+       100,
+       40
+      ],
+      "e": [
+       150,
+       0,
+       60,
+       40
+      ]
+     },
+     "hidden": [],
+     "points": [
+      [
+       41,
+       1
+      ],
+      [
+       151,
+       1
+      ]
+     ],
+     "pixels": [
+      [
+       0,
+       255,
+       0
+      ],
+      [
+       0,
+       0,
+       255
+      ]
+     ],
+     "regions": [],
+     "inks": []
+    }
+   ]
+  },
+  "negative-margin-gap": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "row": [
+       0,
+       0,
+       300,
+       100
+      ],
+      "a": [
+       0,
+       0,
+       60,
+       40
+      ],
+      "c": [
+       52,
+       0,
+       100,
+       40
+      ],
+      "e": [
+       164,
+       0,
+       60,
+       40
+      ]
+     },
+     "hidden": [],
+     "points": [
+      [
+       53,
+       1
+      ],
+      [
+       165,
+       1
+      ]
+     ],
+     "pixels": [
+      [
+       0,
+       255,
+       0
+      ],
+      [
+       0,
+       0,
+       255
+      ]
+     ],
+     "regions": [],
+     "inks": []
+    }
+   ]
+  },
+  "negative-margin-in-flexbox": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "row": [
+       0,
+       0,
+       300,
+       100
+      ],
+      "a": [
+       0,
+       0,
+       60,
+       40
+      ],
+      "c": [
+       40,
+       0,
+       100,
+       40
+      ],
+      "e": [
+       140,
+       0,
+       60,
+       40
+      ]
+     },
+     "hidden": [],
+     "points": [
+      [
+       41,
+       1
+      ],
+      [
+       141,
+       1
+      ]
+     ],
+     "pixels": [
+      [
+       0,
+       255,
+       0
+      ],
+      [
+       0,
+       0,
+       255
+      ]
+     ],
+     "regions": [],
+     "inks": []
+    }
+   ]
+  },
+  "negative-margin-beside-growing": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "row": [
+       0,
+       0,
+       300,
+       100
+      ],
+      "a": [
+       0,
+       0,
+       160,
+       100
+      ],
+      "c": [
+       140,
+       0,
+       100,
+       40
+      ],
+      "e": [
+       240,
+       0,
+       60,
+       40
+      ]
+     },
+     "hidden": [],
+     "points": [
+      [
+       141,
+       1
+      ],
+      [
+       241,
+       1
+      ]
+     ],
+     "pixels": [
+      [
+       0,
+       255,
+       0
+      ],
+      [
+       0,
+       0,
+       255
+      ]
+     ],
+     "regions": [],
+     "inks": []
+    }
+   ]
+  },
+  "negative-margin-by-media": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 360
+     },
+     "rects": {
+      "row": [
+       0,
+       0,
+       300,
+       100
+      ],
+      "a": [
+       0,
+       0,
+       60,
+       40
+      ],
+      "c": [
+       60,
+       0,
+       100,
+       40
+      ],
+      "e": [
+       160,
+       0,
+       60,
+       40
+      ]
+     },
+     "hidden": [],
+     "points": [],
+     "pixels": [],
+     "regions": [],
+     "inks": []
+    },
+    {
+     "step": {
+      "width": 411
+     },
+     "rects": {
+      "row": [
+       0,
+       0,
+       300,
+       100
+      ],
+      "a": [
+       0,
+       0,
+       60,
+       40
+      ],
+      "c": [
+       60,
+       0,
+       100,
+       40
+      ],
+      "e": [
+       160,
+       0,
+       60,
+       40
+      ]
+     },
+     "hidden": [],
+     "points": [],
+     "pixels": [],
+     "regions": [],
+     "inks": []
+    },
+    {
+     "step": {
+      "width": 599.5
+     },
+     "rects": {
+      "row": [
+       0,
+       0,
+       300,
+       100
+      ],
+      "a": [
+       0,
+       0,
+       60,
+       40
+      ],
+      "c": [
+       60,
+       0,
+       100,
+       40
+      ],
+      "e": [
+       160,
+       0,
+       60,
+       40
+      ]
+     },
+     "hidden": [],
+     "points": [],
+     "pixels": [],
+     "regions": [],
+     "inks": []
+    },
+    {
+     "step": {
+      "width": 600
+     },
+     "rects": {
+      "row": [
+       0,
+       0,
+       300,
+       100
+      ],
+      "a": [
+       0,
+       0,
+       60,
+       40
+      ],
+      "c": [
+       40,
+       0,
+       100,
+       40
+      ],
+      "e": [
+       140,
+       0,
+       60,
+       40
+      ]
+     },
+     "hidden": [],
+     "points": [],
+     "pixels": [],
+     "regions": [],
+     "inks": []
+    },
+    {
+     "step": {
+      "width": 700
+     },
+     "rects": {
+      "row": [
+       0,
+       0,
+       300,
+       100
+      ],
+      "a": [
+       0,
+       0,
+       60,
+       40
+      ],
+      "c": [
+       40,
+       0,
+       100,
+       40
+      ],
+      "e": [
+       140,
+       0,
+       60,
+       40
+      ]
+     },
+     "hidden": [],
+     "points": [],
+     "pixels": [],
+     "regions": [],
+     "inks": []
+    },
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "row": [
+       0,
+       0,
+       300,
+       100
+      ],
+      "a": [
+       0,
+       0,
+       60,
+       40
+      ],
+      "c": [
+       40,
+       0,
+       100,
+       40
+      ],
+      "e": [
+       140,
+       0,
+       60,
+       40
+      ]
+     },
+     "hidden": [],
+     "points": [],
+     "pixels": [],
+     "regions": [],
+     "inks": []
+    }
+   ]
+  },
+  "negative-margin-by-class": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "row": [
+       0,
+       0,
+       300,
+       100
+      ],
+      "a": [
+       0,
+       0,
+       60,
+       40
+      ],
+      "c": [
+       60,
+       0,
+       100,
+       40
+      ],
+      "e": [
+       160,
+       0,
+       60,
+       40
+      ]
+     },
+     "hidden": [],
+     "points": [],
+     "pixels": [],
+     "regions": [],
+     "inks": []
+    },
+    {
+     "step": {
+      "width": 960,
+      "on": true
+     },
+     "rects": {
+      "row": [
+       0,
+       0,
+       300,
+       100
+      ],
+      "a": [
+       0,
+       0,
+       60,
+       40
+      ],
+      "c": [
+       40,
+       0,
+       100,
+       40
+      ],
+      "e": [
+       140,
+       0,
+       60,
+       40
+      ]
+     },
+     "hidden": [],
+     "points": [],
+     "pixels": [],
+     "regions": [],
+     "inks": []
+    },
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "row": [
+       0,
+       0,
+       300,
+       100
+      ],
+      "a": [
+       0,
+       0,
+       60,
+       40
+      ],
+      "c": [
+       60,
+       0,
+       100,
+       40
+      ],
+      "e": [
+       160,
+       0,
+       60,
+       40
+      ]
+     },
+     "hidden": [],
+     "points": [],
+     "pixels": [],
+     "regions": [],
+     "inks": []
+    }
+   ]
+  },
+  "negative-margin-cross-start": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "row": [
+       0,
+       0,
+       300,
+       100
+      ],
+      "a": [
+       0,
+       0,
+       60,
+       40
+      ],
+      "c": [
+       60,
+       -10,
+       100,
+       40
+      ],
+      "e": [
+       160,
+       0,
+       60,
+       40
+      ]
+     },
+     "hidden": [],
+     "points": [
+      [
+       61,
+       10
+      ]
+     ],
+     "pixels": [
+      [
+       0,
+       255,
+       0
+      ]
+     ],
+     "regions": [],
+     "inks": []
+    }
+   ]
+  },
+  "negative-margin-cross-center": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "row": [
+       0,
+       0,
+       300,
+       100
+      ],
+      "a": [
+       0,
+       30,
+       60,
+       40
+      ],
+      "c": [
+       60,
+       25,
+       100,
+       40
+      ],
+      "e": [
+       160,
+       30,
+       60,
+       40
+      ]
+     },
+     "hidden": [],
+     "points": [
+      [
+       61,
+       26
+      ]
+     ],
+     "pixels": [
+      [
+       0,
+       255,
+       0
+      ]
+     ],
+     "regions": [],
+     "inks": []
+    }
+   ]
+  },
+  "negative-margin-cross-end": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "row": [
+       0,
+       0,
+       300,
+       100
+      ],
+      "a": [
+       0,
+       60,
+       60,
+       40
+      ],
+      "c": [
+       60,
+       70,
+       100,
+       40
+      ],
+      "e": [
+       160,
+       60,
+       60,
+       40
+      ]
+     },
+     "hidden": [],
+     "points": [
+      [
+       61,
+       71
+      ]
+     ],
+     "pixels": [
+      [
+       0,
+       255,
+       0
+      ]
+     ],
+     "regions": [],
+     "inks": []
+    }
+   ]
+  },
+  "negative-margin-component": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "row": [
+       0,
+       0,
+       300,
+       100
+      ],
+      "a": [
+       0,
+       0,
+       60,
+       40
+      ],
+      "c": [
+       40,
+       0,
+       100,
+       40
+      ],
+      "e": [
+       140,
+       0,
+       60,
+       40
+      ]
+     },
+     "hidden": [],
+     "points": [
+      [
+       41,
+       1
+      ],
+      [
+       141,
+       1
+      ]
+     ],
+     "pixels": [
+      [
+       0,
+       255,
+       0
+      ],
+      [
+       0,
+       0,
+       255
+      ]
+     ],
+     "regions": [],
+     "inks": []
+    }
+   ]
+  },
+  "negative-margin-column": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "col": [
+       0,
+       0,
+       300,
+       300
+      ],
+      "a": [
+       0,
+       0,
+       60,
+       40
+      ],
+      "c": [
+       0,
+       30,
+       60,
+       40
+      ],
+      "d": [
+       0,
+       70,
+       60,
+       40
+      ],
+      "e": [
+       0,
+       100,
+       60,
+       40
+      ],
+      "f": [
+       -10,
+       140,
+       60,
+       40
+      ],
+      "h": [
+       -10,
+       170,
+       60,
+       40
+      ],
+      "k": [
+       0,
+       200,
+       60,
+       40
+      ]
+     },
+     "hidden": [],
+     "points": [
+      [
+       1,
+       31
+      ],
+      [
+       1,
+       101
+      ],
+      [
+       1,
+       201
+      ]
+     ],
+     "pixels": [
+      [
+       0,
+       255,
+       0
+      ],
+      [
+       255,
+       0,
+       0
+      ],
+      [
+       255,
+       0,
+       0
+      ]
+     ],
+     "regions": [],
+     "inks": []
+    }
+   ]
+  },
+  "negative-margin-absolute": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "host": [
+       0,
+       0,
+       300,
+       100
+      ],
+      "a": [
+       40,
+       25,
+       20,
+       20
+      ],
+      "c": [
+       250,
+       55,
+       20,
+       20
+      ],
+      "d": [
+       110,
+       35,
+       20,
+       20
+      ],
+      "e": [
+       170,
+       45,
+       20,
+       20
+      ]
+     },
+     "hidden": [],
+     "points": [
+      [
+       41,
+       26
+      ]
+     ],
+     "pixels": [
+      [
+       255,
+       0,
+       0
+      ]
+     ],
+     "regions": [],
+     "inks": []
+    }
+   ]
+  },
+  "negative-margin-absolute-component": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "host": [
+       0,
+       0,
+       300,
+       100
+      ],
+      "a": [
+       40,
+       25,
+       20,
+       20
+      ]
+     },
+     "hidden": [],
+     "points": [
+      [
+       41,
+       26
+      ]
+     ],
+     "pixels": [
+      [
+       255,
+       0,
+       0
+      ]
+     ],
+     "regions": [],
+     "inks": []
+    }
+   ]
   }
  }
 }

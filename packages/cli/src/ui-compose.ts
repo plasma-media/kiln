@@ -198,6 +198,59 @@ function buildComponentMetaMap(modules: UiModule[], css: CssIr | undefined): Map
 type Axis = "v" | "h";
 
 const ownSize = (s: ResolvedElementStyle, axis: Axis) => axis === "v" ? s.height : s.width;
+/** Static margins in CSS order; `null` is `auto` or a value only Kotlin knows. */
+type Margins = readonly (number | null)[];
+
+/**
+ * A negative margin of a flow item whose size is known: the item takes size plus margin in the flow
+ * and its content keeps the size, moved out on the side of the margin. `null` when there is none or
+ * the size is not ours to fix (content-sized, stretched, growing or shrinking item).
+ */
+function overlapping(s: ResolvedElementStyle, ctx: ParentLayoutContext, axis: Axis, margins: Margins,
+  given: string | null, basis: string | null): { size: string; before: number; after: number; chain: string } | null {
+  const [start, end] = axis === "h" ? [margins[3], margins[1]] : [margins[0], margins[2]];
+  const before = Math.min(0, start ?? 0);
+  const after = Math.min(0, end ?? 0);
+  if (!before && !after) return null;
+  const main = (axis === "h") === ctx.isRow;
+  const size = main && s.basis !== null ? basis : given;
+  if (size === null || size.includes(".kiln")) return null;
+  const definite = (ctx.isRow ? ctx.basisWExpr : ctx.basisHExpr) !== null;
+  const flexes = s.grow > 0 || Boolean(s.dyn?.["flex-grow"]) ||
+    (ctx.kind === "flexbox" && !ctx.wraps && definite && (s.shrink > 0 || Boolean(s.dyn?.["flex-shrink"])));
+  if (main && flexes) return null;
+  const [dimension, near, far] = axis === "h"
+    ? ["Width", "AbsoluteAlignment.Left", "AbsoluteAlignment.Right"] : ["Height", "Alignment.Top", "Alignment.Bottom"];
+  const sized = (less: number) => `.${dimension.toLowerCase()}((${shrunk(size, less)}).dp)`;
+  const moved = (align: string) => `.wrapContent${dimension}(${align}, unbounded = true)`;
+  let chain = sized(before + after);
+  if (before) chain += moved(far) + sized(after);
+  if (after) chain += moved(near) + sized(0);
+  return { size, before, after, chain };
+}
+
+/** The Kotlin number `size` plus a non-positive `change`, not below zero. */
+function shrunk(size: string, change: number): string {
+  if (!change) return size;
+  const known = Number(size);
+  return Number.isFinite(known) ? ktDouble(Math.max(0, known + change)) : `((${size}) - ${ktDouble(-change)}).coerceAtLeast(0.0)`;
+}
+
+/**
+ * Margins of an absolute element only move it. An axis stretched between two insets is left alone:
+ * there a margin also changes the size.
+ */
+function absoluteShift(s: ResolvedElementStyle, margins: Margins): string {
+  if (s.position !== "absolute") return "";
+  const along = (start: number, end: number, size: ParsedLength | null) => {
+    if (s.inset[start] && s.inset[end] && size === null) return 0;
+    return s.inset[start] || !s.inset[end] ? margins[start] ?? 0 : -(margins[end] ?? 0);
+  };
+  const x = along(3, 1, s.width);
+  const y = along(0, 2, s.height);
+  return x || y ? `.absoluteOffset(x = ${ktDp(x)}, y = ${ktDp(y)})` : "";
+}
+
 const maxSize = (s: ResolvedElementStyle, axis: Axis) => axis === "v" ? s.maxHeight : s.maxWidth;
 const minSize = (s: ResolvedElementStyle, axis: Axis) => axis === "v" ? s.minHeight : s.minWidth;
 
@@ -662,6 +715,7 @@ export function emitComposeUi(
     "androidx.compose.ui.platform.LocalDensity",
     "androidx.compose.ui.platform.LocalLayoutDirection",
     "androidx.compose.ui.platform.testTag",
+    "androidx.compose.ui.AbsoluteAlignment",
     "androidx.compose.ui.semantics.contentDescription",
     "androidx.compose.ui.semantics.heading",
     "androidx.compose.ui.semantics.semantics",
@@ -772,6 +826,7 @@ export function emitComposeUi(
         mTopExpr: string;
         mRightExpr: string;
         mBottomExpr: string;
+        margins: Margins;
         densityExpr?: string;
       },
     ): {
@@ -781,6 +836,8 @@ export function emitComposeUi(
       crossStretchViaModifier: boolean;
       /** A stretched item inside a clamp wrapper, which the element has to fill. */
       stretchesInWrapper: boolean;
+      /** Axes whose size `outerMod` already gives, because of a negative margin. */
+      overlaps: { h: boolean; v: boolean };
       mainAutoBefore: boolean;
       mainAutoAfter: boolean;
     } {
@@ -796,6 +853,9 @@ export function emitComposeUi(
       let mainHandledByParent = false;
       let crossStretchViaModifier = false;
       let stretchesInWrapper = false;
+
+      const overlapH = overlapping(s, parentCtx, "h", opts.margins, opts.resolvedWExpr, opts.resolvedBasisExpr);
+      const overlapV = overlapping(s, parentCtx, "v", opts.margins, opts.resolvedHExpr, opts.resolvedBasisExpr);
 
       const effectiveMainExpr = s.basis !== null
         ? opts.resolvedBasisExpr
@@ -823,9 +883,11 @@ export function emitComposeUi(
             ? null
             : mBefore === "0.0" ? mAfter : mAfter === "0.0" ? mBefore : `(${mBefore} + ${mAfter})`;
           const isNullable = effectiveMainExpr.includes(".kiln");
-          const totalBasis = mainMargin
+          const overlapMain = parentIsRow ? overlapH : overlapV;
+          let totalBasis = mainMargin
             ? (isNullable ? `(${effectiveMainExpr}).kilnAdd(${mainMargin})` : `(${effectiveMainExpr} + ${mainMargin})`)
             : effectiveMainExpr;
+          if (overlapMain) totalBasis = shrunk(totalBasis, overlapMain.before + overlapMain.after);
           const useFloor = parentCtx.wraps && ((s.basis?.percent != null) || (parentIsRow ? s.width?.percent != null : s.height?.percent != null)) && opts.densityExpr;
           if (isNullable) {
             const setB = useFloor ? `basis(kilnFloorPxDp(it, ${opts.densityExpr}))` : "basis(it.dp)";
@@ -922,6 +984,7 @@ export function emitComposeUi(
         if (opts.mBottomExpr !== "0.0") parts.push(`bottom = (${opts.mBottomExpr}).coerceAtLeast(0.0).dp`);
         mod += `.absolutePadding(${parts.join(", ")})`;
       }
+      mod += (overlapH?.chain ?? "") + (overlapV?.chain ?? "");
 
       return {
         outerMod: mod,
@@ -929,6 +992,7 @@ export function emitComposeUi(
         mainHandledByParent,
         crossStretchViaModifier,
         stretchesInWrapper,
+        overlaps: { h: overlapH !== null, v: overlapV !== null },
         mainAutoBefore,
         mainAutoAfter,
       };
@@ -1140,6 +1204,7 @@ export function emitComposeUi(
         resolvedHExpr: hObj.expr, resolvedHNum: hObj.num,
         resolvedBasisExpr,
         mTopExpr, mRightExpr, mBottomExpr, mLeftExpr,
+        margins: [mTop.num, mRight.num, mBottom.num, mLeft.num],
         ownStaticW, ownBasisWExpr,
         ownStaticH, ownBasisHExpr,
       };
@@ -1243,8 +1308,10 @@ export function emitComposeUi(
         const visible = variants.restrict(s => !s.isHidden);
         const simple = (s: ResolvedElementStyle, world: World) =>
           trySimpleAbsoluteModifier(s, ctxAt(parentCtx, world), borderVaries(visible, parentCtx));
+        const shift = (s: ResolvedElementStyle, world: World) =>
+          absoluteShift(s, computeBoxDimensions(s, ctxAt(parentCtx, world), false).margins);
         if (visible.worlds.every((world, i) => simple(visible.styleAt(i), world))) {
-          const mod = chainPart(visible, (s, world) => simple(s, world)!.mod);
+          const mod = chainPart(visible, (s, world) => simple(s, world)!.mod + shift(s, world));
           const forced = wraps.flatMap(axis => {
             const value = booleanExpression(visible.decide((s, world) =>
               String(simple(s, world)![axis === "v" ? "stretchH" : "stretchW"])));
@@ -1252,8 +1319,10 @@ export function emitComposeUi(
           });
           invoke(indent, [...scoped.args(`Modifier${mod}`, indent), ...forced]);
         } else {
-          emitAbsoluteWrapper(node, visible, indent, parentCtx, (sw, sh) =>
-            invoke(indent + "    ", wraps.map(axis => forcedArg(axis, axis === "v" ? sh : sw))));
+          const moved = chainPart(visible, shift);
+          emitAbsoluteWrapper(node, visible, indent, parentCtx, (sw, sh) => invoke(indent + "    ", [
+            ...(moved ? scoped.args(`Modifier${moved}`, indent + "    ") : []),
+            ...wraps.map(axis => forcedArg(axis, axis === "v" ? sh : sw))]));
         }
         return;
       }
@@ -1348,6 +1417,7 @@ export function emitComposeUi(
             mTopExpr: dims.mTopExpr,
             mRightExpr: dims.mRightExpr,
             mBottomExpr: dims.mBottomExpr,
+            margins: dims.margins,
             densityExpr,
           });
           cache.set(world, found = { ctx, dims, scope, stretchW: false, stretchH: false });
@@ -1815,11 +1885,12 @@ export function emitComposeUi(
           ? trySimpleAbsoluteModifier(s, ctx, borderVaries(variants, parentCtx)) : null;
         const scope = isComponentRoot || injected || s.position === "absolute"
           ? {
-              outerMod: simple?.mod ?? "",
+              outerMod: (simple?.mod ?? "") + (isComponentRoot ? "" : absoluteShift(s, dims.margins)),
               needsInnerClampBox: false,
               mainHandledByParent: false,
               crossStretchViaModifier: false,
               stretchesInWrapper: false,
+              overlaps: { h: false, v: false },
               mainAutoBefore: false,
               mainAutoAfter: false,
             }
@@ -1838,6 +1909,7 @@ export function emitComposeUi(
               mTopExpr: dims.mTopExpr,
               mRightExpr: dims.mRightExpr,
               mBottomExpr: dims.mBottomExpr,
+              margins: dims.margins,
               densityExpr,
             });
         found = {
@@ -2250,7 +2322,7 @@ export function emitComposeUi(
         .map(length => resolveStaticLength(length, ctx.staticW));
       const content = staticContentMain([s], plan.flowSummaries, null, dims.ownStaticW);
       return content !== null && margins.every(m => m !== null) &&
-        content + edges + Math.max(0, margins[0]!) + Math.max(0, margins[1]!) <= room + 1e-6;
+        content + edges + margins[0]! + margins[1]! <= room + 1e-6;
     }
 
     function emitContainer(
@@ -2548,6 +2620,7 @@ export function emitComposeUi(
       const { dims, ctx, scope, stretchW } = layout;
       const { needsBox, root, densityExpr, opts, role } = input;
       const parentIsRow = ctx.isRow;
+      if (scope.overlaps.h) return "";
       if (scope.mainHandledByParent && parentIsRow) {
         // Inside a clamp wrapper the parent sized the wrapper, not the element.
         return needsBox && !scope.needsInnerClampBox ? ".fillMaxWidth()" : "";
@@ -2585,6 +2658,7 @@ export function emitComposeUi(
       const { dims, ctx, scope, stretchH } = layout;
       const { needsBox, densityExpr, opts, role } = input;
       const parentIsRow = ctx.isRow;
+      if (scope.overlaps.v) return "";
       if (scope.mainHandledByParent && !parentIsRow) {
         return needsBox && !scope.needsInnerClampBox ? ".fillMaxHeight()" : "";
       }

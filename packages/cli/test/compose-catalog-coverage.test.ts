@@ -159,7 +159,6 @@ const exceptions: Record<string, { places: Place[] | "*"; reason: string }> = {
     places: "*",
     reason: "not implemented: elements without handlers take no pointer events anyway, but a Button stays clickable",
   },
-  "margin-left (negative)": { places: "*", reason: "KILN-10c (decision 2026-12-22): negative margins are clamped to zero" },
 };
 
 /** Values of a catalog property which Compose handles differently from the rest of its values. */

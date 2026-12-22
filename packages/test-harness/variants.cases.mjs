@@ -28,6 +28,14 @@ const inRow = (name, css, extra) => ({
   name, css: `${bounded} ${css}`, root: box("row", "row", { children: [column(extra)] }), steps: still, probes: squares,
 });
 
+// Negative margins: the item takes size plus margin in the flow and keeps its size.
+const overlapRow = `.row { flex-direction: row; width: 300px; height: 100px }
+  .p { width: 60px; height: 40px; flex-shrink: 0 } .m { width: 100px; height: 40px; flex-shrink: 0 } ${red}`;
+const overlap = (name, css, children, probes, extra = {}) => ({
+  name: `negative-margin-${name}`, css: `${overlapRow} ${css}`, root: box("row", "row", { children }), steps: still, probes, ...extra,
+});
+const triple = (middle = {}) => [box("a", ["p", "r"]), box("c", ["m", "g", "n"], middle), box("e", ["p", "b"])];
+
 export const cases = [
   ...["start", "center", "end", "stretch"].flatMap(align => [
     inRow(`overflow-column-in-row-${align}`, `.row { align-items: ${align} }`),
@@ -451,5 +459,51 @@ export const cases = [
     steps: [{ width: 360 }, { width: 960 }, { width: 960, on: true }],
     probes: [],
     ink: [{ id: "a", to: 0.5 }, { id: "a", from: 0.5 }],
+  },
+  // Negative margins (KILN-10c): drawn over the previous element, neighbours move in.
+  overlap("left", ".n { margin-left: -20px }", triple(), [["c", 1, 1], ["e", 1, 1]]),
+  overlap("right", ".n { margin-right: -20px }", triple(), [["c", 90, 1], ["e", 1, 1]]),
+  overlap("both-sides", ".n { margin-left: -20px; margin-right: -10px }", triple(), [["c", 1, 1], ["e", 1, 1]]),
+  overlap("mixed-signs", ".n { margin-left: -20px; margin-right: 10px }", triple(), [["c", 1, 1], ["e", 1, 1]]),
+  overlap("gap", ".row { gap: 12px } .n { margin-left: -20px }", triple(), [["c", 1, 1], ["e", 1, 1]]),
+  overlap("in-flexbox", ".row { flex-wrap: wrap; align-content: flex-start } .n { margin-left: -20px }", triple(), [["c", 1, 1], ["e", 1, 1]]),
+  overlap("beside-growing", ".a { flex: 1 } .n { margin-left: -20px }",
+    [box("a", ["a", "r"]), box("c", ["m", "g", "n"]), box("e", ["p", "b"])], [["c", 1, 1], ["e", 1, 1]]),
+  overlap("by-media", "@media (min-width: 600px) { .n { margin-left: -20px } }", triple(), [], { steps: widths }),
+  overlap("by-class", ".n { flex-shrink: 0 } .hot { margin-left: -20px }", triple({ toggle: ["hot"] }), [], { steps: toggled }),
+  overlap("cross-start", ".row { align-items: flex-start } .n { margin-top: -10px }", triple(), [["c", 1, 20]]),
+  overlap("cross-center", ".row { align-items: center } .n { margin-top: -10px }", triple(), [["c", 1, 1]]),
+  overlap("cross-end", ".row { align-items: flex-end } .n { margin-bottom: -10px }", triple(), [["c", 1, 1]]),
+  overlap("component", ".n { margin-left: -20px }",
+    [box("a", ["p", "r"]), box("c", ["m", "g", "n"], { component: true }), box("e", ["p", "b"])], [["c", 1, 1], ["e", 1, 1]]),
+  {
+    name: "negative-margin-column",
+    css: `.col { flex-direction: column; width: 300px; height: 300px; align-items: start }
+      .p { width: 60px; height: 40px; flex-shrink: 0 } .top { margin-top: -10px } .bottom { margin-bottom: -10px }
+      .side { margin-left: -10px } .all { margin: -10px } ${red}`,
+    root: box("col", "col", { children: [box("a", ["p", "r"]), box("c", ["p", "g", "top"]), box("d", ["p", "b", "bottom"]),
+      box("e", ["p", "r"]), box("f", ["p", "g", "side"]), box("h", ["p", "b", "all"]), box("k", ["p", "r"])] }),
+    steps: still,
+    probes: [["c", 1, 1], ["e", 1, 1], ["k", 1, 1]],
+  },
+  {
+    name: "negative-margin-absolute",
+    css: `.host { position: relative; width: 300px; height: 100px }
+      .q { position: absolute; width: 20px; height: 20px } .a { left: 50px; top: 30px; margin-left: -10px; margin-top: -5px }
+      .c { right: 40px; bottom: 30px; margin-right: -10px; margin-bottom: -5px }
+      .d { left: 100px; top: 30px; margin-left: 10px; margin-top: 5px }
+      .e { right: 100px; bottom: 30px; margin-right: 10px; margin-bottom: 5px } ${red}`,
+    root: box("host", "host", { children: [box("a", ["q", "a", "r"]), box("c", ["q", "c", "g"]), box("d", ["q", "d", "b"]),
+      box("e", ["q", "e", "r"])] }),
+    steps: still,
+    probes: [["a", 1, 1]],
+  },
+  {
+    name: "negative-margin-absolute-component",
+    css: `.host { position: relative; width: 300px; height: 100px }
+      .q { position: absolute; width: 20px; height: 20px; left: 50px; top: 30px; margin-left: -10px; margin-top: -5px } ${red}`,
+    root: box("host", "host", { children: [box("a", ["q", "r"], { component: true })] }),
+    steps: still,
+    probes: [["a", 1, 1]],
   },
 ];
