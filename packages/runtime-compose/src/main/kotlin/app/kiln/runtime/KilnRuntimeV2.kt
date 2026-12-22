@@ -737,12 +737,12 @@ fun KilnLoading(
     fallback: @Composable () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    var hasLoaded by remember { mutableStateOf(false) }
-    DisposableEffect(Unit) { onDispose { hasLoaded = false } }
-    val showContent = !whenLoading || (keepPrevious && hasLoaded)
+    // Not snapshot state: it only matters on a later composition, which [whenLoading] itself triggers.
+    val loaded = remember { BooleanArray(1) }
+    val showContent = !whenLoading || (keepPrevious && loaded[0])
     if (showContent) {
         content()
-        if (!whenLoading) hasLoaded = true
+        if (!whenLoading) SideEffect { loaded[0] = true }
     } else {
         fallback()
     }
@@ -757,7 +757,8 @@ fun KilnErrored(
 ) {
     val boundary = remember { KilnErrorBoundaryState() }
     var dismissedPropError by remember { mutableStateOf<String?>(null) }
-    if (error != dismissedPropError && error == null) dismissedPropError = null
+    // A cleared error prop re-arms the boundary, so that the same message can be reported again.
+    SideEffect { if (error == null) dismissedPropError = null }
     DisposableEffect(boundary) { onDispose { boundary.caughtError = null } }
     val effectiveError = boundary.caughtError ?: error?.takeIf { it != dismissedPropError }
     if (effectiveError != null) {
@@ -769,10 +770,7 @@ fun KilnErrored(
         fallback(effectiveError, reset)
     } else {
         CompositionLocalProvider(LocalKilnErrorBoundary provides boundary) {
-            val prev = activeErrorBoundary.get()
-            activeErrorBoundary.set(boundary)
             key(boundary.resetEpoch) { content() }
-            activeErrorBoundary.set(prev)
         }
     }
 }
@@ -811,33 +809,22 @@ fun KilnShowPresence(
     content: @Composable () -> Unit,
 ) {
     val reduced = LocalKilnReducedMotion.current
-    var keepLeaving by remember { mutableStateOf(false) }
-    var wasVisible by remember { mutableStateOf(visible) }
-
-    if (visible) {
-        wasVisible = true
-        keepLeaving = false
-    } else if (wasVisible && !reduced && exitDurationMs > 0L) {
-        wasVisible = false
-        keepLeaving = true
-    } else if (wasVisible) {
-        wasVisible = false
-        keepLeaving = false
-    }
-
-    LaunchedEffect(keepLeaving, exitDurationMs, reduced) {
-        if (keepLeaving) {
-            if (reduced || exitDurationMs <= 0L) {
-                keepLeaving = false
-            } else {
-                delay(exitDurationMs.coerceAtLeast(1L))
-                keepLeaving = false
-            }
+    // [present] outlives [visible] by the exit duration and is written by the effect only.
+    var present by remember { mutableStateOf(visible) }
+    val leaves = !reduced && exitDurationMs > 0L
+    LaunchedEffect(visible, exitDurationMs, reduced) {
+        if (visible) {
+            present = true
+        } else {
+            if (leaves) delay(exitDurationMs)
+            present = false
         }
     }
+    // Derived here, so that hiding has no frame without the content.
+    val shown = visible || (present && leaves)
 
     // One call site for the content: an element which leaves keeps its state and can animate away.
-    if (visible || keepLeaving) {
+    if (shown) {
         val inherited = LocalKilnLeaving.current
         CompositionLocalProvider(LocalKilnLeaving provides (inherited || !visible)) { content() }
     } else {

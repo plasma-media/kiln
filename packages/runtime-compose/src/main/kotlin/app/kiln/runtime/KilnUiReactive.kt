@@ -340,7 +340,7 @@ private class EffectNode<T>(
 
 @Composable
 fun <T> kilnUi_createEffect(compute: () -> T, apply: (T) -> Any?) {
-    val errorBoundary = activeErrorBoundary.get() ?: LocalKilnErrorBoundary.current
+    val errorBoundary = LocalKilnErrorBoundary.current
     val node = remember { EffectNode(compute, apply, errorBoundary) }
     node.compute = compute
     node.apply = apply
@@ -366,7 +366,7 @@ fun <T> kilnUi_createEffect(compute: () -> T, apply: (T) -> Any?) {
 fun kilnUiAsyncHandler(action: suspend (KilnAbortSignal) -> Unit): () -> Unit {
     val scope = rememberCoroutineScope()
     val latest = rememberUpdatedState(action)
-    val errorBoundary = rememberUpdatedState(activeErrorBoundary.get() ?: LocalKilnErrorBoundary.current)
+    val errorBoundary = rememberUpdatedState(LocalKilnErrorBoundary.current)
     val active = remember { mutableSetOf<KilnAbortController>() }
     DisposableEffect(active) {
         onDispose { active.toList().forEach { it.abort() } }

@@ -29,7 +29,6 @@ class KilnErrorBoundaryState internal constructor() {
 
 val LocalKilnErrorBoundary = compositionLocalOf<KilnErrorBoundaryState?> { null }
 val LocalKilnLeaving = compositionLocalOf { false }
-internal val activeErrorBoundary = ThreadLocal<KilnErrorBoundaryState?>()
 internal val activeLeaving = ThreadLocal.withInitial { false }
 
 @Composable
