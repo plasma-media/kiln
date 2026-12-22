@@ -473,17 +473,39 @@ fun kilnUiNode(
             "Input" -> {
                 val externalText = value.orEmpty()
                 val textFieldState = rememberTextFieldState(initialText = externalText)
-                val latestExternalText by rememberUpdatedState(externalText)
+                val sync = remember(textFieldState) {
+                    object {
+                        var lastExternal: String = externalText
+                        var lastSyncedText: String = externalText
+                        val pendingEchoes = ArrayDeque<String>()
+                    }
+                }
                 val latestOnInput by rememberUpdatedState(onInput)
                 val latestOnSubmit by rememberUpdatedState(onSubmit)
-                LaunchedEffect(externalText) {
-                    if (textFieldState.text.toString() != externalText) {
-                        textFieldState.setTextAndPlaceCursorAtEnd(externalText)
+                SideEffect {
+                    if (externalText != sync.lastExternal) {
+                        val echoIndex = sync.pendingEchoes.indexOf(externalText)
+                        if (echoIndex >= 0) {
+                            repeat(echoIndex + 1) { sync.pendingEchoes.removeFirst() }
+                            sync.lastExternal = externalText
+                        } else {
+                            sync.pendingEchoes.clear()
+                            sync.lastExternal = externalText
+                            sync.lastSyncedText = externalText
+                            if (textFieldState.text.toString() != externalText) {
+                                textFieldState.setTextAndPlaceCursorAtEnd(externalText)
+                            }
+                        }
                     }
                 }
                 LaunchedEffect(textFieldState) {
                     snapshotFlow { textFieldState.text.toString() }.collect { current ->
-                        if (current != latestExternalText) latestOnInput?.invoke(current)
+                        if (current != sync.lastSyncedText) {
+                            sync.lastSyncedText = current
+                            if (sync.pendingEchoes.size >= 64) sync.pendingEchoes.removeFirst()
+                            sync.pendingEchoes.addLast(current)
+                            latestOnInput?.invoke(current)
+                        }
                     }
                 }
                 BasicTextField(

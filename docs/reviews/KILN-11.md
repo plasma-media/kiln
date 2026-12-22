@@ -104,3 +104,8 @@
 - **Физические ТВ** — не трогались по условиям задачи (аппаратные замеры не выполнялись).
 - **Замена `LazyListPrefetchStrategy` → `LazyLayoutCacheWindow`** — по контракту оставлена задаче KILN-10.
 - **Живое воспроизведение b/568935367 на устройстве** — поведение `KilnFocusPivot` доказано юнит-тестом `KilnFocusPivotTest`, без нагрузочного воспроизведения очереди `BringIntoViewSpec` на ТВ.
+
+## 8. Доработка `Input` в `KilnUi.kt` (задержка эха `onInput`)
+- Исправлен дефект синхронизации `BasicTextField(state: TextFieldState)` в ветке `"Input"` файла `packages/runtime-compose/src/main/kotlin/app/kiln/runtime/KilnUi.kt`: введена очередь ожидаемых эхо-значений (`pendingEchoes`) и `SideEffect` по изменению `externalText`. Задержанное эхо уже отправленного `onInput` больше не перезаписывает более свежий ввод; реальное внешнее изменение (программная очистка до `""`, подстановка или трансформация `uppercase`) заменяет текст без повторного `onInput`; неизменённый `value` после `onInput` сохраняет введённый текст, как в DOM (`packages/cli/src/ui-dom.ts`).
+- Добавлен `packages/runtime-compose/src/test/kotlin/app/kiln/runtime/KilnInputTest.kt` (6 тестов: быстрый ввод с задержанным эхом падал на `863cf37`, программная очистка, трансформация `uppercase`, `onSubmit` до эха, отсутствие `onInput` при программной смене, неизменённый `value` по паритету с DOM).
+- Проверки после правки: `./gradlew -p packages/runtime-compose test --no-daemon` (exit `0`, `23.0s`), `PLAYWRIGHT_BROWSERS_PATH=/tmp/kiln04b-playwright pnpm --dir packages/test-harness ui` (`0`, `2.0s`), `contracts` (`0`, `2.3s`), `scenario` (`0`, `2.5s`), `python3 tools/check-privacy.py` (`0`).
