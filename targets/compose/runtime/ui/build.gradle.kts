@@ -141,12 +141,12 @@ val generateScenarioTestSources = tasks.register<GenerateContracts>("generateSce
 
 val compiledParityOutput = layout.buildDirectory.dir("generated/compiled-parity-tests")
 val generateCompiledParityTestSources = tasks.register<GenerateContracts>("generateCompiledParityTestSources") {
-    inputs.file(layout.projectDirectory.file("../../../../cli/scripts/generate-compiled-parity.mjs"))
+    inputs.file(layout.projectDirectory.file("../../../../conformance/scripts/generate-compiled-parity.mjs"))
     inputs.file(layout.projectDirectory.file("../../../../conformance/fixtures.json"))
     inputs.file(layout.projectDirectory.file("src/test/resources/compiled-parity-extra.golden.json"))
     inputs.files(compilerSources)
     destination.set(compiledParityOutput)
-    commandLine("node", layout.projectDirectory.file("../../../../cli/scripts/generate-compiled-parity.mjs").asFile,
+    commandLine("node", layout.projectDirectory.file("../../../../conformance/scripts/generate-compiled-parity.mjs").asFile,
         compiledParityOutput.get().asFile)
 }
 
