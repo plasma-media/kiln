@@ -669,6 +669,18 @@ export function emitKotlinModule(
               case "now": return `kilnNow()`;
               case "monotonicNow": return `kilnMonotonicNow()`;
               case "delay": return `kilnDelay(${args.join(", ")})`;
+              case "setTimeout":
+              case "setInterval": {
+                const msArg = args.length > 1 ? `, ${args[1]}` : "";
+                return options.fragments
+                  ? `__kiln_timers.${e.builtin}(${args[0]}${msArg})`
+                  : `kiln${e.builtin === "setTimeout" ? "SetTimeout" : "SetInterval"}(${args[0]}${msArg})`;
+              }
+              case "clearTimeout":
+              case "clearInterval":
+                return options.fragments
+                  ? `__kiln_timers.clear(${args.join(", ")})`
+                  : `kilnClearTimer(${args.join(", ")})`;
               case "withAbort": return `kilnWithAbort(${args.join(", ")})`;
               case "withScopeAbort": return `kilnWithScopeAbort(${args.join(", ")})`;
               case "errorMessage": return `kilnErrorMessage(${args.join(", ")})`;

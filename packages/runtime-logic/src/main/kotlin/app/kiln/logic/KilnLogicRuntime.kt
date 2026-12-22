@@ -2,26 +2,33 @@ package app.kiln.logic
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay as coroutinesDelay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.coroutineContext
 import java.util.Collections
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.math.abs
@@ -346,6 +353,93 @@ fun kilnResetClock() {
 fun kilnNow(): Double = customClock?.now() ?: System.currentTimeMillis().toDouble()
 
 fun kilnMonotonicNow(): Double = customClock?.monotonicNow() ?: (System.nanoTime() / 1_000_000.0)
+
+// ---------------------------------------------------------------------------
+// Timers API (injectable dispatcher in tests, like KilnClock)
+// ---------------------------------------------------------------------------
+
+@Volatile
+private var customTimerDispatcher: CoroutineDispatcher? = null
+
+fun kilnSetTimerDispatcher(dispatcher: CoroutineDispatcher?) {
+    customTimerDispatcher = dispatcher
+}
+
+fun kilnResetTimerDispatcher() {
+    customTimerDispatcher = null
+}
+
+internal fun kilnTimerMillis(ms: Double): Long = if (ms.isNaN() || ms < 0.0) 0L else ms.toLong()
+
+/**
+ * Timer registry owned by one scope (component instance or `.ts` module).
+ * Callbacks run on the scope dispatcher (else [Dispatchers.Main]); `ms` NaN/negative → 0,
+ * fraction truncated; callbacks are never synchronous. `clear` tolerates unknown,
+ * repeated and null ids; `clearTimeout`/`clearInterval` share `clear` like the browser.
+ */
+class KilnTimers(
+    private val scope: CoroutineScope,
+    private val onError: ((String) -> Unit)? = null,
+) {
+    private val nextId = AtomicLong(0)
+    private val jobs = ConcurrentHashMap<Long, Job>()
+
+    private fun dispatcher(): CoroutineDispatcher =
+        customTimerDispatcher
+            ?: scope.coroutineContext[ContinuationInterceptor] as? CoroutineDispatcher
+            ?: Dispatchers.Main
+
+    fun setTimeout(callback: () -> Unit, ms: Double = 0.0): Double {
+        val id = nextId.incrementAndGet()
+        jobs[id] = scope.launch(dispatcher()) {
+            val millis = kilnTimerMillis(ms)
+            if (millis > 0L) coroutinesDelay(millis)
+            runCallback(callback)
+        }
+        return id.toDouble()
+    }
+
+    fun setInterval(callback: () -> Unit, ms: Double = 0.0): Double {
+        val id = nextId.incrementAndGet()
+        jobs[id] = scope.launch(dispatcher()) {
+            while (isActive) {
+                val millis = kilnTimerMillis(ms)
+                if (millis > 0L) coroutinesDelay(millis)
+                runCallback(callback)
+                if (!isActive) break
+            }
+        }
+        return id.toDouble()
+    }
+
+    fun clear(id: Double?) {
+        if (id == null) return
+        jobs.remove(id.toLong())?.cancel()
+    }
+
+    fun clearAll() {
+        jobs.values.toList().forEach { it.cancel() }
+        jobs.clear()
+    }
+
+    private fun runCallback(callback: () -> Unit) {
+        try {
+            callback()
+        } catch (error: Throwable) {
+            if (error is CancellationException) throw error
+            val sink = onError
+            if (sink != null) sink(error.message ?: error.toString()) else throw error
+        }
+    }
+}
+
+private val sharedKilnTimers by lazy { KilnTimers(CoroutineScope(SupervisorJob())) }
+
+fun kilnSetTimeout(callback: () -> Unit, ms: Double = 0.0): Double = sharedKilnTimers.setTimeout(callback, ms)
+
+fun kilnSetInterval(callback: () -> Unit, ms: Double = 0.0): Double = sharedKilnTimers.setInterval(callback, ms)
+
+fun kilnClearTimer(id: Double?) = sharedKilnTimers.clear(id)
 
 // ---------------------------------------------------------------------------
 // Bidirectional AbortSignal / AbortController <-> Coroutine Cancellation

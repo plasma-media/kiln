@@ -111,6 +111,11 @@ export function delay(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+/** Timer delay normalization shared by both targets: NaN/negative → 0, fraction truncated. */
+export function kilnTimerMs(ms: number): number {
+  return Number.isNaN(ms) || ms < 0 ? 0 : Math.trunc(ms);
+}
+
 export async function withAbort<T>(
   signal: AbortSignal,
   fn: (signal: AbortSignal, __kiln_signal?: AbortSignal) => Promise<T>,

@@ -240,6 +240,12 @@ export function emitJsModule(
                   return `${helper("delay")}(${args[0]}, ${sigExpr})`;
                 }
                 return `${helper("delay")}(${args.join(", ")})`;
+              case "setTimeout":
+              case "setInterval":
+                return `${e.builtin}(${args[0]}, ${args.length > 1 ? `${helper("kilnTimerMs")}(${args[1]})` : "0"})`;
+              case "clearTimeout":
+              case "clearInterval":
+                return `clearTimeout(${args.join(", ")})`;
               case "int":
               case "intAdd":
               case "intSub":
