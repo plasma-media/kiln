@@ -18,12 +18,26 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.absolutePadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListPrefetchStrategy
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.zIndex
+import app.kiln.logic.kilnToString
+import kotlin.math.floor
+import kotlin.math.max
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -127,6 +141,238 @@ fun kilnCollapseWhitespace(value: String, preLine: Boolean = false, uppercase: B
         value.replace(kilnCollapsibleWs, " ").trim(' ')
     }
     return if (uppercase) collapsed.uppercase() else collapsed
+}
+
+fun kilnTextValue(value: Any?): String = when (value) {
+    null, is Boolean, Unit -> ""
+    else -> kilnToString(value)
+}
+
+fun kilnFloorPxDp(dpValue: Double, density: Float): Dp =
+    (floor(dpValue * density.toDouble()) / density.toDouble()).dp
+
+@Composable
+fun kilnIsFocusVisible(focused: Boolean, id: String? = null): Boolean {
+    if (!focused) return false
+    val host = LocalKilnUiFocus.current ?: return true
+    val isTarget = id != null && host.targets.containsKey(id)
+    return !isTarget || host.controller.focusVisible
+}
+
+@Composable
+fun kilnMergeTextStyle(
+    base: TextStyle,
+    explicitColor: Boolean = true,
+    explicitSize: Boolean = true,
+): TextStyle {
+    val ff = LocalKilnFontFamily.current
+    if (explicitColor && explicitSize) {
+        return if (ff != null) base.copy(fontFamily = ff) else base
+    }
+    val inherited = LocalKilnTextStyle.current
+    return base.copy(
+        fontFamily = ff ?: base.fontFamily,
+        color = if (explicitColor) base.color else inherited.color,
+        fontSize = if (explicitSize) base.fontSize else inherited.fontSizeSp.sp,
+    )
+}
+
+@Composable
+fun KilnInput(
+    value: String?,
+    onInput: ((String) -> Unit)? = null,
+    onSubmit: ((String) -> Unit)? = null,
+    placeholder: String? = null,
+    disabled: Boolean = false,
+    id: String? = null,
+    modifier: Modifier = Modifier,
+) {
+    val leaving = LocalKilnLeaving.current
+    val interactive = !leaving && !disabled
+    val mod = if (id != null) modifier.testTag(id) else modifier
+    BasicTextField(
+        value = value.orEmpty(),
+        onValueChange = { onInput?.invoke(it) },
+        modifier = mod,
+        enabled = interactive,
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { onSubmit?.invoke(value.orEmpty()) }),
+        decorationBox = { input ->
+            Box {
+                if (value.isNullOrEmpty() && placeholder != null) {
+                    BasicText(placeholder)
+                }
+                input()
+            }
+        },
+    )
+}
+
+/**
+ * Stock `Box`-based positioning helper for CSS `position: absolute` children (dual insets,
+ * auto margins, align-self overflow clamping, static position, unbounded overflow).
+ * Uses strictly stock Compose `Box`, `matchParentSize`, `absolutePadding`, `offset`,
+ * and `wrapContentSize(unbounded = true)` — zero custom `Layout`/`MeasurePolicy`/`Modifier.layout`.
+ */
+@Composable
+fun BoxScope.KilnAbsoluteSlot(
+    left: Double? = null,
+    top: Double? = null,
+    right: Double? = null,
+    bottom: Double? = null,
+    parentBorderLeft: Double = 0.0,
+    parentBorderTop: Double = 0.0,
+    parentBorderRight: Double = 0.0,
+    parentBorderBottom: Double = 0.0,
+    parentPadLeft: Double = 0.0,
+    parentPadTop: Double = 0.0,
+    parentPadRight: Double = 0.0,
+    parentPadBottom: Double = 0.0,
+    padBoxW: Double? = null,
+    padBoxH: Double? = null,
+    explicitW: Double? = null,
+    explicitH: Double? = null,
+    autoMarginLeft: Boolean = false,
+    autoMarginRight: Boolean = false,
+    autoMarginTop: Boolean = false,
+    autoMarginBottom: Boolean = false,
+    alignSelf: LayoutAlignment = LayoutAlignment.Auto,
+    parentAlignItems: LayoutAlignment = LayoutAlignment.Stretch,
+    parentJustify: LayoutAlignment = LayoutAlignment.Start,
+    parentIsRow: Boolean = true,
+    zIndex: Float? = null,
+    content: @Composable (stretchW: Boolean, stretchH: Boolean) -> Unit,
+) {
+    val dualX = left != null && right != null
+    val dualY = top != null && bottom != null
+    val staticPos = left == null && right == null && top == null && bottom == null
+
+    var wrapper: Modifier = Modifier.absolutePadding(
+        left = parentBorderLeft.dp,
+        top = parentBorderTop.dp,
+        right = parentBorderRight.dp,
+        bottom = parentBorderBottom.dp,
+    )
+    if (zIndex != null) wrapper = wrapper.zIndex(zIndex)
+
+    fun hAlignOf(a: LayoutAlignment): Alignment.Horizontal = when (a) {
+        LayoutAlignment.End -> Alignment.End
+        LayoutAlignment.Center -> Alignment.CenterHorizontally
+        else -> Alignment.Start
+    }
+    fun vAlignOf(a: LayoutAlignment): Alignment.Vertical = when (a) {
+        LayoutAlignment.End -> Alignment.Bottom
+        LayoutAlignment.Center -> Alignment.CenterVertically
+        else -> Alignment.Top
+    }
+    fun combine(h: Alignment.Horizontal, v: Alignment.Vertical): Alignment = when (v) {
+        Alignment.CenterVertically -> when (h) {
+            Alignment.CenterHorizontally -> Alignment.Center
+            Alignment.End -> Alignment.CenterEnd
+            else -> Alignment.CenterStart
+        }
+        Alignment.Bottom -> when (h) {
+            Alignment.CenterHorizontally -> Alignment.BottomCenter
+            Alignment.End -> Alignment.BottomEnd
+            else -> Alignment.BottomStart
+        }
+        else -> when (h) {
+            Alignment.CenterHorizontally -> Alignment.TopCenter
+            Alignment.End -> Alignment.TopEnd
+            else -> Alignment.TopStart
+        }
+    }
+
+    if (staticPos) {
+        val hAlign = hAlignOf(if (parentIsRow) parentJustify else if (alignSelf != LayoutAlignment.Auto) alignSelf else parentAlignItems)
+        val vAlign = vAlignOf(if (!parentIsRow) parentJustify else if (alignSelf != LayoutAlignment.Auto) alignSelf else parentAlignItems)
+        Box(
+            modifier = wrapper.matchParentSize().absolutePadding(
+                left = parentPadLeft.dp,
+                top = parentPadTop.dp,
+                right = parentPadRight.dp,
+                bottom = parentPadBottom.dp,
+            ),
+            contentAlignment = combine(hAlign, vAlign),
+        ) {
+            content(false, false)
+        }
+        return
+    }
+
+    val autoMX = autoMarginLeft || autoMarginRight
+    val autoMY = autoMarginTop || autoMarginBottom
+    val blockStretch = alignSelf == LayoutAlignment.Auto ||
+        (alignSelf == LayoutAlignment.Stretch && !autoMarginTop && !autoMarginBottom)
+    val stretchH = dualY && explicitH == null && blockStretch
+    val stretchW = dualX && explicitW == null
+
+    if (dualX || dualY) {
+        val hAlign = when {
+            dualX && autoMarginLeft && autoMarginRight -> Alignment.CenterHorizontally
+            dualX && autoMarginLeft -> Alignment.End
+            right != null && left == null -> Alignment.End
+            else -> Alignment.Start
+        }
+        val vAlign = when {
+            dualY && autoMarginTop && autoMarginBottom -> Alignment.CenterVertically
+            dualY && autoMarginTop -> Alignment.Bottom
+            dualY && alignSelf != LayoutAlignment.Auto && alignSelf != LayoutAlignment.Stretch -> vAlignOf(alignSelf)
+            bottom != null && top == null -> Alignment.Bottom
+            else -> Alignment.Top
+        }
+        val overflowsV = dualY && explicitH != null && padBoxH != null && (padBoxH - top - bottom) < explicitH
+        val overflowsH = dualX && explicitW != null && padBoxW != null && (padBoxW - left - right) < explicitW
+        val padMod = wrapper.matchParentSize().absolutePadding(
+            left = (left ?: 0.0).coerceAtLeast(0.0).dp,
+            top = (top ?: 0.0).coerceAtLeast(0.0).dp,
+            right = (right ?: 0.0).coerceAtLeast(0.0).dp,
+            bottom = (bottom ?: 0.0).coerceAtLeast(0.0).dp,
+        )
+        if (overflowsV || overflowsH) {
+            if (autoMX || autoMY) {
+                val effH = if (overflowsH && autoMX) Alignment.Start else hAlign
+                val alignBox = combine(effH, vAlign)
+                Box(modifier = padMod, contentAlignment = alignBox) {
+                    Box(modifier = Modifier.wrapContentSize(align = alignBox, unbounded = true)) {
+                        content(stretchW, stretchH)
+                    }
+                }
+            } else {
+                val availH = padBoxH ?: 0.0
+                val usedH = explicitH ?: 0.0
+                val freeY = availH - usedH - (top ?: 0.0) - (bottom ?: 0.0)
+                val alignedY = (top ?: 0.0) + when (alignSelf) {
+                    LayoutAlignment.End -> freeY
+                    LayoutAlignment.Center -> freeY / 2.0
+                    else -> 0.0
+                }
+                val clampedY = alignedY.coerceIn(0.0, max(0.0, availH - usedH))
+                Box(modifier = wrapper.matchParentSize().offset(x = (left ?: 0.0).dp, y = clampedY.dp), contentAlignment = Alignment.TopStart) {
+                    content(stretchW, stretchH)
+                }
+            }
+        } else {
+            Box(modifier = padMod, contentAlignment = combine(hAlign, vAlign)) {
+                content(stretchW, stretchH)
+            }
+        }
+    } else {
+        val align = when {
+            right != null && bottom != null -> Alignment.BottomEnd
+            right != null -> Alignment.TopEnd
+            bottom != null -> Alignment.BottomStart
+            else -> Alignment.TopStart
+        }
+        val ox = (left ?: right?.unaryMinus() ?: 0.0).dp
+        val oy = (top ?: bottom?.unaryMinus() ?: 0.0).dp
+        Box(modifier = wrapper.matchParentSize().offset(x = ox, y = oy), contentAlignment = align) {
+            Box(modifier = Modifier.wrapContentSize(align = align, unbounded = true)) {
+                content(false, false)
+            }
+        }
+    }
 }
 
 val KilnDefaultPlatformTextStyle = PlatformTextStyle(includeFontPadding = false)
@@ -529,12 +775,20 @@ fun <T> KilnVirtualList(
     }
 
     val prefetchCount = (prefetch?.toInt() ?: overscan?.toInt() ?: 2).coerceAtLeast(0)
-    val strategy = remember(prefetchCount) { LazyListPrefetchStrategy(nestedPrefetchItemCount = prefetchCount) }
+    val behindCount = (overscan?.toInt() ?: 1).coerceAtLeast(0)
+    val unitSizeDp = (itemSize ?: estimatedItemSize ?: 150.0).coerceAtLeast(1.0)
+    val cacheWindow = remember(prefetchCount, behindCount, unitSizeDp) {
+        LazyLayoutCacheWindow(
+            ahead = (prefetchCount * unitSizeDp).dp,
+            behind = (behindCount * unitSizeDp).dp,
+        )
+    }
     val initialIndex = remember(anchorKey) {
         val wanted = anchorKey?.toString()
         if (wanted != null) keys.indexOf(wanted).coerceAtLeast(0) else 0
     }
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex, prefetchStrategy = strategy)
+    // Note: when KILN-11 merges Compose 1.13.1, move `cacheWindow` parameter directly onto LazyRow/LazyColumn.
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex, cacheWindow = cacheWindow)
     val tracker = remember { KilnVirtualAnchorTracker() }
     var activeFocusKey by remember { mutableStateOf<String?>(null) }
     val latestKeys by rememberUpdatedState(keys)

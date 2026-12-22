@@ -132,3 +132,149 @@ test("reports UTF-16 columns after Cyrillic and emoji with CRLF and BOM", () => 
     rmSync(copy, { recursive: true, force: true });
   }
 });
+
+test("KCSS0014 diagnoses multiple growing flex items with max-width, but allows single flex:1 + max-width", () => {
+  const copy = mkdtempSync(resolve(tmpdir(), "kiln-kcss0014-"));
+  try {
+    cpSync(resolve(fixtures, "basic"), copy, { recursive: true });
+    writeFileSync(resolve(copy, "src/screens/Home.module.css"), [
+      ".row { width: 240px; }",
+      ".a { flex-grow: 1; flex-basis: 40px; max-width: 60px; }",
+      ".b { flex-grow: 1; flex-basis: 40px; }",
+      ".singleGrow { flex: 1; max-width: 180px; }",
+      ".fixed { width: 60px; flex-shrink: 0; }",
+    ].join("\n"));
+    writeFileSync(resolve(copy, "src/screens/Home.tsx"), [
+      'import { Box } from "@plasma-media/kiln";',
+      'import styles from "./Home.module.css";',
+      "export function Home() {",
+      "  return <Box class={styles.row}><Box class={styles.a} /><Box class={styles.b} /></Box>;",
+      "}",
+    ].join("\n"));
+    const bad = analyze(resolve(copy, "kiln.config.json")).diagnostics.filter(d => d.code === "KCSS0014");
+    assert.equal(bad.length, 1);
+    assert.equal(bad[0].level, "error");
+
+    // Passing example: single flex:1 with max-width next to fixed sibling
+    writeFileSync(resolve(copy, "src/screens/Home.tsx"), [
+      'import { Box } from "@plasma-media/kiln";',
+      'import styles from "./Home.module.css";',
+      "export function Home() {",
+      "  return <Box class={styles.row}><Box class={styles.singleGrow} /><Box class={styles.fixed} /></Box>;",
+      "}",
+    ].join("\n"));
+    const good = analyze(resolve(copy, "kiln.config.json")).diagnostics.filter(d => d.code === "KCSS0014");
+    assert.deepEqual(good, []);
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
+  }
+});
+
+test("KCSS0015 warns on overflow:hidden shrinkable child without zero flex-basis, but passes with flex:1", () => {
+  const copy = mkdtempSync(resolve(tmpdir(), "kiln-kcss0015-"));
+  try {
+    cpSync(resolve(fixtures, "basic"), copy, { recursive: true });
+    writeFileSync(resolve(copy, "src/screens/Home.module.css"), [
+      ".row { width: 240px; }",
+      ".chip { overflow: hidden; }",
+      ".flexTitle { flex: 1; overflow: hidden; }",
+      ".badge { width: 64px; flex-shrink: 0; }",
+    ].join("\n"));
+    writeFileSync(resolve(copy, "src/screens/Home.tsx"), [
+      'import { Box, Text } from "@plasma-media/kiln";',
+      'import styles from "./Home.module.css";',
+      "export function Home(props: { label: string }) {",
+      "  return <Box class={styles.row}><Text class={styles.chip}>{props.label}</Text><Box class={styles.badge} /></Box>;",
+      "}",
+    ].join("\n"));
+    const warn = analyze(resolve(copy, "kiln.config.json")).diagnostics.filter(d => d.code === "KCSS0015");
+    assert.equal(warn.length, 1);
+    assert.equal(warn[0].level, "warning");
+
+    // Passing example: flex: 1 (zero flex-basis)
+    writeFileSync(resolve(copy, "src/screens/Home.tsx"), [
+      'import { Box, Text } from "@plasma-media/kiln";',
+      'import styles from "./Home.module.css";',
+      "export function Home(props: { label: string }) {",
+      "  return <Box class={styles.row}><Text class={styles.flexTitle}>{props.label}</Text><Box class={styles.badge} /></Box>;",
+      "}",
+    ].join("\n"));
+    const clean = analyze(resolve(copy, "kiln.config.json")).diagnostics.filter(d => d.code === "KCSS0015");
+    assert.deepEqual(clean, []);
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
+  }
+});
+
+test("KCSS0016 diagnoses nested container with flow children under baseline, but allows Text and leaf boxes/icons", () => {
+  const copy = mkdtempSync(resolve(tmpdir(), "kiln-kcss0016-"));
+  try {
+    cpSync(resolve(fixtures, "basic"), copy, { recursive: true });
+    writeFileSync(resolve(copy, "src/screens/Home.module.css"), [
+      ".row { width: 240px; align-items: baseline; }",
+      ".group { width: 80px; height: 40px; }",
+      ".inner { width: 30px; height: 12px; }",
+      ".icon { width: 18px; height: 18px; }",
+      ".title { font-size: 20px; }",
+    ].join("\n"));
+    writeFileSync(resolve(copy, "src/screens/Home.tsx"), [
+      'import { Box, Text } from "@plasma-media/kiln";',
+      'import styles from "./Home.module.css";',
+      "export function Home(props: { label: string }) {",
+      "  return <Box class={styles.row}><Box class={styles.group}><Box class={styles.inner} /></Box><Text class={styles.title}>{props.label}</Text></Box>;",
+      "}",
+    ].join("\n"));
+    const bad = analyze(resolve(copy, "kiln.config.json")).diagnostics.filter(d => d.code === "KCSS0016");
+    assert.equal(bad.length, 1);
+    assert.equal(bad[0].level, "error");
+
+    // Passing example: leaf icon/box + Text under align-items: baseline
+    writeFileSync(resolve(copy, "src/screens/Home.tsx"), [
+      'import { Box, Text } from "@plasma-media/kiln";',
+      'import styles from "./Home.module.css";',
+      "export function Home(props: { label: string }) {",
+      "  return <Box class={styles.row}><Box class={styles.icon} /><Text class={styles.title}>{props.label}</Text></Box>;",
+      "}",
+    ].join("\n"));
+    const good = analyze(resolve(copy, "kiln.config.json")).diagnostics.filter(d => d.code === "KCSS0016");
+    assert.deepEqual(good, []);
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
+  }
+});
+
+test("KCSS0017 diagnoses negative z-index behind parent background, but allows non-negative z-index or stacking context", () => {
+  const copy = mkdtempSync(resolve(tmpdir(), "kiln-kcss0017-"));
+  try {
+    cpSync(resolve(fixtures, "basic"), copy, { recursive: true });
+    writeFileSync(resolve(copy, "src/screens/Home.module.css"), [
+      ".root { position: relative; width: 200px; height: 100px; background-color: #14141d; }",
+      ".rootScoped { position: relative; width: 200px; height: 100px; background-color: #14141d; z-index: 0; }",
+      ".under { position: absolute; left: 0; top: 0; width: 40px; height: 40px; z-index: -1; }",
+      ".over { position: absolute; left: 0; top: 0; width: 40px; height: 40px; z-index: 1; }",
+    ].join("\n"));
+    writeFileSync(resolve(copy, "src/screens/Home.tsx"), [
+      'import { Box } from "@plasma-media/kiln";',
+      'import styles from "./Home.module.css";',
+      "export function Home() {",
+      "  return <Box class={styles.root}><Box class={styles.under} /></Box>;",
+      "}",
+    ].join("\n"));
+    const bad = analyze(resolve(copy, "kiln.config.json")).diagnostics.filter(d => d.code === "KCSS0017");
+    assert.equal(bad.length, 1);
+    assert.equal(bad[0].level, "error");
+
+    // Passing example: non-negative z-index or parent with stacking context
+    writeFileSync(resolve(copy, "src/screens/Home.tsx"), [
+      'import { Box } from "@plasma-media/kiln";',
+      'import styles from "./Home.module.css";',
+      "export function Home() {",
+      "  return <Box class={styles.root}><Box class={styles.over} /><Box class={styles.rootScoped}><Box class={styles.under} /></Box></Box>;",
+      "}",
+    ].join("\n"));
+    const good = analyze(resolve(copy, "kiln.config.json")).diagnostics.filter(d => d.code === "KCSS0017");
+    assert.deepEqual(good, []);
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
+  }
+});

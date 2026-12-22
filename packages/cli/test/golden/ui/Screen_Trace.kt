@@ -7,19 +7,55 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import app.kiln.runtime.*
 import androidx.compose.runtime.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.FlexDirection as ComposeFlexDirection
+import androidx.compose.foundation.shape.*
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.animation.core.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontSynthesis
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.LayoutDirection as ComposeLayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kiln.generated.logic.m_model.m_pending.*
 
-private val __kilnStyles = listOf<KilnUiRule>(
-    KilnUiRule("kiln_c_4c8b92c3ea8c6376d3c3ff94", "base", mapOf(), mapOf("width" to "80px", "height" to "40px", "flex-shrink" to "0")),
-)
 @Composable
 fun Screen_Trace(label: String? = null, record: (String, Double) -> Unit) {
-    kilnUiMount { Ui_Trace({ label }, { record }) }
+    KilnScreenHost { Ui_Trace(label = label, record = record) }
 }
+@OptIn(ExperimentalFlexBoxApi::class)
 @Composable
-internal fun Ui_Trace(__kiln_prop_label: () -> String? = { null }, __kiln_prop_record: () -> (String, Double) -> Unit): List<LayoutNode> {
-    val __kiln_value_1 = kilnUiOwner()
-    val __kiln_value_2 = __kiln_value_1.enter()
+internal fun Ui_Trace(label: String? = null, record: (String, Double) -> Unit, modifier: Modifier = Modifier) {
+    val __kiln_state_label = rememberUpdatedState(label)
+    val __kiln_prop_label = remember(__kiln_state_label) { { __kiln_state_label.value } }
+    val __kiln_state_record = rememberUpdatedState(record)
+    val __kiln_prop_record = remember(__kiln_state_record) { { __kiln_state_record.value } }
+    val __kiln_owner_1 = kilnUiOwner()
+    val __kiln_prev_2 = __kiln_owner_1.enter()
     val log: (String, Double) -> Unit = __kiln_prop_record()
     val __kiln_destr_1: Pair<() -> Double, (Any?) -> Unit> = kilnUi_createSignal(0.0)
     val value: () -> Double = __kiln_destr_1.first
@@ -47,81 +83,52 @@ internal fun Ui_Trace(__kiln_prop_label: () -> String? = { null }, __kiln_prop_r
     kilnUi_flush()
     log("after", twice())
 }
-    __kiln_value_1.leave(__kiln_value_2)
-    val __kiln_value_4 = buildList<LayoutNode> {
-        val __kiln_value_6 = "advance"
-        val __kiln_value_7 = (__kiln_prop_label() ?: "")
-        val __kiln_value_8 = advance
-        val __kiln_value_9 = {  log("focus", 1.0) }
-        val __kiln_value_10 = {  log("blur", 1.0) }
-        val __kiln_value_5 = listOf(kilnUiNode("Button", __kilnStyles, listOfNotNull(),
-            id = __kiln_value_6,
-            title = __kiln_value_7,
-            onClick = __kiln_value_8,
-            onFocus = __kiln_value_9,
-            onBlur = __kiln_value_10,
-            children = emptyList(),
-        ))
-        addAll(__kiln_value_5)
-        val __kiln_value_12 = "noise"
-        val __kiln_value_13 = (__kiln_prop_label() ?: "")
-        val __kiln_value_14 = kilnFn_3@{
+    __kiln_owner_1.leave(__kiln_prev_2)
+    FlexBox(modifier = modifier.kilnFocusGroup(), config = __kiln_flexCfg_1) {
+        val __kiln_e_3 = "advance"
+        val __kiln_e_4 = (__kiln_prop_label() ?: "")
+        val __kiln_e_5 = {  log("focus", 1.0) }
+        val __kiln_e_6 = {  log("blur", 1.0) }
+        Box(modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }.kilnButton(id = __kiln_e_3, title = __kiln_e_4, onFocus = __kiln_e_5, onBlur = __kiln_e_6, onClick = advance), contentAlignment = Alignment.TopStart) {
+            BasicText(text = __kiln_e_4, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+        }
+        val __kiln_e_7 = "noise"
+        val __kiln_e_8 = (__kiln_prop_label() ?: "")
+        val __kiln_e_9 = {  log("focus", 2.0) }
+        val __kiln_e_10 = {  log("blur", 2.0) }
+        Box(modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }.kilnButton(id = __kiln_e_7, title = __kiln_e_8, onFocus = __kiln_e_9, onBlur = __kiln_e_10, onClick = kilnFn_3@{
     setNoise(1.0)
     kilnUi_flush()
-}
-        val __kiln_value_15 = {  log("focus", 2.0) }
-        val __kiln_value_16 = {  log("blur", 2.0) }
-        val __kiln_value_11 = listOf(kilnUiNode("Button", __kilnStyles, listOfNotNull(),
-            id = __kiln_value_12,
-            title = __kiln_value_13,
-            onClick = __kiln_value_14,
-            onFocus = __kiln_value_15,
-            onBlur = __kiln_value_16,
-            children = emptyList(),
-        ))
-        addAll(__kiln_value_11)
-        val __kiln_value_18 = "effect"
-        val __kiln_value_19 = (__kiln_prop_label() ?: "")
-        val __kiln_value_20 = kilnFn_4@{
+}), contentAlignment = Alignment.TopStart) {
+            BasicText(text = __kiln_e_8, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+        }
+        val __kiln_e_11 = "effect"
+        val __kiln_e_12 = (__kiln_prop_label() ?: "")
+        Box(modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }.kilnButton(id = __kiln_e_11, title = __kiln_e_12, onClick = kilnFn_4@{
     setEffect({ old: Double -> (old + 1.0) })
     kilnUi_flush()
-}
-        val __kiln_value_17 = listOf(kilnUiNode("Button", __kilnStyles, listOfNotNull(),
-            id = __kiln_value_18,
-            title = __kiln_value_19,
-            onClick = __kiln_value_20,
-            children = emptyList(),
-        ))
-        addAll(__kiln_value_17)
-        val __kiln_value_22 = "branch"
-        val __kiln_value_23 = (__kiln_prop_label() ?: "")
-        val __kiln_value_24 = kilnFn_5@{
+}), contentAlignment = Alignment.TopStart) {
+            BasicText(text = __kiln_e_12, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+        }
+        val __kiln_e_13 = "branch"
+        val __kiln_e_14 = (__kiln_prop_label() ?: "")
+        Box(modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }.kilnButton(id = __kiln_e_13, title = __kiln_e_14, onClick = kilnFn_5@{
     setBranch({ old: Double -> (old + 1.0) })
     kilnUi_flush()
-}
-        val __kiln_value_21 = listOf(kilnUiNode("Button", __kilnStyles, listOfNotNull(),
-            id = __kiln_value_22,
-            title = __kiln_value_23,
-            onClick = __kiln_value_24,
-            children = emptyList(),
-        ))
-        addAll(__kiln_value_21)
-        val __kiln_value_26 = "close"
-        val __kiln_value_27 = (__kiln_prop_label() ?: "")
-        val __kiln_value_28 = kilnFn_6@{
+}), contentAlignment = Alignment.TopStart) {
+            BasicText(text = __kiln_e_14, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+        }
+        val __kiln_e_15 = "close"
+        val __kiln_e_16 = (__kiln_prop_label() ?: "")
+        Box(modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }.kilnButton(id = __kiln_e_15, title = __kiln_e_16, onClick = kilnFn_6@{
     setBranch(0.0)
     kilnUi_flush()
-}
-        val __kiln_value_25 = listOf(kilnUiNode("Button", __kilnStyles, listOfNotNull(),
-            id = __kiln_value_26,
-            title = __kiln_value_27,
-            onClick = __kiln_value_28,
-            children = emptyList(),
-        ))
-        addAll(__kiln_value_25)
-        val __kiln_value_30 = "async"
-        val __kiln_value_31 = (__kiln_prop_label() ?: "")
-        val __kiln_value_32 = kilnUiAsyncHandler(kilnFn_7@{ signal: KilnAbortSignal ->
+}), contentAlignment = Alignment.TopStart) {
+            BasicText(text = __kiln_e_16, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+        }
+        val __kiln_e_17 = "async"
+        val __kiln_e_18 = (__kiln_prop_label() ?: "")
+        val __kiln_async_19 = kilnUiAsyncHandler(kilnFn_7@{ signal: KilnAbortSignal ->
     log("started", 0.0)
     try {
         run { val __aw_8 = pending(signal); kotlinx.coroutines.yield(); __aw_8 }
@@ -130,97 +137,76 @@ internal fun Ui_Trace(__kiln_prop_label: () -> String? = { null }, __kiln_prop_r
         log("finished", 0.0)
     }
 })
-        val __kiln_value_29 = listOf(kilnUiNode("Button", __kilnStyles, listOfNotNull(),
-            id = __kiln_value_30,
-            title = __kiln_value_31,
-            onClick = __kiln_value_32,
-            children = emptyList(),
-        ))
-        addAll(__kiln_value_29)
-        val __kiln_value_34 = branch()
-        val __kiln_value_33 = if (kilnUiTruthy(__kiln_value_34)) {
-            key(kilnUiIdentity(__kiln_value_34)) {
-                val key = requireNotNull(__kiln_value_34)
-                val __kiln_value_35 = kiln.generated.m_screens.m_Trace_2e_tsx.Ui_TraceBranch(
-                    __kiln_prop_record = { __kiln_prop_record() },
-                    __kiln_prop_value = { key },
-                )
-                __kiln_value_35
-            }
-        } else {
-            emptyList()
+        Box(modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }.kilnButton(id = __kiln_e_17, title = __kiln_e_18, onClick = __kiln_async_19), contentAlignment = Alignment.TopStart) {
+            BasicText(text = __kiln_e_18, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
         }
-        addAll(__kiln_value_33)
-        val __kiln_value_37 = rows()
-        val __kiln_value_38 = { item: Double -> item }
-        val __kiln_value_36 = if (__kiln_value_37.isNullOrEmpty()) {
-            emptyList()
-        } else {
-            kilnUiFor(__kiln_value_37, { __item, __index -> __kiln_value_38(__item) }, fallback = {
-                emptyList()
+        KilnScope {
+            val __kiln_e_20 = branch()
+            if (kilnUiTruthy(__kiln_e_20)) {
+                key(kilnUiIdentity(__kiln_e_20)) {
+                    val key = requireNotNull(__kiln_e_20)
+                    kiln.generated.m_screens.m_Trace_2e_tsx.Ui_TraceBranch(
+                        record = __kiln_prop_record(),
+                        value = key,
+                        modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) },
+                    )
+                }
+            }
+        }
+        KilnScope {
+            val __kiln_e_21 = rows()
+            val __kiln_e_22 = { item: Double -> item }
+            KilnFor(items = __kiln_e_21, selector = { __item, __index -> __kiln_e_22(__item) }, fallback = {
             }) { __item, __index ->
                 val item = __item
-                val __kiln_value_39 = kiln.generated.m_screens.m_Trace_2e_tsx.Ui_TraceRow(
-                    __kiln_prop_keyValue = { item() },
-                    __kiln_prop_record = { log },
+                kiln.generated.m_screens.m_Trace_2e_tsx.Ui_TraceRow(
+                    keyValue = item(),
+                    record = log,
+                    modifier = Modifier.flex { shrink(0f); basis((80.0).dp); alignSelf(FlexAlignSelf.Start) },
                 )
-                __kiln_value_39
             }
         }
-        addAll(__kiln_value_36)
     }
-    val __kiln_value_3 = listOf(kilnUiNode("FocusGroup", __kilnStyles, listOfNotNull(),
-        children = __kiln_value_4,
-    ))
-    return __kiln_value_3
 }
 @Composable
 fun Screen_TraceBranch(record: (String, Double) -> Unit, value: Double) {
-    kilnUiMount { Ui_TraceBranch({ record }, { value }) }
+    KilnScreenHost { Ui_TraceBranch(record = record, value = value) }
 }
+@OptIn(ExperimentalFlexBoxApi::class)
 @Composable
-internal fun Ui_TraceBranch(__kiln_prop_record: () -> (String, Double) -> Unit, __kiln_prop_value: () -> Double): List<LayoutNode> {
-    val __kiln_value_40 = kilnUiOwner()
-    val __kiln_value_41 = __kiln_value_40.enter()
+internal fun Ui_TraceBranch(record: (String, Double) -> Unit, value: Double, modifier: Modifier = Modifier) {
+    val __kiln_state_record = rememberUpdatedState(record)
+    val __kiln_prop_record = remember(__kiln_state_record) { { __kiln_state_record.value } }
+    val __kiln_state_value = rememberUpdatedState(value)
+    val __kiln_prop_value = remember(__kiln_state_value) { { __kiln_state_value.value } }
+    val __kiln_owner_23 = kilnUiOwner()
+    val __kiln_prev_24 = __kiln_owner_23.enter()
     val log: (String, Double) -> Unit = __kiln_prop_record()
     val value: Double = __kiln_prop_value()
     kilnUi_onCleanup({  log("branch", value) })
-    __kiln_value_40.leave(__kiln_value_41)
-    val __kiln_value_43 = buildList<LayoutNode> {
-        val __kiln_value_44 = __kiln_prop_value()
-        addAll(kilnUiTextNodes(__kiln_value_44))
-    }
-    val __kiln_value_42 = listOf(kilnUiNode("Text", __kilnStyles, listOfNotNull(),
-        children = __kiln_value_43,
-    ))
-    return __kiln_value_42
+    __kiln_owner_23.leave(__kiln_prev_24)
+    BasicText(text = kilnTextValue(__kiln_prop_value()), modifier = modifier, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
 }
+@OptIn(ExperimentalFlexBoxApi::class)
 @Composable
-internal fun Ui_TraceRow(__kiln_prop_keyValue: () -> Double, __kiln_prop_record: () -> (String, Double) -> Unit): List<LayoutNode> {
+internal fun Ui_TraceRow(keyValue: Double, record: (String, Double) -> Unit, modifier: Modifier = Modifier) {
+    val __kiln_state_keyValue = rememberUpdatedState(keyValue)
+    val __kiln_prop_keyValue = remember(__kiln_state_keyValue) { { __kiln_state_keyValue.value } }
+    val __kiln_state_record = rememberUpdatedState(record)
+    val __kiln_prop_record = remember(__kiln_state_record) { { __kiln_state_record.value } }
     val log: (String, Double) -> Unit = __kiln_prop_record()
     val __kiln_destr_5: Pair<() -> Double, (Any?) -> Unit> = kilnUi_createSignal(0.0)
     val clicks: () -> Double = __kiln_destr_5.first
     val setClicks: (Any?) -> Unit = __kiln_destr_5.second
-    val __kiln_value_46 = kilnToString(__kiln_prop_keyValue())
-    val __kiln_value_47 = kilnFn_9@{
+    val __kiln_e_25 = kilnToString(__kiln_prop_keyValue())
+    FlexBox(modifier = modifier.width((80.0).dp).height((40.0).dp).kilnButton(id = __kiln_e_25, onClick = kilnFn_9@{
     setClicks({ value: Double -> (value + 1.0) })
     kilnUi_flush()
     log("row", clicks())
-}
-    val __kiln_value_48 = buildList<LayoutNode> {
-        val __kiln_value_50 = buildList<LayoutNode> {
-            val __kiln_value_51 = __kiln_prop_keyValue()
-            addAll(kilnUiTextNodes(__kiln_value_51))
-        }
-        val __kiln_value_49 = listOf(kilnUiNode("Text", __kilnStyles, listOfNotNull(),
-            children = __kiln_value_50,
-        ))
-        addAll(__kiln_value_49)
+}), config = __kiln_flexCfg_1) {
+        BasicText(text = kilnTextValue(__kiln_prop_keyValue()), modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
     }
-    val __kiln_value_45 = listOf(kilnUiNode("Button", __kilnStyles, listOfNotNull("kiln_c_4c8b92c3ea8c6376d3c3ff94"),
-        id = __kiln_value_46,
-        onClick = __kiln_value_47,
-        children = __kiln_value_48,
-    ))
-    return __kiln_value_45
 }
+
+@OptIn(ExperimentalFlexBoxApi::class) private val __kiln_flexCfg_1 = FlexBoxConfig { direction(ComposeFlexDirection.Row); alignItems(FlexAlignItems.Stretch) }
+private val __kiln_text_2 = TextStyle(fontSize = 16.sp, fontWeight = FontWeight(400), platformStyle = KilnDefaultPlatformTextStyle)

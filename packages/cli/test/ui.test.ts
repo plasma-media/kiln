@@ -212,9 +212,10 @@ export function ImageCard(props: { url: string; alt: string }) {
     assert.ok(file, `Expected ImageCard output for ${target}`);
     const code = readFileSync(join(out, file!), "utf8");
     if (target === "compose") {
-      assert.match(code, /kilnUiNode\("Image"/);
+      assert.match(code, /KilnImageContent\(/);
       assert.match(code, /onLoad =/);
       assert.match(code, /onError =/);
+      assert.doesNotMatch(code, /kilnUiNode|LayoutNode|KilnUiRule/);
     } else {
       assert.match(code, /<__kilnImage/);
       assert.match(code, /onLoad=/);

@@ -243,6 +243,58 @@
         "en": "Class poster does not exist in CSS module ./Screen.module.css."
       }
     },
+    "KCSS0014": {
+      "level": "error",
+      "message": {
+        "ru": "Несколько растущих flex-элементов со свойством {property} не поддерживаются штатным FlexBox. Задайте фиксированный размер ограниченному элементу или оставьте flex-grow на одном элементе.",
+        "en": "Multiple growing flex items with {property} are not supported by stock FlexBox. Use a fixed size on the capped item or keep flex-grow on one item."
+      },
+      "example": {
+        "args": {
+          "property": "max-width"
+        },
+        "ru": "Несколько растущих flex-элементов со свойством max-width не поддерживаются штатным FlexBox. Задайте фиксированный размер ограниченному элементу или оставьте flex-grow на одном элементе.",
+        "en": "Multiple growing flex items with max-width are not supported by stock FlexBox. Use a fixed size on the capped item or keep flex-grow on one item."
+      }
+    },
+    "KCSS0015": {
+      "level": "warning",
+      "message": {
+        "ru": "Штатный FlexBox не сжимает элемент с overflow: hidden ниже минимальной ширины содержимого. Добавьте flex: 1 (нулевой flex-basis), если длинные слова должны обрезаться.",
+        "en": "FlexBox cannot shrink an overflow: hidden item below its minimum content width. Add flex: 1 (zero flex-basis) if long unbreakable words must clip or ellipsis."
+      },
+      "example": {
+        "args": {},
+        "ru": "Штатный FlexBox не сжимает элемент с overflow: hidden ниже минимальной ширины содержимого. Добавьте flex: 1 (нулевой flex-basis), если длинные слова должны обрезаться.",
+        "en": "FlexBox cannot shrink an overflow: hidden item below its minimum content width. Add flex: 1 (zero flex-basis) if long unbreakable words must clip or ellipsis."
+      }
+    },
+    "KCSS0016": {
+      "level": "error",
+      "message": {
+        "ru": "Выравнивание по baseline не передаётся из вложенного контейнера с детьми в Compose. Выравнивайте по baseline текст или листья либо используйте flex-end или center.",
+        "en": "Baseline alignment does not propagate from a nested container with children in Compose. Align Text or leaf elements, or use align-items: flex-end or center."
+      },
+      "example": {
+        "args": {},
+        "ru": "Выравнивание по baseline не передаётся из вложенного контейнера с детьми в Compose. Выравнивайте по baseline текст или листья либо используйте flex-end или center.",
+        "en": "Baseline alignment does not propagate from a nested container with children in Compose. Align Text or leaf elements, or use align-items: flex-end or center."
+      }
+    },
+    "KCSS0017": {
+      "level": "error",
+      "message": {
+        "ru": "Отрицательный z-index ({value}) не может рисоваться позади фона родителя в Compose. Используйте неотрицательный z-index и вынесите фон отдельным нижним слоем.",
+        "en": "Negative z-index ({value}) cannot paint behind the parent background in Compose. Use non-negative z-index and place the background as a separate lower layer."
+      },
+      "example": {
+        "args": {
+          "value": "-1"
+        },
+        "ru": "Отрицательный z-index (-1) не может рисоваться позади фона родителя в Compose. Используйте неотрицательный z-index и вынесите фон отдельным нижним слоем.",
+        "en": "Negative z-index (-1) cannot paint behind the parent background in Compose. Use non-negative z-index and place the background as a separate lower layer."
+      }
+    },
     "KFOC0001": {
       "level": "error",
       "message": {

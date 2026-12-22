@@ -30,7 +30,10 @@ test("compose-styles parses lengths, calc, and colors accurately", () => {
 
 test("compose-styles emits stock Compose dropShadow and innerShadow chains in CSS paint order", () => {
   const s = resolveDeclarations({
-    "border-radius": "8px",
+    "border-top-left-radius": "8px",
+    "border-top-right-radius": "8px",
+    "border-bottom-right-radius": "8px",
+    "border-bottom-left-radius": "8px",
     "box-shadow": "0 16px 48px rgba(0, 0, 0, 0.6), 0 2px 4px 1px #112233, inset 0 1px 2px rgba(255, 255, 255, 0.2)",
   }, "Box");
 
@@ -108,7 +111,7 @@ test("compose-styles emits BasicText TextStyle with KilnDefaultLineHeightStyle, 
 test("compose-styles analyzes compile-time focus-visible, media, starting-style, leaving, and keyframes", () => {
   const res = compileCss([
     {
-      path: "src/screens/Card.module.css",
+      file: "src/screens/Card.module.css",
       source: `
         @keyframes shimmer {
           0% { background-color: #1a1a23; }
@@ -129,6 +132,7 @@ test("compose-styles analyzes compile-time focus-visible, media, starting-style,
         }
         .card:leaving {
           opacity: 0;
+          animation: none;
           transition: opacity 200ms ease-out;
         }
         @starting-style {
@@ -143,7 +147,7 @@ test("compose-styles analyzes compile-time focus-visible, media, starting-style,
   assert.deepEqual(res.diagnostics, []);
   const sheet = res.ir.modules[0];
   const cardScoped = sheet.classes.card;
-  const analysis = analyzeElementStyles(res.ir, [sheet], res.ir.keyframes, "Button", [cardScoped], [cardScoped]);
+  const analysis = analyzeElementStyles(res.ir, [sheet], sheet.keyframes, "Button", [cardScoped], [cardScoped]);
 
   assert.equal(analysis.hasFocusVisible, true);
   assert.equal(analysis.hasHover, false);

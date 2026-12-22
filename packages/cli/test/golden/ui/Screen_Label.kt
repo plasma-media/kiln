@@ -7,28 +7,55 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import app.kiln.runtime.*
 import androidx.compose.runtime.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.FlexDirection as ComposeFlexDirection
+import androidx.compose.foundation.shape.*
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.animation.core.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontSynthesis
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.LayoutDirection as ComposeLayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
-private val __kilnStyles = listOf<KilnUiRule>(
-)
 @Composable
-fun Screen_Label(label: String, children: @Composable () -> List<LayoutNode> = { emptyList() }) {
-    kilnUiMount { Ui_Label({ label }, children) }
+fun Screen_Label(label: String, children: @Composable () -> Unit = {}) {
+    KilnScreenHost { Ui_Label(label = label, children = children) }
 }
+@OptIn(ExperimentalFlexBoxApi::class)
 @Composable
-internal fun Ui_Label(__kiln_prop_label: () -> String, __kiln_prop_children: @Composable () -> List<LayoutNode> = { emptyList() }): List<LayoutNode> {
-    val __kiln_value_2 = buildList<LayoutNode> {
-        val __kiln_value_4 = buildList<LayoutNode> {
-            val __kiln_value_5 = __kiln_prop_label()
-            addAll(kilnUiTextNodes(__kiln_value_5))
-        }
-        val __kiln_value_3 = listOf(kilnUiNode("Text", __kilnStyles, listOfNotNull(),
-            children = __kiln_value_4,
-        ))
-        addAll(__kiln_value_3)
-        addAll(__kiln_prop_children())
+internal fun Ui_Label(label: String, children: @Composable () -> Unit = {}, modifier: Modifier = Modifier) {
+    val __kiln_state_label = rememberUpdatedState(label)
+    val __kiln_prop_label = remember(__kiln_state_label) { { __kiln_state_label.value } }
+    FlexBox(modifier = modifier, config = __kiln_flexCfg_1) {
+        BasicText(text = kilnTextValue(__kiln_prop_label()), modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+        children()
     }
-    val __kiln_value_1 = listOf(kilnUiNode("Box", __kilnStyles, listOfNotNull(),
-        children = __kiln_value_2,
-    ))
-    return __kiln_value_1
 }
+
+@OptIn(ExperimentalFlexBoxApi::class) private val __kiln_flexCfg_1 = FlexBoxConfig { direction(ComposeFlexDirection.Row); alignItems(FlexAlignItems.Stretch) }
+private val __kiln_text_2 = TextStyle(fontSize = 16.sp, fontWeight = FontWeight(400), platformStyle = KilnDefaultPlatformTextStyle)
