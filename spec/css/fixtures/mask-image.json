@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "css": "mask-image.css",
+  "covers": [
+    "mask-image"
+  ],
+  "rules": [
+    {
+      "selector": ".mask",
+      "declarations": {
+        "mask-image": "linear-gradient(90deg, transparent 72px, #000000 100px)"
+      }
+    },
+    {
+      "selector": ".unmasked",
+      "declarations": {
+        "mask-image": "none"
+      }
+    }
+  ],
+  "diagnostics": [
+    {
+      "code": "KCSS0011",
+      "args": {
+        "property": "mask-image"
+      },
+      "ru": "Свойство mask-image требует замера стоимости на ТВ.",
+      "en": "Measure the cost of mask-image on TV."
+    },
+    {
+      "code": "KCSS0011",
+      "args": {
+        "property": "mask-image"
+      },
+      "ru": "Свойство mask-image требует замера стоимости на ТВ.",
+      "en": "Measure the cost of mask-image on TV."
+    }
+  ]
+}

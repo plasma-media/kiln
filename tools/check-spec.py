@@ -135,7 +135,7 @@ def check_catalog(path):
          "неполный список rejected")
     need({"display:grid", "grid-template-columns", "grid-template-rows", "grid-column",
           "justify-self", "place-items"} <= deferred.keys(), "неполный список deferred")
-    for name in ("filter", "clip-path"):
+    for name in ("filter", "clip-path", "mask-image"):
         need(properties[name]["cost"] == "expensive", f"{name}: отсутствует отметка стоимости")
     need((css / catalog["source"]).resolve() == RESEARCH, "неверный источник каталога")
     need(catalog["dialect"] == "dialect.json", "неверная ссылка на диалект")

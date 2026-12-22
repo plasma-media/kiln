@@ -1,0 +1,6 @@
+.mask {
+  mask-image: linear-gradient(90deg, transparent 72px, #000000 100px);
+}
+.unmasked {
+  mask-image: none;
+}

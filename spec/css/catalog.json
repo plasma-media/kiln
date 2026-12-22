@@ -1032,6 +1032,22 @@
       "cost": "normal",
       "source": "catalog:margin-top"
     },
+    "mask-image": {
+      "tier": 2,
+      "kind": "longhand",
+      "grammar": "none | linear-gradient([[<angle> | to left | to right | to top | to bottom]{1},] <stop>, <stop> [, <stop>]*)",
+      "units": [
+        "px",
+        "deg",
+        "%"
+      ],
+      "initial": "none",
+      "inherits": false,
+      "animation": "discrete",
+      "compose": "graphicsLayer",
+      "cost": "expensive",
+      "source": "catalog:mask-image"
+    },
     "max-height": {
       "tier": 1,
       "kind": "longhand",

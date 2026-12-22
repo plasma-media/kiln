@@ -186,3 +186,17 @@ test("defaultTheme exposes Plasma home palette tokens for var(--...) checks", ()
     args: { token: "--unknown-home-token" },
   }]);
 });
+
+test("mask-image emits standard and -webkit-mask-image for DOM and rejects non-linear gradients", () => {
+  const source = ".row { mask-image: linear-gradient(90deg, transparent 72px, #000000 100px); }";
+  const { ir, diagnostics } = compileCss([{ file: "mask.module.css", source }]);
+  assert.deepEqual(diagnostics.map(d => d.code), ["KCSS0011"]);
+  const emitted = emitCss(ir);
+  assert.match(emitted, /mask-image: linear-gradient\(90deg, transparent 72px, #000000 100px\);/);
+  assert.match(emitted, /-webkit-mask-image: linear-gradient\(90deg, transparent 72px, #000000 100px\);/);
+
+  const bad = compileCss([{ file: "bad.module.css", source: ".row {\n  mask-image: url(a.png);\n}" }]);
+  assert.deepEqual(bad.diagnostics.map(({ code, line, column }) => ({ code, line, column })), [
+    { code: "KCSS0002", line: 2, column: 15 },
+  ]);
+});

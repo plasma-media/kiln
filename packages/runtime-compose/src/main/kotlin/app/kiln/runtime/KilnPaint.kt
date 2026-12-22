@@ -64,6 +64,7 @@ data class KilnPaint(
     val transformOrigin: KilnPosition = KilnPosition(),
     val filters: List<KilnFilter> = emptyList(),
     val clipPolygon: List<KilnPosition> = emptyList(),
+    val maskImage: KilnGradient.Linear? = null,
 ) {
     internal fun modifier(
         widths: LayoutEdges<Double>,

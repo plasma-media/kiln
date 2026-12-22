@@ -202,6 +202,47 @@ internal fun parseClipPolygon(raw: String?): List<KilnPosition> {
     }
 }
 
+internal fun parseLinearGradient(raw: String): KilnGradient.Linear? {
+    val open = raw.indexOf('(')
+    val close = raw.lastIndexOf(')')
+    if (open <= 0 || close <= open) return null
+    if (raw.substring(0, open).trim().lowercase() != "linear-gradient") return null
+    val args = splitTopLevel(raw.substring(open + 1, close), ',')
+    var angle = 180.0
+    var startIdx = 0
+    val first = args.firstOrNull()?.trim().orEmpty()
+    if (first.endsWith("deg")) {
+        angle = first.removeSuffix("deg").toDoubleOrNull() ?: 180.0
+        startIdx = 1
+    } else if (first.startsWith("to ")) {
+        angle = when (first) {
+            "to top" -> 0.0
+            "to right" -> 90.0
+            "to bottom" -> 180.0
+            "to left" -> 270.0
+            "to top right", "to right top" -> 45.0
+            "to bottom right", "to right bottom" -> 135.0
+            "to bottom left", "to left bottom" -> 225.0
+            "to top left", "to left top" -> 315.0
+            else -> 180.0
+        }
+        startIdx = 1
+    }
+    val stops = args.drop(startIdx).mapNotNull { stop ->
+        val parts = splitWhitespaceTopLevel(stop)
+        if (parts.isEmpty()) null else KilnGradientStop(
+            parseCssColor(parts[0], Color.Transparent),
+            parts.getOrNull(1).length(),
+        )
+    }
+    return if (stops.size >= 2) KilnGradient.Linear(angle, stops) else null
+}
+
+internal fun parseMaskImage(raw: String?): KilnGradient.Linear? {
+    if (raw == null || raw == "none") return null
+    return parseLinearGradient(raw.trim())
+}
+
 internal fun parseBackgrounds(values: Map<String, String>): List<KilnBackground> {
     val raw = values["background-image"] ?: return emptyList()
     if (raw == "none") return emptyList()
@@ -341,6 +382,7 @@ internal fun paintStyle(values: Map<String, String>) = KilnPaint(
     transformOrigin = parsePosition(values["transform-origin"]),
     filters = parseFilters(values["filter"]),
     clipPolygon = parseClipPolygon(values["clip-path"]),
+    maskImage = parseMaskImage(values["mask-image"]),
 )
 
 internal fun textStyle(text: KilnText, values: Map<String, String>) = text.copy(
