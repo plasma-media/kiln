@@ -25,6 +25,7 @@ export interface FocusTarget {
   disabled?: boolean;
   leaving?: boolean;
   hidden?: boolean;
+  activatable?: boolean;
 }
 
 export interface FocusRequest {
@@ -174,6 +175,13 @@ export class FocusController {
       (this.group(id)?.kind === "anchor") === anchor && this.usable(id, anchor));
   }
 
+  private firstContent() {
+    return [...this.targets.keys()].find(id => {
+      const kind = this.group(id)?.kind;
+      return kind !== "anchor" && kind !== "rail" && this.usable(id, false);
+    });
+  }
+
   showFocus(id: string | null): void {
     this.explicitVisible = id === this.focus ? id : null;
     this.host.changed?.();
@@ -272,14 +280,21 @@ export class FocusController {
         if (this.usable(ids[i])) return ids[i];
       }
     }
-    const edge = group.edges[direction];
-    if (!edge) return;
-    const destination = this.groups[edge];
-    if (!destination || destination.route !== this.route || destination.scope !== this.scope) return;
-    if (group.kind === "rail" && direction === "right") {
-      return this.resolve(this.content.get(this.scopeKey) ?? null) ?? this.enter(edge);
+    let edge = group.edges[direction];
+    const visited = new Set<string>([target.zone]);
+    while (edge && !visited.has(edge)) {
+      visited.add(edge);
+      const destination = this.groups[edge];
+      if (!destination || destination.route !== this.route || destination.scope !== this.scope) return;
+      if (group.kind === "rail" && direction === "right") {
+        const restored = this.resolve(this.content.get(this.scopeKey) ?? null);
+        if (restored) return restored;
+      }
+      const entered = this.enter(edge, index, id);
+      if (entered) return entered;
+      edge = destination.edges[direction];
     }
-    return this.enter(edge, index, id);
+    return;
   }
 
   arrow(direction: Direction, repeat = false): void {
@@ -321,7 +336,8 @@ export class FocusController {
 
   press(id: string | null, source: Modality) {
     this.setModality(source);
-    this.active = id && this.usable(id, true) && this.group(id)?.kind !== "anchor" ? id : null;
+    this.active = id && this.usable(id, true) && this.group(id)?.kind !== "anchor"
+      && this.targets.get(id)?.activatable !== false ? id : null;
     this.pressSource = this.active ? source : null;
     this.host.changed?.();
   }
@@ -412,10 +428,15 @@ export class FocusController {
     for (const [zone, ids] of Object.entries(rows)) this.rows.set(zone, ids);
     if (this.active && !this.usable(this.active, true)) this.cancelPress();
     const target = old?.id;
+    const anchored = target ? this.group(target)?.kind === "anchor" : false;
     if (target && loading && !this.usable(target)) {
       this.wait(old);
       if (!this.focus || !this.usable(this.focus, true)) this.apply(this.first(true));
       this.host.changed?.();
+    } else if (anchored && !loading) {
+      const next = this.firstContent();
+      if (next) this.request(next, true);
+      else this.host.changed?.();
     } else if (old && (this.pending || !this.usable(old.id, true))) {
       this.request(this.resolve(old), true);
     } else this.host.changed?.();

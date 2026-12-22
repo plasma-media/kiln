@@ -7,6 +7,18 @@
       "source": "../../docs/design/plasma-design-system.md#3-цвет-только-тёмная-тема",
       "css": "--bg"
     },
+    "surface1": {
+      "value": "#121219",
+      "type": "color",
+      "source": "../../docs/design/plasma-design-system.md#3-цвет-только-тёмная-тема",
+      "css": "--surface1"
+    },
+    "surface2": {
+      "value": "#1A1A23",
+      "type": "color",
+      "source": "../../docs/design/plasma-design-system.md#3-цвет-только-тёмная-тема",
+      "css": "--surface2"
+    },
     "surface3": {
       "value": "#24242F",
       "type": "color",
@@ -19,11 +31,35 @@
       "source": "../../docs/design/plasma-design-system.md#3-цвет-только-тёмная-тема",
       "css": "--surface4"
     },
+    "stroke": {
+      "value": "#34343F",
+      "type": "color",
+      "source": "../../docs/design/plasma-design-system.md#3-цвет-только-тёмная-тема",
+      "css": "--stroke"
+    },
+    "strokeStrong": {
+      "value": "#66637A",
+      "type": "color",
+      "source": "../../docs/design/plasma-design-system.md#3-цвет-только-тёмная-тема",
+      "css": "--stroke-strong"
+    },
     "textPrimary": {
       "value": "#F4F3F8",
       "type": "color",
       "source": "../../docs/design/plasma-design-system.md#3-цвет-только-тёмная-тема",
       "css": "--text-primary"
+    },
+    "textSecondary": {
+      "value": "#B9B7C6",
+      "type": "color",
+      "source": "../../docs/design/plasma-design-system.md#3-цвет-только-тёмная-тема",
+      "css": "--text-secondary"
+    },
+    "textTertiary": {
+      "value": "#8A889C",
+      "type": "color",
+      "source": "../../docs/design/plasma-design-system.md#3-цвет-только-тёмная-тема",
+      "css": "--text-tertiary"
     },
     "plasma": {
       "value": "#C7B6F7",
@@ -90,6 +126,96 @@
       "type": "color",
       "source": "../../docs/design/plasma-design-system.md#3-цвет-только-тёмная-тема",
       "css": "--success"
+    },
+    "warning": {
+      "value": "#FFB547",
+      "type": "color",
+      "source": "../../docs/design/plasma-design-system.md#3-цвет-только-тёмная-тема",
+      "css": "--warning"
+    },
+    "danger": {
+      "value": "#FF6B6B",
+      "type": "color",
+      "source": "../../docs/design/plasma-design-system.md#3-цвет-только-тёмная-тема",
+      "css": "--danger"
+    },
+    "imdbBg": {
+      "value": "#F5C518",
+      "type": "color",
+      "source": "../../docs/design/plasma-design-system.md#75-рейтинг-и-метаданные",
+      "css": "--imdb-bg"
+    },
+    "imdbText": {
+      "value": "#000000",
+      "type": "color",
+      "source": "../../docs/design/plasma-design-system.md#75-рейтинг-и-метаданные",
+      "css": "--imdb-text"
+    },
+    "tmdbBg": {
+      "value": "#01B4E4",
+      "type": "color",
+      "source": "../../docs/design/plasma-design-system.md#75-рейтинг-и-метаданные",
+      "css": "--tmdb-bg"
+    },
+    "tmdbText": {
+      "value": "#04121A",
+      "type": "color",
+      "source": "../../docs/design/plasma-design-system.md#75-рейтинг-и-метаданные",
+      "css": "--tmdb-text"
+    },
+    "ratingBadgeBg": {
+      "value": "#FFFFFF1F",
+      "type": "color",
+      "source": "../../docs/design/plasma-design-system.md#75-рейтинг-и-метаданные",
+      "css": "--rating-badge-bg"
+    },
+    "progressTrack": {
+      "value": "#FFFFFF40",
+      "type": "color",
+      "source": "../../docs/design/plasma-design-system.md#73a-статус-просмотра-на-всех-карточках",
+      "css": "--progress-track"
+    },
+    "badgeBackdrop": {
+      "value": "#0A0A0FD9",
+      "type": "color",
+      "source": "../../docs/design/plasma-design-system.md#73a-статус-просмотра-на-всех-карточках",
+      "css": "--badge-backdrop"
+    },
+    "scrimStrong": {
+      "value": "rgba(10, 10, 15, 0.88)",
+      "type": "color",
+      "source": "../../docs/design/plasma-design-system.md#3-цвет-только-тёмная-тема",
+      "css": "--scrim-strong"
+    },
+    "scrimMedium": {
+      "value": "rgba(10, 10, 15, 0.55)",
+      "type": "color",
+      "source": "../../docs/design/plasma-design-system.md#71-navrail",
+      "css": "--scrim-medium"
+    },
+    "scrimSoft": {
+      "value": "rgba(10, 10, 15, 0.4)",
+      "type": "color",
+      "source": "../../docs/design/plasma-design-system.md#71-navrail",
+      "css": "--scrim-soft"
+    },
+    "scrimClear": {
+      "value": "rgba(10, 10, 15, 0)",
+      "type": "color",
+      "source": "../../docs/design/plasma-design-system.md#3-цвет-только-тёмная-тема",
+      "css": "--scrim-clear"
+    },
+    "scrimRailExpanded": {
+      "value": "rgba(10, 10, 15, 0.95)",
+      "type": "color",
+      "source": "../../docs/design/plasma-design-system.md#71-navrail",
+      "css": "--scrim-rail-expanded"
+    },
+    "scrimRailMid": {
+      "value": "rgba(10, 10, 15, 0.7)",
+      "type": "color",
+      "source": "../../docs/design/plasma-design-system.md#71-navrail",
+      "css": "--scrim-rail-mid"
     },
     "focusRimWidth": {
       "value": "2px",

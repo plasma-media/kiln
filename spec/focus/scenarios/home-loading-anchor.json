@@ -1,0 +1,108 @@
+{
+  "version": 2,
+  "id": "home-loading-anchor",
+  "description": "Стартовый скелет главной: служебный anchor удерживает системный фокус без focus-visible и OK, а первый снимок переводит фокус на 1-ю карточку.",
+  "sources": [
+    "../contract.md",
+    "plasma-tv:docs/design/design/screens/state-home-loading.html"
+  ],
+  "screen": {
+    "units": "dp",
+    "geometry": "Начальная загрузка главной ТВ: служебный anchor в области контента, rail слева и первый ряд карточек, приходящий в снимке.",
+    "zones": {
+      "anchor": {
+        "route": "home",
+        "scope": "page",
+        "kind": "anchor",
+        "targets": ["home/anchor/root/anchor"],
+        "edges": {}
+      },
+      "rail": {
+        "route": "home",
+        "scope": "page",
+        "kind": "rail",
+        "targets": ["home/rail/home/button"],
+        "edges": { "right": "popular_movies" }
+      },
+      "popular_movies": {
+        "route": "home",
+        "scope": "page",
+        "kind": "shelf",
+        "targets": [
+          "home/popular_movies/a/poster",
+          "home/popular_movies/b/poster"
+        ],
+        "edges": { "left": "rail" }
+      }
+    },
+    "targets": [
+      { "id": "home/anchor/root/anchor", "route": "home", "zone": "anchor", "key": "root", "control": "anchor", "rect": [112, 28, 1, 1] },
+      { "id": "home/rail/home/button", "route": "home", "zone": "rail", "key": "home", "control": "button", "rect": [0, 28, 72, 40] },
+      { "id": "home/popular_movies/a/poster", "route": "home", "zone": "popular_movies", "key": "a", "control": "poster", "rect": [112, 286, 112, 168], "initiallyMounted": false },
+      { "id": "home/popular_movies/b/poster", "route": "home", "zone": "popular_movies", "key": "b", "control": "poster", "rect": [242, 286, 112, 168], "initiallyMounted": false }
+    ]
+  },
+  "initial": {
+    "focus": "home/anchor/root/anchor",
+    "modality": "dpad",
+    "focusVisible": false,
+    "scope": "page",
+    "revision": 0,
+    "visibleRows": ["popular_movies"],
+    "actions": []
+  },
+  "steps": [
+    {
+      "event": {
+        "type": "snapshot",
+        "revision": 1,
+        "loading": true,
+        "rows": { "popular_movies": [] },
+        "rowOrder": ["popular_movies"]
+      },
+      "expect": { "focus": "home/anchor/root/anchor", "modality": "dpad", "focusVisible": false, "scope": "page", "revision": 1 }
+    },
+    {
+      "event": { "type": "okDown" },
+      "expect": { "focus": "home/anchor/root/anchor", "modality": "dpad", "focusVisible": false, "scope": "page", "active": null, "actions": [] }
+    },
+    {
+      "event": { "type": "okUp" },
+      "expect": { "focus": "home/anchor/root/anchor", "modality": "dpad", "focusVisible": false, "scope": "page", "active": null, "actions": [] }
+    },
+    {
+      "event": {
+        "type": "snapshot",
+        "revision": 2,
+        "loading": false,
+        "rows": {
+          "popular_movies": [
+            "home/popular_movies/a/poster",
+            "home/popular_movies/b/poster"
+          ]
+        },
+        "rowOrder": ["popular_movies"]
+      },
+      "expect": {
+        "focus": "home/popular_movies/a/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "revision": 2,
+        "scrollAnchor": "home/popular_movies/a/poster"
+      }
+    },
+    {
+      "event": { "type": "arrow", "direction": "right" },
+      "expect": { "focus": "home/popular_movies/b/poster", "modality": "dpad", "focusVisible": true, "scope": "page", "column": 1 }
+    },
+    {
+      "event": { "type": "okDown" },
+      "expect": { "focus": "home/popular_movies/b/poster", "modality": "dpad", "focusVisible": true, "scope": "page", "active": "home/popular_movies/b/poster", "actions": [] }
+    },
+    {
+      "event": { "type": "okUp" },
+      "expect": { "focus": "home/popular_movies/b/poster", "modality": "dpad", "focusVisible": true, "scope": "page", "active": null, "actions": ["home/popular_movies/b/poster"] }
+    }
+  ]
+}

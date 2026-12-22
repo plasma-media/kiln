@@ -1,0 +1,114 @@
+{
+  "version": 2,
+  "id": "home-row-loading-tail",
+  "description": "Скелеты в хвосте ряда не фокусируются: Right упирается на последней карточке, после прихода данных Right переходит на новую.",
+  "sources": [
+    "../../../docs/design/plasma-design-system.md#73-карточки-медиа",
+    "plasma-tv:docs/design/design/screens/home-row-loading-more.html"
+  ],
+  "screen": {
+    "units": "dp",
+    "geometry": "Ряд главной ТВ: 4 загруженные карточки (112x168 dp, шаг 130 dp) + 3 нефокусируемых скелета в хвосте.",
+    "zones": {
+      "rail": {
+        "route": "home",
+        "scope": "page",
+        "kind": "rail",
+        "targets": ["home/rail/home/button"],
+        "edges": { "right": "popular_movies" }
+      },
+      "popular_movies": {
+        "route": "home",
+        "scope": "page",
+        "kind": "shelf",
+        "targets": [
+          "home/popular_movies/a/poster",
+          "home/popular_movies/b/poster",
+          "home/popular_movies/c/poster",
+          "home/popular_movies/d/poster",
+          "home/popular_movies/skel1/skeleton",
+          "home/popular_movies/skel2/skeleton",
+          "home/popular_movies/skel3/skeleton",
+          "home/popular_movies/e/poster",
+          "home/popular_movies/f/poster"
+        ],
+        "edges": { "left": "rail" }
+      }
+    },
+    "targets": [
+      { "id": "home/rail/home/button", "route": "home", "zone": "rail", "key": "home", "control": "button", "rect": [0, 28, 72, 40] },
+      { "id": "home/popular_movies/a/poster", "route": "home", "zone": "popular_movies", "key": "a", "control": "poster", "rect": [112, 286, 112, 168] },
+      { "id": "home/popular_movies/b/poster", "route": "home", "zone": "popular_movies", "key": "b", "control": "poster", "rect": [242, 286, 112, 168] },
+      { "id": "home/popular_movies/c/poster", "route": "home", "zone": "popular_movies", "key": "c", "control": "poster", "rect": [372, 286, 112, 168] },
+      { "id": "home/popular_movies/d/poster", "route": "home", "zone": "popular_movies", "key": "d", "control": "poster", "rect": [502, 286, 112, 168] },
+      { "id": "home/popular_movies/skel1/skeleton", "route": "home", "zone": "popular_movies", "key": "skel1", "control": "skeleton", "rect": [632, 286, 112, 168], "disabled": true },
+      { "id": "home/popular_movies/skel2/skeleton", "route": "home", "zone": "popular_movies", "key": "skel2", "control": "skeleton", "rect": [762, 286, 112, 168], "disabled": true },
+      { "id": "home/popular_movies/skel3/skeleton", "route": "home", "zone": "popular_movies", "key": "skel3", "control": "skeleton", "rect": [892, 286, 112, 168], "disabled": true },
+      { "id": "home/popular_movies/e/poster", "route": "home", "zone": "popular_movies", "key": "e", "control": "poster", "rect": [632, 286, 112, 168], "initiallyMounted": false },
+      { "id": "home/popular_movies/f/poster", "route": "home", "zone": "popular_movies", "key": "f", "control": "poster", "rect": [762, 286, 112, 168], "initiallyMounted": false }
+    ]
+  },
+  "initial": {
+    "focus": "home/popular_movies/d/poster",
+    "modality": "dpad",
+    "focusVisible": true,
+    "scope": "page",
+    "revision": 0,
+    "visibleRows": ["popular_movies"]
+  },
+  "steps": [
+    {
+      "event": {
+        "type": "snapshot",
+        "revision": 1,
+        "rows": {
+          "popular_movies": [
+            "home/popular_movies/a/poster",
+            "home/popular_movies/b/poster",
+            "home/popular_movies/c/poster",
+            "home/popular_movies/d/poster",
+            "home/popular_movies/skel1/skeleton",
+            "home/popular_movies/skel2/skeleton",
+            "home/popular_movies/skel3/skeleton"
+          ]
+        },
+        "rowOrder": ["popular_movies"]
+      },
+      "expect": { "focus": "home/popular_movies/d/poster", "modality": "dpad", "focusVisible": true, "scope": "page", "revision": 1, "pending": null }
+    },
+    {
+      "event": { "type": "arrow", "direction": "right" },
+      "expect": { "focus": "home/popular_movies/d/poster", "modality": "dpad", "focusVisible": true, "scope": "page", "column": 3, "pending": null }
+    },
+    {
+      "event": {
+        "type": "snapshot",
+        "revision": 2,
+        "forced": true,
+        "rows": {
+          "popular_movies": [
+            "home/popular_movies/a/poster",
+            "home/popular_movies/b/poster",
+            "home/popular_movies/c/poster",
+            "home/popular_movies/d/poster",
+            "home/popular_movies/e/poster",
+            "home/popular_movies/f/poster"
+          ]
+        },
+        "rowOrder": ["popular_movies"]
+      },
+      "expect": {
+        "focus": "home/popular_movies/d/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "revision": 2,
+        "scrollAnchor": "home/popular_movies/d/poster"
+      }
+    },
+    {
+      "event": { "type": "arrow", "direction": "right" },
+      "expect": { "focus": "home/popular_movies/e/poster", "modality": "dpad", "focusVisible": true, "scope": "page", "column": 4 }
+    }
+  ]
+}

@@ -138,11 +138,14 @@ export async function run({ scenario: { screen, initial, steps }, domUrl, rowsUr
       case "pointerMove":
       case "pointerDown":
       case "touchDown":
-      case "touchUp": {
+      case "touchUp":
+      case "touchCancel": {
         const element = nodes.get(event.target).element;
         const bounds = element.getBoundingClientRect();
         const touch = event.type.startsWith("touch");
-        const kind = event.type.endsWith("Down") ? "down" : event.type.endsWith("Up") ? "up" : "move";
+        const kind = event.type.endsWith("Down") ? "down"
+          : event.type.endsWith("Up") ? "up"
+          : event.type.endsWith("Cancel") ? "cancel" : "move";
         element.dispatchEvent(new PointerEvent("pointer" + kind, {
           pointerType: touch ? "touch" : "mouse", pointerId: touch ? 2 : 1, isPrimary: true,
           clientX: bounds.x + bounds.width / 2, clientY: bounds.y + bounds.height / 2,

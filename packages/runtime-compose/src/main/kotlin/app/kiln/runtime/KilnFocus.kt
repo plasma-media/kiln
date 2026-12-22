@@ -31,6 +31,7 @@ data class FocusTarget(
     val leaving: Boolean = false,
     val hidden: Boolean = false,
     val centerY: Double = 0.0,
+    val activatable: Boolean = true,
 )
 
 data class FocusRequest(val target: String, val epoch: Int, val revision: Int, val generation: Int)
@@ -157,6 +158,11 @@ class KilnFocus(
         (group(it)?.kind == FocusKind.Anchor) == anchor && usable(it, live = anchor)
     }
 
+    private fun firstContent(): String? = targets.keys.firstOrNull {
+        val kind = group(it)?.kind
+        kind != FocusKind.Anchor && kind != FocusKind.Rail && usable(it, live = false)
+    }
+
     private fun apply(id: String?) {
         when {
             id == null -> clearFocus()
@@ -247,13 +253,18 @@ class KilnFocus(
             val indices = if (forward) index + 1 until ids.size else index - 1 downTo 0
             indices.firstOrNull { usable(ids[it]) }?.let { return ids[it] }
         }
-        val edge = group.edges[direction] ?: return null
-        val destination = groups[edge] ?: return null
-        if (destination.route != route || destination.scope != scope) return null
-        if (group.kind == FocusKind.Rail && direction == FocusDirection.Right) {
-            return resolve(content[scopeKey]) ?: enter(edge)
+        var edge = group.edges[direction]
+        val visited = mutableSetOf(zone)
+        while (edge != null && visited.add(edge)) {
+            val destination = groups[edge] ?: return null
+            if (destination.route != route || destination.scope != scope) return null
+            if (group.kind == FocusKind.Rail && direction == FocusDirection.Right) {
+                resolve(content[scopeKey])?.let { return it }
+            }
+            enter(edge, index, id)?.let { return it }
+            edge = destination.edges[direction]
         }
-        return enter(edge, index, id)
+        return null
     }
 
     fun arrow(direction: FocusDirection, repeat: Boolean = false) {
@@ -294,7 +305,7 @@ class KilnFocus(
 
     fun press(id: String?, source: FocusModality) {
         changeModality(source)
-        active = id?.takeIf { usable(it, true) && group(it)?.kind != FocusKind.Anchor }
+        active = id?.takeIf { usable(it, true) && group(it)?.kind != FocusKind.Anchor && targets[it]?.activatable != false }
         pressSource = source.takeIf { active != null }
     }
 
@@ -387,9 +398,12 @@ class KilnFocus(
         this.rows.putAll(rows)
         availability++
         if (active?.let { !usable(it, true) } == true) cancelPress()
+        val anchored = old != null && group(old.id)?.kind == FocusKind.Anchor
         if (old != null && loading && !usable(old.id)) {
             wait(old)
             if (focus?.let { usable(it, true) } != true) apply(first(true))
+        } else if (anchored && !loading) {
+            firstContent()?.let { request(it, rescue = true) }
         } else if (old != null && (pending != null || !usable(old.id, true))) {
             request(resolve(old), rescue = true)
         }

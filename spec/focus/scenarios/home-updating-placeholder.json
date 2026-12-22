@@ -1,0 +1,128 @@
+{
+  "version": 2,
+  "id": "home-updating-placeholder",
+  "description": "Блок «Обновляем данные…» фокусируется как ряд, OK на нём no-op, после готовности фокус переходит на первую карточку.",
+  "sources": [
+    "../../../docs/design/plasma-design-system.md#78-индикатор-синхронизации-и-блок-обновляем-данные",
+    "plasma-tv:docs/design/design/screens/sync-indicator-home.html"
+  ],
+  "screen": {
+    "units": "dp",
+    "geometry": "Ряд «Рекомендуем вам» на главной ТВ: блок «Обновляем данные…» (800x168 dp) между «Продолжить» и «Популярные фильмы».",
+    "zones": {
+      "rail": {
+        "route": "home",
+        "scope": "page",
+        "kind": "rail",
+        "targets": ["home/rail/home/button"],
+        "edges": { "right": "continue_watching" }
+      },
+      "continue_watching": {
+        "route": "home",
+        "scope": "page",
+        "kind": "shelf",
+        "targets": ["home/continue_watching/a/poster"],
+        "edges": { "left": "rail", "down": "recommended" }
+      },
+      "recommended": {
+        "route": "home",
+        "scope": "page",
+        "kind": "shelf",
+        "targets": [
+          "home/recommended/updating/placeholder",
+          "home/recommended/rec1/poster",
+          "home/recommended/rec2/poster"
+        ],
+        "edges": { "left": "rail", "up": "continue_watching", "down": "popular_movies" }
+      },
+      "popular_movies": {
+        "route": "home",
+        "scope": "page",
+        "kind": "shelf",
+        "targets": ["home/popular_movies/m1/poster"],
+        "edges": { "left": "rail", "up": "recommended" }
+      }
+    },
+    "targets": [
+      { "id": "home/rail/home/button", "route": "home", "zone": "rail", "key": "home", "control": "button", "rect": [0, 28, 72, 40] },
+      { "id": "home/continue_watching/a/poster", "route": "home", "zone": "continue_watching", "key": "a", "control": "poster", "rect": [112, 28, 216, 122] },
+      { "id": "home/recommended/updating/placeholder", "route": "home", "zone": "recommended", "key": "updating", "control": "placeholder", "rect": [112, 182, 800, 168], "activatable": false },
+      { "id": "home/recommended/rec1/poster", "route": "home", "zone": "recommended", "key": "rec1", "control": "poster", "rect": [112, 182, 112, 168], "initiallyMounted": false },
+      { "id": "home/recommended/rec2/poster", "route": "home", "zone": "recommended", "key": "rec2", "control": "poster", "rect": [242, 182, 112, 168], "initiallyMounted": false },
+      { "id": "home/popular_movies/m1/poster", "route": "home", "zone": "popular_movies", "key": "m1", "control": "poster", "rect": [112, 406, 112, 168] }
+    ]
+  },
+  "initial": {
+    "focus": "home/continue_watching/a/poster",
+    "modality": "dpad",
+    "focusVisible": true,
+    "scope": "page",
+    "revision": 0,
+    "visibleRows": ["continue_watching", "recommended", "popular_movies"],
+    "actions": []
+  },
+  "steps": [
+    {
+      "event": {
+        "type": "snapshot",
+        "revision": 1,
+        "rows": {
+          "continue_watching": ["home/continue_watching/a/poster"],
+          "recommended": ["home/recommended/updating/placeholder"],
+          "popular_movies": ["home/popular_movies/m1/poster"]
+        },
+        "rowOrder": ["continue_watching", "recommended", "popular_movies"]
+      },
+      "expect": { "focus": "home/continue_watching/a/poster", "modality": "dpad", "focusVisible": true, "scope": "page", "revision": 1 }
+    },
+    {
+      "event": { "type": "arrow", "direction": "down" },
+      "expect": { "focus": "home/recommended/updating/placeholder", "modality": "dpad", "focusVisible": true, "scope": "page" }
+    },
+    {
+      "event": { "type": "okDown" },
+      "expect": { "focus": "home/recommended/updating/placeholder", "modality": "dpad", "focusVisible": true, "scope": "page", "active": null, "actions": [] }
+    },
+    {
+      "event": { "type": "okUp" },
+      "expect": { "focus": "home/recommended/updating/placeholder", "modality": "dpad", "focusVisible": true, "scope": "page", "active": null, "actions": [] }
+    },
+    {
+      "event": { "type": "arrow", "direction": "down" },
+      "expect": { "focus": "home/popular_movies/m1/poster", "modality": "dpad", "focusVisible": true, "scope": "page" }
+    },
+    {
+      "event": { "type": "arrow", "direction": "up" },
+      "expect": { "focus": "home/recommended/updating/placeholder", "modality": "dpad", "focusVisible": true, "scope": "page" }
+    },
+    {
+      "event": {
+        "type": "snapshot",
+        "revision": 2,
+        "forced": true,
+        "rows": {
+          "continue_watching": ["home/continue_watching/a/poster"],
+          "recommended": ["home/recommended/rec1/poster", "home/recommended/rec2/poster"],
+          "popular_movies": ["home/popular_movies/m1/poster"]
+        },
+        "rowOrder": ["continue_watching", "recommended", "popular_movies"]
+      },
+      "expect": {
+        "focus": "home/recommended/rec1/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "revision": 2,
+        "scrollAnchor": "home/recommended/rec1/poster"
+      }
+    },
+    {
+      "event": { "type": "okDown" },
+      "expect": { "focus": "home/recommended/rec1/poster", "modality": "dpad", "focusVisible": true, "scope": "page", "active": "home/recommended/rec1/poster", "actions": [] }
+    },
+    {
+      "event": { "type": "okUp" },
+      "expect": { "focus": "home/recommended/rec1/poster", "modality": "dpad", "focusVisible": true, "scope": "page", "active": null, "actions": ["home/recommended/rec1/poster"] }
+    }
+  ]
+}
