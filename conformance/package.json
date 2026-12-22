@@ -14,7 +14,8 @@
     "focus": "node focus/chromium.mjs",
     "contracts": "node contracts.mjs",
     "ui": "node ui.mjs",
-    "scenario": "node scenario.mjs"
+    "scenario": "node scenario.mjs",
+    "test:diff": "KILN_DIFF_JVM=1 node --test logic/differential.test.ts"
   },
   "devDependencies": {
     "@plasma-media/kiln-runtime-web": "workspace:*",

@@ -68,5 +68,5 @@
 ## Не проверено / оговорки
 
 - Физические ТВ, эмулятор, `adb`, `./gradlew --stop` — не использовались (запрет задания).
-- Отдельного npm-скрипта `test:diff` нет; сравнение JS↔JVM идёт через `conformance/logic/differential.test.ts` в составе `pnpm test`.
+- `test:diff` существует и восстановлен: `conformance/package.json` → `"test:diff": "KILN_DIFF_JVM=1 node --test logic/differential.test.ts"` (на `main` был в `packages/logic/package.json`; без `KILN_DIFF_JVM=1` JVM-сравнение пропускается, поэтому `pnpm test` его не заменяет). Запуск `pnpm --dir conformance run test:diff`: **exit 0, 6 тестов, 0 fail, 0 skipped** (JVM-сравнение Node↔JVM отработало через `./gradlew -p targets/compose/runtime/logic`).
 - `boundaries.test.ts` проверяет статические `import`/`export` на строках начала (после вырезания шаблонных строк и комментариев); динамические `import(…)` внутри функций не проверяются.
