@@ -24,6 +24,7 @@ import {
   pickStockContainer,
   resolveStaticLength,
   resolveStaticOuterSize,
+  staticContentMain,
   styleUsesPercent,
   trySimpleAbsoluteModifier,
   type ContainerKind,
@@ -192,6 +193,181 @@ function buildComponentMetaMap(modules: UiModule[], css: CssIr | undefined): Map
   }
   componentMetaMaps.set(modules, map);
   return map;
+}
+
+type Axis = "v" | "h";
+
+const ownSize = (s: ResolvedElementStyle, axis: Axis) => axis === "v" ? s.height : s.width;
+const maxSize = (s: ResolvedElementStyle, axis: Axis) => axis === "v" ? s.maxHeight : s.maxWidth;
+
+/** A size Compose knows without its ancestors: it bounds the subtree along the axis. */
+const boundsItself = (s: ResolvedElementStyle, axis: Axis) =>
+  [ownSize(s, axis), maxSize(s, axis)].some(length => length !== null && !length.dyn && length.percent === null);
+
+/** Components already found to scroll or not, per axis. */
+const scrollCache = new WeakMap<UiModule[], Map<string, boolean>>();
+
+/**
+ * Whether a subtree scrolls along `axis` without a size of its own. Compose rejects such a child
+ * (`Scroll`, `VirtualList`) inside unbounded constraints, so no ancestor may lift its bound.
+ */
+function needsBound(
+  value: unknown,
+  axis: Axis,
+  owner: { module: UiModule; component: UiComponent },
+  modules: UiModule[],
+  css: CssIr | undefined,
+  seen: Set<string>,
+): boolean {
+  if (Array.isArray(value)) return value.some(item => needsBound(item, axis, owner, modules, css, seen));
+  if (!value || typeof value !== "object") return false;
+  const node = value as UiNode;
+  if (node.kind === "slot") return slotNeedsBound(owner, axis, modules, css, seen);
+  if (node.kind === "tag" && node.category === "primitive") {
+    const styles = moduleStyles(owner.module, css);
+    const variants = rulesOf(styles, node).variants(whereOf(styles, node)).all().filter(s => !s.isHidden);
+    if (variants.length && variants.every(s => boundsItself(s, axis))) return false;
+    if (node.name === "Scroll" || node.name === "VirtualList") {
+      const direction = node.attributes.direction;
+      const horizontal = direction?.kind === "value" && direction.expression.kind === "stringLiteral" &&
+        direction.expression.value === "horizontal";
+      if (horizontal === (axis === "h")) return true;
+    }
+  }
+  if (node.kind === "tag" && node.category === "component") {
+    const key = `${node.componentFile}::${node.name}`;
+    const module = modules.find(m => m.file === node.componentFile);
+    const component = module?.components.find(c => c.name === node.name);
+    if (module && component && !seen.has(key) &&
+      needsBound([component.body, component.setup], axis, { module, component }, modules, css, new Set([...seen, key]))) {
+      return true;
+    }
+  }
+  return Object.values(value).some(item => needsBound(item, axis, owner, modules, css, seen));
+}
+
+/** The content of a slot is whatever its callers pass; without a known caller assume the worst. */
+function slotNeedsBound(
+  owner: { module: UiModule; component: UiComponent },
+  axis: Axis,
+  modules: UiModule[],
+  css: CssIr | undefined,
+  seen: Set<string>,
+): boolean {
+  const key = `slot ${owner.module.file}::${owner.component.name}`;
+  if (seen.has(key)) return false;
+  const inner = new Set([...seen, key]);
+  let called = false;
+  let found = false;
+  for (const module of modules) {
+    for (const component of module.components) {
+      const walk = (value: unknown) => {
+        if (found) return;
+        if (Array.isArray(value)) return value.forEach(walk);
+        if (!value || typeof value !== "object") return;
+        const node = value as UiNode;
+        if (node.kind === "tag" && node.category === "component" &&
+          node.componentFile === owner.module.file && node.name === owner.component.name) {
+          called = true;
+          found = needsBound(node.children, axis, { module, component }, modules, css, inner);
+        }
+        Object.values(value).forEach(walk);
+      };
+      walk([component.body, component.setup]);
+    }
+  }
+  return found || !called;
+}
+
+function subtreeNeedsBound(
+  node: Tag,
+  axis: Axis,
+  module: UiModule,
+  component: UiComponent,
+  modules: UiModule[],
+  css: CssIr | undefined,
+): boolean {
+  let cache = scrollCache.get(modules);
+  if (!cache) scrollCache.set(modules, cache = new Map());
+  const key = `${module.file}::${node.span?.start}::${axis}`;
+  let found = cache.get(key);
+  if (found === undefined) {
+    cache.set(key, found = needsBound(node.children, axis, { module, component }, modules, css, new Set()));
+  }
+  return found;
+}
+
+/**
+ * How the parent places an element along an axis: the side its content keeps when it is larger
+ * than the room Compose gives it.
+ */
+function givenAlign(s: ResolvedElementStyle, ctx: ParentLayoutContext, axis: Axis): "start" | "center" | "end" {
+  const inset = axis === "v" ? [s.inset[0], s.inset[2]] : [s.inset[3], s.inset[1]];
+  if (s.position === "absolute") return inset[0] === null && inset[1] !== null ? "end" : "start";
+  if (!acrossParent(ctx, axis)) return "start";
+  const before = s.margin[axis === "v" ? 0 : 3] === null;
+  const after = s.margin[axis === "v" ? 2 : 1] === null;
+  if (before || after) return before && after ? "center" : before ? "end" : "start";
+  const align = s.alignSelf === "auto" ? ctx.alignItems : s.alignSelf;
+  return align === "center" ? "center" : align === "end" || align === "flex-end" ? "end" : "start";
+}
+
+/** Whether `axis` is the cross axis of the parent's flex layout. */
+function acrossParent(ctx: ParentLayoutContext, axis: Axis): boolean {
+  const row = ctx.kind === "row" || (ctx.kind === "flexbox" && ctx.isRow);
+  const column = ctx.kind === "column" || (ctx.kind === "flexbox" && !ctx.isRow);
+  return axis === "v" ? row : column;
+}
+
+/** Whether the parent, not the content, decides the element's size along an axis. */
+function forcedByParent(s: ResolvedElementStyle, ctx: ParentLayoutContext, axis: Axis): boolean {
+  if (s.position === "absolute") {
+    return axis === "v" ? s.inset[0] !== null && s.inset[2] !== null : s.inset[3] !== null && s.inset[1] !== null;
+  }
+  if (acrossParent(ctx, axis)) {
+    const [before, after] = axis === "v" ? [s.margin[0], s.margin[2]] : [s.margin[3], s.margin[1]];
+    const align = s.alignSelf === "auto" ? ctx.alignItems : s.alignSelf;
+    return align === "stretch" && ownSize(s, axis) === null && before !== null && after !== null;
+  }
+  return acrossParent(ctx, axis === "v" ? "h" : "v") && (s.grow > 0 || s.basis !== null);
+}
+
+const alignments = {
+  v: { start: "Alignment.Top", center: "Alignment.CenterVertically", end: "Alignment.Bottom" },
+  h: { start: "Alignment.Start", center: "Alignment.CenterHorizontally", end: "Alignment.End" },
+};
+
+/** Measures the content without an upper bound and keeps `align` of it inside the reported size. */
+const unboundedContent = (axis: Axis, align: "start" | "center" | "end") =>
+  `.wrapContent${axis === "v" ? "Height" : "Width"}(${alignments[axis][align]}, unbounded = true)`;
+
+const forcedParam = (axis: Axis) => `__kilnForced${axis === "v" ? "V" : "H"}`;
+
+/** A CSS size which follows the content: an auto column height, or the width of `inline-flex`. */
+function contentSized(s: ResolvedElementStyle, axis: Axis): boolean {
+  if (s.direction !== (axis === "v" ? "column" : "row")) return false;
+  if (axis === "h" && s.display !== "inline-flex") return false;
+  return ownSize(s, axis) === null && maxSize(s, axis) === null && s.aspectRatio === null;
+}
+
+/**
+ * Axes along which the content of a component root may be larger than the room of its caller: the
+ * component cannot see that room, so it always lifts the bound and only asks whether the caller
+ * forces the size.
+ */
+function rootWraps(
+  meta: ComponentRootMeta,
+  modules: UiModule[],
+  css: CssIr | undefined,
+  compMeta: Map<string, ComponentRootMeta>,
+): Axis[] {
+  const body = meta.component.body;
+  const module = modules.find(m => m.file === meta.moduleFile)!;
+  if (!meta.rules || body.kind !== "tag" || ["Text", "Image", "Input", "VirtualList", "Scroll"].includes(body.name)) return [];
+  if (body.name === "Button" && body.children.length === 0 && body.attributes.title?.kind === "value") return [];
+  if (!summarizeFlowChildren(body.children, moduleStyles(module, css), compMeta).flowSummaries.length) return [];
+  return (["v", "h"] as const).filter(axis => meta.variants.some(s => !s.isHidden && contentSized(s, axis)) &&
+    !subtreeNeedsBound(body, axis, module, meta.component, modules, css));
 }
 
 /** Media conditions whose Kotlin booleans the component needs: its own and those of called roots. */
@@ -443,8 +619,8 @@ function defaultRootContext(): ParentLayoutContext {
     basisHExpr: null,
     staticW: null,
     staticH: null,
-    unboundedW: false,
-    unboundedH: true,
+    openW: false,
+    openH: false,
     definiteCross: false,
     parentBorder: [0, 0, 0, 0],
     parentPad: [0, 0, 0, 0],
@@ -523,6 +699,8 @@ export function emitComposeUi(
   let mediaKt = new Map<string, string>();
   /** `prefers-reduced-motion` read once by those conditions, if any. */
   let mediaReduced: string | undefined;
+  /** The component being emitted. */
+  let emitting = module.components[0];
 
   const render: KotlinFragments["render"] = writer => {
     let tempId = 0;
@@ -1040,6 +1218,10 @@ export function emitComposeUi(
       const slot = targetComp?.props.find(p => p.name === "children");
       const meta = node.componentFile ? compMeta.get(`${node.componentFile}::${node.name}`) : undefined;
       const invoke = (pad: string, args: string[]) => emitComponentInvoke(node, targetComp, pkg, slot, pad, args);
+      const wraps = meta ? rootWraps(meta, modules, css, compMeta) : [];
+      /** Tells the component that the size along an axis is given; `value` is a Kotlin Boolean. */
+      const forcedArg = (axis: Axis, value: string) =>
+        `${forcedParam(axis)} = ${meta!.needsParent ? `{ __kiln_v: Int -> ${value} }` : value}`;
       const injected = parentCtx.injected;
       if (injected) return invoke(indent, [`modifier = ${injected}`]);
       if (!meta?.rules || parentCtx.kind === "root") return invoke(indent, []);
@@ -1054,20 +1236,38 @@ export function emitComposeUi(
           trySimpleAbsoluteModifier(s, ctxAt(parentCtx, world), borderVaries(visible, parentCtx));
         if (visible.worlds.every((world, i) => simple(visible.styleAt(i), world))) {
           const mod = chainPart(visible, (s, world) => simple(s, world)!.mod);
-          invoke(indent, scoped.args(`Modifier${mod}`, indent));
+          const forced = wraps.flatMap(axis => {
+            const value = booleanExpression(visible.decide((s, world) =>
+              String(simple(s, world)![axis === "v" ? "stretchH" : "stretchW"])));
+            return value === "false" ? [] : [forcedArg(axis, value)];
+          });
+          invoke(indent, [...scoped.args(`Modifier${mod}`, indent), ...forced]);
         } else {
-          emitAbsoluteWrapper(node, visible, indent, parentCtx, () => invoke(indent + "    ", []));
+          emitAbsoluteWrapper(node, visible, indent, parentCtx, (sw, sh) =>
+            invoke(indent + "    ", wraps.map(axis => forcedArg(axis, axis === "v" ? sh : sw))));
         }
         return;
       }
       if (variants.every(s => s.isHidden)) return invoke(indent, []);
       variants = variants.restrict(s => !s.isHidden);
       const scopeAt = scopeResolver(variants, parentCtx, meta);
-      const part = chainPart(variants, (s, world) => scopeAt(s, world).outerMod);
+      // Alignment of content which does not fit goes with the parent modifiers (F5); a given size is a flag.
+      const aligned = wraps.map(axis => chainPart(variants, (s, world) => {
+        const ctx = ctxAt(parentCtx, world);
+        if ((axis === "v" ? ctx.openH : ctx.openW) || forcedByParent(s, ctx, axis)) return "";
+        const align = givenAlign(s, ctx, axis);
+        return align === "start" ? "" : unboundedContent(axis, align);
+      })).join("");
+      const forced = wraps.flatMap(axis => {
+        const value = booleanExpression(variants.decide((s, world) =>
+          String(forcedByParent(s, ctxAt(parentCtx, world), axis))));
+        return value === "false" ? [] : [forcedArg(axis, value)];
+      });
+      const part = chainPart(variants, (s, world) => scopeAt(s, world).outerMod) + aligned;
       const spacer = (side: "mainAutoBefore" | "mainAutoAfter") =>
         emitMainAutoSpacerWhen(indent, parentCtx, variants, (s, world) => scopeAt(s, world)[side]);
       spacer("mainAutoBefore");
-      invoke(indent, part ? scoped.args(`Modifier${part}`, indent) : []);
+      invoke(indent, [...(part ? scoped.args(`Modifier${part}`, indent) : []), ...forced]);
       spacer("mainAutoAfter");
     }
 
@@ -1611,6 +1811,16 @@ export function emitComposeUi(
       const part = (group: Group) => chainPart(variants, (s, world) => group(s, layoutOf(s, world)));
       const needsBox = variants.worlds.some((world, i) => layoutOf(variants.styleAt(i), world).scope.needsInnerClampBox);
 
+      const titled = node.name === "Button" && node.children.length === 0 && node.attributes.title?.kind === "value";
+      const plan = isVirtualList || titled || ["Text", "Image", "Input"].includes(node.name)
+        ? null : planContainer(node, variants, root, layoutOf);
+      const closed = { outer: "", inner: "", open: { v: false, h: false } };
+      const wrapsOf = (s: ResolvedElementStyle, world: World) =>
+        plan ? contentWraps(node, s, layoutOf(s, world), plan, opts, forced) : closed;
+      /** Set below, before any modifier of a root with `__kilnParent` is built. */
+      let variantIndex = "";
+      const forced = (axis: Axis) => `${forcedParam(axis)}${opts.needsParent ? `(${variantIndex})` : ""}`;
+
       // FocusGroup registration & ModalOverlay effect
       if (node.name === "FocusGroup") emitFocusGroupRegistration(node, indent);
       if (node.name === "Overlay" && node.attributes.modal) {
@@ -1625,12 +1835,14 @@ export function emitComposeUi(
         const own = rules.axes.filter(axis => axis.kind !== "media");
         const index = next("__kiln_pv_");
         line(indent, `val ${index} = ${own.map((axis, i) => `(if (${axis.kt}) ${1 << i} else 0)`).join(" or ")}`);
+        variantIndex = index;
         base += `.then(__kilnParent?.invoke(${index}) ?: Modifier)`;
       }
       const scopePart = part((_, l) => l.scope.outerMod);
       // Build border-box size + paint + interaction modifier chain
       let boxMod = needsBox ? "Modifier" : base + scopePart;
       if (opts.ownsZIndex) boxMod += part(s => s.zIndex !== null ? `.zIndex(${ktFloat(s.zIndex)})` : "");
+      boxMod += chainPart(variants, (s, world) => wrapsOf(s, world).outer);
       boxMod += part(clampGroup);
       boxMod += part((s, l) => widthGroup(node, s, l, { needsBox, root, densityExpr, opts }));
       boxMod += part((s, l) => heightGroup(s, l, { needsBox, root, densityExpr, opts }));
@@ -1850,7 +2062,9 @@ export function emitComposeUi(
         line(bodyIndent, "}");
       } else {
         emitContainer(node, variants, bodyIndent, parentCtx, {
-          boxMod, paddedMod, padSuffix, root, layoutOf, injectedOpts: opts,
+          boxMod, paddedMod, padSuffix, root, layoutOf, injectedOpts: opts, plan: plan!,
+          lifted: chainPart(variants, (s, world) => wrapsOf(s, world).inner),
+          openOf: (s, world) => wrapsOf(s, world).open,
         });
       }
 
@@ -1866,22 +2080,20 @@ export function emitComposeUi(
       if (shown !== "true") line(indent.slice(0, -4), "}");
     }
 
-    function emitContainer(
+    interface ContainerPlan {
+      flowSummaries: FlowChildSummary[];
+      hasAbsolute: boolean;
+      needsBwc: boolean;
+      decision: ReturnType<typeof pickStockContainer>;
+    }
+
+    /** Chooses the stock container of an element, one for all its variants. */
+    function planContainer(
       node: Tag,
       variants: StyleVariants,
-      indent: string,
-      parentCtx: Ctx,
-      box: {
-        boxMod: string;
-        paddedMod: string;
-        padSuffix: string;
-        root: boolean;
-        layoutOf: (s: ResolvedElementStyle, world: World) => Layout;
-        injectedOpts: PrimitiveOpts;
-      },
-    ) {
-      const { boxMod, paddedMod, padSuffix, root, layoutOf, injectedOpts } = box;
-      // === Emit Container Primitive (Box / Row / Column / FlexBox / Scroll) ===
+      root: boolean,
+      layoutOf: (s: ResolvedElementStyle, world: World) => Layout,
+    ): ContainerPlan {
       const { flowSummaries, hasAbsolute, childUsesPercent } = summarizeFlowChildren(node.children, styles, compMeta);
       // Rule C: BoxWithConstraints ONLY when direct children use %/calc whose basis isn't already known statically
       const needsBwc = childUsesPercent && variants.worlds.some((world, i) => {
@@ -1908,9 +2120,116 @@ export function emitComposeUi(
       });
       const decisions = [...decided.values()];
       const decision = decisions.every(d =>
-        d.kind === decisions[0].kind && d.singleFlexMaxIndex === decisions[0].singleFlexMaxIndex)
+        d.kind === decisions[0].kind && d.singleFlexMaxIndex === decisions[0].singleFlexMaxIndex &&
+        d.reason === decisions[0].reason)
         ? decisions[0]
-        : { kind: "flexbox" as const, reason: "variant-container", singleFlexMaxIndex: null };
+        : decisions.every(d => d.kind === decisions[0].kind && d.singleFlexMaxIndex === decisions[0].singleFlexMaxIndex)
+          ? { ...decisions[0], reason: decisions.find(d => d.reason === "A:flex-none-no-shrink")?.reason ?? decisions[0].reason }
+          : { kind: "flexbox" as const, reason: "variant-container", singleFlexMaxIndex: null };
+      return { flowSummaries, hasAbsolute, needsBwc, decision };
+    }
+
+    /**
+     * Where content may be larger than the Compose bound while CSS lets it overflow (F5):
+     * `outer` goes before the paint, when the size follows the content and the paint covers all of
+     * it; `inner` goes between the paint and the padding, when the size is given and only the
+     * children keep theirs.
+     */
+    function contentWraps(
+      node: Tag,
+      s: ResolvedElementStyle,
+      layout: Layout,
+      plan: ContainerPlan,
+      opts: PrimitiveOpts,
+      /** Kotlin Boolean of a component root: whether its caller forces the size. */
+      forced: (axis: Axis) => string,
+    ): { outer: string; inner: string; open: Record<Axis, boolean> } {
+      const { ctx, dims } = layout;
+      const root = Boolean(opts.isComponentRoot) && ctx.kind === "root";
+      const open = { v: false, h: false };
+      let outer = "";
+      let inner = "";
+      const visible = plan.flowSummaries.length > 0 && !s.isHidden && node.name !== "Scroll";
+      for (const axis of ["v", "h"] as const) {
+        const along = s.direction === (axis === "v" ? "column" : "row");
+        const composeOpen = axis === "v" ? ctx.openH : ctx.openW;
+        const sized = ownSize(s, axis) !== null || maxSize(s, axis) !== null || s.aspectRatio !== null;
+        const stretched = opts[axis === "v" ? "absStretchH" : "absStretchW"] !== undefined ||
+          forcedByParent(s, ctx, axis);
+        const automatic = contentSized(s, axis);
+        const bounded = !composeOpen && visible && along &&
+          !subtreeNeedsBound(node, axis, module, emitting, modules, css);
+        const justify = s.justifyContent === "start" || s.justifyContent === "flex-start" ? "start"
+          : s.justifyContent === "center" ? "center"
+            : s.justifyContent === "end" || s.justifyContent === "flex-end" ? "end" : null;
+        const fixedItems = plan.decision.kind === (axis === "v" ? "column" : "row") && justify !== null &&
+          plan.flowSummaries.every(child => child.variants.every(v => v.grow === 0 &&
+            (axis === "v" ? v.margin[0] !== null && v.margin[2] !== null : v.margin[1] !== null && v.margin[3] !== null)));
+        let before = "";
+        let after = "";
+        if (bounded && root && automatic) {
+          // The caller knows whether it forces the size; its alignment comes with its modifier.
+          before = `.then(if (${forced(axis)}) Modifier else Modifier${unboundedContent(axis, "start")})`;
+          if (fixedItems) after = `.then(if (${forced(axis)}) Modifier${unboundedContent(axis, justify)} else Modifier)`;
+        } else if (bounded && automatic && !stretched) {
+          if (!fitsParent(s, layout, plan, axis)) before = unboundedContent(axis, givenAlign(s, ctx, axis));
+        } else if (bounded && fixedItems) {
+          // A size given by `flex` or by a definite stretch; other sizes are unknown to CSS as well.
+          const definite = sized || s.grow > 0 || s.basis !== null ||
+            (axis === "v" ? ctx.basisHExpr : ctx.basisWExpr) !== null;
+          // Content which is known to fit its own box needs nothing.
+          const own = axis === "v" ? dims.ownStaticH : dims.ownStaticW;
+          const content = staticContentMain([s], plan.flowSummaries, own, dims.ownStaticW);
+          const fits = own !== null && content !== null && content <= own + 1e-6;
+          if (!fits && definite && (plan.decision.reason === "A:flex-none-no-shrink" || (automatic && stretched))) {
+            after = unboundedContent(axis, justify);
+          }
+        }
+        outer += before;
+        inner += after;
+        // Lifted for certain: by the element itself, or passed through from above. A root lifts in
+        // both cases of its caller only when it has both modifiers.
+        open[axis] = root && before !== "" ? after !== ""
+          : before !== "" || after !== "" || (composeOpen && !sized && !stretched);
+      }
+      return { outer, inner, open };
+    }
+
+    /** All heights (widths) are known and the content is no larger than the parent's. */
+    function fitsParent(s: ResolvedElementStyle, { ctx, dims }: Layout, plan: ContainerPlan, axis: Axis): boolean {
+      const room = axis === "v" ? ctx.staticH : ctx.staticW;
+      const across = acrossParent(ctx, axis) || ctx.kind === "box";
+      const edges = axis === "v" ? dims.edgeVNum : dims.edgeHNum;
+      // The room of an absolute element also depends on its insets.
+      if (s.position === "absolute" || !across || room === null || edges === null) return false;
+      const margins = (axis === "v" ? [s.margin[0], s.margin[2]] : [s.margin[3], s.margin[1]])
+        .map(length => resolveStaticLength(length, ctx.staticW));
+      const content = staticContentMain([s], plan.flowSummaries, null, dims.ownStaticW);
+      return content !== null && margins.every(m => m !== null) &&
+        content + edges + Math.max(0, margins[0]!) + Math.max(0, margins[1]!) <= room + 1e-6;
+    }
+
+    function emitContainer(
+      node: Tag,
+      variants: StyleVariants,
+      indent: string,
+      parentCtx: Ctx,
+      box: {
+        boxMod: string;
+        paddedMod: string;
+        padSuffix: string;
+        root: boolean;
+        layoutOf: (s: ResolvedElementStyle, world: World) => Layout;
+        injectedOpts: PrimitiveOpts;
+        plan: ContainerPlan;
+        /** `inner` of `contentWraps`, per variant. */
+        lifted: string;
+        openOf: (s: ResolvedElementStyle, world: World) => Record<Axis, boolean>;
+      },
+    ) {
+      const { boxMod, paddedMod, padSuffix, root, layoutOf, injectedOpts, plan, lifted, openOf } = box;
+      // === Emit Container Primitive (Box / Row / Column / FlexBox / Scroll) ===
+      const { flowSummaries, hasAbsolute, needsBwc, decision } = plan;
 
       const isScroll = node.name === "Scroll";
       const scrollHoriz = isScroll && node.attributes.direction?.kind === "value" &&
@@ -1945,8 +2264,9 @@ export function emitComposeUi(
               basisHExpr: childBasisHExpr,
               staticW: dims.ownStaticW,
               staticH: dims.ownStaticH,
-              unboundedW: isScroll && scrollHoriz,
-              unboundedH: (isScroll && !scrollHoriz) || (childKind === "column" && childBasisHExpr === null),
+              // Absolute children measure against the box itself, which only `flow` can know to be open.
+              openW: (isScroll && scrollHoriz) || (kind !== "absolute" && openOf(s, world).h),
+              openH: (isScroll && !scrollHoriz) || (kind !== "absolute" && openOf(s, world).v),
               definiteCross: childKind === "row" ? childBasisHExpr !== null : childKind === "column" ? childBasisWExpr !== null : false,
               parentBorder: s.borderWidths,
               parentPad: [0, 1, 2, 3].map(i => resolveStaticLength(s.padding[i], ctx.staticW) ?? 0) as
@@ -2101,7 +2421,9 @@ export function emitComposeUi(
         };
 
         if (moving.length === 0 && absNodes.length === 0 && !hasAbsolute) {
-          emitFlowContainer(innerIndent, `${cMod}${scrollSuffix}`);
+          // `cMod` ends with the padding; the given-size wrap precedes it.
+          const own = padSuffix && cMod.endsWith(padSuffix) ? cMod.slice(0, -padSuffix.length) + lifted + padSuffix : cMod + lifted;
+          emitFlowContainer(innerIndent, `${own}${scrollSuffix}`);
         } else if (flowSummaries.length === 0 && moving.length === 0) {
           // Pure Box with absolute children (e.g. TV Home root, heroBackdrop, PosterCard!)
           line(innerIndent, `Box(modifier = ${boxMod}${scrollSuffix}) {`, node.span);
@@ -2121,7 +2443,7 @@ export function emitComposeUi(
             const { dims } = layoutOf(variants.styleAt(i), world);
             return dims.resolvedWExpr !== null && dims.resolvedHExpr !== null;
           });
-          emitFlowContainer(inner, `${sized ? "Modifier.matchParentSize()" : "Modifier"}${padSuffix}`);
+          emitFlowContainer(inner, `${sized ? "Modifier.matchParentSize()" : "Modifier"}${lifted}${padSuffix}`);
           const absCtx = childCtx("absolute", false);
           for (const ch of absNodes) emitNode(ch, inner, absCtx);
           for (const mover of movers.values()) mover.absolute(inner);
@@ -2353,8 +2675,8 @@ export function emitComposeUi(
       line(pad, ") { __item, __index ->");
       const itemCtx: Ctx = {
         ...defaultRootContext(),
-        unboundedW: isHoriz,
-        unboundedH: !isHoriz,
+        openW: isHoriz,
+        openH: !isHoriz,
       };
       const cb = node.children.length === 1 && node.children[0].kind === "callback" ? node.children[0] : undefined;
       if (cb) {
@@ -2381,6 +2703,11 @@ export function emitComposeUi(
         });
         if (includeModifier) ps.push("modifier: Modifier = Modifier");
         if (includeModifier && meta.needsParent) ps.push("__kilnParent: ((Int) -> Modifier)? = null");
+        if (includeModifier) {
+          for (const axis of rootWraps(meta, modules, css, compMeta)) {
+            ps.push(`${forcedParam(axis)}: ${meta.needsParent ? "(Int) -> Boolean = { false }" : "Boolean = false"}`);
+          }
+        }
         return ps.join(", ");
       };
 
@@ -2404,6 +2731,7 @@ export function emitComposeUi(
       mediaKt = new Map();
       declareMedia(mediaConditionsOf(component, styles, compMeta), "    ");
       runSetup(component.setup, "    ");
+      emitting = component;
       emitNode(component.body, "    ", defaultRootContext(), {
         isComponentRoot: true,
         needsParent: meta.needsParent,

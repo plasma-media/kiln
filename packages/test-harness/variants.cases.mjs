@@ -17,7 +17,137 @@ const red = ".r { background-color: #ff0000 } .g { background-color: #00ff00 } .
 const page = ".page { width: 320px; height: 200px; flex-direction: column; align-items: start }";
 // Text colours are checked by presence: the exact colour of a glyph core inside a region.
 
+// Content taller than the room its ancestors give it (CSS overflows, a stock Column squeezes).
+const bounded = `.row { flex-direction: row; width: 300px; height: 100px } .col { flex-direction: column }
+  .sq { width: 50px; height: 50px; flex-shrink: 0 } ${red}`;
+const three = () => [box("s1", ["sq", "r"]), box("s2", ["sq", "g"]), box("s3", ["sq", "b"])];
+const column = (extra = {}) => box("col", "col", { children: three(), ...extra });
+const still = [{ width: 960 }];
+const squares = [["s3", 5, 5], ["s3", 5, 45]];
+const inRow = (name, css, extra) => ({
+  name, css: `${bounded} ${css}`, root: box("row", "row", { children: [column(extra)] }), steps: still, probes: squares,
+});
+
 export const cases = [
+  ...["start", "center", "end", "stretch"].flatMap(align => [
+    inRow(`overflow-column-in-row-${align}`, `.row { align-items: ${align} }`),
+    inRow(`overflow-component-column-in-row-${align}`, `.row { align-items: ${align} }`, { component: true }),
+  ]),
+  {
+    ...inRow("overflow-painted-column", `.row { align-items: center }
+      .col { background-color: #888888; border: 4px solid #000000; padding: 0 10px }`),
+    probes: [...squares, ["col", 6, 40], ["col", 6, 152]],
+  },
+  {
+    name: "overflow-column-in-fixed-column",
+    css: `${bounded} .outer { flex-direction: column; width: 300px; height: 100px; align-items: start }
+      .after { width: 20px; height: 20px; flex-shrink: 0 }`,
+    root: box("outer", "outer", { children: [column(), box("after", ["after", "g"])] }),
+    steps: still,
+    probes: [["after", 5, 5]],
+  },
+  {
+    name: "overflow-column-kept-in-fixed-column",
+    css: `${bounded} .outer { flex-direction: column; width: 300px; height: 100px; align-items: start }
+      .col { flex-shrink: 0 } .after { width: 20px; height: 20px; flex-shrink: 0 }`,
+    root: box("outer", "outer", { children: [column(), box("after", ["after", "g"])] }),
+    steps: still,
+    probes: [["after", 5, 5]],
+  },
+  {
+    name: "overflow-two-columns-in-fixed-column",
+    css: `${bounded} .outer { flex-direction: column; width: 300px; height: 100px; align-items: start }
+      .col { flex-shrink: 0 } .tall { width: 50px; height: 80px; flex-shrink: 0 }`,
+    root: box("outer", "outer", {
+      children: [box("u", "col", { children: [box("a", ["tall", "r"])] }), box("v", "col", { children: [box("c", ["tall", "g"])] })],
+    }),
+    steps: still,
+    probes: [["c", 5, 70]],
+  },
+  {
+    name: "overflow-rows-in-fixed-column",
+    css: `${bounded} .outer { flex-direction: column; width: 300px; height: 100px }
+      .line { flex-direction: row } .tall { width: 50px; height: 80px; flex-shrink: 0 }`,
+    root: box("outer", "outer", {
+      children: [box("u", "line", { children: [box("a", ["tall", "r"])] }), box("v", "line", { children: [box("c", ["tall", "g"])] })],
+    }),
+    steps: still,
+    probes: [["c", 5, 70]],
+  },
+  {
+    name: "overflow-screen-height",
+    css: `.page { width: 300px; flex-direction: column } .sq { width: 50px; height: 90px; flex-shrink: 0 } ${red}`,
+    root: box("page", "page", { children: [0, 1, 2, 3, 4].map(i => box(`s${i}`, ["sq", i % 2 ? "g" : "r"])) }),
+    steps: still,
+    probes: [["s3", 5, 5]],
+  },
+  {
+    name: "overflow-alignment-by-media",
+    css: `${bounded} .row { align-items: center } @media (min-width: 600px) { .row { align-items: end } }`,
+    root: box("row", "row", { children: [column(), column({ id: "own", component: true, children: [box("t1", ["sq", "r"]), box("t2", ["sq", "g"]), box("t3", ["sq", "b"])] })] }),
+    steps: widths,
+    probes: [],
+  },
+  {
+    name: "overflow-list-of-a-for",
+    css: `${bounded} .row { align-items: center }`,
+    root: box("row", "row", { children: [box("col", "col", { children: [{ ...box(undefined, ["sq", "r"]), each: true }] })] }),
+    steps: still,
+    probes: [["i2", 5, 45]],
+  },
+  {
+    name: "overflow-inline-flex-width",
+    css: `${bounded} .narrow { flex-direction: column; width: 120px; align-items: start } .il { display: inline-flex }`,
+    root: box("narrow", "narrow", { children: [box("il", "il", { children: three() })] }),
+    steps: still,
+    probes: [["s3", 45, 5]],
+  },
+  {
+    name: "overflow-inside-horizontal-list",
+    css: `${bounded} .l { width: 300px; height: 100px } .i { width: 60px; flex-shrink: 0; align-items: start }`,
+    root: box("row", "row", {
+      children: [{ tag: "VirtualList", id: "l", classes: ["l"], item: "i", count: 1, itemChildren: [column()] }],
+    }),
+    steps: still,
+    probes: [],
+  },
+  {
+    name: "overflow-inside-vertical-list",
+    css: `${bounded} .page { width: 300px; flex-direction: column } .l { width: 200px; height: 200px }
+      .i { width: 200px; height: 100px; flex-shrink: 0; align-items: start }`,
+    root: box("page", "page", {
+      children: [{ tag: "VirtualList", id: "l", classes: ["l"], item: "i", count: 1, direction: "vertical", itemChildren: [column()] }],
+    }),
+    steps: still,
+    probes: [],
+  },
+  {
+    name: "auto-height-list-in-auto-column",
+    css: `.page { width: 300px; flex-direction: column } .l { width: 200px }
+      .i { width: 50px; height: 50px; flex-shrink: 0; background-color: #ff0000 } .after { width: 20px; height: 20px; flex-shrink: 0 }`,
+    root: box("page", "page", {
+      children: [{ tag: "VirtualList", id: "l", classes: ["l"], item: "i", count: 3, direction: "vertical" }, box("after", "after")],
+    }),
+    steps: still,
+    probes: [],
+  },
+  // Columns which become a `FlexBox`: children without width stretch, or one of them grows.
+  ...["start", "center", "end"].map(align => ({
+    name: `overflow-stretching-column-in-row-${align}`,
+    css: `${bounded} .row { align-items: ${align} } .col { width: auto } .bar { height: 50px; flex-shrink: 0 }
+      .wide { width: 60px; height: 1px; flex-shrink: 0 }`,
+    root: box("row", "row", { children: [box("col", "col", { children: [box("w", "wide"),
+      box("s1", ["bar", "r"]), box("s2", ["bar", "g"]), box("s3", ["bar", "b"])] })] }),
+    steps: still,
+    probes: [["s3", 5, 45]],
+  })),
+  {
+    name: "overflow-growing-column-in-row",
+    css: `${bounded} .row { align-items: center } .col { align-items: start } .fill { width: 50px; flex-grow: 1 }`,
+    root: box("row", "row", { children: [box("col", "col", { children: [...three(), box("g", "fill")] })] }),
+    steps: still,
+    probes: squares,
+  },
   {
     name: "media-height-siblings",
     css: `.page { width: 320px; flex-direction: column; align-items: start }

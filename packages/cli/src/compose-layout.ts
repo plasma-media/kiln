@@ -41,9 +41,12 @@ export interface ParentLayoutContext {
   staticW: number | null;
   /** Compile-time constant content-box height in dp, if statically known. */
   staticH: number | null;
-  /** True when parent's main axis is unbounded (e.g., LazyColumn/LazyRow/Scroll/unbounded Column). */
-  unboundedW: boolean;
-  unboundedH: boolean;
+  /**
+   * Compose gives no upper bound along this axis (scroll, lazy list, content-sized ancestor).
+   * Says nothing about CSS: an axis is indefinite there when its `basis*Expr` is null.
+   */
+  openW: boolean;
+  openH: boolean;
   /** True when container cross axis is definite (fixed px or definite BWC). */
   definiteCross: boolean;
   /** Parent border widths (for absolute child padding-box offset). */
@@ -106,6 +109,55 @@ export function resolveStaticEdgeSum(s: ResolvedElementStyle, parentStaticW: num
   const b0 = horiz ? s.borderWidths[3] : s.borderWidths[0];
   const b1 = horiz ? s.borderWidths[1] : s.borderWidths[2];
   return Math.max(0, p0) + Math.max(0, p1) + b0 + b1;
+}
+
+/**
+ * Outer size (with padding and border) plus margins of a child along the container's main axis,
+ * if it is known at compile time in this variant.
+ */
+export function staticChildOuter(
+  cv: ResolvedElementStyle,
+  containerMain: number | null,
+  containerW: number | null,
+  isRow: boolean,
+): number | null {
+  const resolved = resolveStaticLength(cv.basis ?? (isRow ? cv.width : cv.height), containerMain);
+  const m0 = resolveStaticLength(isRow ? cv.margin[3] : cv.margin[0], containerW);
+  const m1 = resolveStaticLength(isRow ? cv.margin[1] : cv.margin[2], containerW);
+  if (resolved === null || m0 === null || m1 === null) return null;
+  const edge = resolveStaticEdgeSum(cv, containerW, isRow);
+  if (edge === null && cv.boxSizing === "content-box") return null;
+  const outer = cv.boxSizing === "content-box" ? Math.max(0, resolved) + edge! : Math.max(resolved, edge ?? resolved);
+  return outer + Math.max(0, m0) + Math.max(0, m1);
+}
+
+/**
+ * Size of the flow content of a container along its main axis: children, margins and gaps, without
+ * the container's own padding and border. Null when anything in it is only known at run time.
+ */
+export function staticContentMain(
+  containerVariants: ResolvedElementStyle[],
+  flowChildren: FlowChildSummary[],
+  containerMain: number | null,
+  containerW: number | null,
+): number | null {
+  if (flowChildren.some(child => child.isDynamicCount)) return null;
+  let total = 0;
+  for (const s of containerVariants) {
+    const isRow = s.direction === "row";
+    let sum = (isRow ? s.columnGap : s.rowGap) * Math.max(0, flowChildren.length - 1);
+    for (const child of flowChildren) {
+      let worst = 0;
+      for (const cv of child.variants) {
+        const outer = cv.grow > 0 ? null : staticChildOuter(cv, containerMain, containerW, isRow);
+        if (outer === null) return null;
+        worst = Math.max(worst, outer);
+      }
+      sum += worst;
+    }
+    total = Math.max(total, sum);
+  }
+  return total;
 }
 
 /**
@@ -194,7 +246,7 @@ export function classifySymbolicMainAxis(
       } else {
         // Row with width: auto -> unbounded ONLY when inside unbounded horizontal context (LazyRow/Scroll)
         // OR when display: inline-flex (sizes to content, never stretches to parent)
-        if (parentCtx.unboundedW || s.display === "inline-flex") continue;
+        if (parentCtx.openW || s.display === "inline-flex") continue;
       }
     }
 
@@ -353,22 +405,9 @@ export function pickStockContainer(
     for (const idx of nonGrowingIndices) {
       let worstChild = 0;
       for (const cv of flowChildren[idx].variants) {
-        const mainLen = cv.basis ?? (isRow ? cv.width : cv.height);
-        const containerW = isRow ? mainAxis.dp : parentCtx.staticW;
-        const resolved = resolveStaticLength(mainLen, mainAxis.dp);
-        const m0 = resolveStaticLength(isRow ? cv.margin[3] : cv.margin[0], containerW);
-        const m1 = resolveStaticLength(isRow ? cv.margin[1] : cv.margin[2], containerW);
-        if (resolved !== null && m0 !== null && m1 !== null) {
-          let outer = resolved;
-          if (cv.boxSizing === "content-box") {
-            const edge = resolveStaticEdgeSum(cv, containerW, isRow);
-            if (edge === null) { allFixedKnown = false; break; }
-            outer = Math.max(0, resolved) + edge;
-          } else {
-            const edge = resolveStaticEdgeSum(cv, containerW, isRow);
-            if (edge !== null) outer = Math.max(resolved, edge);
-          }
-          worstChild = Math.max(worstChild, outer + Math.max(0, m0) + Math.max(0, m1));
+        const outer = staticChildOuter(cv, mainAxis.dp, isRow ? mainAxis.dp : parentCtx.staticW, isRow);
+        if (outer !== null) {
+          worstChild = Math.max(worstChild, outer);
         } else {
           allFixedKnown = false;
           if (cv.shrink > 0) {

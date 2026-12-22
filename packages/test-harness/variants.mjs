@@ -22,12 +22,15 @@ const fonts = (await Promise.all(["regular", "bold"].map(async (name, index) => 
 
 function html(node) {
   if (node.tag === "VirtualList") {
-    const items = Array.from({ length: node.count }, (_, i) => `<div id="i${i}" class="${node.item}"></div>`).join("");
-    return `<div id="${node.id}" class="${node.classes.join(" ")}" style="overflow: hidden">${items}</div>`;
+    const inner = (node.itemChildren ?? []).map(html).join("");
+    const items = Array.from({ length: node.count }, (_, i) => `<div id="i${i}" class="${node.item}">${inner}</div>`).join("");
+    const direction = node.direction === "vertical" ? "; flex-direction: column" : "";
+    return `<div id="${node.id}" class="${node.classes.join(" ")}" style="overflow: hidden${direction}">${items}</div>`;
   }
+  if (node.each) return [0, 1, 2].map(i => html({ ...node, each: false, id: `i${i}` })).join("");
   if (node.tag === "Input") return `<input id="${node.id}" class="${node.classes.join(" ")}">`;
   const tag = node.tag === "Button" ? "button" : node.tag === "Text" ? "p" : "div";
-  const attributes = [`id="${node.id}"`, `class="${node.classes.join(" ")}"`,
+  const attributes = [node.id ? `id="${node.id}"` : "", `class="${node.classes.join(" ")}"`,
     node.toggle ? `data-toggle="${node.toggle.join(" ")}"` : "",
     node.leaveWhenOn ? `data-leave="1"` : "",
     node.disabled ? "data-disabled" : ""].join(" ");
@@ -35,8 +38,10 @@ function html(node) {
   return `<${tag} ${attributes}>${content}${(node.children ?? []).map(html).join("")}</${tag}>`;
 }
 
-const ids = node => [node.id, ...Array.from({ length: node.count ?? 0 }, (_, i) => `i${i}`),
-  ...(node.children ?? []).flatMap(ids)];
+const ids = node => [...(node.each ? ["i0", "i1", "i2"] : node.id ? [node.id] : []),
+  ...Array.from({ length: node.count ?? 0 }, (_, i) => `i${i}`), ...(node.children ?? []).flatMap(ids),
+  // A list of one item renders its content once, so that the ids inside stay unique.
+  ...(node.count === 1 ? (node.itemChildren ?? []).flatMap(ids) : [])];
 
 /**
  * Chromium rounds a fractional frame width to a whole pixel, so the reference of e.g. 599.5 px is

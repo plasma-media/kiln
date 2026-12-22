@@ -22,10 +22,14 @@ function source(testCase) {
   };
   const element = node => {
     if (node.tag === "VirtualList") {
-      return `<VirtualList id="${node.id}" ${classes(node)} items={props.items} keyed={(x: string) => x} ` +
-        `direction="horizontal" itemSize={60}>{(x) => <Box id={x()} class={s.${node.item}} />}</VirtualList>`;
+      const vertical = node.direction === "vertical";
+      const inner = (node.itemChildren ?? []).map(place).join("");
+      const item = inner ? `<Box id={x()} class={s.${node.item}}>${inner}</Box>` : `<Box id={x()} class={s.${node.item}} />`;
+      return `<VirtualList id="${node.id}" ${classes(node)} items={${node.count === 1 ? "props.items.slice(0, 1)" : "props.items"}} keyed={(x: string) => x} ` +
+        `direction="${vertical ? "vertical" : "horizontal"}" itemSize={${vertical ? 100 : 60}}>{(x) => ${item}}</VirtualList>`;
     }
-    const attributes = [`id="${node.id}"`, classes(node),
+    if (node.each) return `<For each={props.items}>{(x) => <Box id={x} ${classes(node)} />}</For>`;
+    const attributes = [node.id ? `id="${node.id}"` : "", classes(node),
       node.tag === "Input" ? `value=""` : "",
       node.title !== undefined ? "title={props.word}" : "",
       node.disabled ? "disabled={props.on}" : ""].filter(Boolean).join(" ");
@@ -43,7 +47,7 @@ function source(testCase) {
   };
   const root = element(testCase.root);
   const tsx = [
-    `import { Box, Button, Input, Show, Text, VirtualList } from "@plasma-media/kiln";`,
+    `import { Box, Button, For, Input, Show, Text, VirtualList } from "@plasma-media/kiln";`,
     `import s from "./${name}.module.css";`,
     ...components,
     `export function ${name}(props: { on: boolean; word: string; items: string[] }) {`,
