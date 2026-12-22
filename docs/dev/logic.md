@@ -100,7 +100,7 @@ fun nextPage(p: Int): Int {
 }
 ```
 
-## 2. Запреты профиля и диагностика (`KLOG0001`–`KLOG0019`)
+## 2. Запреты профиля и диагностика (`KLOG0001`–`KLOG0022`)
 
 Все коды зарегистрированы в [`spec/diagnostics.json`](../../spec/diagnostics.json) и выводятся в формате `file:line:col: error KLOGxxxx: ...` (позиции UTF-16, нумерация с 1):
 
@@ -127,6 +127,7 @@ fun nextPage(p: Int): Int {
 | `KLOG0019` | Умолчание в деструктуризации (объект/массив) или параметре функции для типа, допускающего `null` (подсказка `?? <default>`) |
 | `KLOG0020` | Операция Fetch API вне переносимого профиля |
 | `KLOG0021` | Для `invoke` нужны три явных JSON-совместимых типа |
+| `KLOG0022` | Асинхронный вызов или `await` в `onFocus`/`onBlur`/`onLoad`/`onError` и в `apply`/`compute` `createEffect` (подсказка: `setTimeout` или асинхронный `onClick`) |
 
 ## 3. IR логики и пакет `packages/logic`
 

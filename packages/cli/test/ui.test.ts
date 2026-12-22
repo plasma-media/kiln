@@ -224,6 +224,46 @@ export function ImageCard(props: { url: string; alt: string }) {
   }
 });
 
+test("KLOG0022 rejects async work in focus/lifecycle handlers and createEffect, keeps onClick", context => {
+  const { source, config, out } = prepare(context);
+  // onFocus with an async handler is rejected with KLOG0022.
+  writeFileSync(source, [
+    'import { Box, Button } from "@plasma-media/kiln";',
+    'export function Home() {',
+    '  return <Box title={"t"}><Button title={"t"} onFocus={async () => { }} /></Box>;',
+    '}',
+  ].join("\n"));
+  const focus = build({ config, target: "compose", out });
+  const k22Focus = focus.diagnostics.filter(d => d.code === "KLOG0022");
+  assert.equal(k22Focus.length, 1);
+  assert.match(k22Focus[0].message, /onFocus/);
+
+  // onClick keeps compiling with an async handler (no KLOG0022).
+  writeFileSync(source, [
+    'import { Box, Button } from "@plasma-media/kiln";',
+    'async function load(): Promise<string> { return "x"; }',
+    'export function Home() {',
+    '  return <Box title={"t"}><Button title={"t"} onClick={async () => { await load(); }} /></Box>;',
+    '}',
+  ].join("\n"));
+  const click = build({ config, target: "compose", out });
+  assert.equal(click.diagnostics.filter(d => d.code === "KLOG0022").length, 0);
+
+  // createEffect with an async apply is rejected with KLOG0022.
+  writeFileSync(source, [
+    'import { Box, createEffect } from "@plasma-media/kiln";',
+    'async function load(): Promise<string> { return "x"; }',
+    'export function Home() {',
+    '  createEffect(() => 1, async (v) => { await load(); });',
+    '  return <Box title={"t"} />;',
+    '}',
+  ].join("\n"));
+  const effect = build({ config, target: "compose", out });
+  const k22Effect = effect.diagnostics.filter(d => d.code === "KLOG0022");
+  assert.equal(k22Effect.length, 1);
+  assert.match(k22Effect[0].message, /createEffect/);
+});
+
 test("diagnoses deprecated internal Kiln imports with KFR0006 and hint", context => {
   const { source, config, out } = prepare(context);
   writeFileSync(source, [
