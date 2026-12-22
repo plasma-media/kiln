@@ -53,3 +53,20 @@
 
 - Решить смешанный возврат `createEffect`-`apply` в Compose-эмиттере (см. «Найдено»).
 - Аппаратная проверка на ТВ не выполнялась (запрет без разрешения владельца).
+
+## Правки по R1
+
+Правки из [KILN-15-R1](KILN-15-R1.md), каждая — с тестом, падающим на текущем коде до правки (где это уместно).
+
+| Пункт | Правка | Тест |
+| --- | --- | --- |
+| P1-1 нулевой интервал голодает диспетчер | `setInterval` приостанавливается каждую итерацию, минимальный период 4 мс | JVM `KilnTimersTest.zeroIntervalDoesNotStarveDispatcher` / `zeroIntervalSelfClearStops` |
+| P1-2 голый `return;` в `createEffect`-`apply` не компилируется | эмиттер выдаёт `return@… null` для лямбды с ожидаемым `Any?` | фикстур `fixtures/effect-return` (5 форм, реальная компиляция `runtime-compose`) + `packages/logic/test/effect-return.test.ts` |
+| P1-3 правило задержки расходилось | общее правило: не конечное/отрицательное/>2147483647 → 0, дробное усекается | JVM `kilnTimerMillisNormalizesDelays` + DOM `normalizes delays` |
+| P2-1 сработавший `setTimeout` остаётся в реестре | удаление до вызова колбэка (JVM LAZY-старт + `jobs.remove`; DOM `handles.delete`) | JVM `firedTimeoutsLeaveRegistryEmpty` + DOM `fired timeouts leave the registry empty` |
+| P2-2 id не уникальны между экземплярами | общий счётчик на процесс; `clear(id)` чужого экземпляра — no-op | JVM `clearForeignIdDoesNotTouchOtherInstance` + DOM `ids are unique process-wide` |
+| P2-3 таймеры из `.ts`-хелпера не снимаются при уходе с экрана | задокументировано (снимают сами) | `docs/dev/logic.md` §4 «Таймеры» |
+| P2-4 `KLOG0022` пропуски/ложные | детекция `onFocus={asyncFnRef}` и вызова `Promise<T>\|undefined`; убрано ложное на объявление без вызова | `packages/cli/test/ui.test.ts` (3 теста) |
+| P2-5 слабый тест размонтирования | поведенческий JVM-тест владения в `For` | JVM `KilnTimersTest.forItemRemovalClearsItsTimerOnly`; DOM-монтирование — отдельный вопрос оркестратору (в `runtime-web/test` нет способа монтировать) |
+| тайминг сетки интервала (P1-1, точный сет) | **оставлено как есть**: корутинный планировщик не даёт абсолютных часов, а `System.nanoTime()` сломает виртуальные тест-часы | — |
+| баннер героя в бенче | форма из задания: первая карточка сразу (`heroId()` через `untrack`), последующие через 700 мс | `bench/ui-proto/kiln-plasma assembleRelease` зелёный |
