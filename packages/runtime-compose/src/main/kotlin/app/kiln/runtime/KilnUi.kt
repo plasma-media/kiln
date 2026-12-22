@@ -182,6 +182,23 @@ fun kilnUiNode(
     val requester = remember { FocusRequester() }
     val handle = remember(requester) { KilnElementRef(requester) }
     val interactiveNode = !leaving && disabled != true
+    val listRegistry = LocalKilnVirtualListRegistry.current
+    val listItemScope = LocalKilnVirtualListItem.current
+    val routeEntry = LocalKilnRouteEntry.current
+    if (listRegistry != null && id != null && (tag == "Button" || tag == "Input")) {
+        DisposableEffect(listRegistry, id, requester, interactiveNode) {
+            if (interactiveNode) {
+                listRegistry.focusRequesters[id] = requester
+            } else {
+                listRegistry.focusRequesters.remove(id)
+            }
+            onDispose {
+                if (listRegistry.focusRequesters[id] === requester) {
+                    listRegistry.focusRequesters.remove(id)
+                }
+            }
+        }
+    }
     var modifier: Modifier = if (interactiveNode) Modifier.hoverable(interaction, enabled = true) else Modifier
     if (id != null) modifier = modifier.testTag(id)
     if (title != null || alt != null || heading != null) modifier = modifier.semantics {
@@ -193,7 +210,23 @@ fun kilnUiNode(
             val nextFocused = if (tag == "Input") it.hasFocus else it.isFocused
             if (nextFocused != focused) {
                 focused = nextFocused
-                if (focused) onFocus?.invoke() else onBlur?.invoke()
+                if (focused) {
+                    if (id != null && listRegistry != null && routeEntry != null && listItemScope?.parent != null) {
+                        listRegistry.recordNestedFocus(
+                            routeEntry.id,
+                            NestedVirtualFocusTarget(
+                                outerListId = listItemScope.parent.listId,
+                                rowKey = listItemScope.parent.itemKey,
+                                innerListId = listItemScope.listId,
+                                itemKey = listItemScope.itemKey,
+                                targetId = id,
+                            ),
+                        )
+                    }
+                    onFocus?.invoke()
+                } else {
+                    onBlur?.invoke()
+                }
             }
         }.focusRequester(requester)
     }

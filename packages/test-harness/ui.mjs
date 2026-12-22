@@ -155,9 +155,19 @@ try {
   assert.deepEqual(probes.layout.keys, ["0", "1"]);
   assert.equal(probes.requestedScroll, 900);
   assert.deepEqual(probes.retained, { sameNode: true, scroll: 900, offset: 0 });
-  assert.equal(probes.nestedRestore.rowRestored, true);
-  assert.equal(probes.nestedRestore.itemRestored, true);
-  assert.equal(probes.nestedActive, "r2-c4");
+  assert.deepEqual(probes.r7Prepend, { scrollLeft: 1900, scrollWidth: 2100 });
+  assert.deepEqual(probes.n2, {
+    disabledResult: null,
+    activeAfterDisabled: "n2-btn-0",
+    enabledResult: "2",
+    activeAfterEnabled: "n2-btn-2",
+  });
+  assert.equal(probes.nestedActiveAfterRealBack, "r2-c4");
+  assert.ok(probes.nestedDisabledFallbackActive.startsWith("r2-") && probes.nestedDisabledFallbackActive !== "r2-c4",
+    `Expected fallback neighbor in r2, got ${probes.nestedDisabledFallbackActive}`);
+  assert.equal(probes.nestedDisabledResult.rowRestored, true);
+  assert.equal(probes.nestedDisabledResult.itemRestored, false);
+  assert.ok(probes.nestedDisabledResult.focusedKey !== null && probes.nestedDisabledResult.focusedKey !== "c4");
   assert.deepEqual(probes.query, { requests: ["ru", "en"], aborted: ["ru", "en"] });
 
   assert.deepEqual(strictWarnings, [], `Unexpected STRICT_READ_UNTRACKED: ${strictWarnings.join("; ")}`);

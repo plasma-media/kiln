@@ -110,7 +110,9 @@ import {
   VirtualListEngine,
   createKilnInfiniteQuerySubscription,
   createKilnQuerySubscription,
+  getDomNestedFocus,
   getKilnActiveRouter,
+  recordDomNestedFocus,
   registerDomVirtualList,
 } from "@plasma-media/kiln-runtime-web";
 
@@ -243,6 +245,7 @@ export function VirtualList(props) {
   let detachContainer;
   let unregisterList;
   let restoredRouteId = null;
+  let pendingScrollOffset = null;
   const itemObservers = new Set();
   onCleanup(() => {
     detachContainer?.();
@@ -256,34 +259,50 @@ export function VirtualList(props) {
     if (horizontal) container.scrollLeft = offset;
     else container.scrollTop = offset;
   };
-  const focusItemByKey = targetKey => {
+  const scheduleScrollOffset = offset => {
+    pendingScrollOffset = offset;
+  };
+  const tryFocusElement = el => {
+    if (!el || typeof el.focus !== "function") return false;
+    el.focus();
+    return document.activeElement === el || el.contains(document.activeElement);
+  };
+  const focusExactKey = key => {
     if (!container) return null;
     const snapNow = engine.snapshot();
-    const keys = snapNow.mountedKeys;
-    const resolvedKey = keys.includes(targetKey) ? targetKey : (keys[0] ?? null);
-    if (!resolvedKey) return null;
-    const direct = document.getElementById(resolvedKey);
-    if (direct && container.contains(direct) && typeof direct.focus === "function") {
-      direct.focus();
-      return resolvedKey;
+    if (!snapNow.mountedKeys.includes(key)) return null;
+    const direct = document.getElementById(key);
+    if (direct && container.contains(direct) && tryFocusElement(direct)) return key;
+    const wrapper = container.querySelector(\`[data-kiln-item-key="\${CSS.escape(key)}"]\`);
+    if (!wrapper) return null;
+    const candidates = wrapper.querySelectorAll("button:not([disabled]), input:not([disabled]), a[href], [tabindex]:not([tabindex='-1'])");
+    for (const candidate of candidates) {
+      if (tryFocusElement(candidate)) return key;
     }
-    const wrapper = container.querySelector(\`[data-kiln-item-key="\${CSS.escape(resolvedKey)}"]\`);
-    const target = wrapper?.querySelector("button, input, a, [tabindex]") ?? wrapper;
-    if (target && typeof target.focus === "function") {
-      target.focus();
-      return resolvedKey;
+    return tryFocusElement(wrapper) ? key : null;
+  };
+  const focusItemOrNeighbor = targetKey => {
+    const exact = focusExactKey(targetKey);
+    if (exact !== null) return exact;
+    const keys = engine.snapshot().mountedKeys;
+    for (const key of keys) {
+      if (key === targetKey) continue;
+      const focused = focusExactKey(key);
+      if (focused !== null) return focused;
     }
     return null;
   };
   const tryRestoreFocus = () => {
     const router = getKilnActiveRouter();
     const entry = router?.current;
-    const targetFocus = entry?.context.focusKey;
-    if (!entry || !targetFocus || restoredRouteId === entry.id || !container) return;
+    if (!entry || !container) return;
+    if (getDomNestedFocus(entry.id)) return;
+    const targetFocus = entry.context.focusKey;
+    if (!targetFocus || restoredRouteId === entry.id) return;
     const anchor = untrack(() => props.anchorKey) ?? targetFocus;
     const offset = engine.scrollToKey(String(anchor));
     if (offset !== null) {
-      applyScrollOffset(offset);
+      scheduleScrollOffset(offset);
       bump();
     }
     if (engine.snapshot().mountedKeys.length === 0) return;
@@ -291,12 +310,12 @@ export function VirtualList(props) {
     queueMicrotask(() => {
       if (!container?.isConnected) return;
       if (document.activeElement && container.contains(document.activeElement)) return;
-      focusItemByKey(String(targetFocus));
+      focusItemOrNeighbor(String(targetFocus));
     });
   };
   createEffect(() => props.items, items => {
     engine.setItems(items ?? []);
-    applyScrollOffset(engine.snapshot().scrollOffset);
+    scheduleScrollOffset(engine.snapshot().scrollOffset);
     bump();
     tryRestoreFocus();
   });
@@ -309,6 +328,11 @@ export function VirtualList(props) {
     }),
     ({ current, total, prefetch }) => {
       untrack(() => {
+        if (pendingScrollOffset !== null) {
+          const target = pendingScrollOffset;
+          pendingScrollOffset = null;
+          queueMicrotask(() => applyScrollOffset(target));
+        }
         if (current.anchorKey !== null) props.onAnchorChange?.(current.anchorKey, current.anchorOffset);
         props.onVisibleKeys?.(current.mountedKeys);
         if (total > 0 && current.endIndex >= total - 1 - prefetch && reachEndForSize !== total) {
@@ -329,12 +353,12 @@ export function VirtualList(props) {
           const offset = engine.scrollToKey(String(key));
           if (offset === null) return false;
           engine.setFocusRetention(String(key), String(key));
-          applyScrollOffset(offset);
+          scheduleScrollOffset(offset);
           bump();
           return true;
         },
         focusKey(key) {
-          return focusItemByKey(String(key));
+          return focusExactKey(String(key));
         },
         getKeys() {
           return engine.snapshot().mountedKeys;
@@ -349,9 +373,9 @@ export function VirtualList(props) {
         const anchor = untrack(() => props.anchorKey);
         if (anchor !== undefined) {
           const offset = engine.scrollToKey(String(anchor));
-          if (offset !== null) applyScrollOffset(offset);
+          if (offset !== null) scheduleScrollOffset(offset);
         } else {
-          applyScrollOffset(engine.snapshot().scrollOffset);
+          scheduleScrollOffset(engine.snapshot().scrollOffset);
         }
         bump();
         tryRestoreFocus();
@@ -364,7 +388,21 @@ export function VirtualList(props) {
     const onFocusIn = event => {
       const target = event.target?.closest?.("[data-kiln-item-key]");
       if (target && el.contains(target)) {
-        engine.setFocusRetention(target.dataset.kilnItemKey ?? null);
+        const itemKey = target.dataset.kilnItemKey ?? null;
+        engine.setFocusRetention(itemKey);
+        if (listId && itemKey !== null) {
+          const parentItem = el.parentElement?.closest?.("[data-kiln-item-key]");
+          const parentList = parentItem?.closest?.('[data-kiln-ui="virtual-list"]');
+          const router = getKilnActiveRouter();
+          if (router && parentList?.id && parentItem?.dataset?.kilnItemKey) {
+            recordDomNestedFocus(router.current.id, {
+              outerListId: parentList.id,
+              rowKey: parentItem.dataset.kilnItemKey,
+              innerListId: listId,
+              itemKey,
+            });
+          }
+        }
       }
     };
     const onFocusOut = event => {
@@ -427,7 +465,7 @@ export function VirtualList(props) {
               const rect = node.getBoundingClientRect();
               const measured = horizontal ? rect.width : rect.height;
               if (engine.measure(key, measured)) {
-                applyScrollOffset(engine.snapshot().scrollOffset);
+                scheduleScrollOffset(engine.snapshot().scrollOffset);
                 bump();
               }
             }) : null;

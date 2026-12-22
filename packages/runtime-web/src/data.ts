@@ -13,19 +13,41 @@ export interface KilnFetchResponse {
   text(): Promise<string>;
 }
 
-let activeSignal: AbortSignal | null = null;
+const activeSignals: (AbortSignal | null)[] = [];
+let resumedSignal: AbortSignal | null = null;
+
+function scheduleClearResumed(signal: AbortSignal | null) {
+  if (!signal) return;
+  resumedSignal = signal;
+  Promise.resolve().then(() => {
+    queueMicrotask(() => {
+      if (resumedSignal === signal) resumedSignal = null;
+    });
+  });
+}
 
 export function getActiveKilnSignal(): AbortSignal | null {
-  return activeSignal;
+  return resumedSignal ?? activeSignals.at(-1) ?? null;
 }
 
 export function withActiveKilnSignal<T>(signal: AbortSignal | null | undefined, fn: () => T): T {
-  const previous = activeSignal;
-  activeSignal = signal ?? null;
+  const entry = signal ?? null;
+  activeSignals.push(entry);
+  const remove = () => {
+    const idx = activeSignals.lastIndexOf(entry);
+    if (idx !== -1) activeSignals.splice(idx, 1);
+    if (resumedSignal === entry) resumedSignal = null;
+  };
+  let isAsync = false;
   try {
-    return fn();
+    const result = fn();
+    if (result && (typeof result === "object" || typeof result === "function") && typeof (result as PromiseLike<unknown>).then === "function") {
+      isAsync = true;
+      (result as PromiseLike<unknown>).then(remove, remove);
+    }
+    return result;
   } finally {
-    activeSignal = previous;
+    if (!isAsync) remove();
   }
 }
 
@@ -34,7 +56,7 @@ export async function kilnFetch(
   init: FetchInit | null,
   signal?: AbortSignal | null,
 ): Promise<KilnFetchResponse> {
-  const effectiveSignal = signal ?? activeSignal;
+  const effectiveSignal = signal ?? getActiveKilnSignal();
   let response: Response;
   let text: string;
   try {
@@ -51,6 +73,7 @@ export async function kilnFetch(
   }
   kilnCheckAbort(null, effectiveSignal);
   let consumed = false;
+  scheduleClearResumed(effectiveSignal);
   return {
     status: response.status,
     ok: response.ok,
@@ -61,6 +84,7 @@ export async function kilnFetch(
     async text() {
       if (consumed) throw new Error("Response body has already been consumed");
       consumed = true;
+      scheduleClearResumed(effectiveSignal);
       return text;
     },
   };
@@ -109,7 +133,7 @@ export async function kilnInvoke<T, E>(
   decodeError: (error: unknown) => E,
   signal: AbortSignal | null,
 ): Promise<KilnInvokeResult<T, E>> {
-  const effectiveSignal = signal ?? activeSignal;
+  const effectiveSignal = signal ?? getActiveKilnSignal();
   kilnCheckAbort(null, effectiveSignal);
   const handler = commands.get(command);
   if (!handler) return bridgeError("unsupported", "Command is not registered");
@@ -121,15 +145,16 @@ export async function kilnInvoke<T, E>(
   }
   let reply;
   try {
-    reply = signal
-      ? await withAbort(signal, () => handler(args, signal))
-      : await handler(args, signal);
+    reply = effectiveSignal
+      ? await withAbort(effectiveSignal, () => handler(args, effectiveSignal))
+      : await handler(args, effectiveSignal);
   } catch (error) {
-    kilnCheckAbort(null, signal);
+    kilnCheckAbort(null, effectiveSignal);
     if (isKilnAbortError(error)) throw error;
     return bridgeError("handler_failed", "Command handler failed");
   }
-  kilnCheckAbort(null, signal);
+  kilnCheckAbort(null, effectiveSignal);
+  scheduleClearResumed(effectiveSignal);
   try {
     if (reply.tag === "ok") {
       return { tag: "ok", value: decodeValue(JSON.parse(kilnJsonEncode(reply.value))) };

@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { QueryClient, QueryObserver } from "@tanstack/solid-query";
 import {
   KilnQueryClient,
+  createKilnQuerySubscription,
   isKilnAbortError,
   kilnExecuteMutation,
   kilnFetch,
@@ -14,6 +15,7 @@ import {
   kilnRunQuery,
   registerKilnCommand,
   withAbort,
+  withActiveKilnSignal,
 } from "../src/index.ts";
 
 test("last query owner cancels the body read and closes the response", { timeout: 5000 }, async () => {
@@ -210,5 +212,73 @@ test("TanStack parity: error state refetches with staleTime, invalidateQueries r
     assert.equal(client.getQueryData(["catalog", "short-ttl"]), "cached");
   } finally {
     client.clear();
+  }
+});
+
+test("R6: sequential await kilnFetch calls in one query callback all receive and observe AbortSignal", { timeout: 5000 }, async () => {
+  const secondStarted = Promise.withResolvers<void>();
+  const secondClosed = Promise.withResolvers<void>();
+  const server = createServer((req, res) => {
+    if (req.url === "/first") {
+      res.writeHead(200);
+      res.end("one");
+      return;
+    }
+    res.writeHead(200, { "content-length": 16384 });
+    res.write("partial");
+    secondStarted.resolve();
+    res.once("close", () => secondClosed.resolve());
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const base = `http://127.0.0.1:${address.port}`;
+
+  const seenSignals: (AbortSignal | null)[] = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = ((input: any, init?: any) => {
+    seenSignals.push(init?.signal ?? null);
+    return origFetch(input, init);
+  }) as typeof fetch;
+
+  const client = new KilnQueryClient();
+  try {
+    const sub = createKilnQuerySubscription<string>(
+      {
+        queryKey: ["r6", "sequential"],
+        queryFn: async () => {
+          const r1 = await kilnFetch(`${base}/first`, null);
+          const t1 = await r1.text();
+          const r2 = await kilnFetch(`${base}/second`, null);
+          return `${t1}:${await r2.text()}`;
+        },
+      },
+      () => {},
+      client,
+    );
+    await secondStarted.promise;
+    assert.equal(seenSignals.length, 2);
+    assert.ok(seenSignals[0] !== null, "first kilnFetch must receive AbortSignal");
+    assert.ok(seenSignals[1] !== null, "second kilnFetch after await must receive AbortSignal");
+    assert.equal(seenSignals[0], seenSignals[1], "both sequential kilnFetch calls share the query signal");
+    assert.equal(seenSignals[1]!.aborted, false);
+    sub.unsubscribe();
+    await withAbort(AbortSignal.timeout(2500), () => secondClosed.promise);
+    assert.equal(seenSignals[1]!.aborted, true, "second kilnFetch signal must abort on unsubscribe");
+
+    // Also verify withActiveKilnSignal cleans up after async resolution
+    const ctrl = new AbortController();
+    const out = await withActiveKilnSignal(ctrl.signal, async () => {
+      const r1 = await kilnFetch(`${base}/first`, null);
+      const r2 = await kilnFetch(`${base}/first`, null);
+      return `${await r1.text()}+${await r2.text()}`;
+    });
+    assert.equal(out, "one+one");
+  } finally {
+    globalThis.fetch = origFetch;
+    client.clear();
+    server.closeAllConnections();
+    server.close();
   }
 });

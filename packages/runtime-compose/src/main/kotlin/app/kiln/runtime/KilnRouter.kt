@@ -4,9 +4,11 @@ import android.os.Bundle
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -449,10 +451,28 @@ fun useBackHandler(router: KilnRouter, entry: RouteEntry, depth: Int = 0, handle
 @Composable
 fun KilnNavDisplay(router: KilnRouter, content: @Composable (RouteEntry) -> Unit) {
     val stack = router.backStack
+    val registry = LocalKilnVirtualListRegistry.current ?: remember { KilnVirtualListRegistry() }
+    val focusHost = LocalKilnUiFocus.current
     BackHandler(enabled = stack.size == 1) { router.back() }
-    androidx.compose.runtime.CompositionLocalProvider(LocalKilnRouter provides router) {
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalKilnRouter provides router,
+        LocalKilnVirtualListRegistry provides registry,
+    ) {
         NavDisplay(backStack = stack, onBack = { router.back() }) { key ->
             NavEntry(key, contentKey = key.id) { entry ->
+                LaunchedEffect(entry.id) {
+                    val nested = registry.nestedFocus(entry.id)
+                    if (nested != null) {
+                        registry.restoreRowBack(
+                            outerListId = nested.outerListId,
+                            rowKey = nested.rowKey,
+                            innerListId = nested.innerListId,
+                            itemKey = nested.itemKey,
+                            focus = focusHost?.controller,
+                            targetId = nested.targetId,
+                        )
+                    }
+                }
                 androidx.compose.runtime.CompositionLocalProvider(LocalKilnRouteEntry provides entry) {
                     content(entry)
                 }
