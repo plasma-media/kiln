@@ -331,6 +331,10 @@ function summarizeFlowChildren(
     if (node.kind === "tag") {
       const positions = positionsOf(node, styles, compMeta);
       if (positions.hidden) return;
+      if (positions.absolute && !positions.flow) {
+        hasAbsolute = true;
+        return;
+      }
       if (node.name === "For") {
         const variants: ResolvedElementStyle[] = [];
         const inner = callbackBody(node.children);
@@ -340,7 +344,6 @@ function summarizeFlowChildren(
           variants.push(...(child ? child.variants : [emptyBox()]));
           if (!child?.isText) allText = false;
         }
-        if (positions.absolute && !positions.flow) return;
         flowSummaries.push({
           id: "For",
           isText: allText,
@@ -359,6 +362,14 @@ function summarizeFlowChildren(
         let allText = branchNodes.length > 0;
         let isDyn = false;
         for (const b of branchNodes) {
+          if (b.kind === "tag" && b.category === "flow") {
+            const inner = positionsOf(b, styles, compMeta);
+            if (inner.hidden) continue;
+            if (inner.absolute && !inner.flow) {
+              hasAbsolute = true;
+              continue;
+            }
+          }
           const child = b.kind === "tag" && b.category !== "flow" ? childVariants(b) : null;
           if (child) {
             variants.push(...child.variants);
@@ -409,6 +420,9 @@ interface Ctx extends ParentLayoutContext {
 }
 
 const ctxAt = (ctx: Ctx, world: World): ParentLayoutContext => ctx.dyn ? ctx.dyn.at(world) : ctx;
+
+const borderVaries = (variants: StyleVariants, ctx: Ctx) =>
+  new Set(variants.worlds.map(world => ctxAt(ctx, world).parentBorder.join())).size > 1;
 
 function defaultRootContext(): ParentLayoutContext {
   return {
@@ -1028,8 +1042,10 @@ export function emitComposeUi(
         variants.every(s => s.position === "absolute" || s.isHidden) && !variants.every(s => s.isHidden);
       if (inAbsolute) {
         const visible = variants.restrict(s => !s.isHidden);
-        if (visible.worlds.every((world, i) => trySimpleAbsoluteModifier(visible.styleAt(i), ctxAt(parentCtx, world)))) {
-          const mod = chainPart(visible, (s, world) => trySimpleAbsoluteModifier(s, ctxAt(parentCtx, world))!.mod);
+        const simple = (s: ResolvedElementStyle, world: World) =>
+          trySimpleAbsoluteModifier(s, ctxAt(parentCtx, world), borderVaries(visible, parentCtx));
+        if (visible.worlds.every((world, i) => simple(visible.styleAt(i), world))) {
+          const mod = chainPart(visible, (s, world) => simple(s, world)!.mod);
           invoke(indent, scoped.args(`Modifier${mod}`, indent));
         } else {
           emitAbsoluteWrapper(node, visible, indent, parentCtx, () => invoke(indent + "    ", []));
@@ -1452,7 +1468,7 @@ export function emitComposeUi(
         const absolute = all.restrict(s => s.position === "absolute" && !s.isHidden);
         if (absolute.worlds.some((world, i) =>
           absolute.styleAt(i).position === "absolute" && !absolute.styleAt(i).isHidden &&
-          !trySimpleAbsoluteModifier(absolute.styleAt(i), ctxAt(parentCtx, world)))) {
+          !trySimpleAbsoluteModifier(absolute.styleAt(i), ctxAt(parentCtx, world), borderVaries(all, parentCtx)))) {
           slot = absolute;
         }
       }
@@ -1546,7 +1562,7 @@ export function emitComposeUi(
         const ctx = ctxAt(parentCtx, world);
         const dims = computeBoxDimensions(s, ctx, root);
         const simple = s.position === "absolute" && ctx.kind === "box" && !isComponentRoot && !injected
-          ? trySimpleAbsoluteModifier(s, ctx) : null;
+          ? trySimpleAbsoluteModifier(s, ctx, borderVaries(variants, parentCtx)) : null;
         const scope = isComponentRoot || injected || s.position === "absolute"
           ? {
               outerMod: simple?.mod ?? "",
@@ -2007,11 +2023,12 @@ export function emitComposeUi(
             absolute: (at: string) => {
               line(at, `if (${condition("absolute")}) {`);
               const inner = at + "    ";
+              const allowBorder = borderVaries(absoluteSpace, absoluteCtx);
               const simple = absoluteSpace.worlds.every((world, i) =>
-                trySimpleAbsoluteModifier(absoluteSpace.styleAt(i), ctxAt(absoluteCtx, world)));
+                trySimpleAbsoluteModifier(absoluteSpace.styleAt(i), ctxAt(absoluteCtx, world), allowBorder));
               if (simple) {
                 const mod = chainPart(absoluteSpace, (s, world) => {
-                  const found = trySimpleAbsoluteModifier(s, ctxAt(absoluteCtx, world))!;
+                  const found = trySimpleAbsoluteModifier(s, ctxAt(absoluteCtx, world), allowBorder)!;
                   return found.mod + (found.stretchW && s.width === null ? ".fillMaxWidth()" : "") +
                     (found.stretchH && s.height === null ? ".fillMaxHeight()" : "");
                 });

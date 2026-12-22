@@ -726,9 +726,14 @@ export function ktPaintGroups(
 export function trySimpleAbsoluteModifier(
   s: ResolvedElementStyle,
   parentCtx: ParentLayoutContext,
+  /** The parent border differs between variants: absorb it here, so that no variant needs a slot. */
+  allowBorder = false,
 ): { mod: string; stretchW: boolean; stretchH: boolean } | null {
   if (s.position !== "absolute") return null;
-  if (!isAllZeroDouble(parentCtx.parentBorder)) return null;
+  if (!allowBorder && !isAllZeroDouble(parentCtx.parentBorder)) return null;
+  const [borderTop, borderRight, borderBottom, borderLeft] = parentCtx.parentBorder;
+  /** Moves a `TopStart`-anchored box from the border box into the padding box. */
+  const intoPaddingBox = borderLeft || borderTop ? `.offset(x = ${ktDp(borderLeft)}, y = ${ktDp(borderTop)})` : "";
   // Require no auto margins, no percent insets unless parent has static px, and no align-self override
   if (s.margin.some(m => m === null)) return null;
   if (s.alignSelf !== "auto" && s.alignSelf !== "stretch") return null;
@@ -751,24 +756,28 @@ export function trySimpleAbsoluteModifier(
 
   // Case 1: inset: 0 (all four edges 0, no conflicting explicit size that needs overflow centering)
   if (top === 0 && right === 0 && bottom === 0 && left === 0 && s.width === null && s.height === null) {
-    return { mod: `.matchParentSize()${zPart}`, stretchW: true, stretchH: true };
+    const inside = isAllZeroDouble(parentCtx.parentBorder) ? ""
+      : `.absolutePadding(left = ${ktDp(borderLeft)}, top = ${ktDp(borderTop)}, right = ${ktDp(borderRight)}, bottom = ${ktDp(borderBottom)})`;
+    return { mod: `.matchParentSize()${zPart}${inside}`, stretchW: true, stretchH: true };
   }
   if (top === 0 && right === 0 && bottom === 0 && left === 0 && s.width !== null && s.height !== null) {
-    return { mod: `.align(Alignment.TopStart)${zPart}`, stretchW: false, stretchH: false };
+    return { mod: `.align(Alignment.TopStart)${zPart}${intoPaddingBox}`, stretchW: false, stretchH: false };
   }
 
   // Case 2: bottom bar (left>=0, right>=0, bottom>=0, top==null, width==null)
   if (left !== null && right !== null && bottom !== null && top === null && s.width === null && left >= 0 && right >= 0 && bottom >= 0) {
-    const pad = (left > 0 || right > 0 || bottom > 0)
-      ? `.absolutePadding(left = ${ktDp(left)}, right = ${ktDp(right)}, bottom = ${ktDp(bottom)})`
+    const [l, r, b] = [left + borderLeft, right + borderRight, bottom + borderBottom];
+    const pad = (l > 0 || r > 0 || b > 0)
+      ? `.absolutePadding(left = ${ktDp(l)}, right = ${ktDp(r)}, bottom = ${ktDp(b)})`
       : "";
     return { mod: `.align(Alignment.BottomStart)${zPart}${pad}.fillMaxWidth()`, stretchW: true, stretchH: false };
   }
 
   // Case 3: top bar (left>=0, right>=0, top>=0, bottom==null, width==null)
   if (left !== null && right !== null && top !== null && bottom === null && s.width === null && left >= 0 && right >= 0 && top >= 0) {
-    const pad = (left > 0 || right > 0 || top > 0)
-      ? `.absolutePadding(left = ${ktDp(left)}, top = ${ktDp(top)}, right = ${ktDp(right)})`
+    const [l, t, r] = [left + borderLeft, top + borderTop, right + borderRight];
+    const pad = (l > 0 || r > 0 || t > 0)
+      ? `.absolutePadding(left = ${ktDp(l)}, top = ${ktDp(t)}, right = ${ktDp(r)})`
       : "";
     return { mod: `.align(Alignment.TopStart)${zPart}${pad}.fillMaxWidth()`, stretchW: true, stretchH: false };
   }
@@ -781,8 +790,8 @@ export function trySimpleAbsoluteModifier(
       : right !== null ? "Alignment.TopEnd"
         : bottom !== null ? "Alignment.BottomStart"
           : "Alignment.TopStart";
-    const ox = left ?? (right !== null ? -right : 0);
-    const oy = top ?? (bottom !== null ? -bottom : 0);
+    const ox = left !== null ? left + borderLeft : right !== null ? -right - borderRight : borderLeft;
+    const oy = top !== null ? top + borderTop : bottom !== null ? -bottom - borderBottom : borderTop;
     const off = (ox !== 0 || oy !== 0) ? `.offset(x = ${ktDp(ox)}, y = ${ktDp(oy)})` : "";
     return { mod: `.align(${align})${zPart}${off}`, stretchW: false, stretchH: false };
   }
