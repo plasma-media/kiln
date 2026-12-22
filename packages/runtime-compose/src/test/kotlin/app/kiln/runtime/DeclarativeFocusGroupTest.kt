@@ -1,9 +1,15 @@
 package app.kiln.runtime
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
@@ -19,6 +25,80 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], qualifiers = "w960dp-h540dp-mdpi")
 class DeclarativeFocusGroupTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun movingWithinMountedCardsOnlyRecomposesTheTwoChangingCards() {
+        val ids = listOf("a", "b", "c", "d")
+        val host = KilnUiFocus(
+            mapOf("row" to FocusGroup("home", "page", FocusKind.Shelf, ids)),
+            ids.map { FocusTarget(it, "row") },
+            "home",
+        ) {}
+        val recomposed = mutableListOf<String>()
+        val rules = listOf(
+            KilnUiRule("card", "base", emptyMap(), mapOf("width" to "100px", "height" to "40px")),
+            KilnUiRule("card", "focus-visible", emptyMap(), mapOf("color" to "#ffffff")),
+        )
+        compose.setContent {
+            CompositionLocalProvider(LocalKilnUiFocus provides host) {
+                Column {
+                    for (id in ids) CountedCard(id, rules) { recomposed.add(id) }
+                }
+            }
+        }
+        compose.runOnIdle { host.controller.request("a") }
+        compose.onNodeWithTag("a").assertIsFocused()
+        compose.runOnIdle {
+            recomposed.clear()
+            host.controller.arrow(FocusDirection.Right)
+        }
+        compose.onNodeWithTag("b").assertIsFocused()
+        compose.runOnIdle { assertEquals(setOf("a", "b"), recomposed.toSet()) }
+    }
+
+    @Composable
+    private fun CountedCard(id: String, rules: List<KilnUiRule>, onCompose: () -> Unit) {
+        SideEffect(onCompose)
+        kilnUiMount(listOf(kilnUiNode("Button", rules, listOf("card"), emptyList(), id = id)))
+    }
+
+    @Test
+    fun mountedNavigationPreservesTheViewportAndOffscreenTargetsStillMaterialize() {
+        val ids = (0..19).map { "card-$it" }
+        val rules = listOf(
+            KilnUiRule("shelf", "base", emptyMap(), mapOf("width" to "300px", "height" to "80px")),
+            KilnUiRule("card", "base", emptyMap(), mapOf("width" to "60px", "height" to "60px")),
+        )
+        lateinit var host: KilnUiFocus
+        lateinit var registry: KilnVirtualListRegistry
+        compose.setContent {
+            kilnUiMount {
+                val currentHost = checkNotNull(LocalKilnUiFocus.current)
+                val currentRegistry = checkNotNull(LocalKilnVirtualListRegistry.current)
+                SideEffect {
+                    host = currentHost
+                    registry = currentRegistry
+                }
+                listOf(
+                    kilnUiNode("FocusGroup", emptyList(), emptyList(), emptyList(), id = "row",
+                        targets = ids, initialFocus = ids[0], listId = "shelf"),
+                ) + kilnUiVirtualList(
+                    items = ids, keyed = { it }, direction = "horizontal",
+                    rules = rules, classes = listOf("shelf"), id = "shelf",
+                ) { item, _ ->
+                    listOf(kilnUiNode("Button", rules, listOf("card"), emptyList(), id = item()))
+                }
+            }
+        }
+        compose.onNodeWithTag(ids[0]).assertIsFocused()
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
+        compose.onNodeWithTag(ids[1]).assertIsFocused()
+        compose.runOnIdle {
+            assertEquals(0, registry.lists.getValue("shelf").state.firstVisibleItemIndex)
+            host.controller.request(ids[15])
+        }
+        compose.onNodeWithTag(ids[15]).assertIsFocused()
+    }
 
     @Test
     fun declarativeFocusGroupsDriveRailShelfMemoryAndInitialFocus() {

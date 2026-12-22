@@ -83,21 +83,6 @@ class KilnUiFocus(
     }
     internal val actions = mutableMapOf<String, () -> Unit>()
 
-    private fun scrollToTarget(targetId: String) {
-        val reg = registry ?: return
-        val coroutines = scope ?: return
-        val zone = targets[targetId]?.zone ?: return
-        val binding = zoneBindings[zone] ?: return
-        coroutines.launch {
-            if (binding.outerListId != null && binding.outerKey != null) {
-                reg.scrollToKey(binding.outerListId, binding.outerKey)
-            }
-            if (binding.listId != null) {
-                reg.scrollToKey(binding.listId, targetId)
-            }
-        }
-    }
-
     val controller = KilnFocus(
         groups = groups,
         targets = targets,
@@ -111,7 +96,7 @@ class KilnUiFocus(
             val binding = zone?.let { zoneBindings[it] }
             if (reg != null && coroutines != null && binding != null) {
                 val job = coroutines.launch {
-                    if (binding.outerListId != null && binding.outerKey != null) {
+                    if (binding.outerListId != null && binding.outerKey != null && binding.listId !in reg.lists) {
                         reg.scrollToKey(binding.outerListId, binding.outerKey)
                         withFrameNanos { }
                     }
@@ -127,7 +112,6 @@ class KilnUiFocus(
                 ({ job.cancel() })
             } else null
         },
-        onTargetRequest = { targetId -> scrollToTarget(targetId) },
         autoPlace = registry != null,
     )
 
@@ -319,7 +303,7 @@ fun kilnUiNode(
         hovered = hovered,
         pressed = pressed,
         focused = focused,
-        focusVisible = target == null || focusHost?.controller?.focusVisible == true,
+        focusVisible = focused && (target == null || focusHost?.controller?.focusVisible == true),
         leaving = leaving,
         phase = "normal",
     )
