@@ -870,6 +870,18 @@
         "ru": "Для invoke нужны три JSON-совместимых типа.",
         "en": "invoke requires three JSON-compatible types."
       }
+    },
+    "KLOG0022": {
+      "level": "error",
+      "message": {
+        "ru": "Асинхронный вызов в {place} не поддерживается; используйте setTimeout или асинхронный onClick-обработчик.",
+        "en": "Async call in {place} is not supported; use setTimeout or an async onClick handler."
+      },
+      "example": {
+        "args": { "place": "onFocus" },
+        "ru": "Асинхронный вызов в onFocus не поддерживается; используйте setTimeout или асинхронный onClick-обработчик.",
+        "en": "Async call in onFocus is not supported; use setTimeout or an async onClick handler."
+      }
     }
   }
 }

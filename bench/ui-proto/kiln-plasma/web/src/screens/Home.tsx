@@ -13,6 +13,7 @@ import {
   createMemo,
   createSignal,
   logFrame,
+  untrack,
   useQuery,
   useTranslation,
 } from "@plasma-media/kiln";
@@ -144,16 +145,22 @@ export function Home(props: HomeProps) {
     },
   );
 
-  /** Единственное место смены героя: на следующем этапе сюда добавят задержку 700 мс. */
-  function selectHero(itemId: string) {
-    setHeroId(itemId);
-  }
-
   function handleFocusCard(itemId: string) {
     setFocusedId(itemId);
-    selectHero(itemId);
     logFrame("UIPROTO", "FOCUS " + itemId);
   }
+
+  /**
+   * Единственное место смены героя. Первая карточка — сразу; последующие — через 700 мс
+   * после фокуса, новый фокус отменяет предыдущий таймер. `heroId()` читается через
+   * `untrack`, чтобы эффект не зависел от него (иначе перезапуск на каждую смену героя).
+   */
+  createEffect(() => focusedId(), (id) => {
+    if (id.length === 0) return;
+    if (untrack(() => heroId()).length === 0) { setHeroId(id); return; }
+    const timer = setTimeout(() => setHeroId(id), 700);
+    return () => clearTimeout(timer);
+  });
 
   function handleRow0PosterLoaded(itemId: string) {
     setRow0LoadedIds((prev) => (prev.includes(itemId) ? prev : [...prev, itemId]));

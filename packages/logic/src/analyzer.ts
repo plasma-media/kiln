@@ -365,6 +365,14 @@ function analyzeSingleModule(
     return program.isSourceFileDefaultLibrary(sf);
   }
 
+  function asyncFunctionArg(arg: ast.Expression): boolean {
+    if ((ast.isArrowFunction(arg) || ast.isFunctionExpression(arg)) &&
+        arg.modifiers?.some(m => m.kind === ast.SyntaxKind.AsyncKeyword)) return true;
+    const sigs = checker.getTypeAtLocation(arg).getCallSignatures();
+    if (!sigs.length) return false;
+    return resolveType(checker.getReturnTypeOfSignature(sigs[0]), arg).kind === "promise";
+  }
+
   function isGlobalObjectIdent(ident: ast.Identifier): boolean {
     const name = ident.text;
     if (name !== "globalThis" && name !== "window" && name !== "self") return false;
@@ -2254,6 +2262,33 @@ function analyzeSingleModule(
             builtin,
             effects: { async: false, canThrow: false, cancellable: false },
             type: { kind: "number" },
+            span: spanOf(expr),
+          };
+        }
+        // Global timers: recognized by symbol, before resolveType/getResolvedSignature
+        // (lib.dom `TimerHandler` contains `any`).
+        if (isGlobalSymbol(tsSym, "setTimeout") || isGlobalSymbol(tsSym, "setInterval") ||
+            isGlobalSymbol(tsSym, "clearTimeout") || isGlobalSymbol(tsSym, "clearInterval")) {
+          const name = expr.expression.text as "setTimeout" | "setInterval" | "clearTimeout" | "clearInterval";
+          const isSetter = name === "setTimeout" || name === "setInterval";
+          const args = expr.arguments.map(a => lowerExpr(a));
+          const firstArg = expr.arguments[0];
+          const firstArgType = firstArg ? resolveType(checker.getTypeAtLocation(firstArg), firstArg) : undefined;
+          if (firstArgType && isStringType(firstArgType)) {
+            report("KLOG0015", expr, `Operation ${name} is not supported for type string; pass a function callback.`);
+          } else if (expr.arguments.length > (isSetter ? 2 : 1)) {
+            report("KLOG0015", expr, `Operation ${name} is not supported for type extra arguments; pass ${isSetter ? "a callback and a delay only" : "a timer id only"}.`);
+          } else if (isSetter && firstArg && asyncFunctionArg(firstArg)) {
+            report("KLOG0015", expr, `Operation ${name} is not supported for type async callback; call delay in an async onClick handler instead.`);
+          }
+          return {
+            kind: "call",
+            callee: { kind: "ident", name, type: { kind: "unknown" }, span: spanOf(expr.expression) },
+            typeArgs: [],
+            args,
+            builtin: name,
+            effects: { async: false, canThrow: false, cancellable: false },
+            type: isSetter ? { kind: "number" } : { kind: "void" },
             span: spanOf(expr),
           };
         }

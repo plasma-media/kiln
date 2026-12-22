@@ -81,7 +81,7 @@ export function lowerUi(
   const { file, source, absoluteFile } = input;
   const span = (node: ast.Node): Span => ({ file, start: node.getStart(source), end: node.getEnd() });
   const original = (node: ast.Node) => node.getText(source);
-  function report(code: UiDiagnosticCode, node: ast.Node, message: string) {
+  function report(code: UiDiagnosticCode | LogicDiagnostic["code"], node: ast.Node, message: string) {
     const range = span(node);
     const { line, character } = source.getLineAndCharacterOfPosition(range.start);
     diagnostics.push({ code, level: "error", file, line: line + 1, column: character + 1, span: range, message });
@@ -389,8 +389,75 @@ export function lowerUi(
     return fields;
   }
 
+  const timerNames = new Set(["setTimeout", "setInterval", "clearTimeout", "clearInterval"]);
+  let componentDepth = 0;
+  let componentHasTimer = false;
+  function globalTimerName(expr: ast.Expression): string | undefined {
+    if (!ast.isIdentifier(expr)) return undefined;
+    const sym = symbol(expr);
+    if (!sym || !timerNames.has(sym.name)) return undefined;
+    const decl = sym.declarations[0]?.resolve();
+    if (!decl) return sym.name;
+    return program.isSourceFileDefaultLibrary(decl.getSourceFile()) ? sym.name : undefined;
+  }
+  function injectKilnTimers(body: ast.ConciseBody) {
+    if (ast.isBlock(body)) {
+      const start = body.getStart(source);
+      edits.push({ start: start + 1, end: start + 1,
+        text: `\n  const __kiln_timers = createKilnTimers();\n  onCleanup(() => __kiln_timers.clearAll());\n  ` });
+    } else {
+      const start = body.getStart(source);
+      const end = body.getEnd();
+      edits.push({ start, end: start, text: `{ const __kiln_timers = createKilnTimers(); onCleanup(() => __kiln_timers.clearAll()); return ` });
+      edits.push({ start: end, end, text: `; }` });
+    }
+  }
+
+  const asyncAttrNames = new Set(["onFocus", "onBlur", "onLoad", "onError"]);
+  // KILN-15-R1 P2-4: юнион-тип (например `Promise<T> | undefined`) не имеет одного
+  // алиас-символа — проверяем каждого компонента юниона.
+  function isPromiseLikeType(type: Type): boolean {
+    if (type.isUnionType()) return type.getTypes().some(isPromiseLikeType);
+    const name = type.getAliasSymbol()?.name ?? type.getSymbol()?.name;
+    return name === "Promise" || name === "PromiseLike";
+  }
+  function isAsyncCall(node: ast.CallExpression): boolean {
+    const sigs = checker.getTypeAtLocation(node.expression).getCallSignatures();
+    if (!sigs.length) return false;
+    return isPromiseLikeType(checker.getReturnTypeOfSignature(sigs[0]));
+  }
+  // Ссылка на async-функцию (`onFocus={load}`): тип-функции с Promise-подобным возвратом.
+  function isAsyncFunctionRef(node: ast.Identifier): boolean {
+    const sigs = checker.getTypeAtLocation(node).getCallSignatures();
+    if (!sigs.length) return false;
+    return isPromiseLikeType(checker.getReturnTypeOfSignature(sigs[0]));
+  }
+  function findAsyncWork(root: ast.Node): ast.Node | undefined {
+    // Сам обработчик/apply — async-функция: это асинхронная работа (истинное срабатывание).
+    if ((ast.isArrowFunction(root) || ast.isFunctionExpression(root)) &&
+        root.modifiers?.some(m => m.kind === ast.SyntaxKind.AsyncKeyword)) {
+      return root;
+    }
+    // KILN-15-R1 P2-4: объявление `const f = async () => {}` без вызова — не работа;
+    // ложное срабатывание убрано. Вызов такой функции ловится через isAsyncCall.
+    let found: ast.Node | undefined;
+    const walk = (n: ast.Node): void => {
+      if (found) return;
+      if (ast.isAwaitExpression(n) || (ast.isCallExpression(n) && isAsyncCall(n))) {
+        found = n;
+        return;
+      }
+      n.forEachChild(walk);
+    };
+    walk(root);
+    return found;
+  }
+
   const logic = lowerLogicFragments(program, checker, input, fileName, logicDiagnostics, lowering => {
     for (const { name, exported, exportName, declaration } of declarations) lowering.scope(() => {
+      componentDepth++;
+      componentHasTimer = false;
+      try {
       const parameter = declaration.parameters[0];
       propBinding = parameter && checker.getSymbolAtLocation(parameter.name)?.id;
       if (parameter && (!ast.isIdentifier(parameter.name) || declaration.parameters.length > 1)) {
@@ -406,8 +473,48 @@ export function lowerUi(
       projections.clear();
       const { setup, body } = functionBody(declaration.body!, lowering);
       components.push({ name, exported, exportName, props: currentProps, setup, body, span: span(declaration) });
+      if (componentHasTimer) injectKilnTimers(declaration.body!);
+      } finally {
+        componentDepth--;
+      }
     });
   }, (node, lowering) => {
+    if (componentDepth > 0 && ast.isCallExpression(node) && ast.isIdentifier(node.expression)) {
+      const timer = globalTimerName(node.expression);
+      if (timer) {
+        edit(node.expression, `__kiln_timers.${timer.startsWith("clear") ? "clear" : timer}`);
+        componentHasTimer = true;
+      }
+    }
+    // KLOG0022: async work is not supported in synchronous focus/lifecycle handlers or createEffect apply/compute.
+    if (ast.isArrowFunction(node) || ast.isFunctionExpression(node)) {
+      const attr = ast.isJsxAttribute(node.parent) ? node.parent
+        : ast.isJsxExpression(node.parent) && ast.isJsxAttribute(node.parent.parent) ? node.parent.parent
+        : undefined;
+      if (attr && asyncAttrNames.has(original(attr.name))) {
+        const offender = findAsyncWork(node);
+        if (offender) report("KLOG0022", offender, `Async call in ${original(attr.name)} is not supported; use setTimeout or an async onClick handler.`);
+      }
+    }
+    // KILN-15-R1 P2-4: `onFocus={ref}` — ссылка на async-функцию (пропуск).
+    if (ast.isIdentifier(node) && ast.isJsxExpression(node.parent) && ast.isJsxAttribute(node.parent.parent)) {
+      const attr = node.parent.parent;
+      if (asyncAttrNames.has(original(attr.name)) && isAsyncFunctionRef(node)) {
+        report("KLOG0022", node, `Async call in ${original(attr.name)} is not supported; use setTimeout or an async onClick handler.`);
+      }
+    }
+    if (ast.isCallExpression(node) && ast.isIdentifier(node.expression)) {
+      const sym = symbol(node.expression);
+      if (sym?.name === "createEffect" && primitiveDeclaration(sym.declarations[0]?.resolve()?.getSourceFile().fileName)) {
+        for (const arg of node.arguments) {
+          const offender = findAsyncWork(arg);
+          if (offender) {
+            report("KLOG0022", offender, "Async call in createEffect is not supported; use setTimeout or an async onClick handler.");
+            break;
+          }
+        }
+      }
+    }
     const range = span(node);
     if (ast.isPropertyAccessExpression(node)) {
       const binding = checker.getSymbolAtLocation(node.expression)?.id;

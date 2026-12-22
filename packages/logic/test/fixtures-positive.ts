@@ -1690,5 +1690,30 @@ export function run(): string {
 `,
     expected: "1|-1|0|-1|1",
   },
+  {
+    id: "timer_order_and_clear",
+    source: `
+import { delay } from "@plasma-media/kiln";
+export async function run(): Promise<string> {
+  let first = "";
+  let second = "";
+  let third = "";
+  let cleared = "";
+  setTimeout(() => { first = "0"; }, 0);
+  setTimeout(() => { third = "20"; }, 20);
+  setTimeout(() => { second = "10"; }, 10);
+  const clearedId = setTimeout(() => { cleared = "5"; }, 5);
+  clearTimeout(clearedId);
+  let guard = 0;
+  while ((first === "" || second === "" || third === "") && guard < 500) {
+    await delay(1);
+    guard++;
+  }
+  return \`\${first}|\${second}|\${third}|\${cleared}\`;
+}
+`,
+    expected: "0|10|20|",
+    async: true,
+  },
   ...POSITIVE_FIXTURES_07,
 ];

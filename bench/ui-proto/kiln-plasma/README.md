@@ -29,12 +29,8 @@ node packages/cli/bin/kiln.mjs build --config bench/ui-proto/kiln-plasma/kiln.co
 
 ## Не хватает в Kiln
 
-- Таймеров нет — раскрытие карточки сделано задержкой перехода:
-  `transition: width 200ms cubic-bezier(…) 1500ms` и `@starting-style` +
-  `transition: opacity 200ms linear 1500ms` для слоя открытой карточки.
 - `LocalKilnImage` не умеет tint — цвета иконок меню запечены в скопированный XML:
   активная `strokeColor #FFC7B6F7`, остальные `#FFB9B7C6`; знак `ic_plasma_mark` не тронут.
-- Задержка героя 700 мс — следующий этап; точка входа — `selectHero(itemId)`.
 - Предупреждения компилятора (сборку не блокируют): `KCSS0015` на `.badge`
   (overflow:hidden в flex-строке не сжимается ниже минимальной ширины контента)
   и `KCSS0011` (стоимость `mask-image` на ТВ — измерить).

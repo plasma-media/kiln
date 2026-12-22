@@ -224,6 +224,108 @@ export function ImageCard(props: { url: string; alt: string }) {
   }
 });
 
+test("KLOG0022 rejects async work in focus/lifecycle handlers and createEffect, keeps onClick", context => {
+  const { source, config, out } = prepare(context);
+  // onFocus with an async handler is rejected with KLOG0022.
+  writeFileSync(source, [
+    'import { Box, Button } from "@plasma-media/kiln";',
+    'export function Home() {',
+    '  return <Box title={"t"}><Button title={"t"} onFocus={async () => { }} /></Box>;',
+    '}',
+  ].join("\n"));
+  const focus = build({ config, target: "compose", out });
+  const k22Focus = focus.diagnostics.filter(d => d.code === "KLOG0022");
+  assert.equal(k22Focus.length, 1);
+  assert.match(k22Focus[0].message, /onFocus/);
+
+  // onClick keeps compiling with an async handler (no KLOG0022).
+  writeFileSync(source, [
+    'import { Box, Button } from "@plasma-media/kiln";',
+    'async function load(): Promise<string> { return "x"; }',
+    'export function Home() {',
+    '  return <Box title={"t"}><Button title={"t"} onClick={async () => { await load(); }} /></Box>;',
+    '}',
+  ].join("\n"));
+  const click = build({ config, target: "compose", out });
+  assert.equal(click.diagnostics.filter(d => d.code === "KLOG0022").length, 0);
+
+  // createEffect with an async apply is rejected with KLOG0022.
+  writeFileSync(source, [
+    'import { Box, createEffect } from "@plasma-media/kiln";',
+    'async function load(): Promise<string> { return "x"; }',
+    'export function Home() {',
+    '  createEffect(() => 1, async (v) => { await load(); });',
+    '  return <Box title={"t"} />;',
+    '}',
+  ].join("\n"));
+  const effect = build({ config, target: "compose", out });
+  const k22Effect = effect.diagnostics.filter(d => d.code === "KLOG0022");
+  assert.equal(k22Effect.length, 1);
+  assert.match(k22Effect[0].message, /createEffect/);
+});
+
+// KILN-15-R1 P2-4: пропуски и ложные срабатывания KLOG0022.
+
+test("KLOG0022 detects onFocus={asyncFnRef} (ссылка на async-функцию)", context => {
+  const { source, config, out } = prepare(context);
+  writeFileSync(source, [
+    'import { Box, Button } from "@plasma-media/kiln";',
+    'async function load(): Promise<string> { return "x"; }',
+    'export function Home() {',
+    '  return <Box title={"t"}><Button title={"t"} onFocus={load} /></Box>;',
+    '}',
+  ].join("\n"));
+  const res = build({ config, target: "compose", out });
+  const k22 = res.diagnostics.filter(d => d.code === "KLOG0022");
+  assert.equal(k22.length, 1, `ожидался KLOG0022 для onFocus={load}, получено: ${JSON.stringify(res.diagnostics)}`);
+  assert.match(k22[0].message, /onFocus/);
+});
+
+test("KLOG0022 detects call typed Promise<T> | undefined", context => {
+  const { source, config, out } = prepare(context);
+  writeFileSync(source, [
+    'import { Box, Button } from "@plasma-media/kiln";',
+    'function maybeLoad(): Promise<string> | undefined { return undefined; }',
+    'export function Home() {',
+    '  return <Box title={"t"}><Button title={"t"} onFocus={() => { maybeLoad(); }} /></Box>;',
+    '}',
+  ].join("\n"));
+  const res = build({ config, target: "compose", out });
+  const k22 = res.diagnostics.filter(d => d.code === "KLOG0022");
+  assert.equal(k22.length, 1, `ожидался KLOG0022 для вызова Promise<string>|undefined, получено: ${JSON.stringify(res.diagnostics)}`);
+});
+
+test("KLOG0022 does not false-positive on async declaration that is never called", context => {
+  const { source, config, out } = prepare(context);
+  writeFileSync(source, [
+    'import { Box, Button } from "@plasma-media/kiln";',
+    'export function Home() {',
+    '  return <Box title={"t"}><Button title={"t"} onFocus={() => { const f = async () => {}; }} /></Box>;',
+    '}',
+  ].join("\n"));
+  const res = build({ config, target: "compose", out });
+  const k22 = res.diagnostics.filter(d => d.code === "KLOG0022");
+  assert.equal(k22.length, 0, `ложное срабатывание KLOG0022 на необъявленный вызов: ${JSON.stringify(res.diagnostics)}`);
+});
+
+test("timer component emits clearAll-on-unmount cleanup for DOM", context => {
+  const { source, config, out } = prepare(context);
+  writeFileSync(source, [
+    'import type { HomeProps as Props } from "@model/types";',
+    'import { Box, Button } from "@plasma-media/kiln";',
+    'export function Home(props: Props) {',
+    '  const id = setTimeout(() => {}, 700);',
+    '  clearTimeout(id);',
+    '  return <Box title={props.label}><Button title={props.label} /></Box>;',
+    '}',
+  ].join("\n"));
+  const res = build({ config, target: "dom", out });
+  assert.deepEqual(res.diagnostics, []);
+  const code = readFileSync(join(out, dom), "utf8");
+  assert.match(code, /createKilnTimers/);
+  assert.match(code, /onCleanup\(\(\) => __kiln_timers\.clearAll\(\)\)/);
+});
+
 test("diagnoses deprecated internal Kiln imports with KFR0006 and hint", context => {
   const { source, config, out } = prepare(context);
   writeFileSync(source, [

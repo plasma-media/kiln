@@ -85,4 +85,7 @@ export const NEGATIVE_FIXTURES: NegativeFixture[] = [
   { id: "data_init_var_invalid", source: 'export async function f() { const opts = { method: "POST", credentials: "include" }; await fetch("/", opts); }', code: "KLOG0020", line: 1, column: 92 },
   { id: "data_invoke_map", source: 'import {invoke} from "@plasma-media/kiln"; export async function f() { return await invoke<string, Map<string,string>, string>("x","x"); }', code: "KLOG0021", line: 1, column: 85 },
   { id: "deprecated_kiln_logic_import", source: 'import { delay } from "@kiln/logic"; export async function f() { await delay(1); }', code: "KFR0006", line: 1, column: 23 },
+  { id: "timer_string_handler", source: `export function f(): number {\n  setTimeout("x", 10);\n  return 0;\n}`, code: "KLOG0015", line: 2, column: 3 },
+  { id: "timer_extra_arg", source: `export function f(): number {\n  setTimeout(() => {}, 10, "extra");\n  return 0;\n}`, code: "KLOG0015", line: 2, column: 3 },
+  { id: "timer_async_callback", source: `export function f(): number {\n  setTimeout(async () => {}, 10);\n  return 0;\n}`, code: "KLOG0015", line: 2, column: 3 },
 ];

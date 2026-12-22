@@ -111,6 +111,66 @@ export function delay(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+/** Timer delay normalization shared by both targets: NaN/negative → 0, fraction truncated. */
+/** P1-3: общее правило задержки — не конечное число, отрицательное или > 2147483647 → 0; дробное усекается. */
+export function kilnTimerMs(ms: number): number {
+  if (!Number.isFinite(ms) || ms < 0 || ms > 2147483647) return 0;
+  return Math.trunc(ms);
+}
+
+export interface KilnTimers {
+  setTimeout(callback: () => void, ms?: number): number;
+  setInterval(callback: () => void, ms?: number): number;
+  /** `clearTimeout`/`clearInterval` share this: unknown, repeated and null ids are no-ops. */
+  clear(id: number | null | undefined): void;
+  clearAll(): void;
+  /** Размер реестра ожидающих таймеров (диагностика/тесты). */
+  pendingCount(): number;
+}
+
+/**
+ * Component-scoped timer registry mirroring the JVM `KilnTimers`: unique ids from 1, `ms`
+ * normalized (NaN/negative → 0, fraction truncated), callbacks never synchronous, `clear`
+ * tolerates unknown/repeated/null ids. Callback exceptions propagate natively (other timers
+ * keep running), matching browser `setTimeout`/`setInterval` semantics.
+ */
+/** P2-2: один счётчик id на все экземпляры, чтобы id были уникальны на весь процесс. */
+let kilnTimerIdCounter = 0;
+
+export function createKilnTimers(): KilnTimers {
+  const handles = new Map<number, ReturnType<typeof setTimeout>>();
+  const schedule = (callback: () => void, ms: number | undefined, repeat: boolean): number => {
+    const id = ++kilnTimerIdCounter;
+    const delay = kilnTimerMs(ms ?? 0);
+    if (repeat) {
+      // Интервал удаляется только при clear (P2-1).
+      handles.set(id, setInterval(callback, delay));
+    } else {
+      // P2-1: сработавший таймер удаляется из реестра до вызова колбэка.
+      const handle = setTimeout(() => { handles.delete(id); callback(); }, delay);
+      handles.set(id, handle);
+    }
+    return id;
+  };
+  return {
+    setTimeout: (callback, ms) => schedule(callback, ms, false),
+    setInterval: (callback, ms) => schedule(callback, ms, true),
+    clear: (id) => {
+      if (id == null) return;
+      const handle = handles.get(id);
+      if (handle === undefined) return;
+      handles.delete(id);
+      clearTimeout(handle);
+      clearInterval(handle);
+    },
+    clearAll: () => {
+      for (const handle of handles.values()) { clearTimeout(handle); clearInterval(handle); }
+      handles.clear();
+    },
+    pendingCount: () => handles.size,
+  };
+}
+
 export async function withAbort<T>(
   signal: AbortSignal,
   fn: (signal: AbortSignal, __kiln_signal?: AbortSignal) => Promise<T>,

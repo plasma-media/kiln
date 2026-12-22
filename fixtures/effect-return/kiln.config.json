@@ -1,0 +1,5 @@
+{
+  "tokens": "theme.json",
+  "sourceRoot": "src",
+  "tsconfig": "tsconfig.json"
+}

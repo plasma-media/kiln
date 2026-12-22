@@ -505,6 +505,10 @@ export function emitKotlinModule(
     directAwait?: boolean;
     returnLabel?: string;
     expectedReturnType?: LogicType;
+    /** KILN-15-R1: аргумент-лямбда с ожидаемым `Any?` (createEffect apply). */
+    expectAnyReturn?: boolean;
+    /** Метка лямбды, где голый `return` обязан вернуться как `null` (см. `expectAnyReturn`). */
+    applyLabel?: string;
   }
 
   function coerceIntToNumber(expr: LogicExpr, expected: LogicType | undefined, rendered: string): string {
@@ -654,7 +658,14 @@ export function emitKotlinModule(
         return `${emitExpr(e.expr, ctx)}.await()`;
       }
       case "call": {
-        const args = e.args.map(a => emitExpr(a, { ...ctx, directAwait: false }));
+        // KILN-15-R1: `apply: (T) -> Any?` у kilnUi_createEffect — голый `return;` внутри
+        // такой лямбды обязан эмититься как `return@… null` (иначе «return type mismatch»).
+        const isCreateEffect =
+          e.callee.kind === "ident" &&
+          (e.callee.name === "kilnUi_createEffect" || e.callee.name === "createEffect");
+        const args = e.args.map((a, i) =>
+          emitExpr(a, { ...ctx, directAwait: false, expectAnyReturn: isCreateEffect && i === 1 }),
+        );
         const callStr = (() => {
           if (e.builtin) {
             switch (e.builtin) {
@@ -669,6 +680,18 @@ export function emitKotlinModule(
               case "now": return `kilnNow()`;
               case "monotonicNow": return `kilnMonotonicNow()`;
               case "delay": return `kilnDelay(${args.join(", ")})`;
+              case "setTimeout":
+              case "setInterval": {
+                const msArg = args.length > 1 ? `, ${args[1]}` : "";
+                return options.fragments
+                  ? `__kiln_timers.${e.builtin}(${args[0]}${msArg})`
+                  : `kiln${e.builtin === "setTimeout" ? "SetTimeout" : "SetInterval"}(${args[0]}${msArg})`;
+              }
+              case "clearTimeout":
+              case "clearInterval":
+                return options.fragments
+                  ? `__kiln_timers.clear(${args.join(", ")})`
+                  : `kilnClearTimer(${args.join(", ")})`;
               case "withAbort": return `kilnWithAbort(${args.join(", ")})`;
               case "withScopeAbort": return `kilnWithScopeAbort(${args.join(", ")})`;
               case "errorMessage": return `kilnErrorMessage(${args.join(", ")})`;
@@ -1105,7 +1128,14 @@ export function emitKotlinModule(
           return `{ ${header} ${emitExpr(e.body.expr, { ...ctx, directAwait: false })} }`;
         }
         const label = `kilnFn_${++tempCounter}`;
-        const bodyLines = emitBlockStmtsToString(e.body.statements, { ...ctx, returnLabel: label }, "    ");
+        // KILN-15-R1: для лямбды с ожидаемым `Any?` (createEffect apply) запоминаем метку;
+        // вложенным лямбдам флаг не достаётся — там голый `return` остаётся `return@…`.
+        const bodyLines = emitBlockStmtsToString(e.body.statements, {
+          ...ctx,
+          returnLabel: label,
+          applyLabel: ctx.expectAnyReturn ? label : undefined,
+          expectAnyReturn: false,
+        }, "    ");
         return `${label}@{ ${header}\n${bodyLines}\n}`;
       }
       case "newMap": {
@@ -1174,7 +1204,10 @@ export function emitKotlinModule(
           );
           pushLine(`${indent}${retKw} ${valStr}`, stmt.span);
         } else {
-          pushLine(`${indent}${retKw}`, stmt.span);
+          // KILN-15-R1: голый `return;` в лямбде с ожидаемым `Any?` → `return@… null`
+          // (только для самой лямбды apply; вложенные лямбды получают обычный `return@…`).
+          const kw = ctx.returnLabel && ctx.returnLabel === ctx.applyLabel ? `${retKw} null` : retKw;
+          pushLine(`${indent}${kw}`, stmt.span);
         }
         break;
       }

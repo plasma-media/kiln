@@ -100,7 +100,7 @@ fun nextPage(p: Int): Int {
 }
 ```
 
-## 2. Запреты профиля и диагностика (`KLOG0001`–`KLOG0019`)
+## 2. Запреты профиля и диагностика (`KLOG0001`–`KLOG0022`)
 
 Все коды зарегистрированы в [`spec/diagnostics.json`](../../spec/diagnostics.json) и выводятся в формате `file:line:col: error KLOGxxxx: ...` (позиции UTF-16, нумерация с 1):
 
@@ -120,13 +120,14 @@ fun nextPage(p: Int): Int {
 | `KLOG0012` | Union без общего поля-дискриминанта с литеральными значениями (разрешены `T \| null`, литеральные объединения и discriminated unions) |
 | `KLOG0013` | `Date`, `new Date()`, `Date.parse` |
 | `KLOG0014` | Неподдержанные конструкции (`var`, `for..in`, `with`, `delete`, `in`, `arguments`, `yield`, `enum`, вычисляемые ключи, `RegExp`, `globalThis`, fallthrough в `switch`, `export *`, циклические импорты значений) |
-| `KLOG0015` | Неподдержанные вызовы (`sort()`/`toSorted()` без компаратора, `reduce()` без начального значения, нетипизированный `JSON.parse`, цепочки `Promise.then`/`.catch`/`.finally`, неподдержанные методы `Object`/`Promise`) |
+| `KLOG0015` | Неподдержанные вызовы (`sort()`/`toSorted()` без компаратора, `reduce()` без начального значения, нетипизированный `JSON.parse`, цепочки `Promise.then`/`.catch`/`.finally`, неподдержанные методы `Object`/`Promise`, таймеры со строковым колбэком, лишними аргументами или async-колбэком) |
 | `KLOG0016` | Неисчерпывающий `switch` по discriminated union или literal union |
 | `KLOG0017` | `return` внутри `finally` |
 | `KLOG0018` | Неподдержанные типы (`symbol`, `bigint`, несовместимые пересечения) |
 | `KLOG0019` | Умолчание в деструктуризации (объект/массив) или параметре функции для типа, допускающего `null` (подсказка `?? <default>`) |
 | `KLOG0020` | Операция Fetch API вне переносимого профиля |
 | `KLOG0021` | Для `invoke` нужны три явных JSON-совместимых типа |
+| `KLOG0022` | Асинхронный вызов или `await` в `onFocus`/`onBlur`/`onLoad`/`onError` и в `apply`/`compute` `createEffect` (подсказка: `setTimeout` или асинхронный `onClick`) |
 
 ## 3. IR логики и пакет `packages/logic`
 
@@ -144,6 +145,7 @@ fun nextPage(p: Int): Int {
 - **Android/JVM (pure-JVM модуль `packages/runtime-logic`):** [`packages/runtime-logic/src/main/kotlin/app/kiln/logic/KilnLogicRuntime.kt`](../../packages/runtime-logic/src/main/kotlin/app/kiln/logic/KilnLogicRuntime.kt) (Gradle-артефакт `app.kiln:kiln-runtime-logic:0.1.0`, пакет `app.kiln.logic`).
   - **Модуль без Android и Compose (Q1 KILN-06 закрыт):** `packages/runtime-logic` собирается плагином `org.jetbrains.kotlin.jvm` (Kotlin 2.4.21, `kotlinx-coroutines-core:1.11.0`, JUnit 4), без Android SDK, Compose и Robolectric. `packages/runtime-compose` подключает его через `includeBuild("../runtime-logic")` и `api("app.kiln:kiln-runtime-logic:0.1.0")`.
   - **Двусторонняя отмена:** `kilnWithAbort(signal)` отменяет корутину при `controller.abort()`; `kilnWithScopeAbort` привязывает `KilnAbortController` к родительскому `Job` через `invokeOnCompletion`.
+- **Таймеры (`setTimeout`/`setInterval`/`clearTimeout`/`clearInterval`):** в экранах `.tsx` таймеры принадлежат компоненту (`rememberKilnTimers` + `onCleanup(clearAll)` при размонтировании). Таймер, созданный в `.ts`-функции логики, уходит в общий экземпляр модуля и **не снимается при уходе с экрана** — его снимают сами (`clearTimeout`/`clearInterval`). Правила задержки общие для обеих целей: не конечное число (NaN/±Infinity), отрицательное или > 2147483647 → 0, дробная часть усекается; минимальный период интервала — 4 мс (нулевой/отрицательный интервал не голодает диспетчер). Id уникальны на весь процесс, `clear(id)` чужого экземпляра — no-op.
 
 ## 5. Карты исходников
 

@@ -118,6 +118,18 @@ val generateUiTestSources = tasks.register<GenerateContracts>("generateUiTestSou
         "--config", uiFixture.file("ui.kiln.config.json").asFile, "--target", "compose", "--out", uiOutput.get().asFile)
 }
 
+// KILN-15-FIX 6: голые `return;` в createEffect apply — реальная компиляция всех пяти форм
+// из docs/reviews/KILN-15-R1.md (без фикса: «return type mismatch: expected 'Any?', actual 'Unit'»).
+val effectReturnFixture = layout.projectDirectory.dir("../../fixtures/effect-return")
+val effectReturnOutput = layout.buildDirectory.dir("generated/effect-return-tests")
+val generateEffectReturnTestSources = tasks.register<GenerateContracts>("generateEffectReturnTestSources") {
+    inputs.files(fileTree(effectReturnFixture) { exclude("node_modules/**") })
+    inputs.files(compilerSources)
+    destination.set(effectReturnOutput)
+    commandLine("node", contractCompiler.file("bin/kiln.mjs").asFile, "build",
+        "--config", effectReturnFixture.file("kiln.config.json").asFile, "--target", "compose", "--out", effectReturnOutput.get().asFile)
+}
+
 val scenarioOutput = layout.buildDirectory.dir("generated/scenario-tests")
 val generateScenarioTestSources = tasks.register<GenerateContracts>("generateScenarioTestSources") {
     inputs.files(fileTree(uiFixture) { exclude("node_modules/**") })
@@ -172,6 +184,7 @@ androidComponents.onVariants { variant ->
     variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]?.sources?.kotlin?.let { kt ->
         kt.addGeneratedSourceDirectory(generateContractTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateUiTestSources, GenerateContracts::destination)
+        kt.addGeneratedSourceDirectory(generateEffectReturnTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateScenarioTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledParityTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateHomeTestSources, GenerateContracts::destination)
