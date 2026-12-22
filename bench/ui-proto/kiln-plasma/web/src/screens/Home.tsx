@@ -96,6 +96,7 @@ export function Home(props: HomeProps) {
   const { t } = useTranslation("home");
   const baseUrl = createMemo(() => props.baseUrl ?? "http://10.0.2.2:8765/");
   const [focusedId, setFocusedId] = createSignal("");
+  const [heroId, setHeroId] = createSignal("");
   const [row0LoadedIds, setRow0LoadedIds] = createSignal<string[]>([]);
   const [readyLogged, setReadyLogged] = createSignal(false);
   const [prevBackdrop, setPrevBackdrop] = createSignal("");
@@ -114,7 +115,7 @@ export function Home(props: HomeProps) {
   });
 
   const focusedItem = createMemo<FixtureItem | null>(() =>
-    findItemById(rows(), focusedId()),
+    findItemById(rows(), heroId()),
   );
 
   const currentBackdrop = createMemo(() => {
@@ -143,8 +144,14 @@ export function Home(props: HomeProps) {
     },
   );
 
+  /** Единственное место смены героя: на следующем этапе сюда добавят задержку 700 мс. */
+  function selectHero(itemId: string) {
+    setHeroId(itemId);
+  }
+
   function handleFocusCard(itemId: string) {
     setFocusedId(itemId);
+    selectHero(itemId);
     logFrame("UIPROTO", "FOCUS " + itemId);
   }
 

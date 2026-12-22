@@ -37,7 +37,7 @@
   height: 360px;
   object-fit: cover;
   opacity: 1;
-  transition: opacity 250ms ease 250ms;
+  transition: opacity 400ms linear;
 }
 
 .scrimLeft {
