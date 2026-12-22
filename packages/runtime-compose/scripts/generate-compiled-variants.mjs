@@ -26,6 +26,7 @@ function source(testCase) {
         `direction="horizontal" itemSize={60}>{(x) => <Box id={x()} class={s.${node.item}} />}</VirtualList>`;
     }
     const attributes = [`id="${node.id}"`, classes(node),
+      node.tag === "Input" ? `value=""` : "",
       node.title !== undefined ? "title={props.word}" : "",
       node.disabled ? "disabled={props.on}" : ""].filter(Boolean).join(" ");
     const children = node.tag === "Text" ? "{props.word}" : (node.children ?? []).map(place).join("");
@@ -42,7 +43,7 @@ function source(testCase) {
   };
   const root = element(testCase.root);
   const tsx = [
-    `import { Box, Button, Show, Text, VirtualList } from "@plasma-media/kiln";`,
+    `import { Box, Button, Input, Show, Text, VirtualList } from "@plasma-media/kiln";`,
     `import s from "./${name}.module.css";`,
     ...components,
     `export function ${name}(props: { on: boolean; word: string; items: string[] }) {`,
@@ -67,8 +68,41 @@ writeFileSync(join(work, "kiln.config.json"), JSON.stringify({
   version: 1, sourceRoot: "src", tsconfig: "tsconfig.json", outDir: "out",
 }));
 
+// State kept across variant changes has no Chromium reference: the browser never unmounts.
+const stateCase = {
+  name: "VariantStateKept",
+  css: `.wrap { position: relative; width: 300px; height: 200px; flex-direction: column; align-items: start }
+    .k { width: 80px; height: 40px } .moved { width: 80px; height: 40px } .box { flex-direction: column }
+    .gone { display: none }
+    @media (min-width: 600px) { .moved { position: absolute; right: 0; bottom: 0 } .wrap { flex-direction: row } }`,
+  tsx: `import { Box, Button, createSignal } from "@plasma-media/kiln";
+import s from "./VariantStateKept.module.css";
+function Moving() {
+  const [count, setCount] = createSignal(0);
+  return <Button id="moving" class={s.moved} title={String(count())} onClick={() => setCount(count() + 1)} />;
+}
+function Inside(props: { id: string }) {
+  const [count, setCount] = createSignal(0);
+  return <Button id={props.id} class={s.k} title={String(count())} onClick={() => setCount(count() + 1)} />;
+}
+export function VariantStateKept(props: { on: boolean; word: string; items: string[] }) {
+  const [own, setOwn] = createSignal(0);
+  return (
+    <Box class={s.wrap}>
+      <Moving />
+      <Inside id="turned" />
+      <Box class={[s.box, { [s.gone]: props.on }]}>
+        <Inside id="hidden" />
+        <Button id="parent" class={s.k} title={String(own())} onClick={() => setOwn(own() + 1)} />
+      </Box>
+    </Box>
+  );
+}
+`,
+};
+
 const sources = cases.map(source);
-for (const entry of sources) {
+for (const entry of [...sources, stateCase]) {
   writeFileSync(join(screens, `${entry.name}.tsx`), entry.tsx);
   writeFileSync(join(screens, `${entry.name}.module.css`), entry.css);
 }
@@ -92,6 +126,11 @@ const registry = [
     `kiln.generated.m_screens.m_${sources[i].name}_2e_tsx.Screen_${sources[i].name}(` +
     `on = on, word = "IIII", items = mutableListOf("i0", "i1", "i2")) },`),
   ")",
+  "",
+  "internal val compiledStateCase = CompiledVariantCase(\"state-kept\") { on ->",
+  "    kiln.generated.m_screens.m_VariantStateKept_2e_tsx.Screen_VariantStateKept(" +
+    "on = on, word = \"\", items = mutableListOf())",
+  "}",
   "",
 ];
 mkdirSync(join(outDir, "app/kiln/runtime"), { recursive: true });

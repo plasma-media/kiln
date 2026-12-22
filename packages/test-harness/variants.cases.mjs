@@ -77,6 +77,17 @@ export const cases = [
     probes: [["a", 1, 20], ["a", 50, 20], ["d", 50, 20]],
   },
   {
+    name: "hover-active-on-a-box-and-focus-on-an-input",
+    css: `${page} .k { width: 100px; height: 40px; background-color: #ff0000 } .k:hover { background-color: #00ff00 }
+      .k:active { background-color: #0000ff } .n { width: 100px; height: 40px; border: 4px solid #ff0000 }
+      .n:focus { border-color: #00ff00 }`,
+    root: box("page", "page", { children: [box("a", "k"), { tag: "Input", id: "n", classes: ["n"] }] }),
+    steps: [{ width: 960 }, { width: 960, hover: "a" }, { width: 960, press: "a" }, { width: 960, focus: "n" }, { width: 960 }],
+    probes: [["a", 50, 20], ["n", 1, 20]],
+    // KilnInput puts its testTag inside the padding, so only its pixels are compared.
+    skipRects: ["n"],
+  },
+  {
     name: "focus-visible-paint",
     css: `${page} .k { width: 100px; height: 40px; color: #ffffff; border: 2px solid #ffffff; border-radius: 4px;
         background-color: rgba(255, 0, 0, 0.5); margin-left: 20px; font-size: 20px }

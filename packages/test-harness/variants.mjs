@@ -10,6 +10,7 @@ const scale = 2;
 // The same reset as the DOM target (`ui-defaults.css`), for elements without authored styles.
 const reset = `html, body { margin: 0; padding: 0; background: #ffffff }
 :where(div, button) { display: flex; box-sizing: border-box; margin: 0; padding: 0; outline: none; font-family: Inter }
+:where(input) { box-sizing: border-box; margin: 0; padding: 0; border: none; outline: none; background: none }
 :where(p) { display: block; box-sizing: border-box; margin: 0; padding: 0; font-family: Inter }
 :where(button) { font: inherit; color: inherit; background: none; border: none; text-align: left; appearance: none }`;
 
@@ -24,6 +25,7 @@ function html(node) {
     const items = Array.from({ length: node.count }, (_, i) => `<div id="i${i}" class="${node.item}"></div>`).join("");
     return `<div id="${node.id}" class="${node.classes.join(" ")}" style="overflow: hidden">${items}</div>`;
   }
+  if (node.tag === "Input") return `<input id="${node.id}" class="${node.classes.join(" ")}">`;
   const tag = node.tag === "Button" ? "button" : node.tag === "Text" ? "p" : "div";
   const attributes = [`id="${node.id}"`, `class="${node.classes.join(" ")}"`,
     node.toggle ? `data-toggle="${node.toggle.join(" ")}"` : "",
