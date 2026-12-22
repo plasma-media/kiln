@@ -144,16 +144,20 @@ export function Home(props: HomeProps) {
     },
   );
 
-  /** Единственное место смены героя: на следующем этапе сюда добавят задержку 700 мс. */
-  function selectHero(itemId: string) {
-    setHeroId(itemId);
-  }
-
   function handleFocusCard(itemId: string) {
     setFocusedId(itemId);
-    selectHero(itemId);
     logFrame("UIPROTO", "FOCUS " + itemId);
   }
+
+  /** Единственное место смены героя: через 700 мс после фокуса; новый фокус отменяет предыдущий таймер. */
+  createEffect(
+    () => focusedId(),
+    (focused) => {
+      if (focused.length === 0) return () => {};
+      const id = setTimeout(() => setHeroId(focused), 700);
+      return () => clearTimeout(id);
+    },
+  );
 
   function handleRow0PosterLoaded(itemId: string) {
     setRow0LoadedIds((prev) => (prev.includes(itemId) ? prev : [...prev, itemId]));
