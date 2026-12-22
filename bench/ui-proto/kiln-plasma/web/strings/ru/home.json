@@ -1,0 +1,14 @@
+{
+  "loading": "Загрузка…",
+  "error": "Ошибка загрузки: {{message}}",
+  "retry": "Повторить",
+  "meta": "{{year}} · рейтинг {{rating}}",
+  "rail": {
+    "home": "Главная",
+    "catalog": "Каталог",
+    "search": "Поиск",
+    "favorites": "Избранное",
+    "history": "История",
+    "settings": "Настройки"
+  }
+}

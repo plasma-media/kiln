@@ -1,0 +1,11 @@
+{
+  "tokens": "web/theme.json",
+  "contractsPackage": "kiln.generated.proto",
+  "sourceRoot": "web/src",
+  "routeRoot": "web/src/routes",
+  "translations": {
+    "root": "web/strings",
+    "locales": ["ru"]
+  },
+  "tsconfig": "web/tsconfig.json"
+}
