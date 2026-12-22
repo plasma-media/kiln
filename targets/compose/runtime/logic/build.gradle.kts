@@ -31,6 +31,8 @@ val generateLogicDiffSources = tasks.register<GenerateLogicDiff>("generateLogicD
         fileTree("../../../../conformance/logic"),
         fileTree("../../../../targets/web/runtime/src"),
         file("../../../../targets/web/runtime/package.json"),
+        fileTree("../../../../targets/compose/emit"),
+        fileTree("../../../../targets/web/emit"),
         file("../../../../package.json"),
         file("../../../../pnpm-lock.yaml"),
     )
