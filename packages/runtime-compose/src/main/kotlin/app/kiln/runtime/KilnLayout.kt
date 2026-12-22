@@ -52,8 +52,15 @@ class LayoutNode(
  */
 @Composable
 fun KilnLayout(root: LayoutNode, modifier: Modifier = Modifier) {
-    val direction = LocalLayoutDirection.current
     val textEnv = rememberKilnTextEnvironment()
+    CompositionLocalProvider(LocalKilnTextEnvironment provides textEnv) {
+        KilnLayoutTree(root, modifier, textEnv)
+    }
+}
+
+@Composable
+private fun KilnLayoutTree(root: LayoutNode, modifier: Modifier, textEnv: KilnTextEnvironment) {
+    val direction = LocalLayoutDirection.current
     val preparedRoot = prepareText(root, direction, textEnv)
     val nodes = paintOrder(preparedRoot, direction)
     SubcomposeLayout(modifier = modifier) { constraints ->

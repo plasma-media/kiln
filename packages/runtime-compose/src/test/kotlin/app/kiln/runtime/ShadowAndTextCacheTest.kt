@@ -183,4 +183,24 @@ class ShadowAndTextCacheTest {
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(64))
         shadowOf(Looper.getMainLooper()).idle()
     }
+
+    @Test
+    fun nestedLayoutsShareTextEnvironmentWithTheSameComposeLocals() {
+        KilnTextStats.reset()
+        Robolectric.buildActivity(ComponentActivity::class.java).use { controller ->
+            val activity = controller.setup().get()
+            val view = ComposeView(activity)
+            view.setContent {
+                val cards = (1..5).map { index ->
+                    LayoutNode("slot-$index", LayoutStyle(width = LayoutLength(120.0), height = LayoutLength(32.0))) {
+                        KilnLayout(LayoutNode("card-$index", text = KilnText("Card $index", size = 16f)))
+                    }
+                }
+                KilnLayout(LayoutNode("root", style = LayoutStyle(direction = FlexDirection.Column), children = cards))
+            }
+            activity.setContentView(view)
+            drawFrame(view)
+            assertEquals(1, KilnTextStats.environmentsCreated)
+        }
+    }
 }
