@@ -55,6 +55,8 @@ export interface ParentLayoutContext {
   parentPad: [number, number, number, number];
   /** True for the single growing child with max-main in a Rule A Row/Column. */
   singleFlexMax: boolean;
+  /** The children statically fit the main size, so none of them shrinks. */
+  mainFits?: boolean;
 }
 
 export interface FlowChildSummary {
@@ -128,7 +130,7 @@ export function staticChildOuter(
   const edge = resolveStaticEdgeSum(cv, containerW, isRow);
   if (edge === null && cv.boxSizing === "content-box") return null;
   const outer = cv.boxSizing === "content-box" ? Math.max(0, resolved) + edge! : Math.max(resolved, edge ?? resolved);
-  return outer + Math.max(0, m0) + Math.max(0, m1);
+  return outer + m0 + m1;
 }
 
 /**

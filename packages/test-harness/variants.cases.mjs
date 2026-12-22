@@ -467,6 +467,9 @@ export const cases = [
   overlap("mixed-signs", ".n { margin-left: -20px; margin-right: 10px }", triple(), [["c", 1, 1], ["e", 1, 1]]),
   overlap("gap", ".row { gap: 12px } .n { margin-left: -20px }", triple(), [["c", 1, 1], ["e", 1, 1]]),
   overlap("in-flexbox", ".row { flex-wrap: wrap; align-content: flex-start } .n { margin-left: -20px }", triple(), [["c", 1, 1], ["e", 1, 1]]),
+  // A FlexBox whose content fits: no item shrinks, so the size is still the given one.
+  overlap("in-fitting-flexbox", ".row { gap: 10px; justify-content: space-between } .w { width: 100px; height: 40px; margin-left: -20px }",
+    [box("a", ["p", "r"]), box("c", ["w", "g"]), box("e", ["p", "b"])], [["c", 1, 1], ["e", 1, 1]]),
   overlap("beside-growing", ".a { flex: 1 } .n { margin-left: -20px }",
     [box("a", ["a", "r"]), box("c", ["m", "g", "n"]), box("e", ["p", "b"])], [["c", 1, 1], ["e", 1, 1]]),
   overlap("by-media", "@media (min-width: 600px) { .n { margin-left: -20px } }", triple(), [], { steps: widths }),

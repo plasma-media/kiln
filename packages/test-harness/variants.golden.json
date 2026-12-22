@@ -8030,6 +8030,69 @@
     }
    ]
   },
+  "negative-margin-in-fitting-flexbox": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "row": [
+       0,
+       0,
+       300,
+       100
+      ],
+      "a": [
+       0,
+       0,
+       60,
+       40
+      ],
+      "c": [
+       90,
+       0,
+       100,
+       40
+      ],
+      "e": [
+       240,
+       0,
+       60,
+       40
+      ]
+     },
+     "hidden": [],
+     "points": [
+      [
+       91,
+       1
+      ],
+      [
+       241,
+       1
+      ]
+     ],
+     "pixels": [
+      [
+       0,
+       255,
+       0
+      ],
+      [
+       0,
+       0,
+       255
+      ]
+     ],
+     "regions": [],
+     "inks": []
+    }
+   ]
+  },
   "negative-margin-beside-growing": {
    "originsOnly": [],
    "skipRects": [],

@@ -217,7 +217,8 @@ function overlapping(s: ResolvedElementStyle, ctx: ParentLayoutContext, axis: Ax
   if (size === null || size.includes(".kiln")) return null;
   const definite = (ctx.isRow ? ctx.basisWExpr : ctx.basisHExpr) !== null;
   const flexes = s.grow > 0 || Boolean(s.dyn?.["flex-grow"]) ||
-    (ctx.kind === "flexbox" && !ctx.wraps && definite && (s.shrink > 0 || Boolean(s.dyn?.["flex-shrink"])));
+    (ctx.kind === "flexbox" && !ctx.wraps && definite && !ctx.mainFits &&
+      (s.shrink > 0 || Boolean(s.dyn?.["flex-shrink"])));
   if (main && flexes) return null;
   const [dimension, near, far] = axis === "h"
     ? ["Width", "AbsoluteAlignment.Left", "AbsoluteAlignment.Right"] : ["Height", "Alignment.Top", "Alignment.Bottom"];
@@ -2370,6 +2371,8 @@ export function emitComposeUi(
             const childBasisWExpr = dims.ownBasisWExpr ?? bwcW;
             const childBasisHExpr = dims.ownBasisHExpr ?? bwcH;
             const childKind = kind === "absolute" ? "box" : kind;
+            const main = s.direction === "row" ? dims.ownStaticW : dims.ownStaticH;
+            const content = main === null ? null : staticContentMain([s], plan.flowSummaries, main, dims.ownStaticW);
             return {
               kind: childKind,
               isRow: s.direction === "row",
@@ -2388,6 +2391,7 @@ export function emitComposeUi(
               parentPad: [0, 1, 2, 3].map(i => resolveStaticLength(s.padding[i], ctx.staticW) ?? 0) as
                 [number, number, number, number],
               singleFlexMax,
+              mainFits: content !== null && content <= main! + 1e-6,
             };
           };
           const decisionTree = variants.decide((s, world) => JSON.stringify(at(s, world)));
