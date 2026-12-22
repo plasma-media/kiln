@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
-import { cascade, compileCss, emitCss, motion, readTheme } from "../src/index.ts";
+import { cascade, compileCss, defaultTheme, emitCss, motion, readTheme } from "../src/index.ts";
 
 const fixtures = new URL("../../../spec/css/fixtures/", import.meta.url);
 const cssValues = (values: Record<string, { css: string }>) =>
@@ -154,5 +154,35 @@ test("infinite leaving animation can be cancelled in :leaving and points to infi
     args: { property: "animation-iteration-count", reason: "infinite-leaving" },
     line: 3,
     column: 33,
+  }]);
+});
+
+test("defaultTheme exposes Plasma home palette tokens for var(--...) checks", () => {
+  const source = `
+    .panel { background-color: var(--surface1); border-color: var(--stroke); color: var(--text-secondary); }
+    .skeleton { background-color: var(--surface2); border-color: var(--stroke-strong); color: var(--text-tertiary); }
+    .status { color: var(--warning); background-color: var(--danger); }
+    .imdb { background-color: var(--imdb-bg); color: var(--imdb-text); }
+    .tmdb { background-color: var(--tmdb-bg); color: var(--tmdb-text); }
+    .rating { background-color: var(--rating-badge-bg); }
+    .track { background-color: var(--progress-track); color: var(--badge-backdrop); }
+    .scrim {
+      background-image: linear-gradient(90deg, var(--bg), var(--scrim-strong), var(--scrim-medium), var(--scrim-soft), var(--scrim-clear));
+      border-color: var(--scrim-rail-expanded);
+      color: var(--scrim-rail-mid);
+    }`;
+  const { ir, diagnostics } = compileCss([{ file: "home.module.css", source }], defaultTheme);
+  assert.deepEqual(diagnostics, []);
+  const [module] = ir.modules;
+  assert.equal(cascade(module, { classes: ["panel"] })["background-color"].css, "#121219");
+  assert.equal(cascade(module, { classes: ["skeleton"] })["background-color"].css, "#1a1a23");
+  assert.equal(cascade(module, { classes: ["status"] }).color.css, "#ffb547");
+  assert.equal(cascade(module, { classes: ["imdb"] })["background-color"].css, "#f5c518");
+  assert.equal(cascade(module, { classes: ["tmdb"] })["background-color"].css, "#01b4e4");
+
+  const unknown = compileCss([{ file: "bad.module.css", source: ".x { color: var(--unknown-home-token); }" }], defaultTheme);
+  assert.deepEqual(unknown.diagnostics.map(({ code, args }) => ({ code, args })), [{
+    code: "KCSS0006",
+    args: { token: "--unknown-home-token" },
   }]);
 });
