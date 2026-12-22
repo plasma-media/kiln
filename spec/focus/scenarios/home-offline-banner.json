@@ -1,0 +1,105 @@
+{
+  "version": 2,
+  "id": "home-offline-banner",
+  "description": "Баннер оффлайна над рядами главной: Up переходит на «Повторить», OK активирует, Left ведёт в rail, пустой ряд ниже пропускается.",
+  "sources": [
+    "../../../docs/design/plasma-design-system.md#81-главная",
+    "plasma-tv:docs/design/design/screens/state-home-offline.html"
+  ],
+  "screen": {
+    "units": "dp",
+    "geometry": "Состояние «Нет интернета» (ДС §8.1): баннер в зоне y=28..150 dp, ряд «Продолжить» на y=182 dp, пустой ряд «Популярные фильмы» ниже.",
+    "zones": {
+      "rail": {
+        "route": "home",
+        "scope": "page",
+        "kind": "rail",
+        "targets": ["home/rail/home/button"],
+        "edges": { "right": "continue_watching" }
+      },
+      "offline_banner": {
+        "route": "home",
+        "scope": "page",
+        "kind": "shelf",
+        "targets": ["home/offline_banner/retry/button"],
+        "edges": { "left": "rail", "down": "continue_watching" }
+      },
+      "continue_watching": {
+        "route": "home",
+        "scope": "page",
+        "kind": "shelf",
+        "targets": [
+          "home/continue_watching/a/poster",
+          "home/continue_watching/b/poster"
+        ],
+        "edges": { "left": "rail", "up": "offline_banner", "down": "popular_movies" }
+      },
+      "popular_movies": {
+        "route": "home",
+        "scope": "page",
+        "kind": "shelf",
+        "targets": ["home/popular_movies/m1/poster"],
+        "edges": { "left": "rail", "up": "continue_watching" }
+      }
+    },
+    "targets": [
+      { "id": "home/rail/home/button", "route": "home", "zone": "rail", "key": "home", "control": "button", "rect": [0, 28, 72, 40] },
+      { "id": "home/offline_banner/retry/button", "route": "home", "zone": "offline_banner", "key": "retry", "control": "button", "rect": [752, 62, 160, 44] },
+      { "id": "home/continue_watching/a/poster", "route": "home", "zone": "continue_watching", "key": "a", "control": "poster", "rect": [112, 182, 216, 122] },
+      { "id": "home/continue_watching/b/poster", "route": "home", "zone": "continue_watching", "key": "b", "control": "poster", "rect": [346, 182, 216, 122] },
+      { "id": "home/popular_movies/m1/poster", "route": "home", "zone": "popular_movies", "key": "m1", "control": "poster", "rect": [112, 360, 112, 168], "initiallyMounted": false }
+    ]
+  },
+  "initial": {
+    "focus": "home/continue_watching/a/poster",
+    "modality": "dpad",
+    "focusVisible": true,
+    "scope": "page",
+    "revision": 0,
+    "visibleRows": ["offline_banner", "continue_watching", "popular_movies"],
+    "actions": []
+  },
+  "steps": [
+    {
+      "event": {
+        "type": "snapshot",
+        "revision": 1,
+        "rows": {
+          "offline_banner": ["home/offline_banner/retry/button"],
+          "continue_watching": ["home/continue_watching/a/poster", "home/continue_watching/b/poster"],
+          "popular_movies": []
+        },
+        "rowOrder": ["offline_banner", "continue_watching", "popular_movies"]
+      },
+      "expect": { "focus": "home/continue_watching/a/poster", "modality": "dpad", "focusVisible": true, "scope": "page", "revision": 1 }
+    },
+    {
+      "event": { "type": "arrow", "direction": "down" },
+      "expect": { "focus": "home/continue_watching/a/poster", "modality": "dpad", "focusVisible": true, "scope": "page" }
+    },
+    {
+      "event": { "type": "arrow", "direction": "up" },
+      "expect": { "focus": "home/offline_banner/retry/button", "modality": "dpad", "focusVisible": true, "scope": "page" }
+    },
+    {
+      "event": { "type": "okDown" },
+      "expect": { "focus": "home/offline_banner/retry/button", "modality": "dpad", "focusVisible": true, "scope": "page", "active": "home/offline_banner/retry/button", "actions": [] }
+    },
+    {
+      "event": { "type": "okUp" },
+      "expect": { "focus": "home/offline_banner/retry/button", "modality": "dpad", "focusVisible": true, "scope": "page", "active": null, "actions": ["home/offline_banner/retry/button"] }
+    },
+    {
+      "event": { "type": "arrow", "direction": "left" },
+      "expect": { "focus": "home/rail/home/button", "modality": "dpad", "focusVisible": true, "scope": "page" }
+    },
+    {
+      "event": { "type": "arrow", "direction": "right" },
+      "expect": { "focus": "home/offline_banner/retry/button", "modality": "dpad", "focusVisible": true, "scope": "page" }
+    },
+    {
+      "event": { "type": "arrow", "direction": "down" },
+      "expect": { "focus": "home/continue_watching/a/poster", "modality": "dpad", "focusVisible": true, "scope": "page" }
+    }
+  ]
+}

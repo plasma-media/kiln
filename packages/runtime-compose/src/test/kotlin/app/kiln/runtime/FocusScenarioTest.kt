@@ -64,7 +64,10 @@ class FocusScenarioTest {
         }
         private val targets = records.mapValues { (id, record) ->
             val rect = record.getJSONArray("rect").numbers()
-            FocusTarget(id, record.getString("zone"), rect[0] + rect[2] / 2, record.optBoolean("disabled"), centerY = rect[1] + rect[3] / 2)
+            FocusTarget(
+                id, record.getString("zone"), rect[0] + rect[2] / 2, record.optBoolean("disabled"),
+                centerY = rect[1] + rect[3] / 2, activatable = record.optBoolean("activatable", true),
+            )
         }
         private val mounted = mutableStateMapOf<String, Boolean>()
         private val rects = mutableMapOf<String, List<Double>>()
@@ -240,6 +243,7 @@ class FocusScenarioTest {
                 "pointerDown" -> focus.press(target, FocusModality.Pointer)
                 "touchDown" -> touch(target!!, MotionEvent.ACTION_DOWN)
                 "touchUp" -> touch(target!!, MotionEvent.ACTION_UP)
+                "touchCancel" -> touch(target!!, MotionEvent.ACTION_CANCEL)
                 "targetState" -> focus.updateTarget(targets.getValue(target!!).copy(leaving = event.getBoolean("leaving")))
                 "navigate" -> {
                     history += Triple(focus.route, focus.focus, focus.modality)

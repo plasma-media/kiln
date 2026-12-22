@@ -172,6 +172,9 @@
               },
               "disabled": {
                 "type": "boolean"
+              },
+              "activatable": {
+                "type": "boolean"
               }
             },
             "additionalProperties": false
@@ -483,6 +486,23 @@
                 "properties": {
                   "type": {
                     "const": "touchUp"
+                  },
+                  "target": {
+                    "type": "string",
+                    "pattern": "^[^/]+/[^/]+/[^/]+/[^/]+$"
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type",
+                  "target"
+                ],
+                "properties": {
+                  "type": {
+                    "const": "touchCancel"
                   },
                   "target": {
                     "type": "string",
