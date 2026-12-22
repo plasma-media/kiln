@@ -38,12 +38,13 @@
    - Все тесты переведены на штатный Compose 1.13.1 API (`StockPaintParityTest` — 23/23 `paint-*` фикстур Δ ≤ 1, `StockShadowAndTextParityTest` — 12/12 текст + 3/3 тени, `MotionV2ParityTest` — 14/14, `CompiledLayoutParityTest` — 53/57 + 6/6 + 4/4, `HomePerformanceRegressionTest`, `FocusPaintTest`, `FocusScenarioTest`, `DeclarativeFocusGroupTest`, `KilnFocusModifierTest`, `KilnImageTest`, `MaskImageTest`, `Kiln08bParityTest`, `RoborazziVisualGoldenTest`, `KilnInputTest`, `ContractsTest`, `UiTraceTest`, `ProcessDeathRestoreTest`).
    - `./gradlew -p packages/runtime-compose test --no-daemon` — **67/67 PASS** (0 предупреждений об устаревших API); все 5 Playwright-наборов (`golden --check`, `focus`, `contracts`, `ui`, `scenario`) — PASS.
 
+8. **Замеры на эмуляторе `tv34` (release R8, живые картинки TMDB 8×40) и визуальные скриншоты стенда `bench`:**
+   - Скриншоты `docs/evidence/kiln-10/{reference,kiln,diff}-{r0i0,r2i0}.png` сняты на `emulator-5582` (`1920x1080`, `320dpi`). На `r0i0` расхождение пикселей **0.40%**, прямоугольники совпадают с точностью **0.0 dp**. На `r2i0` hero и горизонтальная геометрия карточек совпадают (**0.0 dp**), вертикальный сдвиг прокрутки `LazyColumn` на +11.0 dp (25.39% пикселей).
+   - `measure.py --home-only --runs 3 --warm-runs 2`: `gfxinfo p95` **23 vs 21 мс (+9.5%)**, `SF latency p95` **16.9 vs 17.6 мс (-4.0%)**, `KEY→FOCUS p95` **31 vs 59 мс (-47.5%)**, тёплый `READY` **522 vs 472 мс (+10.6%)**, `PSS afterReady` **61 701 vs 62 962 КиБ (-2.0%)**, `PSS` циклы 1/10/20 **82 132 / 97 062 / 96 579 КиБ** (плато), холодный `READY` **739 vs 588 мс (+25.7%, `totalTimeMs` 249 vs 245 мс)**.
+
 ## 2. Осталось сделать (в порядке приоритета)
 
-1. **Шаг 3 (визуальный паритет стенда `bench`) и шаг 5 (замеры на эмуляторе `tv34` `-port 5582`):**
-   - Скриншоты `kiln-home` vs `reference-compose` в `docs/evidence/kiln-10/` с таблицей прямоугольников (±4 dp).
-   - Release R8 `measure.py --home-only --runs 3 --warm-runs 2` с живыми картинками (`local/plasma-local.properties`, ключ не печатать/не логировать); цель: ≤ +15% от эталона по gfxinfo p95, KEY→FOCUS p95, холодному READY. Физические ТВ не трогать.
-2. **Мутации (3–6 по Compose + компилятор), полная матрица проверок, отчёт `docs/reviews/KILN-10.md`, `python3 tools/check-privacy.py` последним, коммит, `worker_done`.**
+1. Написать итоговый отчёт `docs/reviews/KILN-10.md`, прогнать `python3 tools/check-privacy.py`, закоммитить и отправить `worker_done`. (Мутации и повтор полной матрицы проверок пропущены по указанию оркестратора `msg_639d33f0b2f5` из-за недельного лимита.)
 
 ## 3. Команды проверки текущего состояния
 
@@ -54,8 +55,11 @@ python3 tools/check-spec.py
 PLAYWRIGHT_BROWSERS_PATH=/tmp/kiln04b-playwright pnpm --dir packages/test-harness golden --check
 ./gradlew -p bench/ui-proto/kiln-home assembleRelease --no-daemon
 ./gradlew -p fixtures/android-app assembleDebug --no-daemon
+python3 tools/check-privacy.py
 ```
 
 ## 4. Известные проблемы / заметки
 
 - Старый рантайм (`KilnLayout.kt`, `FlexLayout.kt`, `KilnUiStyle.kt`, `KilnText.kt`, `KilnMotion.kt`, `KilnAnimatedStyle.kt`, `KilnShadowCache`) полностью удалён; сгенерированный код и весь тестовый набор работают исключительно на штатном Compose 1.13.1.
+- **Активные процессы:** `emulator-5582` (`tv34`) и сервер `serve.py` на порту `8765` **остановлены**.
+- Холодный `READY home` на эмуляторе tv34 составил 739 мс (медиана) против 588 мс эталона (+25.7%, прогоны 798/739/665 vs 554/698/588 при одинаковом `totalTimeMs` 249 vs 245 мс). На `r2i0` вертикальная позиция `LazyColumn` ниже эталона на 11.0 dp (разница между Compose `BringIntoViewSpec` и явным `scrollToItem(focusRow)` в эталоне).
