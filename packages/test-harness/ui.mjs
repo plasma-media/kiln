@@ -17,7 +17,12 @@ try {
   const page = await browser.newPage();
   page.setDefaultTimeout(5000);
   const errors = [];
+  const strictWarnings = [];
   page.on("pageerror", error => errors.push(error.message));
+  page.on("console", msg => {
+    const text = msg.text();
+    if (text.includes("STRICT_READ_UNTRACKED")) strictWarnings.push(text);
+  });
   await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}`);
   const entries = () => page.evaluate(() => window.kilnUiEntries);
   const trace = async (name, length) => {
@@ -134,6 +139,28 @@ try {
   assert.ok(matches.some(position => position.originalSource?.endsWith("Home.tsx") &&
     !position.originalSource.includes("screens/screens/") &&
     position.originalLine === sourceRow && sourceColumns.has(position.originalColumn)));
+  // Migrated KILN-08b-R1 DOM review probes (R1, R2 nested row Back, R3, R5b, R6, R7).
+  await page.reload();
+  await trace("initial", 1);
+  const probes = await page.evaluate(async () => {
+    window.kilnUiDispose();
+    return await window.kilnUiRunReviewProbes();
+  });
+  assert.deepEqual(probes.loading, { cleaned: 0, sameNode: true, focused: true });
+  assert.equal(probes.loadingCleanedAfterDispose, 1);
+  assert.equal(probes.errored, "boom");
+  assert.equal(probes.virtualWidth, 100);
+  assert.equal(probes.layout.width, 200);
+  assert.equal(probes.layout.scrollWidth, 2000);
+  assert.deepEqual(probes.layout.keys, ["0", "1"]);
+  assert.equal(probes.requestedScroll, 900);
+  assert.deepEqual(probes.retained, { sameNode: true, scroll: 900, offset: 0 });
+  assert.equal(probes.nestedRestore.rowRestored, true);
+  assert.equal(probes.nestedRestore.itemRestored, true);
+  assert.equal(probes.nestedActive, "r2-c4");
+  assert.deepEqual(probes.query, { requests: ["ru", "en"], aborted: ["ru", "en"] });
+
+  assert.deepEqual(strictWarnings, [], `Unexpected STRICT_READ_UNTRACKED: ${strictWarnings.join("; ")}`);
   assert.deepEqual(errors, []);
   console.log("UI trace: DOM equals shared fixture");
 } finally {

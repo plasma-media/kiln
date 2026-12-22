@@ -16,13 +16,13 @@ var _tmpl$ = /* @__PURE__ */ _$template(`<div>`);
 var _tmpl$2 = /* @__PURE__ */ _$template(`<img>`);
 var _tmpl$3 = /* @__PURE__ */ _$template(`<button>`);
 var _tmpl$4 = /* @__PURE__ */ _$template(`<input>`);
-var _tmpl$5 = /* @__PURE__ */ _$template(`<div data-kiln-ui=virtual-list style=display:flex>`);
+var _tmpl$5 = /* @__PURE__ */ _$template(`<div data-kiln-ui=virtual-list style=position:relative;display:flex>`);
 var _tmpl$6 = /* @__PURE__ */ _$template(`<div data-kiln-spacer=before>`);
 var _tmpl$7 = /* @__PURE__ */ _$template(`<div data-kiln-spacer=after>`);
 import "./ui-defaults.css";
 import { Errored as SolidErrored, For as SolidFor, Show, createEffect, createMemo, createSignal, omit, onCleanup, untrack } from "solid-js";
 import { Dynamic } from "@solidjs/web";
-import { VirtualListEngine, createKilnInfiniteQuerySubscription, createKilnQuerySubscription, getKilnActiveRouter } from "@plasma-media/kiln-runtime-web";
+import { VirtualListEngine, createKilnInfiniteQuerySubscription, createKilnQuerySubscription, getKilnActiveRouter, registerDomVirtualList } from "@plasma-media/kiln-runtime-web";
 export function Box(props) {
 	var _el$ = _tmpl$();
 	_$spread(_el$, [{ "data-kiln-ui": "box" }, props], false);
@@ -121,8 +121,8 @@ export function Scroll(props) {
 		},
 		{ get style() {
 			return {
-				overflowX: props.direction === "horizontal" ? "auto" : "hidden",
-				overflowY: props.direction === "horizontal" ? "hidden" : "auto"
+				"overflow-x": props.direction === "horizontal" ? "auto" : "hidden",
+				"overflow-y": props.direction === "horizontal" ? "hidden" : "auto"
 			};
 		} }
 	], false);
@@ -188,24 +188,25 @@ export function For(props) {
 }
 export function Loading(props) {
 	let hasLoaded = false;
-	let lastView = null;
+	const showContent = createMemo(() => {
+		if (!props.when) {
+			hasLoaded = true;
+			return true;
+		}
+		return props.keepPrevious !== false && hasLoaded;
+	});
 	onCleanup(() => {
 		hasLoaded = false;
-		lastView = null;
 	});
 	return _$createComponent(Show, {
 		get when() {
-			return !props.when;
+			return showContent();
 		},
 		get fallback() {
-			return _$memo(() => {
-				return !!(props.keepPrevious !== false && hasLoaded);
-			})() ? lastView : props.fallback;
+			return props.fallback;
 		},
-		children: () => {
-			hasLoaded = true;
-			lastView = props.children;
-			return lastView;
+		get children() {
+			return props.children;
 		}
 	});
 }
@@ -213,6 +214,9 @@ export function Errored(props) {
 	const [dismissed, setDismissed] = createSignal(null);
 	const [epoch, setEpoch] = createSignal(0);
 	const renderFallback = (message, reset) => typeof props.fallback === "function" ? props.fallback(message, reset) : props.fallback;
+	createEffect(() => props.error, (err) => {
+		if (!err) setDismissed(null);
+	});
 	const activePropError = createMemo(() => {
 		const err = props.error;
 		if (!err) return null;
@@ -242,21 +246,25 @@ export function Errored(props) {
 				}
 			});
 		},
-		children: (err) => renderFallback(err(), () => {
-			setDismissed(err());
-			setEpoch((n) => n + 1);
-			props.onReset?.();
-		})
+		children: (err) => {
+			const message = untrack(err);
+			return renderFallback(message, () => {
+				setDismissed(message);
+				setEpoch((n) => n + 1);
+				props.onReset?.();
+			});
+		}
 	});
 }
 export function VirtualList(props) {
 	const horizontal = untrack(() => props.direction === "horizontal");
+	const fixedItemSize = untrack(() => props.itemSize && props.itemSize > 0 ? props.itemSize : undefined);
 	const engine = new VirtualListEngine({
 		items: untrack(() => props.items ?? []),
 		keyed: untrack(() => props.keyed),
 		contentType: untrack(() => props.contentType),
 		direction: untrack(() => props.direction),
-		itemSize: untrack(() => props.itemSize),
+		itemSize: fixedItemSize,
 		estimatedItemSize: untrack(() => props.estimatedItemSize),
 		overscan: untrack(() => props.overscan),
 		viewportSize: 600
@@ -265,72 +273,156 @@ export function VirtualList(props) {
 	let container;
 	let reachEndForSize = -1;
 	let detachContainer;
+	let unregisterList;
+	let restoredRouteId = null;
 	const itemObservers = new Set();
 	onCleanup(() => {
 		detachContainer?.();
+		unregisterList?.();
 		for (const ro of itemObservers) ro.disconnect();
 		itemObservers.clear();
 	});
 	const bump = () => setVersion((v) => v + 1);
+	const applyScrollOffset = (offset) => {
+		if (!container) return;
+		if (horizontal) container.scrollLeft = offset;
+		else container.scrollTop = offset;
+	};
+	const focusItemByKey = (targetKey) => {
+		if (!container) return null;
+		const snapNow = engine.snapshot();
+		const keys = snapNow.mountedKeys;
+		const resolvedKey = keys.includes(targetKey) ? targetKey : keys[0] ?? null;
+		if (!resolvedKey) return null;
+		const direct = document.getElementById(resolvedKey);
+		if (direct && container.contains(direct) && typeof direct.focus === "function") {
+			direct.focus();
+			return resolvedKey;
+		}
+		const wrapper = container.querySelector(`[data-kiln-item-key="${CSS.escape(resolvedKey)}"]`);
+		const target = wrapper?.querySelector("button, input, a, [tabindex]") ?? wrapper;
+		if (target && typeof target.focus === "function") {
+			target.focus();
+			return resolvedKey;
+		}
+		return null;
+	};
+	const tryRestoreFocus = () => {
+		const router = getKilnActiveRouter();
+		const entry = router?.current;
+		const targetFocus = entry?.context.focusKey;
+		if (!entry || !targetFocus || restoredRouteId === entry.id || !container) return;
+		const anchor = untrack(() => props.anchorKey) ?? targetFocus;
+		const offset = engine.scrollToKey(String(anchor));
+		if (offset !== null) {
+			applyScrollOffset(offset);
+			bump();
+		}
+		if (engine.snapshot().mountedKeys.length === 0) return;
+		restoredRouteId = entry.id;
+		queueMicrotask(() => {
+			if (!container?.isConnected) return;
+			if (document.activeElement && container.contains(document.activeElement)) return;
+			focusItemByKey(String(targetFocus));
+		});
+	};
 	createEffect(() => props.items, (items) => {
 		engine.setItems(items ?? []);
-		if (container) {
-			const snap = engine.snapshot();
-			if (horizontal) container.scrollLeft = snap.scrollOffset;
-			else container.scrollTop = snap.scrollOffset;
-		}
+		applyScrollOffset(engine.snapshot().scrollOffset);
 		bump();
+		tryRestoreFocus();
 	});
 	const snap = createMemo(() => {
 		version();
 		return engine.snapshot();
 	});
-	createEffect(() => snap(), (current) => {
-		if (current.anchorKey !== null) props.onAnchorChange?.(current.anchorKey, current.anchorOffset);
-		props.onVisibleKeys?.(current.mountedKeys);
-		const total = (props.items ?? []).length;
-		const prefetch = Math.max(1, props.prefetch ?? props.overscan ?? 2);
-		if (total > 0 && current.endIndex >= total - 1 - prefetch && reachEndForSize !== total) {
-			reachEndForSize = total;
-			props.onReachEnd?.();
-		}
+	createEffect(() => ({
+		current: snap(),
+		total: (props.items ?? []).length,
+		prefetch: Math.max(1, props.prefetch ?? props.overscan ?? 2)
+	}), ({ current, total, prefetch }) => {
+		untrack(() => {
+			if (current.anchorKey !== null) props.onAnchorChange?.(current.anchorKey, current.anchorOffset);
+			props.onVisibleKeys?.(current.mountedKeys);
+			if (total > 0 && current.endIndex >= total - 1 - prefetch && reachEndForSize !== total) {
+				reachEndForSize = total;
+				props.onReachEnd?.();
+			}
+		});
 	});
 	const mount = (el) => {
 		detachContainer?.();
+		unregisterList?.();
 		container = el;
+		const listId = untrack(() => props.id);
+		if (listId) {
+			unregisterList = registerDomVirtualList(listId, {
+				scrollToKey(key) {
+					const offset = engine.scrollToKey(String(key));
+					if (offset === null) return false;
+					engine.setFocusRetention(String(key), String(key));
+					applyScrollOffset(offset);
+					bump();
+					return true;
+				},
+				focusKey(key) {
+					return focusItemByKey(String(key));
+				},
+				getKeys() {
+					return engine.snapshot().mountedKeys;
+				}
+			});
+		}
 		const updateViewport = () => {
 			const size = horizontal ? el.clientWidth : el.clientHeight;
 			if (size > 0) {
 				const font = getComputedStyle(el).fontSize || "16px";
 				engine.setViewport(size, `${el.clientWidth}x${el.clientHeight}@${font}`);
-				if (props.anchorKey !== undefined) {
-					const offset = engine.scrollToKey(String(props.anchorKey));
-					if (offset !== null) {
-						if (horizontal) el.scrollLeft = offset;
-						else el.scrollTop = offset;
-					}
+				const anchor = untrack(() => props.anchorKey);
+				if (anchor !== undefined) {
+					const offset = engine.scrollToKey(String(anchor));
+					if (offset !== null) applyScrollOffset(offset);
+				} else {
+					applyScrollOffset(engine.snapshot().scrollOffset);
 				}
 				bump();
+				tryRestoreFocus();
 			}
 		};
 		const onScroll = () => {
 			engine.setScrollOffset(horizontal ? el.scrollLeft : el.scrollTop);
 			bump();
 		};
+		const onFocusIn = (event) => {
+			const target = event.target?.closest?.("[data-kiln-item-key]");
+			if (target && el.contains(target)) {
+				engine.setFocusRetention(target.dataset.kilnItemKey ?? null);
+			}
+		};
+		const onFocusOut = (event) => {
+			if (event.relatedTarget && !el.contains(event.relatedTarget)) {
+				engine.setFocusRetention(null, null);
+				bump();
+			}
+		};
 		el.addEventListener("scroll", onScroll, { passive: true });
+		el.addEventListener("focusin", onFocusIn);
+		el.addEventListener("focusout", onFocusOut);
 		const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(updateViewport) : null;
 		ro?.observe(el);
 		updateViewport();
 		detachContainer = () => {
 			el.removeEventListener("scroll", onScroll);
+			el.removeEventListener("focusin", onFocusIn);
+			el.removeEventListener("focusout", onFocusOut);
 			ro?.disconnect();
 		};
 	};
 	const slot = untrack(() => props.children);
 	var _el$8 = _tmpl$5();
-	_$setStyleProperty(_el$8, "overflowX", horizontal ? "auto" : "hidden");
-	_$setStyleProperty(_el$8, "overflowY", horizontal ? "hidden" : "auto");
-	_$setStyleProperty(_el$8, "flexDirection", horizontal ? "row" : "column");
+	_$setStyleProperty(_el$8, "overflow-x", horizontal ? "auto" : "hidden");
+	_$setStyleProperty(_el$8, "overflow-y", horizontal ? "hidden" : "auto");
+	_$setStyleProperty(_el$8, "flex-direction", horizontal ? "row" : "column");
 	_$ref(() => {
 		return mount;
 	}, _el$8);
@@ -343,11 +435,13 @@ export function VirtualList(props) {
 				(() => {
 					var _el$9 = _tmpl$6();
 					_$effect(() => _$readShallow(horizontal ? {
-						minWidth: snap().beforeSpacer + "px",
-						flexShrink: 0
+						"display": snap().beforeSpacer > 0 ? "block" : "none",
+						"min-width": snap().beforeSpacer + "px",
+						"flex-shrink": "0"
 					} : {
-						minHeight: snap().beforeSpacer + "px",
-						flexShrink: 0
+						"display": snap().beforeSpacer > 0 ? "block" : "none",
+						"min-height": snap().beforeSpacer + "px",
+						"flex-shrink": "0"
 					}), (_v$, _$p) => {
 						_$style(_el$9, _v$, _$p);
 					});
@@ -355,12 +449,12 @@ export function VirtualList(props) {
 				})(),
 				_$createComponent(SolidFor, {
 					get each() {
-						return snap().items;
+						return snap().mountedKeys;
 					},
-					keyed: (entry) => entry.key,
-					children: (entry) => {
-						const item = () => entry().item;
-						const index = () => entry().index;
+					children: (key) => {
+						const entry = createMemo(() => snap().items.find((e) => e.key === key));
+						const item = () => entry()?.item;
+						const index = () => entry()?.index ?? 0;
 						let itemRo;
 						onCleanup(() => {
 							if (itemRo) {
@@ -368,15 +462,43 @@ export function VirtualList(props) {
 								itemObservers.delete(itemRo);
 							}
 						});
+						const itemStyle = () => {
+							const current = entry();
+							const base = fixedItemSize !== undefined ? horizontal ? {
+								"width": fixedItemSize + "px",
+								"min-width": fixedItemSize + "px",
+								"flex-shrink": "0"
+							} : {
+								"height": fixedItemSize + "px",
+								"min-height": fixedItemSize + "px",
+								"flex-shrink": "0"
+							} : { "flex-shrink": "0" };
+							if (!current?.retained) return base;
+							return horizontal ? {
+								...base,
+								"position": "absolute",
+								"left": current.offset + "px",
+								"top": "0px"
+							} : {
+								...base,
+								"position": "absolute",
+								"top": current.offset + "px",
+								"left": "0px"
+							};
+						};
 						var _el$11 = _tmpl$();
-						_el$11._$$focusin = () => engine.setFocusRetention(entry().key);
+						_el$11._$$focusin = () => engine.setFocusRetention(key);
+						_$setAttribute(_el$11, "data-kiln-item-key", key);
 						_$ref(() => {
 							return (node) => {
-								if (props.itemSize) return;
+								if (fixedItemSize !== undefined) return;
 								itemRo = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => {
 									const rect = node.getBoundingClientRect();
 									const measured = horizontal ? rect.width : rect.height;
-									if (engine.measure(entry().key, measured)) bump();
+									if (engine.measure(key, measured)) {
+										applyScrollOffset(engine.snapshot().scrollOffset);
+										bump();
+									}
 								}) : null;
 								if (itemRo) {
 									itemObservers.add(itemRo);
@@ -389,12 +511,14 @@ export function VirtualList(props) {
 						});
 						_$effect(() => {
 							return {
-								e: entry().key,
-								t: entry().contentType
+								e: entry()?.contentType ?? "default",
+								t: entry()?.retained ? "true" : undefined,
+								a: _$readShallow(itemStyle())
 							};
-						}, ({ e, t }, _p$) => {
-							e !== _p$?.e && _$setAttribute(_el$11, "data-kiln-item-key", e);
-							t !== _p$?.t && _$setAttribute(_el$11, "data-kiln-content-type", t);
+						}, ({ e, t, a }, _p$) => {
+							e !== _p$?.e && _$setAttribute(_el$11, "data-kiln-content-type", e);
+							t !== _p$?.t && _$setAttribute(_el$11, "data-kiln-retained", t);
+							_$style(_el$11, a, _p$?.a);
 						});
 						return _el$11;
 					}
@@ -402,11 +526,13 @@ export function VirtualList(props) {
 				(() => {
 					var _el$10 = _tmpl$7();
 					_$effect(() => _$readShallow(horizontal ? {
-						minWidth: snap().afterSpacer + "px",
-						flexShrink: 0
+						"display": snap().afterSpacer > 0 ? "block" : "none",
+						"min-width": snap().afterSpacer + "px",
+						"flex-shrink": "0"
 					} : {
-						minHeight: snap().afterSpacer + "px",
-						flexShrink: 0
+						"display": snap().afterSpacer > 0 ? "block" : "none",
+						"min-height": snap().afterSpacer + "px",
+						"flex-shrink": "0"
 					}), (_v$, _$p) => {
 						_$style(_el$10, _v$, _$p);
 					});
@@ -427,19 +553,63 @@ export function VirtualList(props) {
 	return _el$8;
 }
 export function useQuery(options) {
+	const readOptions = () => ({
+		queryKey: [...options.queryKey],
+		queryFn: options.queryFn,
+		staleTime: options.staleTime,
+		gcTime: options.gcTime,
+		enabled: options.enabled,
+		retry: options.retry,
+		retryDelay: options.retryDelay
+	});
 	let setState;
-	const sub = createKilnQuerySubscription(options, (next) => setState?.(next));
+	const initialOpts = untrack(readOptions);
+	let prevSig = JSON.stringify([initialOpts.queryKey, initialOpts.enabled ?? true]);
+	let sub = untrack(() => createKilnQuerySubscription(initialOpts, (next) => setState?.(next)));
 	const [state, set] = createSignal(sub.initial);
 	setState = set;
-	onCleanup(sub.unsubscribe);
+	createEffect(readOptions, (next) => {
+		const nextSig = JSON.stringify([next.queryKey, next.enabled ?? true]);
+		if (nextSig === prevSig) return;
+		prevSig = nextSig;
+		untrack(() => {
+			sub.unsubscribe();
+			sub = createKilnQuerySubscription(next, (val) => set(val));
+			set(sub.initial);
+		});
+	});
+	onCleanup(() => sub.unsubscribe());
 	return state;
 }
 export function useInfiniteQuery(options) {
+	const readOptions = () => ({
+		queryKey: [...options.queryKey],
+		initialPageParam: options.initialPageParam,
+		queryFn: options.queryFn,
+		getNextPageParam: options.getNextPageParam,
+		staleTime: options.staleTime,
+		gcTime: options.gcTime,
+		enabled: options.enabled,
+		retry: options.retry,
+		retryDelay: options.retryDelay
+	});
 	let setState;
-	const sub = createKilnInfiniteQuerySubscription(options, (next) => setState?.(next));
+	const initialOpts = untrack(readOptions);
+	let prevSig = JSON.stringify([initialOpts.queryKey, initialOpts.enabled ?? true]);
+	let sub = untrack(() => createKilnInfiniteQuerySubscription(initialOpts, (next) => setState?.(next)));
 	const [state, set] = createSignal(sub.initial);
 	setState = set;
-	onCleanup(sub.unsubscribe);
+	createEffect(readOptions, (next) => {
+		const nextSig = JSON.stringify([next.queryKey, next.enabled ?? true]);
+		if (nextSig === prevSig) return;
+		prevSig = nextSig;
+		untrack(() => {
+			sub.unsubscribe();
+			sub = createKilnInfiniteQuerySubscription(next, (val) => set(val));
+			set(sub.initial);
+		});
+	});
+	onCleanup(() => sub.unsubscribe());
 	return state;
 }
 export function useNavigate() {

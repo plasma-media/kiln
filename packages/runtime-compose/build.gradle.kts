@@ -43,9 +43,11 @@ tasks.withType<Test>().configureEach {
     inputs.dir(layout.projectDirectory.dir("../../spec/focus/scenarios"))
     inputs.file(fixtureDir.file("focus/paint.json"))
     inputs.file(fixtureDir.file("ui-trace.json"))
+    inputs.dir(layout.projectDirectory.dir("../../docs/evidence/kiln-08b"))
     systemProperty("kiln.layout.fixtures", fixtureDir.asFile.absolutePath)
     systemProperty("kiln.evidence.dir", layout.projectDirectory.dir("../../docs/evidence/kiln-08b").asFile.absolutePath)
     providers.gradleProperty("layoutTolerance").orNull?.let { systemProperty("kiln.layout.tolerance", it) }
+    providers.systemProperty("kiln.roborazzi.record").orNull?.let { systemProperty("kiln.roborazzi.record", it) }
     testLogging.showStandardStreams = true
 }
 

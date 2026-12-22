@@ -32,6 +32,11 @@ class KilnErrorBoundaryState internal constructor() {
 }
 
 val LocalKilnErrorBoundary = compositionLocalOf<KilnErrorBoundaryState?> { null }
+internal val activeErrorBoundary = ThreadLocal<KilnErrorBoundaryState?>()
+internal val activeLeaving = ThreadLocal.withInitial { false }
+
+@Composable
+fun kilnIsLeaving(): Boolean = activeLeaving.get() == true || LocalKilnLeaving.current
 
 /**
  * `<Loading>` boundary per architecture §6:
@@ -48,22 +53,18 @@ fun kilnUiLoading(
     content: @Composable () -> List<LayoutNode>,
 ): List<LayoutNode> {
     var hasLoaded by remember { mutableStateOf(false) }
-    var previousNodes by remember { mutableStateOf<List<LayoutNode>>(emptyList()) }
 
     DisposableEffect(Unit) {
         onDispose {
-            previousNodes = emptyList()
             hasLoaded = false
         }
     }
 
-    return if (!whenLoading) {
+    val showContent = !whenLoading || (keepPrevious && hasLoaded)
+    return if (showContent) {
         val nodes = content()
-        hasLoaded = true
-        previousNodes = nodes
+        if (!whenLoading) hasLoaded = true
         nodes
-    } else if (keepPrevious && hasLoaded && previousNodes.isNotEmpty()) {
-        previousNodes
     } else {
         fallback()
     }
@@ -107,9 +108,11 @@ fun kilnUiErrored(
         }
         fallback(effectiveError, reset)
     } else {
-        key(boundary.resetEpoch) {
-            content()
-        }
+        val prev = activeErrorBoundary.get()
+        activeErrorBoundary.set(boundary)
+        val nodes = key(boundary.resetEpoch) { content() }
+        activeErrorBoundary.set(prev)
+        nodes
     }
 }
 
@@ -159,8 +162,17 @@ fun kilnUiShowPresence(
 
     return when {
         visible -> content()
-        keepLeaving -> content().map { node ->
-            LayoutNode(node.key, node.style, node.children, node.intrinsic, node.modifier, node.text, node.paint, false, node.content)
+        keepLeaving -> {
+            val prev = activeLeaving.get() == true
+            activeLeaving.set(true)
+            val nodes = content().map { node ->
+                LayoutNode(
+                    node.key, node.style, node.children, node.intrinsic, node.modifier,
+                    node.text, node.paint, false, node.textColor, node.content,
+                )
+            }
+            activeLeaving.set(prev)
+            nodes
         }
         else -> fallback()
     }

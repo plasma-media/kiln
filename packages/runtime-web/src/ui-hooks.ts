@@ -5,6 +5,7 @@ import {
   type QueryFunctionContext,
 } from "@tanstack/solid-query";
 import { KilnQueryClient } from "./query.ts";
+import { withActiveKilnSignal } from "./data.ts";
 import type { Destination, PageContext, RouteEntry } from "./router.ts";
 
 export type UiQueryKey = readonly (string | number | boolean | null)[];
@@ -71,7 +72,8 @@ export function createKilnQuerySubscription<T>(
 ): { initial: UiQuerySnapshot<T>; unsubscribe: () => void } {
   const observer = new QueryObserver<T, Error, T, T, UiQueryKey>(client, {
     queryKey: [...options.queryKey],
-    queryFn: (ctx: QueryFunctionContext<UiQueryKey>) => options.queryFn(ctx.signal),
+    queryFn: (ctx: QueryFunctionContext<UiQueryKey>) =>
+      withActiveKilnSignal(ctx.signal, () => options.queryFn(ctx.signal)),
     staleTime: options.staleTime,
     gcTime: options.gcTime,
     enabled: options.enabled ?? true,
@@ -106,7 +108,8 @@ export function createKilnInfiniteQuerySubscription<T, P>(
   const observer = new InfiniteQueryObserver<T, Error, InfiniteData<T, P>, UiQueryKey, P>(client, {
     queryKey: [...options.queryKey],
     initialPageParam: options.initialPageParam,
-    queryFn: (ctx: QueryFunctionContext<UiQueryKey, P>) => options.queryFn(ctx.pageParam as P, ctx.signal),
+    queryFn: (ctx: QueryFunctionContext<UiQueryKey, P>) =>
+      withActiveKilnSignal(ctx.signal, () => options.queryFn(ctx.pageParam as P, ctx.signal)),
     getNextPageParam: (lastPage, allPages, lastPageParam, allPageParams) => {
       const next = options.getNextPageParam(lastPage, allPages, lastPageParam, allPageParams);
       return next === null ? undefined : next;

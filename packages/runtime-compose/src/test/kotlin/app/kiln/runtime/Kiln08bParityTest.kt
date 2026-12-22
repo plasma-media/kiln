@@ -4,13 +4,16 @@ import android.os.Looper
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -19,6 +22,8 @@ import app.kiln.logic.KilnQueryClient
 import com.sun.net.httpserver.HttpServer
 import java.io.File
 import java.net.InetSocketAddress
+import java.util.concurrent.ConcurrentLinkedQueue
+import kotlinx.coroutines.awaitCancellation
 import kiln.generated.m_screens.m_Catalog_2e_tsx.Screen_Catalog
 import kiln.generated.m_screens.m_Details_2e_tsx.Screen_Details
 import kiln.generated.scenario.Routes as ScenarioRoutes
@@ -331,11 +336,11 @@ class Kiln08bParityTest {
                 runCatching { compose.onNodeWithText("Catalog").assertIsDisplayed(); true }.getOrDefault(false)
             }
 
-            // Wait for page 1 infinite query items
+            // Wait for page 1 + page 2 infinite query items (C2)
             compose.waitUntil(5000) {
                 compose.mainClock.advanceTimeBy(50)
-                requestedPages.contains(1) &&
-                    runCatching { compose.onNodeWithTag("m1").assertIsDisplayed(); true }.getOrDefault(false)
+                requestedPages.contains(1) && requestedPages.contains(2) &&
+                    runCatching { compose.onNodeWithTag("m1").assertIsDisplayed(); compose.onNodeWithTag("m4").assertIsDisplayed(); true }.getOrDefault(false)
             }
             // Navigate to details
             compose.onNodeWithTag("m1").performClick()
@@ -448,7 +453,11 @@ class Kiln08bParityTest {
             val visible = expectedRects.keys().asSequence().toSet() - hidden
             for (id in visible) {
                 val target = expectedRects.getJSONArray(id).let { r -> List(4, r::getDouble) }
-                val got = rects[id] ?: continue
+                val got = rects[id]
+                if (got == null) {
+                    failures += "$name/$id missing in Compose rects"
+                    continue
+                }
                 val error = got.zip(target).maxOf { (a, b) -> abs(a - b) }
                 if (error > tolerance) failures += "$name/$id expected $target; got $got (Δ $error)"
                 checkedBoxes++
@@ -458,5 +467,189 @@ class Kiln08bParityTest {
         assertTrue("Expected at least 70 CSS geometry cases via UI style adapter, got $checkedCases", checkedCases >= 70)
         assertTrue("Geometry failures:\n" + failures.joinToString("\n"), failures.isEmpty())
         println("UI style adapter geometry parity: $checkedCases cases, $checkedBoxes boxes within ±$tolerance dp")
+    }
+
+    // --- Migrated KILN-08b-R1 reviewer probes & fixes ---
+
+    @Test fun r3_refreshingKeepsRememberedContentWithoutDisposing() {
+        val loading = mutableStateOf(false)
+        val mounted = mutableStateOf(true)
+        var disposed = 0
+        compose.setContent {
+            if (mounted.value) {
+                kilnUiMount(kilnUiLoading(loading.value, keepPrevious = true, fallback = { emptyList() }) {
+                    DisposableEffect(Unit) { onDispose { disposed++ } }
+                    kilnUiTextNodes("loaded")
+                })
+            }
+        }
+        compose.runOnIdle { loading.value = true }
+        compose.runOnIdle { assertEquals(0, disposed) }
+        compose.runOnIdle { mounted.value = false }
+        compose.runOnIdle { assertEquals(1, disposed) }
+    }
+
+    @Test fun c1_flushDrainsWritesFromEffectsBeforeReturning() {
+        lateinit var start: (Any?) -> Unit
+        val events = mutableListOf<String>()
+        compose.setContent {
+            val (a, setA) = kilnUi_createSignal(0)
+            val (b, setB) = kilnUi_createSignal(0)
+            start = setA
+            kilnUi_createEffect(a) { value ->
+                if (value == 1) {
+                    setB(2)
+                    kilnUi_flush()
+                    events.add("nested:${b()}")
+                }
+            }
+            kilnUi_createEffect(b) { events.add("b:$it") }
+        }
+        compose.runOnIdle {
+            start(1)
+            kilnUi_flush()
+            events.add("returned")
+            assertEquals(listOf("b:0", "nested:0", "b:2", "returned"), events)
+        }
+    }
+
+    @Test fun f2_r4_conditionalOwnerCleanupPreservedAcrossRecomposition() {
+        val mounted = mutableStateOf(true)
+        val register = mutableStateOf(true)
+        var cleanups = 0
+        compose.setContent {
+            if (mounted.value) {
+                val owner = kilnUiOwner()
+                val previousOwner = owner.enter()
+                if (register.value) kilnUi_onCleanup { cleanups++ }
+                owner.leave(previousOwner)
+            }
+        }
+        compose.runOnIdle { register.value = false }
+        compose.runOnIdle { mounted.value = false }
+        compose.runOnIdle { assertEquals(1, cleanups) }
+    }
+
+    @Test fun r6_changingQueryKeyAndUnmountingCancelRequests() {
+        val client = KilnQueryClient()
+        val mounted = mutableStateOf(true)
+        val locale = mutableStateOf("ru")
+        val events = ConcurrentLinkedQueue<String>()
+        try {
+            compose.setContent {
+                CompositionLocalProvider(LocalKilnQueryClient provides client) {
+                    if (mounted.value) {
+                        val lang = locale.value
+                        kilnUi_useQuery<String>(listOf("review", lang), queryFn = {
+                            events.add("start:$lang")
+                            try {
+                                awaitCancellation()
+                            } finally {
+                                events.add("cancel:$lang")
+                            }
+                        })
+                    }
+                }
+            }
+            compose.waitUntil(3000) { "start:ru" in events }
+            compose.runOnUiThread {
+                locale.value = "en"
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeBy(100)
+            compose.waitUntil(3000) { "cancel:ru" in events && "start:en" in events }
+            compose.runOnUiThread {
+                mounted.value = false
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeBy(100)
+            compose.waitUntil(3000) { "cancel:en" in events }
+        } finally {
+            client.close()
+        }
+    }
+
+    @Test fun r4_effectRerunsOnPropChangeAtRecomposition() {
+        val prop = mutableStateOf("ru")
+        val calls = mutableListOf<String>()
+        compose.setContent {
+            val captured = prop.value
+            kilnUi_createEffect({ captured }) { calls.add(it) }
+        }
+        compose.runOnIdle { prop.value = "en" }
+        compose.runOnIdle { assertEquals(listOf("ru", "en"), calls) }
+    }
+
+    @Test fun r5a_childEffectErrorCaughtByNearestErroredBoundary() {
+        val trigger = mutableStateOf(false)
+        compose.setContent {
+            val nodes = kilnUiErrored(
+                fallback = { msg, _ ->
+                    listOf(kilnUiNode("Text", emptyList(), emptyList(), kilnUiTextNodes("caught:$msg"), id = "caught-err"))
+                },
+            ) {
+                val shouldFail = trigger.value
+                kilnUi_createEffect({ shouldFail }) { fail ->
+                    if (fail) throw IllegalStateException("child-boom")
+                }
+                listOf(kilnUiNode("Text", emptyList(), emptyList(), kilnUiTextNodes("ok"), id = "ok-body"))
+            }
+            kilnUiMount(nodes)
+        }
+        compose.onNodeWithTag("ok-body").assertIsDisplayed()
+        compose.runOnIdle { trigger.value = true }
+        compose.onNodeWithTag("caught-err").assertIsDisplayed()
+        compose.onNodeWithText("caught:child-boom").assertIsDisplayed()
+    }
+
+    @Test fun r8_showLeavingAppliesLeavingStyleAndDisablesSubtreeInput() {
+        val visible = mutableStateOf(true)
+        var leavingSeen = false
+        val rules = listOf(
+            KilnUiRule("box", "base", emptyMap(), mapOf("opacity" to "1", "transition-property" to "opacity", "transition-duration" to "200ms")),
+            KilnUiRule("box", "leaving", emptyMap(), mapOf("opacity" to "0")),
+        )
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            val nodes = kilnUiShowPresence(visible.value, rules, fallback = { emptyList() }) {
+                leavingSeen = kilnIsLeaving()
+                val input = kilnUiNode("Input", rules, listOf("box"), emptyList(), id = "leaving-input", value = "hi")
+                listOf(kilnUiNode("Box", rules, listOf("box"), listOf(input), id = "leaving-box"))
+            }
+            kilnUiMount(nodes)
+        }
+        compose.mainClock.advanceTimeBy(50)
+        assertFalse(leavingSeen)
+
+        compose.runOnUiThread {
+            visible.value = false
+            Snapshot.sendApplyNotifications()
+        }
+        compose.mainClock.advanceTimeBy(50)
+        assertTrue("LocalKilnLeaving must be true during exit", leavingSeen)
+        compose.onNodeWithTag("leaving-input").assertIsNotEnabled()
+    }
+
+    @Test fun textDoesNotBreakSingleWordMidWordUnderNormalWrap() {
+        var normalHeight = 0.0
+        var breakAllHeight = 0.0
+        val normalBox = LayoutNode(
+            key = "normal",
+            style = LayoutStyle(width = LayoutLength(dp = 42.0)),
+            text = KilnText("Gamma", size = 16f, wordBreak = KilnWordBreak.Normal, wrapAnywhere = false),
+            modifier = Modifier.onGloballyPositioned { normalHeight = it.size.height.toDouble() },
+        )
+        val breakAllBox = LayoutNode(
+            key = "breakAll",
+            style = LayoutStyle(width = LayoutLength(dp = 42.0)),
+            text = KilnText("Gamma", size = 16f, wordBreak = KilnWordBreak.BreakAll, wrapAnywhere = false),
+            modifier = Modifier.onGloballyPositioned { breakAllHeight = it.size.height.toDouble() },
+        )
+        compose.setContent {
+            KilnLayout(LayoutNode("root", style = LayoutStyle(direction = FlexDirection.Column), children = listOf(normalBox, breakAllBox)))
+        }
+        compose.waitForIdle()
+        assertTrue("Normal word-break must stay 1 line (got $normalHeight vs breakAll $breakAllHeight)",
+            normalHeight > 0.0 && breakAllHeight > normalHeight * 1.5)
     }
 }

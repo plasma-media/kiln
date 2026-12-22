@@ -1,17 +1,26 @@
 package app.kiln.runtime
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
+import org.robolectric.Shadows.shadowOf
 import app.kiln.logic.KilnQueryClient
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziTaskType
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.sun.net.httpserver.HttpServer
 import java.io.File
+import java.io.FileOutputStream
 import java.net.InetSocketAddress
 import kiln.generated.m_screens.m_Catalog_2e_tsx.Screen_Catalog
 import kiln.generated.m_screens.m_Details_2e_tsx.Screen_Details
@@ -19,6 +28,7 @@ import kiln.generated.m_screens.m_Home_2e_tsx.Screen_Home
 import kiln.generated.scenario.Routes as ScenarioRoutes
 import kiln.generated.scenario.routes as scenarioRoutes
 import kiln.generated.scenario.setLocale as setScenarioLocale
+import org.json.JSONObject
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -41,12 +51,25 @@ class RoborazziVisualGoldenTest {
         compareOptions = RoborazziOptions.CompareOptions(changeThreshold = 0.02f),
     )
 
-    private fun pixelDiffRatio(first: File, second: File): Double {
+    private fun verifyOrRecord(golden: File, record: Boolean) {
+        if (!record) {
+            assertTrue("Roborazzi golden missing (run with -Dkiln.roborazzi.record=true to record): ${golden.name}",
+                golden.isFile && golden.length() > 0)
+        }
+        compose.onRoot().captureRoboImage(
+            filePath = golden.absolutePath,
+            roborazziOptions = roborazziOptions(record),
+        )
+        assertTrue("Roborazzi golden must exist: ${golden.name}", golden.isFile && golden.length() > 0)
+    }
+
+    private fun pixelDiffAndWriteMap(first: File, second: File, diffOut: File): Double {
         val a = BitmapFactory.decodeFile(first.absolutePath) ?: return 1.0
         val b = BitmapFactory.decodeFile(second.absolutePath) ?: return 1.0
         val w = minOf(a.width, b.width)
         val h = minOf(a.height, b.height)
         if (w <= 0 || h <= 0) return 1.0
+        val diffBitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         var diffPixels = 0L
         for (y in 0 until h) {
             for (x in 0 until w) {
@@ -55,19 +78,57 @@ class RoborazziVisualGoldenTest {
                 val dr = abs(android.graphics.Color.red(p1) - android.graphics.Color.red(p2))
                 val dg = abs(android.graphics.Color.green(p1) - android.graphics.Color.green(p2))
                 val db = abs(android.graphics.Color.blue(p1) - android.graphics.Color.blue(p2))
-                if (dr > 16 || dg > 16 || db > 16) diffPixels++
+                if (dr > 16 || dg > 16 || db > 16) {
+                    diffPixels++
+                    diffBitmap.setPixel(x, y, android.graphics.Color.argb(255, 255, 0, 180))
+                } else {
+                    val gray = (android.graphics.Color.red(p1) + android.graphics.Color.green(p1) + android.graphics.Color.blue(p1)) / 6
+                    diffBitmap.setPixel(x, y, android.graphics.Color.argb(255, gray, gray, gray))
+                }
             }
+        }
+        FileOutputStream(diffOut).use { out ->
+            diffBitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
         }
         return diffPixels.toDouble() / (w.toLong() * h.toLong()).toDouble()
     }
 
+    private fun assertCompiledBoundsMatchChromium(screenName: String, expected: JSONObject, toleranceDp: Double = 4.0) {
+        val density = compose.density.density.toDouble()
+        val failures = mutableListOf<String>()
+        val keys = expected.keys()
+        var checked = 0
+        while (keys.hasNext()) {
+            val id = keys.next()
+            val arr = expected.getJSONArray(id)
+            val target = listOf(arr.getDouble(0), arr.getDouble(1), arr.getDouble(2), arr.getDouble(3))
+            val node = runCatching { compose.onNodeWithTag(id, useUnmergedTree = true).fetchSemanticsNode() }.getOrNull()
+            if (node == null) {
+                failures += "$screenName/$id missing in Compose semantics tree"
+                continue
+            }
+            val b = node.boundsInRoot
+            val got = listOf(b.left / density, b.top / density, b.width / density, b.height / density)
+            val delta = got.zip(target).maxOf { (g, t) -> abs(g - t) }
+            if (delta > toleranceDp) {
+                failures += "$screenName/$id expected $target; got $got (Δ %.2f dp)".format(delta)
+            }
+            checked++
+        }
+        assertTrue("Expected at least 1 box for $screenName", checked > 0)
+        assertTrue("Compiled screen geometry failures for $screenName:\n" + failures.joinToString("\n"), failures.isEmpty())
+        println("Compiled $screenName geometry parity: $checked boxes within ±$toleranceDp dp")
+    }
+
+    @OptIn(ExperimentalTestApi::class)
     @Test fun captureAndVerifyCompiledScreensWithRoborazzi() {
         val dir = evidenceDir()
         val record = System.getProperty("kiln.roborazzi.record") == "true"
 
-        val homePng = File(dir, "compose-home.png")
         val catalogPng = File(dir, "compose-catalog.png")
         val detailsPng = File(dir, "compose-details.png")
+        val rectsFile = File(dir, "chromium-scenario-rects.json")
+        val rectsJson = if (rectsFile.isFile) JSONObject(rectsFile.readText()) else null
 
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/catalog") { exchange ->
@@ -99,14 +160,32 @@ class RoborazziVisualGoldenTest {
             }
             compose.waitUntil(5000) {
                 compose.mainClock.advanceTimeBy(50)
-                runCatching { compose.onNodeWithTag("m4").fetchSemanticsNode(); true }.getOrDefault(false)
+                runCatching { compose.onNodeWithTag("m5").fetchSemanticsNode(); true }.getOrDefault(false)
             }
-            compose.mainClock.advanceTimeBy(250)
-            compose.onRoot().captureRoboImage(
-                filePath = catalogPng.absolutePath,
-                roborazziOptions = roborazziOptions(record || !catalogPng.exists()),
-            )
-            assertTrue("Roborazzi catalog golden must exist", catalogPng.isFile && catalogPng.length() > 0)
+            // Switch InputModeManager to Keyboard mode (matching TV D-pad / Chromium focus) and focus m1
+            compose.runOnUiThread {
+                compose.activity.window.decorView.dispatchKeyEvent(
+                    android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_TAB),
+                )
+            }
+            compose.onNodeWithTag("m1").requestFocus()
+            compose.runOnUiThread {
+                shadowOf(Looper.getMainLooper()).idle()
+                kilnUi_flush()
+            }
+            compose.waitUntil(3000) {
+                compose.mainClock.advanceTimeBy(50)
+                compose.runOnUiThread {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    kilnUi_flush()
+                }
+                runCatching { compose.onNodeWithTag("focus-badge").fetchSemanticsNode(); true }.getOrDefault(false)
+            }
+            compose.mainClock.advanceTimeBy(350)
+            verifyOrRecord(catalogPng, record)
+            if (rectsJson != null && rectsJson.has("catalog")) {
+                assertCompiledBoundsMatchChromium("catalog", rectsJson.getJSONObject("catalog"))
+            }
 
             // Navigate to Details and capture
             compose.runOnUiThread {
@@ -114,23 +193,22 @@ class RoborazziVisualGoldenTest {
                 androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
             }
             compose.mainClock.advanceTimeBy(700)
-            compose.onRoot().captureRoboImage(
-                filePath = detailsPng.absolutePath,
-                roborazziOptions = roborazziOptions(record || !detailsPng.exists()),
-            )
-            assertTrue("Roborazzi details golden must exist", detailsPng.isFile && detailsPng.length() > 0)
+            verifyOrRecord(detailsPng, record)
+            if (rectsJson != null && rectsJson.has("details")) {
+                assertCompiledBoundsMatchChromium("details", rectsJson.getJSONObject("details"))
+            }
 
             val chromiumCatalog = File(dir, "chromium-catalog.png")
             val chromiumDetails = File(dir, "chromium-details.png")
             if (chromiumCatalog.isFile) {
-                val ratio = pixelDiffRatio(catalogPng, chromiumCatalog)
+                val ratio = pixelDiffAndWriteMap(catalogPng, chromiumCatalog, File(dir, "diff-catalog.png"))
                 println("Roborazzi vs Chromium catalog pixel diff: %.2f%%".format(ratio * 100))
-                assertTrue("Cross-target catalog diff too high: $ratio", ratio <= 0.35)
+                assertTrue("Cross-target catalog diff too high: %.2f%%".format(ratio * 100), ratio <= 0.03)
             }
             if (chromiumDetails.isFile) {
-                val ratio = pixelDiffRatio(detailsPng, chromiumDetails)
+                val ratio = pixelDiffAndWriteMap(detailsPng, chromiumDetails, File(dir, "diff-details.png"))
                 println("Roborazzi vs Chromium details pixel diff: %.2f%%".format(ratio * 100))
-                assertTrue("Cross-target details diff too high: $ratio", ratio <= 0.25)
+                assertTrue("Cross-target details diff too high: %.2f%%".format(ratio * 100), ratio <= 0.03)
             }
         } finally {
             client.close()
@@ -142,12 +220,20 @@ class RoborazziVisualGoldenTest {
         val dir = evidenceDir()
         val record = System.getProperty("kiln.roborazzi.record") == "true"
         val homePng = File(dir, "compose-home.png")
+        val rectsFile = File(dir, "chromium-scenario-rects.json")
+        val rectsJson = if (rectsFile.isFile) JSONObject(rectsFile.readText()) else null
+
         compose.setContent { Screen_Home("Kiln") }
         compose.waitForIdle()
-        compose.onRoot().captureRoboImage(
-            filePath = homePng.absolutePath,
-            roborazziOptions = roborazziOptions(record || !homePng.exists()),
-        )
-        assertTrue("Roborazzi home golden must exist", homePng.isFile && homePng.length() > 0)
+        verifyOrRecord(homePng, record)
+        if (rectsJson != null && rectsJson.has("home")) {
+            assertCompiledBoundsMatchChromium("home", rectsJson.getJSONObject("home"))
+        }
+        val chromiumHome = File(dir, "chromium-home.png")
+        if (chromiumHome.isFile) {
+            val ratio = pixelDiffAndWriteMap(homePng, chromiumHome, File(dir, "diff-home.png"))
+            println("Roborazzi vs Chromium home pixel diff: %.2f%%".format(ratio * 100))
+            assertTrue("Cross-target home diff too high: %.2f%%".format(ratio * 100), ratio <= 0.03)
+        }
     }
 }

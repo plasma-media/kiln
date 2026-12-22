@@ -13,11 +13,28 @@ export interface KilnFetchResponse {
   text(): Promise<string>;
 }
 
+let activeSignal: AbortSignal | null = null;
+
+export function getActiveKilnSignal(): AbortSignal | null {
+  return activeSignal;
+}
+
+export function withActiveKilnSignal<T>(signal: AbortSignal | null | undefined, fn: () => T): T {
+  const previous = activeSignal;
+  activeSignal = signal ?? null;
+  try {
+    return fn();
+  } finally {
+    activeSignal = previous;
+  }
+}
+
 export async function kilnFetch(
   url: string,
   init: FetchInit | null,
   signal?: AbortSignal | null,
 ): Promise<KilnFetchResponse> {
+  const effectiveSignal = signal ?? activeSignal;
   let response: Response;
   let text: string;
   try {
@@ -25,14 +42,14 @@ export async function kilnFetch(
       method: init?.method ?? undefined,
       headers: init?.headers ?? undefined,
       body: init?.body ?? undefined,
-      signal,
+      signal: effectiveSignal,
     });
     text = await response.text();
   } catch {
-    kilnCheckAbort(null, signal);
+    kilnCheckAbort(null, effectiveSignal);
     throw new Error("Fetch failed");
   }
-  kilnCheckAbort(null, signal);
+  kilnCheckAbort(null, effectiveSignal);
   let consumed = false;
   return {
     status: response.status,
@@ -92,7 +109,8 @@ export async function kilnInvoke<T, E>(
   decodeError: (error: unknown) => E,
   signal: AbortSignal | null,
 ): Promise<KilnInvokeResult<T, E>> {
-  kilnCheckAbort(null, signal);
+  const effectiveSignal = signal ?? activeSignal;
+  kilnCheckAbort(null, effectiveSignal);
   const handler = commands.get(command);
   if (!handler) return bridgeError("unsupported", "Command is not registered");
   let args: unknown;

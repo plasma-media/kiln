@@ -393,3 +393,48 @@ export function restoreVirtualRowBack<R, I>(
   inner.setFocusRetention(itemKey, itemKey);
   return { rowRestored: true, itemRestored: true, targetKey: itemKey };
 }
+
+export interface DomVirtualListHandle {
+  scrollToKey(key: string): boolean;
+  focusKey(key: string): string | null;
+  getKeys(): readonly string[];
+}
+
+const domVirtualLists = new Map<string, DomVirtualListHandle>();
+
+export function registerDomVirtualList(id: string, handle: DomVirtualListHandle): () => void {
+  domVirtualLists.set(id, handle);
+  return () => {
+    if (domVirtualLists.get(id) === handle) domVirtualLists.delete(id);
+  };
+}
+
+export function getDomVirtualList(id: string): DomVirtualListHandle | undefined {
+  return domVirtualLists.get(id);
+}
+
+/**
+ * Live DOM two-stage Back restoration for nested virtual lists:
+ * 1) materialize outer row in vertical list,
+ * 2) wait a microtask if needed and materialize + focus inner item (or nearest neighbor).
+ */
+export async function restoreDomVirtualRowBack(
+  outerListId: string,
+  rowKey: string,
+  innerListId: string,
+  itemKey: string,
+): Promise<{ rowRestored: boolean; itemRestored: boolean; focusedKey: string | null }> {
+  const outer = domVirtualLists.get(outerListId);
+  if (!outer || !outer.scrollToKey(rowKey)) {
+    return { rowRestored: false, itemRestored: false, focusedKey: null };
+  }
+  await Promise.resolve();
+  const inner = domVirtualLists.get(innerListId);
+  if (!inner) {
+    return { rowRestored: true, itemRestored: false, focusedKey: null };
+  }
+  const itemRestored = inner.scrollToKey(itemKey);
+  await Promise.resolve();
+  const focusedKey = inner.focusKey(itemKey);
+  return { rowRestored: true, itemRestored, focusedKey };
+}
