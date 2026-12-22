@@ -20,6 +20,9 @@ const fonts = (await Promise.all(["regular", "bold"].map(async (name, index) => 
     src: url(data:font/ttf;base64,${data.toString("base64")}) format("truetype") }`;
 }))).join("\n");
 
+/** `props.word` of the case being rendered. */
+let word = "IIII";
+
 function html(node) {
   if (node.tag === "VirtualList") {
     const inner = (node.itemChildren ?? []).map(html).join("");
@@ -34,7 +37,7 @@ function html(node) {
     node.toggle ? `data-toggle="${node.toggle.join(" ")}"` : "",
     node.leaveWhenOn ? `data-leave="1"` : "",
     node.disabled ? "data-disabled" : ""].join(" ");
-  const content = node.title ?? (node.tag === "Text" ? "IIII" : "");
+  const content = node.title ?? (node.tag === "Text" ? word : "");
   return `<${tag} ${attributes}>${content}${(node.children ?? []).map(html).join("")}</${tag}>`;
 }
 
@@ -51,7 +54,7 @@ function document_(testCase, width) {
   const whole = Math.ceil(width);
   const css = testCase.css.replaceAll(":leaving", ".kl").replace(/min-width: (\d+)px/g,
     (query, value) => Number(value) > width && Number(value) <= whole ? `min-width: ${whole + 1}px` : query);
-  return `<!doctype html><meta charset="utf-8"><style>${fonts}\n${reset}\n${css}</style>${html(testCase.root)}`;
+  return `<!doctype html><meta charset="utf-8"><style>${fonts}\n${reset}\n${css}</style>${(word = testCase.word ?? "IIII", html(testCase.root))}`;
 }
 
 /** Colours of pixels, and which of `inks` occur inside each rectangle. */

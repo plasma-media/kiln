@@ -128,7 +128,7 @@ const registry = [
   "internal val compiledVariantCases: List<CompiledVariantCase> = listOf(",
   ...cases.map((testCase, i) => `    CompiledVariantCase(${JSON.stringify(testCase.name)}) { on -> ` +
     `kiln.generated.m_screens.m_${sources[i].name}_2e_tsx.Screen_${sources[i].name}(` +
-    `on = on, word = "IIII", items = mutableListOf("i0", "i1", "i2")) },`),
+    `on = on, word = ${JSON.stringify(testCase.word ?? "IIII")}, items = mutableListOf("i0", "i1", "i2")) },`),
   ")",
   "",
   "internal val compiledStateCase = CompiledVariantCase(\"state-kept\") { on ->",

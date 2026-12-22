@@ -8917,6 +8917,68 @@
      "inks": []
     }
    ]
+  },
+  "overflow-wrap-anywhere-cyrillic": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "page": [
+       0,
+       0,
+       40,
+       300
+      ],
+      "a": [
+       0,
+       0,
+       40,
+       100
+      ]
+     },
+     "hidden": [],
+     "points": [],
+     "pixels": [],
+     "regions": [],
+     "inks": []
+    }
+   ]
+  },
+  "overflow-wrap-anywhere-file": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "page": [
+       0,
+       0,
+       120,
+       300
+      ],
+      "a": [
+       0,
+       0,
+       120,
+       40
+      ]
+     },
+     "hidden": [],
+     "points": [],
+     "pixels": [],
+     "regions": [],
+     "inks": []
+    }
+   ]
   }
  }
 }

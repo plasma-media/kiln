@@ -509,4 +509,14 @@ export const cases = [
     steps: still,
     probes: [["a", 1, 1]],
   },
+  // `overflow-wrap: anywhere` is what Compose does with a word longer than its line. `normal` is not
+  // available there: docs/dev/compose-differences.md, section 5.
+  ...[["cyrillic", "Достопримечательности", 40], ["file", "Season_01_Episode_02_2160p.mkv", 120]].map(([name, word, width]) => ({
+    name: `overflow-wrap-anywhere-${name}`, word,
+    css: `.page { width: ${width}px; height: 300px; flex-direction: column; align-items: start }
+      .t { font-size: 14px; line-height: 20px; overflow-wrap: anywhere }`,
+    root: box("page", "page", { children: [text("a", "t")] }),
+    steps: still,
+    probes: [],
+  })),
 ];
