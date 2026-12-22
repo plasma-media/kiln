@@ -21,7 +21,7 @@ class KilnPluginTest {
         """.trimIndent())
         File(dir, "build.gradle.kts").writeText("""
             plugins { id("com.android.application") version "9.5.1"; id("app.kiln.android") }
-            android { namespace = "app.kiln.test"; compileSdk = 37; defaultConfig { minSdk = 28 } }
+            android { namespace = "app.kiln.test"; compileSdk { version = release(37) { minorApiLevel = 1 } }; defaultConfig { minSdk = 28 } }
             kiln {
                 config.set(layout.projectDirectory.file("basic/kiln.config.json"))
                 cli.set(file("${File(root, "packages/cli/bin/kiln.mjs").invariantSeparatorsPath}"))

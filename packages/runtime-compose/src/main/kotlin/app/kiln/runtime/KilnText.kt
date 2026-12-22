@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalLocaleList
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
@@ -27,6 +28,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontSynthesis
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.createFontFamilyResolver
+import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -91,6 +93,7 @@ internal class KilnTextEnvironment(
     val measurer: TextMeasurer,
     val density: Density,
     val direction: ComposeDirection,
+    val localeList: LocaleList,
 )
 
 internal val LocalKilnTextEnvironment = staticCompositionLocalOf<KilnTextEnvironment?> { null }
@@ -102,8 +105,10 @@ internal fun rememberKilnTextEnvironment(): KilnTextEnvironment {
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
     val composeResolver = LocalFontFamilyResolver.current
+    val localeList = LocalLocaleList.current
     if (inherited != null && inherited.context === context && inherited.density == density &&
-        inherited.direction == direction && inherited.composeResolver === composeResolver
+        inherited.direction == direction && inherited.composeResolver === composeResolver &&
+        inherited.localeList == localeList
     ) return inherited
 
     val fontFamily = remember(context.assets) {
@@ -115,10 +120,10 @@ internal fun rememberKilnTextEnvironment(): KilnTextEnvironment {
         )
     }
     val resolver = remember(context) { createFontFamilyResolver(context) }
-    return remember(context, fontFamily, resolver, composeResolver, density, direction) {
+    return remember(context, fontFamily, resolver, composeResolver, density, direction, localeList) {
         KilnTextStats.environmentsCreated++
-        val measurer = TextMeasurer(composeResolver, density, direction, cacheSize = 64)
-        KilnTextEnvironment(context, fontFamily, resolver, composeResolver, measurer, density, direction)
+        val measurer = TextMeasurer(composeResolver, localeList, density, direction, cacheSize = 64)
+        KilnTextEnvironment(context, fontFamily, resolver, composeResolver, measurer, density, direction, localeList)
     }
 }
 
@@ -157,7 +162,8 @@ internal fun KilnText.prepare(
         val lineBox = with(density) { lineHeight?.let { CssLineBox(it.sp.toPx(), size.sp.toPx()) } }
         val softWrap = whiteSpace != KilnWhiteSpace.Nowrap
         val paragraph = ParagraphIntrinsics(input.text, style, annotations = emptyList(), density = density,
-            fontFamilyResolver = resolver, placeholders = emptyList(), softWrap = softWrap)
+            fontFamilyResolver = resolver, placeholders = emptyList(), softWrap = softWrap,
+            defaultLocaleList = env.localeList)
         val limit = maxLines ?: Int.MAX_VALUE
         val truncation = if ((clip || maxLines != null) && ellipsis) TextOverflow.Ellipsis else TextOverflow.Visible
         val preserveWords = softWrap && !wrapAnywhere && wordBreak != KilnWordBreak.BreakAll && !(ellipsis && limit == 1)
