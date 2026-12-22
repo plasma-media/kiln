@@ -1,0 +1,193 @@
+{
+  "version": 2,
+  "id": "home-rail-traversal",
+  "description": "Обход 7 пунктов rail главной (включая профиль), пропуск индикатора синхронизации, упор на краях и возврат в контент.",
+  "sources": [
+    "../../../docs/design/plasma-design-system.md#71-navrail",
+    "../../../docs/design/plasma-design-system.md#78-индикатор-синхронизации-и-блок-обновляем-данные",
+    "plasma-tv:docs/design/design/screens/home-menu-open.html",
+    "plasma-tv:docs/design/design/screens/sync-indicator-menu-open.html",
+    "plasma-tv:docs/design/design/screens/profile-rail.html"
+  ],
+  "screen": {
+    "units": "dp",
+    "geometry": "Нормализованная сетка главной ТВ (960x540 dp): раскрытый rail шириной 200 dp (шаг пунктов 48 dp, ДС §7.1), контент от x=112 dp.",
+    "zones": {
+      "rail": {
+        "route": "home",
+        "scope": "page",
+        "kind": "rail",
+        "entry": "home/rail/home/button",
+        "targets": [
+          "home/rail/sync/status",
+          "home/rail/home/button",
+          "home/rail/catalog/button",
+          "home/rail/search/button",
+          "home/rail/favorites/button",
+          "home/rail/history/button",
+          "home/rail/profile/button",
+          "home/rail/settings/button"
+        ],
+        "edges": {
+          "right": "popular_movies"
+        }
+      },
+      "popular_movies": {
+        "route": "home",
+        "scope": "page",
+        "kind": "shelf",
+        "targets": [
+          "home/popular_movies/odyssey/poster",
+          "home/popular_movies/dune2/poster"
+        ],
+        "edges": {
+          "left": "rail"
+        }
+      }
+    },
+    "targets": [
+      {
+        "id": "home/rail/sync/status",
+        "route": "home",
+        "zone": "rail",
+        "key": "sync",
+        "control": "status",
+        "rect": [20, 64, 180, 20],
+        "disabled": true
+      },
+      {
+        "id": "home/rail/home/button",
+        "route": "home",
+        "zone": "rail",
+        "key": "home",
+        "control": "button",
+        "rect": [20, 124, 200, 40]
+      },
+      {
+        "id": "home/rail/catalog/button",
+        "route": "home",
+        "zone": "rail",
+        "key": "catalog",
+        "control": "button",
+        "rect": [20, 172, 200, 40]
+      },
+      {
+        "id": "home/rail/search/button",
+        "route": "home",
+        "zone": "rail",
+        "key": "search",
+        "control": "button",
+        "rect": [20, 220, 200, 40]
+      },
+      {
+        "id": "home/rail/favorites/button",
+        "route": "home",
+        "zone": "rail",
+        "key": "favorites",
+        "control": "button",
+        "rect": [20, 268, 200, 40]
+      },
+      {
+        "id": "home/rail/history/button",
+        "route": "home",
+        "zone": "rail",
+        "key": "history",
+        "control": "button",
+        "rect": [20, 316, 200, 40]
+      },
+      {
+        "id": "home/rail/profile/button",
+        "route": "home",
+        "zone": "rail",
+        "key": "profile",
+        "control": "button",
+        "rect": [20, 412, 200, 48]
+      },
+      {
+        "id": "home/rail/settings/button",
+        "route": "home",
+        "zone": "rail",
+        "key": "settings",
+        "control": "button",
+        "rect": [20, 472, 200, 40]
+      },
+      {
+        "id": "home/popular_movies/odyssey/poster",
+        "route": "home",
+        "zone": "popular_movies",
+        "key": "odyssey",
+        "control": "poster",
+        "rect": [112, 286, 112, 168]
+      },
+      {
+        "id": "home/popular_movies/dune2/poster",
+        "route": "home",
+        "zone": "popular_movies",
+        "key": "dune2",
+        "control": "poster",
+        "rect": [242, 286, 112, 168]
+      }
+    ]
+  },
+  "initial": {
+    "focus": "home/popular_movies/odyssey/poster",
+    "modality": "dpad",
+    "focusVisible": true,
+    "scope": "page",
+    "actions": []
+  },
+  "steps": [
+    {
+      "event": { "type": "arrow", "direction": "left" },
+      "expect": { "focus": "home/rail/home/button", "modality": "dpad", "focusVisible": true, "scope": "page" }
+    },
+    {
+      "event": { "type": "arrow", "direction": "up" },
+      "expect": { "focus": "home/rail/home/button", "modality": "dpad", "focusVisible": true, "scope": "page" }
+    },
+    {
+      "event": { "type": "arrow", "direction": "down" },
+      "expect": { "focus": "home/rail/catalog/button", "modality": "dpad", "focusVisible": true, "scope": "page" }
+    },
+    {
+      "event": { "type": "arrow", "direction": "down" },
+      "expect": { "focus": "home/rail/search/button", "modality": "dpad", "focusVisible": true, "scope": "page" }
+    },
+    {
+      "event": { "type": "arrow", "direction": "down" },
+      "expect": { "focus": "home/rail/favorites/button", "modality": "dpad", "focusVisible": true, "scope": "page" }
+    },
+    {
+      "event": { "type": "arrow", "direction": "down" },
+      "expect": { "focus": "home/rail/history/button", "modality": "dpad", "focusVisible": true, "scope": "page" }
+    },
+    {
+      "event": { "type": "arrow", "direction": "down" },
+      "expect": { "focus": "home/rail/profile/button", "modality": "dpad", "focusVisible": true, "scope": "page" }
+    },
+    {
+      "event": { "type": "arrow", "direction": "down" },
+      "expect": { "focus": "home/rail/settings/button", "modality": "dpad", "focusVisible": true, "scope": "page" }
+    },
+    {
+      "event": { "type": "arrow", "direction": "down" },
+      "expect": { "focus": "home/rail/settings/button", "modality": "dpad", "focusVisible": true, "scope": "page" }
+    },
+    {
+      "event": { "type": "arrow", "direction": "up" },
+      "expect": { "focus": "home/rail/profile/button", "modality": "dpad", "focusVisible": true, "scope": "page" }
+    },
+    {
+      "event": { "type": "okDown" },
+      "expect": { "focus": "home/rail/profile/button", "modality": "dpad", "focusVisible": true, "scope": "page", "active": "home/rail/profile/button", "actions": [] }
+    },
+    {
+      "event": { "type": "okUp" },
+      "expect": { "focus": "home/rail/profile/button", "modality": "dpad", "focusVisible": true, "scope": "page", "active": null, "actions": ["home/rail/profile/button"] }
+    },
+    {
+      "event": { "type": "arrow", "direction": "right" },
+      "expect": { "focus": "home/popular_movies/odyssey/poster", "modality": "dpad", "focusVisible": true, "scope": "page" }
+    }
+  ]
+}

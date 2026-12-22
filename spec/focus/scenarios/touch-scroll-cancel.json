@@ -1,0 +1,60 @@
+{
+  "version": 2,
+  "id": "touch-scroll-cancel",
+  "description": "Захват touch-жеста скроллом отменяет press без активации карточки; последующий чистый тап срабатывает.",
+  "sources": [
+    "../contract.md",
+    "plasma-tv:docs/design/design/screens/phone-mine.html"
+  ],
+  "screen": {
+    "units": "dp",
+    "geometry": "Горизонтальный ряд «Продолжить просмотр» на сенсорном экране (ширина холста 390 dp, карточки 150x84 dp).",
+    "zones": {
+      "continue_watching": {
+        "route": "phone",
+        "scope": "page",
+        "kind": "shelf",
+        "targets": [
+          "phone/continue_watching/a/poster",
+          "phone/continue_watching/b/poster"
+        ],
+        "edges": {}
+      }
+    },
+    "targets": [
+      { "id": "phone/continue_watching/a/poster", "route": "phone", "zone": "continue_watching", "key": "a", "control": "poster", "rect": [20, 80, 150, 84] },
+      { "id": "phone/continue_watching/b/poster", "route": "phone", "zone": "continue_watching", "key": "b", "control": "poster", "rect": [182, 80, 150, 84] }
+    ]
+  },
+  "initial": {
+    "focus": null,
+    "modality": "touch",
+    "focusVisible": false,
+    "scope": "page",
+    "active": null,
+    "dpadAnchor": null,
+    "actions": []
+  },
+  "steps": [
+    {
+      "event": { "type": "touchDown", "target": "phone/continue_watching/a/poster" },
+      "expect": { "focus": null, "modality": "touch", "focusVisible": false, "scope": "page", "active": "phone/continue_watching/a/poster", "dpadAnchor": null, "actions": [] }
+    },
+    {
+      "event": { "type": "touchCancel", "target": "phone/continue_watching/a/poster" },
+      "expect": { "focus": null, "modality": "touch", "focusVisible": false, "scope": "page", "active": null, "dpadAnchor": null, "actions": [] }
+    },
+    {
+      "event": { "type": "touchUp", "target": "phone/continue_watching/a/poster" },
+      "expect": { "focus": null, "modality": "touch", "focusVisible": false, "scope": "page", "active": null, "dpadAnchor": null, "actions": [] }
+    },
+    {
+      "event": { "type": "touchDown", "target": "phone/continue_watching/b/poster" },
+      "expect": { "focus": null, "modality": "touch", "focusVisible": false, "scope": "page", "active": "phone/continue_watching/b/poster", "dpadAnchor": null, "actions": [] }
+    },
+    {
+      "event": { "type": "touchUp", "target": "phone/continue_watching/b/poster" },
+      "expect": { "focus": null, "modality": "touch", "focusVisible": false, "scope": "page", "active": null, "dpadAnchor": null, "actions": ["phone/continue_watching/b/poster"] }
+    }
+  ]
+}
