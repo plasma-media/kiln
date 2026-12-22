@@ -64,10 +64,13 @@ fun HomeScreen(rows: List<FixtureRow>, baseUrl: String) {
     val firstItemId = rows.firstOrNull()?.items?.firstOrNull()?.id
     var readyLogged by remember { mutableStateOf(false) }
     val shownFirstRow = remember { mutableIntStateOf(0) }
-    LaunchedEffect(shownFirstRow.intValue, selectedId) {
-        if (readyLogged || shownFirstRow.intValue < 5 || firstItemId == null || selectedId.value != firstItemId) return@LaunchedEffect
-        readyLogged = true
-        withFrameNanos { ProtoLog.readyHome() }
+    LaunchedEffect(Unit) {
+        snapshotFlow { shownFirstRow.intValue >= 5 && selectedId.value == firstItemId }.collectLatest { ready ->
+            if (ready && !readyLogged) {
+                readyLogged = true
+                withFrameNanos { ProtoLog.readyHome() }
+            }
+        }
     }
     Box(Modifier.fillMaxSize().background(ScreenBackground)) {
         HomePreview(rows, baseUrl, selectedRow, selectedId) {
