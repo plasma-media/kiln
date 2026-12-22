@@ -154,14 +154,15 @@ fun <T> kilnUi_createMemo(compute: () -> T): () -> T {
 
 class KilnUiOwner internal constructor() {
     internal val cleanups = mutableListOf<() -> Unit>()
+    private var composed = false
     private var disposed = false
 
     internal fun register(cleanup: () -> Unit) {
-        if (!disposed) cleanups.add(cleanup)
+        if (!disposed && !composed) cleanups.add(cleanup)
     }
 
-    internal fun resetForComposition() {
-        cleanups.clear()
+    internal fun markComposed() {
+        composed = true
     }
 
     fun enter(): KilnUiOwner? {
@@ -186,7 +187,7 @@ class KilnUiOwner internal constructor() {
 @Composable
 fun kilnUiOwner(): KilnUiOwner {
     val owner = remember { KilnUiOwner() }
-    owner.resetForComposition()
+    SideEffect { owner.markComposed() }
     DisposableEffect(owner) { onDispose(owner::dispose) }
     return owner
 }
@@ -213,10 +214,13 @@ fun kilnUi_onCleanup(cleanup: () -> Unit) {
 private class EffectNode<T>(
     var compute: () -> T,
     var apply: (T) -> Any?,
+    var errorBoundary: KilnErrorBoundaryState? = null,
 ) : KilnScheduledEffect {
     override var deps: Set<Any> = emptySet()
     private var callbacks = mutableListOf<() -> Any?>()
     private var disposed = false
+    private var hasLastValue = false
+    private var lastValue: Any? = null
     var initialized = false
 
     override fun run() {
@@ -230,12 +234,22 @@ private class EffectNode<T>(
         effectCleanup.set(registered)
         val value = try {
             compute()
+        } catch (error: Throwable) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            val sink = errorBoundary
+            if (sink != null) {
+                sink.report(error.message ?: error.toString())
+                return
+            }
+            throw error
         } finally {
             depCollector.set(prevDeps)
             effectCleanup.set(prevCleanup)
         }
         deps = nextDeps
         callbacks = registered
+        lastValue = value
+        hasLastValue = true
         // Apply runs untracked and without an active onCleanup owner, matching Solid 2.0 (F1, F2).
         val prevApplyDeps = depCollector.get()
         val prevApplyCleanup = effectCleanup.get()
@@ -245,12 +259,42 @@ private class EffectNode<T>(
         activeOwner.set(null)
         val returned = try {
             Snapshot.withoutReadObservation { apply(value) }
+        } catch (error: Throwable) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            val sink = errorBoundary
+            if (sink != null) {
+                sink.report(error.message ?: error.toString())
+                null
+            } else throw error
         } finally {
             depCollector.set(prevApplyDeps)
             effectCleanup.set(prevApplyCleanup)
             activeOwner.set(prevApplyOwner)
         }
         if (returned is Function0<*>) registered.add(returned)
+    }
+
+    fun recheckIfChanged() {
+        if (disposed || !hasLastValue) return
+        val prevDeps = depCollector.get()
+        val prevCleanup = effectCleanup.get()
+        depCollector.set(null)
+        effectCleanup.set(null)
+        val probe = try {
+            Snapshot.withoutReadObservation { compute() }
+        } catch (error: Throwable) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            val sink = errorBoundary
+            if (sink != null) {
+                sink.report(error.message ?: error.toString())
+                return
+            }
+            throw error
+        } finally {
+            depCollector.set(prevDeps)
+            effectCleanup.set(prevCleanup)
+        }
+        if (!equal(probe, lastValue)) run()
     }
 
     private fun disposeCallbacks() {
@@ -269,9 +313,11 @@ private class EffectNode<T>(
 
 @Composable
 fun <T> kilnUi_createEffect(compute: () -> T, apply: (T) -> Any?) {
-    val node = remember { EffectNode(compute, apply) }
+    val errorBoundary = activeErrorBoundary.get() ?: LocalKilnErrorBoundary.current
+    val node = remember { EffectNode(compute, apply, errorBoundary) }
     node.compute = compute
     node.apply = apply
+    node.errorBoundary = errorBoundary
     val batch = requireNotNull(writes.get())
     DisposableEffect(node) {
         batch.effects.add(node)
@@ -284,12 +330,16 @@ fun <T> kilnUi_createEffect(compute: () -> T, apply: (T) -> Any?) {
             node.dispose()
         }
     }
+    SideEffect {
+        if (node.initialized) node.recheckIfChanged()
+    }
 }
 
 @Composable
 fun kilnUiAsyncHandler(action: suspend (KilnAbortSignal) -> Unit): () -> Unit {
     val scope = rememberCoroutineScope()
     val latest = rememberUpdatedState(action)
+    val errorBoundary = rememberUpdatedState(activeErrorBoundary.get() ?: LocalKilnErrorBoundary.current)
     val active = remember { mutableSetOf<KilnAbortController>() }
     DisposableEffect(active) {
         onDispose { active.toList().forEach { it.abort() } }
@@ -301,6 +351,10 @@ fun kilnUiAsyncHandler(action: suspend (KilnAbortSignal) -> Unit): () -> Unit {
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 try {
                     kilnWithOwnerScope { latest.value(controller.signal) }
+                } catch (error: Throwable) {
+                    if (error is kotlinx.coroutines.CancellationException) throw error
+                    val sink = errorBoundary.value
+                    if (sink != null) sink.report(error.message ?: error.toString()) else throw error
                 } finally {
                     active.remove(controller)
                 }

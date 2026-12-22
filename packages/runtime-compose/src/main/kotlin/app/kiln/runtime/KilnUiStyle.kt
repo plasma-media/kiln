@@ -363,6 +363,17 @@ internal fun textStyle(text: KilnText, values: Map<String, String>) = text.copy(
         "normal" -> KilnWhiteSpace.Normal
         else -> text.whiteSpace
     },
+    wordBreak = when (values["word-break"]) {
+        "break-all" -> KilnWordBreak.BreakAll
+        "keep-all" -> KilnWordBreak.KeepAll
+        "normal" -> KilnWordBreak.Normal
+        else -> text.wordBreak
+    },
+    wrapAnywhere = when (values["overflow-wrap"]) {
+        "anywhere", "break-word" -> true
+        "normal" -> false
+        else -> text.wrapAnywhere
+    },
 )
 
 private fun ease(value: String): KilnEasing = when (value) {

@@ -37,12 +37,13 @@ class LayoutNode(
     val text: KilnText? = null,
     val paint: KilnPaint? = null,
     val interactive: Boolean = true,
+    val textColor: androidx.compose.ui.graphics.Color? = null,
     val content: @Composable () -> Unit = {},
 ) {
     constructor(
         key: Any, style: LayoutStyle, children: List<LayoutNode>, intrinsic: LayoutIntrinsic?,
         modifier: Modifier, leafContent: @Composable () -> Unit,
-    ) : this(key, style, children, intrinsic, modifier, null, null, true, leafContent)
+    ) : this(key, style, children, intrinsic, modifier, null, null, true, null, leafContent)
 }
 
 /**
@@ -157,17 +158,24 @@ private fun prepareText(
     inherited: ComposeDirection,
     textEnv: KilnTextEnvironment,
     parentInteractive: Boolean = true,
+    inheritedColor: androidx.compose.ui.graphics.Color? = null,
 ): LayoutNode {
     if (node.style.display == LayoutDisplay.None) return node
     val direction = nodeDirection(node, inherited)
     val interactive = parentInteractive && node.interactive
-    val text = node.text?.prepare(direction, node.style.overflow == LayoutOverflow.Hidden, interactive, textEnv)
+    val effectiveColor = node.textColor ?: inheritedColor
+    val resolvedText = node.text?.let { t ->
+        if (t.color == androidx.compose.ui.graphics.Color.Unspecified) {
+            t.copy(color = effectiveColor ?: androidx.compose.ui.graphics.Color.Black)
+        } else t
+    }
+    val text = resolvedText?.prepare(direction, node.style.overflow == LayoutOverflow.Hidden, interactive, textEnv)
     val children = node.children.map { child ->
-        androidx.compose.runtime.key(child.key) { prepareText(child, direction, textEnv, interactive) }
+        androidx.compose.runtime.key(child.key) { prepareText(child, direction, textEnv, interactive, effectiveColor) }
     }
     if (interactive == node.interactive && text == null && children.zip(node.children).all { (a, b) -> a === b }) return node
     return LayoutNode(node.key, node.style, children, text?.intrinsic ?: node.intrinsic, node.modifier,
-        paint = node.paint, interactive = interactive, content = if (text == null) node.content else ({
+        paint = node.paint, interactive = interactive, textColor = node.textColor, content = if (text == null) node.content else ({
             Layout(content = {}, modifier = text.modifier) { _, constraints ->
                 val baseline = text.intrinsic.baseline
                     ?.invoke(constraints.maxWidth.toDouble() / density)

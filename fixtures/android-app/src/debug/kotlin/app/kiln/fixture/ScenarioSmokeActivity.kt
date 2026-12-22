@@ -12,11 +12,13 @@ import kiln.generated.m_screens.m_Catalog_2e_tsx.Screen_Catalog
 import kiln.generated.m_screens.m_Details_2e_tsx.Screen_Details
 import kiln.generated.scenario.Routes as ScenarioRoutes
 import kiln.generated.scenario.routes as scenarioRoutes
+import kiln.generated.scenario.setLocale as setScenarioLocale
 
 class ScenarioSmokeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val base = intent.getStringExtra("base") ?: "http://10.0.2.2:18088"
+        intent.getStringExtra("locale")?.let(::setScenarioLocale)
         setContent {
             val client = rememberQueryClient()
             val router = rememberKilnRouter(scenarioRoutes, ScenarioRoutes.root(), onExit = { finish(); true })

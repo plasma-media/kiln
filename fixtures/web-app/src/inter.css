@@ -1,0 +1,27 @@
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400;
+  src: url("../../../packages/runtime-compose/src/main/assets/inter/inter_regular.ttf") format("truetype");
+}
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 500;
+  src: url("../../../packages/runtime-compose/src/main/assets/inter/inter_medium.ttf") format("truetype");
+}
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 600;
+  src: url("../../../packages/runtime-compose/src/main/assets/inter/inter_semibold.ttf") format("truetype");
+}
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 700;
+  src: url("../../../packages/runtime-compose/src/main/assets/inter/inter_bold.ttf") format("truetype");
+}

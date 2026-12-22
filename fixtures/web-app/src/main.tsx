@@ -1,3 +1,4 @@
+import "./inter.css";
 import { render } from "@solidjs/web";
 import { kilnRuntimeVersion } from "@plasma-media/kiln-runtime-web";
 import { screens } from "virtual:kiln/screens";

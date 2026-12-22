@@ -20,6 +20,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.LocalPinnableContainer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -272,7 +274,17 @@ fun <T> kilnUiVirtualList(
                     ) { index, item ->
                         val currentItem = rememberUpdatedState(item)
                         val currentIndex = rememberUpdatedState(index.toDouble())
-                        Box {
+                        val itemKey = keys[index]
+                        var itemFocused by remember(itemKey) { mutableStateOf(false) }
+                        val pinnable = LocalPinnableContainer.current
+                        androidx.compose.runtime.DisposableEffect(itemFocused, pinnable) {
+                            val handle = if (itemFocused) pinnable?.pin() else null
+                            onDispose { handle?.release() }
+                        }
+                        Box(Modifier.onFocusChanged { state ->
+                            itemFocused = state.hasFocus
+                            if (state.hasFocus) activeFocusKey = itemKey
+                        }) {
                             kilnUiMount(content({ currentItem.value }, { currentIndex.value }))
                         }
                     }
@@ -290,7 +302,17 @@ fun <T> kilnUiVirtualList(
                     ) { index, item ->
                         val currentItem = rememberUpdatedState(item)
                         val currentIndex = rememberUpdatedState(index.toDouble())
-                        Box {
+                        val itemKey = keys[index]
+                        var itemFocused by remember(itemKey) { mutableStateOf(false) }
+                        val pinnable = LocalPinnableContainer.current
+                        androidx.compose.runtime.DisposableEffect(itemFocused, pinnable) {
+                            val handle = if (itemFocused) pinnable?.pin() else null
+                            onDispose { handle?.release() }
+                        }
+                        Box(Modifier.onFocusChanged { state ->
+                            itemFocused = state.hasFocus
+                            if (state.hasFocus) activeFocusKey = itemKey
+                        }) {
                             kilnUiMount(content({ currentItem.value }, { currentIndex.value }))
                         }
                     }

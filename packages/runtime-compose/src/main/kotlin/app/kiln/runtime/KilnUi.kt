@@ -2,6 +2,7 @@ package app.kiln.runtime
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -27,6 +28,11 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -79,7 +85,7 @@ fun kilnUiMount(nodes: List<LayoutNode>) {
 @Composable
 fun kilnUiTextNodes(value: Any?): List<LayoutNode> = when (value) {
     null, is Boolean, Unit -> emptyList()
-    else -> listOf(LayoutNode(remember { Any() }, text = KilnText(kilnToString(value), 16f)))
+    else -> listOf(LayoutNode(remember { Any() }, text = KilnText(kilnToString(value), 16f, color = Color.Unspecified)))
 }
 
 @Composable
@@ -150,7 +156,7 @@ fun kilnUiNode(
 ): LayoutNode {
     val key = remember { Any() }
     val focusHost = LocalKilnUiFocus.current
-    val leaving = LocalKilnLeaving.current
+    val leaving = kilnIsLeaving()
     val target = if (tag == "Button" && !leaving) focusHost?.targets?.get(id) else null
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
@@ -183,13 +189,13 @@ fun kilnUiNode(
         if (heading != null) heading()
     }
     if (!leaving && (tag == "Button" || tag == "Input" || ref != null || onFocus != null || onBlur != null)) {
-        modifier = modifier.focusRequester(requester).onFocusChanged {
+        modifier = modifier.onFocusChanged {
             val nextFocused = if (tag == "Input") it.hasFocus else it.isFocused
             if (nextFocused != focused) {
                 focused = nextFocused
                 if (focused) onFocus?.invoke() else onBlur?.invoke()
             }
-        }
+        }.focusRequester(requester)
     }
     when (tag) {
         "Button" -> if (!leaving && focusHost != null && target != null) {
@@ -203,10 +209,21 @@ fun kilnUiNode(
                 onClick { if (disabled == true) false else { focusHost.actions[target.id]?.invoke(); true } }
             }
         } else if (!leaving) {
-            modifier = modifier.clickable(interaction, null, enabled = disabled != true, role = Role.Button) { onClick?.invoke() }
+            modifier = modifier
+                .onKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyUp &&
+                        (event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.NumPadEnter) &&
+                        disabled != true
+                    ) {
+                        onClick?.invoke()
+                        true
+                    } else false
+                }
+                .focusable(enabled = disabled != true, interactionSource = interaction)
+                .clickable(interaction, null, enabled = disabled != true, role = Role.Button) { onClick?.invoke() }
         }
-        "FocusGroup" -> modifier = modifier.kilnFocusGroup()
-        "Overlay" -> if (modal == true) {
+        "FocusGroup" -> if (!leaving) modifier = modifier.kilnFocusGroup()
+        "Overlay" -> if (!leaving && modal == true) {
             val modalScope = id ?: "modal-$key"
             if (focusHost != null) {
                 DisposableEffect(focusHost, modalScope) {
@@ -220,9 +237,10 @@ fun kilnUiNode(
         }
     }
     if (!leaving && ref != null) DisposableEffect(handle) { ref(handle); onDispose {} }
+    val ownTextColor = styles["color"]?.let { parseCssColor(it, Color.Unspecified) }?.takeIf { it != Color.Unspecified }
     val text = when {
         tag == "Text" -> children.singleOrNull()?.text
-        tag == "Button" && children.isEmpty() && title != null -> KilnText(title, 16f)
+        tag == "Button" && children.isEmpty() && title != null -> KilnText(title, 16f, color = Color.Unspecified)
         else -> null
     }?.let { textStyle(it, styles) }
     val startingFrame = if (startingDecls.isNotEmpty()) {
@@ -232,9 +250,13 @@ fun kilnUiNode(
     val frame = uiAnimatedStyle(KilnStyleFrame(style, paint, text), styles, reduced, starting = startingFrame, keyframes = keyframes)
     val image = if (tag == "Image" && src != null) LocalKilnImage.current(src) else null
     return LayoutNode(key, frame.layout, if (text == null && tag != "Scroll") children else emptyList(), modifier = modifier,
-        text = frame.text, paint = frame.paint, interactive = interactiveNode) {
+        text = frame.text, paint = frame.paint, interactive = interactiveNode, textColor = ownTextColor) {
         when (tag) {
-            "Input" -> BasicTextField(value.orEmpty(), { onInput?.invoke(it) }, enabled = disabled != true,
+            "Input" -> BasicTextField(
+                value.orEmpty(),
+                { onInput?.invoke(it) },
+                modifier = if (leaving && id != null) Modifier.testTag(id) else Modifier,
+                enabled = interactiveNode,
                 singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { onSubmit?.invoke(value.orEmpty()) }),
                 decorationBox = { input ->

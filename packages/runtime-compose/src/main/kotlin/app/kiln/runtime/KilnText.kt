@@ -145,11 +145,50 @@ internal fun KilnText.prepare(
             fontFamilyResolver = resolver, placeholders = emptyList(), softWrap = softWrap)
         val limit = maxLines ?: Int.MAX_VALUE
         val truncation = if ((clip || maxLines != null) && ellipsis) TextOverflow.Ellipsis else TextOverflow.Visible
-        fun measure(width: Int?) = measurer.measure(
-            input, style, overflow = truncation, softWrap = softWrap, maxLines = limit,
-            constraints = if (width == null) Constraints() else Constraints(maxWidth = width),
-            layoutDirection = direction,
-        )
+        val preserveWords = softWrap && !wrapAnywhere && wordBreak != KilnWordBreak.BreakAll && !(ellipsis && limit == 1)
+        val minWordPx = ceil(paragraph.minIntrinsicWidth).toInt()
+        fun wrapWithoutBreakingWords(text: String, maxWidthPx: Int): String {
+            if (maxWidthPx <= 0 || text.isEmpty()) return text
+            val lines = mutableListOf<String>()
+            for (para in text.split('\n')) {
+                val words = para.split(' ')
+                var current = ""
+                for (word in words) {
+                    if (current.isEmpty()) {
+                        current = word
+                    } else {
+                        val candidate = "$current $word"
+                        val measured = measurer.measure(
+                            AnnotatedString(candidate), style, softWrap = false, maxLines = 1,
+                            constraints = Constraints(), layoutDirection = direction,
+                        ).size.width
+                        if (measured <= maxWidthPx) {
+                            current = candidate
+                        } else {
+                            lines.add(current)
+                            current = word
+                        }
+                    }
+                }
+                lines.add(current)
+            }
+            return lines.joinToString("\n")
+        }
+        fun measure(width: Int?): androidx.compose.ui.text.TextLayoutResult {
+            if (width != null && preserveWords && minWordPx > width) {
+                val wrapped = AnnotatedString(wrapWithoutBreakingWords(input.text, width))
+                return measurer.measure(
+                    wrapped, style, overflow = truncation, softWrap = true, maxLines = limit,
+                    constraints = Constraints(maxWidth = maxOf(width, minWordPx).coerceIn(0, 262142)),
+                    layoutDirection = direction,
+                )
+            }
+            return measurer.measure(
+                input, style, overflow = truncation, softWrap = softWrap, maxLines = limit,
+                constraints = if (width == null) Constraints() else Constraints(maxWidth = width),
+                layoutDirection = direction,
+            )
+        }
         fun measureDp(width: Double?) = measure(width?.let { (it * density.density).roundToInt().coerceIn(0, 262142) })
         val min = when {
             !softWrap -> paragraph.maxIntrinsicWidth
