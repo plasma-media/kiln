@@ -8,7 +8,7 @@ import { position, rangeOf, rules, split, SyntaxErrorAt, tokenize, type Range, t
 
 export { cssSpecUrls, defaultTheme, position };
 export { cascade, cssIrVersion, motion } from "./model.ts";
-export type { CssIr, CssModule } from "./model.ts";
+export type { CssIr, CssModule, CssValue, Keyframes, MediaCondition } from "./model.ts";
 export { emitCss, emitCssWithMap } from "./emit.ts";
 
 type CssCode = Extract<keyof typeof diagnostics, `KCSS${string}`>;

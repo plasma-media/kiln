@@ -6,24 +6,223 @@ import * as ast from "tsrs/ast";
 import { serverFS } from "tsrs/fs";
 import { compareText, irVersion, primitives } from "@plasma-media/kiln-ir";
 import type { Component, JsxNode, Module, ProjectIr, Span } from "@plasma-media/kiln-ir";
-import { cascade, compileCss, cssDiagnostic, defaultTheme, readTheme } from "@plasma-media/kiln-css-compiler";
-import type { CssDiagnostic, CssInput, CssIr } from "@plasma-media/kiln-css-compiler";
+import { cascade, compileCss, cssDiagnostic, defaultTheme, motion, readTheme } from "@plasma-media/kiln-css-compiler";
+import type { CssDiagnostic, CssInput, CssIr, CssModule, MediaCondition } from "@plasma-media/kiln-css-compiler";
 import { analyzeLogicProject, type LogicDiagnostic, type LogicProjectIr, type LogicSourceInput } from "@plasma-media/kiln-logic";
 import { contains, filesBelow, readConfig, relativePath } from "./config.ts";
 
 import { compileRoutes, type RouteCode, type RouteDefinition } from "./routes.ts";
 import { readTranslations, type TranslationCatalog, type TranslationCode } from "./translations.ts";
 
-import { lowerUi, type ComponentDecl, type UiDiagnosticCode, type UiModule } from "./ui.ts";
+import { lowerUi, type ComponentDecl, type UiDiagnosticCode, type UiModule, type UiNode } from "./ui.ts";
 export { contains, readConfig, relativePath };
 export * from "./ui.ts";
-export const primitiveTypeUrls = ["index.d.ts", "prelude.d.ts", "css.d.ts", "package.json"].map(
-  file => new URL(`../../primitives/${file}`, import.meta.url),
+export const primitiveTypeUrls = ["types/index.d.ts", "types/prelude.d.ts", "types/css.d.ts", "package.json"].map(
+  file => new URL(`../../cli/${file}`, import.meta.url),
 );
 const primitiveTypePaths = new Set(primitiveTypeUrls.map(url => fileURLToPath(url)));
+/*
+ * The runtime conditions of one element's CSS and the rule for `transform` lists. A diagnostic here
+ * and the Compose emitter have to agree on both.
+ */
+
+/** Fixed test order of state axes in generated expressions. */
+export const stateOrder = ["leaving", "disabled", "focus-visible", "active", "hover", "focus"] as const;
+export const mediaKey = (media: MediaCondition) => `${media.feature}:${media.value}`;
+
+export interface ConditionAxis {
+  id: string;
+  kind: "class" | "media" | "state";
+  /** Element which owns a class or state axis. */
+  owner?: string;
+  state?: string;
+  media?: MediaCondition;
+}
+
+/** One reachable assignment of all axes. */
+export interface ConditionWorld {
+  /** Ids of the axes which are true. */
+  bits: Set<string>;
+  width?: number;
+  height?: number;
+  reducedMotion?: boolean;
+}
+
+/** Test points for one viewport dimension: every threshold, the midpoints and one step outside. */
+function points(conditions: MediaCondition[]): (number | undefined)[] {
+  const thresholds = [...new Set(conditions.map(media => Number.parseFloat(media.value)).filter(Number.isFinite))]
+    .sort((a, b) => a - b);
+  if (!thresholds.length) return [undefined];
+  const out = [Math.max(0, thresholds[0] - 1)];
+  thresholds.forEach((value, index) => {
+    out.push(value);
+    if (index + 1 < thresholds.length) out.push((value + thresholds[index + 1]) / 2);
+  });
+  out.push(thresholds[thresholds.length - 1] + 1);
+  return out;
+}
+
+export function matchesMedia(media: MediaCondition, world: ConditionWorld): boolean {
+  if (media.feature === "prefers-reduced-motion") return Boolean(world.reducedMotion) === (media.value === "reduce");
+  const size = media.feature.endsWith("width") ? world.width : world.height;
+  const value = Number.parseFloat(media.value);
+  return size !== undefined && (media.feature.startsWith("min-") ? size >= value : size <= value);
+}
+
+function mediaWorlds(axes: ConditionAxis[]): ConditionWorld[] {
+  const media = axes.filter(axis => axis.kind === "media");
+  const widths = points(media.map(axis => axis.media!).filter(m => m.feature.endsWith("width")));
+  const heights = points(media.map(axis => axis.media!).filter(m => m.feature.endsWith("height")));
+  const reduced = media.some(axis => axis.media!.feature === "prefers-reduced-motion") ? [false, true] : [undefined];
+  const seen = new Set<string>();
+  const out: ConditionWorld[] = [];
+  for (const width of widths) for (const height of heights) for (const reducedMotion of reduced) {
+    const world: ConditionWorld = { bits: new Set(), width, height, reducedMotion };
+    for (const axis of media) if (matchesMedia(axis.media!, world)) world.bits.add(axis.id);
+    const key = [...world.bits].join("|");
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(world);
+    }
+  }
+  return out;
+}
+
+/** All reachable assignments: `:focus-visible` implies `:focus` of the same element. */
+export function reachableWorlds(axes: ConditionAxis[]): ConditionWorld[] {
+  let worlds = mediaWorlds(axes);
+  for (const axis of axes) {
+    if (axis.kind === "media") continue;
+    worlds = worlds.flatMap(world => [world, { ...world, bits: new Set([...world.bits, axis.id]) }]);
+  }
+  const implied = axes.filter(axis => axis.state === "focus-visible").flatMap(visible => {
+    const focus = axes.find(axis => axis.state === "focus" && axis.owner === visible.owner);
+    return focus ? [[visible.id, focus.id]] : [];
+  });
+  return worlds.filter(world => implied.every(([visible, focus]) => !world.bits.has(visible) || world.bits.has(focus)));
+}
+
+export type TransformKind = "translate" | "scale" | "rotate";
+
+/** The function a `transform` entry is animated as, e.g. `translateX` as `translate`. */
+export function transformKind(name: string): TransformKind | undefined {
+  return /^(translate|scale)[xy]?$|^rotate$/.test(name) ? name.replace(/[xy]$/, "") as TransformKind : undefined;
+}
+
+/**
+ * Transform lists can be interpolated function by function when they have the same functions in the
+ * same order; `none` and a shorter list which begins a longer one are padded with identities.
+ */
+export function compatibleTransforms(lists: readonly (readonly string[])[]): boolean {
+  const longest = lists.reduce((a, b) => b.length > a.length ? b : a, []);
+  return lists.every(list => list.every((kind, i) => kind === longest[i]));
+}
+
+/** The functions of a `transform` value in order. */
+function transformFunctions(css: string | undefined): TransformKind[] {
+  const out: TransformKind[] = [];
+  let depth = 0;
+  let name = "";
+  for (const char of css && css !== "none" ? css : "") {
+    if (char === "(") {
+      const kind = depth++ ? undefined : transformKind(name.toLowerCase());
+      if (kind) out.push(kind);
+      name = "";
+    } else if (char === ")") {
+      depth--;
+    } else if (!depth) {
+      name = /\s/.test(char) ? "" : name + char;
+    }
+  }
+  return out;
+}
+
+/**
+ * KCSS0018: elements with a `transition` of `transform` which have two reachable styles whose
+ * function lists cannot be interpolated. Returns the classes and the two declarations of each.
+ */
+function incompatibleTransitions(views: UiModule[], css: CssIr) {
+  const found: { module: string; first: string; second: { css: string; span: { start: number; end: number } } }[] = [];
+  const seen = new Set<object>();
+  for (const view of views) {
+    const imported = new Set(view.imports.flatMap(entry => entry.css ? [entry.css] : []));
+    const sheets = css.modules.filter(sheet => imported.has(sheet.file));
+    const walk = (node: UiNode): void => {
+      if (node.kind === "fragment") node.children.forEach(walk);
+      else if (node.kind === "conditional") [node.yes, node.no].forEach(walk);
+      else if (node.kind === "callback") walk(node.body);
+      else if (node.kind === "tag") {
+        if (node.category === "primitive") check(node);
+        for (const value of Object.values(node.attributes)) if (value.kind === "node") walk(value.node);
+        node.children.forEach(walk);
+      }
+    };
+    const check = (node: Extract<UiNode, { kind: "tag" }>) => {
+      const attribute = node.attributes.class;
+      if (attribute?.kind !== "classes") return;
+      const entries = attribute.entries.flatMap(entry => {
+        const scoped = css.modules.find(sheet => sheet.file === entry.module)?.classes[entry.name];
+        return scoped ? [{ scoped, conditional: Boolean(entry.test) }] : [];
+      });
+      const classes = new Set(entries.map(entry => entry.scoped));
+      const own = sheets.flatMap(sheet => sheet.rules.flatMap(rule =>
+        rule.selectors.some(selector => classes.has(selector.scoped)) ? [{ file: sheet.file, rule }] : []));
+      if (!own.some(({ rule }) => rule.declarations.transform)) return;
+      const states = new Set(own.flatMap(({ rule }) =>
+        rule.selectors.filter(selector => classes.has(selector.scoped)).map(selector => selector.state)));
+      const media = new Map(own.flatMap(({ rule }) => rule.media.map(entry => [mediaKey(entry), entry] as const)));
+      const axes: ConditionAxis[] = [
+        ...stateOrder.filter(state => states.has(state) && (state !== "disabled" || node.attributes.disabled))
+          .map(state => ({ id: `s:${state}`, kind: "state" as const, state })),
+        ...entries.flatMap((entry, i) => entry.conditional ? [{ id: `c:${i}`, kind: "class" as const }] : []),
+        ...[...media].map(([key, entry]) => ({ id: `m:${key}`, kind: "media" as const, media: entry })),
+      ];
+      // More axes than the emitter allows are its own error.
+      if (axes.length > 12) return;
+      const starting = own.some(({ rule }) => rule.phase === "starting") ? [false, true] : [false];
+      let transitions = false;
+      const values: CssModule["rules"][number]["declarations"][string][] = [];
+      for (const world of reachableWorlds(axes)) {
+        const active = entries.filter((entry, i) => !entry.conditional || world.bits.has(`c:${i}`));
+        const present = [...states].filter(state => world.bits.has(`s:${state}`));
+        for (const phase of starting) {
+          const declarations = cascade({ ...css, modules: sheets }, { classes: active.map(entry => entry.scoped),
+            states: present, leaving: present.includes("leaving"), starting: phase, width: world.width,
+            height: world.height, reducedMotion: world.reducedMotion });
+          if (declarations.display?.css === "none") continue;
+          transitions ||= motion(declarations, []).transitions.some(transition =>
+            transition.property === "transform" && (transition.durationMs > 0 || transition.delayMs > 0));
+          if (declarations.transform) values.push(declarations.transform);
+        }
+      }
+      if (!transitions) return;
+      const lists = values.map(value => transformFunctions(value.css));
+      for (const [index, list] of lists.entries()) {
+        const other = lists.findIndex(earlier => !compatibleTransforms([earlier, list]));
+        if (other < 0 || other >= index) continue;
+        const second = values[index];
+        if (seen.has(second)) return;
+        seen.add(second);
+        const source = own.find(({ rule }) => rule.declarations.transform === second)!;
+        found.push({ module: source.file, first: values[other].css, second });
+        return;
+      }
+    };
+    for (const component of view.components) walk(component.body);
+  }
+  return found;
+}
+
+const DEPRECATED_KILN_IMPORTS = new Set([
+  "@plasma-media/kiln-primitives",
+  "@plasma-media/kiln-primitives/prelude",
+  "@kiln/logic",
+  "@plasma-media/kiln-runtime-web",
+  "@plasma-media/kiln-runtime-web/logic",
+]);
 
 export interface Diagnostic {
-  code: "KFR0001" | "KFR0002" | "KFR0003" | "KFR0004" | "KFR0005" | CssDiagnostic["code"] | TranslationCode | RouteCode | LogicDiagnostic["code"] | UiDiagnosticCode;
+  code: "KFR0001" | "KFR0002" | "KFR0003" | "KFR0004" | "KFR0005" | "KFR0006" | CssDiagnostic["code"] | TranslationCode | RouteCode | LogicDiagnostic["code"] | UiDiagnosticCode;
   level: "error" | "warning";
   file: string;
   line: number;
@@ -179,7 +378,7 @@ export function analyze(configPath: string): FrontendResult {
       }
 
       for (const [file, source] of applicationFiles) {
-        if (!primitiveTypePaths.has(file) && !file.includes("/node_modules/@plasma-media/kiln-primitives/")) inputs.add(file);
+        if (!primitiveTypePaths.has(file) && !file.includes("/node_modules/@plasma-media/kiln/") && !file.includes("/node_modules/@plasma-media/kiln-primitives/")) inputs.add(file);
         collect(program.getSyntacticDiagnostics(file));
         collect(program.getSemanticDiagnostics(file));
         if (!contains(sourceRoot, file)) continue;
@@ -366,17 +565,17 @@ export function analyze(configPath: string): FrontendResult {
               optional: Boolean(prop.flags & SymbolFlags.Optional),
             }))
             .sort((a, b) => compareText(a.name, b.name)) : [];
-          // Legacy contracts fixtures use ambient useTranslation/navigate without kiln-primitives;
-          // screens importing hooks from @plasma-media/kiln-primitives are compiled to full UI.
+          // Legacy contracts fixtures use ambient useTranslation/navigate without @plasma-media/kiln;
+          // screens importing hooks from @plasma-media/kiln are compiled to full UI.
           let usesAmbientAdapter = false;
           function checkAdapter(node: ast.Node) {
             if (ast.isCallExpression(node) && /^(?:useTranslation|navigate)$/.test(node.expression.getText(source))) {
               const sym = checker.getSymbolAtLocation(node.expression);
               const resolved = sym && unalias(sym);
               const declFile = resolved?.declarations[0]?.resolve()?.getSourceFile().fileName;
-              const fromPrimitives = declFile?.endsWith(".d.ts") && (declFile.includes("/kiln-primitives/") || declFile.includes("/primitives/"));
+              const fromKiln = declFile?.endsWith(".d.ts") && (declFile.includes("/cli/types/") || declFile.includes("/node_modules/@plasma-media/kiln/types/"));
               const isLocalVar = declFile === file;
-              if (!fromPrimitives && !isLocalVar) usesAmbientAdapter = true;
+              if (!fromKiln && !isLocalVar) usesAmbientAdapter = true;
             }
             node.forEachChild(checkAdapter);
           }
@@ -411,9 +610,17 @@ export function analyze(configPath: string): FrontendResult {
               }
               return;
             }
+            if (DEPRECATED_KILN_IMPORTS.has(reference)) {
+              const { line, character } = source.getLineAndCharacterOfPosition(specifier.getStart(source));
+              diagnostics.push({
+                code: "KFR0006", level: "error", file: module.file, line: line + 1, column: character + 1,
+                message: `Import from ${reference} is deprecated; use "@plasma-media/kiln".`,
+                span: span(specifier),
+              });
+            }
             const resolved = program.getResolvedModuleFromModuleSpecifier(specifier, file);
             module.imports.push({ specifier: reference, file: resolved &&
-              reference !== "@plasma-media/kiln-primitives" ? fileName(resolved.resolvedFileName) : null });
+              reference !== "@plasma-media/kiln" && !DEPRECATED_KILN_IMPORTS.has(reference) ? fileName(resolved.resolvedFileName) : null });
           } else if (ast.isFunctionDeclaration(node)) {
             addComponent(node.name, node, node.modifiers?.some(m => m.kind === ast.SyntaxKind.DefaultKeyword));
           } else if (ast.isExportAssignment(node) && !node.isExportEquals) {
@@ -582,6 +789,166 @@ export function analyze(configPath: string): FrontendResult {
       const declaration = rules.find(({ rule }) => rule.declarations.display === display)!;
       diagnostics.push(cssDiagnostic("KCSS0002", { property: "display", value: display.css },
         declaration.file, cssInputs.get(declaration.file)!.source, display.span));
+    }
+
+    const transparentFlow = new Set(["Show", "Switch", "Match", "For", "Loading", "Errored"]);
+    function directPrimitiveChildren(node: JsxNode): JsxNode[] {
+      const out: JsxNode[] = [];
+      for (const child of node.children) {
+        if (child.kind === "fragment" || (child.kind === "component" && transparentFlow.has(child.name))) {
+          out.push(...directPrimitiveChildren(child));
+        } else if (child.kind === "primitive") {
+          out.push(child);
+        }
+      }
+      return out;
+    }
+    for (const parent of directChildren.keys()) {
+      if (parent.kind !== "primitive" || parent.name === "Overlay") continue;
+      const parentClasses = nodeClasses(parent);
+      if (parentClasses === undefined) continue;
+      const parentPos = parentClasses.length ? cascade(compiled.ir, { classes: parentClasses }).position?.css : undefined;
+      const parentPositioned = parentPos === "relative" || parentPos === "absolute" ||
+        matching(parentClasses).some(({ rule }) =>
+          rule.declarations.position?.css === "relative" || rule.declarations.position?.css === "absolute");
+      if (parentPositioned) continue;
+      for (const child of directPrimitiveChildren(parent)) {
+        if (child.name === "Overlay") continue;
+        const childClasses = nodeClasses(child);
+        if (!childClasses?.length) continue;
+        const childPos = cascade(compiled.ir, { classes: childClasses }).position;
+        if (childPos?.css !== "absolute") continue;
+        const childRules = matching(childClasses);
+        const decl = childRules.find(({ rule }) => rule.declarations.position === childPos);
+        if (!decl) continue;
+        const base = cssDiagnostic("KCSS0002", { property: "position", value: "absolute" },
+          decl.file, cssInputs.get(decl.file)!.source, childPos.span);
+        diagnostics.push({
+          ...base,
+          message: `${base.message} Direct parent must have position: relative or position: absolute.`,
+        });
+      }
+    }
+
+    // Owner-approved stock Compose diagnostics (KCSS0014-KCSS0018)
+    for (const { module, first, second } of incompatibleTransitions(result.ui ?? [], compiled.ir)) {
+      diagnostics.push(cssDiagnostic("KCSS0018", { first, second: second.css }, module,
+        cssInputs.get(module)!.source, second.span));
+    }
+
+    const isZeroBasisCss = (cssVal: string | undefined): boolean => {
+      if (!cssVal) return false;
+      const t = cssVal.trim();
+      return t === "0" || t === "0px" || t === "0%";
+    };
+    const isPositiveLenCss = (cssVal: string | undefined): boolean => {
+      if (!cssVal) return false;
+      const t = cssVal.trim();
+      if (t === "auto" || t === "none" || t === "0" || t === "0px" || t === "0%") return false;
+      const n = Number.parseFloat(t);
+      return Number.isFinite(n) && n > 0;
+    };
+    const emitCssDiag = (code: "KCSS0014" | "KCSS0015" | "KCSS0016" | "KCSS0017", args: Record<string, string>, classes: string[], prop: string, val: { css: string; span: { start: number; end: number } }) => {
+      const decl = matching(classes).find(({ rule }) => rule.declarations[prop] === val);
+      if (!decl) return;
+      diagnostics.push(cssDiagnostic(code, args, decl.file, cssInputs.get(decl.file)!.source, val.span));
+    };
+
+    for (const parent of directChildren.keys()) {
+      if (parent.kind !== "primitive") continue;
+      const parentClasses = nodeClasses(parent) ?? [];
+      const parentDecls = parentClasses.length ? cascade(compiled.ir, { classes: parentClasses }) : {};
+      const isCol = parentDecls["flex-direction"]?.css === "column";
+      const mainMaxProp = isCol ? "max-height" : "max-width";
+      const mainMinProp = isCol ? "min-height" : "min-width";
+      const parentHasBg = Boolean(
+        (parentDecls["background-color"] && parentDecls["background-color"].css !== "transparent") ||
+        (parentDecls["background-image"] && parentDecls["background-image"].css !== "none"),
+      );
+      const parentHasStackingContext = Boolean(parentDecls["z-index"] && parentDecls["z-index"].css !== "auto");
+      const parentBaseline = parentDecls["align-items"]?.css === "baseline";
+
+      const children = directPrimitiveChildren(parent);
+      const flowInfos: { child: JsxNode; classes: string[]; decls: Record<string, { css: string; span: { start: number; end: number } }> }[] = [];
+
+      for (const child of children) {
+        const childClasses = nodeClasses(child) ?? [];
+        const decls = childClasses.length ? cascade(compiled.ir, { classes: childClasses }) : {};
+        if (decls.display?.css === "none") continue;
+
+        // KCSS0017: negative z-index inside a parent with a background and no intermediate stacking context
+        const zDecl = decls["z-index"];
+        if (zDecl && parentHasBg && !parentHasStackingContext) {
+          const zNum = Number.parseInt(zDecl.css, 10);
+          if (Number.isFinite(zNum) && zNum < 0) {
+            emitCssDiag("KCSS0017", { value: String(zNum) }, childClasses, "z-index", zDecl);
+          }
+        }
+
+        if (decls.position?.css === "absolute") continue;
+        flowInfos.push({ child, classes: childClasses, decls });
+      }
+
+      // KCSS0014: >=2 growing flow children in one container where at least one has max-main (or min-main > 0 with non-zero basis)
+      const growing = flowInfos.filter(info => Number.parseFloat(info.decls["flex-grow"]?.css ?? "0") > 0);
+      if (growing.length >= 2) {
+        for (const info of growing) {
+          const maxDecl = info.decls[mainMaxProp];
+          if (maxDecl && maxDecl.css !== "none") {
+            emitCssDiag("KCSS0014", { property: mainMaxProp }, info.classes, mainMaxProp, maxDecl);
+          } else {
+            const minDecl = info.decls[mainMinProp];
+            const basis = info.decls["flex-basis"]?.css;
+            if (minDecl && isPositiveLenCss(minDecl.css) && !isZeroBasisCss(basis)) {
+              emitCssDiag("KCSS0014", { property: mainMinProp }, info.classes, mainMinProp, minDecl);
+            }
+          }
+        }
+      }
+
+      // KCSS0016: align-items/align-self: baseline on a nested container with in-flow children (not Text, not empty leaf/Image)
+      for (const info of flowInfos) {
+        const alignSelf = info.decls["align-self"]?.css;
+        const isBaseline = alignSelf === "baseline" || (parentBaseline && (!alignSelf || alignSelf === "auto"));
+        if (!isBaseline) continue;
+        if (info.child.name === "Text" || info.child.name === "Image" || info.child.name === "Input") continue;
+        if (!hasInFlowChild(info.child)) continue;
+        if (alignSelf === "baseline" && info.decls["align-self"]) {
+          emitCssDiag("KCSS0016", {}, info.classes, "align-self", info.decls["align-self"]);
+        } else if (parentDecls["align-items"]) {
+          emitCssDiag("KCSS0016", {}, parentClasses, "align-items", parentDecls["align-items"]);
+        }
+      }
+
+      // KCSS0015 (warning): overflow:hidden on a shrinkable child with non-zero/auto flex-basis inside a potentially shrinking container
+      const parentMainProp = isCol ? "height" : "width";
+      const parentUnboundedCol = isCol && !parentDecls.height && !parentDecls["max-height"];
+      if (!parentUnboundedCol) {
+        for (const info of flowInfos) {
+          const ov = info.decls.overflow;
+          if (ov?.css !== "hidden") continue;
+          const shrink = Number.parseFloat(info.decls["flex-shrink"]?.css ?? "1");
+          if (!(shrink > 0)) continue;
+          const basis = info.decls["flex-basis"]?.css;
+          if (isZeroBasisCss(basis)) continue;
+          // Skip fixed-size empty leaves & containers that aren't shrinking content (e.g. fixed-size posters/cards without text/content overflow or where parent doesn't shrink)
+          const hasExplicitFixedMain = Boolean(info.decls[parentMainProp] && !info.decls[parentMainProp].css.includes("%") && info.decls[parentMainProp].css !== "auto");
+          const hasContent = info.child.name === "Text" || hasInFlowChild(info.child);
+          if (!hasContent && hasExplicitFixedMain) continue;
+          // If all siblings + this child have fixed main size <= parent fixed main size, container picks Rule A (no FlexBox shrink!)
+          const parentFixed = parentDecls[parentMainProp]?.css;
+          if (parentFixed && parentFixed.endsWith("px") && flowInfos.every(fi => {
+            const w = fi.decls["flex-basis"]?.css ?? fi.decls[parentMainProp]?.css;
+            return w && w.endsWith("px");
+          })) {
+            const gap = Number.parseFloat(parentDecls[isCol ? "row-gap" : "column-gap"]?.css ?? "0") || 0;
+            const sum = gap * Math.max(0, flowInfos.length - 1) + flowInfos.reduce((a, fi) =>
+              a + Number.parseFloat(fi.decls["flex-basis"]?.css ?? fi.decls[parentMainProp]!.css), 0);
+            if (sum <= Number.parseFloat(parentFixed) + 1e-6) continue;
+          }
+          emitCssDiag("KCSS0015", {}, info.classes, "overflow", ov);
+        }
+      }
     }
   }
   result.inputFiles = [...inputs].sort(compareText);

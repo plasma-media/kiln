@@ -1,4 +1,4 @@
-import { fetch } from "@kiln/logic";
+import { fetch } from "@plasma-media/kiln";
 
 export interface CatalogItem {
   id: string;

@@ -13,8 +13,6 @@ import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziTaskType
 import com.github.takahirom.roborazzi.captureRoboImage
-import java.io.File
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -22,6 +20,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w200dp-h100dp-mdpi")
@@ -31,23 +30,20 @@ class MaskImageTest {
 
     @Test
     fun maskImageLinearGradientFadesLeftEdgeWithDstIn() {
-        val paint = paintStyle(mapOf(
-            "background-color" to "#ffffff",
-            "mask-image" to "linear-gradient(90deg, transparent 40px, #000000 100px)",
-        ))
-        assertNotNull("maskImage must parse linear-gradient", paint.maskImage)
-
+        val mask = KilnGradient.Linear(
+            degrees = 90.0,
+            stops = listOf(
+                KilnGradientStop(Color.Transparent, LayoutLength(40.0)),
+                KilnGradientStop(Color(0xFF000000), LayoutLength(100.0)),
+            ),
+        )
         compose.setContent {
             Box(Modifier.size(200.dp, 100.dp).background(Color(0xFF0A0A0F))) {
-                KilnLayout(
-                    LayoutNode(
-                        key = "masked-row",
-                        style = LayoutStyle(
-                            width = LayoutLength(dp = 200.0),
-                            height = LayoutLength(dp = 100.0),
-                        ),
-                        paint = paint,
-                    ),
+                Box(
+                    Modifier
+                        .size(200.dp, 100.dp)
+                        .kilnMaskImage(mask)
+                        .background(Color.White),
                 )
             }
         }

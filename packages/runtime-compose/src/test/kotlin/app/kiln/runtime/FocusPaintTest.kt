@@ -5,12 +5,21 @@ import android.graphics.Canvas
 import android.os.Looper
 import android.view.View
 import androidx.activity.ComponentActivity
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.innerShadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -33,53 +42,67 @@ class FocusPaintTest {
         val fixtures = File(requireNotNull(System.getProperty("kiln.layout.fixtures")))
         val fixture = JSONObject(fixtures.resolve("focus/paint.json").readText())
         val bounds = fixture.getJSONArray("rect")
-        val style = LayoutStyle(
-            position = LayoutPosition.Absolute,
-            inset = LayoutEdges(LayoutLength(bounds.getDouble(1)), null, null, LayoutLength(bounds.getDouble(0))),
-            width = LayoutLength(bounds.getDouble(2)), height = LayoutLength(bounds.getDouble(3)),
-        )
         fun color(value: String) = if (value == "transparent") Color.Transparent
             else Color(android.graphics.Color.parseColor(value))
-        fun resolve(visible: Boolean): KilnStyleFrame {
-            val shadow = fixture.getString(if (visible) "focused" else "normal").split(' ')
-            val paint = KilnPaint(
-                background = color(fixture.getString(if (visible) "focusedBackground" else "background")),
-                shadows = listOf(KilnShadow(0f, 0f, 0f, shadow[4].removeSuffix("px").toFloat(), color(shadow[5]), inset = true)),
-            )
-            return KilnStyleFrame(style, paint)
-        }
-        val background = KilnLonghand({ it.paint.background },
-            { frame, value -> frame.copy(paint = frame.paint.copy(background = value)) }, ::interpolateColor)
+        val normalBg = color(fixture.getString("background"))
+        val focusedBg = color(fixture.getString("focusedBackground"))
+        val normalShadow = fixture.getString("normal").split(' ')
+        val focusedShadow = fixture.getString("focused").split(' ')
+        val normalSpread = normalShadow[4].removeSuffix("px").toFloat()
+        val normalShadowColor = color(normalShadow[5])
+        val focusedSpread = focusedShadow[4].removeSuffix("px").toFloat()
+        val focusedShadowColor = color(focusedShadow[5])
         val duration = fixture.getDouble("duration")
-        val clock = KilnAnimatedStyle(resolve(false),
-            listOf(background.transition(KilnTiming(duration, easing = KilnEasing.Linear))), now = 0.0)
-        val frameState = mutableStateOf(clock.sample(0.0))
+
+        val bgAnim = KilnReversingTrack(normalBg, KilnPremultipliedColorConverter)
+        val focusVisibleState = mutableStateOf(false)
+        val bgColorState = mutableStateOf(normalBg)
         val id = focusId("page", "row", "control", "button")
-        val focus = KilnFocus(mapOf("row" to FocusGroup("page", "page", FocusKind.Shelf, listOf(id))),
-            listOf(FocusTarget(id, "row")), route = "page", clearFocus = {})
+        val focus = KilnFocus(
+            mapOf("row" to FocusGroup("page", "page", FocusKind.Shelf, listOf(id))),
+            listOf(FocusTarget(id, "row")),
+            route = "page",
+            clearFocus = {},
+        )
         var rect = emptyList<Int>()
         Robolectric.buildActivity(ComponentActivity::class.java).use { activity ->
             val owner = activity.setup().get()
             val view = ComposeView(owner).apply {
                 setContent {
-                    val frame = frameState.value
-                    val control = LayoutNode(id, frame.layout, paint = frame.paint,
-                        modifier = Modifier.kilnFocusTarget(focus, id).onGloballyPositioned {
-                            val position = it.positionInRoot()
-                            rect = listOf(position.x.toInt(), position.y.toInt(), it.size.width, it.size.height)
-                        })
-                    KilnLayout(LayoutNode("root", children = listOf(control)))
+                    val vis = focusVisibleState.value
+                    val spread = if (vis) focusedSpread else normalSpread
+                    val shColor = if (vis) focusedShadowColor else normalShadowColor
+                    Box(Modifier.size(200.dp, 100.dp)) {
+                        Box(
+                            Modifier
+                                .offset(bounds.getDouble(0).dp, bounds.getDouble(1).dp)
+                                .size(bounds.getDouble(2).dp, bounds.getDouble(3).dp)
+                                .background(bgColorState.value)
+                                .then(
+                                    if (spread > 0f && shColor.alpha > 0f) {
+                                        Modifier.innerShadow(RectangleShape, Shadow(radius = 0.dp, spread = spread.dp, color = shColor))
+                                    } else Modifier,
+                                )
+                                .kilnFocusTarget(focus, id)
+                                .onGloballyPositioned {
+                                    val position = it.positionInRoot()
+                                    rect = listOf(position.x.toInt(), position.y.toInt(), it.size.width, it.size.height)
+                                },
+                        )
+                    }
                 }
             }
             owner.setContentView(view)
             fun render(mode: String, time: Double) {
-                frameState.value = clock.sample(time)
+                bgColorState.value = bgAnim.sample(time)
                 val looper = shadowOf(Looper.getMainLooper())
                 looper.idleFor(Duration.ofMillis(32))
                 view.forceLayout()
                 view.getChildAt(0)?.forceLayout()
-                view.measure(View.MeasureSpec.makeMeasureSpec(200, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(100, View.MeasureSpec.EXACTLY))
+                view.measure(
+                    View.MeasureSpec.makeMeasureSpec(200, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(100, View.MeasureSpec.EXACTLY),
+                )
                 view.layout(0, 0, 200, 100)
                 looper.idle()
                 assertEquals(List(4, bounds::getInt), rect)
@@ -102,15 +125,17 @@ class FocusPaintTest {
             render("normal", 0.0)
             focus.request(id)
             assertEquals(id, focus.focus)
-            clock.updateFocus(focus, id, 0.0) { _, visible -> resolve(visible) }
-            val entering = clock.sample(duration / 2).paint.background
-            assertNotEquals(resolve(false).paint.background, entering)
-            assertNotEquals(resolve(true).paint.background, entering)
+            focusVisibleState.value = focus.focusVisible
+            bgAnim.update(focusedBg, durationMs = duration, easing = LinearEasing, nowMs = 0.0)
+            val entering = bgAnim.sample(duration / 2)
+            assertNotEquals(normalBg, entering)
+            assertNotEquals(focusedBg, entering)
             render("focused", duration)
             focus.pointerMove(id)
             assertEquals(id, focus.focus)
-            clock.updateFocus(focus, id, duration) { _, visible -> resolve(visible) }
-            assertEquals(entering, clock.sample(duration * 1.5).paint.background)
+            focusVisibleState.value = focus.focusVisible
+            bgAnim.update(normalBg, durationMs = duration, easing = LinearEasing, nowMs = duration)
+            assertEquals(entering, bgAnim.sample(duration * 1.5))
             render("normal", duration * 2)
         }
     }

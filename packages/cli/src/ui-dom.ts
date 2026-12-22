@@ -20,14 +20,22 @@ export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map
     if (entry.css) {
       const classes = css?.modules.find(item => item.file === entry.css)?.classes;
       text = `const ${entry.names[0].local} = ${JSON.stringify(classes ?? {})};`;
-    } else if (entry.specifier === "@plasma-media/kiln-primitives") {
+    } else if (entry.specifier === "@plasma-media/kiln") {
       const hooks = names.filter(name => reactiveNames.includes(name.imported));
       const uiHooks = names.filter(name => uiHookNames.includes(name.imported) && name.imported !== "useTranslation");
       const trHook = names.filter(name => name.imported === "useTranslation");
+      const logicNames = names.filter(name =>
+        !reactiveNames.includes(name.imported) &&
+        !uiHookNames.includes(name.imported) &&
+        !primitives.includes(name.imported) &&
+        !(flowTags as readonly string[]).includes(name.imported) &&
+        name.imported !== "createFileRoute",
+      );
       const lines: string[] = [];
       if (hooks.length) lines.push(`import { ${hooks.map(name => `${name.imported} as ${name.local}`).join(", ")} } from "solid-js";`);
       if (uiHooks.length) lines.push(`import { ${uiHooks.map(name => `${name.imported} as ${name.local}`).join(", ")} } from ${JSON.stringify(relativeImport(file, "dom/ui-primitives.tsx"))};`);
       if (trHook.length) lines.push(`import { ${trHook.map(name => `${name.imported} as ${name.local}`).join(", ")} } from ${JSON.stringify(relativeImport(file, "translations.mjs"))};`);
+      if (logicNames.length) lines.push(`import { ${logicNames.map(name => `${name.imported} as ${name.local}`).join(", ")} } from "@plasma-media/kiln-runtime-web";`);
       text = lines.join("\n");
     } else if (entry.file && names.length) {
       const path = entry.file.endsWith(".tsx") ? domUiPath(entry.file) : `dom/logic/${jsFileNameForModule(entry.file)}`;
@@ -51,7 +59,7 @@ export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map
   const map = buildSourceMapV3(basename(file), [basename(module.file)], mappings, lines, [module.source]);
   outputs.set(file, code + `\n//# sourceMappingURL=${basename(file)}.map\n`);
   outputs.set(`${file}.map`, serialize(map));
-  const usesUiHooks = module.imports.some(entry => entry.specifier === "@plasma-media/kiln-primitives" &&
+  const usesUiHooks = module.imports.some(entry => entry.specifier === "@plasma-media/kiln" &&
     entry.names.some(name => !name.typeOnly && uiHookNames.includes(name.imported) && name.imported !== "useTranslation"));
   if (bindings.length || usesUiHooks) {
     outputs.set("dom/ui-primitives.tsx", domPrimitives);

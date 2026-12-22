@@ -3,6 +3,6 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@plasma-media/kiln-primitives": "workspace:*"
+    "@plasma-media/kiln": "workspace:*"
   }
 }

@@ -5,7 +5,7 @@ import {
   useGoBack,
   useRouteParams,
   useTranslation,
-} from "@plasma-media/kiln-primitives";
+} from "@plasma-media/kiln";
 import styles from "./Catalog.module.css";
 
 export function Details() {

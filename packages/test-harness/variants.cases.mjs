@@ -1,0 +1,630 @@
+// Conditional CSS cases shared by the Chromium reference (variants.mjs) and the compiled Compose
+// screens (../runtime-compose/scripts/generate-compiled-variants.mjs).
+//
+// A node is rendered as <Box>/<Text>/<Button> in TSX and as div/button in HTML. `toggle` classes
+// follow the `on` prop, which the steps switch while the screen is running. Motion lasts seconds, so
+// that one 16 ms frame of offset between the targets stays inside the tolerances.
+
+const box = (id, classes, extra = {}) => ({ tag: "Box", id, classes: [classes].flat(), ...extra });
+const text = (id, classes, extra = {}) => ({ tag: "Text", id, classes: [classes].flat(), ...extra });
+const button = (id, classes, extra = {}) => ({ tag: "Button", id, classes: [classes].flat(), ...extra });
+
+const widths = [360, 411, 599.5, 600, 700, 960].map(width => ({ width }));
+const toggled = [{ width: 960 }, { width: 960, on: true }, { width: 960 }];
+/** Samples of a motion which starts when `on` becomes true. */
+const timeline = (times, width = 960) => times.map(time => ({ width, on: true, time }));
+const red = ".r { background-color: #ff0000 } .g { background-color: #00ff00 } .b { background-color: #0000ff }";
+const page = ".page { width: 320px; height: 200px; flex-direction: column; align-items: start }";
+// Text colours are checked by presence: the exact colour of a glyph core inside a region.
+
+// Content taller than the room its ancestors give it (CSS overflows, a stock Column squeezes).
+const bounded = `.row { flex-direction: row; width: 300px; height: 100px } .col { flex-direction: column }
+  .sq { width: 50px; height: 50px; flex-shrink: 0 } ${red}`;
+const three = () => [box("s1", ["sq", "r"]), box("s2", ["sq", "g"]), box("s3", ["sq", "b"])];
+const column = (extra = {}) => box("col", "col", { children: three(), ...extra });
+const still = [{ width: 960 }];
+const squares = [["s3", 5, 5], ["s3", 5, 45]];
+const inRow = (name, css, extra) => ({
+  name, css: `${bounded} ${css}`, root: box("row", "row", { children: [column(extra)] }), steps: still, probes: squares,
+});
+
+// Negative margins: the item takes size plus margin in the flow and keeps its size.
+const overlapRow = `.row { flex-direction: row; width: 300px; height: 100px }
+  .p { width: 60px; height: 40px; flex-shrink: 0 } .m { width: 100px; height: 40px; flex-shrink: 0 } ${red}`;
+const overlap = (name, css, children, probes, extra = {}) => ({
+  name: `negative-margin-${name}`, css: `${overlapRow} ${css}`, root: box("row", "row", { children }), steps: still, probes, ...extra,
+});
+const triple = (middle = {}) => [box("a", ["p", "r"]), box("c", ["m", "g", "n"], middle), box("e", ["p", "b"])];
+
+export const cases = [
+  ...["start", "center", "end", "stretch"].flatMap(align => [
+    inRow(`overflow-column-in-row-${align}`, `.row { align-items: ${align} }`),
+    inRow(`overflow-component-column-in-row-${align}`, `.row { align-items: ${align} }`, { component: true }),
+  ]),
+  {
+    ...inRow("overflow-painted-column", `.row { align-items: center }
+      .col { background-color: #888888; border: 4px solid #000000; padding: 0 10px }`),
+    probes: [...squares, ["col", 6, 40], ["col", 6, 152]],
+  },
+  {
+    name: "overflow-column-in-fixed-column",
+    css: `${bounded} .outer { flex-direction: column; width: 300px; height: 100px; align-items: start }
+      .after { width: 20px; height: 20px; flex-shrink: 0 }`,
+    root: box("outer", "outer", { children: [column(), box("after", ["after", "g"])] }),
+    steps: still,
+    probes: [["after", 5, 5]],
+  },
+  {
+    name: "overflow-column-kept-in-fixed-column",
+    css: `${bounded} .outer { flex-direction: column; width: 300px; height: 100px; align-items: start }
+      .col { flex-shrink: 0 } .after { width: 20px; height: 20px; flex-shrink: 0 }`,
+    root: box("outer", "outer", { children: [column(), box("after", ["after", "g"])] }),
+    steps: still,
+    probes: [["after", 5, 5]],
+  },
+  {
+    name: "overflow-two-columns-in-fixed-column",
+    css: `${bounded} .outer { flex-direction: column; width: 300px; height: 100px; align-items: start }
+      .col { flex-shrink: 0 } .tall { width: 50px; height: 80px; flex-shrink: 0 }`,
+    root: box("outer", "outer", {
+      children: [box("u", "col", { children: [box("a", ["tall", "r"])] }), box("v", "col", { children: [box("c", ["tall", "g"])] })],
+    }),
+    steps: still,
+    probes: [["c", 5, 70]],
+  },
+  {
+    name: "overflow-rows-in-fixed-column",
+    css: `${bounded} .outer { flex-direction: column; width: 300px; height: 100px }
+      .line { flex-direction: row } .tall { width: 50px; height: 80px; flex-shrink: 0 }`,
+    root: box("outer", "outer", {
+      children: [box("u", "line", { children: [box("a", ["tall", "r"])] }), box("v", "line", { children: [box("c", ["tall", "g"])] })],
+    }),
+    steps: still,
+    probes: [["c", 5, 70]],
+  },
+  {
+    name: "overflow-screen-height",
+    css: `.page { width: 300px; flex-direction: column } .sq { width: 50px; height: 90px; flex-shrink: 0 } ${red}`,
+    root: box("page", "page", { children: [0, 1, 2, 3, 4].map(i => box(`s${i}`, ["sq", i % 2 ? "g" : "r"])) }),
+    steps: still,
+    probes: [["s3", 5, 5]],
+  },
+  {
+    name: "overflow-alignment-by-media",
+    css: `${bounded} .row { align-items: center } @media (min-width: 600px) { .row { align-items: end } }`,
+    root: box("row", "row", { children: [column(), column({ id: "own", component: true, children: [box("t1", ["sq", "r"]), box("t2", ["sq", "g"]), box("t3", ["sq", "b"])] })] }),
+    steps: widths,
+    probes: [],
+  },
+  {
+    name: "overflow-list-of-a-for",
+    css: `${bounded} .row { align-items: center }`,
+    root: box("row", "row", { children: [box("col", "col", { children: [{ ...box(undefined, ["sq", "r"]), each: true }] })] }),
+    steps: still,
+    probes: [["i2", 5, 45]],
+  },
+  {
+    name: "overflow-inline-flex-width",
+    css: `${bounded} .narrow { flex-direction: column; width: 120px; align-items: start } .il { display: inline-flex }`,
+    root: box("narrow", "narrow", { children: [box("il", "il", { children: three() })] }),
+    steps: still,
+    probes: [["s3", 45, 5]],
+  },
+  {
+    name: "overflow-inside-horizontal-list",
+    css: `${bounded} .l { width: 300px; height: 100px } .i { width: 60px; flex-shrink: 0; align-items: start }`,
+    root: box("row", "row", {
+      children: [{ tag: "VirtualList", id: "l", classes: ["l"], item: "i", count: 1, itemChildren: [column()] }],
+    }),
+    steps: still,
+    probes: [],
+  },
+  {
+    name: "overflow-inside-vertical-list",
+    css: `${bounded} .page { width: 300px; flex-direction: column } .l { width: 200px; height: 200px }
+      .i { width: 200px; height: 100px; flex-shrink: 0; align-items: start }`,
+    root: box("page", "page", {
+      children: [{ tag: "VirtualList", id: "l", classes: ["l"], item: "i", count: 1, direction: "vertical", itemChildren: [column()] }],
+    }),
+    steps: still,
+    probes: [],
+  },
+  {
+    name: "auto-height-list-in-auto-column",
+    css: `.page { width: 300px; flex-direction: column } .l { width: 200px }
+      .i { width: 50px; height: 50px; flex-shrink: 0; background-color: #ff0000 } .after { width: 20px; height: 20px; flex-shrink: 0 }`,
+    root: box("page", "page", {
+      children: [{ tag: "VirtualList", id: "l", classes: ["l"], item: "i", count: 3, direction: "vertical" }, box("after", "after")],
+    }),
+    steps: still,
+    probes: [],
+  },
+  // Columns which become a `FlexBox`: children without width stretch, or one of them grows.
+  ...["start", "center", "end"].map(align => ({
+    name: `overflow-stretching-column-in-row-${align}`,
+    css: `${bounded} .row { align-items: ${align} } .col { width: auto } .bar { height: 50px; flex-shrink: 0 }
+      .wide { width: 60px; height: 1px; flex-shrink: 0 }`,
+    root: box("row", "row", { children: [box("col", "col", { children: [box("w", "wide"),
+      box("s1", ["bar", "r"]), box("s2", ["bar", "g"]), box("s3", ["bar", "b"])] })] }),
+    steps: still,
+    probes: [["s3", 5, 45]],
+  })),
+  {
+    name: "overflow-growing-column-in-row",
+    css: `${bounded} .row { align-items: center } .col { align-items: start } .fill { width: 50px; flex-grow: 1 }`,
+    root: box("row", "row", { children: [box("col", "col", { children: [...three(), box("g", "fill")] })] }),
+    steps: still,
+    probes: squares,
+  },
+  // A component root as a flex item gets from its caller what a plain element gets (F4): `a` is the
+  // component, `c` the element with the same style.
+  ...[
+    ["stretch-in-row", ".row { flex-direction: row }", ".i { }"],
+    ["stretch-in-column", ".row { flex-direction: column }", ".i { }"],
+    ["flex-zero-basis", ".row { flex-direction: row }", ".i { flex: 1 1 0px }"],
+    ["fixed-basis", ".row { flex-direction: row; align-items: start }", ".i { flex: 0 0 120px; height: 40px }"],
+    ["fixed-basis-in-column", ".row { flex-direction: column; align-items: start }", ".i { flex: 0 0 30px; width: 40px }"],
+    ["shrinking-basis", ".row { flex-direction: row; column-gap: 8px }", ".i { flex: 0 1 200px }"],
+    ["percent", ".row { flex-direction: row; align-items: start }", ".i { width: 30%; height: 50%; flex-shrink: 0 }"],
+    ["percent-limits", ".row { flex-direction: row; align-items: start }",
+      ".i { width: 200px; max-width: 25%; min-height: 40%; flex-shrink: 0 }"],
+    ["aspect-ratio", ".row { flex-direction: row; align-items: start }", ".i { flex: 0 0 90px; aspect-ratio: 3 / 2 }"],
+    ["margins", ".row { flex-direction: row }", ".i { margin: 5px 0 auto 12px; width: 50px; flex-shrink: 0 }"],
+    ["align-self", ".row { flex-direction: row }", ".i { align-self: flex-end; width: 50px; height: 30px }"],
+  ].map(([name, row, item]) => ({
+    name: `component-item-${name}`,
+    css: `.row { width: 300px; height: 100px } ${row} .i { flex-direction: column } ${item}
+      .dot { width: 10px; height: 10px; flex-shrink: 0 } ${red}`,
+    root: box("row", "row", {
+      children: [box("a", ["i", "r"], { component: true, children: [box("d", "dot")] }),
+        box("c", ["i", "g"], { children: [box("e", "dot")] })],
+    }),
+    steps: still,
+    probes: [["a", 1, 1], ["c", 1, 1]],
+  })),
+  // One growing item with a maximum (several are diagnosed, KCSS0014): component, then element.
+  ...[true, false].map(component => ({
+    name: `${component ? "component" : "element"}-item-grow-with-max`,
+    css: `.row { flex-direction: row; width: 300px; height: 100px } .i { flex: 1; max-width: 90px; flex-direction: column }
+      .dot { width: 10px; height: 10px; flex-shrink: 0 } .c { width: 20px; flex-shrink: 0 } ${red}`,
+    root: box("row", "row", {
+      children: [box("a", ["i", "r"], { component, children: [box("d", "dot")] }), box("c", ["c", "g"])],
+    }),
+    steps: still,
+    probes: [["a", 1, 90], ["c", 1, 1]],
+  })),
+  {
+    name: "component-item-stretched-by-class",
+    css: `.row { flex-direction: row; width: 300px; height: 100px; align-items: start } .hot { align-items: stretch }
+      .i { width: 50px; flex-direction: column } .dot { width: 10px; height: 10px; flex-shrink: 0 } ${red}`,
+    root: box("row", "row", {
+      toggle: ["hot"],
+      children: [box("a", ["i", "r"], { component: true, children: [box("d", "dot")] })],
+    }),
+    steps: toggled,
+    probes: [["a", 1, 1], ["a", 1, 90]],
+  },
+  {
+    name: "component-item-in-horizontal-list",
+    css: `.row { flex-direction: row; width: 300px; height: 100px } .l { width: 300px; height: 100px }
+      .i { width: 80px; height: 100px; flex-shrink: 0 } .in { flex: 0 0 40px; height: 30px; margin-left: 6px } ${red}`,
+    root: box("row", "row", {
+      children: [{ tag: "VirtualList", id: "l", classes: ["l"], item: "i", count: 1,
+        itemChildren: [box("a", ["in", "r"], { component: true })] }],
+    }),
+    steps: still,
+    probes: [],
+  },
+  {
+    name: "media-height-siblings",
+    css: `.page { width: 320px; flex-direction: column; align-items: start }
+      .sq { width: 100px; height: 50px; flex-shrink: 0 }
+      @media (min-width: 600px) { .sq { height: 80px } } ${red}`,
+    root: box("page", "page", { children: [box("a", ["sq", "r"]), box("c", ["sq", "g"])] }),
+    steps: widths,
+    probes: [["a", 5, 70], ["c", 5, 5]],
+  },
+  {
+    name: "media-max-width-siblings",
+    css: `.row { flex-direction: row; width: 300px; height: 100px; justify-content: center }
+      .sq { width: 100px; height: 50px; flex-shrink: 1 } @media (max-width: 599px) { .sq { width: 200px } } ${red}`,
+    root: box("row", "row", { children: [box("a", ["sq", "r"]), box("c", ["sq", "g"])] }),
+    steps: widths,
+    probes: [["a", 5, 5], ["c", 5, 5]],
+  },
+  {
+    name: "media-min-and-max-width-leave-a-gap",
+    css: `.row { flex-direction: row; width: 300px; height: 60px } .sq { width: 50px; height: 40px; flex-shrink: 0 }
+      @media (max-width: 599px) { .sq { width: 100px } } @media (min-width: 600px) { .sq { width: 150px } } ${red}`,
+    root: box("row", "row", { children: [box("a", ["sq", "r"])] }),
+    steps: widths,
+    probes: [["a", 5, 5]],
+  },
+  {
+    name: "class-width-in-flexbox",
+    css: `.row { flex-direction: row; width: 300px; height: 100px; justify-content: center }
+      .sq { width: 100px; height: 50px } .big { width: 250px } ${red}`,
+    root: box("row", "row", { children: [box("a", ["sq", "r"], { toggle: ["big"] }), box("c", ["sq", "g"])] }),
+    steps: toggled,
+    probes: [["a", 5, 5], ["c", 5, 5]],
+  },
+  {
+    name: "class-width-and-colour",
+    css: `.row { flex-direction: row; width: 300px; height: 100px }
+      .sq { width: 100px; height: 50px; background-color: #ff0000; flex-shrink: 0 }
+      .big { width: 150px; background-color: #00ff00 } .st { width: 20px; background-color: #0000ff; flex-shrink: 0 }`,
+    root: box("row", "row", { children: [box("a", "sq", { toggle: ["big"] }), box("c", "st")] }),
+    steps: toggled,
+    probes: [["a", 5, 5], ["c", 5, 5]],
+  },
+  {
+    name: "hover-active-focus-disabled",
+    css: `${page} .k { width: 100px; height: 40px; background-color: #ff0000; border: 2px solid #ffffff }
+      .k:hover { background-color: #00ff00 } .k:active { opacity: 0.5 } .k:focus { border-color: #0000ff }
+      .k:focus-visible { opacity: 0.8 } .k:disabled { opacity: 0.3 }`,
+    root: box("page", "page", { children: [button("a", "k"), button("d", "k", { disabled: true })] }),
+    steps: [
+      { width: 960 },
+      { width: 960, hover: "a" },
+      { width: 960, press: "a" },
+      { width: 960 },
+      { width: 960, focus: "a" },
+      { width: 960, on: true },
+    ],
+    probes: [["a", 1, 20], ["a", 50, 20], ["d", 50, 20]],
+  },
+  {
+    name: "hover-active-on-a-box-and-focus-on-an-input",
+    css: `${page} .k { width: 100px; height: 40px; background-color: #ff0000 } .k:hover { background-color: #00ff00 }
+      .k:active { background-color: #0000ff } .n { width: 100px; height: 40px; border: 4px solid #ff0000 }
+      .n:focus { border-color: #00ff00 }`,
+    root: box("page", "page", { children: [box("a", "k"), { tag: "Input", id: "n", classes: ["n"] }] }),
+    steps: [{ width: 960 }, { width: 960, hover: "a" }, { width: 960, press: "a" }, { width: 960, focus: "n" }, { width: 960 }],
+    probes: [["a", 50, 20], ["n", 1, 20]],
+    // KilnInput puts its testTag inside the padding, so only its pixels are compared.
+    skipRects: ["n"],
+  },
+  {
+    name: "focus-visible-paint",
+    css: `${page} .k { width: 100px; height: 40px; color: #ffffff; border: 2px solid #ffffff; border-radius: 4px;
+        background-color: rgba(255, 0, 0, 0.5); margin-left: 20px; font-size: 20px }
+      .hot { color: #ffff00 }
+      .k:focus-visible { color: #000000; border-radius: 20px; opacity: 0.8; padding-left: 20px; border: 0;
+        background-color: transparent; transform: translate(10px, 0) }
+      .dark { background-color: #000080; width: 320px; height: 200px }`,
+    root: box("page", ["page", "dark"], { children: [button("a", "k", { toggle: ["hot"], title: "IIII" })] }),
+    steps: [{ width: 960 }, { width: 960, on: true }, { width: 960, focus: "a" }, { width: 960 }],
+    probes: [["a", 1, 20], ["a", 10, 1], ["a", 90, 20], ["a", 100, 20]],
+    ink: [{ id: "a" }],
+  },
+  {
+    name: "class-transition",
+    css: `${page} .k { width: 100px; height: 40px; background-color: #ff0000; border: 8px solid #ffffff;
+        transition: transform 1600ms linear, border-color 1600ms linear, background-color 1600ms linear,
+          opacity 1600ms linear }
+      .hot { transform: translate(64px, 0); border-color: #00ff00; background-color: #0000ff; opacity: 0.5 }`,
+    root: box("page", "page", { children: [box("a", "k", { toggle: ["hot"] })] }),
+    steps: timeline([0, 800, 1600]),
+    probes: [["a", 80, 20], ["a", 68, 4]],
+  },
+  {
+    name: "transition-takes-the-duration-of-the-new-state",
+    css: `${page} .k { width: 40px; height: 40px; background-color: #ff0000; transition: width 6400ms linear }
+      .hot { width: 200px; transition-duration: 1600ms }`,
+    root: box("page", "page", { children: [box("a", "k", { toggle: ["hot"] })] }),
+    steps: timeline([0, 800, 1600]),
+    probes: [],
+  },
+  {
+    name: "finite-keyframes",
+    css: `@keyframes rise { from { opacity: 0; transform: translate(0, 64px) } to { opacity: 1; transform: translate(0, 0) } }
+      ${page} .k { width: 100px; height: 40px; background-color: #ff0000; animation: rise 3200ms linear 1 both }`,
+    root: box("page", "page", { children: [box("a", "k")] }),
+    steps: [0, 1600, 3200, 3600].map(time => ({ width: 960, time })),
+    probes: [["a", 50, 20]],
+    onMount: true,
+  },
+  {
+    name: "keyframes-of-geometry-and-colour",
+    css: `@keyframes grow { 0% { width: 40px; background-color: #ff0000 } 50% { width: 200px; background-color: #00ff00 }
+        100% { width: 40px; background-color: #0000ff } }
+      ${page} .k { width: 40px; height: 40px; background-color: #000000 }
+      .hot { animation: grow 6400ms linear 1 }`,
+    root: box("page", "page", { children: [box("a", "k", { toggle: ["hot"] })] }),
+    steps: timeline([0, 1600, 3200, 4800, 6800]),
+    probes: [["a", 20, 20]],
+  },
+  {
+    name: "starting-style",
+    css: `${page} .k { width: 100px; height: 40px; background-color: #ff0000; opacity: 1; transition: opacity 3200ms linear }
+      @starting-style { .k { opacity: 0 } }`,
+    root: box("page", "page", { children: [box("a", "k")] }),
+    steps: [0, 1600, 3200].map(time => ({ width: 960, time })),
+    probes: [["a", 50, 20]],
+    onMount: true,
+  },
+  {
+    name: "leaving-every-property",
+    css: `${page} .k { width: 100px; height: 40px; background-color: #ff0000;
+        transition: background-color 3200ms linear, transform 3200ms linear, width 3200ms linear }
+      .k:leaving { background-color: #0000ff; transform: translate(64px, 0); width: 200px }`,
+    root: box("page", "page", { children: [box("a", "k", { leaveWhenOn: true })] }),
+    steps: timeline([0, 1600]),
+    probes: [["a", 90, 20]],
+  },
+  {
+    name: "virtual-list",
+    css: `.r { width: 300px; height: 100px; flex-direction: row } .l { flex: 1; margin-left: 20px; column-gap: 8px }
+      .i { width: 60px; height: 20px; flex-shrink: 0; background-color: #ff0000 }
+      @media (min-width: 600px) { .l { column-gap: 16px } }`,
+    root: box("r", "r", { children: [{ tag: "VirtualList", id: "l", classes: ["l"], item: "i", count: 3 }] }),
+    steps: widths,
+    probes: [],
+  },
+  {
+    name: "display-none-by-media-and-class",
+    css: `.row { flex-direction: row; column-gap: 10px; width: 300px; height: 60px }
+      .sq { width: 50px; height: 50px; flex-shrink: 0 } .tablet { display: none } .gone { display: none }
+      .never { display: none }
+      @media (min-width: 600px) { .tablet { display: flex } } ${red}`,
+    root: box("row", "row", {
+      children: [box("a", ["sq", "r"], { toggle: ["gone"] }), box("n", ["sq", "g", "never"], { component: true }),
+        box("t", ["sq", "g", "tablet"]), box("c", ["sq", "b"])],
+    }),
+    steps: [{ width: 360 }, { width: 960 }, { width: 960, on: true }, { width: 360, on: true }, { width: 360 }],
+    probes: [],
+  },
+  {
+    name: "position-by-media",
+    css: `.wrap { position: relative; width: 300px; height: 200px; flex-direction: column; row-gap: 10px }
+      .sq { width: 80px; height: 40px; flex-shrink: 0 }
+      @media (min-width: 600px) { .float { position: absolute; right: 8px; bottom: 8px } } ${red}`,
+    root: box("wrap", "wrap", { children: [box("a", ["sq", "r"]), box("f", ["sq", "g", "float"]), box("c", ["sq", "b"])] }),
+    steps: widths,
+    probes: [],
+  },
+  {
+    name: "component-root-follows-its-own-class",
+    css: `.row { flex-direction: row; width: 300px; height: 100px; align-items: start }
+      .sq { width: 50px; height: 40px; flex-shrink: 0 } .hot { flex-grow: 1; align-self: flex-end; margin-left: 12px }
+      ${red}`,
+    root: box("row", "row", {
+      children: [box("a", ["sq", "r"]), box("x", ["sq", "g"], { toggle: ["hot"], component: true })],
+    }),
+    steps: toggled,
+    probes: [],
+  },
+  {
+    name: "component-root-z-index-by-state",
+    css: `.row { flex-direction: row; width: 300px; height: 60px }
+      .k { width: 60px; height: 40px; flex-shrink: 0; position: relative }
+      .hot { z-index: 2 } .over { width: 60px; height: 40px; flex-shrink: 0; position: relative; left: -30px; z-index: 1 }
+      ${red}`,
+    root: box("row", "row", { children: [box("x", ["k", "r"], { toggle: ["hot"], component: true }), box("c", ["over", "g"])] }),
+    steps: toggled,
+    probes: [["x", 45, 20]],
+  },
+  {
+    name: "parent-alignment-and-direction-by-media",
+    css: `.row { flex-direction: column; width: 300px; height: 120px; align-items: center }
+      .sq { width: 50px; height: 30px; flex-shrink: 0 }
+      @media (min-width: 600px) { .row { flex-direction: row; align-items: end; column-gap: 12px } } ${red}`,
+    root: box("row", "row", { children: [box("a", ["sq", "r"]), box("c", ["sq", "g"])] }),
+    steps: widths,
+    probes: [],
+  },
+  {
+    name: "parent-padding-and-justify-by-class",
+    css: `.row { flex-direction: row; width: 300px; height: 80px } .hot { justify-content: end; padding: 10px; column-gap: 6px }
+      .sq { width: 50px; height: 30px; flex-shrink: 0 } ${red}`,
+    root: box("row", "row", { toggle: ["hot"], children: [box("a", ["sq", "r"]), box("c", ["sq", "g"])] }),
+    steps: toggled,
+    probes: [],
+  },
+  {
+    name: "absolute-insets-by-media",
+    css: `.wrap { position: relative; width: 300px; height: 200px }
+      .p { position: absolute; left: 10px; right: 10px; top: 10px; height: 40px }
+      @media (min-width: 600px) { .p { left: auto; width: 80px; height: 60px; top: 30px } } ${red}`,
+    root: box("wrap", "wrap", { children: [box("a", ["p", "r"])] }),
+    steps: widths,
+    probes: [["a", 5, 5]],
+  },
+  {
+    name: "border-presence-and-absolute-child",
+    css: `.wrap { position: relative; width: 120px; height: 80px; background-color: #0000ff }
+      .hot { border: 4px solid #ffffff } .p { position: absolute; left: 0; top: 0; width: 40px; height: 30px } ${red}`,
+    root: box("wrap", "wrap", { toggle: ["hot"], children: [box("a", ["p", "r"])] }),
+    steps: toggled,
+    probes: [["a", 2, 2], ["wrap", 2, 60]],
+  },
+  {
+    name: "transform-function-order",
+    css: `${page} .k { width: 40px; height: 40px; margin-left: 60px; transform-origin: 0 0 }
+      .one { transform: scale(2) translate(10px, 0) } .two { transform: translate(10px, 0) scale(2) }
+      .turn { transform: translate(40px, 0) rotate(90deg) } ${red}`,
+    root: box("page", "page", { children: [box("a", ["k", "r", "one"]), box("c", ["k", "g", "two"]), box("e", ["k", "b", "turn"])] }),
+    steps: [{ width: 960 }],
+    probes: [["a", 2, 2], ["c", 2, 2], ["e", 2, 2]],
+    // Rectangles of transformed boxes: Compose reports the moved origin and the layout size.
+    originsOnly: ["a", "c"],
+    skipRects: ["e"],
+  },
+  {
+    name: "text-by-media-and-class",
+    css: `${page} .t { font-size: 14px; line-height: 20px; color: #ff0000; width: 200px }
+      .hot { color: #00ff00; font-size: 28px; line-height: 40px }
+      @media (min-width: 600px) { .t { text-align: end } }`,
+    root: box("page", "page", { children: [text("a", "t", { toggle: ["hot"] })] }),
+    steps: [{ width: 360 }, { width: 960 }, { width: 960, on: true }],
+    probes: [],
+    ink: [{ id: "a", to: 0.5 }, { id: "a", from: 0.5 }],
+  },
+  // Negative margins (KILN-10c): drawn over the previous element, neighbours move in.
+  overlap("left", ".n { margin-left: -20px }", triple(), [["c", 1, 1], ["e", 1, 1]]),
+  overlap("right", ".n { margin-right: -20px }", triple(), [["c", 90, 1], ["e", 1, 1]]),
+  overlap("both-sides", ".n { margin-left: -20px; margin-right: -10px }", triple(), [["c", 1, 1], ["e", 1, 1]]),
+  overlap("mixed-signs", ".n { margin-left: -20px; margin-right: 10px }", triple(), [["c", 1, 1], ["e", 1, 1]]),
+  overlap("gap", ".row { gap: 12px } .n { margin-left: -20px }", triple(), [["c", 1, 1], ["e", 1, 1]]),
+  overlap("in-flexbox", ".row { flex-wrap: wrap; align-content: flex-start } .n { margin-left: -20px }", triple(), [["c", 1, 1], ["e", 1, 1]]),
+  // A FlexBox whose content fits: no item shrinks, so the size is still the given one.
+  overlap("in-fitting-flexbox", ".row { gap: 10px; justify-content: space-between } .w { width: 100px; height: 40px; margin-left: -20px }",
+    [box("a", ["p", "r"]), box("c", ["w", "g"]), box("e", ["p", "b"])], [["c", 1, 1], ["e", 1, 1]]),
+  overlap("beside-growing", ".a { flex: 1 } .n { margin-left: -20px }",
+    [box("a", ["a", "r"]), box("c", ["m", "g", "n"]), box("e", ["p", "b"])], [["c", 1, 1], ["e", 1, 1]]),
+  overlap("by-media", "@media (min-width: 600px) { .n { margin-left: -20px } }", triple(), [], { steps: widths }),
+  overlap("by-class", ".n { flex-shrink: 0 } .hot { margin-left: -20px }", triple({ toggle: ["hot"] }), [], { steps: toggled }),
+  overlap("cross-start", ".row { align-items: flex-start } .n { margin-top: -10px }", triple(), [["c", 1, 20]]),
+  overlap("cross-center", ".row { align-items: center } .n { margin-top: -10px }", triple(), [["c", 1, 1]]),
+  overlap("cross-end", ".row { align-items: flex-end } .n { margin-bottom: -10px }", triple(), [["c", 1, 1]]),
+  overlap("component", ".n { margin-left: -20px }",
+    [box("a", ["p", "r"]), box("c", ["m", "g", "n"], { component: true }), box("e", ["p", "b"])], [["c", 1, 1], ["e", 1, 1]]),
+  {
+    name: "negative-margin-column",
+    css: `.col { flex-direction: column; width: 300px; height: 300px; align-items: start }
+      .p { width: 60px; height: 40px; flex-shrink: 0 } .top { margin-top: -10px } .bottom { margin-bottom: -10px }
+      .side { margin-left: -10px } .all { margin: -10px } ${red}`,
+    root: box("col", "col", { children: [box("a", ["p", "r"]), box("c", ["p", "g", "top"]), box("d", ["p", "b", "bottom"]),
+      box("e", ["p", "r"]), box("f", ["p", "g", "side"]), box("h", ["p", "b", "all"]), box("k", ["p", "r"])] }),
+    steps: still,
+    probes: [["c", 1, 1], ["e", 1, 1], ["k", 1, 1]],
+  },
+  {
+    name: "negative-margin-absolute",
+    css: `.host { position: relative; width: 300px; height: 100px }
+      .q { position: absolute; width: 20px; height: 20px } .a { left: 50px; top: 30px; margin-left: -10px; margin-top: -5px }
+      .c { right: 40px; bottom: 30px; margin-right: -10px; margin-bottom: -5px }
+      .d { left: 100px; top: 30px; margin-left: 10px; margin-top: 5px }
+      .e { right: 100px; bottom: 30px; margin-right: 10px; margin-bottom: 5px } ${red}`,
+    root: box("host", "host", { children: [box("a", ["q", "a", "r"]), box("c", ["q", "c", "g"]), box("d", ["q", "d", "b"]),
+      box("e", ["q", "e", "r"])] }),
+    steps: still,
+    probes: [["a", 1, 1]],
+  },
+  {
+    name: "negative-margin-absolute-component",
+    css: `.host { position: relative; width: 300px; height: 100px }
+      .q { position: absolute; width: 20px; height: 20px; left: 50px; top: 30px; margin-left: -10px; margin-top: -5px } ${red}`,
+    root: box("host", "host", { children: [box("a", ["q", "r"], { component: true })] }),
+    steps: still,
+    probes: [["a", 1, 1]],
+  },
+  // `overflow-wrap: anywhere` is what Compose does with a word longer than its line. `normal` is not
+  // available there: docs/dev/compose-differences.md, section 5.
+  ...[["cyrillic", "Достопримечательности", 40], ["file", "Season_01_Episode_02_2160p.mkv", 120]].map(([name, word, width]) => ({
+    name: `overflow-wrap-anywhere-${name}`, word,
+    css: `.page { width: ${width}px; height: 300px; flex-direction: column; align-items: start }
+      .t { font-size: 14px; line-height: 20px; overflow-wrap: anywhere }`,
+    root: box("page", "page", { children: [text("a", "t")] }),
+    steps: still,
+    probes: [],
+  })),
+  // Negative margins of unknown size which stock modifiers still express: the distance to the
+  // neighbour absorbs a main axis margin, a stretched item takes its parent's size, insets take both.
+  ...[["auto-top", "", ".n { margin-top: -10px }"],
+    ["auto-bottom", "", ".n { margin-bottom: -6px }"],
+    ["auto-first", ".col { padding: 16px }", ".t { margin-top: -10px }"],
+    ["auto-last", ".col { padding: 16px }", ".z { margin-bottom: -10px }"],
+    ["auto-flexbox", ".col { justify-content: center; height: 300px } .t { flex-grow: 1 }", ".n { margin-top: -10px }"]]
+    .map(([name, column, item]) => ({
+      name: `negative-margin-${name}`,
+      css: `.col { flex-direction: column; width: 224px; gap: 14px; align-items: start } ${column}
+        .t { width: 180px; height: 40px; flex-shrink: 0 } .n { width: 100px; flex-direction: column; flex-shrink: 0 }
+        .d { width: 80px; height: 30px; flex-shrink: 0 } .z { width: 180px; height: 20px; flex-shrink: 0 } ${item} ${red}`,
+      root: box("col", "col", { children: [box("a", ["t", "r"]), box("c", ["n", "g"], { children: [box("f", "d")] }),
+        box("e", ["z", "b"])] }),
+      steps: still,
+      probes: [],
+    })),
+  ...[["row", "column"], ["column", "row"]].map(([direction, other]) => {
+    const [main, cross] = direction === "row" ? ["width", "height"] : ["height", "width"];
+    const [side, far] = direction === "row" ? ["top", "bottom"] : ["left", "right"];
+    return {
+      name: `negative-margin-stretch-in-${direction}`,
+      css: `.host { flex-direction: ${direction}; width: 300px; height: 100px } .n { ${main}: 100px; flex-shrink: 0; margin-${side}: -10px }
+        .m { ${main}: 80px; flex-shrink: 0; margin-${side}: -10px; margin-${far}: -6px } .p { ${main}: 40px; flex-shrink: 0 } ${red}`,
+      root: box("host", "host", { children: [box("a", ["p", "r"]), box("c", ["n", "g"]), box("e", ["m", "b"])] }),
+      steps: still,
+      probes: [],
+    };
+  }),
+  // Fragments shaped like the application screens: a card caption pulled up to its title, and a
+  // highlighted block which sticks out of its column on both sides.
+  {
+    name: "negative-margin-card-caption",
+    css: `.col { flex-direction: column; width: 112px; gap: 7px } .img { height: 63px; flex-shrink: 0 }
+      .title { font-size: 15px; line-height: 19px; height: 38px; overflow: hidden }
+      .note { font-size: 12px; line-height: 16px; margin-top: -5px } ${red}`,
+    root: box("col", "col", { children: [box("a", ["img", "r"]), text("c", "title"), text("e", "note")] }),
+    steps: still,
+    probes: [],
+  },
+  {
+    name: "negative-margin-highlighted-block",
+    css: `.host { flex-direction: column; width: 520px } .head { flex-direction: row; gap: 12px; margin-top: 24px }
+      .k { width: 60px; height: 24px } .n { position: relative; margin: 12px -12px 0; padding: 10px 12px; flex-direction: column }
+      .line { font-size: 13px; line-height: 18px; margin-top: 12px } ${red}`,
+    root: box("host", "host", { children: [box("head", "head", { children: [box("a", ["k", "r"])] }),
+      box("c", ["n", "g"], { children: [text("f", "line")] }), text("e", "line")] }),
+    steps: still,
+    probes: [],
+  },
+  // The third kind: negative margins on text lines and rows. They are not applied yet, so these cases
+  // record the difference (docs/dev/compose-differences.md, section 5).
+  {
+    name: "negative-margin-tight-lines",
+    css: `.col { flex-direction: column; width: 320px }
+      .h { font-size: 18px; line-height: 24px; padding: 0 4px; margin-block: -2px }
+      .s { font-size: 13px; line-height: 18px; padding: 4px 4px 0; margin-block: -2px }
+      .z { width: 200px; height: 20px } ${red}`,
+    root: box("col", "col", { children: [text("a", "h"), text("c", "s"), box("e", ["z", "b"])] }),
+    steps: still,
+    probes: [],
+    differsBy: 8,
+  },
+  {
+    name: "negative-margin-centred-text",
+    css: `.col { flex-direction: column; width: 320px } .row { flex-direction: row; align-items: center; gap: 12px }
+      .t { font-size: 15px; line-height: 20px; margin-block: -4px } .z { width: 200px; height: 20px } ${red}`,
+    root: box("col", "col", { children: [box("a", "row", { children: [text("c", "t")] }), box("e", ["z", "b"])] }),
+    steps: still,
+    probes: [],
+    differsBy: 8,
+  },
+  {
+    name: "negative-margin-stretch-auto-width-block",
+    css: `.host { flex-direction: column; width: 300px } .h { height: 30px }
+      .n { position: relative; margin: 12px -24px 0; padding: 10px 24px; flex-direction: column } .d { width: 80px; height: 30px } ${red}`,
+    root: box("host", "host", { children: [box("a", ["h", "r"]), box("c", ["n", "g"], { children: [box("f", ["d", "b"])] }),
+      box("e", ["h", "r"])] }),
+    steps: still,
+    probes: [],
+  },
+  ...[["positive", "left: 50px; right: 50px; margin-left: -10px; margin-right: -10px"],
+  ].map(([name, edges]) => ({
+    name: `negative-margin-absolute-stretch-${name}`,
+    css: `.w { width: 300px; height: 100px; padding-left: 40px } .host { position: relative; width: 200px; height: 100px }
+      .q { position: absolute; ${edges}; top: 30px; height: 20px } ${red}`,
+    root: box("w", "w", { children: [box("host", "host", { children: [box("a", ["q", "r"])] })] }),
+    steps: still,
+    probes: [],
+  })),
+  // A flex child needs FlexBox where CSS shares no free space with it: a content-sized column which
+  // Compose measures without a bound, and a row which has to shrink the items beside it.
+  {
+    name: "grow-in-content-sized-column",
+    css: `.row { flex-direction: row; width: 300px; height: 100px; align-items: flex-start } .col { flex-direction: column; align-items: flex-start }
+      .g { flex: 1; flex-direction: column } .d { width: 40px; height: 30px; flex-shrink: 0 } .s { width: 40px; height: 20px } ${red}`,
+    root: box("row", "row", { children: [box("col", "col", { children: [
+      box("a", ["g"], { children: [box("f", ["d", "r"])] }), box("c", ["s", "b"])] })] }),
+    steps: still,
+    probes: [["f", 1, 1], ["c", 1, 1]],
+  },
+  {
+    name: "grow-beside-shrinking-items",
+    css: `.row { flex-direction: row; height: 100px } .a { flex: 1; height: 40px } .w { width: 600px; height: 40px } ${red}`,
+    root: box("row", "row", { children: [box("a", ["a", "r"]), box("c", ["w", "g"]), box("e", ["w", "b"])] }),
+    steps: still,
+    probes: [],
+  },
+];

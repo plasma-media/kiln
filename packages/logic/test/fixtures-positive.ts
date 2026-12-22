@@ -107,7 +107,7 @@ export function run(): string {
   {
     id: "08_int_basic",
     source: `
-import { int, intAdd, intSub, intMul, intDiv, intMod, intNeg, intToNumber, type Int } from "@kiln/logic";
+import { int, intAdd, intSub, intMul, intDiv, intMod, intNeg, intToNumber, type Int } from "@plasma-media/kiln";
 
 export function run(): string {
   const a: Int = int(10);
@@ -126,7 +126,7 @@ export function run(): string {
   {
     id: "09_int_overflow_add",
     source: `
-import { int, intAdd, errorMessage } from "@kiln/logic";
+import { int, intAdd, errorMessage } from "@plasma-media/kiln";
 
 export function run(): string {
   try {
@@ -142,7 +142,7 @@ export function run(): string {
   {
     id: "10_int_overflow_mul",
     source: `
-import { int, intMul, errorMessage } from "@kiln/logic";
+import { int, intMul, errorMessage } from "@plasma-media/kiln";
 
 export function run(): string {
   try {
@@ -158,7 +158,7 @@ export function run(): string {
   {
     id: "11_int_overflow_neg_div",
     source: `
-import { int, intNeg, intDiv, errorMessage } from "@kiln/logic";
+import { int, intNeg, intDiv, errorMessage } from "@plasma-media/kiln";
 
 export function run(): string {
   let r1 = "ok";
@@ -181,7 +181,7 @@ export function run(): string {
   {
     id: "12_int_invalid_and_div_zero",
     source: `
-import { int, intDiv, errorMessage } from "@kiln/logic";
+import { int, intDiv, errorMessage } from "@plasma-media/kiln";
 
 export function run(): string {
   let r1 = "ok";
@@ -829,7 +829,7 @@ export function run(): string {
   {
     id: "50_err_throw_string",
     source: `
-import { errorMessage } from "@kiln/logic";
+import { errorMessage } from "@plasma-media/kiln";
 
 export function run(): string {
   try {
@@ -857,7 +857,7 @@ export function run(): string {
   {
     id: "52_err_throw_error",
     source: `
-import { errorMessage } from "@kiln/logic";
+import { errorMessage } from "@plasma-media/kiln";
 
 export function run(): string {
   try {
@@ -872,7 +872,7 @@ export function run(): string {
   {
     id: "53_err_rethrow",
     source: `
-import { errorMessage } from "@kiln/logic";
+import { errorMessage } from "@plasma-media/kiln";
 
 export function run(): string {
   const log: string[] = [];
@@ -946,7 +946,7 @@ export function run(): string {
     id: "56_async_basic",
     async: true,
     source: `
-import { delay } from "@kiln/logic";
+import { delay } from "@plasma-media/kiln";
 
 async function step(label: string): Promise<string> {
   await delay(1);
@@ -965,7 +965,7 @@ export async function run(): Promise<string> {
     id: "57_async_abort_midway_finally",
     async: true,
     source: `
-import { delay } from "@kiln/logic";
+import { delay } from "@plasma-media/kiln";
 
 async function work(signal: AbortSignal, log: string[]): Promise<string> {
   try {
@@ -1005,7 +1005,7 @@ export async function run(): Promise<string> {
     id: "58_async_preaborted",
     async: true,
     source: `
-import { delay } from "@kiln/logic";
+import { delay } from "@plasma-media/kiln";
 
 export async function run(): Promise<string> {
   const ac = new AbortController();
@@ -1033,7 +1033,7 @@ export async function run(): Promise<string> {
     id: "59_async_race_abort_first",
     async: true,
     source: `
-import { delay } from "@kiln/logic";
+import { delay } from "@plasma-media/kiln";
 
 async function slowRequest(name: string, ms: number, signal: AbortSignal, log: string[]): Promise<string> {
   try {
@@ -1074,7 +1074,7 @@ export async function run(): Promise<string> {
     id: "60_async_with_scope_abort",
     async: true,
     source: `
-import { delay, withScopeAbort } from "@kiln/logic";
+import { delay, withScopeAbort } from "@plasma-media/kiln";
 
 export async function run(): Promise<string> {
   let insideAborted = true;
@@ -1095,7 +1095,7 @@ export async function run(): Promise<string> {
     id: "61_async_error_propagation",
     async: true,
     source: `
-import { delay, errorMessage } from "@kiln/logic";
+import { delay, errorMessage } from "@plasma-media/kiln";
 
 async function failingOp(log: string[]): Promise<string> {
   try {
@@ -1123,7 +1123,7 @@ export async function run(): Promise<string> {
   {
     id: "62_clock_injectable",
     source: `
-import { now, monotonicNow } from "@kiln/logic";
+import { now, monotonicNow } from "@plasma-media/kiln";
 
 export function run(): string {
   const w = now();
@@ -1175,7 +1175,7 @@ export function run(): string {
   {
     id: "r1_int",
     source: `
-import { int, intAdd, intSub, intMul, intDiv, intToNumber, errorMessage } from "@kiln/logic";
+import { int, intAdd, intSub, intMul, intDiv, intToNumber, errorMessage } from "@plasma-media/kiln";
 export function run(): string {
   const out: string[] = [];
   try { intAdd(int(2147483647), int(1)); } catch (e) { out.push(errorMessage(e)); }
@@ -1318,7 +1318,7 @@ export async function run(): Promise<string> {
     id: "r1_microtasks_undispatched",
     async: true,
     source: `
-import { delay } from "@kiln/logic";
+import { delay } from "@plasma-media/kiln";
 async function step(tag: string, ms: number, log: string[]): Promise<string> {
   log.push("start:" + tag);
   await delay(ms);
@@ -1337,7 +1337,7 @@ export async function run(): Promise<string> {
     id: "r1_late_abort",
     async: true,
     source: `
-import { delay, withAbort } from "@kiln/logic";
+import { delay, withAbort } from "@plasma-media/kiln";
 async function innerStep(log: string[]): Promise<string> {
   log.push("start");
   await delay(60);
@@ -1401,7 +1401,7 @@ export function run(): string {
   {
     id: "rev_saved_error",
     source: `
-import { delay, errorMessage } from "@kiln/logic";
+import { delay, errorMessage } from "@plasma-media/kiln";
 async function fail(): Promise<string> {
   await delay(5);
   throw new Error("boom");
@@ -1420,7 +1420,7 @@ export async function run(): Promise<string> {
   {
     id: "rev_settled_error",
     source: `
-import { delay } from "@kiln/logic";
+import { delay } from "@plasma-media/kiln";
 async function fail(): Promise<string> {
   await delay(5);
   throw new Error("boom");
@@ -1439,7 +1439,7 @@ export async function run(): Promise<string> {
   {
     id: "rev_race",
     source: `
-import { delay } from "@kiln/logic";
+import { delay } from "@plasma-media/kiln";
 async function task(log: string[], label: string, ms: number): Promise<string> {
   log.push(label + ":start");
   try {
@@ -1464,7 +1464,7 @@ export async function run(): Promise<string> {
   {
     id: "rev_all_error",
     source: `
-import { delay, errorMessage } from "@kiln/logic";
+import { delay, errorMessage } from "@plasma-media/kiln";
 async function task(log: string[], label: string, ms: number): Promise<string> {
   log.push(label + ":start");
   try {
@@ -1496,7 +1496,7 @@ export async function run(): Promise<string> {
   {
     id: "rev_map_abort",
     source: `
-import { delay, withAbort } from "@kiln/logic";
+import { delay, withAbort } from "@plasma-media/kiln";
 export async function run(): Promise<string> {
   const log: string[] = [];
   const c = new AbortController();
@@ -1525,7 +1525,7 @@ export async function run(): Promise<string> {
   {
     id: "rev_map_abort_2param",
     source: `
-import { delay } from "@kiln/logic";
+import { delay } from "@plasma-media/kiln";
 export async function run(): Promise<string> {
   const res = await Promise.all(["a", "b"].map(async (item, idx): Promise<string> => {
     await delay(1);
@@ -1539,7 +1539,7 @@ export async function run(): Promise<string> {
   {
     id: "rev_nested_abort",
     source: `
-import { delay, withAbort } from "@kiln/logic";
+import { delay, withAbort } from "@plasma-media/kiln";
 async function task(log: string[], label: string, ms: number): Promise<string> {
   log.push(label + ":start");
   try {
@@ -1571,7 +1571,7 @@ export async function run(): Promise<string> {
   {
     id: "rev_escaped",
     source: `
-import { delay } from "@kiln/logic";
+import { delay } from "@plasma-media/kiln";
 async function task(log: string[], label: string, ms: number): Promise<string> {
   log.push(label + ":start");
   try {
@@ -1598,7 +1598,7 @@ export async function run(): Promise<string> {
   {
     id: "rev_delay_zero",
     source: `
-import { delay } from "@kiln/logic";
+import { delay } from "@plasma-media/kiln";
 async function step(log: string[]): Promise<void> {
   log.push("start");
   await delay(0);

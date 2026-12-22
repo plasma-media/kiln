@@ -15,7 +15,7 @@ import {
   useNavigate,
   useRouteContext,
   useTranslation,
-} from "@plasma-media/kiln-primitives";
+} from "@plasma-media/kiln";
 import { fetchCatalogPage, flattenCatalogPages, type CatalogItem, type CatalogPage } from "../data/catalog";
 import styles from "./Catalog.module.css";
 

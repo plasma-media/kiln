@@ -340,7 +340,7 @@ private class EffectNode<T>(
 
 @Composable
 fun <T> kilnUi_createEffect(compute: () -> T, apply: (T) -> Any?) {
-    val errorBoundary = activeErrorBoundary.get() ?: LocalKilnErrorBoundary.current
+    val errorBoundary = LocalKilnErrorBoundary.current
     val node = remember { EffectNode(compute, apply, errorBoundary) }
     node.compute = compute
     node.apply = apply
@@ -366,7 +366,7 @@ fun <T> kilnUi_createEffect(compute: () -> T, apply: (T) -> Any?) {
 fun kilnUiAsyncHandler(action: suspend (KilnAbortSignal) -> Unit): () -> Unit {
     val scope = rememberCoroutineScope()
     val latest = rememberUpdatedState(action)
-    val errorBoundary = rememberUpdatedState(activeErrorBoundary.get() ?: LocalKilnErrorBoundary.current)
+    val errorBoundary = rememberUpdatedState(LocalKilnErrorBoundary.current)
     val active = remember { mutableSetOf<KilnAbortController>() }
     DisposableEffect(active) {
         onDispose { active.toList().forEach { it.abort() } }
@@ -385,25 +385,6 @@ fun kilnUiAsyncHandler(action: suspend (KilnAbortSignal) -> Unit): () -> Unit {
                 } finally {
                     active.remove(controller)
                 }
-            }
-        }
-    }
-}
-
-@Composable
-fun <T> kilnUiFor(items: List<T>, selector: (T, Double) -> Any?,
-    fallback: @Composable () -> List<LayoutNode>, content: @Composable (() -> T, () -> Double) -> List<LayoutNode>): List<LayoutNode> {
-    val keys = items.mapIndexed { index, item -> selector(item, index.toDouble()) }
-    if (keys.toSet().size != keys.size) {
-        SideEffect { android.util.Log.e("Kiln", "K201: duplicate list key") }
-        return fallback()
-    }
-    return buildList {
-        items.forEachIndexed { index, item ->
-            key(keys[index]) {
-                val current = rememberUpdatedState(item)
-                val position = rememberUpdatedState(index.toDouble())
-                addAll(content({ current.value }, { position.value }))
             }
         }
     }

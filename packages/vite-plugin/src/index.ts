@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Manifest } from "@plasma-media/kiln";
+import type { Manifest } from "@plasma-media/kiln/cli";
 import type { Plugin, ResolvedConfig, ViteDevServer } from "vite";
 
 const cli = fileURLToPath(import.meta.resolve("@plasma-media/kiln/package.json"));

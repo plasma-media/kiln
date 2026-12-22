@@ -6,7 +6,7 @@ describe("logic profile analyzer", () => {
   it("accepts valid profile module with zero diagnostics and populates IR types, scopes, and effects", () => {
     const res = analyzeLogicSources({
       "sample.ts": `
-import { int, intAdd, delay, now, type Int } from "@kiln/logic";
+import { int, intAdd, delay, now, type Int } from "@plasma-media/kiln";
 
 export type Shape =
   | { kind: "circle"; radius: number }

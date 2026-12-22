@@ -17,24 +17,22 @@ import coil3.request.crossfade
  * - Otherwise decodes at display size with memory + disk caching via Coil 3 + OkHttp.
  */
 @Composable
-internal fun KilnImageContent(
+fun KilnImageContent(
     src: String,
     alt: String?,
-    objectFit: String?,
+    contentScale: ContentScale,
+    modifier: Modifier = Modifier,
     onLoad: (() -> Unit)? = null,
     onError: (() -> Unit)? = null,
 ) {
-    val contentScale = when (objectFit) {
-        "cover" -> ContentScale.Crop
-        else -> ContentScale.Fit
-    }
+    LocalKilnRecompositionObserver.current?.invoke("img:${alt ?: src}")
     val overridePainter = LocalKilnImage.current(src)
     if (overridePainter != null) {
         LaunchedEffect(src, overridePainter) { onLoad?.invoke() }
         Image(
             painter = overridePainter,
-            contentDescription = null,
-            modifier = Modifier.fillMaxSize(),
+            contentDescription = alt,
+            modifier = modifier,
             contentScale = contentScale,
         )
         return
@@ -46,10 +44,25 @@ internal fun KilnImageContent(
             .data(src)
             .crossfade(150)
             .build(),
-        contentDescription = null,
-        modifier = Modifier.fillMaxSize(),
+        contentDescription = alt,
+        modifier = modifier,
         contentScale = contentScale,
         onSuccess = { onLoad?.invoke() },
         onError = { onError?.invoke() },
     )
+}
+
+@Composable
+internal fun KilnImageContent(
+    src: String,
+    alt: String?,
+    objectFit: String?,
+    onLoad: (() -> Unit)? = null,
+    onError: (() -> Unit)? = null,
+) {
+    val contentScale = when (objectFit) {
+        "cover" -> ContentScale.Crop
+        else -> ContentScale.Fit
+    }
+    KilnImageContent(src, null, contentScale, Modifier.fillMaxSize(), onLoad, onError)
 }

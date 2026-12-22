@@ -1,4 +1,4 @@
-import { Text } from "@plasma-media/kiln-primitives";
+import { Text } from "@plasma-media/kiln";
 export function Home() {
   const { t } = useTranslation("catalog");
   return <Text>{t("home")}</Text>;

@@ -1,5 +1,5 @@
 import { Box, Button, FocusGroup, For, Image, Input, Match, Overlay, Scroll, Show, Switch, Text,
-  createEffect, createMemo, createSignal, flush, onCleanup, untrack } from "@plasma-media/kiln-primitives";
+  createEffect, createMemo, createSignal, flush, onCleanup, untrack } from "@plasma-media/kiln";
 import { increment } from "../model/increment";
 import { Label } from "./Label";
 

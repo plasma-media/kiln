@@ -36,7 +36,13 @@ import {
 } from "./ir.ts";
 
 const ALLOWED_KILN_IMPORTS = new Set([
+  "@plasma-media/kiln",
+]);
+
+const DEPRECATED_KILN_IMPORTS = new Set([
   "@kiln/logic",
+  "@plasma-media/kiln-primitives",
+  "@plasma-media/kiln-primitives/prelude",
   "@plasma-media/kiln-runtime-web",
   "@plasma-media/kiln-runtime-web/logic",
 ]);
@@ -2411,7 +2417,7 @@ function analyzeSingleModule(
         }
         if (nsName === "JSON" && isGlobalSymbol(nsSym, "JSON")) {
           if (methodName === "parse") {
-            report("KLOG0015", expr, "Operation JSON.parse() is not supported for type JSON; use jsonDecode<T>(text) from @kiln/logic.");
+            report("KLOG0015", expr, "Operation JSON.parse() is not supported for type JSON; use jsonDecode<T>(text) from @plasma-media/kiln.");
             return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
           }
           if (methodName === "stringify") {
@@ -3087,6 +3093,11 @@ function analyzeSingleModule(
       const isDts = /\.d\.[cm]?ts$/.test(resolvedPath);
       const isProjectInternal = Boolean(resolved && !resolved.isExternalLibraryImport && !isNodeModules);
 
+      if (DEPRECATED_KILN_IMPORTS.has(specifier)) {
+        report("KFR0006", spec, `Import from ${specifier} is deprecated; use "@plasma-media/kiln".`);
+        continue;
+      }
+
       if (!isKiln && (!isProjectInternal && !isRelative || isNodeModules)) {
         report("KLOG0011", spec, `Importing external npm package ${specifier} is not supported in the Kiln logic profile.`);
         continue;
@@ -3129,7 +3140,7 @@ function analyzeSingleModule(
       }
       imports.push({
         specifier,
-        resolvedFile: resolved ? fileNameForPath(resolved.resolvedFileName) : null,
+        resolvedFile: isKiln ? null : (resolved ? fileNameForPath(resolved.resolvedFileName) : null),
         kind: isKiln ? "kiln" : "local",
         names,
         span: spanOf(stmt),
@@ -3275,11 +3286,15 @@ function analyzeSingleModule(
         const resolvedPath = resolved?.resolvedFileName ?? "";
         const isNodeModules = resolvedPath.includes("/node_modules/") || resolvedPath.includes("\\node_modules\\");
         const isDts = /\.d\.[cm]?ts$/.test(resolvedPath);
+        if (DEPRECATED_KILN_IMPORTS.has(specifier)) {
+          report("KFR0006", stmt.moduleSpecifier, `Import from ${specifier} is deprecated; use "@plasma-media/kiln".`);
+          continue;
+        }
         if (!ALLOWED_KILN_IMPORTS.has(specifier) && ((!specifier.startsWith(".") && !(resolved && !resolved.isExternalLibraryImport)) || isNodeModules || (!stmt.isTypeOnly && isDts))) {
           report("KLOG0011", stmt.moduleSpecifier, `Importing external npm package ${specifier} is not supported in the Kiln logic profile.`);
           continue;
         }
-        resolvedFile = resolved ? fileNameForPath(resolved.resolvedFileName) : null;
+        resolvedFile = !ALLOWED_KILN_IMPORTS.has(specifier) && resolved ? fileNameForPath(resolved.resolvedFileName) : null;
       }
       if (stmt.exportClause && ast.isNamedExports(stmt.exportClause)) {
         const names: LogicExportDecl["names"] = [];

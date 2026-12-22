@@ -7,10 +7,10 @@
     "strict": true,
     "noEmit": true,
     "paths": {
-      "@plasma-media/kiln-primitives": ["../../../../packages/primitives/index.d.ts"],
-      "@plasma-media/kiln-primitives/prelude": ["../../../../packages/primitives/prelude.d.ts"]
+      "@plasma-media/kiln": ["../../../../packages/cli/types/index.d.ts"],
+      "@plasma-media/kiln/prelude": ["../../../../packages/cli/types/prelude.d.ts"]
     },
-    "types": ["../../../../packages/primitives/prelude"]
+    "types": ["../../../../packages/cli/types/prelude"]
   },
-  "include": ["src", "../../../../packages/primitives/css.d.ts"]
+  "include": ["src", "../../../../packages/cli/types/css.d.ts"]
 }

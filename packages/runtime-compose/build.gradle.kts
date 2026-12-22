@@ -8,6 +8,13 @@ version = "0.1.0"
 
 kotlin { jvmToolchain(21) }
 
+providers.gradleProperty("kilnComposeReports").orNull?.let { dir ->
+    composeCompiler {
+        reportsDestination.set(file(dir))
+        metricsDestination.set(file(dir))
+    }
+}
+
 android {
     namespace = "app.kiln.runtime"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
@@ -45,13 +52,27 @@ tasks.withType<Test>().configureEach {
     inputs.dir(layout.projectDirectory.dir("../../spec/focus/scenarios"))
     inputs.file(fixtureDir.file("focus/paint.json"))
     inputs.file(fixtureDir.file("ui-trace.json"))
+    inputs.file(fixtureDir.file("variants.golden.json"))
+    providers.systemProperty("kiln.variants.case").orNull?.let { systemProperty("kiln.variants.case", it) }
     inputs.dir(layout.projectDirectory.dir("../../docs/evidence/kiln-08b"))
     systemProperty("kiln.layout.fixtures", fixtureDir.asFile.absolutePath)
     systemProperty("kiln.evidence.dir", layout.projectDirectory.dir("../../docs/evidence/kiln-08b").asFile.absolutePath)
+    systemProperty("kiln.generated.home.dir", layout.buildDirectory.dir("generated/home-tests").get().asFile.absolutePath)
+    systemProperty("kiln.generated.ui.dir", layout.buildDirectory.dir("generated/ui-tests").get().asFile.absolutePath)
     providers.gradleProperty("layoutTolerance").orNull?.let { systemProperty("kiln.layout.tolerance", it) }
     providers.systemProperty("kiln.roborazzi.record").orNull?.let { systemProperty("kiln.roborazzi.record", it) }
     testLogging.showStandardStreams = true
 }
+
+// Everything the CLI loads while it compiles: a change to any of it must regenerate the sources.
+val compilerSources = files(
+    "../../.nvmrc",
+    "../../pnpm-lock.yaml",
+    fileTree("../../spec") { include("css/catalog.json", "css/dialect.json", "css/tokens-v2.json", "diagnostics.json") },
+    fileTree("..") {
+        include("cli/bin/**", "cli/src/**", "cli/types/*.d.ts", "frontend/src/**", "ir/src/**", "css-compiler/src/**", "logic/src/**", "*/package.json")
+    },
+)
 
 // Compile the same application contract exercised by the Chromium fixture.
 val contracts = layout.projectDirectory.dir("../../fixtures/contracts")
@@ -63,8 +84,7 @@ abstract class GenerateContracts : Exec() {
 }
 val generateContractTestSources = tasks.register<GenerateContracts>("generateContractTestSources") {
     inputs.dir(contracts)
-    inputs.files(fileTree("../cli/src"), fileTree("../frontend/src"), fileTree("../ir/src"), fileTree("../logic/src"))
-    inputs.file(contractCompiler.file("bin/kiln.mjs"))
+    inputs.files(compilerSources)
     destination.set(contractOutput)
     commandLine("node", contractCompiler.file("bin/kiln.mjs").asFile, "build",
         "--config", contracts.file("kiln.config.json").asFile, "--target", "compose",
@@ -74,10 +94,8 @@ val generateContractTestSources = tasks.register<GenerateContracts>("generateCon
 val uiFixture = layout.projectDirectory.dir("../../fixtures/basic")
 val uiOutput = layout.buildDirectory.dir("generated/ui-tests")
 val generateUiTestSources = tasks.register<GenerateContracts>("generateUiTestSources") {
-    inputs.files(fileTree(uiFixture) { exclude("node_modules/**") }, fileTree("../primitives"))
-    inputs.files(fileTree("../cli/src"), fileTree("../frontend/src"), fileTree("../ir/src"), fileTree("../logic/src"),
-        fileTree("../css-compiler/src"), fileTree("../../spec"))
-    inputs.file(contractCompiler.file("bin/kiln.mjs"))
+    inputs.files(fileTree(uiFixture) { exclude("node_modules/**") })
+    inputs.files(compilerSources)
     destination.set(uiOutput)
     commandLine("node", contractCompiler.file("bin/kiln.mjs").asFile, "build",
         "--config", uiFixture.file("ui.kiln.config.json").asFile, "--target", "compose", "--out", uiOutput.get().asFile)
@@ -85,13 +103,52 @@ val generateUiTestSources = tasks.register<GenerateContracts>("generateUiTestSou
 
 val scenarioOutput = layout.buildDirectory.dir("generated/scenario-tests")
 val generateScenarioTestSources = tasks.register<GenerateContracts>("generateScenarioTestSources") {
-    inputs.files(fileTree(uiFixture) { exclude("node_modules/**") }, fileTree("../primitives"))
-    inputs.files(fileTree("../cli/src"), fileTree("../frontend/src"), fileTree("../ir/src"), fileTree("../logic/src"),
-        fileTree("../css-compiler/src"), fileTree("../../spec"))
-    inputs.file(contractCompiler.file("bin/kiln.mjs"))
+    inputs.files(fileTree(uiFixture) { exclude("node_modules/**") })
+    inputs.files(compilerSources)
     destination.set(scenarioOutput)
     commandLine("node", contractCompiler.file("bin/kiln.mjs").asFile, "build",
         "--config", uiFixture.file("scenario.kiln.config.json").asFile, "--target", "compose", "--out", scenarioOutput.get().asFile)
+}
+
+val compiledParityOutput = layout.buildDirectory.dir("generated/compiled-parity-tests")
+val generateCompiledParityTestSources = tasks.register<GenerateContracts>("generateCompiledParityTestSources") {
+    inputs.file(layout.projectDirectory.file("scripts/generate-compiled-parity.mjs"))
+    inputs.file(layout.projectDirectory.file("../test-harness/fixtures.json"))
+    inputs.file(layout.projectDirectory.file("src/test/resources/compiled-parity-extra.golden.json"))
+    inputs.files(compilerSources)
+    destination.set(compiledParityOutput)
+    commandLine("node", layout.projectDirectory.file("scripts/generate-compiled-parity.mjs").asFile,
+        compiledParityOutput.get().asFile)
+}
+
+val compiledVariantsOutput = layout.buildDirectory.dir("generated/compiled-variants-tests")
+val generateCompiledVariantsTestSources = tasks.register<GenerateContracts>("generateCompiledVariantsTestSources") {
+    inputs.file(layout.projectDirectory.file("scripts/generate-compiled-variants.mjs"))
+    inputs.file(layout.projectDirectory.file("../test-harness/variants.cases.mjs"))
+    inputs.files(compilerSources)
+    destination.set(compiledVariantsOutput)
+    commandLine("node", layout.projectDirectory.file("scripts/generate-compiled-variants.mjs").asFile,
+        compiledVariantsOutput.get().asFile)
+}
+
+val homeFixture = layout.projectDirectory.dir("../../bench/ui-proto/kiln-home")
+val homeOutput = layout.buildDirectory.dir("generated/home-tests")
+val generateHomeTestSources = tasks.register<GenerateContracts>("generateHomeTestSources") {
+    inputs.files(fileTree(homeFixture.dir("web")), homeFixture.file("kiln.config.json"))
+    inputs.files(compilerSources)
+    destination.set(homeOutput)
+    commandLine("node", contractCompiler.file("bin/kiln.mjs").asFile, "build",
+        "--config", homeFixture.file("kiln.config.json").asFile, "--target", "compose", "--out", homeOutput.get().asFile)
+    doLast {
+        // Namespace generated TV Home test copy to avoid Screen_HomeKt collision with ui-tests
+        homeOutput.get().asFile.walkTopDown().filter { it.isFile && it.extension == "kt" }.forEach { f ->
+            val updated = f.readText()
+                .replace("package kiln.generated.", "package kiln.generated.benchhome.")
+                .replace("import kiln.generated.", "import kiln.generated.benchhome.")
+                .replace("kiln.generated.m_screens.", "kiln.generated.benchhome.m_screens.")
+            f.writeText(updated)
+        }
+    }
 }
 
 androidComponents.onVariants { variant ->
@@ -99,5 +156,8 @@ androidComponents.onVariants { variant ->
         kt.addGeneratedSourceDirectory(generateContractTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateUiTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateScenarioTestSources, GenerateContracts::destination)
+        kt.addGeneratedSourceDirectory(generateCompiledParityTestSources, GenerateContracts::destination)
+        kt.addGeneratedSourceDirectory(generateHomeTestSources, GenerateContracts::destination)
+        kt.addGeneratedSourceDirectory(generateCompiledVariantsTestSources, GenerateContracts::destination)
     }
 }
