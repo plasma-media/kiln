@@ -171,8 +171,8 @@ async function run(browser, testCase) {
       // The compiled Compose test replays the same steps from this file.
       steps.push({ step, ...measured, points, pixels, regions: regions.map(region => region.rect), inks });
     }
-    const { originsOnly = [], skipRects = [], onMount = false } = testCase;
-    return { originsOnly, skipRects, onMount, steps };
+    const { originsOnly = [], skipRects = [], onMount = false, differsBy } = testCase;
+    return { originsOnly, skipRects, onMount, differsBy, steps };
   } finally {
     await page.close();
   }

@@ -200,6 +200,9 @@ class CompiledVariantsParityTest {
                 if (!onMount) active = case
             }
             var started: Long? = null
+            // A difference which awaits a decision: the case records how far off it is instead of failing.
+            val differsBy = cases.getJSONObject(case.name).optDouble("differsBy", 0.0)
+            var caseWorst = 0.0
 
             for (index in 0 until steps.length()) {
                 val step = definition[index]
@@ -244,8 +247,12 @@ class CompiledVariantsParityTest {
                     }
                     val compared = if (id in originsOnly) 2 else 4
                     val error = (0 until compared).maxOf { abs(want[it] - got[it]) }
-                    worstRect = maxOf(worstRect, error)
-                    if (error > 4.0) failures += "$label: $id expected $want got $got"
+                    if (differsBy > 0.0) {
+                        caseWorst = maxOf(caseWorst, error)
+                    } else {
+                        worstRect = maxOf(worstRect, error)
+                        if (error > 4.0) failures += "$label: $id expected $want got $got"
+                    }
                     checked++
                 }
                 val hidden = expected.getJSONArray("hidden")
@@ -281,6 +288,9 @@ class CompiledVariantsParityTest {
                     compose.onRoot().performMouseInput { moveTo(Offset(1990f, 1190f)) }
                     frames(64)
                 }
+            }
+            if (differsBy > 0.0 && abs(caseWorst - differsBy) > 0.5) {
+                failures += "${case.name}: recorded difference is $differsBy dp, measured $caseWorst dp"
             }
         }
         println("VARIANTS PARITY: $checked checks, worst rect ${"%.2f".format(worstRect)} dp, worst colour $worstColour/255")

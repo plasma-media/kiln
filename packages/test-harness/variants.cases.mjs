@@ -569,6 +569,28 @@ export const cases = [
     steps: still,
     probes: [],
   },
+  // The third kind: negative margins on text lines and rows. They are not applied yet, so these cases
+  // record the difference (docs/dev/compose-differences.md, section 5).
+  {
+    name: "negative-margin-tight-lines",
+    css: `.col { flex-direction: column; width: 320px }
+      .h { font-size: 18px; line-height: 24px; padding: 0 4px; margin-block: -2px }
+      .s { font-size: 13px; line-height: 18px; padding: 4px 4px 0; margin-block: -2px }
+      .z { width: 200px; height: 20px } ${red}`,
+    root: box("col", "col", { children: [text("a", "h"), text("c", "s"), box("e", ["z", "b"])] }),
+    steps: still,
+    probes: [],
+    differsBy: 8,
+  },
+  {
+    name: "negative-margin-centred-text",
+    css: `.col { flex-direction: column; width: 320px } .row { flex-direction: row; align-items: center; gap: 12px }
+      .t { font-size: 15px; line-height: 20px; margin-block: -4px } .z { width: 200px; height: 20px } ${red}`,
+    root: box("col", "col", { children: [box("a", "row", { children: [text("c", "t")] }), box("e", ["z", "b"])] }),
+    steps: still,
+    probes: [],
+    differsBy: 8,
+  },
   {
     name: "negative-margin-stretch-auto-width-block",
     css: `.host { flex-direction: column; width: 300px } .h { height: 30px }
@@ -587,4 +609,22 @@ export const cases = [
     steps: still,
     probes: [],
   })),
+  // A flex child needs FlexBox where CSS shares no free space with it: a content-sized column which
+  // Compose measures without a bound, and a row which has to shrink the items beside it.
+  {
+    name: "grow-in-content-sized-column",
+    css: `.row { flex-direction: row; width: 300px; height: 100px; align-items: flex-start } .col { flex-direction: column }
+      .g { flex: 1; flex-direction: column } .d { width: 40px; height: 30px; flex-shrink: 0 } .s { width: 40px; height: 20px } ${red}`,
+    root: box("row", "row", { children: [box("col", "col", { children: [
+      box("a", ["g"], { children: [box("f", ["d", "r"])] }), box("c", ["s", "b"])] })] }),
+    steps: still,
+    probes: [["f", 1, 1], ["c", 1, 1]],
+  },
+  {
+    name: "grow-beside-shrinking-items",
+    css: `.row { flex-direction: row; height: 100px } .a { flex: 1; height: 40px } .w { width: 600px; height: 40px } ${red}`,
+    root: box("row", "row", { children: [box("a", ["a", "r"]), box("c", ["w", "g"]), box("e", ["w", "b"])] }),
+    steps: still,
+    probes: [],
+  },
 ];
