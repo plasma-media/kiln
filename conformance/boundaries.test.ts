@@ -41,7 +41,7 @@ function strip(s: string): string {
   return s
     .replace(/`(?:[^`\\]|\\.)*`/gs, '""')
     .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/\/\/[^\n]*/g, "");
+    .replace(/(^|[^:])\/\/[^\n]*/g, "$1");
 }
 
 // Статические import/export на строках начала; динамические import("…") и import.meta.resolve("…") — где угодно.
