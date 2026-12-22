@@ -11,6 +11,8 @@ import {
 export interface ParsedLength {
   dp: number;
   percent: number | null;
+  /** Kotlin expressions which replace the constants while the value is animated. */
+  dyn?: { dp?: string; pct?: string };
 }
 
 export interface ParsedColor {
@@ -131,6 +133,8 @@ export interface ResolvedElementStyle {
   objectFit: "cover" | "contain";
   text: ResolvedTextSpec;
   hasInheritedTextProps: boolean;
+  /** Kotlin expressions of animated values, by CSS longhand or transform parameter. */
+  dyn?: Record<string, string>;
 }
 
 function splitTopLevel(value: string, delimiter = ","): string[] {
@@ -595,8 +599,23 @@ export function ktDp(n: number): string {
   return n < 0 ? `(${n}).dp` : `${n}.dp`;
 }
 
+/** The dp part of a length as a Kotlin `Double`. */
+export function ktLenDouble(len: ParsedLength): string {
+  return len.dyn?.dp ?? ktDouble(len.dp);
+}
+
+/** The dp part of a length as a Kotlin `Dp`. */
+export function ktLenDp(len: ParsedLength): string {
+  return len.dyn?.dp ? `(${len.dyn.dp}).dp` : ktDp(len.dp);
+}
+
 export function ktLength(len: ParsedLength | null): string {
   if (!len) return "null";
+  if (len.dyn) {
+    const dp = ktLenDouble(len);
+    if (len.percent === null) return `LayoutLength(${dp})`;
+    return `LayoutLength(${dp}, ${len.dyn.pct ? `(${len.dyn.pct}) * 100.0` : ktDouble(len.percent)})`;
+  }
   if (len.percent === null) return len.dp === 0 ? "LayoutLength()" : `LayoutLength(${ktDouble(len.dp)})`;
   if (len.dp === 0) return `LayoutLength(percent = ${ktDouble(len.percent)})`;
   return `LayoutLength(${ktDouble(len.dp)}, ${ktDouble(len.percent)})`;
@@ -648,7 +667,7 @@ export function ktEasing(easing: string): string {
 }
 
 export function isZeroLen(l: ParsedLength | null): boolean {
-  return l !== null && l.dp === 0 && l.percent === null;
+  return l !== null && !l.dyn && l.dp === 0 && l.percent === null;
 }
 
 export function isAllZeroEdges(e: [ParsedLength, ParsedLength, ParsedLength, ParsedLength]): boolean {
@@ -689,12 +708,15 @@ export function ktDoubleEdges(e: [number, number, number, number]): string {
 }
 
 export function ktCorners(r: [ParsedLength, ParsedLength, ParsedLength, ParsedLength]): string {
-  if (r.every(x => x.dp === r[0].dp && x.percent === r[0].percent)) return `KilnCorners(${ktLength(r[0])})`;
+  if (r.every(x => !x.dyn && x.dp === r[0].dp && x.percent === r[0].percent)) return `KilnCorners(${ktLength(r[0])})`;
   return `KilnCorners(${r.map(ktLength).join(", ")})`;
 }
 
 export function ktComposeShape(r: [ParsedLength, ParsedLength, ParsedLength, ParsedLength]): string | null {
   if (isAllZeroEdges(r)) return null;
+  if (r.some(x => x.dyn)) {
+    return r.every(x => x.percent === null) ? `RoundedCornerShape(${r.map(ktLenDp).join(", ")})` : null;
+  }
   const allEqual = r.every(x => x.dp === r[0].dp && x.percent === r[0].percent);
   if (allEqual) {
     if (r[0].percent === 50 && r[0].dp === 0) return "CircleShape";

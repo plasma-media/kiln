@@ -15,6 +15,15 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.hoverable
+import androidx.compose.ui.platform.WindowInfo
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.Stable
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -203,10 +212,15 @@ fun KilnInput(
     disabled: Boolean = false,
     id: String? = null,
     modifier: Modifier = Modifier,
+    interactionSource: MutableInteractionSource? = null,
+    onFocusChange: ((Boolean) -> Unit)? = null,
 ) {
     val leaving = LocalKilnLeaving.current
     val interactive = !leaving && !disabled
-    val mod = if (id != null) modifier.testTag(id) else modifier
+    val latestOnFocusChange by rememberUpdatedState(onFocusChange)
+    var mod = if (id != null) modifier.testTag(id) else modifier
+    if (onFocusChange != null) mod = mod.onFocusChanged { latestOnFocusChange?.invoke(it.hasFocus) }
+    if (interactionSource != null && interactive) mod = mod.hoverable(interactionSource)
     val externalText = value.orEmpty()
     val textFieldState = rememberTextFieldState(initialText = externalText)
     val sync = remember(textFieldState) {
@@ -263,6 +277,7 @@ fun KilnInput(
     BasicTextField(
         state = textFieldState,
         modifier = mod,
+        interactionSource = interactionSource,
         enabled = interactive,
         lineLimits = TextFieldLineLimits.SingleLine,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -314,6 +329,11 @@ fun BoxScope.KilnAbsoluteSlot(
     aspectRatio: Double? = null,
     content: @Composable (stretchW: Boolean, stretchH: Boolean, ratioW: Double?, ratioH: Double?) -> Unit,
 ) {
+    // Insets can differ between variants and select another branch below: the content moves with them.
+    val latestContent by rememberUpdatedState(content)
+    val moved = remember {
+        movableContentOf<Boolean, Boolean, Double?, Double?> { w, h, rw, rh -> latestContent(w, h, rw, rh) }
+    }
     val dualX = left != null && right != null
     val dualY = top != null && bottom != null
     val staticPos = left == null && right == null && top == null && bottom == null
@@ -366,7 +386,7 @@ fun BoxScope.KilnAbsoluteSlot(
             ),
             contentAlignment = combine(hAlign, vAlign),
         ) {
-            content(false, false, null, null)
+            moved(false, false, null, null)
         }
         return
     }
@@ -419,13 +439,13 @@ fun BoxScope.KilnAbsoluteSlot(
                 val alignBox = combine(effH, vAlign)
                 Box(modifier = padMod, contentAlignment = alignBox) {
                     Box(modifier = Modifier.wrapContentSize(align = alignBox, unbounded = true)) {
-                        content(stretchW && ratioW == null, stretchH && ratioH == null, ratioW, ratioH)
+                        moved(stretchW && ratioW == null, stretchH && ratioH == null, ratioW, ratioH)
                     }
                 }
             } else if (ratioOverflowsV) {
                 Box(modifier = padMod, contentAlignment = combine(hAlign, Alignment.Top)) {
                     Box(modifier = Modifier.wrapContentSize(align = Alignment.TopStart, unbounded = true)) {
-                        content(stretchW && ratioW == null, false, ratioW, ratioH)
+                        moved(stretchW && ratioW == null, false, ratioW, ratioH)
                     }
                 }
             } else {
@@ -439,12 +459,12 @@ fun BoxScope.KilnAbsoluteSlot(
                 }
                 val clampedY = alignedY.coerceIn(0.0, max(0.0, availH - usedH))
                 Box(modifier = wrapper.matchParentSize().offset(x = (left ?: 0.0).dp, y = clampedY.dp), contentAlignment = Alignment.TopStart) {
-                    content(stretchW && ratioW == null, stretchH && ratioH == null, ratioW, ratioH)
+                    moved(stretchW && ratioW == null, stretchH && ratioH == null, ratioW, ratioH)
                 }
             }
         } else {
             Box(modifier = padMod, contentAlignment = combine(hAlign, vAlign)) {
-                content(stretchW && ratioW == null, stretchH && ratioH == null, ratioW, ratioH)
+                moved(stretchW && ratioW == null, stretchH && ratioH == null, ratioW, ratioH)
             }
         }
     } else {
@@ -458,7 +478,7 @@ fun BoxScope.KilnAbsoluteSlot(
         val oy = (top ?: bottom?.unaryMinus() ?: 0.0).dp
         Box(modifier = wrapper.matchParentSize().offset(x = ox, y = oy), contentAlignment = align) {
             Box(modifier = Modifier.wrapContentSize(align = align, unbounded = true)) {
-                content(false, false, null, null)
+                moved(false, false, null, null)
             }
         }
     }
@@ -686,7 +706,9 @@ fun Modifier.kilnButton(
             if (click == null) focusHost.actions.remove(target.id) else focusHost.actions[target.id] = click
         }
         DisposableEffect(focusHost, target.id) { onDispose { focusHost.actions.remove(target.id) } }
-        mod.kilnFocusTarget(focusHost.controller, target.id, requester).semantics {
+        // Before the focus target: its own gesture detector must see the pointer first.
+        val pressed = if (interactionSource != null && !disabled) mod.kilnPressSource(interaction) else mod
+        pressed.kilnFocusTarget(focusHost.controller, target.id, requester).semantics {
             role = Role.Button
             onClick { if (disabled) false else { focusHost.actions[target.id]?.invoke(); true } }
         }
@@ -1075,62 +1097,27 @@ fun Modifier.kilnClipPolygon(points: List<KilnPosition>): Modifier {
     }
 }
 
-@Composable
-fun rememberKilnInfiniteColorKeyframes(
-    durationMs: Int,
-    easing: Easing = KilnEaseInOut,
-    reduced: Boolean = LocalKilnReducedMotion.current,
-    fallback: Color,
-    vararg stops: Pair<Float, Color>,
-): State<Color> {
-    if (reduced || durationMs <= 0 || stops.isEmpty()) {
-        return remember(fallback) { mutableStateOf(fallback) }
-    }
-    val transition = rememberInfiniteTransition(label = "kiln-color-kf")
-    val initial = stops.first().second
-    val target = stops.last().second
-    return transition.animateColor(
-        initialValue = initial,
-        targetValue = target,
-        animationSpec = infiniteRepeatable(
-            animation = keyframes {
-                durationMillis = durationMs
-                for ((fraction, color) in stops) {
-                    color at (fraction * durationMs).toInt() using easing
-                }
-            },
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "kiln-color",
-    )
+/** The window in dp for `@media`; reading a side subscribes to window size changes. */
+@Stable
+class KilnViewport internal constructor(private val window: WindowInfo) {
+    val width: Double get() = window.containerDpSize.width.value.toDouble()
+    val height: Double get() = window.containerDpSize.height.value.toDouble()
 }
 
+/** `LocalConfiguration` reports whole dp and, on old Android, less than the window. */
 @Composable
-fun rememberKilnInfiniteFloatKeyframes(
-    durationMs: Int,
-    easing: Easing = LinearEasing,
-    reduced: Boolean = LocalKilnReducedMotion.current,
-    fallback: Float,
-    vararg stops: Pair<Float, Float>,
-): State<Float> {
-    if (reduced || durationMs <= 0 || stops.isEmpty()) {
-        return remember(fallback) { mutableStateOf(fallback) }
+fun rememberKilnViewport(): KilnViewport {
+    val window = LocalWindowInfo.current
+    return remember(window) { KilnViewport(window) }
+}
+
+/** Reports `:active` of an element without a click handler. Observes only, consumes nothing. */
+fun Modifier.kilnPressSource(source: MutableInteractionSource): Modifier = pointerInput(source) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        val press = PressInteraction.Press(down.position)
+        source.tryEmit(press)
+        val up = waitForUpOrCancellation()
+        source.tryEmit(if (up != null) PressInteraction.Release(press) else PressInteraction.Cancel(press))
     }
-    val transition = rememberInfiniteTransition(label = "kiln-float-kf")
-    val initial = stops.first().second
-    val target = stops.last().second
-    return transition.animateFloat(
-        initialValue = initial,
-        targetValue = target,
-        animationSpec = infiniteRepeatable(
-            animation = keyframes {
-                durationMillis = durationMs
-                for ((fraction, value) in stops) {
-                    value at (fraction * durationMs).toInt() using easing
-                }
-            },
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "kiln-float",
-    )
 }

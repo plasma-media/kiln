@@ -14,7 +14,9 @@ import {
   ktStockBackgroundBrush,
   ktStockDropShadowChain,
   ktStockInnerShadowChain,
+  ktLenDouble,
   type ParsedLength,
+  type ParsedTransformOp,
   type ResolvedElementStyle,
 } from "./compose-styles.ts";
 
@@ -69,11 +71,11 @@ export interface ContainerDecision {
 }
 
 export function isLengthZero(len: ParsedLength | null): boolean {
-  return len !== null && len.dp === 0 && (len.percent === null || len.percent === 0);
+  return len !== null && !len.dyn && len.dp === 0 && (len.percent === null || len.percent === 0);
 }
 
 export function resolveStaticLength(len: ParsedLength | null, parentStatic: number | null): number | null {
-  if (!len) return null;
+  if (!len || len.dyn) return null;
   if (len.percent === null) return len.dp;
   if (parentStatic === null) return null;
   return (parentStatic * len.percent) / 100 + len.dp;
@@ -437,13 +439,15 @@ export function pickStockContainer(
 // Stock Compose Expression Emitters
 // =========================================================================
 
-export function ktRowArrangement(justify: string, gapDp: number): string {
+export function ktRowArrangement(justify: string, gap: number | string): string {
+  const gapDp = typeof gap === "number" ? gap : 1;
+  const spacing = typeof gap === "number" ? ktDp(gap) : `(${gap}).dp`;
   if (gapDp > 0) {
     switch (justify) {
       case "end":
-      case "flex-end": return `Arrangement.spacedBy(${ktDp(gapDp)}, Alignment.End)`;
-      case "center": return `Arrangement.spacedBy(${ktDp(gapDp)}, Alignment.CenterHorizontally)`;
-      default: return `Arrangement.spacedBy(${ktDp(gapDp)}, Alignment.Start)`;
+      case "flex-end": return `Arrangement.spacedBy(${spacing}, Alignment.End)`;
+      case "center": return `Arrangement.spacedBy(${spacing}, Alignment.CenterHorizontally)`;
+      default: return `Arrangement.spacedBy(${spacing}, Alignment.Start)`;
     }
   }
   switch (justify) {
@@ -457,13 +461,15 @@ export function ktRowArrangement(justify: string, gapDp: number): string {
   }
 }
 
-export function ktColumnArrangement(justify: string, gapDp: number): string {
+export function ktColumnArrangement(justify: string, gap: number | string): string {
+  const gapDp = typeof gap === "number" ? gap : 1;
+  const spacing = typeof gap === "number" ? ktDp(gap) : `(${gap}).dp`;
   if (gapDp > 0) {
     switch (justify) {
       case "end":
-      case "flex-end": return `Arrangement.spacedBy(${ktDp(gapDp)}, Alignment.Bottom)`;
-      case "center": return `Arrangement.spacedBy(${ktDp(gapDp)}, Alignment.CenterVertically)`;
-      default: return `Arrangement.spacedBy(${ktDp(gapDp)}, Alignment.Top)`;
+      case "flex-end": return `Arrangement.spacedBy(${spacing}, Alignment.Bottom)`;
+      case "center": return `Arrangement.spacedBy(${spacing}, Alignment.CenterVertically)`;
+      default: return `Arrangement.spacedBy(${spacing}, Alignment.Top)`;
     }
   }
   switch (justify) {
@@ -525,8 +531,12 @@ export function ktFlexBoxConfigExpr(s: ResolvedElementStyle, hasMainAutoMargin: 
   if (s.wrap && s.alignContent !== "start") {
     lines.push(`alignContent(${ktFlexAlignContent(s.alignContent)})`);
   }
-  if (s.rowGap !== 0) lines.push(`rowGap(${ktDp(s.rowGap)})`);
-  if (s.columnGap !== 0) lines.push(`columnGap(${ktDp(s.columnGap)})`);
+  const rowGap = s.dyn?.["row-gap"];
+  const columnGap = s.dyn?.["column-gap"];
+  if (rowGap) lines.push(`rowGap((${rowGap}).dp)`);
+  else if (s.rowGap !== 0) lines.push(`rowGap(${ktDp(s.rowGap)})`);
+  if (columnGap) lines.push(`columnGap((${columnGap}).dp)`);
+  else if (s.columnGap !== 0) lines.push(`columnGap(${ktDp(s.columnGap)})`);
   return `FlexBoxConfig { ${lines.join("; ")} }`;
 }
 
@@ -547,192 +557,165 @@ export function styleUsesPercent(s: ResolvedElementStyle): boolean {
  */
 export function ktResolveLenDouble(len: ParsedLength | null, basisExpr: string | null): string | null {
   if (!len) return null;
-  if (len.percent === null) return ktDouble(len.dp);
+  if (len.percent === null) return ktLenDouble(len);
   if (basisExpr === null) return null;
-  return `(${basisExpr}).kilnPct(${ktDouble(len.percent / 100)}, ${ktDouble(len.dp)})`;
+  return `(${basisExpr}).kilnPct(${len.dyn?.pct ?? ktDouble(len.percent / 100)}, ${ktLenDouble(len)})`;
+}
+
+type TransformLayer = { phase: number; ops: { op: ParsedTransformOp; index: number }[] };
+
+/**
+ * Splits a CSS transform list into layers which `graphicsLayer` can express: it always applies
+ * scale, then rotation, then translation, so inside one layer CSS order must be translate*,
+ * rotate*, scale*. Layers chain left to right, the first one is the outermost.
+ */
+function transformLayers(ops: ParsedTransformOp[]): TransformLayer[] {
+  const layers: TransformLayer[] = [];
+  ops.forEach((op, index) => {
+    const phase = op.kind === "translate" ? 0 : op.kind === "rotate" ? 1 : 2;
+    let layer = layers.at(-1);
+    if (!layer || phase < layer.phase) layers.push(layer = { phase, ops: [] });
+    layer.phase = phase;
+    layer.ops.push({ op, index });
+  });
+  return layers;
+}
+
+function ktGraphicsLayers(s: ResolvedElementStyle): string {
+  const alpha = s.visibilityHidden ? "0f" : s.dyn?.opacity ?? (s.opacity !== 1 ? ktFloat(s.opacity) : null);
+  const layers = transformLayers(s.transform);
+  if (!layers.length) return alpha === null ? "" : `.graphicsLayer { alpha = ${alpha} }`;
+  const origin = s.transformOrigin;
+  const chain: string[] = [];
+  layers.forEach((layer, position) => {
+    const ops: string[] = [];
+    if (position === 0 && alpha !== null) ops.push(`alpha = ${alpha}`);
+    const factors: [string[], string[]] = [[], []];
+    const shifts: [string[], string[]] = [[], []];
+    const turns: string[] = [];
+    for (const { op, index } of layer.ops) {
+      const dyn = (name: string) => s.dyn?.[`t${index}.${name}`];
+      if (op.kind === "scale") {
+        [["sx", op.sx ?? 1], ["sy", op.sy ?? 1]].forEach(([name, value], axis) => {
+          const literal = dyn(name as string) ?? (value !== 1 ? ktFloat(value as number) : null);
+          if (literal !== null) factors[axis].push(literal);
+        });
+      } else if (op.kind === "rotate") {
+        const literal = dyn("deg") ?? ((op.deg ?? 0) !== 0 ? ktFloat(op.deg!) : null);
+        if (literal !== null) turns.push(literal);
+      } else {
+        ([["x", op.x, "size.width"], ["y", op.y, "size.height"]] as const).forEach(([name, length, extent], axis) => {
+          if (!length) return;
+          const dp = dyn(name);
+          const percent = dyn(`${name}p`) ?? (length.percent !== null ? ktFloat(length.percent / 100) : null);
+          if (dp === undefined && percent === null && length.dp === 0) return;
+          const parts = [`${dp ?? ktFloat(length.dp)} * density`];
+          if (percent !== null) parts.push(`${extent} * ${percent}`);
+          shifts[axis].push(parts.join(" + "));
+        });
+      }
+    }
+    if (factors[0].length) ops.push(`scaleX = ${factors[0].join(" * ")}`);
+    if (factors[1].length) ops.push(`scaleY = ${factors[1].join(" * ")}`);
+    if (shifts[0].length) ops.push(`translationX = ${shifts[0].join(" + ")}`);
+    if (shifts[1].length) ops.push(`translationY = ${shifts[1].join(" + ")}`);
+    if (turns.length) ops.push(`rotationZ = ${turns.join(" + ")}`);
+    const centred = (l: ParsedLength) => l.percent === 50 && l.dp === 0;
+    if (!centred(origin.x) || !centred(origin.y)) {
+      if (origin.x.percent !== null && origin.y.percent !== null && origin.x.dp === 0 && origin.y.dp === 0) {
+        ops.push(`transformOrigin = TransformOrigin(${ktFloat(origin.x.percent / 100)}, ${ktFloat(origin.y.percent / 100)})`);
+      } else {
+        const fraction = (l: ParsedLength, extent: string) => {
+          const parts = [`${ktFloat(l.dp)} * density`];
+          if (l.percent !== null) parts.push(`${extent} * ${ktFloat(l.percent / 100)}`);
+          return `(${parts.join(" + ")}) / ${extent}.coerceAtLeast(1f)`;
+        };
+        ops.push(`transformOrigin = TransformOrigin(${fraction(origin.x, "size.width")}, ${fraction(origin.y, "size.height")})`);
+      }
+    }
+    if (ops.length > 0) chain.push(`.graphicsLayer { ${ops.join("; ")} }`);
+  });
+  return chain.join("");
+}
+
+function ktBorderModifier(s: ResolvedElementStyle): string {
+  const sides = ["top", "right", "bottom", "left"];
+  const widthDyn = sides.map(side => s.dyn?.[`border-${side}-width`]);
+  // `border-style: none` computes the width to zero at once, even while the width is animated.
+  const animated = widthDyn.some(Boolean) && s.borderStyles.some(style => style !== "none");
+  if (isAllZeroDouble(s.borderWidths) && !animated) return "";
+  const widths = sides.map((_, i) => widthDyn[i] ?? ktDouble(s.borderWidths[i]));
+  const colors = sides.map((side, i) => s.dyn?.[`border-${side}-color`] ?? s.borderColors[i]);
+  const shape = ktShadowShape(s.radii);
+  const styles = s.borderStyles.map(style => animated && style === "none" ? "solid" : style);
+  const same = (values: string[]) => values.every(value => value === values[0]);
+  if (same(widths) && same(colors) && styles.every(style => style === "solid")) {
+    if (!widthDyn[0]) return `.border(${ktDp(s.borderWidths[0])}, ${colors[0]}, ${shape})`;
+    return `.then(if (${widths[0]} > 0f) Modifier.border((${widths[0]}).dp, ${colors[0]}, ${shape}) else Modifier)`;
+  }
+  const edges = sides.map((_, i) =>
+    `KilnBorder(${colors[i]}, KilnBorderStyle.${styles[i] === "dashed" ? "Dashed" : "Solid"})`);
+  const widthEdges = widthDyn.some(Boolean)
+    ? `LayoutEdges(${widths.map((width, i) => widthDyn[i] ? `(${width}).toDouble()` : width).join(", ")})`
+    : ktDoubleEdges(s.borderWidths);
+  return `.kilnBorder(${widthEdges}, LayoutEdges(${edges.join(", ")}), ${ktCorners(s.radii)})`;
 }
 
 /**
- * Emits stock paint modifier chain (graphicsLayer, dropShadow, background, innerShadow, border,
- * clip, mask-image, filter, clip-path) in exact CSS paint order.
+ * Stock paint modifiers of one resolved style, as separate groups in exact CSS paint order:
+ * graphics layers, outer shadows, background, inner shadows, clip, border, effects.
  */
-export function ktPaintModifiers(
+export function ktPaintGroups(
   s: ResolvedElementStyle,
-  opts: {
-    skipBackground?: boolean;
-    animatedOpacityExpr?: string;
-    animatedScaleExpr?: string;
-    animatedTxExpr?: string;
-    animatedTyExpr?: string;
-    animatedRotExpr?: string;
-    animatedBgColorExpr?: string;
-    includeClip?: boolean;
-    isImage?: boolean;
-    focusVisibleVar?: string;
-    focusStyle?: ResolvedElementStyle | null;
-  } = {},
-): string {
-  let chain = "";
+  opts: { includeClip?: boolean; isImage?: boolean } = {},
+): string[] {
   const shapeExpr = ktShadowShape(s.radii);
   const hasRadius = !isAllZeroEdges(s.radii);
 
-  // 1. graphicsLayer (opacity, transform, transform-origin) — lambda reads State.value with 0 recompositions
-  const hasStaticTransform = s.transform.length > 0;
-  const hasAnimLayer = Boolean(
-    opts.animatedOpacityExpr || opts.animatedScaleExpr || opts.animatedTxExpr || opts.animatedTyExpr || opts.animatedRotExpr,
-  );
-  if (hasAnimLayer || hasStaticTransform || s.opacity !== 1 || s.visibilityHidden) {
-    const ops: string[] = [];
-    if (s.visibilityHidden) {
-      ops.push("alpha = 0f");
-    } else if (opts.animatedOpacityExpr) {
-      ops.push(`alpha = ${opts.animatedOpacityExpr}`);
-    } else if (s.opacity !== 1) {
-      ops.push(`alpha = ${ktFloat(s.opacity)}`);
-    }
-
-    if (opts.animatedScaleExpr) {
-      ops.push(`scaleX = ${opts.animatedScaleExpr}`);
-      ops.push(`scaleY = ${opts.animatedScaleExpr}`);
-    } else {
-      const sc = s.transform.find(t => t.kind === "scale");
-      if (sc && sc.kind === "scale") {
-        if ((sc.sx ?? 1) !== 1) ops.push(`scaleX = ${ktFloat(sc.sx ?? 1)}`);
-        if ((sc.sy ?? 1) !== 1) ops.push(`scaleY = ${ktFloat(sc.sy ?? 1)}`);
-      }
-    }
-    if (opts.animatedTxExpr) {
-      ops.push(`translationX = ${opts.animatedTxExpr} * density`);
-    } else {
-      const tr = s.transform.find(t => t.kind === "translate");
-      if (tr && tr.kind === "translate" && tr.x && (tr.x.dp !== 0 || tr.x.percent !== null)) {
-        if (tr.x.percent !== null) ops.push(`translationX = ${ktFloat(tr.x.dp)} * density + size.width * ${ktFloat(tr.x.percent / 100)}`);
-        else ops.push(`translationX = ${ktFloat(tr.x.dp)} * density`);
-      }
-    }
-    if (opts.animatedTyExpr) {
-      ops.push(`translationY = ${opts.animatedTyExpr} * density`);
-    } else {
-      const tr = s.transform.find(t => t.kind === "translate");
-      if (tr && tr.kind === "translate" && tr.y && (tr.y.dp !== 0 || tr.y.percent !== null)) {
-        if (tr.y.percent !== null) ops.push(`translationY = ${ktFloat(tr.y.dp)} * density + size.height * ${ktFloat(tr.y.percent / 100)}`);
-        else ops.push(`translationY = ${ktFloat(tr.y.dp)} * density`);
-      }
-    }
-    if (opts.animatedRotExpr) {
-      ops.push(`rotationZ = ${opts.animatedRotExpr}`);
-    } else {
-      const rot = s.transform.find(t => t.kind === "rotate");
-      if (rot && rot.kind === "rotate" && (rot.deg ?? 0) !== 0) {
-        ops.push(`rotationZ = ${ktFloat(rot.deg ?? 0)}`);
-      }
-    }
-    if (s.transformOrigin.x.percent !== 50 || s.transformOrigin.y.percent !== 50 ||
-        s.transformOrigin.x.dp !== 0 || s.transformOrigin.y.dp !== 0) {
-      const fx = (s.transformOrigin.x.percent ?? 50) / 100;
-      const fy = (s.transformOrigin.y.percent ?? 50) / 100;
-      ops.push(`transformOrigin = TransformOrigin(${ktFloat(fx)}, ${ktFloat(fy)})`);
-    }
-    if (ops.length > 0) {
-      chain += `.graphicsLayer { ${ops.join("; ")} }`;
-    }
+  let background = "";
+  const animatedColor = s.dyn?.["background-color"];
+  if (animatedColor) {
+    // Read in the draw phase; `drawOutline` keeps children unclipped, as CSS does.
+    background += hasRadius
+      ? `.drawBehind { drawOutline(${shapeExpr}.createOutline(size, layoutDirection, this), ${animatedColor}) }`
+      : `.drawBehind { drawRect(${animatedColor}) }`;
+  } else if (s.backgroundColor && s.backgroundColor.alpha > 0) {
+    background += hasRadius
+      ? `.background(${s.backgroundColor.kt}, ${shapeExpr})`
+      : `.background(${s.backgroundColor.kt})`;
+  }
+  if (s.backgrounds.length > 0) {
+    const stockBrush = ktStockBackgroundBrush(s.backgrounds);
+    background += !stockBrush ? `.kilnBackgroundLayers(${ktBackgroundLayersExpr(s.backgrounds)}, ${ktCorners(s.radii)})`
+      : hasRadius ? `.background(${stockBrush}, ${shapeExpr})` : `.background(${stockBrush})`;
   }
 
-  // 2. Outer shadows (BEFORE background & clip so shadows extend outside border box!)
-  chain += ktStockDropShadowChain(s.shadows, s.radii);
-  if (opts.focusVisibleVar && opts.focusStyle && JSON.stringify(opts.focusStyle.shadows) !== JSON.stringify(s.shadows)) {
-    const fvDrop = ktStockDropShadowChain(opts.focusStyle.shadows, opts.focusStyle.radii);
-    if (fvDrop) chain += `.then(if (${opts.focusVisibleVar}) Modifier${fvDrop} else Modifier)`;
-  }
+  const clip = opts.includeClip !== false && (s.overflowHidden || (opts.isImage && hasRadius))
+    ? hasRadius ? `.clip(${shapeExpr})` : ".clipToBounds()"
+    : "";
 
-  // 3. Background color / animated background / gradient layers
-  if (!opts.skipBackground) {
-    if (opts.animatedBgColorExpr) {
-      if (hasRadius) {
-        chain += `.clip(${shapeExpr}).drawBehind { drawRect(${opts.animatedBgColorExpr}) }`;
-      } else {
-        chain += `.drawBehind { drawRect(${opts.animatedBgColorExpr}) }`;
-      }
-    } else if (s.backgroundColor && s.backgroundColor.alpha > 0) {
-      chain += hasRadius
-        ? `.background(${s.backgroundColor.kt}, ${shapeExpr})`
-        : `.background(${s.backgroundColor.kt})`;
-    }
-    if (opts.focusVisibleVar && opts.focusStyle?.backgroundColor && opts.focusStyle.backgroundColor.alpha > 0 &&
-        opts.focusStyle.backgroundColor.kt !== s.backgroundColor?.kt) {
-      const fvShape = ktShadowShape(opts.focusStyle.radii);
-      const fvHasRad = !isAllZeroEdges(opts.focusStyle.radii);
-      const fvBg = fvHasRad
-        ? `.background(${opts.focusStyle.backgroundColor.kt}, ${fvShape})`
-        : `.background(${opts.focusStyle.backgroundColor.kt})`;
-      chain += `.then(if (${opts.focusVisibleVar}) Modifier${fvBg} else Modifier)`;
-    }
-    if (s.backgrounds.length > 0) {
-      const stockBrush = ktStockBackgroundBrush(s.backgrounds);
-      if (stockBrush) {
-        chain += hasRadius
-          ? `.background(${stockBrush}, ${shapeExpr})`
-          : `.background(${stockBrush})`;
-      } else {
-        chain += `.kilnBackgroundLayers(${ktBackgroundLayersExpr(s.backgrounds)}, ${ktCorners(s.radii)})`;
-      }
-    }
-  }
-
-  // 4. Inset shadows (AFTER background, BEFORE border)
-  chain += ktStockInnerShadowChain(s.shadows, s.radii);
-  if (opts.focusVisibleVar && opts.focusStyle && JSON.stringify(opts.focusStyle.shadows) !== JSON.stringify(s.shadows)) {
-    const fvInner = ktStockInnerShadowChain(opts.focusStyle.shadows, opts.focusStyle.radii);
-    if (fvInner) chain += `.then(if (${opts.focusVisibleVar}) Modifier${fvInner} else Modifier)`;
-  }
-
-  // 5. Clipping (BEFORE border so child content clips to rounded corners while border draws cleanly on top)
-  if (opts.includeClip !== false) {
-    if (s.overflowHidden || (opts.isImage && hasRadius)) {
-      chain += hasRadius ? `.clip(${shapeExpr})` : ".clipToBounds()";
-    }
-  }
-
-  // 6. Borders (stock Modifier.border for uniform solid border; Modifier.kilnBorder for per-side/dashed)
-  const emitBorderMod = (st: ResolvedElementStyle): string => {
-    if (isAllZeroDouble(st.borderWidths)) return "";
-    const bw = st.borderWidths;
-    const bc = st.borderColors;
-    const bs = st.borderStyles;
-    const sh = ktShadowShape(st.radii);
-    const uniformSolid = bw[0] === bw[1] && bw[1] === bw[2] && bw[2] === bw[3] &&
-      bc[0] === bc[1] && bc[1] === bc[2] && bc[2] === bc[3] &&
-      bs.every(x => x === "solid");
-    if (uniformSolid) return `.border(${ktDp(bw[0])}, ${bc[0]}, ${sh})`;
-    const borderEdges = `LayoutEdges(${[0, 1, 2, 3].map(i =>
-      `KilnBorder(${bc[i]}, KilnBorderStyle.${bs[i] === "dashed" ? "Dashed" : "Solid"})`,
-    ).join(", ")})`;
-    return `.kilnBorder(${ktDoubleEdges(bw)}, ${borderEdges}, ${ktCorners(st.radii)})`;
-  };
-  chain += emitBorderMod(s);
-  if (opts.focusVisibleVar && opts.focusStyle &&
-      (JSON.stringify(opts.focusStyle.borderWidths) !== JSON.stringify(s.borderWidths) ||
-       JSON.stringify(opts.focusStyle.borderColors) !== JSON.stringify(s.borderColors))) {
-    const fvBorder = emitBorderMod(opts.focusStyle);
-    if (fvBorder) chain += `.then(if (${opts.focusVisibleVar}) Modifier${fvBorder} else Modifier)`;
-  }
-
-  // 7. Expensive effects (only emitted when actually declared in CSS)
+  let effects = "";
   if (s.clipPolygon.length >= 3) {
     const pts = s.clipPolygon.map(p => `KilnPosition(${ktLength(p.x)}, ${ktLength(p.y)})`).join(", ");
-    chain += `.kilnClipPolygon(listOf(${pts}))`;
+    effects += `.kilnClipPolygon(listOf(${pts}))`;
   }
   if (s.filters.length > 0) {
     const flt = s.filters.map(f =>
       `KilnFilter.${f.kind === "brightness" ? "Brightness" : "Saturate"}(${ktFloat(f.amount)})`,
     ).join(", ");
-    chain += `.kilnFilter(listOf(${flt}))`;
+    effects += `.kilnFilter(listOf(${flt}))`;
   }
-  if (s.maskImage) {
-    chain += `.kilnMaskImage(${ktLinearGradient(s.maskImage)})`;
-  }
+  if (s.maskImage) effects += `.kilnMaskImage(${ktLinearGradient(s.maskImage)})`;
 
-  return chain;
+  return [
+    ktGraphicsLayers(s),
+    ktStockDropShadowChain(s.shadows, s.radii),
+    background,
+    ktStockInnerShadowChain(s.shadows, s.radii),
+    clip,
+    ktBorderModifier(s),
+    effects,
+  ];
 }
 
 /**

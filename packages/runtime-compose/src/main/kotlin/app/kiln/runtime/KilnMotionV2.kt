@@ -9,9 +9,13 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.TargetBasedAnimation
 import androidx.compose.animation.core.TwoWayConverter
 import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,7 +26,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -187,7 +190,14 @@ fun rememberKilnFloatTransition(
     val animatable = remember { Animatable(initial) }
     val track = remember { KilnReversingTrack(initial, Float.VectorConverter) }
 
-    LaunchedEffect(targetValue, durationMs, delayMs, easing, reducedMotion) {
+    // As in CSS, a change of timing alone does not restart a running transition.
+    val duration by rememberUpdatedState(durationMs)
+    val delayed by rememberUpdatedState(delayMs)
+    val curve by rememberUpdatedState(easing)
+    LaunchedEffect(targetValue, reducedMotion) {
+        val durationMs = duration
+        val delayMs = delayed
+        val easing = curve
         val nowMs = withFrameNanos { it / 1_000_000.0 }
         val timing = track.update(
             nextTarget = targetValue,
@@ -260,7 +270,14 @@ fun rememberKilnColorTransition(
     val animatable = remember { Animatable(initial, KilnPremultipliedColorConverter) }
     val track = remember { KilnReversingTrack(initial, KilnPremultipliedColorConverter) }
 
-    LaunchedEffect(targetValue, durationMs, delayMs, easing, reducedMotion) {
+    // As in CSS, a change of timing alone does not restart a running transition.
+    val duration by rememberUpdatedState(durationMs)
+    val delayed by rememberUpdatedState(delayMs)
+    val curve by rememberUpdatedState(easing)
+    LaunchedEffect(targetValue, reducedMotion) {
+        val durationMs = duration
+        val delayMs = delayed
+        val easing = curve
         val nowMs = withFrameNanos { it / 1_000_000.0 }
         val timing = track.update(
             nextTarget = targetValue,
@@ -332,27 +349,9 @@ class KilnKeyframesTrack<T, V : AnimationVector>(
         iterations == Double.POSITIVE_INFINITY || elapsedMs < delayMs + durationMs * iterations
 
     fun sample(reducedMotion: Boolean = false): T? {
-        if (reducedMotion && iterations == Double.POSITIVE_INFINITY) return null
-        val activeTime = elapsedMs - delayMs
-        val after = reducedMotion || !isRunning()
-        val before = !after && activeTime < 0.0
-        if (before && fill != KilnAnimFill.Backwards && fill != KilnAnimFill.Both) return null
-        if (after && !reducedMotion && fill != KilnAnimFill.Forwards && fill != KilnAnimFill.Both) return null
-
-        val overall = when {
-            before -> 0.0
-            after -> iterations
-            durationMs == 0.0 -> 0.0
-            else -> activeTime / durationMs
-        }
-        val lastWhole = after && overall > 0.0 && overall == floor(overall)
-        val index = floor(overall) - if (lastWhole) 1.0 else 0.0
-        val local = if (lastWhole) 1.0 else overall - floor(overall)
-        val odd = index % 2.0 == 1.0
-        val reversed = direction == KilnAnimDirection.Reverse ||
-            (direction == KilnAnimDirection.Alternate && odd) ||
-            (direction == KilnAnimDirection.AlternateReverse && !odd)
-        val position = if (reversed) 1.0 - local else local
+        val position = kilnAnimationPosition(
+            elapsedMs, delayMs, durationMs, iterations, direction, fill, reducedMotion,
+        ) ?: return null
 
         val lower = frames.headMap(position).let { if (it.isEmpty()) 0.0 else it.lastKey() }
         val upper = frames.tailMap(position).firstKey()
@@ -372,60 +371,137 @@ class KilnKeyframesTrack<T, V : AnimationVector>(
     }
 }
 
+/** Position inside one `@keyframes` iteration in `0..1`, or null while the animation has no effect. */
+internal fun kilnAnimationPosition(
+    elapsedMs: Double,
+    delayMs: Double,
+    durationMs: Double,
+    iterations: Double,
+    direction: KilnAnimDirection,
+    fill: KilnAnimFill,
+    reducedMotion: Boolean,
+): Double? {
+    if (reducedMotion && iterations == Double.POSITIVE_INFINITY) return null
+    val activeTime = elapsedMs - delayMs
+    val running = iterations == Double.POSITIVE_INFINITY || elapsedMs < delayMs + durationMs * iterations
+    val after = reducedMotion || !running
+    val before = !after && activeTime < 0.0
+    if (before && fill != KilnAnimFill.Backwards && fill != KilnAnimFill.Both) return null
+    if (after && !reducedMotion && fill != KilnAnimFill.Forwards && fill != KilnAnimFill.Both) return null
+
+    val overall = when {
+        before -> 0.0
+        after -> iterations
+        durationMs == 0.0 -> 0.0
+        else -> activeTime / durationMs
+    }
+    val lastWhole = after && overall > 0.0 && overall == floor(overall)
+    val index = floor(overall) - if (lastWhole) 1.0 else 0.0
+    val local = if (lastWhole) 1.0 else overall - floor(overall)
+    val odd = index % 2.0 == 1.0
+    val reversed = direction == KilnAnimDirection.Reverse ||
+        (direction == KilnAnimDirection.Alternate && odd) ||
+        (direction == KilnAnimDirection.AlternateReverse && !odd)
+    return if (reversed) 1.0 - local else local
+}
+
+data class KilnAnimationSpec(
+    val active: Boolean,
+    val durationMs: Int,
+    val delayMs: Int,
+    val easing: Easing,
+    val iterations: Float,
+    val direction: KilnAnimDirection,
+    val fill: KilnAnimFill,
+    val reducedMotion: Boolean,
+)
+
 /**
- * Composable finite `@keyframes` helper built on stock Compose [Animatable] that preserves
- * `fill-mode: backwards` during `delay` as well as `forwards`/`both`/`none`, `direction`,
- * `iterations`, `paused`, and `reducedMotion`.
+ * Time of one running `@keyframes` animation. Every animated property samples it where the value is
+ * used, so that opacity, transform and colour are read in the draw phase.
  */
+class KilnAnimationClock internal constructor(initial: KilnAnimationSpec) {
+    internal var spec by mutableStateOf(initial)
+    internal var elapsedMs by mutableDoubleStateOf(0.0)
+
+    private fun <T> sample(underlying: T, stops: Array<out Pair<Float, T>>, mix: (T, T, Float) -> T): T {
+        val current = spec
+        if (!current.active) return underlying
+        val at = kilnAnimationPosition(
+            elapsedMs, current.delayMs.toDouble(), current.durationMs.toDouble(),
+            current.iterations.toDouble(), current.direction, current.fill, current.reducedMotion,
+        )?.toFloat() ?: return underlying
+        // Missing 0% and 100% keyframes take the underlying value.
+        var fromOffset = 0f
+        var from = underlying
+        var toOffset = 1f
+        var to = underlying
+        for ((offset, value) in stops) {
+            if (offset < at && offset >= fromOffset) {
+                fromOffset = offset
+                from = value
+            }
+            if (offset >= at && offset <= toOffset) {
+                toOffset = offset
+                to = value
+            }
+        }
+        if (at >= toOffset || toOffset <= fromOffset) return to
+        val progress = ((at - fromOffset) / (toOffset - fromOffset)).coerceIn(0f, 1f)
+        return mix(from, to, current.easing.transform(progress))
+    }
+
+    fun float(underlying: Float, vararg stops: Pair<Float, Float>): Float =
+        sample(underlying, stops) { from, to, progress -> from + (to - from) * progress }
+
+    fun color(underlying: Color, vararg stops: Pair<Float, Color>): Color =
+        sample(underlying, stops) { from, to, progress ->
+            val a = KilnPremultipliedColorConverter.convertToVector(from)
+            val b = KilnPremultipliedColorConverter.convertToVector(to)
+            KilnPremultipliedColorConverter.convertFromVector(
+                AnimationVector4D(
+                    a.v1 + (b.v1 - a.v1) * progress,
+                    a.v2 + (b.v2 - a.v2) * progress,
+                    a.v3 + (b.v3 - a.v3) * progress,
+                    a.v4 + (b.v4 - a.v4) * progress,
+                ),
+            )
+        }
+}
+
+/** Runs the time of a CSS animation while its name is applied; removing the name restarts it later. */
 @Composable
-fun rememberKilnFiniteFloatKeyframes(
-    frames: Map<Double, Float>,
-    underlying: Float,
+fun rememberKilnAnimationClock(
+    active: Boolean,
     durationMs: Int,
     delayMs: Int = 0,
     easing: Easing = KilnEase,
-    iterations: Int = 1,
+    iterations: Float = 1f,
     direction: KilnAnimDirection = KilnAnimDirection.Normal,
     fill: KilnAnimFill = KilnAnimFill.None,
     paused: Boolean = false,
     reducedMotion: Boolean = LocalKilnReducedMotion.current,
-): State<Float> {
-    val track = remember(frames, underlying, durationMs, delayMs, easing, iterations, direction, fill) {
-        KilnKeyframesTrack(
-            keyframes = frames,
-            underlying = underlying,
-            durationMs = durationMs.toDouble(),
-            delayMs = delayMs.toDouble(),
-            easing = easing,
-            iterations = iterations.toDouble(),
-            direction = direction,
-            fill = fill,
-            converter = Float.VectorConverter,
-        )
-    }
-    val initial = remember(track, reducedMotion) { track.sample(reducedMotion) ?: underlying }
-    val animatable = remember(track) { Animatable(initial) }
-
-    LaunchedEffect(track, paused, reducedMotion) {
-        if (reducedMotion) {
-            animatable.snapTo(track.sample(reducedMotion = true) ?: underlying)
+): KilnAnimationClock {
+    val spec = KilnAnimationSpec(active, durationMs, delayMs, easing, iterations, direction, fill, reducedMotion)
+    val clock = remember { KilnAnimationClock(spec) }
+    SideEffect { clock.spec = spec }
+    LaunchedEffect(clock, active, paused, reducedMotion, durationMs, delayMs, iterations) {
+        if (!active) {
+            clock.elapsedMs = 0.0
             return@LaunchedEffect
         }
-        val startMs = withFrameNanos { it / 1_000_000.0 }
-        track.update(startMs, paused = paused)
-        animatable.snapTo(track.sample(false) ?: underlying)
-        if (paused) return@LaunchedEffect
-
-        // Hold initial value (backwards/both) during positive delay without waking every frame
-        if (delayMs > 0) {
-            delay(delayMs.toLong())
+        if (reducedMotion || paused) return@LaunchedEffect
+        val end = delayMs + durationMs.toDouble() * iterations.toDouble()
+        val infinite = iterations == Float.POSITIVE_INFINITY
+        if (infinite && durationMs <= 0) return@LaunchedEffect
+        val started = clock.elapsedMs
+        val frameNanos: suspend () -> Long = {
+            if (infinite) withInfiniteAnimationFrameNanos { it } else withFrameNanos { it }
         }
-        while (true) {
-            val nowMs = withFrameNanos { it / 1_000_000.0 }
-            track.update(nowMs, paused = false)
-            animatable.snapTo(track.sample(false) ?: underlying)
-            if (!track.isRunning()) break
+        val first = frameNanos()
+        while (infinite || clock.elapsedMs < end) {
+            clock.elapsedMs = started + (frameNanos() - first) / 1_000_000.0
         }
     }
-    return animatable.asState()
+    return clock
 }

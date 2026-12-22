@@ -120,6 +120,19 @@ export function renderDecision(decision: Decision): string {
   return `(if (${decision.axis.kt}) ${renderDecision(decision.yes)} else ${renderDecision(decision.no)})`;
 }
 
+/** A decision between "true" and "false" as a Kotlin boolean expression. */
+export function booleanExpression(decision: Decision): string {
+  if ("value" in decision) return decision.value;
+  const { kt } = decision.axis;
+  const yes = booleanExpression(decision.yes);
+  const no = booleanExpression(decision.no);
+  if (yes === "true") return no === "false" ? kt : `(${kt} || ${no})`;
+  if (yes === "false") return no === "true" ? `!(${kt})` : `(!(${kt}) && ${no})`;
+  if (no === "false") return `(${kt} && ${yes})`;
+  if (no === "true") return `(!(${kt}) || ${yes})`;
+  return `(if (${kt}) ${yes} else ${no})`;
+}
+
 export function decisionAxes(decision: Decision, into = new Map<string, VariantAxis>()): VariantAxis[] {
   if ("axis" in decision) {
     into.set(decision.axis.id, decision.axis);
@@ -251,6 +264,8 @@ export class ElementRules {
     owner: string,
     baseScoped: string[],
     conditionals: { scoped: string }[],
+    /** States which this element can never have. */
+    impossible: readonly string[] = [],
   ) {
     this.css = css;
     this.tag = tag;
@@ -259,7 +274,7 @@ export class ElementRules {
     const rules = ownSheets.flatMap(sheet =>
       sheet.rules.filter(rule => rule.selectors.some(selector => classes.has(selector.scoped))));
     const found = new Set(rules.flatMap(rule => rule.selectors.filter(s => classes.has(s.scoped)).map(s => s.state)));
-    this.states = stateOrder.filter(state => found.has(state));
+    this.states = stateOrder.filter(state => found.has(state) && !impossible.includes(state));
     this.hasStarting = rules.some(rule => rule.phase === "starting");
     const media = new Map<string, MediaCondition>();
     for (const rule of rules) for (const entry of rule.media) media.set(mediaKey(entry), entry);

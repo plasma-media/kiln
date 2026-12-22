@@ -4,19 +4,13 @@ import { serialize } from "@plasma-media/kiln-ir";
 import type { UiClass, UiComponent, UiModule, UiNode, UiValue } from "@plasma-media/kiln-frontend";
 import {
   analyzeElementStyles,
-  isAllZeroDouble,
   isAllZeroEdges,
   ktDouble,
   ktDp,
-  ktEasing,
-  ktFloat,
-  ktStockDropShadowChain,
-  ktStockInnerShadowChain,
+    ktFloat,
+  ktLenDp,
   ktTextStyle,
-  parseColor,
   resolveDeclarations,
-  resolveVariant,
-  type ElementStyleAnalysis,
   type ParsedLength,
   type ResolvedElementStyle,
 } from "./compose-styles.ts";
@@ -24,11 +18,10 @@ import {
   ktAlignEnum,
   ktColumnArrangement,
   ktFlexBoxConfigExpr,
-  ktPaintModifiers,
+  ktPaintGroups,
   ktResolveLenDouble,
   ktRowArrangement,
   pickStockContainer,
-  resolveStaticEdgeSum,
   resolveStaticLength,
   resolveStaticOuterSize,
   styleUsesPercent,
@@ -37,6 +30,19 @@ import {
   type FlowChildSummary,
   type ParentLayoutContext,
 } from "./compose-layout.ts";
+import {
+  ElementRules,
+  StyleVariants,
+  booleanExpression,
+  decisionAxes,
+  evaluateDecision,
+  mediaAxisId,
+  mediaKey,
+  withMaxLines,
+  type VariantAxis,
+  type World,
+} from "./compose-variants.ts";
+import { applyMotion } from "./compose-motion.ts";
 
 export function identifier(name: string): string {
   return Array.from(name, char => /^[A-Za-z0-9]$/.test(char)
@@ -46,18 +52,75 @@ export function identifier(name: string): string {
 export const uiPackage = (file: string) =>
   "kiln.generated." + file.split("/").map(segment => "m_" + identifier(segment)).join(".");
 
+const sideNames = ["top", "right", "bottom", "left"];
+/** Border width of one side as a Kotlin `Double`, constant or animated. */
+function borderKt(s: ResolvedElementStyle, index: number): string {
+  const animated = s.dyn?.[`border-${sideNames[index]}-width`];
+  return animated ? `(${animated}).toDouble()` : ktDouble(s.borderWidths[index]);
+}
+/** `weight` needs a positive value, also while `flex-grow` is animated towards zero. */
+const weightKt = (s: ResolvedElementStyle) =>
+  s.dyn?.["flex-grow"] ? `(${s.dyn["flex-grow"]}).coerceAtLeast(0.000001f)` : ktFloat(s.grow);
+
 const ktStr = (value: string) => JSON.stringify(value).replaceAll("$", "\\$");
 const propGetter = (name: string) => ktIdent(`__kiln_prop_${name}`);
 
 interface ComponentRootMeta {
   component: UiComponent;
   moduleFile: string;
-  baseStyle: ResolvedElementStyle;
+  /** Rules of the root element, when the component has a single primitive root. */
+  rules: (() => ElementRules) | null;
   variants: ResolvedElementStyle[];
-  isAbsolute: boolean;
   isText: boolean;
   isEmptyLeaf: boolean;
   isSinglePrimitiveRoot: boolean;
+  /** Parent-scope properties of the root depend on a class or state only the component knows. */
+  needsParent: boolean;
+  /** `z-index` depends on a class or state, so the component applies it itself. */
+  ownsZIndex: boolean;
+}
+
+interface ModuleStyles {
+  file: string;
+  css: CssIr | undefined;
+  ownSheets: CssModule[];
+  keyframes: Keyframes[];
+  lineStarts: number[];
+}
+
+type Tag = Extract<UiNode, { kind: "tag" }>;
+
+function moduleStyles(mod: UiModule, css: CssIr | undefined): ModuleStyles {
+  const imported = new Set(mod.imports.flatMap(i => i.css ? [i.css] : []));
+  const ownSheets = (css?.modules ?? []).filter(sheet => imported.has(sheet.file));
+  return {
+    file: mod.file,
+    css,
+    ownSheets,
+    keyframes: ownSheets.flatMap(sheet => sheet.keyframes),
+    lineStarts: mod.logic.lineStarts,
+  };
+}
+
+/** `file:line` of a node, for internal compiler errors. */
+function whereOf(styles: ModuleStyles, node: UiNode): string {
+  const start = node.span?.start ?? 0;
+  return `${styles.file}:${Math.max(1, styles.lineStarts.filter(line => line <= start).length)}`;
+}
+
+function rulesOf(styles: ModuleStyles, node: Tag): ElementRules {
+  const cls = collectClassScoped(node.attributes.class, styles.css);
+  return new ElementRules(styles.css, styles.ownSheets, node.name, `${styles.file}:${node.span?.start}`,
+    cls.baseScoped, cls.conditionals, node.attributes.disabled ? [] : ["disabled"]);
+}
+
+/** Properties of a component root which the caller turns into modifiers of its own layout scope. */
+function parentSignature(s: ResolvedElementStyle): string {
+  return JSON.stringify([
+    s.grow, s.shrink, s.basis, s.alignSelf, s.margin, s.position, s.inset, s.width, s.height,
+    s.minWidth, s.minHeight, s.maxWidth, s.maxHeight, s.aspectRatio, s.boxSizing,
+    s.boxSizing === "content-box" ? [s.padding, s.borderWidths] : null,
+  ]);
 }
 
 function collectClassScoped(
@@ -81,112 +144,69 @@ function collectClassScoped(
   return { baseScoped: [], allScoped: [], conditionals: [], hasDynamicExpr: true };
 }
 
-function allVariantCombinations(
-  css: CssIr | undefined,
-  ownSheets: CssModule[],
-  tag: string,
-  baseScoped: string[],
-  conditionals: { scoped: string; test: LogicExpr }[],
-  analysis: ElementStyleAnalysis,
-): ResolvedElementStyle[] {
-  const results: ResolvedElementStyle[] = [];
-  const seen = new Set<string>();
-  const add = (s: ResolvedElementStyle) => {
-    const key = JSON.stringify(s.raw);
-    if (!seen.has(key)) {
-      seen.add(key);
-      results.push(s);
-    }
-  };
-  const flagCount = Math.min(conditionals.length, 4);
-  const classSets: string[][] = [];
-  for (let mask = 0; mask < (1 << flagCount); mask++) {
-    const cls = [...baseScoped];
-    for (let i = 0; i < flagCount; i++) {
-      if ((mask & (1 << i)) !== 0) cls.push(conditionals[i].scoped);
-    }
-    classSets.push(cls);
-  }
-  if (classSets.length === 0) classSets.push([]);
-
-  const widths: (number | undefined)[] = [undefined];
-  const heights: (number | undefined)[] = [undefined];
-  for (const m of analysis.mediaConditions) {
-    const val = Number.parseFloat(m.value);
-    if (!Number.isFinite(val)) continue;
-    if (m.feature === "min-width") widths.push(val, Math.max(0, val - 1));
-    else if (m.feature === "max-width") widths.push(val, val + 1);
-    else if (m.feature === "min-height") heights.push(val, Math.max(0, val - 1));
-    else if (m.feature === "max-height") heights.push(val, val + 1);
-  }
-  const reducedOpts = analysis.hasMediaReduced ? [false, true] : [undefined];
-
-  for (const cls of classSets) {
-    for (const w of widths) {
-      for (const h of heights) {
-        for (const r of reducedOpts) {
-          add(resolveVariant(css, ownSheets, tag, cls, { width: w, height: h, reducedMotion: r }));
-          if (analysis.hasFocusVisible) {
-            add(resolveVariant(css, ownSheets, tag, cls, { states: ["focus-visible"], width: w, height: h, reducedMotion: r }));
-          }
-          if (analysis.hasFocus) {
-            add(resolveVariant(css, ownSheets, tag, cls, { states: ["focus"], width: w, height: h, reducedMotion: r }));
-          }
-          if (analysis.hasHover) {
-            add(resolveVariant(css, ownSheets, tag, cls, { states: ["hover"], width: w, height: h, reducedMotion: r }));
-          }
-          if (analysis.hasActive) {
-            add(resolveVariant(css, ownSheets, tag, cls, { states: ["active"], width: w, height: h, reducedMotion: r }));
-          }
-          if (analysis.hasDisabled) {
-            add(resolveVariant(css, ownSheets, tag, cls, { states: ["disabled"], width: w, height: h, reducedMotion: r }));
-          }
-        }
-      }
-    }
-  }
-  return results.length ? results : [analysis.base];
-}
-
 function buildComponentMetaMap(modules: UiModule[], css: CssIr | undefined): Map<string, ComponentRootMeta> {
   const map = new Map<string, ComponentRootMeta>();
   for (const mod of modules) {
-    const ownStyles = new Set(mod.imports.flatMap(i => i.css ? [i.css] : []));
-    const ownSheets = (css?.modules ?? []).filter(s => ownStyles.has(s.file));
-    const keyframes = ownSheets.flatMap(s => s.keyframes);
+    const styles = moduleStyles(mod, css);
     for (const comp of mod.components) {
       const key = `${mod.file}::${comp.name}`;
-      if (comp.body.kind === "tag" && comp.body.category === "primitive") {
-        const cls = collectClassScoped(comp.body.attributes.class, css);
-        const analysis = analyzeElementStyles(css, ownSheets, keyframes, comp.body.name, cls.allScoped, cls.baseScoped);
-        const variants = allVariantCombinations(css, ownSheets, comp.body.name, cls.baseScoped, cls.conditionals, analysis);
-        const baseStyle = analysis.base;
+      const body = comp.body;
+      if (body.kind === "tag" && body.category === "primitive") {
+        const rules = rulesOf(styles, body);
+        const variants = rules.variants(whereOf(styles, body));
+        const dependsOnOwnState = (project: (s: ResolvedElementStyle) => string) =>
+          decisionAxes(variants.decide(project)).some(axis => axis.kind !== "media");
         map.set(key, {
           component: comp,
           moduleFile: mod.file,
-          baseStyle,
-          variants,
-          isAbsolute: baseStyle.position === "absolute",
-          isText: comp.body.name === "Text",
-          isEmptyLeaf: comp.body.children.length === 0 && comp.body.name !== "Text" && comp.body.name !== "Image" && comp.body.name !== "Input",
+          rules: () => rulesOf(styles, body),
+          variants: variants.all(),
+          isText: body.name === "Text",
+          isEmptyLeaf: body.children.length === 0 && body.name !== "Text" && body.name !== "Image" && body.name !== "Input",
           isSinglePrimitiveRoot: true,
+          needsParent: dependsOnOwnState(parentSignature),
+          ownsZIndex: dependsOnOwnState(s => String(s.zIndex)),
         });
       } else {
         const empty = resolveDeclarations({}, "Box");
         map.set(key, {
           component: comp,
           moduleFile: mod.file,
-          baseStyle: empty,
+          rules: null,
           variants: [empty],
-          isAbsolute: false,
           isText: false,
           isEmptyLeaf: false,
           isSinglePrimitiveRoot: false,
+          needsParent: false,
+          ownsZIndex: false,
         });
       }
     }
   }
   return map;
+}
+
+/** Media conditions whose Kotlin booleans the component needs: its own and those of called roots. */
+function mediaConditionsOf(
+  component: UiComponent,
+  styles: ModuleStyles,
+  compMeta: Map<string, ComponentRootMeta>,
+): MediaCondition[] {
+  const found = new Map<string, MediaCondition>();
+  const walk = (value: unknown) => {
+    if (Array.isArray(value)) return value.forEach(walk);
+    if (!value || typeof value !== "object") return;
+    const node = value as UiNode;
+    if (node.kind === "tag") {
+      const rules = node.category === "primitive" ? rulesOf(styles, node)
+        : node.category === "component" ? compMeta.get(`${node.componentFile}::${node.name}`)?.rules?.() : undefined;
+      for (const media of rules?.media ?? []) found.set(mediaKey(media), media);
+    }
+    Object.values(value).forEach(walk);
+  };
+  walk(component.body);
+  walk(component.setup);
+  return [...found.values()];
 }
 
 function flattenChildren(nodes: UiNode[]): UiNode[] {
@@ -198,202 +218,155 @@ function flattenChildren(nodes: UiNode[]): UiNode[] {
   return out;
 }
 
-function isDefinitelyAbsoluteNode(
-  node: UiNode,
-  css: CssIr | undefined,
-  ownSheets: CssModule[],
-  keyframes: Keyframes[],
-  compMeta: Map<string, ComponentRootMeta>,
-): boolean {
-  if (node.kind === "tag" && node.category === "primitive") {
-    const cls = collectClassScoped(node.attributes.class, css);
-    const analysis = analyzeElementStyles(css, ownSheets, keyframes, node.name, cls.allScoped, cls.baseScoped);
-    return analysis.base.position === "absolute";
-  }
-  if (node.kind === "tag" && node.category === "component" && node.componentFile) {
-    return compMeta.get(`${node.componentFile}::${node.name}`)?.isAbsolute ?? false;
-  }
-  if (node.kind === "tag" && node.category === "flow") {
-    if (node.name === "Show" || node.name === "Loading" || node.name === "Errored") {
-      const inner = node.children.length === 1 && node.children[0].kind === "callback"
-        ? flattenChildren([node.children[0].body])
-        : flattenChildren(node.children);
-      const fb = node.attributes.fallback?.kind === "node"
-        ? (node.attributes.fallback.node.kind === "callback"
-          ? flattenChildren([node.attributes.fallback.node.body])
-          : flattenChildren([node.attributes.fallback.node]))
-        : [];
-      const all = [...inner, ...fb];
-      return all.length > 0 && all.every(c =>
-        isDefinitelyHiddenNode(c, css, ownSheets, keyframes) || isDefinitelyAbsoluteNode(c, css, ownSheets, keyframes, compMeta),
-      );
-    }
-    if (node.name === "For") {
-      const inner = node.children.length === 1 && node.children[0].kind === "callback"
-        ? flattenChildren([node.children[0].body])
-        : flattenChildren(node.children);
-      return inner.length > 0 && inner.every(c =>
-        isDefinitelyHiddenNode(c, css, ownSheets, keyframes) || isDefinitelyAbsoluteNode(c, css, ownSheets, keyframes, compMeta),
-      );
-    }
-  }
-  return false;
+interface Positions { absolute: boolean; flow: boolean; hidden: boolean }
+
+function positionsOfStyles(styles: ResolvedElementStyle[]): Positions {
+  const visible = styles.filter(s => !s.isHidden);
+  return {
+    absolute: visible.some(s => s.position === "absolute"),
+    flow: visible.some(s => s.position !== "absolute"),
+    hidden: visible.length === 0,
+  };
 }
 
-function isDefinitelyHiddenNode(
-  node: UiNode,
-  css: CssIr | undefined,
-  ownSheets: CssModule[],
-  keyframes: Keyframes[],
-): boolean {
-  if (node.kind === "tag" && node.category === "primitive") {
-    const cls = collectClassScoped(node.attributes.class, css);
-    const analysis = analyzeElementStyles(css, ownSheets, keyframes, node.name, cls.allScoped, cls.baseScoped);
-    return analysis.base.isHidden && cls.conditionals.length === 0 && analysis.mediaConditions.length === 0;
+function callbackBody(children: UiNode[]): UiNode[] {
+  return children.length === 1 && children[0].kind === "callback"
+    ? flattenChildren([children[0].body])
+    : flattenChildren(children);
+}
+
+function fallbackNodes(node: Tag): UiNode[] {
+  const fallback = node.attributes.fallback;
+  if (fallback?.kind !== "node") return [];
+  return flattenChildren([fallback.node.kind === "callback" ? fallback.node.body : fallback.node]);
+}
+
+/** Whether a node can be out of flow, in flow, or never shown, over all its variants. */
+function positionsOf(node: UiNode, styles: ModuleStyles, compMeta: Map<string, ComponentRootMeta>): Positions {
+  const inFlow = { absolute: false, flow: true, hidden: false };
+  if (node.kind !== "tag") return inFlow;
+  if (node.category === "primitive") {
+    return positionsOfStyles(rulesOf(styles, node).variants(whereOf(styles, node)).all());
   }
-  if (node.kind === "tag" && node.category === "flow" && node.name === "For") {
-    const inner = node.children.length === 1 && node.children[0].kind === "callback"
-      ? flattenChildren([node.children[0].body])
-      : flattenChildren(node.children);
-    return inner.length > 0 && inner.every(c => isDefinitelyHiddenNode(c, css, ownSheets, keyframes));
+  if (node.category === "component") {
+    const meta = compMeta.get(`${node.componentFile}::${node.name}`);
+    return meta ? positionsOfStyles(meta.variants) : inFlow;
   }
-  return false;
+  const merge = (nodes: UiNode[]): Positions => {
+    const all = nodes.map(child => positionsOf(child, styles, compMeta));
+    const visible = all.filter(p => !p.hidden);
+    if (!all.length) return inFlow;
+    return {
+      absolute: visible.some(p => p.absolute),
+      flow: visible.some(p => p.flow),
+      hidden: visible.length === 0,
+    };
+  };
+  if (node.name === "Show" || node.name === "Loading" || node.name === "Errored") {
+    const inner = merge([...callbackBody(node.children), ...fallbackNodes(node)]);
+    // Only a single element can move between the flow container and the absolute layer.
+    return inner.absolute && inner.flow && !canMoveShow(node, styles, compMeta)
+      ? { ...inner, absolute: false } : inner;
+  }
+  if (node.name === "For") {
+    const inner = merge(callbackBody(node.children));
+    return inner.absolute && inner.flow ? { ...inner, absolute: false } : inner;
+  }
+  return inFlow;
+}
+
+/** `<Show>` of one element whose position depends on media only can move as a whole. */
+function canMoveShow(node: Tag, styles: ModuleStyles, compMeta: Map<string, ComponentRootMeta>): boolean {
+  if (node.name !== "Show" || node.attributes.fallback) return false;
+  const inner = callbackBody(node.children);
+  if (inner.length !== 1 || inner[0].kind !== "tag" || inner[0].category !== "primitive") return false;
+  const variants = rulesOf(styles, inner[0]).variants(whereOf(styles, inner[0]));
+  return decisionAxes(variants.decide(s => s.position)).every(axis => axis.kind === "media");
 }
 
 function summarizeFlowChildren(
   nodes: UiNode[],
-  css: CssIr | undefined,
-  ownSheets: CssModule[],
-  keyframes: Keyframes[],
+  styles: ModuleStyles,
   compMeta: Map<string, ComponentRootMeta>,
 ): { flowSummaries: FlowChildSummary[]; hasAbsolute: boolean; childUsesPercent: boolean } {
   const flat = flattenChildren(nodes);
   const flowSummaries: FlowChildSummary[] = [];
   let hasAbsolute = false;
   let childUsesPercent = false;
+  const emptyBox = () => resolveDeclarations({}, "Box");
+  const flowOnly = (variants: ResolvedElementStyle[]) => variants.filter(v => !v.isHidden && v.position !== "absolute");
+
+  /** Variants of an element child, noting absolute and percentage variants on the way. */
+  const childVariants = (node: Tag): { variants: ResolvedElementStyle[]; isText: boolean; isEmptyLeaf: boolean } | null => {
+    let all: ResolvedElementStyle[];
+    let isText = false;
+    let isEmptyLeaf = false;
+    if (node.category === "primitive") {
+      all = rulesOf(styles, node).variants(whereOf(styles, node)).all();
+      isText = node.name === "Text";
+      isEmptyLeaf = node.children.length === 0 && node.name !== "Text" && node.name !== "Image" &&
+        node.name !== "Input" && node.name !== "VirtualList";
+    } else if (node.category === "component") {
+      const meta = compMeta.get(`${node.componentFile}::${node.name}`);
+      all = meta?.variants ?? [emptyBox()];
+      isText = meta?.isText ?? false;
+      isEmptyLeaf = meta?.isEmptyLeaf ?? false;
+    } else {
+      return null;
+    }
+    const visible = all.filter(v => !v.isHidden);
+    if (visible.some(styleUsesPercent)) childUsesPercent = true;
+    if (visible.some(v => v.position === "absolute")) hasAbsolute = true;
+    return { variants: flowOnly(all), isText, isEmptyLeaf };
+  };
 
   const inspect = (node: UiNode) => {
-    if (isDefinitelyHiddenNode(node, css, ownSheets, keyframes)) return;
-    if (isDefinitelyAbsoluteNode(node, css, ownSheets, keyframes, compMeta)) {
-      hasAbsolute = true;
-      if (node.kind === "tag" && node.category === "primitive") {
-        const cls = collectClassScoped(node.attributes.class, css);
-        const analysis = analyzeElementStyles(css, ownSheets, keyframes, node.name, cls.allScoped, cls.baseScoped);
-        if (styleUsesPercent(analysis.base)) childUsesPercent = true;
+    if (node.kind === "tag" && node.category !== "flow") {
+      const child = childVariants(node);
+      if (child?.variants.length) {
+        flowSummaries.push({ id: node.name, isDynamicCount: false, ...child });
       }
       return;
     }
-    if (node.kind === "tag" && node.category === "primitive") {
-      const cls = collectClassScoped(node.attributes.class, css);
-      const analysis = analyzeElementStyles(css, ownSheets, keyframes, node.name, cls.allScoped, cls.baseScoped);
-      const variants = allVariantCombinations(css, ownSheets, node.name, cls.baseScoped, cls.conditionals, analysis);
-      if (variants.some(styleUsesPercent)) childUsesPercent = true;
-      if (variants.some(v => v.position === "absolute")) hasAbsolute = true;
-      flowSummaries.push({
-        id: node.name,
-        isText: node.name === "Text",
-        isEmptyLeaf: node.children.length === 0 && node.name !== "Text" && node.name !== "Image" && node.name !== "Input" && node.name !== "VirtualList",
-        isDynamicCount: false,
-        variants,
-      });
-      return;
-    }
-    if (node.kind === "tag" && node.category === "component" && node.componentFile) {
-      const meta = compMeta.get(`${node.componentFile}::${node.name}`);
-      const variants = meta?.variants ?? [resolveDeclarations({}, "Box")];
-      if (variants.some(styleUsesPercent)) childUsesPercent = true;
-      flowSummaries.push({
-        id: node.name,
-        isText: meta?.isText ?? false,
-        isEmptyLeaf: meta?.isEmptyLeaf ?? false,
-        isDynamicCount: false,
-        variants,
-      });
-      return;
-    }
-    if (node.kind === "tag" && node.category === "flow") {
+    if (node.kind === "tag") {
+      const positions = positionsOf(node, styles, compMeta);
+      if (positions.hidden) return;
       if (node.name === "For") {
-        const inner = node.children.length === 1 && node.children[0].kind === "callback"
-          ? flattenChildren([node.children[0].body])
-          : flattenChildren(node.children);
         const variants: ResolvedElementStyle[] = [];
+        const inner = callbackBody(node.children);
         let allText = inner.length > 0;
         for (const c of inner) {
-          if (c.kind === "tag" && c.category === "primitive") {
-            const cls = collectClassScoped(c.attributes.class, css);
-            const analysis = analyzeElementStyles(css, ownSheets, keyframes, c.name, cls.allScoped, cls.baseScoped);
-            const vs = allVariantCombinations(css, ownSheets, c.name, cls.baseScoped, cls.conditionals, analysis);
-            if (vs.some(styleUsesPercent)) childUsesPercent = true;
-            variants.push(...vs);
-            if (c.name !== "Text") allText = false;
-          } else if (c.kind === "tag" && c.category === "component" && c.componentFile) {
-            const meta = compMeta.get(`${c.componentFile}::${c.name}`);
-            if (meta) {
-              variants.push(...meta.variants);
-              if (!meta.isText) allText = false;
-            } else {
-              variants.push(resolveDeclarations({}, "Box"));
-              allText = false;
-            }
-          } else {
-            variants.push(resolveDeclarations({}, "Box"));
-            allText = false;
-          }
+          const child = c.kind === "tag" && c.category !== "flow" ? childVariants(c) : null;
+          variants.push(...(child ? child.variants : [emptyBox()]));
+          if (!child?.isText) allText = false;
         }
+        if (positions.absolute && !positions.flow) return;
         flowSummaries.push({
           id: "For",
           isText: allText,
           isEmptyLeaf: false,
           isDynamicCount: true,
-          variants: variants.length ? variants : [resolveDeclarations({}, "Box")],
+          variants: variants.length ? variants : [emptyBox()],
         });
         return;
       }
       if (node.name === "Show" || node.name === "Switch" || node.name === "Loading" || node.name === "Errored") {
-        const branchNodes: UiNode[] = [];
-        if (node.name === "Switch") {
-          for (const ch of node.children) {
-            if (ch.kind === "tag" && ch.name === "Match") {
-              const inner = ch.children.length === 1 && ch.children[0].kind === "callback"
-                ? flattenChildren([ch.children[0].body])
-                : flattenChildren(ch.children);
-              branchNodes.push(...inner);
-            }
-          }
-        } else {
-          const inner = node.children.length === 1 && node.children[0].kind === "callback"
-            ? flattenChildren([node.children[0].body])
-            : flattenChildren(node.children);
-          branchNodes.push(...inner);
-        }
-        if (node.attributes.fallback?.kind === "node") {
-          const fb = node.attributes.fallback.node;
-          branchNodes.push(...(fb.kind === "callback" ? flattenChildren([fb.body]) : flattenChildren([fb])));
-        }
+        const branchNodes: UiNode[] = node.name === "Switch"
+          ? node.children.flatMap(ch => ch.kind === "tag" && ch.name === "Match" ? callbackBody(ch.children) : [])
+          : callbackBody(node.children);
+        branchNodes.push(...fallbackNodes(node));
         const variants: ResolvedElementStyle[] = [];
         let allText = branchNodes.length > 0;
         let isDyn = false;
         for (const b of branchNodes) {
-          if (isDefinitelyHiddenNode(b, css, ownSheets, keyframes)) continue;
-          if (isDefinitelyAbsoluteNode(b, css, ownSheets, keyframes, compMeta)) {
-            hasAbsolute = true;
-            continue;
-          }
-          if (b.kind === "tag" && b.category === "primitive") {
-            const cls = collectClassScoped(b.attributes.class, css);
-            const analysis = analyzeElementStyles(css, ownSheets, keyframes, b.name, cls.allScoped, cls.baseScoped);
-            const vs = allVariantCombinations(css, ownSheets, b.name, cls.baseScoped, cls.conditionals, analysis);
-            if (vs.some(styleUsesPercent)) childUsesPercent = true;
-            variants.push(...vs);
-            if (b.name !== "Text") allText = false;
-          } else if (b.kind === "tag" && b.category === "component" && b.componentFile) {
-            const meta = compMeta.get(`${b.componentFile}::${b.name}`);
-            variants.push(...(meta?.variants ?? [resolveDeclarations({}, "Box")]));
-            if (!meta?.isText) allText = false;
+          const child = b.kind === "tag" && b.category !== "flow" ? childVariants(b) : null;
+          if (child) {
+            variants.push(...child.variants);
+            if (child.variants.length && !child.isText) allText = false;
           } else {
             isDyn = true;
             allText = false;
-            variants.push(resolveDeclarations({}, "Box"));
+            variants.push(emptyBox());
           }
         }
         if (variants.length > 0 || isDyn) {
@@ -402,20 +375,15 @@ function summarizeFlowChildren(
             isText: allText,
             isEmptyLeaf: false,
             isDynamicCount: isDyn,
-            variants: variants.length ? variants : [resolveDeclarations({}, "Box")],
+            variants: variants.length ? variants : [emptyBox()],
           });
         }
         return;
       }
+      return;
     }
     if (node.kind === "slot" || node.kind === "conditional") {
-      flowSummaries.push({
-        id: node.kind,
-        isText: false,
-        isEmptyLeaf: false,
-        isDynamicCount: true,
-        variants: [resolveDeclarations({}, "Box")],
-      });
+      flowSummaries.push({ id: node.kind, isText: false, isEmptyLeaf: false, isDynamicCount: true, variants: [emptyBox()] });
       return;
     }
     if (node.kind === "value") {
@@ -432,6 +400,15 @@ function summarizeFlowChildren(
   for (const ch of flat) inspect(ch);
   return { flowSummaries, hasAbsolute, childUsesPercent };
 }
+
+/** Parent layout seen by a child, which can differ between the variants of the parent. */
+interface Ctx extends ParentLayoutContext {
+  dyn?: { axes: VariantAxis[]; at(world: World): ParentLayoutContext };
+  /** Kotlin modifier built by the parent for a child which moves between flow and absolute. */
+  injected?: string;
+}
+
+const ctxAt = (ctx: Ctx, world: World): ParentLayoutContext => ctx.dyn ? ctx.dyn.at(world) : ctx;
 
 function defaultRootContext(): ParentLayoutContext {
   return {
@@ -456,11 +433,12 @@ function defaultRootContext(): ParentLayoutContext {
 export function emitComposeUi(
   module: UiModule,
   modules: UiModule[],
-  css: CssIr | undefined,
+  authoredCss: CssIr | undefined,
   logicFiles: Set<string>,
   outputs: Map<string, string>,
   contractsPackage = "kiln.generated.contracts",
 ) {
+  const css = withMaxLines(authoredCss);
   const first = module.components.find(component => component.exported) ?? module.components[0];
   const fileName = `Screen_${identifier(first.name)}.kt`;
   const packageName = uiPackage(module.file);
@@ -516,10 +494,13 @@ export function emitComposeUi(
     }
   }
 
-  const ownStyles = new Set(module.imports.flatMap(item => item.css ? [item.css] : []));
-  const ownSheets = (css?.modules ?? []).filter(sheet => ownStyles.has(sheet.file));
-  const keyframes = ownSheets.flatMap(sheet => sheet.keyframes);
+  const styles = moduleStyles(module, css);
+  const { ownSheets, keyframes } = styles;
   const compMeta = buildComponentMetaMap(modules, css);
+  /** Kotlin booleans of `@media` conditions in the component being emitted, by axis id. */
+  let mediaKt = new Map<string, string>();
+  /** `prefers-reduced-motion` read once by those conditions, if any. */
+  let mediaReduced: string | undefined;
 
   const render: KotlinFragments["render"] = writer => {
     let tempId = 0;
@@ -538,42 +519,12 @@ export function emitComposeUi(
       return name;
     };
 
-    // We buffer component lines so hoisted file-level vals can be emitted cleanly at the top
-    const bufferedLines: { text: string; span?: UiNode["span"] }[] = [];
-    const emit = (indent: string, code: string, span?: UiNode["span"]) => {
-      bufferedLines.push({ text: indent + code, span });
-    };
-
-    let componentUsesFlexBox = false;
-
     function hasOnCleanup(stmts: UiComponent["setup"]): boolean {
       return JSON.stringify(stmts).includes('"kilnUi_onCleanup"');
     }
 
-    function emitSetup(statements: UiComponent["setup"], indent: string) {
-      const needsOwner = hasOnCleanup(statements);
-      const owner = needsOwner ? next("__kiln_owner_") : undefined;
-      const prevOwner = needsOwner ? next("__kiln_prev_") : undefined;
-      if (owner && prevOwner) {
-        emit(indent, `val ${owner} = kilnUiOwner()`);
-        emit(indent, `val ${prevOwner} = ${owner}.enter()`);
-      }
-      // Capture writer.statement output via a tiny proxy? No: emit directly into writer?
-      // Wait: writer.statement writes directly to `writer`, NOT `bufferedLines`!
-      // Therefore, we emit hoisted constants AFTER components (private val at file level works in Kotlin
-      // anywhere in the file, and top-level vals are initialized before functions run!).
-      // Wait — check Kotlin top-level initialization order: in Kotlin, top-level `private val`s at the
-      // bottom of a file are completely valid AND initialized in static `<clinit>` before any function runs!
-      // That lets us stream directly to `writer` while preserving 100% exact source maps for every statement!
-      void statements;
-      void indent;
-    }
-
     // Direct streaming emitter to `writer` (preserves 100% exact source maps for logic statements & spans!)
     const line = (indent: string, code: string, span?: UiNode["span"]) => writer.line(indent + code, span);
-    void bufferedLines;
-    void emit;
-    void emitSetup;
 
     function runSetup(statements: UiComponent["setup"], indent: string) {
       const needsOwner = hasOnCleanup(statements);
@@ -656,8 +607,11 @@ export function emitComposeUi(
         mainHandledByParent = !needsInnerClampBox && (effectiveMainExpr !== null || s.basis !== null) && (s.grow > 0 || s.shrink > 0);
 
         const flexOps: string[] = [];
-        if (s.grow !== 0) flexOps.push(`grow(${ktFloat(s.grow)})`);
-        if (s.shrink !== 1) flexOps.push(`shrink(${ktFloat(s.shrink)})`);
+        const growKt = s.dyn?.["flex-grow"];
+        const shrinkKt = s.dyn?.["flex-shrink"];
+        if (s.grow !== 0) flexOps.push(`grow(${growKt ?? ktFloat(s.grow)})`);
+        if (shrinkKt) flexOps.push(`shrink(${shrinkKt})`);
+        else if (s.shrink !== 1) flexOps.push(`shrink(${ktFloat(s.shrink)})`);
         if (effectiveMainExpr !== null) {
           const mBefore = parentIsRow ? opts.mLeftExpr : opts.mTopExpr;
           const mAfter = parentIsRow ? opts.mRightExpr : opts.mBottomExpr;
@@ -702,9 +656,9 @@ export function emitComposeUi(
         if (s.grow > 0) {
           mainHandledByParent = true;
           if (parentCtx.singleFlexMax && opts.effMaxWExpr !== null) {
-            mod += `.weight(${ktFloat(s.grow)}, fill = false).widthIn(max = (${opts.effMaxWExpr}).dp)`;
+            mod += `.weight(${weightKt(s)}, fill = false).widthIn(max = (${opts.effMaxWExpr}).dp)`;
           } else {
-            mod += `.weight(${ktFloat(s.grow)}, fill = true)`;
+            mod += `.weight(${weightKt(s)}, fill = true)`;
           }
         }
         if (crossAutoBefore && crossAutoAfter) mod += ".align(Alignment.CenterVertically)";
@@ -723,9 +677,9 @@ export function emitComposeUi(
         if (s.grow > 0) {
           mainHandledByParent = true;
           if (parentCtx.singleFlexMax && opts.effMaxHExpr !== null) {
-            mod += `.weight(${ktFloat(s.grow)}, fill = false).heightIn(max = (${opts.effMaxHExpr}).dp)`;
+            mod += `.weight(${weightKt(s)}, fill = false).heightIn(max = (${opts.effMaxHExpr}).dp)`;
           } else {
-            mod += `.weight(${ktFloat(s.grow)}, fill = true)`;
+            mod += `.weight(${weightKt(s)}, fill = true)`;
           }
         }
         if (crossAutoBefore && crossAutoAfter) mod += ".align(Alignment.CenterHorizontally)";
@@ -741,11 +695,15 @@ export function emitComposeUi(
 
       if (s.zIndex !== null) mod += `.zIndex(${ktFloat(s.zIndex)})`;
       if (s.position === "relative") {
+        const moving = s.inset.some(edge => edge?.dyn);
         const dx = ktResolveLenDouble(s.inset[3], opts.basisWExpr) ??
           (s.inset[1] ? ktResolveLenDouble(s.inset[1], opts.basisWExpr)?.replace(/^/, "-(")?.concat(")") ?? null : null);
         const dy = ktResolveLenDouble(s.inset[0], opts.basisHExpr) ??
           (s.inset[2] ? ktResolveLenDouble(s.inset[2], opts.basisHExpr)?.replace(/^/, "-(")?.concat(")") ?? null : null);
-        if (dx || dy) {
+        if ((dx || dy) && moving) {
+          // Animated insets are read in the placement phase.
+          mod += `.offset { androidx.compose.ui.unit.IntOffset((${dx ?? "0.0"}).dp.roundToPx(), (${dy ?? "0.0"}).dp.roundToPx()) }`;
+        } else if (dx || dy) {
           mod += `.offset(x = (${dx ?? "0.0"}).dp, y = (${dy ?? "0.0"}).dp)`;
         }
       }
@@ -801,18 +759,22 @@ export function emitComposeUi(
       const pBottomExpr = pBottom.num !== null ? ktDouble(Math.max(0, pBottom.num)) : pBottom.expr ? `((${pBottom.expr}) ?: 0.0).coerceAtLeast(0.0)` : "0.0";
       const pLeftExpr = pLeft.num !== null ? ktDouble(Math.max(0, pLeft.num)) : pLeft.expr ? `((${pLeft.expr}) ?: 0.0).coerceAtLeast(0.0)` : "0.0";
 
-      const edgeHNum = (pLeft.num !== null && pRight.num !== null)
+      const borderStaticH = !s.dyn?.["border-left-width"] && !s.dyn?.["border-right-width"];
+      const borderStaticV = !s.dyn?.["border-top-width"] && !s.dyn?.["border-bottom-width"];
+      const edgeHNum = (borderStaticH && pLeft.num !== null && pRight.num !== null)
         ? Math.max(0, pLeft.num) + Math.max(0, pRight.num) + s.borderWidths[3] + s.borderWidths[1]
         : null;
-      const edgeVNum = (pTop.num !== null && pBottom.num !== null)
+      const edgeVNum = (borderStaticV && pTop.num !== null && pBottom.num !== null)
         ? Math.max(0, pTop.num) + Math.max(0, pBottom.num) + s.borderWidths[0] + s.borderWidths[2]
         : null;
+      const borderH = borderStaticH ? ktDouble(s.borderWidths[3] + s.borderWidths[1]) : `${borderKt(s, 3)} + ${borderKt(s, 1)}`;
+      const borderV = borderStaticV ? ktDouble(s.borderWidths[0] + s.borderWidths[2]) : `${borderKt(s, 0)} + ${borderKt(s, 2)}`;
       const edgeHExpr = edgeHNum !== null
         ? ktDouble(edgeHNum)
-        : `(${pLeftExpr} + ${pRightExpr} + ${ktDouble(s.borderWidths[3] + s.borderWidths[1])})`;
+        : `(${pLeftExpr} + ${pRightExpr} + ${borderH})`;
       const edgeVExpr = edgeVNum !== null
         ? ktDouble(edgeVNum)
-        : `(${pTopExpr} + ${pBottomExpr} + ${ktDouble(s.borderWidths[0] + s.borderWidths[2])})`;
+        : `(${pTopExpr} + ${pBottomExpr} + ${borderV})`;
 
       const resolveOuter = (len: ParsedLength | null, horiz: boolean): { expr: string | null; num: number | null } => {
         if (!len) return { expr: null, num: null };
@@ -975,19 +937,6 @@ export function emitComposeUi(
       };
     }
 
-    function ktMediaConditionExpr(m: MediaCondition): string {
-      const val = Number.parseFloat(m.value);
-      switch (m.feature) {
-        case "min-width": return `(__cfg.screenWidthDp >= ${val})`;
-        case "max-width": return `(__cfg.screenWidthDp <= ${val})`;
-        case "min-height": return `(__cfg.screenHeightDp >= ${val})`;
-        case "max-height": return `(__cfg.screenHeightDp <= ${val})`;
-        case "prefers-reduced-motion":
-          return m.value === "reduce" ? "__reduced" : "(!__reduced)";
-        default: return "true";
-      }
-    }
-
     function emitTextValueExpr(children: UiNode[], indent: string): string {
       const flat = flattenChildren(children);
       if (flat.length === 0) return '""';
@@ -1006,19 +955,7 @@ export function emitComposeUi(
     /**
      * Emits a UiNode directly as stock Jetpack Compose code (`Unit`), preserving parent layout scope.
      */
-    function emitNode(
-      node: UiNode,
-      indent: string,
-      parentCtx: ParentLayoutContext,
-      opts: {
-        isComponentRoot?: boolean;
-        rootModifierExpr?: string;
-        absStretchW?: boolean | string;
-        absStretchH?: boolean | string;
-        absRatioWExpr?: string;
-        absRatioHExpr?: string;
-      } = {},
-    ) {
+    function emitNode(node: UiNode, indent: string, parentCtx: Ctx, opts: PrimitiveOpts = {}) {
       if (node.kind === "fragment") {
         for (const ch of node.children) emitNode(ch, indent, parentCtx);
         return;
@@ -1052,55 +989,7 @@ export function emitComposeUi(
 
       // === Component Call ===
       if (node.category === "component") {
-        const targetMod = modules.find(m => m.file === node.componentFile);
-        const targetComp = targetMod?.components.find(c => c.name === node.name);
-        const pkg = node.componentFile && uiPackage(node.componentFile);
-        const slot = targetComp?.props.find(p => p.name === "children");
-        const meta = node.componentFile ? compMeta.get(`${node.componentFile}::${node.name}`) : undefined;
-
-        // Compute parent-scope modifier to pass to the component's `modifier` parameter!
-        let callModExpr = "Modifier";
-        let mainAutoBefore = false;
-        let mainAutoAfter = false;
-        if (meta && parentCtx.kind !== "root") {
-          const s = meta.baseStyle;
-          if (s.position === "absolute" && parentCtx.kind === "box") {
-            const simple = trySimpleAbsoluteModifier(s, parentCtx);
-            if (simple) {
-              callModExpr = `Modifier${simple.mod}`;
-            } else {
-              emitAbsoluteWrapper(node, s, indent, parentCtx, (swExpr, shExpr, rwExpr, rhExpr) => {
-                void swExpr; void shExpr; void rwExpr; void rhExpr;
-                emitComponentInvoke(node, targetComp, pkg, slot, indent + "    ", "Modifier", false, false);
-              });
-              return;
-            }
-          } else {
-            const dims = computeBoxDimensions(s, parentCtx, false);
-            const scopeRes = buildParentScopeMod(s, parentCtx, {
-              isText: meta.isText,
-              isEmptyLeaf: meta.isEmptyLeaf,
-              baseModExpr: "Modifier",
-              basisWExpr: parentCtx.basisWExpr,
-              basisHExpr: parentCtx.basisHExpr,
-              resolvedWExpr: dims.resolvedWExpr,
-              resolvedHExpr: dims.resolvedHExpr,
-              resolvedBasisExpr: dims.resolvedBasisExpr,
-              effMaxWExpr: dims.effMaxWExpr,
-              effMaxHExpr: dims.effMaxHExpr,
-              mLeftExpr: dims.mLeftExpr,
-              mTopExpr: dims.mTopExpr,
-              mRightExpr: dims.mRightExpr,
-              mBottomExpr: dims.mBottomExpr,
-            });
-            callModExpr = scopeRes.outerMod;
-            mainAutoBefore = scopeRes.mainAutoBefore;
-            mainAutoAfter = scopeRes.mainAutoAfter;
-          }
-        }
-        if (mainAutoBefore) emitMainAutoSpacer(indent, parentCtx);
-        emitComponentInvoke(node, targetComp, pkg, slot, indent, callModExpr, false, false);
-        if (mainAutoAfter) emitMainAutoSpacer(indent, parentCtx);
+        emitComponentCall(node, indent, parentCtx);
         return;
       }
 
@@ -1122,15 +1011,131 @@ export function emitComposeUi(
       }
     }
 
+    function emitComponentCall(node: Tag, indent: string, parentCtx: Ctx) {
+      const targetMod = modules.find(m => m.file === node.componentFile);
+      const targetComp = targetMod?.components.find(c => c.name === node.name);
+      const pkg = node.componentFile && uiPackage(node.componentFile);
+      const slot = targetComp?.props.find(p => p.name === "children");
+      const meta = node.componentFile ? compMeta.get(`${node.componentFile}::${node.name}`) : undefined;
+      const invoke = (pad: string, args: string[]) => emitComponentInvoke(node, targetComp, pkg, slot, pad, args);
+      const injected = parentCtx.injected;
+      if (injected) return invoke(indent, [`modifier = ${injected}`]);
+      if (!meta?.rules || parentCtx.kind === "root") return invoke(indent, []);
+
+      const scoped = callerVariants(meta, meta.rules(), whereOf(styles, node), parentCtx);
+      let variants = scoped.variants;
+      const inAbsolute = parentCtx.kind === "box" &&
+        variants.every(s => s.position === "absolute" || s.isHidden) && !variants.every(s => s.isHidden);
+      if (inAbsolute) {
+        const visible = variants.restrict(s => !s.isHidden);
+        if (visible.worlds.every((world, i) => trySimpleAbsoluteModifier(visible.styleAt(i), ctxAt(parentCtx, world)))) {
+          const mod = chainPart(visible, (s, world) => trySimpleAbsoluteModifier(s, ctxAt(parentCtx, world))!.mod);
+          invoke(indent, scoped.args(`Modifier${mod}`, indent));
+        } else {
+          emitAbsoluteWrapper(node, visible, indent, parentCtx, () => invoke(indent + "    ", []));
+        }
+        return;
+      }
+      if (variants.every(s => s.isHidden)) return invoke(indent, []);
+      variants = variants.restrict(s => !s.isHidden);
+      const scopeAt = scopeResolver(variants, parentCtx, meta);
+      const part = chainPart(variants, (s, world) => scopeAt(s, world).outerMod);
+      const spacer = (side: "mainAutoBefore" | "mainAutoAfter") =>
+        emitMainAutoSpacerWhen(indent, parentCtx, variants, (s, world) => scopeAt(s, world)[side]);
+      spacer("mainAutoBefore");
+      invoke(indent, part ? scoped.args(`Modifier${part}`, indent) : []);
+      spacer("mainAutoAfter");
+    }
+
+    /**
+     * Variants of a component root as its caller sees them: media booleans are the caller's own,
+     * class and state conditions are numbered and supplied by the component through `__kilnParent`.
+     */
+    function callerVariants(meta: ComponentRootMeta, rules: ElementRules, where: string, parentCtx: Ctx) {
+      const own = rules.axes.filter(axis => axis.kind !== "media");
+      for (const axis of rules.axes) if (axis.kind === "media") axis.kt = mediaKt.get(axis.id)!;
+      own.forEach((axis, i) => { axis.kt = `((__kiln_v and ${1 << i}) != 0)`; });
+      const media = rules.axes.filter(axis => axis.kind === "media");
+      const axes = [...(meta.needsParent ? rules.axes : media), ...(parentCtx.dyn?.axes ?? [])];
+      const variants = new StyleVariants(axes, world => {
+        const style = rules.at(world).style;
+        return meta.ownsZIndex ? { ...style, zIndex: null } : style;
+      }, where);
+      const args = (modifier: string, indent: string): string[] => {
+        if (!meta.needsParent) return [`modifier = ${modifier}`];
+        const name = next("__kiln_pm_");
+        line(indent, `val ${name} = { __kiln_v: Int -> ${modifier} }`);
+        return [`__kilnParent = ${name}`];
+      };
+      return { variants, args };
+    }
+
+    /** `buildParentScopeMod` of each world for a child which adds its sizes itself. */
+    function scopeResolver(
+      variants: StyleVariants,
+      parentCtx: Ctx,
+      opts: { isText: boolean; isEmptyLeaf: boolean },
+    ) {
+      const cache = new Map<World, ReturnType<typeof buildParentScopeMod>>();
+      return (s: ResolvedElementStyle, world: World) => {
+        let found = cache.get(world);
+        if (!found) {
+          const ctx = ctxAt(parentCtx, world);
+          const dims = computeBoxDimensions(s, ctx, false);
+          found = buildParentScopeMod(s, ctx, {
+            isText: opts.isText,
+            isEmptyLeaf: opts.isEmptyLeaf,
+            baseModExpr: "",
+            basisWExpr: ctx.basisWExpr,
+            basisHExpr: ctx.basisHExpr,
+            resolvedWExpr: dims.resolvedWExpr,
+            resolvedHExpr: dims.resolvedHExpr,
+            resolvedBasisExpr: dims.resolvedBasisExpr,
+            effMaxWExpr: dims.effMaxWExpr,
+            effMaxHExpr: dims.effMaxHExpr,
+            mLeftExpr: dims.mLeftExpr,
+            mTopExpr: dims.mTopExpr,
+            mRightExpr: dims.mRightExpr,
+            mBottomExpr: dims.mBottomExpr,
+          });
+          cache.set(world, found);
+        }
+        return found;
+      };
+    }
+
+    /**
+     * Modifier calls which depend on the variant, as a chain suffix: appended directly when they
+     * are the same everywhere, otherwise selected with `.then(...)`.
+     */
+    function chainPart(variants: StyleVariants, group: (s: ResolvedElementStyle, world: World) => string): string {
+      if (!variants.varies(group)) return group(variants.styleAt(0), variants.worlds[0]);
+      const chosen = variants.expr((s, world) => `Modifier${group(s, world)}`);
+      return chosen.startsWith("(") ? `.then${chosen}` : `.then(${chosen})`;
+    }
+
+    function emitMainAutoSpacerWhen(
+      indent: string,
+      parentCtx: Ctx,
+      variants: StyleVariants,
+      present: (s: ResolvedElementStyle, world: World) => boolean,
+    ) {
+      const decision = variants.decide((s, world) => String(present(s, world)));
+      const condition = booleanExpression(decision);
+      if (condition === "false") return;
+      if (condition === "true") return emitMainAutoSpacer(indent, parentCtx);
+      line(indent, `if (${condition}) {`);
+      emitMainAutoSpacer(indent + "    ", parentCtx);
+      line(indent, "}");
+    }
+
     function emitComponentInvoke(
       node: Extract<UiNode, { kind: "tag" }>,
       targetComp: UiComponent | undefined,
       pkg: string | undefined,
       slot: UiComponent["props"][number] | undefined,
       indent: string,
-      modifierExpr: string,
-      _absStretchW: boolean,
-      _absStretchH: boolean,
+      layoutArgs: string[],
     ) {
       const args: string[] = [];
       for (const [name, attr] of Object.entries(node.attributes)) {
@@ -1138,9 +1143,7 @@ export function emitComposeUi(
           args.push(`${ktIdent(name)} = ${writer.expression(attr.expression)}`);
         }
       }
-      if (modifierExpr !== "Modifier") {
-        args.push(`modifier = ${modifierExpr}`);
-      }
+      args.push(...layoutArgs);
       const qualified = pkg ? `${pkg}.Ui_${identifier(node.name)}` : `Ui_${identifier(node.name)}`;
       if (slot && node.children.length > 0) {
         line(indent, `${qualified}(`, node.span);
@@ -1161,7 +1164,7 @@ export function emitComposeUi(
     function emitFlowNode(
       node: Extract<UiNode, { kind: "tag" }>,
       indent: string,
-      parentCtx: ParentLayoutContext,
+      parentCtx: Ctx,
     ) {
       const emitFallback = (attr: UiValue | undefined, pad: string) => {
         if (attr?.kind === "node") emitNode(attr.node, pad, parentCtx);
@@ -1286,463 +1289,353 @@ export function emitComposeUi(
       line(indent, "}");
     }
 
+    /** `variants` holds only worlds where the element is absolute in a `Box` parent. */
     function emitAbsoluteWrapper(
-      node: Extract<UiNode, { kind: "tag" }>,
-      s: ResolvedElementStyle,
+      node: Tag,
+      variants: StyleVariants,
       indent: string,
-      parentCtx: ParentLayoutContext,
+      parentCtx: Ctx,
       renderInner: (stretchWExpr: string, stretchHExpr: string, ratioWExpr: string, ratioHExpr: string) => void,
     ) {
-      const pW = parentCtx.basisWExpr;
-      const pH = parentCtx.basisHExpr;
-      const left = ktResolveLenDouble(s.inset[3], pW);
-      const top = ktResolveLenDouble(s.inset[0], pH);
-      const right = ktResolveLenDouble(s.inset[1], pW);
-      const bottom = ktResolveLenDouble(s.inset[2], pH);
-      const explicitW = ktResolveLenDouble(s.width, pW);
-      const explicitH = ktResolveLenDouble(s.height, pH);
+      type Argument = (s: ResolvedElementStyle, ctx: ParentLayoutContext) => string | null;
       const args: string[] = [];
-      if (left !== null) args.push(`left = ${left}`);
-      if (top !== null) args.push(`top = ${top}`);
-      if (right !== null) args.push(`right = ${right}`);
-      if (bottom !== null) args.push(`bottom = ${bottom}`);
-      if (parentCtx.parentBorder[3] !== 0) args.push(`parentBorderLeft = ${ktDouble(parentCtx.parentBorder[3])}`);
-      if (parentCtx.parentBorder[0] !== 0) args.push(`parentBorderTop = ${ktDouble(parentCtx.parentBorder[0])}`);
-      if (parentCtx.parentBorder[1] !== 0) args.push(`parentBorderRight = ${ktDouble(parentCtx.parentBorder[1])}`);
-      if (parentCtx.parentBorder[2] !== 0) args.push(`parentBorderBottom = ${ktDouble(parentCtx.parentBorder[2])}`);
-      if (parentCtx.parentPad[3] !== 0) args.push(`parentPadLeft = ${ktDouble(parentCtx.parentPad[3])}`);
-      if (parentCtx.parentPad[0] !== 0) args.push(`parentPadTop = ${ktDouble(parentCtx.parentPad[0])}`);
-      if (parentCtx.parentPad[1] !== 0) args.push(`parentPadRight = ${ktDouble(parentCtx.parentPad[1])}`);
-      if (parentCtx.parentPad[2] !== 0) args.push(`parentPadBottom = ${ktDouble(parentCtx.parentPad[2])}`);
-      if (pW !== null) args.push(`padBoxW = ${pW}`);
-      if (pH !== null) args.push(`padBoxH = ${pH}`);
-      if (explicitW !== null) args.push(`explicitW = ${explicitW}`);
-      if (explicitH !== null) args.push(`explicitH = ${explicitH}`);
-      if (s.margin[3] === null) args.push("autoMarginLeft = true");
-      if (s.margin[1] === null) args.push("autoMarginRight = true");
-      if (s.margin[0] === null) args.push("autoMarginTop = true");
-      if (s.margin[2] === null) args.push("autoMarginBottom = true");
-      if (s.alignSelf !== "auto") args.push(`alignSelf = ${ktAlignEnum(s.alignSelf)}`);
-      if (parentCtx.alignItems !== "stretch") args.push(`parentAlignItems = ${ktAlignEnum(parentCtx.alignItems)}`);
-      if (parentCtx.justifyContent !== "start") args.push(`parentJustify = ${ktAlignEnum(parentCtx.justifyContent)}`);
-      if (!parentCtx.isRow) args.push("parentIsRow = false");
-      if (s.zIndex !== null) args.push(`zIndex = ${ktFloat(s.zIndex)}`);
+      /** Adds an argument when any variant needs it; `absent` is the slot's default. */
+      const argument = (name: string, value: Argument, absent = "null") => {
+        const project = (s: ResolvedElementStyle, world: World) => value(s, ctxAt(parentCtx, world)) ?? absent;
+        if (variants.worlds.every((world, i) => value(variants.styleAt(i), ctxAt(parentCtx, world)) === null)) return;
+        args.push(`${name} = ${variants.expr(project)}`);
+      };
+      const flag = (value: boolean) => value ? "true" : null;
+      const edge = (value: number) => value !== 0 ? ktDouble(value) : null;
+      argument("left", (s, c) => ktResolveLenDouble(s.inset[3], c.basisWExpr));
+      argument("top", (s, c) => ktResolveLenDouble(s.inset[0], c.basisHExpr));
+      argument("right", (s, c) => ktResolveLenDouble(s.inset[1], c.basisWExpr));
+      argument("bottom", (s, c) => ktResolveLenDouble(s.inset[2], c.basisHExpr));
+      argument("parentBorderLeft", (_, c) => edge(c.parentBorder[3]), "0.0");
+      argument("parentBorderTop", (_, c) => edge(c.parentBorder[0]), "0.0");
+      argument("parentBorderRight", (_, c) => edge(c.parentBorder[1]), "0.0");
+      argument("parentBorderBottom", (_, c) => edge(c.parentBorder[2]), "0.0");
+      argument("parentPadLeft", (_, c) => edge(c.parentPad[3]), "0.0");
+      argument("parentPadTop", (_, c) => edge(c.parentPad[0]), "0.0");
+      argument("parentPadRight", (_, c) => edge(c.parentPad[1]), "0.0");
+      argument("parentPadBottom", (_, c) => edge(c.parentPad[2]), "0.0");
+      argument("padBoxW", (_, c) => c.basisWExpr);
+      argument("padBoxH", (_, c) => c.basisHExpr);
+      argument("explicitW", (s, c) => ktResolveLenDouble(s.width, c.basisWExpr));
+      argument("explicitH", (s, c) => ktResolveLenDouble(s.height, c.basisHExpr));
+      argument("autoMarginLeft", s => flag(s.margin[3] === null), "false");
+      argument("autoMarginRight", s => flag(s.margin[1] === null), "false");
+      argument("autoMarginTop", s => flag(s.margin[0] === null), "false");
+      argument("autoMarginBottom", s => flag(s.margin[2] === null), "false");
+      argument("alignSelf", s => s.alignSelf !== "auto" ? ktAlignEnum(s.alignSelf) : null, "LayoutAlignment.Auto");
+      argument("parentAlignItems", (_, c) => c.alignItems !== "stretch" ? ktAlignEnum(c.alignItems) : null, "LayoutAlignment.Stretch");
+      argument("parentJustify", (_, c) => c.justifyContent !== "start" ? ktAlignEnum(c.justifyContent) : null, "LayoutAlignment.Start");
+      argument("parentIsRow", (_, c) => c.isRow ? null : "false", "true");
+      argument("zIndex", s => s.zIndex !== null ? ktFloat(s.zIndex) : null);
+      argument("aspectRatio", s => s.aspectRatio !== null ? ktDouble(s.aspectRatio) : null);
 
       const swVar = next("__kiln_sw_");
       const shVar = next("__kiln_sh_");
-      const ratioArg = s.aspectRatio !== null ? `, aspectRatio = ${ktDouble(s.aspectRatio)}` : "";
-      line(indent, `KilnAbsoluteSlot(${args.join(", ")}${ratioArg}) { ${swVar}, ${shVar}, __kiln_rw, __kiln_rh ->`, node.span);
+      line(indent, `KilnAbsoluteSlot(${args.join(", ")}) { ${swVar}, ${shVar}, __kiln_rw, __kiln_rh ->`, node.span);
       renderInner(swVar, shVar, "__kiln_rw", "__kiln_rh");
       line(indent, "}");
     }
 
-    function emitPrimitiveNode(
-      node: Extract<UiNode, { kind: "tag" }>,
-      indent: string,
-      parentCtx: ParentLayoutContext,
-      opts: {
-        isComponentRoot?: boolean;
-        rootModifierExpr?: string;
-        absStretchW?: boolean | string;
-        absStretchH?: boolean | string;
-        absRatioWExpr?: string;
-        absRatioHExpr?: string;
-      } = {},
-    ) {
+    interface Prepared {
+      rules: ElementRules;
+      moving: boolean;
+      focused?: string;
+      interaction?: string;
+      disabled?: string;
+      reduced?: string;
+    }
+
+    /** Declares the Kotlin variables of every condition of the element. */
+    function declareAxes(node: Tag, rules: ElementRules, indent: string): Prepared {
       const cls = collectClassScoped(node.attributes.class, css);
-      const analysis = analyzeElementStyles(css, ownSheets, keyframes, node.name, cls.allScoped, cls.baseScoped);
-      const variants = allVariantCombinations(css, ownSheets, node.name, cls.baseScoped, cls.conditionals, analysis);
-      const s = analysis.base;
+      rules.classAxes.forEach((entry, i) => {
+        const test = cls.conditionals[i].test;
+        entry.axis.kt = next("__kiln_c_");
+        line(indent, `val ${entry.axis.kt} = kilnUiTruthy(${writer.expression(test)})`, test.span);
+      });
+      for (const axis of rules.axes) if (axis.kind === "media") axis.kt = mediaKt.get(axis.id)!;
 
-      // Special case: FocusGroup with static `display: none` (e.g. Home.tsx zone declarations)
-      if (node.name === "FocusGroup" && s.isHidden && cls.conditionals.length === 0 && analysis.mediaConditions.length === 0) {
-        emitFocusGroupRegistration(node, indent);
-        return;
-      }
-
-      // Special case: VirtualList -> stock LazyRow / LazyColumn via KilnVirtualList
-      if (node.name === "VirtualList") {
-        emitVirtualListNode(node, s, analysis, indent, parentCtx, opts);
-        return;
-      }
-
-      // Handle position: absolute inside parent Box (unless component root where caller handled it)
-      let absSimpleMod = "";
-      let absStretchW: boolean | string = opts.absStretchW ?? false;
-      let absStretchH: boolean | string = opts.absStretchH ?? false;
-      if (s.position === "absolute" && parentCtx.kind === "box" && !opts.isComponentRoot) {
-        const simple = trySimpleAbsoluteModifier(s, parentCtx);
-        if (simple) {
-          absSimpleMod = simple.mod;
-          absStretchW = simple.stretchW;
-          absStretchH = simple.stretchH;
-        } else {
-          emitAbsoluteWrapper(node, s, indent, parentCtx, (swExpr, shExpr, rwExpr, rhExpr) => {
-            emitPrimitiveNode(node, indent + "    ", { ...defaultRootContext(), basisWExpr: parentCtx.basisWExpr, basisHExpr: parentCtx.basisHExpr, staticW: parentCtx.staticW, staticH: parentCtx.staticH }, {
-              absStretchW: swExpr,
-              absStretchH: shExpr,
-              absRatioWExpr: s.aspectRatio !== null ? rwExpr : undefined,
-              absRatioHExpr: s.aspectRatio !== null ? rhExpr : undefined,
-            });
-          });
-          return;
+      const probe = rules.variants(whereOf(styles, node));
+      const moving = probe.worlds.some(world => {
+        const motion = rules.motionAt(world, keyframes);
+        return motion.transitions.length > 0 || motion.animations.length > 0;
+      });
+      const prepared: Prepared = { rules, moving };
+      if (moving) {
+        prepared.reduced = mediaReduced;
+        if (!prepared.reduced) {
+          prepared.reduced = next("__kiln_red_");
+          line(indent, `val ${prepared.reduced} = LocalKilnReducedMotion.current`);
         }
       }
+      const idAttr = node.attributes.id;
+      const idExpr = idAttr?.kind === "value" ? writer.expression(idAttr.expression) : "null";
+      const focusAxis = rules.axis("focus");
+      const visibleAxis = rules.axis("focus-visible");
+      if (focusAxis || visibleAxis) {
+        prepared.focused = next("__kiln_foc_");
+        line(indent, `var ${prepared.focused} by remember { mutableStateOf(false) }`);
+        if (focusAxis) focusAxis.kt = prepared.focused;
+        if (visibleAxis) {
+          visibleAxis.kt = next("__kiln_fv_");
+          line(indent, `val ${visibleAxis.kt} = kilnIsFocusVisible(${prepared.focused}, ${idExpr})`);
+        }
+      }
+      const hoverAxis = rules.axis("hover");
+      const activeAxis = rules.axis("active");
+      if (hoverAxis || activeAxis) {
+        prepared.interaction = next("__kiln_int_");
+        line(indent, `val ${prepared.interaction} = remember { MutableInteractionSource() }`);
+        if (hoverAxis) {
+          hoverAxis.kt = next("__kiln_hov_");
+          line(indent, `val ${hoverAxis.kt} by ${prepared.interaction}.collectIsHoveredAsState()`);
+        }
+        if (activeAxis) {
+          activeAxis.kt = next("__kiln_act_");
+          line(indent, `val ${activeAxis.kt} by ${prepared.interaction}.collectIsPressedAsState()`);
+        }
+      }
+      const disabledAxis = rules.axis("disabled");
+      if (disabledAxis) {
+        const attr = readAttr(node, "disabled", "false", indent);
+        prepared.disabled = next("__kiln_dis_");
+        line(indent, `val ${prepared.disabled} = kilnUiTruthy(${attr})`);
+        disabledAxis.kt = prepared.disabled;
+      }
+      const leavingAxis = rules.axis("leaving");
+      if (leavingAxis) {
+        leavingAxis.kt = next("__kiln_lv_");
+        line(indent, `val ${leavingAxis.kt} = LocalKilnLeaving.current`);
+      }
+      return prepared;
+    }
 
-      // Check whether this element has dynamic visual states / animations / media / conditional classes
-      const hasDynamicVisual = cls.conditionals.length > 0 ||
-        analysis.hasFocusVisible || analysis.hasFocus || analysis.hasHover || analysis.hasActive ||
-        analysis.hasDisabled || analysis.hasLeaving || analysis.hasStarting ||
-        analysis.mediaConditions.length > 0 ||
-        analysis.transitions.length > 0 || analysis.animations.length > 0;
+    interface PrimitiveOpts {
+      isComponentRoot?: boolean;
+      /** Component root only: the component applies `z-index` itself. */
+      ownsZIndex?: boolean;
+      /** Component root only: its caller supplies parent modifiers by variant. */
+      needsParent?: boolean;
+      prepared?: Prepared;
+      absStretchW?: string;
+      absStretchH?: string;
+      absRatioWExpr?: string;
+      absRatioHExpr?: string;
+    }
 
-      // Wrap dynamic conditional-class / media elements in KilnScope if they read signals in class tests
-      const wrapDynamicScope = cls.conditionals.length > 0 && !opts.isComponentRoot;
+    function emitPrimitiveNode(node: Tag, indent: string, parentCtx: Ctx, opts: PrimitiveOpts = {}) {
+      const rules = opts.prepared?.rules ?? rulesOf(styles, node);
+      const where = whereOf(styles, node);
+      const all = rules.variants(where).extend(parentCtx.dyn?.axes ?? [], undefined, where);
+
+      // An element which is never shown only keeps its logical registrations (e.g. FocusGroup zones).
+      if (all.every(s => s.isHidden) && !opts.isComponentRoot) {
+        if (node.name === "FocusGroup") emitFocusGroupRegistration(node, indent);
+        return;
+      }
+
+      // Conditional classes read signals: keep their recomposition scope local.
+      const wrapDynamicScope = rules.classAxes.length > 0 && !opts.isComponentRoot && !opts.prepared;
       if (wrapDynamicScope) {
         line(indent, "KilnScope {");
         indent += "    ";
       }
+      const prepared = opts.prepared ?? declareAxes(node, rules, indent);
 
-      // Emit state holders ONLY when actually needed by this element's CSS!
-      let focusedVar: string | undefined;
-      let focusVisVar: string | undefined;
-      let interactionVar: string | undefined;
-      let hoveredVar: string | undefined;
-      let pressedVar: string | undefined;
-      let leavingVar: string | undefined;
-      let reducedVar: string | undefined;
-      let cfgVar: string | undefined;
-      const condVars: { scoped: string; varName: string }[] = [];
-
-      for (const c of cls.conditionals) {
-        const v = next("__kiln_c_");
-        line(indent, `val ${v} = kilnUiTruthy(${writer.expression(c.test)})`, c.test.span);
-        condVars.push({ scoped: c.scoped, varName: v });
-      }
-      if (analysis.hasMediaWidth || analysis.hasMediaHeight) {
-        cfgVar = "__cfg";
-        line(indent, "val __cfg = LocalConfiguration.current");
-      }
-      if (analysis.hasMediaReduced || analysis.transitions.length > 0 || analysis.animations.length > 0) {
-        reducedVar = next("__kiln_red_");
-        line(indent, `val ${reducedVar} = LocalKilnReducedMotion.current`);
-      }
-      const idAttrEarly = node.attributes.id;
-      const idExprEarly = idAttrEarly?.kind === "value" ? writer.expression(idAttrEarly.expression) : "null";
-      if (analysis.hasFocusVisible || analysis.hasFocus) {
-        focusedVar = next("__kiln_foc_");
-        line(indent, `var ${focusedVar} by remember { mutableStateOf(false) }`);
-        if (analysis.hasFocusVisible) {
-          focusVisVar = next("__kiln_fv_");
-          line(indent, `val ${focusVisVar} = kilnIsFocusVisible(${focusedVar}, ${idExprEarly})`);
+      let slot: StyleVariants | null = null;
+      if (parentCtx.kind === "box" && !opts.isComponentRoot && !parentCtx.injected) {
+        const absolute = all.restrict(s => s.position === "absolute" && !s.isHidden);
+        if (absolute.worlds.some((world, i) =>
+          absolute.styleAt(i).position === "absolute" && !absolute.styleAt(i).isHidden &&
+          !trySimpleAbsoluteModifier(absolute.styleAt(i), ctxAt(parentCtx, world)))) {
+          slot = absolute;
         }
       }
-      if (analysis.hasHover || analysis.hasActive) {
-        interactionVar = next("__kiln_int_");
-        line(indent, `val ${interactionVar} = remember { MutableInteractionSource() }`);
-        if (analysis.hasHover) {
-          hoveredVar = next("__kiln_hov_");
-          line(indent, `val ${hoveredVar} by ${interactionVar}.collectIsHoveredAsState()`);
-        }
-        if (analysis.hasActive) {
-          pressedVar = next("__kiln_act_");
-          line(indent, `val ${pressedVar} by ${interactionVar}.collectIsPressedAsState()`);
-        }
-      }
-      if (analysis.hasLeaving) {
-        leavingVar = next("__kiln_lv_");
-        line(indent, `val ${leavingVar} = LocalKilnLeaving.current`);
-      }
-
-      // Precompute dynamic variant targets for transitions (width, height, scale, opacity, background-color)
-      const activeTargetStyle = (extraStates: string[], extraCls: string[]): ResolvedElementStyle =>
-        resolveVariant(css, ownSheets, node.name, [...cls.baseScoped, ...extraCls], { states: extraStates });
-
-      const fvStyle = analysis.hasFocusVisible ? activeTargetStyle(["focus-visible"], []) : null;
-      const focStyle = analysis.hasFocus ? activeTargetStyle(["focus"], []) : null;
-      const condAltStyle = condVars.length === 1 ? activeTargetStyle([], [condVars[0].scoped]) : null;
-      const leavingStyle = analysis.hasLeaving ? resolveVariant(css, ownSheets, node.name, cls.baseScoped, { leaving: true }) : null;
-
-      // Animations: transitions & infinite @keyframes
-      let animOpacityExpr: string | undefined;
-      let animScaleExpr: string | undefined;
-      let animTxExpr: string | undefined;
-      let animTyExpr: string | undefined;
-      let animRotExpr: string | undefined;
-      let animBgColorExpr: string | undefined;
-      let animWidthExpr: string | undefined;
-      let animHeightExpr: string | undefined;
-
-      for (const tr of analysis.transitions) {
-        const dur = Math.round(tr.durationMs);
-        const del = Math.round(tr.delayMs);
-        const easing = ktEasing(tr.easing);
-        if (dur <= 0) continue;
-
-        if (tr.property === "opacity") {
-          const baseOp = s.opacity;
-          const startOp = analysis.starting ? analysis.starting.opacity : undefined;
-          let targetExpr = ktFloat(baseOp);
-          if (leavingVar && leavingStyle && leavingStyle.opacity !== baseOp) {
-            targetExpr = `if (${leavingVar}) ${ktFloat(leavingStyle.opacity)} else ${targetExpr}`;
-          }
-          if (focusVisVar && fvStyle && fvStyle.opacity !== baseOp) {
-            targetExpr = `if (${focusVisVar}) ${ktFloat(fvStyle.opacity)} else ${targetExpr}`;
-          }
-          if (targetExpr !== ktFloat(baseOp) || startOp !== undefined) {
-            const v = next("__kiln_op_");
-            const startArg = startOp !== undefined ? `, startingValue = ${ktFloat(startOp)}` : "";
-            line(indent, `val ${v} = rememberKilnFloatTransition(targetValue = ${targetExpr}, durationMs = ${dur}, delayMs = ${del}, easing = ${easing}${startArg}, reducedMotion = ${reducedVar ?? "false"})`);
-            animOpacityExpr = `${v}.value`;
-          }
-        } else if (tr.property === "transform") {
-          const baseSc = s.transform.find(t => t.kind === "scale")?.sx ?? 1;
-          const fvSc = fvStyle?.transform.find(t => t.kind === "scale")?.sx ?? baseSc;
-          const focSc = focStyle?.transform.find(t => t.kind === "scale")?.sx ?? baseSc;
-          let targetSc = ktFloat(baseSc);
-          if (focusVisVar && fvSc !== baseSc) targetSc = `if (${focusVisVar}) ${ktFloat(fvSc)} else ${targetSc}`;
-          else if (focusedVar && focSc !== baseSc) targetSc = `if (${focusedVar}) ${ktFloat(focSc)} else ${targetSc}`;
-          if (targetSc !== ktFloat(baseSc)) {
-            const v = next("__kiln_sc_");
-            line(indent, `val ${v} = rememberKilnFloatTransition(targetValue = ${targetSc}, durationMs = ${dur}, delayMs = ${del}, easing = ${easing}, reducedMotion = ${reducedVar ?? "false"})`);
-            animScaleExpr = `${v}.value`;
-          }
-        } else if (tr.property === "width" && s.width?.percent === null) {
-          const baseW = s.width.dp;
-          const altW = condAltStyle?.width?.percent === null ? condAltStyle.width.dp : fvStyle?.width?.percent === null ? fvStyle.width.dp : baseW;
-          let targetW = ktDp(baseW);
-          if (condVars.length === 1 && altW !== baseW) {
-            targetW = `if (${condVars[0].varName}) ${ktDp(altW)} else ${ktDp(baseW)}`;
-          } else if (focusVisVar && fvStyle?.width?.percent === null && fvStyle.width.dp !== baseW) {
-            targetW = `if (${focusVisVar}) ${ktDp(fvStyle.width.dp)} else ${ktDp(baseW)}`;
-          }
-          if (targetW !== ktDp(baseW)) {
-            const v = next("__kiln_w_");
-            line(indent, `val ${v} = rememberKilnDpTransition(targetValue = ${targetW}, durationMs = ${dur}, delayMs = ${del}, easing = ${easing}, reducedMotion = ${reducedVar ?? "false"})`);
-            animWidthExpr = `${v}.value`;
-          }
-        } else if (tr.property === "height" && s.height?.percent === null) {
-          const baseH = s.height.dp;
-          const altH = condAltStyle?.height?.percent === null ? condAltStyle.height.dp : baseH;
-          if (condVars.length === 1 && altH !== baseH) {
-            const v = next("__kiln_h_");
-            line(indent, `val ${v} = rememberKilnDpTransition(targetValue = if (${condVars[0].varName}) ${ktDp(altH)} else ${ktDp(baseH)}, durationMs = ${dur}, delayMs = ${del}, easing = ${easing}, reducedMotion = ${reducedVar ?? "false"})`);
-            animHeightExpr = `${v}.value`;
-          }
-        } else if (tr.property === "background-color" && s.backgroundColor) {
-          const baseC = s.backgroundColor.kt;
-          const fvC = fvStyle?.backgroundColor?.kt;
-          if (focusVisVar && fvC && fvC !== baseC) {
-            const v = next("__kiln_bg_");
-            line(indent, `val ${v} = rememberKilnColorTransition(targetValue = if (${focusVisVar}) ${fvC} else ${baseC}, durationMs = ${dur}, delayMs = ${del}, easing = ${easing}, reducedMotion = ${reducedVar ?? "false"})`);
-            animBgColorExpr = `${v}.value`;
-          }
-        }
+      if (slot) {
+        const slotCtx: Ctx = {
+          ...defaultRootContext(),
+          basisWExpr: parentCtx.basisWExpr,
+          basisHExpr: parentCtx.basisHExpr,
+          staticW: parentCtx.staticW,
+          staticH: parentCtx.staticH,
+          dyn: parentCtx.dyn && {
+            axes: parentCtx.dyn.axes,
+            at: world => {
+              const ctx = ctxAt(parentCtx, world);
+              return { ...defaultRootContext(), basisWExpr: ctx.basisWExpr, basisHExpr: ctx.basisHExpr,
+                staticW: ctx.staticW, staticH: ctx.staticH };
+            },
+          },
+        };
+        const ratio = rules.variants(where).any(s => s.aspectRatio !== null);
+        emitAbsoluteWrapper(node, slot, indent, parentCtx, (swExpr, shExpr, rwExpr, rhExpr) => {
+          emitElement(node, prepared, indent + "    ", slotCtx, {
+            ...opts,
+            absStretchW: swExpr,
+            absStretchH: shExpr,
+            absRatioWExpr: ratio ? rwExpr : undefined,
+            absRatioHExpr: ratio ? rhExpr : undefined,
+          });
+        });
+      } else {
+        emitElement(node, prepared, indent, parentCtx, opts);
       }
 
-      // Infinite @keyframes (e.g. shimmer background-color or pulse opacity)
-      for (const anim of analysis.animations) {
-        if (anim.iterations !== "infinite" || anim.durationMs <= 0) continue;
-        const kf = keyframes.find(k => k.scoped === anim.name || k.name === anim.name);
-        if (!kf) continue;
-        const bgStops = kf.frames
-          .map(f => ({ off: f.offset > 1 ? f.offset / 100 : f.offset, c: parseColor(f.declarations["background-color"]?.css)?.kt }))
-          .filter((x): x is { off: number; c: string } => Boolean(x.c));
-        if (bgStops.length >= 2) {
-          const v = next("__kiln_kfbg_");
-          const stopArgs = bgStops.map(st => `${ktFloat(st.off)} to ${st.c}`).join(", ");
-          const fallback = s.backgroundColor?.kt ?? bgStops[0].c;
-          line(indent, `val ${v} = rememberKilnInfiniteColorKeyframes(durationMs = ${Math.round(anim.durationMs)}, easing = ${ktEasing(anim.easing)}, reduced = ${reducedVar ?? "false"}, fallback = ${fallback}, ${stopArgs})`);
-          animBgColorExpr = `${v}.value`;
-        }
-        const opStops = kf.frames
-          .map(f => ({ off: f.offset > 1 ? f.offset / 100 : f.offset, o: f.declarations.opacity ? Number.parseFloat(f.declarations.opacity.css) : NaN }))
-          .filter(x => Number.isFinite(x.o));
-        if (opStops.length >= 2) {
-          const v = next("__kiln_kfop_");
-          const stopArgs = opStops.map(st => `${ktFloat(st.off)} to ${ktFloat(st.o)}`).join(", ");
-          line(indent, `val ${v} = rememberKilnInfiniteFloatKeyframes(durationMs = ${Math.round(anim.durationMs)}, easing = ${ktEasing(anim.easing)}, reduced = ${reducedVar ?? "false"}, fallback = ${ktFloat(s.opacity)}, ${stopArgs})`);
-          animOpacityExpr = `${v}.value`;
-        }
+      if (wrapDynamicScope) line(indent.slice(0, -4), "}");
+    }
+
+    interface Layout {
+      ctx: ParentLayoutContext;
+      dims: ReturnType<typeof computeBoxDimensions>;
+      scope: ReturnType<typeof buildParentScopeMod>;
+      stretchW: boolean | string;
+      stretchH: boolean | string;
+    }
+
+    function emitElement(node: Tag, prepared: Prepared, indent: string, parentCtx: Ctx, opts: PrimitiveOpts) {
+      const { rules } = prepared;
+      const where = whereOf(styles, node);
+      const isComponentRoot = Boolean(opts.isComponentRoot);
+      const injected = isComponentRoot ? undefined : parentCtx.injected;
+      const isVirtualList = node.name === "VirtualList";
+      let variants = rules.variants(where).extend(parentCtx.dyn?.axes ?? [], undefined, where);
+
+      // `display: none` in some variants: the element takes no space, no gap and no focus there.
+      const shown = booleanExpression(variants.decide(s => String(!s.isHidden)));
+      if (shown !== "true") {
+        line(indent, `if (${shown}) {`);
+        indent += "    ";
+        variants = variants.restrict(s => !s.isHidden);
       }
 
-      // Compute layout dimensions & parent-scope modifier
-      const isRoot = parentCtx.kind === "root" && !opts.isComponentRoot;
-      const dims = computeBoxDimensions(s, parentCtx, isRoot);
+      if (prepared.moving) {
+        variants = applyMotion({
+          variants,
+          motionAt: world => rules.motionAt(world, keyframes),
+          startingAt: rules.hasStarting ? world => rules.at(world, true).style : undefined,
+          keyframes,
+          tag: node.name,
+          reduced: prepared.reduced!,
+          name: next,
+          line: code => line(indent, code),
+        });
+      }
 
-      // Check if wrapping FlexBox needs density for pixel-flooring %/calc basis
-      const needsDensity = parentCtx.kind === "flexbox" && parentCtx.wraps &&
-        ((s.basis?.percent != null) || (parentCtx.isRow ? s.width?.percent != null : s.height?.percent != null));
+      const root = parentCtx.kind === "root" && !isComponentRoot;
       let densityExpr: string | undefined;
+      const needsDensity = variants.worlds.some((world, i) => {
+        const s = variants.styleAt(i);
+        const ctx = ctxAt(parentCtx, world);
+        return ctx.kind === "flexbox" && ctx.wraps &&
+          (s.basis?.percent != null || (ctx.isRow ? s.width?.percent != null : s.height?.percent != null));
+      });
       if (needsDensity) {
         densityExpr = next("__kiln_den_");
         line(indent, `val ${densityExpr} = LocalDensity.current.density`);
       }
 
-      const startModExpr = opts.isComponentRoot && opts.rootModifierExpr
-        ? opts.rootModifierExpr
-        : absSimpleMod ? `Modifier${absSimpleMod}` : "Modifier";
+      const layouts = new Map<World, Layout>();
+      const layoutOf = (s: ResolvedElementStyle, world: World): Layout => {
+        let found = layouts.get(world);
+        if (found) return found;
+        const ctx = ctxAt(parentCtx, world);
+        const dims = computeBoxDimensions(s, ctx, root);
+        const simple = s.position === "absolute" && ctx.kind === "box" && !isComponentRoot && !injected
+          ? trySimpleAbsoluteModifier(s, ctx) : null;
+        const scope = isComponentRoot || injected || s.position === "absolute"
+          ? {
+              outerMod: simple?.mod ?? "",
+              needsInnerClampBox: false,
+              mainHandledByParent: false,
+              crossStretchViaModifier: false,
+              mainAutoBefore: false,
+              mainAutoAfter: false,
+            }
+          : buildParentScopeMod(s, ctx, {
+              isText: node.name === "Text",
+              isEmptyLeaf: node.children.length === 0 && node.name !== "Text" && node.name !== "Image" && node.name !== "Input",
+              baseModExpr: "",
+              basisWExpr: ctx.basisWExpr,
+              basisHExpr: ctx.basisHExpr,
+              resolvedWExpr: dims.resolvedWExpr,
+              resolvedHExpr: dims.resolvedHExpr,
+              resolvedBasisExpr: dims.resolvedBasisExpr,
+              effMaxWExpr: dims.effMaxWExpr,
+              effMaxHExpr: dims.effMaxHExpr,
+              mLeftExpr: dims.mLeftExpr,
+              mTopExpr: dims.mTopExpr,
+              mRightExpr: dims.mRightExpr,
+              mBottomExpr: dims.mBottomExpr,
+              densityExpr,
+            });
+        found = {
+          ctx,
+          dims,
+          scope,
+          stretchW: opts.absStretchW ?? simple?.stretchW ?? false,
+          stretchH: opts.absStretchH ?? simple?.stretchH ?? false,
+        };
+        layouts.set(world, found);
+        return found;
+      };
+      type Group = (s: ResolvedElementStyle, layout: Layout) => string;
+      const part = (group: Group) => chainPart(variants, (s, world) => group(s, layoutOf(s, world)));
+      const needsBox = variants.worlds.some((world, i) => layoutOf(variants.styleAt(i), world).scope.needsInnerClampBox);
 
-      const scopeRes = (opts.isComponentRoot || s.position === "absolute")
-        ? {
-            outerMod: startModExpr,
-            needsInnerClampBox: false,
-            mainHandledByParent: false,
-            crossStretchViaModifier: false,
-            mainAutoBefore: false,
-            mainAutoAfter: false,
-          }
-        : buildParentScopeMod(s, parentCtx, {
-            isText: node.name === "Text",
-            isEmptyLeaf: node.children.length === 0 && node.name !== "Text" && node.name !== "Image" && node.name !== "Input",
-            baseModExpr: startModExpr,
-            basisWExpr: parentCtx.basisWExpr,
-            basisHExpr: parentCtx.basisHExpr,
-            resolvedWExpr: dims.resolvedWExpr,
-            resolvedHExpr: dims.resolvedHExpr,
-            resolvedBasisExpr: dims.resolvedBasisExpr,
-            effMaxWExpr: dims.effMaxWExpr,
-            effMaxHExpr: dims.effMaxHExpr,
-            mLeftExpr: dims.mLeftExpr,
-            mTopExpr: dims.mTopExpr,
-            mRightExpr: dims.mRightExpr,
-            mBottomExpr: dims.mBottomExpr,
-            densityExpr,
-          });
-
-      if (scopeRes.mainAutoBefore) emitMainAutoSpacer(indent, parentCtx);
-
-      // FocusGroup registration (visible FocusGroup) & ModalOverlay effect
+      // FocusGroup registration & ModalOverlay effect
       if (node.name === "FocusGroup") emitFocusGroupRegistration(node, indent);
       if (node.name === "Overlay" && node.attributes.modal) {
         const idExpr = readAttr(node, "id", "null", indent);
         const modalExpr = readAttr(node, "modal", "false", indent);
         line(indent, `KilnModalOverlayEffect(id = ${idExpr}, modal = kilnUiTruthy(${modalExpr}))`);
       }
+      emitMainAutoSpacerWhen(indent, parentCtx, variants, (s, w) => layoutOf(s, w).scope.mainAutoBefore);
 
+      let base = isComponentRoot ? "modifier" : injected ?? "Modifier";
+      if (opts.needsParent) {
+        const own = rules.axes.filter(axis => axis.kind !== "media");
+        const index = next("__kiln_pv_");
+        line(indent, `val ${index} = ${own.map((axis, i) => `(if (${axis.kt}) ${1 << i} else 0)`).join(" or ")}`);
+        base += `.then(__kilnParent?.invoke(${index}) ?: Modifier)`;
+      }
+      const scopePart = part((_, l) => l.scope.outerMod);
       // Build border-box size + paint + interaction modifier chain
-      let boxMod = scopeRes.needsInnerClampBox ? "Modifier" : scopeRes.outerMod;
+      let boxMod = needsBox ? "Modifier" : base + scopePart;
+      if (opts.ownsZIndex) boxMod += part(s => s.zIndex !== null ? `.zIndex(${ktFloat(s.zIndex)})` : "");
+      boxMod += part(clampGroup);
+      boxMod += part((s, l) => widthGroup(node, s, l, { needsBox, root, densityExpr, opts }));
+      boxMod += part((s, l) => heightGroup(s, l, { needsBox, root, densityExpr, opts }));
+      boxMod += part(minMaxGroup);
+      boxMod += part((s, l) => s.aspectRatio !== null && l.dims.resolvedWExpr === null && l.dims.resolvedHExpr === null &&
+        !opts.absRatioWExpr && !opts.absRatioHExpr ? `.aspectRatio(${ktFloat(s.aspectRatio)})` : "");
 
-      // Focus zIndex bump (e.g. .card:focus-visible { z-index: 2 })
-      if (focusVisVar && fvStyle && fvStyle.zIndex !== null && fvStyle.zIndex !== s.zIndex) {
-        boxMod += `.then(if (${focusVisVar}) Modifier.zIndex(${ktFloat(fvStyle.zIndex)}) else Modifier)`;
-      }
+      // Paint chain in exact CSS paint order, one group at a time.
+      const paint = new Map<ResolvedElementStyle, string[]>();
+      const paintOf = (s: ResolvedElementStyle) => {
+        let found = paint.get(s);
+        if (!found) paint.set(s, found = ktPaintGroups(s, { isImage: node.name === "Image", includeClip: !isVirtualList }));
+        return found;
+      };
+      for (let group = 0; group < 7; group++) boxMod += part(s => paintOf(s)[group]);
 
-      if (scopeRes.needsInnerClampBox) {
-        if (parentCtx.isRow && dims.effMaxWExpr) {
-          boxMod += `.widthIn(min = ${dims.effMinWExpr ? `(${dims.effMinWExpr}).dp` : "Dp.Unspecified"}, max = (${dims.effMaxWExpr}).dp).fillMaxWidth()`;
-        } else if (!parentCtx.isRow && dims.effMaxHExpr) {
-          boxMod += `.heightIn(min = ${dims.effMinHExpr ? `(${dims.effMinHExpr}).dp` : "Dp.Unspecified"}, max = (${dims.effMaxHExpr}).dp).fillMaxHeight()`;
-        }
-        if (parentCtx.isRow && dims.effMaxHExpr && dims.resolvedHExpr === null) {
-          boxMod += `.heightIn(min = ${dims.effMinHExpr ? `(${dims.effMinHExpr}).dp` : "Dp.Unspecified"}, max = (${dims.effMaxHExpr}).dp).fillMaxHeight()`;
-        } else if (!parentCtx.isRow && dims.effMaxWExpr && dims.resolvedWExpr === null) {
-          boxMod += `.widthIn(min = ${dims.effMinWExpr ? `(${dims.effMinWExpr}).dp` : "Dp.Unspecified"}, max = (${dims.effMaxWExpr}).dp).fillMaxWidth()`;
-        }
+      // Interaction and semantics keep state: they never depend on the variant.
+      if (node.name !== "Button" && node.name !== "Input" && prepared.interaction) {
+        if (rules.axis("hover")) boxMod += `.hoverable(${prepared.interaction})`;
+        if (rules.axis("active")) boxMod += `.kilnPressSource(${prepared.interaction})`;
       }
-
-      // Width & height (respecting animated width/height, conditional class width/height, and parent-handled main)
-      const parentIsRow = parentCtx.isRow;
-      if (animWidthExpr) {
-        boxMod += `.width(${animWidthExpr})`;
-      } else if (!(scopeRes.mainHandledByParent && parentIsRow) && !(scopeRes.needsInnerClampBox && parentIsRow && dims.effMaxWExpr)) {
-        const wForMain = (parentIsRow && s.basis !== null) ? dims.resolvedBasisExpr : dims.resolvedWExpr;
-        if (condVars.length === 1 && condAltStyle?.width?.percent === null && s.width?.percent === null && condAltStyle.width.dp !== s.width.dp) {
-          boxMod += `.width(if (${condVars[0].varName}) ${ktDp(condAltStyle.width.dp)} else ${ktDp(s.width.dp)})`;
-        } else if (wForMain !== null) {
-          const isNull = wForMain.includes(".kiln");
-          const useFloor = densityExpr && parentIsRow && ((s.basis?.percent != null) || (s.width?.percent != null));
-          if (isNull) {
-            boxMod += useFloor
-              ? `.let { __m -> (${wForMain})?.let { __m.width(kilnFloorPxDp(it, ${densityExpr})) } ?: __m }`
-              : `.let { __m -> (${wForMain})?.let { __m.width(it.dp) } ?: __m }`;
-          } else if (useFloor) {
-            boxMod += `.width(kilnFloorPxDp(${wForMain}, ${densityExpr}))`;
-          } else {
-            boxMod += `.width((${wForMain}).dp)`;
-          }
-        } else if (opts.absRatioWExpr) {
-          boxMod += `.let { __m -> ${opts.absRatioWExpr}?.let { __m.width(it.dp) } ?: if (${typeof absStretchW === "string" ? absStretchW : String(absStretchW)}) __m.fillMaxWidth() else __m }`;
-        } else if (absStretchW === true) {
-          if (!boxMod.includes(".matchParentSize()") && !boxMod.includes(".fillMaxWidth()")) boxMod += ".fillMaxWidth()";
-        } else if (typeof absStretchW === "string") {
-          boxMod += `.let { __m -> if (${absStretchW}) __m.fillMaxWidth() else __m }`;
-        } else if (scopeRes.crossStretchViaModifier && !parentIsRow) {
-          if (dims.effMinWExpr || dims.effMaxWExpr) {
-            boxMod += `.widthIn(min = ${dims.effMinWExpr ? `(${dims.effMinWExpr}).dp` : "Dp.Unspecified"}, max = ${dims.effMaxWExpr ? `(${dims.effMaxWExpr}).dp` : "Dp.Unspecified"})`;
-          }
-          boxMod += ".fillMaxWidth()";
-        } else if (isRoot && s.width === null && s.display !== "inline-flex" && s.display !== "inline-block" && node.name !== "Text") {
-          boxMod += ".fillMaxWidth()";
-        }
-      }
-
-      if (animHeightExpr) {
-        boxMod += `.height(${animHeightExpr})`;
-      } else if (!(scopeRes.mainHandledByParent && !parentIsRow) && !(scopeRes.needsInnerClampBox && !parentIsRow && dims.effMaxHExpr)) {
-        const hForMain = (!parentIsRow && s.basis !== null) ? dims.resolvedBasisExpr : dims.resolvedHExpr;
-        if (condVars.length === 1 && condAltStyle?.height?.percent === null && s.height?.percent === null && condAltStyle.height.dp !== s.height.dp) {
-          boxMod += `.height(if (${condVars[0].varName}) ${ktDp(condAltStyle.height.dp)} else ${ktDp(s.height.dp)})`;
-        } else if (hForMain !== null) {
-          const isNull = hForMain.includes(".kiln");
-          const useFloor = densityExpr && !parentIsRow && ((s.basis?.percent != null) || (s.height?.percent != null));
-          if (isNull) {
-            boxMod += useFloor
-              ? `.let { __m -> (${hForMain})?.let { __m.height(kilnFloorPxDp(it, ${densityExpr})) } ?: __m }`
-              : `.let { __m -> (${hForMain})?.let { __m.height(it.dp) } ?: __m }`;
-          } else if (useFloor) {
-            boxMod += `.height(kilnFloorPxDp(${hForMain}, ${densityExpr}))`;
-          } else {
-            boxMod += `.height((${hForMain}).dp)`;
-          }
-        } else if (opts.absRatioHExpr) {
-          boxMod += `.let { __m -> ${opts.absRatioHExpr}?.let { __m.height(it.dp) } ?: if (${typeof absStretchH === "string" ? absStretchH : String(absStretchH)}) __m.fillMaxHeight() else __m }`;
-        } else if (absStretchH === true) {
-          if (!boxMod.includes(".matchParentSize()") && !boxMod.includes(".fillMaxHeight()")) boxMod += ".fillMaxHeight()";
-        } else if (typeof absStretchH === "string") {
-          boxMod += `.let { __m -> if (${absStretchH}) __m.fillMaxHeight() else __m }`;
-        } else if (scopeRes.crossStretchViaModifier && parentIsRow) {
-          if (dims.effMinHExpr || dims.effMaxHExpr) {
-            boxMod += `.heightIn(min = ${dims.effMinHExpr ? `(${dims.effMinHExpr}).dp` : "Dp.Unspecified"}, max = ${dims.effMaxHExpr ? `(${dims.effMaxHExpr}).dp` : "Dp.Unspecified"})`;
-          }
-          boxMod += ".fillMaxHeight()";
-        }
-      }
-
-      if (dims.effMinWExpr || dims.effMaxWExpr) {
-        const mnDp = dims.effMinWExpr ? `(${dims.effMinWExpr})?.dp ?: Dp.Unspecified` : "Dp.Unspecified";
-        const mxDp = dims.effMaxWExpr ? `(${dims.effMaxWExpr})?.dp ?: Dp.Unspecified` : "Dp.Unspecified";
-        boxMod += `.widthIn(min = ${mnDp}, max = ${mxDp})`;
-      }
-      if (dims.effMinHExpr || dims.effMaxHExpr) {
-        const mnDp = dims.effMinHExpr ? `(${dims.effMinHExpr})?.dp ?: Dp.Unspecified` : "Dp.Unspecified";
-        const mxDp = dims.effMaxHExpr ? `(${dims.effMaxHExpr})?.dp ?: Dp.Unspecified` : "Dp.Unspecified";
-        boxMod += `.heightIn(min = ${mnDp}, max = ${mxDp})`;
-      }
-      if (s.aspectRatio !== null && dims.resolvedWExpr === null && dims.resolvedHExpr === null && !opts.absRatioWExpr && !opts.absRatioHExpr) {
-        boxMod += `.aspectRatio(${ktFloat(s.aspectRatio)})`;
-      }
-
-      // Paint chain (base + focus-visible in exact CSS paint order: dropShadow -> bg -> innerShadow -> clip -> border)
-      boxMod += ktPaintModifiers(s, {
-        animatedOpacityExpr: animOpacityExpr,
-        animatedScaleExpr: animScaleExpr,
-        animatedTxExpr: animTxExpr,
-        animatedTyExpr: animTyExpr,
-        animatedRotExpr: animRotExpr,
-        animatedBgColorExpr: animBgColorExpr,
-        isImage: node.name === "Image",
-        focusVisibleVar: focusVisVar,
-        focusStyle: fvStyle,
-      });
 
       // Attributes: id (testTag), title (evaluated ONCE with exact source span!), heading, FocusGroup, Overlay, Button
       const idAttr = node.attributes.id;
-      const idExpr = idAttr?.kind === "value" ? evalExpr(idAttr.expression, indent) : null;
+      const idExpr = !isVirtualList && idAttr?.kind === "value" ? evalExpr(idAttr.expression, indent) : null;
       const titleAttr = node.attributes.title;
       const titleExprVal = titleAttr?.kind === "value" ? evalExpr(titleAttr.expression, indent) : null;
       if (node.name === "Button") {
-        const disabledExpr = readAttr(node, "disabled", "false", indent);
+        const disabledExpr = prepared.disabled ?? readAttr(node, "disabled", "false", indent);
         const refExpr = readAttr(node, "ref", "null", indent);
         const onFocusExpr = readAttr(node, "onFocus", "null", indent);
         const onBlurExpr = readAttr(node, "onBlur", "null", indent);
@@ -1763,16 +1656,18 @@ export function emitComposeUi(
         }
         const btnArgs: string[] = [];
         if (idExpr) btnArgs.push(`id = ${idExpr}`);
-        if (disabledExpr !== "false") btnArgs.push(`disabled = kilnUiTruthy(${disabledExpr})`);
+        if (disabledExpr !== "false") {
+          btnArgs.push(`disabled = ${prepared.disabled ?? `kilnUiTruthy(${disabledExpr})`}`);
+        }
         if (titleExprVal) btnArgs.push(`title = ${titleExprVal}`);
         if (refExpr !== "null") btnArgs.push(`ref = ${refExpr}`);
-        if (interactionVar) btnArgs.push(`interactionSource = ${interactionVar}`);
-        if (focusedVar) btnArgs.push(`onFocusChange = { ${focusedVar} = it }`);
+        if (prepared.interaction) btnArgs.push(`interactionSource = ${prepared.interaction}`);
+        if (prepared.focused) btnArgs.push(`onFocusChange = { ${prepared.focused} = it }`);
         if (onFocusExpr !== "null") btnArgs.push(`onFocus = ${onFocusExpr}`);
         if (onBlurExpr !== "null") btnArgs.push(`onBlur = ${onBlurExpr}`);
         if (onClickExpr !== "null") btnArgs.push(`onClick = ${onClickExpr}`);
         boxMod += `.kilnButton(${btnArgs.join(", ")})`;
-      } else {
+      } else if (!isVirtualList) {
         if (idExpr && node.name !== "Input") boxMod += `.testTag(${idExpr})`;
         if (titleExprVal) {
           boxMod += `.semantics { contentDescription = ${titleExprVal} }`;
@@ -1789,8 +1684,10 @@ export function emitComposeUi(
       }
 
       // Hoist pure static modifiers!
+      const hasDynamicVisual = rules.axes.length > 0 || prepared.moving;
       const isPureStaticMod = !hasDynamicVisual &&
-        !opts.isComponentRoot &&
+        !isComponentRoot &&
+        !injected &&
         !boxMod.includes("kilnButton") &&
         !boxMod.includes("testTag(") &&
         !boxMod.includes("semantics {") &&
@@ -1807,57 +1704,83 @@ export function emitComposeUi(
         boxMod = hoist("mod", boxMod);
       }
 
-      // Compute padded modifier for children
-      const padL = dims.pLeftExpr === "0.0" && s.borderWidths[3] === 0 ? "0.0" : `(${dims.pLeftExpr} + ${ktDouble(s.borderWidths[3])})`;
-      const padT = dims.pTopExpr === "0.0" && s.borderWidths[0] === 0 ? "0.0" : `(${dims.pTopExpr} + ${ktDouble(s.borderWidths[0])})`;
-      const padR = dims.pRightExpr === "0.0" && s.borderWidths[1] === 0 ? "0.0" : `(${dims.pRightExpr} + ${ktDouble(s.borderWidths[1])})`;
-      const padB = dims.pBottomExpr === "0.0" && s.borderWidths[2] === 0 ? "0.0" : `(${dims.pBottomExpr} + ${ktDouble(s.borderWidths[2])})`;
-      const hasInnerPad = padL !== "0.0" || padT !== "0.0" || padR !== "0.0" || padB !== "0.0";
-      const padSuffix = hasInnerPad
-        ? `.absolutePadding(left = (${padL}).dp, top = (${padT}).dp, right = (${padR}).dp, bottom = (${padB}).dp)`
-        : "";
+      // Padding (with border) applies to content, so it goes after interaction and semantics.
+      const padGroup: Group = (s, l) => {
+        const { dims } = l;
+        const side = (expr: string, index: number) =>
+          expr === "0.0" && s.borderWidths[index] === 0 && !s.dyn?.[`border-${sideNames[index]}-width`]
+            ? "0.0" : `(${expr} + ${borderKt(s, index)})`;
+        const padL = side(dims.pLeftExpr, 3);
+        const padT = side(dims.pTopExpr, 0);
+        const padR = side(dims.pRightExpr, 1);
+        const padB = side(dims.pBottomExpr, 2);
+        return padL !== "0.0" || padT !== "0.0" || padR !== "0.0" || padB !== "0.0"
+          ? `.absolutePadding(left = (${padL}).dp, top = (${padT}).dp, right = (${padR}).dp, bottom = (${padB}).dp)`
+          : "";
+      };
+      const padSuffix = isVirtualList ? "" : part(padGroup);
       const paddedMod = `${boxMod}${padSuffix}`;
 
       // Wrapper for needsInnerClampBox / RTL direction
       let bodyIndent = indent;
-      if (scopeRes.needsInnerClampBox) {
-        line(bodyIndent, `Box(modifier = ${scopeRes.outerMod}, contentAlignment = Alignment.TopStart) {`);
+      if (needsBox) {
+        line(bodyIndent, `Box(modifier = ${base}${scopePart}, contentAlignment = Alignment.TopStart) {`);
         bodyIndent += "    ";
       }
-      if (s.layoutDirection !== null) {
-        const dirVal = s.layoutDirection === "rtl" ? "ComposeLayoutDirection.Rtl" : "ComposeLayoutDirection.Ltr";
-        line(bodyIndent, `CompositionLocalProvider(LocalLayoutDirection provides ${dirVal}) {`);
+      const directional = variants.any(s => s.layoutDirection !== null);
+      if (directional) {
+        const direction = variants.expr(s => s.layoutDirection === null ? "LocalLayoutDirection.current"
+          : s.layoutDirection === "rtl" ? "ComposeLayoutDirection.Rtl" : "ComposeLayoutDirection.Ltr");
+        line(bodyIndent, `CompositionLocalProvider(LocalLayoutDirection provides ${direction}) {`);
         bodyIndent += "    ";
       }
 
+      const arg = (project: (s: ResolvedElementStyle) => string) => variants.expr(project);
+      /** Arguments of one text style: constants are hoisted, animated values are copied over them. */
+      const textArgs = () => {
+        const constant = arg(s => hoist("text", ktTextStyle(s.text)));
+        let style = `kilnMergeTextStyle(${constant}, explicitColor = ${arg(s => String(s.text.hasExplicitColor))}, ` +
+          `explicitSize = ${arg(s => String(s.text.hasExplicitFontSize))})`;
+        const overrides = [["font-size", "fontSize"], ["line-height", "lineHeight"], ["letter-spacing", "letterSpacing"]]
+          .flatMap(([property, field]) => variants.styleAt(0).dyn?.[property]
+            ? [`${field} = (${variants.styleAt(0).dyn![property]}).sp`] : []);
+        if (overrides.length) style += `.copy(${overrides.join(", ")})`;
+        const color = variants.styleAt(0).dyn?.color;
+        return [`style = ${style}`, ...(color ? [`color = { ${color} }`] : [])];
+      };
+      /** `name = value` when any variant differs from the parameter default (null). */
+      const optional = (name: string, value: (s: ResolvedElementStyle) => string | null, fallback: string) =>
+        variants.all().every(s => value(s) === null) ? [] : [`${name} = ${arg(s => value(s) ?? fallback)}`];
+      const overflowArg = (value: (s: ResolvedElementStyle) => string | null) =>
+        optional("overflow", value, "TextOverflow.Clip");
+
       // === Emit Leaf Primitives ===
-      if (node.name === "Text") {
+      if (isVirtualList) {
+        emitVirtualList(node, variants, bodyIndent, boxMod, (s, w) => layoutOf(s, w).ctx);
+      } else if (node.name === "Text") {
         const rawText = emitTextValueExpr(node.children, bodyIndent);
-        const textVal = s.text.needsWhitespaceCollapse
+        const textVal = arg(s => s.text.needsWhitespaceCollapse
           ? `kilnCollapseWhitespace(${rawText}, preLine = ${s.text.preLine}, uppercase = ${s.text.uppercase})`
-          : rawText;
-        const tsConst = hoist("text", ktTextStyle(s.text));
-        const maxLines = s.text.nowrap ? 1 : (s.text.maxLines ?? null);
-        const overflow = s.text.ellipsis ? "TextOverflow.Ellipsis" : s.text.clip ? "TextOverflow.Clip" : "TextOverflow.Visible";
+          : rawText);
         const args: string[] = [
           `text = ${textVal}`,
           `modifier = ${paddedMod}`,
-          `style = kilnMergeTextStyle(${tsConst}, explicitColor = ${s.text.hasExplicitColor}, explicitSize = ${s.text.hasExplicitFontSize})`,
+          ...textArgs(),
+          ...optional("softWrap", s => s.text.nowrap ? "false" : null, "true"),
+          ...optional("maxLines", s => s.text.nowrap ? "1" : s.text.maxLines === null ? null : String(s.text.maxLines), "Int.MAX_VALUE"),
+          ...optional("overflow", s => s.text.ellipsis ? "TextOverflow.Ellipsis" : s.text.clip ? "TextOverflow.Clip" : null,
+            "TextOverflow.Visible"),
         ];
-        if (s.text.nowrap) args.push("softWrap = false");
-        if (maxLines !== null) args.push(`maxLines = ${maxLines}`);
-        if (overflow !== "TextOverflow.Visible") args.push(`overflow = ${overflow}`);
         line(bodyIndent, `BasicText(${args.join(", ")})`, node.span);
       } else if (node.name === "Image") {
         const srcExpr = readAttr(node, "src", '""', bodyIndent);
         const altExpr = readAttr(node, "alt", "null", bodyIndent);
         const onLoadExpr = readAttr(node, "onLoad", "null", bodyIndent);
         const onErrorExpr = readAttr(node, "onError", "null", bodyIndent);
-        const scale = s.objectFit === "cover" ? "ContentScale.Crop" : "ContentScale.Fit";
         const args = [
           `src = ${srcExpr}`,
           `alt = ${altExpr}`,
-          `contentScale = ${scale}`,
+          `contentScale = ${arg(s => s.objectFit === "cover" ? "ContentScale.Crop" : "ContentScale.Fit")}`,
           `modifier = ${paddedMod}`,
         ];
         if (onLoadExpr !== "null") args.push(`onLoad = ${onLoadExpr}`);
@@ -1866,7 +1789,7 @@ export function emitComposeUi(
       } else if (node.name === "Input") {
         const valExpr = readAttr(node, "value", "null", bodyIndent);
         const phExpr = readAttr(node, "placeholder", "null", bodyIndent);
-        const disExpr = readAttr(node, "disabled", "false", bodyIndent);
+        const disExpr = prepared.disabled ?? `kilnUiTruthy(${readAttr(node, "disabled", "false", bodyIndent)})`;
         const onInputExpr = readAttr(node, "onInput", "null", bodyIndent);
         const onSubmitExpr = readAttr(node, "onSubmit", "null", bodyIndent);
         const args = [
@@ -1874,184 +1797,462 @@ export function emitComposeUi(
           `onInput = ${onInputExpr}`,
           `onSubmit = ${onSubmitExpr}`,
           `placeholder = ${phExpr}`,
-          `disabled = kilnUiTruthy(${disExpr})`,
+          `disabled = ${disExpr}`,
           ...(idExpr ? [`id = ${idExpr}`] : []),
           `modifier = ${paddedMod}`,
+          ...(prepared.interaction ? [`interactionSource = ${prepared.interaction}`] : []),
+          ...(prepared.focused ? [`onFocusChange = { ${prepared.focused} = it }`] : []),
         ];
         line(bodyIndent, `KilnInput(${args.join(", ")})`, node.span);
       } else if (node.name === "Button" && node.children.length === 0 && titleExprVal) {
-        const tsConst = hoist("text", ktTextStyle(s.text));
-        const hAl = (s.direction === "row" ? s.justifyContent : s.alignItems);
-        const vAl = (s.direction === "row" ? s.alignItems : s.justifyContent);
-        const boxAlign = hAl === "center" && vAl === "center" ? "Alignment.Center"
-          : hAl === "center" ? "Alignment.TopCenter"
-            : vAl === "center" ? "Alignment.CenterStart"
-              : "Alignment.TopStart";
-        const singleLineBtn = s.text.maxLines === null && !s.text.preLine;
+        const boxAlign = arg(s => {
+          const hAl = (s.direction === "row" ? s.justifyContent : s.alignItems);
+          const vAl = (s.direction === "row" ? s.alignItems : s.justifyContent);
+          return hAl === "center" && vAl === "center" ? "Alignment.Center"
+            : hAl === "center" ? "Alignment.TopCenter"
+              : vAl === "center" ? "Alignment.CenterStart"
+                : "Alignment.TopStart";
+        });
+        const singleLine = (s: ResolvedElementStyle) => s.text.nowrap || (s.text.maxLines === null && !s.text.preLine);
         const btArgs = [
           `text = ${titleExprVal}`,
-          `style = kilnMergeTextStyle(${tsConst}, explicitColor = ${s.text.hasExplicitColor}, explicitSize = ${s.text.hasExplicitFontSize})`,
-          ...(s.text.nowrap || singleLineBtn ? ["softWrap = false", "maxLines = 1"] : []),
-          ...(s.text.ellipsis ? ["overflow = TextOverflow.Ellipsis"] : s.overflowHidden ? ["overflow = TextOverflow.Clip"] : []),
+          ...textArgs(),
+          ...optional("softWrap", s => singleLine(s) ? "false" : null, "true"),
+          ...optional("maxLines", s => singleLine(s) ? "1" : null, "Int.MAX_VALUE"),
+          ...overflowArg(s => s.text.ellipsis ? "TextOverflow.Ellipsis" : s.overflowHidden ? "TextOverflow.Clip" : null),
         ];
         line(bodyIndent, `Box(modifier = ${paddedMod}, contentAlignment = ${boxAlign}) {`, node.span);
         line(bodyIndent + "    ", `BasicText(${btArgs.join(", ")})`);
         line(bodyIndent, "}");
       } else {
-        // === Emit Container Primitive (Box / Row / Column / FlexBox / Scroll) ===
-        const { flowSummaries, hasAbsolute, childUsesPercent } = summarizeFlowChildren(
-          node.children, css, ownSheets, keyframes, compMeta,
-        );
-        const thisIsRow = s.direction === "row";
-        // Rule C: BoxWithConstraints ONLY when direct children use %/calc whose basis isn't already known statically
-        const needsBwc = childUsesPercent &&
-          (dims.ownStaticW === null || dims.ownStaticH === null) &&
-          parentCtx.kind !== "flexbox";
+        emitContainer(node, variants, bodyIndent, parentCtx, {
+          boxMod, paddedMod, padSuffix, root, layoutOf, injectedOpts: opts,
+        });
+      }
+
+      if (directional) {
+        bodyIndent = bodyIndent.slice(0, -4);
+        line(bodyIndent, "}");
+      }
+      if (needsBox) {
+        bodyIndent = bodyIndent.slice(0, -4);
+        line(bodyIndent, "}");
+      }
+      emitMainAutoSpacerWhen(indent, parentCtx, variants, (s, w) => layoutOf(s, w).scope.mainAutoAfter);
+      if (shown !== "true") line(indent.slice(0, -4), "}");
+    }
+
+    function emitContainer(
+      node: Tag,
+      variants: StyleVariants,
+      indent: string,
+      parentCtx: Ctx,
+      box: {
+        boxMod: string;
+        paddedMod: string;
+        padSuffix: string;
+        root: boolean;
+        layoutOf: (s: ResolvedElementStyle, world: World) => Layout;
+        injectedOpts: PrimitiveOpts;
+      },
+    ) {
+      const { boxMod, paddedMod, padSuffix, root, layoutOf, injectedOpts } = box;
+      // === Emit Container Primitive (Box / Row / Column / FlexBox / Scroll) ===
+      const { flowSummaries, hasAbsolute, childUsesPercent } = summarizeFlowChildren(node.children, styles, compMeta);
+      // Rule C: BoxWithConstraints ONLY when direct children use %/calc whose basis isn't already known statically
+      const needsBwc = childUsesPercent && variants.worlds.some((world, i) => {
+        const { dims, ctx } = layoutOf(variants.styleAt(i), world);
+        return (dims.ownStaticW === null || dims.ownStaticH === null) && ctx.kind !== "flexbox";
+      });
+
+      // One kind of container must be correct for every variant of the element and of its parent.
+      const decided = new Map<string, ReturnType<typeof pickStockContainer>>();
+      variants.worlds.forEach((world, i) => {
+        const s = variants.styleAt(i);
+        const { dims, ctx } = layoutOf(s, world);
         // Root block/flex Column (width: auto, not inline-flex) fills viewport width -> definite cross width!
-        const rootFillsCrossW = isRoot && !thisIsRow && s.width === null && s.display !== "inline-flex" && s.display !== "inline-block";
-        const hasDefiniteCross = thisIsRow
-          ? (dims.ownBasisHExpr !== null)
-          : (dims.ownBasisWExpr !== null || rootFillsCrossW || needsBwc);
-        const decision = pickStockContainer(variants, parentCtx, flowSummaries, isRoot, hasDefiniteCross);
+        const rootFillsCrossW = root && s.direction !== "row" && s.width === null &&
+          s.display !== "inline-flex" && s.display !== "inline-block";
+        const definiteCross = s.direction === "row"
+          ? dims.ownBasisHExpr !== null
+          : dims.ownBasisWExpr !== null || rootFillsCrossW || needsBwc;
+        const key = JSON.stringify([ctx, definiteCross]);
+        if (!decided.has(key)) {
+          const visible = variants.all().filter(v => !v.isHidden);
+          decided.set(key, pickStockContainer(visible, ctx, flowSummaries, root, definiteCross));
+        }
+      });
+      const decisions = [...decided.values()];
+      const decision = decisions.every(d =>
+        d.kind === decisions[0].kind && d.singleFlexMaxIndex === decisions[0].singleFlexMaxIndex)
+        ? decisions[0]
+        : { kind: "flexbox" as const, reason: "variant-container", singleFlexMaxIndex: null };
 
-        const isScroll = node.name === "Scroll";
-        const scrollHoriz = isScroll && node.attributes.direction?.kind === "value" &&
-          node.attributes.direction.expression.kind === "stringLiteral" &&
-          node.attributes.direction.expression.value === "horizontal";
-        const scrollSuffix = isScroll
-          ? (scrollHoriz ? ".horizontalScroll(rememberScrollState())" : ".verticalScroll(rememberScrollState())")
-          : "";
+      const isScroll = node.name === "Scroll";
+      const scrollHoriz = isScroll && node.attributes.direction?.kind === "value" &&
+        node.attributes.direction.expression.kind === "stringLiteral" &&
+        node.attributes.direction.expression.value === "horizontal";
+      const scrollSuffix = isScroll
+        ? (scrollHoriz ? ".horizontalScroll(rememberScrollState())" : ".verticalScroll(rememberScrollState())")
+        : "";
 
-        const emitContainerBody = (
-          innerIndent: string,
-          cMod: string,
-          childBasisWExpr: string | null,
-          childBasisHExpr: string | null,
-          childStaticW: number | null,
-          childStaticH: number | null,
-        ) => {
-          const flatChildren = flattenChildren(node.children);
-          const flowNodes = flatChildren.filter(c =>
-            !isDefinitelyAbsoluteNode(c, css, ownSheets, keyframes, compMeta),
-          );
-          const absNodes = flatChildren.filter(c =>
-            isDefinitelyAbsoluteNode(c, css, ownSheets, keyframes, compMeta),
-          );
+      const emitContainerBody = (innerIndent: string, cMod: string, bwcW: string | null, bwcH: string | null) => {
+        const flatChildren = flattenChildren(node.children);
+        const positions = new Map(flatChildren.map(c => [c, positionsOf(c, styles, compMeta)]));
+        const absolute = (c: UiNode) => positions.get(c)!.absolute;
+        const inFlow = (c: UiNode) => positions.get(c)!.flow;
+        const moving = flatChildren.filter(c => absolute(c) && inFlow(c));
+        const flowNodes = flatChildren.filter(c => !absolute(c) || inFlow(c));
+        const absNodes = flatChildren.filter(c => absolute(c) && !inFlow(c));
 
-          const makeChildCtx = (kind: ContainerKind, singleFlexMax: boolean): ParentLayoutContext => ({
-            kind,
-            isRow: thisIsRow,
-            wraps: kind === "flexbox" && s.wrap,
-            alignItems: s.alignItems,
-            justifyContent: s.justifyContent,
-            basisWExpr: childBasisWExpr,
-            basisHExpr: childBasisHExpr,
-            staticW: childStaticW,
-            staticH: childStaticH,
-            unboundedW: isScroll && scrollHoriz,
-            unboundedH: (isScroll && !scrollHoriz) || (kind === "column" && childBasisHExpr === null),
-            definiteCross: kind === "row" ? childBasisHExpr !== null : kind === "column" ? childBasisWExpr !== null : false,
-            parentBorder: s.borderWidths,
-            parentPad: [
-              resolveStaticLength(s.padding[0], parentCtx.staticW) ?? 0,
-              resolveStaticLength(s.padding[1], parentCtx.staticW) ?? 0,
-              resolveStaticLength(s.padding[2], parentCtx.staticW) ?? 0,
-              resolveStaticLength(s.padding[3], parentCtx.staticW) ?? 0,
-            ],
-            singleFlexMax,
+        const childCtx = (kind: ContainerKind | "absolute", singleFlexMax: boolean): Ctx => {
+          const at = (s: ResolvedElementStyle, world: World): ParentLayoutContext => {
+            const { dims, ctx } = layoutOf(s, world);
+            const childBasisWExpr = dims.ownBasisWExpr ?? bwcW;
+            const childBasisHExpr = dims.ownBasisHExpr ?? bwcH;
+            const childKind = kind === "absolute" ? "box" : kind;
+            return {
+              kind: childKind,
+              isRow: s.direction === "row",
+              wraps: childKind === "flexbox" && s.wrap,
+              alignItems: s.alignItems,
+              justifyContent: s.justifyContent,
+              basisWExpr: childBasisWExpr,
+              basisHExpr: childBasisHExpr,
+              staticW: dims.ownStaticW,
+              staticH: dims.ownStaticH,
+              unboundedW: isScroll && scrollHoriz,
+              unboundedH: (isScroll && !scrollHoriz) || (childKind === "column" && childBasisHExpr === null),
+              definiteCross: childKind === "row" ? childBasisHExpr !== null : childKind === "column" ? childBasisWExpr !== null : false,
+              parentBorder: s.borderWidths,
+              parentPad: [0, 1, 2, 3].map(i => resolveStaticLength(s.padding[i], ctx.staticW) ?? 0) as
+                [number, number, number, number],
+              singleFlexMax,
+            };
+          };
+          const decisionTree = variants.decide((s, world) => JSON.stringify(at(s, world)));
+          if ("value" in decisionTree) return JSON.parse(decisionTree.value);
+          const axes = decisionAxes(decisionTree);
+          const parsed = new Map<string, ParentLayoutContext>();
+          const lookup = (world: World) => {
+            const value = evaluateDecision(decisionTree, world);
+            let found = parsed.get(value);
+            if (!found) parsed.set(value, found = JSON.parse(value) as ParentLayoutContext);
+            return found;
+          };
+          return {
+            ...lookup(variants.worlds[0]),
+            dyn: { axes, at: lookup },
+          };
+        };
+
+        /** Declares a movable child and returns how to place it in the flow and in the absolute layer. */
+        const declareMoving = (child: UiNode, pad: string) => {
+          if (child.kind !== "tag") return null;
+          const element: Tag = child.category === "flow" ? callbackBody(child.children)[0] as Tag : child;
+          const meta = element.category === "component"
+            ? compMeta.get(`${element.componentFile}::${element.name}`) : undefined;
+          const where = whereOf(styles, element);
+          const rules = element.category === "primitive" ? rulesOf(styles, element) : meta!.rules!();
+          // The condition of the position is needed outside the element, at both places.
+          let prepared: Prepared | undefined;
+          let childVariants: StyleVariants;
+          if (element.category === "primitive" && child === element) {
+            prepared = declareAxes(element, rules, pad);
+            childVariants = rules.variants(where);
+          } else {
+            for (const axis of rules.axes) if (axis.kind === "media") axis.kt = mediaKt.get(axis.id)!;
+            childVariants = new StyleVariants(rules.axes.filter(axis => axis.kind === "media"),
+              world => rules.at(world).style, where);
+          }
+          const flowCtx = childCtx(decision.kind, false);
+          const absoluteCtx = childCtx("absolute", false);
+          const space = childVariants.extend([...(flowCtx.dyn?.axes ?? []), ...(absoluteCtx.dyn?.axes ?? [])], undefined, where);
+          const flowSpace = space.restrict(s => !s.isHidden && s.position !== "absolute");
+          const absoluteSpace = space.restrict(s => !s.isHidden && s.position === "absolute");
+          const condition = (position: "absolute" | "flow") => booleanExpression(space.decide(s =>
+            String(!s.isHidden && (s.position === "absolute") === (position === "absolute"))));
+
+          const body = next("__kiln_body_");
+          const mover = next("__kiln_mv_");
+          const passed = next("__kiln_mod_");
+          line(pad, `val ${body} = rememberUpdatedState<@Composable (Modifier) -> Unit> { ${passed} ->`);
+          const position = (world: World) => {
+            const s = rules.at(world).style;
+            return ctxAt(s.position === "absolute" ? absoluteCtx : flowCtx, world);
+          };
+          const axes = space.axes.filter(axis => axis.kind === "media" || rules.axes.some(own => own.id === axis.id) ||
+            flowCtx.dyn?.axes.some(a => a.id === axis.id) || absoluteCtx.dyn?.axes.some(a => a.id === axis.id));
+          const ctx: Ctx = { ...ctxAt(flowCtx, space.worlds[0]), dyn: { axes, at: position }, injected: passed };
+          if (child.category === "primitive") emitPrimitiveNode(child, pad + "    ", ctx, { prepared });
+          else emitNode(child, pad + "    ", ctx);
+          line(pad, "}");
+          line(pad, `val ${mover} = remember { movableContentOf<Modifier> { ${body}.value(it) } }`);
+
+          const scope = scopeResolver(flowSpace, flowCtx, {
+            isText: element.name === "Text",
+            isEmptyLeaf: element.children.length === 0 && element.name !== "Text" && element.name !== "Image" &&
+              element.name !== "Input",
           });
-
-          const emitFlowContainer = (fIndent: string, fMod: string) => {
-            const hasMainAuto = flowSummaries.some(fs => fs.variants.some(v =>
-              thisIsRow ? (v.margin[3] === null || v.margin[1] === null) : (v.margin[0] === null || v.margin[2] === null),
-            ));
-            if (decision.kind === "box") {
-              if (flowNodes.length === 0) {
-                line(fIndent, `Box(modifier = ${fMod})`, node.span);
+          return {
+            flow: (at: string) => {
+              if (!flowSpace.worlds.length) return;
+              line(at, `if (${condition("flow")}) {`);
+              const inner = at + "    ";
+              emitMainAutoSpacerWhen(inner, flowCtx, flowSpace, (s, w) => scope(s, w).mainAutoBefore);
+              line(inner, `${mover}(Modifier${chainPart(flowSpace, (s, w) => scope(s, w).outerMod)})`, child.span);
+              emitMainAutoSpacerWhen(inner, flowCtx, flowSpace, (s, w) => scope(s, w).mainAutoAfter);
+              line(at, "}");
+            },
+            absolute: (at: string) => {
+              line(at, `if (${condition("absolute")}) {`);
+              const inner = at + "    ";
+              const simple = absoluteSpace.worlds.every((world, i) =>
+                trySimpleAbsoluteModifier(absoluteSpace.styleAt(i), ctxAt(absoluteCtx, world)));
+              if (simple) {
+                const mod = chainPart(absoluteSpace, (s, world) => {
+                  const found = trySimpleAbsoluteModifier(s, ctxAt(absoluteCtx, world))!;
+                  return found.mod + (found.stretchW && s.width === null ? ".fillMaxWidth()" : "") +
+                    (found.stretchH && s.height === null ? ".fillMaxHeight()" : "");
+                });
+                line(inner, `${mover}(Modifier${mod})`, child.span);
               } else {
-                line(fIndent, `Box(modifier = ${fMod}) {`, node.span);
-                const ctx = makeChildCtx("box", false);
-                for (const ch of flowNodes) emitNode(ch, fIndent + "    ", ctx);
-                line(fIndent, "}");
+                emitAbsoluteWrapper(element, absoluteSpace, inner, absoluteCtx, (sw, sh) => {
+                  line(inner + "    ", `${mover}((if (${sw}) Modifier.fillMaxWidth() else Modifier)` +
+                    `.then(if (${sh}) Modifier.fillMaxHeight() else Modifier))`, child.span);
+                });
               }
-            } else if (decision.kind === "row") {
-              const arr = ktRowArrangement(hasMainAuto ? "start" : s.justifyContent, s.columnGap);
-              line(fIndent, `Row(modifier = ${fMod}, horizontalArrangement = ${arr}) {`, node.span);
-              let flowIdx = 0;
-              for (const ch of flowNodes) {
-                const isHidden = isDefinitelyHiddenNode(ch, css, ownSheets, keyframes);
-                const isSingleMax = !isHidden && decision.singleFlexMaxIndex === flowIdx;
-                if (!isHidden) flowIdx++;
-                emitNode(ch, fIndent + "    ", makeChildCtx("row", isSingleMax));
-              }
-              line(fIndent, "}");
-            } else if (decision.kind === "column") {
-              const arr = ktColumnArrangement(hasMainAuto ? "start" : s.justifyContent, s.rowGap);
-              line(fIndent, `Column(modifier = ${fMod}, verticalArrangement = ${arr}) {`, node.span);
-              let flowIdx = 0;
-              for (const ch of flowNodes) {
-                const isHidden = isDefinitelyHiddenNode(ch, css, ownSheets, keyframes);
-                const isSingleMax = !isHidden && decision.singleFlexMaxIndex === flowIdx;
-                if (!isHidden) flowIdx++;
-                emitNode(ch, fIndent + "    ", makeChildCtx("column", isSingleMax));
-              }
-              line(fIndent, "}");
-            } else {
-              componentUsesFlexBox = true;
-              const cfgConst = hoist("flexCfg", ktFlexBoxConfigExpr(s, hasMainAuto));
-              line(fIndent, `FlexBox(modifier = ${fMod}, config = ${cfgConst}) {`, node.span);
-              const ctx = makeChildCtx("flexbox", false);
-              for (const ch of flowNodes) emitNode(ch, fIndent + "    ", ctx);
-              line(fIndent, "}");
+              line(at, "}");
+            },
+          };
+        };
+
+        const movers = new Map<UiNode, NonNullable<ReturnType<typeof declareMoving>>>();
+        const emitFlowContainer = (fIndent: string, fMod: string) => {
+          // With an auto margin in every variant `justify-content` has no free space to distribute.
+          const hasMainAuto = flowSummaries.some(fs => variants.all().some(v => fs.variants.every(c =>
+            v.direction === "row" ? (c.margin[3] === null || c.margin[1] === null) : (c.margin[0] === null || c.margin[2] === null),
+          )));
+          const children = (ctxOf: (index: number) => Ctx) => {
+            let flowIdx = 0;
+            for (const ch of flowNodes) {
+              const index = positions.get(ch)!.hidden ? -1 : flowIdx++;
+              const mover = movers.get(ch);
+              if (mover) mover.flow(fIndent + "    ");
+              else emitNode(ch, fIndent + "    ", ctxOf(index));
             }
           };
-
-          if (absNodes.length === 0 && !hasAbsolute) {
-            emitFlowContainer(innerIndent, `${cMod}${scrollSuffix}`);
-          } else if (flowSummaries.length === 0) {
-            // Pure Box with absolute children (e.g. TV Home root, heroBackdrop, PosterCard!)
-            line(innerIndent, `Box(modifier = ${boxMod}${scrollSuffix}) {`, node.span);
-            const absCtx = makeChildCtx("box", false);
-            for (const ch of flatChildren) emitNode(ch, innerIndent + "    ", absCtx);
-            line(innerIndent, "}");
+          if (decision.kind === "box") {
+            if (flowNodes.length === 0) {
+              line(fIndent, `Box(modifier = ${fMod})`, node.span);
+            } else {
+              line(fIndent, `Box(modifier = ${fMod}) {`, node.span);
+              const ctx = childCtx("box", false);
+              children(() => ctx);
+              line(fIndent, "}");
+            }
+          } else if (decision.kind === "row" || decision.kind === "column") {
+            const kind = decision.kind;
+            const arrangement = variants.expr(s => kind === "row"
+              ? ktRowArrangement(hasMainAuto ? "start" : s.justifyContent, s.dyn?.["column-gap"] ?? s.columnGap)
+              : ktColumnArrangement(hasMainAuto ? "start" : s.justifyContent, s.dyn?.["row-gap"] ?? s.rowGap));
+            const [composable, argument] = kind === "row" ? ["Row", "horizontalArrangement"] : ["Column", "verticalArrangement"];
+            line(fIndent, `${composable}(modifier = ${fMod}, ${argument} = ${arrangement}) {`, node.span);
+            const shared = childCtx(kind, false);
+            const single = decision.singleFlexMaxIndex === null ? null : childCtx(kind, true);
+            children(index => single && index === decision.singleFlexMaxIndex ? single : shared);
+            line(fIndent, "}");
           } else {
-            // Mixed flow + absolute children: outer Box for border-box & absolutes, inner flow container
-            line(innerIndent, `Box(modifier = ${boxMod}${scrollSuffix}) {`, node.span);
-            const innerFlowMod = `Modifier.matchParentSize()${padSuffix}`;
-            emitFlowContainer(innerIndent + "    ", innerFlowMod);
-            const absCtx = makeChildCtx("box", false);
-            for (const ch of absNodes) emitNode(ch, innerIndent + "    ", absCtx);
-            line(innerIndent, "}");
+            const config = variants.expr(s => {
+              const expr = ktFlexBoxConfigExpr(s, hasMainAuto);
+              // Constants are hoisted; a configuration reading animated state stays inline.
+              return s.dyn?.["row-gap"] || s.dyn?.["column-gap"] ? expr : hoist("flexCfg", expr);
+            });
+            line(fIndent, `FlexBox(modifier = ${fMod}, config = ${config}) {`, node.span);
+            const ctx = childCtx("flexbox", false);
+            children(() => ctx);
+            line(fIndent, "}");
           }
         };
 
-        if (needsBwc) {
-          const bwcW = next("__kiln_bwcW_");
-          const bwcH = next("__kiln_bwcH_");
-          line(bodyIndent, `BoxWithConstraints(modifier = ${paddedMod}) {`, node.span);
-          const pad = bodyIndent + "    ";
-          line(pad, `val ${bwcW} = if (constraints.hasBoundedWidth) maxWidth.value.toDouble() else null`);
-          line(pad, `val ${bwcH} = if (constraints.hasFixedHeight) maxHeight.value.toDouble() else null`);
-          const innerMod = `Modifier.fillMaxWidth()${dims.resolvedHExpr || absStretchH ? ".fillMaxHeight()" : ""}`;
-          emitContainerBody(pad, innerMod, dims.ownBasisWExpr ?? bwcW, dims.ownBasisHExpr ?? bwcH, dims.ownStaticW, dims.ownStaticH);
-          line(bodyIndent, "}");
+        if (moving.length === 0 && absNodes.length === 0 && !hasAbsolute) {
+          emitFlowContainer(innerIndent, `${cMod}${scrollSuffix}`);
+        } else if (flowSummaries.length === 0 && moving.length === 0) {
+          // Pure Box with absolute children (e.g. TV Home root, heroBackdrop, PosterCard!)
+          line(innerIndent, `Box(modifier = ${boxMod}${scrollSuffix}) {`, node.span);
+          const absCtx = childCtx("absolute", false);
+          for (const ch of flatChildren) emitNode(ch, innerIndent + "    ", absCtx);
+          line(innerIndent, "}");
         } else {
-          emitContainerBody(bodyIndent, paddedMod, dims.ownBasisWExpr, dims.ownBasisHExpr, dims.ownStaticW, dims.ownStaticH);
+          // Mixed flow + absolute children: outer Box for border-box & absolutes, inner flow container
+          line(innerIndent, `Box(modifier = ${boxMod}${scrollSuffix}) {`, node.span);
+          const inner = innerIndent + "    ";
+          for (const ch of moving) {
+            const mover = declareMoving(ch, inner);
+            if (mover) movers.set(ch, mover);
+          }
+          // A flow layer of a container which sizes to content must keep its own size.
+          const sized = !moving.length || variants.worlds.every((world, i) => {
+            const { dims } = layoutOf(variants.styleAt(i), world);
+            return dims.resolvedWExpr !== null && dims.resolvedHExpr !== null;
+          });
+          emitFlowContainer(inner, `${sized ? "Modifier.matchParentSize()" : "Modifier"}${padSuffix}`);
+          const absCtx = childCtx("absolute", false);
+          for (const ch of absNodes) emitNode(ch, inner, absCtx);
+          for (const mover of movers.values()) mover.absolute(inner);
+          line(innerIndent, "}");
         }
-      }
+      };
 
-      if (s.layoutDirection !== null) {
-        bodyIndent = bodyIndent.slice(0, -4);
-        line(bodyIndent, "}");
-      }
-      if (scopeRes.needsInnerClampBox) {
-        bodyIndent = bodyIndent.slice(0, -4);
-        line(bodyIndent, "}");
-      }
-      if (scopeRes.mainAutoAfter) emitMainAutoSpacer(indent, parentCtx);
-      if (wrapDynamicScope) {
-        indent = indent.slice(0, -4);
+      if (needsBwc) {
+        const bwcW = next("__kiln_bwcW_");
+        const bwcH = next("__kiln_bwcH_");
+        line(indent, `BoxWithConstraints(modifier = ${paddedMod}) {`, node.span);
+        const pad = indent + "    ";
+        line(pad, `val ${bwcW} = if (constraints.hasBoundedWidth) maxWidth.value.toDouble() else null`);
+        line(pad, `val ${bwcH} = if (constraints.hasFixedHeight) maxHeight.value.toDouble() else null`);
+        const fill = chainPart(variants, (s, world) =>
+          layoutOf(s, world).dims.resolvedHExpr || injectedOpts.absStretchH ? ".fillMaxHeight()" : "");
+        emitContainerBody(pad, `Modifier.fillMaxWidth()${fill}`, bwcW, bwcH);
         line(indent, "}");
+      } else {
+        emitContainerBody(indent, paddedMod, null, null);
+      }
+    }
+
+    function clampGroup(_: ResolvedElementStyle, { dims, ctx, scope }: Layout): string {
+      let mod = "";
+      if (!scope.needsInnerClampBox) return mod;
+      if (ctx.isRow && dims.effMaxWExpr) {
+        mod += `.widthIn(min = ${dims.effMinWExpr ? `(${dims.effMinWExpr}).dp` : "Dp.Unspecified"}, max = (${dims.effMaxWExpr}).dp).fillMaxWidth()`;
+      } else if (!ctx.isRow && dims.effMaxHExpr) {
+        mod += `.heightIn(min = ${dims.effMinHExpr ? `(${dims.effMinHExpr}).dp` : "Dp.Unspecified"}, max = (${dims.effMaxHExpr}).dp).fillMaxHeight()`;
+      }
+      if (ctx.isRow && dims.effMaxHExpr && dims.resolvedHExpr === null) {
+        mod += `.heightIn(min = ${dims.effMinHExpr ? `(${dims.effMinHExpr}).dp` : "Dp.Unspecified"}, max = (${dims.effMaxHExpr}).dp).fillMaxHeight()`;
+      } else if (!ctx.isRow && dims.effMaxWExpr && dims.resolvedWExpr === null) {
+        mod += `.widthIn(min = ${dims.effMinWExpr ? `(${dims.effMinWExpr}).dp` : "Dp.Unspecified"}, max = (${dims.effMaxWExpr}).dp).fillMaxWidth()`;
+      }
+      return mod;
+    }
+
+    interface SizeInput {
+      needsBox: boolean;
+      root: boolean;
+      densityExpr?: string;
+      opts: PrimitiveOpts;
+    }
+
+    function widthGroup(node: Tag, s: ResolvedElementStyle, layout: Layout, input: SizeInput): string {
+      const { dims, ctx, scope, stretchW } = layout;
+      const { needsBox, root, densityExpr, opts } = input;
+      const parentIsRow = ctx.isRow;
+      if (scope.mainHandledByParent && parentIsRow) {
+        // Inside a clamp wrapper the parent sized the wrapper, not the element.
+        return needsBox && !scope.needsInnerClampBox ? ".fillMaxWidth()" : "";
+      }
+      if (scope.needsInnerClampBox && parentIsRow && dims.effMaxWExpr) return "";
+      const wForMain = (parentIsRow && s.basis !== null) ? dims.resolvedBasisExpr : dims.resolvedWExpr;
+      if (wForMain !== null) {
+        const useFloor = densityExpr && parentIsRow && ((s.basis?.percent != null) || (s.width?.percent != null));
+        if (wForMain.includes(".kiln")) {
+          return useFloor
+            ? `.let { __m -> (${wForMain})?.let { __m.width(kilnFloorPxDp(it, ${densityExpr})) } ?: __m }`
+            : `.let { __m -> (${wForMain})?.let { __m.width(it.dp) } ?: __m }`;
+        }
+        return useFloor ? `.width(kilnFloorPxDp(${wForMain}, ${densityExpr}))` : `.width((${wForMain}).dp)`;
+      }
+      if (opts.absRatioWExpr) {
+        return `.let { __m -> ${opts.absRatioWExpr}?.let { __m.width(it.dp) } ?: if (${String(stretchW)}) __m.fillMaxWidth() else __m }`;
+      }
+      if (stretchW === true) {
+        return scope.outerMod.includes(".matchParentSize()") || scope.outerMod.includes(".fillMaxWidth()") ? "" : ".fillMaxWidth()";
+      }
+      if (typeof stretchW === "string") return `.let { __m -> if (${stretchW}) __m.fillMaxWidth() else __m }`;
+      if (scope.crossStretchViaModifier && !parentIsRow) {
+        const bounds = dims.effMinWExpr || dims.effMaxWExpr
+          ? `.widthIn(min = ${dims.effMinWExpr ? `(${dims.effMinWExpr}).dp` : "Dp.Unspecified"}, max = ${dims.effMaxWExpr ? `(${dims.effMaxWExpr}).dp` : "Dp.Unspecified"})`
+          : "";
+        return `${bounds}.fillMaxWidth()`;
+      }
+      return root && s.width === null && s.display !== "inline-flex" && s.display !== "inline-block" && node.name !== "Text"
+        ? ".fillMaxWidth()" : "";
+    }
+
+    function heightGroup(s: ResolvedElementStyle, layout: Layout, input: SizeInput): string {
+      const { dims, ctx, scope, stretchH } = layout;
+      const { needsBox, densityExpr, opts } = input;
+      const parentIsRow = ctx.isRow;
+      if (scope.mainHandledByParent && !parentIsRow) {
+        return needsBox && !scope.needsInnerClampBox ? ".fillMaxHeight()" : "";
+      }
+      if (scope.needsInnerClampBox && !parentIsRow && dims.effMaxHExpr) return "";
+      const hForMain = (!parentIsRow && s.basis !== null) ? dims.resolvedBasisExpr : dims.resolvedHExpr;
+      if (hForMain !== null) {
+        const useFloor = densityExpr && !parentIsRow && ((s.basis?.percent != null) || (s.height?.percent != null));
+        if (hForMain.includes(".kiln")) {
+          return useFloor
+            ? `.let { __m -> (${hForMain})?.let { __m.height(kilnFloorPxDp(it, ${densityExpr})) } ?: __m }`
+            : `.let { __m -> (${hForMain})?.let { __m.height(it.dp) } ?: __m }`;
+        }
+        return useFloor ? `.height(kilnFloorPxDp(${hForMain}, ${densityExpr}))` : `.height((${hForMain}).dp)`;
+      }
+      if (opts.absRatioHExpr) {
+        return `.let { __m -> ${opts.absRatioHExpr}?.let { __m.height(it.dp) } ?: if (${String(stretchH)}) __m.fillMaxHeight() else __m }`;
+      }
+      if (stretchH === true) {
+        return scope.outerMod.includes(".matchParentSize()") || scope.outerMod.includes(".fillMaxHeight()") ? "" : ".fillMaxHeight()";
+      }
+      if (typeof stretchH === "string") return `.let { __m -> if (${stretchH}) __m.fillMaxHeight() else __m }`;
+      if (scope.crossStretchViaModifier && parentIsRow) {
+        const bounds = dims.effMinHExpr || dims.effMaxHExpr
+          ? `.heightIn(min = ${dims.effMinHExpr ? `(${dims.effMinHExpr}).dp` : "Dp.Unspecified"}, max = ${dims.effMaxHExpr ? `(${dims.effMaxHExpr}).dp` : "Dp.Unspecified"})`
+          : "";
+        return `${bounds}.fillMaxHeight()`;
+      }
+      return "";
+    }
+
+    function minMaxGroup(_: ResolvedElementStyle, { dims }: Layout): string {
+      let mod = "";
+      if (dims.effMinWExpr || dims.effMaxWExpr) {
+        const mnDp = dims.effMinWExpr ? `(${dims.effMinWExpr})?.dp ?: Dp.Unspecified` : "Dp.Unspecified";
+        const mxDp = dims.effMaxWExpr ? `(${dims.effMaxWExpr})?.dp ?: Dp.Unspecified` : "Dp.Unspecified";
+        mod += `.widthIn(min = ${mnDp}, max = ${mxDp})`;
+      }
+      if (dims.effMinHExpr || dims.effMaxHExpr) {
+        const mnDp = dims.effMinHExpr ? `(${dims.effMinHExpr})?.dp ?: Dp.Unspecified` : "Dp.Unspecified";
+        const mxDp = dims.effMaxHExpr ? `(${dims.effMaxHExpr})?.dp ?: Dp.Unspecified` : "Dp.Unspecified";
+        mod += `.heightIn(min = ${mnDp}, max = ${mxDp})`;
+      }
+      return mod;
+    }
+
+    /**
+     * One viewport read per composable; each condition is a derived boolean, so that a resize
+     * recomposes only when it crosses a threshold.
+     */
+    function declareMedia(conditions: MediaCondition[], indent: string) {
+      let viewport: string | undefined;
+      mediaReduced = undefined;
+      for (const media of conditions) {
+        const name = next("__kiln_m_");
+        if (media.feature === "prefers-reduced-motion") {
+          if (!mediaReduced) {
+            mediaReduced = next("__kiln_red_");
+            line(indent, `val ${mediaReduced} = LocalKilnReducedMotion.current`);
+          }
+          line(indent, `val ${name} = ${media.value === "reduce" ? mediaReduced : `!${mediaReduced}`}`);
+        } else {
+          if (!viewport) {
+            viewport = next("__kiln_vp_");
+            line(indent, `val ${viewport} = rememberKilnViewport()`);
+          }
+          const side = media.feature.endsWith("width") ? "width" : "height";
+          const comparison = media.feature.startsWith("min-") ? ">=" : "<=";
+          line(indent, `val ${name} by remember(${viewport}) { derivedStateOf { ${viewport}.${side} ${comparison} ${ktDouble(Number.parseFloat(media.value))} } }`);
+        }
+        mediaKt.set(mediaAxisId(media), name);
       }
     }
 
@@ -2066,31 +2267,36 @@ export function emitComposeUi(
       line(indent, `KilnFocusGroupHost(${args.join(", ")})`, node.span);
     }
 
-    function emitVirtualListNode(
-      node: Extract<UiNode, { kind: "tag" }>,
-      s: ResolvedElementStyle,
-      _analysis: ElementStyleAnalysis,
+    /** `KilnVirtualList` call: the element's size and paint are in `modifier`. */
+    function emitVirtualList(
+      node: Tag,
+      variants: StyleVariants,
       indent: string,
-      parentCtx: ParentLayoutContext,
-      opts: { isComponentRoot?: boolean; rootModifierExpr?: string },
+      modifier: string,
+      ctxOf: (s: ResolvedElementStyle, world: World) => ParentLayoutContext,
     ) {
-      const dims = computeBoxDimensions(s, parentCtx, false);
-      let mod = opts.isComponentRoot && opts.rootModifierExpr ? opts.rootModifierExpr : "Modifier";
-      if (s.position === "absolute" && parentCtx.kind === "box" && !opts.isComponentRoot) {
-        const simple = trySimpleAbsoluteModifier(s, parentCtx);
-        if (simple) mod += simple.mod;
-      }
-      if (dims.resolvedWExpr) mod += `.width((${dims.resolvedWExpr}).dp)`;
-      if (dims.resolvedHExpr) mod += `.height((${dims.resolvedHExpr}).dp)`;
-      mod += ktPaintModifiers(s, { includeClip: false });
-
       const dirAttr = node.attributes.direction;
       const isHoriz = dirAttr?.kind === "value" && dirAttr.expression.kind === "stringLiteral" && dirAttr.expression.value === "horizontal";
-      const spacingDp = isHoriz ? s.columnGap : s.rowGap;
-      const hasPad = !isAllZeroEdges(s.padding);
-      const padExpr = hasPad
-        ? hoist("pad", `PaddingValues(start = ${ktDp(s.padding[3].dp)}, top = ${ktDp(s.padding[0].dp)}, end = ${ktDp(s.padding[1].dp)}, bottom = ${ktDp(s.padding[2].dp)})`)
-        : "PaddingValues(0.dp)";
+      const spacing = (s: ResolvedElementStyle) => {
+        const animated = s.dyn?.[isHoriz ? "column-gap" : "row-gap"];
+        const gap = isHoriz ? s.columnGap : s.rowGap;
+        return animated ? `(${animated}).dp` : gap !== 0 ? ktDp(gap) : null;
+      };
+      const padding = (s: ResolvedElementStyle, world: World) => {
+        if (isAllZeroEdges(s.padding)) return null;
+        const ctx = ctxOf(s, world);
+        const side = (index: number) => {
+          const length = s.padding[index];
+          if (length.percent === null) return ktLenDp(length);
+          const resolved = ktResolveLenDouble(length, ctx.basisWExpr);
+          return resolved === null ? ktLenDp({ ...length, percent: null }) : `((${resolved}) ?: 0.0).dp`;
+        };
+        const value = `PaddingValues(start = ${side(3)}, top = ${side(0)}, end = ${side(1)}, bottom = ${side(2)})`;
+        return value.includes("__kiln_") ? value : hoist("pad", value);
+      };
+      const optional = (name: string, value: (s: ResolvedElementStyle, world: World) => string | null, fallback: string) =>
+        variants.worlds.every((world, i) => value(variants.styleAt(i), world) === null)
+          ? [] : [`${name} = ${variants.expr((s, world) => value(s, world) ?? fallback)}`];
 
       line(indent, "KilnScope {", node.span);
       const pad = indent + "    ";
@@ -2103,9 +2309,9 @@ export function emitComposeUi(
       for (const k of ["contentType", "direction", "itemSize", "estimatedItemSize", "overscan", "prefetch", "anchorKey", "onAnchorChange", "onReachEnd", "onVisibleKeys", "id"]) {
         if (node.attributes[k]) args.push(`${k} = ${readAttr(node, k, "null", pad)}`);
       }
-      if (mod !== "Modifier") args.push(`modifier = ${mod}`);
-      if (hasPad) args.push(`contentPadding = ${padExpr}`);
-      if (spacingDp !== 0) args.push(`itemSpacing = ${ktDp(spacingDp)}`);
+      if (modifier !== "Modifier") args.push(`modifier = ${modifier}`);
+      args.push(...optional("contentPadding", padding, "PaddingValues(0.dp)"));
+      args.push(...optional("itemSpacing", spacing, "0.dp"));
 
       const fbAttr = node.attributes.fallback;
       line(pad, "KilnVirtualList(", node.span);
@@ -2120,7 +2326,7 @@ export function emitComposeUi(
         line(pad + "    ", "},");
       }
       line(pad, ") { __item, __index ->");
-      const itemCtx: ParentLayoutContext = {
+      const itemCtx: Ctx = {
         ...defaultRootContext(),
         unboundedW: isHoriz,
         unboundedH: !isHoriz,
@@ -2137,53 +2343,10 @@ export function emitComposeUi(
       line(indent, "}");
     }
 
-    function ktFocusDiffPaint(base: ResolvedElementStyle, focused: ResolvedElementStyle): string {
-      let diff = "";
-      // Extra outer shadows on focus
-      if (JSON.stringify(focused.shadows) !== JSON.stringify(base.shadows)) {
-        diff += ktStockDropShadowChain(focused.shadows, focused.radii);
-      }
-      // Changed background on focus
-      if (focused.backgroundColor && focused.backgroundColor.alpha > 0 &&
-          focused.backgroundColor.kt !== base.backgroundColor?.kt) {
-        const shapeExpr = isAllZeroEdges(focused.radii) ? null : ktShapeExprOrCorners(focused);
-        diff += shapeExpr ? `.background(${focused.backgroundColor.kt}, ${shapeExpr})` : `.background(${focused.backgroundColor.kt})`;
-      }
-      // Extra inset shadows on focus
-      if (JSON.stringify(focused.shadows) !== JSON.stringify(base.shadows)) {
-        diff += ktStockInnerShadowChain(focused.shadows, focused.radii);
-      }
-      // Extra/changed border on focus
-      if (JSON.stringify(focused.borderWidths) !== JSON.stringify(base.borderWidths) ||
-          JSON.stringify(focused.borderColors) !== JSON.stringify(base.borderColors)) {
-        if (!isAllZeroDouble(focused.borderWidths)) {
-          const bw = focused.borderWidths;
-          const bc = focused.borderColors;
-          const bs = focused.borderStyles;
-          const shapeExpr = ktShapeExprOrCorners(focused);
-          const uniformSolid = bw[0] === bw[1] && bw[1] === bw[2] && bw[2] === bw[3] &&
-            bc[0] === bc[1] && bc[1] === bc[2] && bc[2] === bc[3] &&
-            bs.every(st => st === "solid");
-          if (uniformSolid) {
-            diff += `.border(${ktDp(bw[0])}, ${bc[0]}, ${shapeExpr})`;
-          }
-        }
-      }
-      return diff;
-    }
-
-    function ktShapeExprOrCorners(s: ResolvedElementStyle): string {
-      if (isAllZeroEdges(s.radii)) return "RectangleShape";
-      const allEqual = s.radii.every(x => x.dp === s.radii[0].dp && x.percent === s.radii[0].percent);
-      if (allEqual && s.radii[0].percent === 50 && s.radii[0].dp === 0) return "CircleShape";
-      if (allEqual && s.radii[0].percent === null) return `RoundedCornerShape(${ktDp(s.radii[0].dp)})`;
-      if (s.radii.every(x => x.percent === null)) return `RoundedCornerShape(${s.radii.map(x => ktDp(x.dp)).join(", ")})`;
-      return `KilnCornersShape(KilnCorners(${s.radii.map(r => r.percent === null ? `LayoutLength(${ktDouble(r.dp)})` : `LayoutLength(${ktDouble(r.dp)}, ${ktDouble(r.percent)})`).join(", ")}))`;
-    }
-
     // === Emit All Components in Module ===
     for (const component of module.components) {
       const name = identifier(component.name);
+      const meta = compMeta.get(`${module.file}::${component.name}`)!;
       const paramList = (includeModifier: boolean) => {
         const ps = component.props.map(prop => {
           if (prop.name === "children") return "children: @Composable () -> Unit = {}";
@@ -2192,6 +2355,7 @@ export function emitComposeUi(
           return `${ktIdent(prop.name)}: ${nullable}${prop.optional ? " = null" : ""}`;
         });
         if (includeModifier) ps.push("modifier: Modifier = Modifier");
+        if (includeModifier && meta.needsParent) ps.push("__kilnParent: ((Int) -> Modifier)? = null");
         return ps.join(", ");
       };
 
@@ -2203,7 +2367,6 @@ export function emitComposeUi(
         line("", "}");
       }
 
-      componentUsesFlexBox = false;
       line("", "@Composable");
       line("", `internal fun Ui_${name}(${paramList(true)}) {`, component.span);
       for (const prop of component.props) {
@@ -2213,13 +2376,15 @@ export function emitComposeUi(
         line("    ", `val ${stId} = rememberUpdatedState(${pId})`);
         line("    ", `val ${propGetter(prop.name)} = remember(${stId}) { { ${stId}.value } }`);
       }
+      mediaKt = new Map();
+      declareMedia(mediaConditionsOf(component, styles, compMeta), "    ");
       runSetup(component.setup, "    ");
       emitNode(component.body, "    ", defaultRootContext(), {
         isComponentRoot: true,
-        rootModifierExpr: "modifier",
+        needsParent: meta.needsParent,
+        ownsZIndex: meta.ownsZIndex,
       });
       line("", "}");
-      void componentUsesFlexBox;
     }
 
     // Emit hoisted file-level constants (valid anywhere at file scope in Kotlin; initialized in <clinit>)
