@@ -403,8 +403,10 @@ class KilnTimers(
         val id = nextId.incrementAndGet()
         jobs[id] = scope.launch(dispatcher()) {
             while (isActive) {
-                val millis = kilnTimerMillis(ms)
-                if (millis > 0L) coroutinesDelay(millis)
+                // P1-1: каждая итерация обязана приостанавливаться; минимальный период 4 мс,
+                // иначе нулевой/NaN/отрицательный интервал голодает поток диспетчера.
+                val period = kilnTimerMillis(ms).coerceAtLeast(4L)
+                coroutinesDelay(period)
                 runCallback(callback)
                 if (!isActive) break
             }

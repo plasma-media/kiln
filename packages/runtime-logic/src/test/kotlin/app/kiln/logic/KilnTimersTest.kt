@@ -1,0 +1,86 @@
+package app.kiln.logic
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+
+class KilnTimersTest {
+    /**
+     * P1-1: `setInterval(cb, 0)` на однопоточном диспетчере не должен голодать поток —
+     * каждая итерация обязана приостанавливаться (минимальный период 4 мс), иначе посторонняя
+     * задача в тот же поток не выполнится. На текущем коде (нет приостановки при 0) цикл
+     * блокирует поток навсегда, `otherRan` не completes → таймаут → провал.
+     */
+    @Test
+    fun zeroIntervalDoesNotStarveDispatcher() {
+        runBlocking {
+            val executor = Executors.newSingleThreadExecutor()
+            val dispatcher = executor.asCoroutineDispatcher()
+            kilnSetTimerDispatcher(dispatcher)
+            val scope = CoroutineScope(SupervisorJob() + dispatcher)
+            val timers = KilnTimers(scope)
+            val count = AtomicInteger(0)
+            try {
+                val id = timers.setInterval({ count.incrementAndGet() }, 0.0)
+                val otherRan = CompletableDeferred<Boolean>()
+                scope.launch(dispatcher) { otherRan.complete(true) }
+                val otherFinished = withTimeoutOrNull<Boolean>(3000) { otherRan.await() }
+                assertTrue("нулевой интервал не должен голодать диспетчер", otherFinished == true)
+                delay(50)
+                assertTrue("интервал хотя бы раз сработал", count.get() >= 1)
+                timers.clear(id)
+            } finally {
+                kilnResetTimerDispatcher()
+                scope.cancel()
+                executor.shutdownNow()
+            }
+        }
+    }
+
+    /**
+     * Интервал, снятый из своего колбэка, больше не вызывается (нулевой период тоже).
+     */
+    @Test
+    fun zeroIntervalSelfClearStops() {
+        runBlocking {
+            val executor = Executors.newSingleThreadExecutor()
+            val dispatcher = executor.asCoroutineDispatcher()
+            kilnSetTimerDispatcher(dispatcher)
+            val scope = CoroutineScope(SupervisorJob() + dispatcher)
+            val timers = KilnTimers(scope)
+            val count = AtomicInteger(0)
+            val idHolder = AtomicLong(-1)
+            try {
+                val id = timers.setInterval({
+                    val n = count.incrementAndGet()
+                    if (n >= 2) timers.clear(idHolder.get().toDouble())
+                }, 0.0)
+                idHolder.set(id.toLong())
+                val reached = withTimeoutOrNull<Boolean>(3000) {
+                    while (count.get() < 2) { delay(10) }
+                    true
+                }
+                assertTrue("интервал должен сработать и самоотмениться", reached == true)
+                val afterClear = count.get()
+                delay(100)
+                assertEquals("самоотменённый интервал больше не вызывается", afterClear.toLong(), count.get().toLong())
+            } finally {
+                kilnResetTimerDispatcher()
+                scope.cancel()
+                executor.shutdownNow()
+            }
+        }
+    }
+}
