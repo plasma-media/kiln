@@ -10,8 +10,7 @@
     "./parse": "./parse/index.ts",
     "./api": { "types": "./api/index.d.ts" },
     "./api/prelude": { "types": "./api/prelude.d.ts" },
-    "./api/css": { "types": "./api/css.d.ts" },
-    "./package.json": "./package.json"
+    "./api/css": { "types": "./api/css.d.ts" }
   },
   "dependencies": {
     "@jridgewell/gen-mapping": "0.3.13",

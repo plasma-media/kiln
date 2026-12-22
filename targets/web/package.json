@@ -5,8 +5,7 @@
   "type": "module",
   "exports": {
     "./emit/ui": "./emit/ui.ts",
-    "./emit/logic": "./emit/logic.ts",
-    "./package.json": "./package.json"
+    "./emit/logic": "./emit/logic.ts"
   },
   "dependencies": {
     "@plasma-media/kiln-core": "workspace:*"

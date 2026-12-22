@@ -7,8 +7,7 @@
     "./emit/ui": "./emit/ui.ts",
     "./emit/logic": "./emit/logic.ts",
     "./emit/styles/layout": "./emit/styles/layout.ts",
-    "./emit/styles/styles": "./emit/styles/styles.ts",
-    "./package.json": "./package.json"
+    "./emit/styles/styles": "./emit/styles/styles.ts"
   },
   "dependencies": {
     "@plasma-media/kiln-core": "workspace:*"

@@ -1,13 +1,10 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
+import { createRequire } from "node:module";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
 import type { Manifest } from "@plasma-media/kiln-core/parse";
 import type { Plugin, ResolvedConfig, ViteDevServer } from "vite";
 
-const corePkg = fileURLToPath(import.meta.resolve("@plasma-media/kiln-core/package.json"));
-const repoRoot = resolve(dirname(corePkg), "..");
-const cliBin = resolve(repoRoot, "cli", "bin", "kiln.mjs");
 const virtualEntry = "virtual:kiln/screens";
 
 function contains(root: string, file: string) {
@@ -26,6 +23,8 @@ export function kiln(options: KilnOptions): Plugin {
   let config: string;
   let out: string;
   let entry: string;
+  let cliBin: string;
+  let repoRoot: string;
   let failure: Error | undefined;
   let inputs = new Set<string>();
 
@@ -76,6 +75,17 @@ export function kiln(options: KilnOptions): Plugin {
       config = resolve(vite.root, options.config);
       out = resolve(vite.root, options.out ?? "build/kiln/dom");
       entry = resolve(out, "index.tsx");
+      let kilnPkg: string;
+      try {
+        kilnPkg = createRequire(config).resolve("@plasma-media/kiln/package.json");
+      } catch {
+        throw new Error(
+          `Kiln: пакет @plasma-media/kiln не найден от конфига ${config}. ` +
+          `Добавьте @plasma-media/kiln в зависимости приложения.`
+        );
+      }
+      cliBin = resolve(dirname(kilnPkg), "bin", "kiln.mjs");
+      repoRoot = resolve(dirname(realpathSync(kilnPkg)), "..");
     },
     buildStart() {
       if (vite.command === "build") build();
