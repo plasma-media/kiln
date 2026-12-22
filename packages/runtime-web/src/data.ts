@@ -41,9 +41,10 @@ export function withActiveKilnSignal<T>(signal: AbortSignal | null | undefined, 
   let isAsync = false;
   try {
     const result = fn();
-    if (result && (typeof result === "object" || typeof result === "function") && typeof (result as PromiseLike<unknown>).then === "function") {
+    const maybePromise = result as unknown as PromiseLike<unknown> | null;
+    if (maybePromise && (typeof maybePromise === "object" || typeof maybePromise === "function") && typeof maybePromise.then === "function") {
       isAsync = true;
-      (result as PromiseLike<unknown>).then(remove, remove);
+      maybePromise.then(remove, remove);
     }
     return result;
   } finally {
