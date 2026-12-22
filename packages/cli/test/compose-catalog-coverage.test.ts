@@ -232,6 +232,8 @@ function compile(cases: Map<string, { tsx: string; css: string }>) {
         rmSync(join(screens, `${name}.module.css`), { force: true });
       }
     }
+    // `KILN_CATALOG_OUT=<dir>` keeps the generated Kotlin, to check that all of it compiles.
+    if (process.env.KILN_CATALOG_OUT) cpSync(join(out, "compose"), process.env.KILN_CATALOG_OUT, { recursive: true });
     const kotlin = new Map<string, string>();
     for (const name of cases.keys()) {
       if (diagnosed.has(name)) continue;
