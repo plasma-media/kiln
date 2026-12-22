@@ -181,6 +181,33 @@ class KilnTimersTest {
         }
     }
 
+    /**
+     * KILN-15-R1 P2-5: владение таймерами в `For`. Каждый элемент получает свой
+     * `rememberKilnTimers`; удаление элемента снимает только его таймер, соседний продолжает
+     * работать. Без этого теста размонтирование `For` проверялось лишь регэкспом эмиссии.
+     */
+    @Test fun forItemRemovalClearsItsTimerOnly() {
+        withManualTimers { clock ->
+            val items = mutableStateOf(listOf("a", "b"))
+            var firedA = false
+            var firedB = false
+            compose.setContent {
+                KilnFor(items.value, { item, _ -> item }) { getItem, _ ->
+                    val timers = rememberKilnTimers()
+                    val item = getItem()
+                    timers.setTimeout({ if (item == "a") firedA = true else firedB = true }, 100.0)
+                    BasicText(item)
+                }
+            }
+            compose.waitForIdle()
+            compose.runOnIdle { items.value = listOf("b") }
+            compose.waitForIdle()
+            clock.tick(100)
+            assertFalse("таймер удалённого элемента не должен срабатывать", firedA)
+            assertTrue("таймер оставшегося элемента должен срабатывать", firedB)
+        }
+    }
+
     @Test fun timerCallbackErrorReachesBoundaryAndOtherTimersKeepRunning() {
         withManualTimers { clock ->
             val boundary = KilnErrorBoundaryState()
