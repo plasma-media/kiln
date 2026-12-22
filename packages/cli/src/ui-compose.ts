@@ -110,7 +110,9 @@ function whereOf(styles: ModuleStyles, node: UiNode): string {
 
 function rulesOf(styles: ModuleStyles, node: Tag): ElementRules {
   const cls = collectClassScoped(node.attributes.class, styles.css);
-  return new ElementRules(styles.css, styles.ownSheets, node.name, `${styles.file}:${node.span?.start}`,
+  // Only imported sheets can match, so the cascade need not look at the rest of the project.
+  return new ElementRules(styles.css && { ...styles.css, modules: styles.ownSheets }, styles.ownSheets, node.name,
+    `${styles.file}:${node.span?.start}`,
     cls.baseScoped, cls.conditionals, node.attributes.disabled ? [] : ["disabled"]);
 }
 
@@ -144,7 +146,12 @@ function collectClassScoped(
   return { baseScoped: [], allScoped: [], conditionals: [], hasDynamicExpr: true };
 }
 
+/** Built once per project: every module asks about the components of the others. */
+const componentMetaMaps = new WeakMap<UiModule[], Map<string, ComponentRootMeta>>();
+
 function buildComponentMetaMap(modules: UiModule[], css: CssIr | undefined): Map<string, ComponentRootMeta> {
+  const cached = componentMetaMaps.get(modules);
+  if (cached) return cached;
   const map = new Map<string, ComponentRootMeta>();
   for (const mod of modules) {
     const styles = moduleStyles(mod, css);
@@ -183,6 +190,7 @@ function buildComponentMetaMap(modules: UiModule[], css: CssIr | undefined): Map
       }
     }
   }
+  componentMetaMaps.set(modules, map);
   return map;
 }
 
