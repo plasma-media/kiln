@@ -8,7 +8,9 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -89,14 +91,15 @@ internal fun Modifier.kilnFocusTarget(focus: KilnFocus, id: String, requester: F
         onDispose(unmount)
     }
     if (focus.autoPlace) {
-        LaunchedEffect(focus, id, requester, focus.pending) {
-            val req = focus.pending
-            if (req != null && req.target == id && focus.focus != id) {
-                var attempts = 0
-                while (attempts < 10 && focus.pending == req && focus.focus != id) {
+        val request = remember(focus, id) {
+            derivedStateOf(structuralEqualityPolicy()) { focus.pending?.takeIf { it.target == id } }
+        }.value
+        if (request != null) {
+            LaunchedEffect(focus, requester, request) {
+                repeat(10) {
+                    if (focus.pending != request) return@LaunchedEffect
                     withFrameNanos { }
-                    focus.placed(req)
-                    attempts++
+                    focus.placed(request)
                 }
             }
         }

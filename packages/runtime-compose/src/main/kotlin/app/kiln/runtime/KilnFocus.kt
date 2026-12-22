@@ -205,7 +205,9 @@ class KilnFocus(
 
     fun placed(request: FocusRequest): Boolean {
         if (pending != request || !usable(request.target, true)) return false
-        request(request.target)
+        // Placement can be reported before the modifier is ready to take focus.
+        // Keep this generation until confirmation or another navigation request.
+        apply(request.target)
         return true
     }
 

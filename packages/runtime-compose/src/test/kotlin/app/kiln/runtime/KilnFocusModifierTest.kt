@@ -23,6 +23,38 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w400dp-h300dp-mdpi")
 class KilnFocusModifierTest {
+    @Test
+    fun retryingPlacementKeepsTheSameRequestAndMaterialization() {
+        val id = "card"
+        val groups = mapOf("row" to FocusGroup("home", "page", FocusKind.Shelf, listOf(id)))
+        val materialized = mutableListOf<FocusRequest>()
+        val cancelled = mutableListOf<FocusRequest>()
+        val focus = KilnFocus(
+            groups, listOf(FocusTarget(id, "row")), "home", clearFocus = {},
+            materialize = { request, _ ->
+                materialized.add(request)
+                ({ cancelled.add(request); Unit })
+            },
+        )
+        focus.request(id)
+        val pending = requireNotNull(focus.pending)
+        var requestCount = 0
+        focus.mount(id) {
+            requestCount++
+            if (requestCount == 2) focus.confirm(id)
+        }
+
+        assertEquals(true, focus.placed(pending))
+        assertEquals(pending, focus.pending)
+        assertEquals(emptyList<FocusRequest>(), cancelled)
+        assertEquals(true, focus.placed(pending))
+        assertEquals(id, focus.focus)
+        assertNull(focus.pending)
+        assertEquals(listOf(pending), materialized)
+        assertEquals(listOf(pending), cancelled)
+        assertEquals(false, focus.placed(pending))
+    }
+
     private fun frame(view: ComposeView) {
         androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
         val looper = shadowOf(Looper.getMainLooper())

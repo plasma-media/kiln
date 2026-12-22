@@ -1,7 +1,9 @@
 package app.kiln.runtime
 
+import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Color
@@ -9,6 +11,8 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFontFamilyResolver
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
@@ -23,7 +27,6 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontSynthesis
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.createFontFamilyResolver
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -81,16 +84,28 @@ internal object KilnTextStats {
 }
 
 internal class KilnTextEnvironment(
+    val context: Context,
     val fontFamily: FontFamily,
     val resolver: FontFamily.Resolver,
+    val composeResolver: FontFamily.Resolver,
     val measurer: TextMeasurer,
     val density: Density,
+    val direction: ComposeDirection,
 )
+
+internal val LocalKilnTextEnvironment = staticCompositionLocalOf<KilnTextEnvironment?> { null }
 
 @Composable
 internal fun rememberKilnTextEnvironment(): KilnTextEnvironment {
+    val inherited = LocalKilnTextEnvironment.current
     val context = LocalContext.current
     val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    val composeResolver = LocalFontFamilyResolver.current
+    if (inherited != null && inherited.context === context && inherited.density == density &&
+        inherited.direction == direction && inherited.composeResolver === composeResolver
+    ) return inherited
+
     val fontFamily = remember(context.assets) {
         FontFamily(
             Font("inter/inter_regular.ttf", context.assets, FontWeight.Normal),
@@ -100,10 +115,10 @@ internal fun rememberKilnTextEnvironment(): KilnTextEnvironment {
         )
     }
     val resolver = remember(context) { createFontFamilyResolver(context) }
-    val measurer = rememberTextMeasurer(cacheSize = 64)
-    return remember(fontFamily, resolver, measurer, density) {
+    return remember(context, fontFamily, resolver, composeResolver, density, direction) {
         KilnTextStats.environmentsCreated++
-        KilnTextEnvironment(fontFamily, resolver, measurer, density)
+        val measurer = TextMeasurer(composeResolver, density, direction, cacheSize = 64)
+        KilnTextEnvironment(context, fontFamily, resolver, composeResolver, measurer, density, direction)
     }
 }
 

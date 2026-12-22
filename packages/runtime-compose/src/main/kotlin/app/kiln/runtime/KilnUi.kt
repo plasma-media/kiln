@@ -83,21 +83,6 @@ class KilnUiFocus(
     }
     internal val actions = mutableMapOf<String, () -> Unit>()
 
-    private fun scrollToTarget(targetId: String) {
-        val reg = registry ?: return
-        val coroutines = scope ?: return
-        val zone = targets[targetId]?.zone ?: return
-        val binding = zoneBindings[zone] ?: return
-        coroutines.launch {
-            if (binding.outerListId != null && binding.outerKey != null) {
-                reg.scrollToKey(binding.outerListId, binding.outerKey)
-            }
-            if (binding.listId != null) {
-                reg.scrollToKey(binding.listId, targetId)
-            }
-        }
-    }
-
     val controller = KilnFocus(
         groups = groups,
         targets = targets,
@@ -111,7 +96,7 @@ class KilnUiFocus(
             val binding = zone?.let { zoneBindings[it] }
             if (reg != null && coroutines != null && binding != null) {
                 val job = coroutines.launch {
-                    if (binding.outerListId != null && binding.outerKey != null) {
+                    if (binding.outerListId != null && binding.outerKey != null && binding.listId !in reg.lists) {
                         reg.scrollToKey(binding.outerListId, binding.outerKey)
                         withFrameNanos { }
                     }
@@ -127,7 +112,6 @@ class KilnUiFocus(
                 ({ job.cancel() })
             } else null
         },
-        onTargetRequest = { targetId -> scrollToTarget(targetId) },
         autoPlace = registry != null,
     )
 
@@ -238,30 +222,36 @@ internal fun resolveUiStyles(
 ): Map<String, String> {
     val config = LocalConfiguration.current
     val reduced = !android.animation.ValueAnimator.areAnimatorsEnabled()
-    return buildMap {
-        for (rule in rules) {
-            if (rule.className !in classes) continue
-            if (rule.phase != phase) continue
-            if (!rule.media.all { (feature, bound) ->
+    val width = config.screenWidthDp
+    val height = config.screenHeightDp
+    val matching = remember(rules, classes, phase, width, height, reduced) {
+        rules.filter { rule ->
+            rule.className in classes && rule.phase == phase && rule.media.all { (feature, bound) ->
                 val number = bound.removeSuffix("px").toDoubleOrNull()
-                val size = if (feature.endsWith("width")) config.screenWidthDp else config.screenHeightDp
+                val size = if (feature.endsWith("width")) width else height
                 when {
                     number == null -> feature == "prefers-reduced-motion" && (bound == "reduce") == reduced
                     feature.startsWith("min-") -> size >= number
                     else -> size <= number
                 }
-            }) continue
-            val active = when (rule.state) {
-                "base" -> true
-                "leaving" -> leaving
-                "disabled" -> !leaving && disabled
-                "hover" -> !leaving && hovered && !disabled
-                "active" -> !leaving && pressed && !disabled
-                "focus" -> !leaving && focused && !disabled
-                "focus-visible" -> !leaving && focused && !disabled && focusVisible
-                else -> false
             }
-            if (active) putAll(rule.values)
+        }
+    }
+    return remember(matching, leaving, disabled, hovered, pressed, focused, focusVisible) {
+        buildMap {
+            for (rule in matching) {
+                val active = when (rule.state) {
+                    "base" -> true
+                    "leaving" -> leaving
+                    "disabled" -> !leaving && disabled
+                    "hover" -> !leaving && hovered && !disabled
+                    "active" -> !leaving && pressed && !disabled
+                    "focus" -> !leaving && focused && !disabled
+                    "focus-visible" -> !leaving && focused && !disabled && focusVisible
+                    else -> false
+                }
+                if (active) putAll(rule.values)
+            }
         }
     }
 }
@@ -319,15 +309,15 @@ fun kilnUiNode(
         hovered = hovered,
         pressed = pressed,
         focused = focused,
-        focusVisible = target == null || focusHost?.controller?.focusVisible == true,
+        focusVisible = focused && (target == null || focusHost?.controller?.focusVisible == true),
         leaving = leaving,
         phase = "normal",
     )
     val startingDecls = remember(rules, classes) {
         rules.filter { it.className in classes && it.phase == "starting" }
     }
-    val style = layoutStyle(styles, tag)
-    val paint = paintStyle(styles)
+    val style = remember(styles, tag) { layoutStyle(styles, tag) }
+    val paint = remember(styles) { paintStyle(styles) }
     val requester = remember { FocusRequester() }
     val handle = remember(requester) { KilnElementRef(requester) }
     val interactiveNode = !leaving && disabled != true

@@ -4,14 +4,18 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
 import android.view.View
+import android.view.ViewGroup
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -22,13 +26,15 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w400dp-h300dp-mdpi")
 class ShadowAndTextCacheTest {
-    private fun drawFrame(view: ComposeView, width: Int = 400, height: Int = 300) {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private fun drawFrame(view: View, width: Int = 400, height: Int = 300) {
         androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
         val looper = shadowOf(Looper.getMainLooper())
         looper.idleFor(java.time.Duration.ofMillis(32))
         looper.idle()
         view.forceLayout()
-        view.getChildAt(0)?.forceLayout()
+        (view as? ViewGroup)?.getChildAt(0)?.forceLayout()
         view.measure(
             View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
@@ -51,62 +57,64 @@ class ShadowAndTextCacheTest {
         var showCard by mutableStateOf(true)
         var recompositions = 0
 
-        Robolectric.buildActivity(ComponentActivity::class.java).use { controller ->
-            val activity = controller.setup().get()
-            val view = ComposeView(activity)
-            view.setContent {
-                recompositions++
-                val children = buildList {
-                    if (showCard) {
-                        add(
-                            LayoutNode(
-                                key = "card",
-                                style = LayoutStyle(width = LayoutLength(120.0), height = LayoutLength(80.0)),
-                                paint = KilnPaint(
-                                    background = Color.White,
-                                    shadows = listOf(KilnShadow(0f, 4f, 8f, 0f, shadowColor)),
-                                ),
-                            ),
-                        )
-                    }
+        compose.setContent {
+            SideEffect { recompositions++ }
+            val children = buildList {
+                if (showCard) {
                     add(
                         LayoutNode(
-                            key = "sibling",
-                            style = LayoutStyle(width = LayoutLength(siblingWidth), height = LayoutLength(80.0)),
-                            paint = KilnPaint(background = Color.Gray),
+                            key = "card",
+                            style = LayoutStyle(width = LayoutLength(120.0), height = LayoutLength(80.0)),
+                            paint = KilnPaint(
+                                background = Color.White,
+                                shadows = listOf(KilnShadow(0f, 4f, 8f, 0f, shadowColor)),
+                            ),
                         ),
                     )
                 }
-                KilnLayout(LayoutNode("root", style = LayoutStyle(columnGap = 12.0), children = children))
+                add(
+                    LayoutNode(
+                        key = "sibling",
+                        style = LayoutStyle(width = LayoutLength(siblingWidth), height = LayoutLength(80.0)),
+                        paint = KilnPaint(background = Color.Gray),
+                    ),
+                )
             }
-            activity.setContentView(view)
+            KilnLayout(LayoutNode("root", style = LayoutStyle(columnGap = 12.0), children = children))
+        }
+        val view = compose.activity.findViewById<View>(android.R.id.content)
+        fun drawSettledFrame() {
+            compose.waitForIdle()
             drawFrame(view)
+        }
+        drawSettledFrame()
+        compose.runOnIdle {
             assertEquals(1, KilnShadowStats.bitmapCreations)
             assertEquals(0, KilnShadowStats.bitmapRecycles)
-
-            // Recompose sibling multiple times: shadow bitmap must not be recreated.
             siblingWidth = 140.0
-            drawFrame(view)
-            siblingWidth = 100.0
-            drawFrame(view)
+        }
+
+        // Recompose the sibling twice and verify that the card keeps its shadow bitmap.
+        drawSettledFrame()
+        compose.runOnIdle { siblingWidth = 100.0 }
+        drawSettledFrame()
+        compose.runOnIdle {
             assertTrue("Expected sibling recompositions >= 3, got $recompositions", recompositions >= 3)
             assertEquals(1, KilnShadowStats.bitmapCreations)
             assertEquals(0, KilnShadowStats.bitmapRecycles)
-
-            // Changing shadow paint creates a new bitmap and recycles the old one.
             shadowColor = Color.Red
-            drawFrame(view)
+        }
+        drawSettledFrame()
+        compose.runOnIdle {
             assertEquals(2, KilnShadowStats.bitmapCreations)
             assertEquals(1, KilnShadowStats.bitmapRecycles)
-
-            // Removing the shadowed node recycles its cached bitmap.
             showCard = false
-            drawFrame(view)
+        }
+        drawSettledFrame()
+        compose.runOnIdle {
             assertEquals(2, KilnShadowStats.bitmapCreations)
             assertEquals(2, KilnShadowStats.bitmapRecycles)
         }
-        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(64))
-        shadowOf(Looper.getMainLooper()).idle()
     }
 
     @Test
@@ -182,5 +190,25 @@ class ShadowAndTextCacheTest {
         }
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(64))
         shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test
+    fun nestedLayoutsShareTextEnvironmentWithTheSameComposeLocals() {
+        KilnTextStats.reset()
+        Robolectric.buildActivity(ComponentActivity::class.java).use { controller ->
+            val activity = controller.setup().get()
+            val view = ComposeView(activity)
+            view.setContent {
+                val cards = (1..5).map { index ->
+                    LayoutNode("slot-$index", LayoutStyle(width = LayoutLength(120.0), height = LayoutLength(32.0))) {
+                        KilnLayout(LayoutNode("card-$index", text = KilnText("Card $index", size = 16f)))
+                    }
+                }
+                KilnLayout(LayoutNode("root", style = LayoutStyle(direction = FlexDirection.Column), children = cards))
+            }
+            activity.setContentView(view)
+            drawFrame(view)
+            assertEquals(1, KilnTextStats.environmentsCreated)
+        }
     }
 }

@@ -9,6 +9,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -172,6 +173,7 @@ class FocusScenarioTest {
         }
 
         private fun frame() {
+            Snapshot.sendApplyNotifications()
             val looper = shadowOf(Looper.getMainLooper())
             looper.idleFor(java.time.Duration.ofMillis(32))
             view.forceLayout()
