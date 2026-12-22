@@ -1,0 +1,1544 @@
+import type { Span } from "@plasma-media/kiln-core/ir";
+import type {
+  LogicExpr,
+  LogicFunctionDecl,
+  LogicModule,
+  LogicRecordDecl,
+  LogicStmt,
+  LogicType,
+  LogicUnionDecl,
+  TypeParam,
+} from "@plasma-media/kiln-core/logic";
+import { offsetToLineCol, type KotlinSourceMap, type KotlinSourceMapEntry } from "@plasma-media/kiln-core/logic";
+
+const KT_KEYWORDS = new Set([
+  "as", "break", "class", "continue", "do", "else", "false", "for", "fun", "if",
+  "in", "interface", "is", "null", "object", "package", "return", "super", "this",
+  "throw", "true", "try", "typealias", "typeof", "val", "var", "when", "while",
+]);
+
+export function ktIdent(name: string): string {
+  const mangled =
+    name.includes("$") || name.includes("__d")
+      ? name.replace(/__d|\$/g, m => (m === "$" ? "__d1" : "__d0"))
+      : name;
+  return KT_KEYWORDS.has(mangled) || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(mangled) ? `\`${mangled}\`` : mangled;
+}
+
+function ktSafeSuffix(name: string): string {
+  return name.replace(/[^A-Za-z0-9_]/g, "_");
+}
+
+export function kotlinPackageForModule(file: string, basePackage = "kiln.generated.logic"): string {
+  const noExt = file.replace(/\.(?:[cm]?ts|tsx)$/, "");
+  const segments = noExt
+    .split("/")
+    .filter(Boolean)
+    .map(seg => "m_" + seg.replace(/[^A-Za-z0-9_]/g, "_"));
+  return `${basePackage}.${segments.join(".")}`;
+}
+
+export function kotlinFileNameForModule(file: string): string {
+  const base = file.split("/").pop() ?? "Logic";
+  const stem = base.replace(/\.(?:[cm]?ts|tsx)$/, "").replace(/[^A-Za-z0-9_]/g, "_");
+  const pascal = stem.charAt(0).toUpperCase() + stem.slice(1);
+  return `${pascal}Logic.kt`;
+}
+
+export interface KotlinEmitResult {
+  fileName: string;
+  packageName: string;
+  code: string;
+  sourceMap: KotlinSourceMap;
+}
+
+export interface KotlinFragments {
+  imports: string[];
+  render(writer: {
+    line(text: string, span?: Span): void;
+    expression(expr: LogicExpr): string;
+    type(type: LogicType): string;
+    statement(stmt: LogicStmt, indent: string): void;
+  }): void;
+}
+
+export function emitKotlinModule(
+  mod: LogicModule,
+  options: { basePackage?: string; packageName?: string; fileName?: string; fragments?: KotlinFragments } = {},
+): KotlinEmitResult {
+  const packageName = options.packageName ?? kotlinPackageForModule(mod.file, options.basePackage);
+  const fileName = options.fileName ?? kotlinFileNameForModule(mod.file);
+
+  const lines: string[] = [];
+  const mappings: KotlinSourceMapEntry[] = [];
+  let tempCounter = 0;
+
+  const recordById = new Map<string, LogicRecordDecl>(mod.records.map(r => [r.id, r]));
+  const unionById = new Map<string, LogicUnionDecl>(mod.unions.map(u => [u.id, u]));
+  const capturedSymbols = new Set<number>();
+
+  function emitKtJsonDecoder(t: LogicType, vExpr: string, pathExpr: string): string {
+    switch (t.kind) {
+      case "string":
+        return `kilnJsonExpectString(${vExpr}, ${pathExpr})`;
+      case "number":
+        return `kilnJsonExpectNumber(${vExpr}, ${pathExpr})`;
+      case "int":
+        return `kilnJsonExpectInt(${vExpr}, ${pathExpr})`;
+      case "boolean":
+        return `kilnJsonExpectBoolean(${vExpr}, ${pathExpr})`;
+      case "null":
+        return `if (${vExpr} is KilnJsonNull) null else throw KilnJsonValidationException("expected_null:" + ${pathExpr})`;
+      case "literal":
+        if (typeof t.value === "string") return `kilnJsonExpectLiteralStr(${vExpr}, ${escapeString(t.value)}, ${pathExpr})`;
+        if (typeof t.value === "number") return `kilnJsonExpectLiteralNum(${vExpr}, ${formatDoubleLiteral(t.value)}, ${pathExpr})`;
+        return `kilnJsonExpectLiteralBool(${vExpr}, ${t.value ? "true" : "false"}, ${pathExpr})`;
+      case "literalUnion": {
+        const tmp = `__jlu_${++tempCounter}`;
+        if (t.base === "string") {
+          const allowed = t.values.map(v => escapeString(String(v))).join(", ");
+          return `run { val ${tmp} = kilnJsonExpectString(${vExpr}, ${pathExpr}); if (${tmp} !in setOf(${allowed})) throw KilnJsonValidationException("expected_literal:" + ${pathExpr}); ${tmp} }`;
+        }
+        if (t.base === "number") {
+          const allowed = t.values.map(v => formatDoubleLiteral(Number(v))).join(", ");
+          return `run { val ${tmp} = kilnJsonExpectNumber(${vExpr}, ${pathExpr}); if (${tmp} !in setOf(${allowed})) throw KilnJsonValidationException("expected_literal:" + ${pathExpr}); ${tmp} }`;
+        }
+        return `kilnJsonExpectBoolean(${vExpr}, ${pathExpr})`;
+      }
+      case "nullable": {
+        const tmp = `__jn_${++tempCounter}`;
+        return `run { val ${tmp} = ${vExpr}; if (${tmp} is KilnJsonNull) null else ${emitKtJsonDecoder(t.inner, tmp, pathExpr)} }`;
+      }
+      case "array": {
+        const elVar = `__je_${++tempCounter}`;
+        const pVar = `__jp_${++tempCounter}`;
+        return `kilnJsonExpectArray(${vExpr}, ${pathExpr}) { ${elVar}, ${pVar} -> ${emitKtJsonDecoder(t.element, elVar, pVar)} }`;
+      }
+      case "dict": {
+        const elVar = `__jd_${++tempCounter}`;
+        const pVar = `__jp_${++tempCounter}`;
+        return `kilnJsonExpectDict(${vExpr}, ${pathExpr}) { ${elVar}, ${pVar} -> ${emitKtJsonDecoder(t.value, elVar, pVar)} }`;
+      }
+      case "record": {
+        const rec = recordById.get(t.id);
+        const fields = rec?.fields ?? t.fields;
+        const objVar = `__jo_${++tempCounter}`;
+        const args = fields.map(f => {
+          const fPath = `(${pathExpr} + ${escapeString("." + f.name)})`;
+          if (f.optional) {
+            const fTmp = `__jf_${++tempCounter}`;
+            const innerTy = f.type.kind === "nullable" ? f.type.inner : f.type;
+            return `${ktIdent(f.name)} = run { val ${fTmp} = ${objVar}[${escapeString(f.name)}]; if (${fTmp} == null || ${fTmp} is KilnJsonNull) null else ${emitKtJsonDecoder(innerTy, fTmp, fPath)} }`;
+          }
+          const rawField = `kilnJsonExpectField(${objVar}, ${escapeString(f.name)}, ${fPath})`;
+          return `${ktIdent(f.name)} = ${emitKtJsonDecoder(f.type, rawField, fPath)}`;
+        });
+        return `run { val ${objVar} = kilnJsonExpectObject(${vExpr}, ${pathExpr}); ${ktIdent(t.name)}(${args.join(", ")}) }`;
+      }
+      case "union": {
+        const u = unionById.get(t.id);
+        if (!u) return `throw KilnJsonValidationException("unknown_variant:" + ${pathExpr})`;
+        const objVar = `__ju_${++tempCounter}`;
+        const tagVar = `__jt_${++tempCounter}`;
+        const discPath = `(${pathExpr} + ${escapeString("." + u.discriminant)})`;
+        const firstTag = u.variants[0]?.tagValue;
+        const tagExtract =
+          typeof firstTag === "string"
+            ? `kilnJsonExpectString(kilnJsonExpectField(${objVar}, ${escapeString(u.discriminant)}, ${discPath}), ${discPath})`
+            : typeof firstTag === "number"
+              ? `kilnJsonExpectNumber(kilnJsonExpectField(${objVar}, ${escapeString(u.discriminant)}, ${discPath}), ${discPath})`
+              : `kilnJsonExpectBoolean(kilnJsonExpectField(${objVar}, ${escapeString(u.discriminant)}, ${discPath}), ${discPath})`;
+        const branches = u.variants.map(v => {
+          const vLit =
+            typeof v.tagValue === "string"
+              ? escapeString(v.tagValue)
+              : typeof v.tagValue === "number"
+                ? formatDoubleLiteral(v.tagValue)
+                : v.tagValue ? "true" : "false";
+          const rec = recordById.get(v.recordId);
+          const recTy: LogicType = { kind: "record", id: v.recordId, name: v.recordName, typeArgs: t.typeArgs, fields: rec?.fields ?? [] };
+          return `${vLit} -> ${emitKtJsonDecoder(recTy, vExpr, pathExpr)}`;
+        });
+        return `run { val ${objVar} = kilnJsonExpectObject(${vExpr}, ${pathExpr}); val ${tagVar} = ${tagExtract}; when (${tagVar}) { ${branches.join("; ")}; else -> throw KilnJsonValidationException("unknown_variant:" + ${discPath}) } }`;
+      }
+      default:
+        return `throw KilnJsonValidationException("unsupported_type:" + ${pathExpr})`;
+    }
+  }
+
+  function emitKtJsonEncoder(t: LogicType, vExpr: string): string {
+    switch (t.kind) {
+      case "string":
+      case "number":
+      case "int":
+      case "boolean":
+      case "null":
+      case "literal":
+      case "literalUnion":
+        return `kilnJsonEncodePrimitive(${vExpr})`;
+      case "nullable": {
+        const tmp = `__jen_${++tempCounter}`;
+        return `run { val ${tmp} = ${vExpr}; if (${tmp} == null) "null" else ${emitKtJsonEncoder(t.inner, tmp)} }`;
+      }
+      case "array": {
+        const elVar = `__jea_${++tempCounter}`;
+        return `("[" + (${vExpr}).joinToString(",") { ${elVar} -> ${emitKtJsonEncoder(t.element, elVar)} } + "]")`;
+      }
+      case "dict": {
+        const kvVar = `__jed_${++tempCounter}`;
+        return `("{" + (${vExpr}).entries.joinToString(",") { ${kvVar} -> kilnJsonQuoteString(${kvVar}.key) + ":" + ${emitKtJsonEncoder(t.value, `${kvVar}.value`)} } + "}")`;
+      }
+      case "record": {
+        const rec = recordById.get(t.id);
+        const order = rec?.declFieldOrder ?? t.fields.map(f => f.name);
+        const fieldMap = new Map((rec?.fields ?? t.fields).map(f => [f.name, f]));
+        const tmp = `__jer_${++tempCounter}`;
+        const parts = order.map(name => {
+          const f = fieldMap.get(name)!;
+          return `${escapeString(`"${name}":`)} + ${emitKtJsonEncoder(f.type, `${tmp}.${ktIdent(name)}`)}`;
+        });
+        return `run { val ${tmp} = ${vExpr}; "{" + listOf(${parts.join(", ")}).joinToString(",") + "}" }`;
+      }
+      case "union": {
+        const u = unionById.get(t.id);
+        if (!u) return `"null"`;
+        const tmp = `__jeu_${++tempCounter}`;
+        const branches = u.variants.map(v => {
+          const rec = recordById.get(v.recordId);
+          const recTy: LogicType = { kind: "record", id: v.recordId, name: v.recordName, typeArgs: t.typeArgs, fields: rec?.fields ?? [] };
+          return `is ${ktIdent(v.recordName)} -> ${emitKtJsonEncoder(recTy, tmp)}`;
+        });
+        return `run { val ${tmp} = ${vExpr}; when (${tmp}) { ${branches.join("; ")} } }`;
+      }
+      default:
+        return `kilnJsonEncodePrimitive(${vExpr})`;
+    }
+  }
+  for (const sc of mod.scopes) {
+    for (const symId of sc.captures) capturedSymbols.add(symId);
+  }
+
+  const authoredSpans: Span[] = [];
+
+  function marked(text: string, span: Span): string {
+    const index = authoredSpans.push(span) - 1;
+    return `\u0001+${index}\u0002${text}\u0001-${index}\u0002`;
+  }
+
+  function pushLine(text: string, span?: { file: string; start: number; end?: number }): void {
+    if (options.fragments && span?.end !== undefined) {
+      const start = text.search(/\S/);
+      if (start >= 0) text = text.slice(0, start) + marked(text.slice(start), { ...span, end: span.end });
+    } else if (span) {
+      const { line, column } = offsetToLineCol(mod.lineStarts, span.start);
+      mappings.push({ kotlinLine: lines.length + 1, sourceFile: span.file, sourceLine: line, sourceColumn: column });
+    }
+    lines.push(text);
+  }
+
+  function finishCode(): string {
+    const code = lines.join("\n") + "\n";
+    if (!options.fragments) return code;
+    let row = 1;
+    let col = 1;
+    let cursor = 0;
+    const open = new Map<number, { line: number; column: number }>();
+    return code.replace(/\u0001([+-])(\d+)\u0002/g, (token, side: string, id: string, offset: number) => {
+      const segment = code.slice(cursor, offset).split("\n");
+      row += segment.length - 1;
+      col = (segment.length > 1 ? 1 : col) + segment.at(-1)!.length;
+      cursor = offset + token.length;
+      const index = Number(id);
+      if (side === "+") open.set(index, { line: row, column: col });
+      else {
+        const start = open.get(index)!;
+        open.delete(index);
+        const source = authoredSpans[index];
+        const { line, column } = offsetToLineCol(mod.lineStarts, source.start);
+        mappings.push({ kotlinLine: start.line, kotlinColumn: start.column, kotlinEndLine: row, kotlinEndColumn: col,
+          sourceFile: source.file, sourceLine: line, sourceColumn: column, sourceEnd: source.end });
+      }
+      return "";
+    });
+  }
+
+  function emitType(t: LogicType, inPromise = false): string {
+    switch (t.kind) {
+      case "number":
+        return "Double";
+      case "int":
+        return "Int";
+      case "string":
+        return "String";
+      case "boolean":
+        return "Boolean";
+      case "void":
+        return "Unit";
+      case "never":
+        return "Nothing";
+      case "null":
+        return "Any?";
+      case "queryKeyPart":
+      case "unknown":
+        return "Any?";
+      case "error":
+        return "KilnError";
+      case "abortSignal":
+        return "KilnAbortSignal";
+      case "abortController":
+        return "KilnAbortController";
+      case "literal":
+        if (typeof t.value === "string") return "String";
+        if (typeof t.value === "number") return "Double";
+        return "Boolean";
+      case "literalUnion":
+        if (t.base === "string") return "String";
+        if (t.base === "number") return "Double";
+        return "Boolean";
+      case "nullable": {
+        const inner = emitType(t.inner);
+        return inner.endsWith("?") ? inner : inner.includes("->") ? `(${inner})?` : `${inner}?`;
+      }
+      case "array":
+        return `MutableList<${emitType(t.element)}>`;
+      case "tuple":
+        if (t.elements.length === 2) return `Pair<${emitType(t.elements[0])}, ${emitType(t.elements[1])}>`;
+        if (t.elements.length === 3) return `Triple<${emitType(t.elements[0])}, ${emitType(t.elements[1])}, ${emitType(t.elements[2])}>`;
+        return `MutableList<Any?>`;
+      case "dict":
+        return `LinkedHashMap<String, ${emitType(t.value)}>`;
+      case "map":
+        return `LinkedHashMap<${emitType(t.key)}, ${emitType(t.value)}>`;
+      case "set":
+        return `LinkedHashSet<${emitType(t.element)}>`;
+      case "settledResult":
+        return `KilnSettledResult<${emitType(t.value)}>`;
+      case "jsonResult":
+        return `KilnJsonResult<${emitType(t.value)}>`;
+      case "promise":
+        return inPromise ? emitType(t.value) : `kotlinx.coroutines.Deferred<${emitType(t.value)}>`;
+      case "typeParam":
+        return t.name;
+      case "record":
+        return t.typeArgs.length > 0
+          ? `${ktIdent(t.name)}<${t.typeArgs.map(a => emitType(a)).join(", ")}>`
+          : ktIdent(t.name);
+      case "union":
+        return t.typeArgs.length > 0
+          ? `${ktIdent(t.name)}<${t.typeArgs.map(a => emitType(a)).join(", ")}>`
+          : ktIdent(t.name);
+      case "function": {
+        const params = t.params.map(p => emitType(p.type)).join(", ");
+        const ret = emitType(t.returnType);
+        return `${t.async ? "suspend " : ""}(${params}) -> ${ret}`;
+      }
+    }
+  }
+
+  function emitTypeParams(tps: TypeParam[]): string {
+    if (!tps.length) return "";
+    return (
+      "<" +
+      tps
+        .map(tp => (tp.constraint ? `${tp.name} : ${emitType(tp.constraint)}` : tp.name))
+        .join(", ") +
+      ">"
+    );
+  }
+
+  function escapeString(s: string): string {
+    let out = '"';
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (ch === "\\") out += "\\\\";
+      else if (ch === '"') out += '\\"';
+      else if (ch === "$") out += "\\$";
+      else if (ch === "\n") out += "\\n";
+      else if (ch === "\r") out += "\\r";
+      else if (ch === "\t") out += "\\t";
+      else if (options.fragments && (ch === "\u0001" || ch === "\u0002")) out += ch === "\u0001" ? "\\u0001" : "\\u0002";
+      else out += ch;
+    }
+    return out + '"';
+  }
+
+  function formatDoubleLiteral(v: number): string {
+    if (Number.isNaN(v)) return "Double.NaN";
+    if (v === Number.POSITIVE_INFINITY) return "Double.POSITIVE_INFINITY";
+    if (v === Number.NEGATIVE_INFINITY) return "Double.NEGATIVE_INFINITY";
+    if (Object.is(v, -0)) return "(-0.0)";
+    const s = String(v);
+    if (!s.includes(".") && !s.includes("e") && !s.includes("E")) return `${s}.0`;
+    return s;
+  }
+
+  function hasDeferredPromise(stmts: LogicStmt[]): boolean {
+    let found = false;
+    function walkExpr(e: LogicExpr, insideAwait: boolean): void {
+      if (found) return;
+      if (e.kind === "await") {
+        // Direct await on a call does not need Deferred
+        if (e.expr.kind === "call") {
+          walkExpr(e.expr.callee, false);
+          e.expr.args.forEach(a => walkExpr(a, false));
+          return;
+        }
+        walkExpr(e.expr, true);
+        return;
+      }
+      if (!insideAwait && e.kind === "call" && e.type.kind === "promise") {
+        found = true;
+        return;
+      }
+      switch (e.kind) {
+        case "binary":
+        case "logical":
+        case "nullish":
+        case "assign":
+          walkExpr("left" in e ? e.left : e.target, false);
+          walkExpr("right" in e ? e.right : e.value, false);
+          break;
+        case "unary":
+        case "update":
+          walkExpr(e.operand, false);
+          break;
+        case "conditional":
+          walkExpr(e.condition, false);
+          walkExpr(e.whenTrue, false);
+          walkExpr(e.whenFalse, false);
+          break;
+        case "call":
+          walkExpr(e.callee, false);
+          e.args.forEach(a => walkExpr(a, false));
+          break;
+        case "methodCall":
+          walkExpr(e.object, false);
+          e.args.forEach(a => walkExpr(a, false));
+          break;
+        case "member":
+          walkExpr(e.object, false);
+          break;
+        case "index":
+          walkExpr(e.object, false);
+          walkExpr(e.index, false);
+          break;
+        case "objectLiteral":
+          if (e.spread) walkExpr(e.spread, false);
+          e.fields.forEach(f => walkExpr(f.value, false));
+          break;
+        case "arrayLiteral":
+          e.elements.forEach(el => walkExpr(el.value, false));
+          break;
+        case "tupleLiteral":
+          e.elements.forEach(el => walkExpr(el, false));
+          break;
+        case "spread":
+          walkExpr(e.expr, false);
+          break;
+        case "template":
+          e.expressions.forEach(ex => walkExpr(ex, false));
+          break;
+        case "newError":
+          walkExpr(e.message, false);
+          break;
+        default:
+          break;
+      }
+    }
+    function walkStmt(s: LogicStmt): void {
+      if (found) return;
+      switch (s.kind) {
+        case "block":
+          s.statements.forEach(walkStmt);
+          break;
+        case "varDecl":
+          walkExpr(s.init, false);
+          break;
+        case "expr":
+          walkExpr(s.expr, false);
+          break;
+        case "return":
+          if (s.value) walkExpr(s.value, false);
+          break;
+        case "if":
+          walkExpr(s.condition, false);
+          walkStmt(s.thenBranch);
+          if (s.elseBranch) walkStmt(s.elseBranch);
+          break;
+        case "switch":
+          walkExpr(s.discriminant, false);
+          s.cases.forEach(c => c.statements.forEach(walkStmt));
+          break;
+        case "while":
+          walkExpr(s.condition, false);
+          walkStmt(s.body);
+          break;
+        case "for":
+          if (s.init) walkStmt(s.init);
+          if (s.condition) walkExpr(s.condition, false);
+          if (s.update) walkExpr(s.update, false);
+          walkStmt(s.body);
+          break;
+        case "forOf":
+          walkExpr(s.iterable, false);
+          walkStmt(s.body);
+          break;
+        case "try":
+          s.tryBlock.forEach(walkStmt);
+          s.catchClause?.body.forEach(walkStmt);
+          s.finallyBlock?.forEach(walkStmt);
+          break;
+        case "throw":
+          walkExpr(s.value, false);
+          break;
+        default:
+          break;
+      }
+    }
+    stmts.forEach(walkStmt);
+    return found;
+  }
+
+  interface EmitCtx {
+    renames: ReadonlyMap<number, string>;
+    inCoroutineScope: boolean;
+    directAwait?: boolean;
+    returnLabel?: string;
+    expectedReturnType?: LogicType;
+    /** KILN-15-R1: аргумент-лямбда с ожидаемым `Any?` (createEffect apply). */
+    expectAnyReturn?: boolean;
+    /** Метка лямбды, где голый `return` обязан вернуться как `null` (см. `expectAnyReturn`). */
+    applyLabel?: string;
+  }
+
+  function coerceIntToNumber(expr: LogicExpr, expected: LogicType | undefined, rendered: string): string {
+    if (!expected) return rendered;
+    const expBase = expected.kind === "nullable" ? expected.inner : expected;
+    if (expr.type.kind === "int" && expBase.kind === "number") {
+      return `kilnIntToNumber(${rendered})`;
+    }
+    return rendered;
+  }
+
+  function emitExpr(e: LogicExpr, ctx: EmitCtx): string {
+    const code = emitExprCode(e, ctx);
+    return options.fragments ? marked(code, e.span) : code;
+  }
+
+  function emitExprCode(e: LogicExpr, ctx: EmitCtx): string {
+    switch (e.kind) {
+      case "numberLiteral":
+        return formatDoubleLiteral(e.value);
+      case "stringLiteral":
+        return escapeString(e.value);
+      case "booleanLiteral":
+        return e.value ? "true" : "false";
+      case "nullLiteral":
+        return "null";
+      case "ident": {
+        const renamed = e.symbolId !== undefined ? ctx.renames.get(e.symbolId) : undefined;
+        const base = renamed ?? ktIdent(e.name);
+        if (e.narrowedRecordId) {
+          if (e.narrowedRecordId === "KilnSettledFulfilled") {
+            const declType = e.symbolId !== undefined ? mod.symbols[e.symbolId]?.type : undefined;
+            const settledType = e.type.kind === "settledResult" ? e.type : declType?.kind === "settledResult" ? declType : undefined;
+            const valTy = settledType ? emitType(settledType.value) : "Any?";
+            return `(${base} as KilnSettledFulfilled<${valTy}>)`;
+          }
+          if (e.narrowedRecordId === "KilnSettledRejected") {
+            return `(${base} as KilnSettledRejected)`;
+          }
+          if (e.narrowedRecordId === "KilnJsonOk") {
+            const declType = e.symbolId !== undefined ? mod.symbols[e.symbolId]?.type : undefined;
+            const jsonType = e.type.kind === "jsonResult" ? e.type : declType?.kind === "jsonResult" ? declType : undefined;
+            const valTy = jsonType ? emitType(jsonType.value) : "Any?";
+            return `(${base} as KilnJsonOk<${valTy}>)`;
+          }
+          if (e.narrowedRecordId === "KilnJsonErr") {
+            return `(${base} as KilnJsonErr)`;
+          }
+          const declared = e.symbolId === undefined ? undefined : mod.symbols[e.symbolId]?.type;
+          const union = declared?.kind === "nullable" ? declared.inner : declared;
+          if (union?.kind === "union" && union.id === "KilnInvokeResult") {
+            const variants: Record<string, string> = {
+              KilnInvokeResult__ok: `KilnInvokeResult_ok<${emitType(union.typeArgs[0])}>`,
+              KilnInvokeResult__error: `KilnInvokeResult_error<${emitType(union.typeArgs[1])}>`,
+              "KilnInvokeResult__bridge-error": "KilnInvokeResult_bridge_error",
+            };
+            const variant = variants[e.narrowedRecordId];
+            if (variant) return `(${base} as ${variant})`;
+          }
+          const rec = recordById.get(e.narrowedRecordId);
+          if (rec) return `(${base} as ${ktIdent(rec.name)})`;
+        }
+        return base;
+      }
+      case "unary": {
+        const opd = emitExpr(e.operand, ctx);
+        if (e.op === "!") return `(!(${opd}))`;
+        if (e.op === "-") return e.isIntOp ? `kilnIntNeg(${opd})` : `(-(${opd}))`;
+        return `(${opd})`;
+      }
+      case "binary": {
+        const l = emitExpr(e.left, ctx);
+        const r = emitExpr(e.right, ctx);
+        if (e.isIntOp) {
+          switch (e.op) {
+            case "+": return `kilnIntAdd(${l}, ${r})`;
+            case "-": return `kilnIntSub(${l}, ${r})`;
+            case "*": return `kilnIntMul(${l}, ${r})`;
+            case "/": return `kilnIntDiv(${l}, ${r})`;
+            case "%": return `kilnIntMod(${l}, ${r})`;
+            case "===": return `(${l} == ${r})`;
+            case "!==": return `(${l} != ${r})`;
+            default: return `(${l} ${e.op} ${r})`;
+          }
+        }
+        if ((e.op === "/" || e.op === "%") && e.left.type.kind === "int" && e.right.type.kind === "int") {
+          return `(kilnIntToNumber(${l}) ${e.op} kilnIntToNumber(${r}))`;
+        }
+        if (e.op === "===" || e.op === "!==") {
+          const isNullCheck = e.left.kind === "nullLiteral" || e.right.kind === "nullLiteral";
+          const samePrim =
+            (e.left.type.kind === "number" && e.right.type.kind === "number") ||
+            (e.left.type.kind === "string" && e.right.type.kind === "string") ||
+            (e.left.type.kind === "boolean" && e.right.type.kind === "boolean") ||
+            (e.left.type.kind === "int" && e.right.type.kind === "int");
+          if (isNullCheck || samePrim) {
+            return e.op === "===" ? `(${l} == ${r})` : `(${l} != ${r})`;
+          }
+          return e.op === "===" ? `kilnStrictEq(${l}, ${r})` : `kilnStrictNeq(${l}, ${r})`;
+        }
+        return `(${l} ${e.op} ${r})`;
+      }
+      case "logical": {
+        const l = emitExpr(e.left, ctx);
+        const r = emitExpr(e.right, ctx);
+        return `(${l} ${e.op} ${r})`;
+      }
+      case "nullish": {
+        const l = emitExpr(e.left, ctx);
+        const r = emitExpr(e.right, ctx);
+        return `(${l} ?: ${r})`;
+      }
+      case "conditional": {
+        const c = emitExpr(e.condition, ctx);
+        const t = emitExpr(e.whenTrue, ctx);
+        const f = emitExpr(e.whenFalse, ctx);
+        return `(if (${c}) (${t}) else (${f}))`;
+      }
+      case "assign": {
+        const tgt = emitExpr(e.target, ctx);
+        const val = emitExpr(e.value, ctx);
+        if (e.isIntOp && e.op !== "=") {
+          const fn = e.op === "+=" ? "kilnIntAdd" : e.op === "-=" ? "kilnIntSub" : e.op === "*=" ? "kilnIntMul" : e.op === "/=" ? "kilnIntDiv" : "kilnIntMod";
+          return `${tgt} = ${fn}(${tgt}, ${val})`;
+        }
+        return `${tgt} ${e.op} ${val}`;
+      }
+      case "update": {
+        const opd = emitExpr(e.operand, ctx);
+        if (e.isIntOp) {
+          const fn = e.op === "++" ? "kilnIntAdd" : "kilnIntSub";
+          if (e.prefix) return `run { ${opd} = ${fn}(${opd}, 1); ${opd} }`;
+          return `run { val __prev = ${opd}; ${opd} = ${fn}(${opd}, 1); __prev }`;
+        }
+        if (e.prefix) return `run { ${opd} = ${opd} ${e.op === "++" ? "+" : "-"} 1.0; ${opd} }`;
+        return `run { val __prev = ${opd}; ${opd} = ${opd} ${e.op === "++" ? "+" : "-"} 1.0; __prev }`;
+      }
+      case "await": {
+        if (e.expr.kind === "call") {
+          const callStr = emitExpr(e.expr, { ...ctx, directAwait: true });
+          if (!e.expr.builtin) {
+            const tmp = `__aw_${++tempCounter}`;
+            return `run { val ${tmp} = ${callStr}; kotlinx.coroutines.yield(); ${tmp} }`;
+          }
+          return callStr;
+        }
+        return `${emitExpr(e.expr, ctx)}.await()`;
+      }
+      case "call": {
+        // KILN-15-R1: `apply: (T) -> Any?` у kilnUi_createEffect — голый `return;` внутри
+        // такой лямбды обязан эмититься как `return@… null` (иначе «return type mismatch»).
+        const isCreateEffect =
+          e.callee.kind === "ident" &&
+          (e.callee.name === "kilnUi_createEffect" || e.callee.name === "createEffect");
+        const args = e.args.map((a, i) =>
+          emitExpr(a, { ...ctx, directAwait: false, expectAnyReturn: isCreateEffect && i === 1 }),
+        );
+        const callStr = (() => {
+          if (e.builtin) {
+            switch (e.builtin) {
+              case "int": return `kilnInt(${args.join(", ")})`;
+              case "intAdd": return `kilnIntAdd(${args.join(", ")})`;
+              case "intSub": return `kilnIntSub(${args.join(", ")})`;
+              case "intMul": return `kilnIntMul(${args.join(", ")})`;
+              case "intDiv": return `kilnIntDiv(${args.join(", ")})`;
+              case "intMod": return `kilnIntMod(${args.join(", ")})`;
+              case "intNeg": return `kilnIntNeg(${args.join(", ")})`;
+              case "intToNumber": return `kilnIntToNumber(${args.join(", ")})`;
+              case "now": return `kilnNow()`;
+              case "monotonicNow": return `kilnMonotonicNow()`;
+              case "delay": return `kilnDelay(${args.join(", ")})`;
+              case "setTimeout":
+              case "setInterval": {
+                const msArg = args.length > 1 ? `, ${args[1]}` : "";
+                return options.fragments
+                  ? `__kiln_timers.${e.builtin}(${args[0]}${msArg})`
+                  : `kiln${e.builtin === "setTimeout" ? "SetTimeout" : "SetInterval"}(${args[0]}${msArg})`;
+              }
+              case "clearTimeout":
+              case "clearInterval":
+                return options.fragments
+                  ? `__kiln_timers.clear(${args.join(", ")})`
+                  : `kilnClearTimer(${args.join(", ")})`;
+              case "withAbort": return `kilnWithAbort(${args.join(", ")})`;
+              case "withScopeAbort": return `kilnWithScopeAbort(${args.join(", ")})`;
+              case "errorMessage": return `kilnErrorMessage(${args.join(", ")})`;
+              case "arrayFrom": return `(${args[0]}).toMutableList()`;
+              case "numberIsNaN": return `kilnNumberIsNaN(${args[0]})`;
+              case "numberIsFinite": return `kilnNumberIsFinite(${args[0]})`;
+              case "numberIsInteger": return `kilnNumberIsInteger(${args[0]})`;
+              case "parseInt": return `kilnParseInt(${args.join(", ")})`;
+              case "parseFloat": return `kilnParseFloat(${args[0]})`;
+              case "mathFloor": return `kilnMathFloor(${args[0]})`;
+              case "mathCeil": return `kilnMathCeil(${args[0]})`;
+              case "mathRound": return `kilnMathRound(${args[0]})`;
+              case "mathAbs": return `kilnMathAbs(${args[0]})`;
+              case "mathTrunc": return `kilnMathTrunc(${args[0]})`;
+              case "mathSign": return `kilnMathSign(${args[0]})`;
+              case "mathSqrt": return `kilnMathSqrt(${args[0]})`;
+              case "mathPow": return `kilnMathPow(${args[0]}, ${args[1]})`;
+              case "mathLog": return `kilnMathLog(${args[0]})`;
+              case "mathExp": return `kilnMathExp(${args[0]})`;
+              case "mathClz32": return `kilnMathClz32(${args[0]})`;
+              case "mathMin": return `kilnMathMin(${args.join(", ")})`;
+              case "mathMax": return `kilnMathMax(${args.join(", ")})`;
+              case "stringFrom": return `kilnToString(${args[0]})`;
+              case "objectKeys": {
+                const a0 = e.args[0];
+                const a0Ty = a0 ? (a0.type.kind === "nullable" ? a0.type.inner : a0.type) : undefined;
+                if (a0Ty?.kind === "dict") return `(${args[0]}).keys.toMutableList()`;
+                if (a0Ty?.kind === "record") {
+                  const rec = recordById.get(a0Ty.id);
+                  const order = rec?.declFieldOrder ?? a0Ty.fields.map(f => f.name);
+                  return `mutableListOf<String>(${order.map(k => escapeString(k)).join(", ")})`;
+                }
+                return `mutableListOf<String>()`;
+              }
+              case "objectValues": {
+                const a0 = e.args[0];
+                const a0Ty = a0 ? (a0.type.kind === "nullable" ? a0.type.inner : a0.type) : undefined;
+                if (a0Ty?.kind === "dict") return `(${args[0]}).values.toMutableList()`;
+                if (a0Ty?.kind === "record") {
+                  const rec = recordById.get(a0Ty.id);
+                  const order = rec?.declFieldOrder ?? a0Ty.fields.map(f => f.name);
+                  const elemTy = e.type.kind === "array" ? emitType(e.type.element) : "Any?";
+                  const tmp = `__ov_${++tempCounter}`;
+                  const vals = order.map(k => `${tmp}.${ktIdent(k)}`).join(", ");
+                  return `run { val ${tmp} = ${args[0]}; mutableListOf<${elemTy}>(${vals}) }`;
+                }
+                return `mutableListOf<Any?>()`;
+              }
+              case "objectEntries": {
+                const a0 = e.args[0];
+                const a0Ty = a0 ? (a0.type.kind === "nullable" ? a0.type.inner : a0.type) : undefined;
+                if (a0Ty?.kind === "dict") return `(${args[0]}).entries.map { Pair(it.key, it.value) }.toMutableList()`;
+                if (a0Ty?.kind === "record") {
+                  const rec = recordById.get(a0Ty.id);
+                  const order = rec?.declFieldOrder ?? a0Ty.fields.map(f => f.name);
+                  const tmp = `__oe_${++tempCounter}`;
+                  const pairs = order.map(k => `Pair(${escapeString(k)}, ${tmp}.${ktIdent(k)})`).join(", ");
+                  return `run { val ${tmp} = ${args[0]}; mutableListOf(${pairs}) }`;
+                }
+                return `mutableListOf()`;
+              }
+              case "objectFromEntries":
+                return `kilnObjectFromEntries(${args[0]})`;
+              case "newQueryClient": return "KilnQueryClient()";
+              case "queryOptions": case "infiniteQueryOptions": case "mutationOptions":
+                return `${e.builtin}(${args[0]})`;
+              case "queryMethod": {
+                const client = emitExpr(e.callee, { ...ctx, directAwait: false });
+                const typeArgs = e.typeArgs.length ? `<${e.typeArgs.map(t => emitType(t)).join(", ")}>` : "";
+                return `${client}.${e.method}${typeArgs}(${args.join(", ")})`;
+              }
+              case "invoke":
+                return `kilnInvoke(${args[0]}, { ${emitKtJsonEncoder(e.typeArgs[0], args[1])} }, { __jv -> ${emitKtJsonDecoder(e.typeArgs[1], "__jv", '"$"')} }, { __jv -> ${emitKtJsonDecoder(e.typeArgs[2], "__jv", '"$"')} })`;
+              case "fetch": {
+                if (e.args.length < 2) return `kilnFetch(${args[0]})`;
+                const initExpr = e.args[1];
+                const initNullable = initExpr.type.kind === "nullable";
+                const initTy = initExpr.type.kind === "nullable" ? initExpr.type.inner : initExpr.type;
+                if (initTy.kind === "record" && initTy.id !== "KilnFetchInit") {
+                  const tmp = `__fi_${++tempCounter}`;
+                  const fieldNames = new Set(initTy.fields.map(f => f.name));
+                  const parts: string[] = [];
+                  if (fieldNames.has("method")) parts.push(`method = ${tmp}.method`);
+                  if (fieldNames.has("headers")) {
+                    const hField = initTy.fields.find(f => f.name === "headers")!;
+                    const hNullable = hField.type.kind === "nullable";
+                    const hTy = hField.type.kind === "nullable" ? hField.type.inner : hField.type;
+                    if (hTy.kind === "record") {
+                      const hTmp = `__fh_${++tempCounter}`;
+                      const pairs = hTy.fields.map(f => `${escapeString(f.name)} to ${hTmp}.${ktIdent(f.name)}`).join(", ");
+                      const mapExpr = hNullable
+                        ? `${tmp}.headers?.let { ${hTmp} -> linkedMapOf<String, String>(${pairs}) }`
+                        : `run { val ${hTmp} = ${tmp}.headers; linkedMapOf<String, String>(${pairs}) }`;
+                      parts.push(`headers = ${mapExpr}`);
+                    } else {
+                      parts.push(`headers = ${tmp}.headers`);
+                    }
+                  }
+                  if (fieldNames.has("body")) parts.push(`body = ${tmp}.body`);
+                  const convert = initNullable
+                    ? `(${args[1]})?.let { ${tmp} -> KilnFetchInit(${parts.join(", ")}) }`
+                    : `run { val ${tmp} = ${args[1]}; KilnFetchInit(${parts.join(", ")}) }`;
+                  return `kilnFetch(${args[0]}, ${convert})`;
+                }
+                return `kilnFetch(${args.join(", ")})`;
+              }
+              case "fetchText":
+                return `${args[0]}.text()`;
+              case "fetchJson":
+                return `kilnFetchJson(${args[0]}) { __jv -> ${emitKtJsonDecoder(e.typeArgs[0], "__jv", '"$"')} }`;
+              case "jsonDecode": {
+                const targetTy = e.typeArgs[0] ?? (e.type.kind === "jsonResult" ? e.type.value : { kind: "unknown" as const });
+                return `kilnJsonDecode(${args[0]}) { __jv -> ${emitKtJsonDecoder(targetTy, "__jv", '"$"')} }`;
+              }
+              case "jsonEncode": {
+                const targetTy = e.typeArgs[0] ?? e.args[0]?.type ?? { kind: "unknown" as const };
+                return emitKtJsonEncoder(targetTy, args[0]);
+              }
+              case "promiseAll":
+              case "promiseRace":
+              case "promiseAllSettled": {
+                const ktFn =
+                  e.builtin === "promiseAll"
+                    ? "kilnPromiseAll"
+                    : e.builtin === "promiseRace"
+                      ? "kilnPromiseRace"
+                      : "kilnPromiseAllSettled";
+                const arg0 = e.args[0];
+                const taskElemType = (() => {
+                  if (e.builtin === "promiseAll" && e.type.kind === "promise" && e.type.value.kind === "array") {
+                    return emitType(e.type.value.element);
+                  }
+                  if (e.builtin === "promiseRace" && e.type.kind === "promise") {
+                    return emitType(e.type.value);
+                  }
+                  if (e.builtin === "promiseAllSettled" && e.type.kind === "promise" && e.type.value.kind === "array" && e.type.value.element.kind === "settledResult") {
+                    return emitType(e.type.value.element.value);
+                  }
+                  return "Any?";
+                })();
+                const elems =
+                  arg0?.kind === "arrayLiteral"
+                    ? arg0.elements.map(el => el.value)
+                    : arg0?.kind === "tupleLiteral"
+                      ? arg0.elements
+                      : null;
+                if (elems) {
+                  const hasStoredDeferred = elems.some(el => el.kind !== "call");
+                  if (hasStoredDeferred) {
+                    const defFn = `${ktFn}Deferred`;
+                    const defArgs = elems.map(el =>
+                      el.kind === "call"
+                        ? `kilnLaunchDeferred { ${emitExpr(el, { ...ctx, directAwait: true })} }`
+                        : emitExpr(el, { ...ctx, directAwait: false }),
+                    );
+                    return `${defFn}(listOf<kotlinx.coroutines.Deferred<${taskElemType}>>(${defArgs.join(", ")}))`;
+                  }
+                  const taskLambdas = elems.map(el => `{ ${emitExpr(el, { ...ctx, directAwait: true })} }`);
+                  return `${ktFn}(listOf<suspend () -> ${taskElemType}>(${taskLambdas.join(", ")}))`;
+                }
+                if (arg0?.kind === "methodCall" && arg0.receiverKind === "array" && arg0.method === "map" && arg0.args[0]?.kind === "arrowFn") {
+                  const arrStr = emitExpr(arg0.object, { ...ctx, directAwait: false });
+                  const fnArg = arg0.args[0];
+                  const bodyStr = emitArrowBodyInline(fnArg, { ...ctx, directAwait: true });
+                  if (fnArg.params.length === 2) {
+                    const p0 = ktIdent(fnArg.params[0].name);
+                    const p1 = ktIdent(fnArg.params[1].name);
+                    return `${ktFn}(${arrStr}.mapIndexed<_, suspend () -> ${taskElemType}> { __idx, ${p0} -> val ${p1} = __idx.toDouble(); { ${bodyStr} } })`;
+                  }
+                  const p0 = fnArg.params[0] ? ktIdent(fnArg.params[0].name) : "_";
+                  return `${ktFn}(${arrStr}.map<_, suspend () -> ${taskElemType}> { ${p0} -> { ${bodyStr} } })`;
+                }
+                if (arg0?.type.kind === "array" && arg0.type.element.kind === "promise") {
+                  return `${ktFn}Deferred(${args[0]})`;
+                }
+                return `${ktFn}(${args[0]})`;
+              }
+            }
+          }
+          const calleeStr = emitExpr(e.callee, { ...ctx, directAwait: false });
+          return `${calleeStr}(${args.join(", ")})`;
+        })();
+
+        if (e.type.kind === "promise" && !ctx.directAwait) {
+          return `kilnLaunchDeferred { ${callStr} }`;
+        }
+        return callStr;
+      }
+      case "methodCall": {
+        const obj = emitExpr(e.object, { ...ctx, directAwait: false });
+        const dot = e.optional ? "?." : ".";
+        const args = e.args.map(a => emitExpr(a, { ...ctx, directAwait: false }));
+
+        if (e.receiverKind === "array") {
+          switch (e.method) {
+            case "map": {
+              const fnArg = e.args[0];
+              if (fnArg?.kind === "arrowFn" && fnArg.effects.async) {
+                const body = emitArrowBodyInline(fnArg, { ...ctx, directAwait: true });
+                if (fnArg.params.length === 2) {
+                  const p0 = ktIdent(fnArg.params[0].name);
+                  const p1 = ktIdent(fnArg.params[1].name);
+                  return `${obj}${dot}mapIndexed { __idx, ${p0} -> val ${p1} = __idx.toDouble(); kilnLaunchDeferred { ${body} } }${dot}toMutableList()`;
+                }
+                const p0 = fnArg.params[0] ? ktIdent(fnArg.params[0].name) : "_";
+                return `${obj}${dot}map { ${p0} -> kilnLaunchDeferred { ${body} } }${dot}toMutableList()`;
+              }
+              if (fnArg?.kind === "arrowFn" && fnArg.params.length === 2) {
+                const p0 = ktIdent(fnArg.params[0].name);
+                const p1 = ktIdent(fnArg.params[1].name);
+                const body = emitArrowBodyInline(fnArg, ctx);
+                return `${obj}${dot}mapIndexed { __idx, ${p0} -> val ${p1} = __idx.toDouble(); ${body} }${dot}toMutableList()`;
+              }
+              return `${obj}${dot}map(${args[0]})${dot}toMutableList()`;
+            }
+            case "filter": {
+              const fnArg = e.args[0];
+              if (fnArg?.kind === "arrowFn" && fnArg.params.length === 2) {
+                const p0 = ktIdent(fnArg.params[0].name);
+                const p1 = ktIdent(fnArg.params[1].name);
+                const body = emitArrowBodyInline(fnArg, ctx);
+                return `${obj}${dot}filterIndexed { __idx, ${p0} -> val ${p1} = __idx.toDouble(); ${body} }${dot}toMutableList()`;
+              }
+              return `${obj}${dot}filter(${args[0]})${dot}toMutableList()`;
+            }
+            case "reduce": {
+              const fnArg = e.args[0];
+              if (fnArg?.kind === "arrowFn" && fnArg.params.length === 3) {
+                const p0 = ktIdent(fnArg.params[0].name);
+                const p1 = ktIdent(fnArg.params[1].name);
+                const p2 = ktIdent(fnArg.params[2].name);
+                const body = emitArrowBodyInline(fnArg, ctx);
+                return `${obj}${dot}foldIndexed(${args[1]}) { __idx, ${p0}, ${p1} -> val ${p2} = __idx.toDouble(); ${body} }`;
+              }
+              return `${obj}${dot}fold(${args[1]}, ${args[0]})`;
+            }
+            case "find":
+              return `${obj}${dot}firstOrNull(${args[0]})`;
+            case "findLast":
+              return `${obj}${dot}lastOrNull(${args[0]})`;
+            case "findIndex":
+              return `${obj}${dot}indexOfFirst(${args[0]}).toDouble()`;
+            case "findLastIndex":
+              return `${obj}${dot}indexOfLast(${args[0]}).toDouble()`;
+            case "at":
+              return `kilnArrayAt(${obj}, ${args[0]})`;
+            case "sort":
+              return `kilnArraySort(${obj}, ${args[0]})`;
+            case "toSorted":
+              return `kilnArrayToSorted(${obj}, ${args[0]})`;
+            case "toReversed":
+              return `${obj}${dot}asReversed()${dot}toMutableList()`;
+            case "some":
+              return `${obj}${dot}any(${args[0]})`;
+            case "every":
+              return `${obj}${dot}all(${args[0]})`;
+            case "includes":
+              return `kilnArrayIncludes(${obj}, ${args.join(", ")})`;
+            case "indexOf":
+              return `kilnArrayIndexOf(${obj}, ${args.join(", ")})`;
+            case "lastIndexOf":
+              return `kilnArrayLastIndexOf(${obj}, ${args.join(", ")})`;
+            case "push":
+              return `run { ${obj}.add(${args[0]}); ${obj}.size.toDouble() }`;
+            case "pop":
+              return `${obj}${dot}removeLastOrNull()`;
+            case "slice":
+              return `kilnArraySlice(${obj}${args.length ? ", " + args.join(", ") : ""})`;
+            case "concat":
+              return `kilnArrayConcat(${obj}${args.length ? ", " + args.join(", ") : ""})`;
+            case "join":
+              return `kilnArrayJoin(${obj}${args.length ? ", " + args[0] : ""})`;
+            case "forEach":
+              return `${obj}${dot}forEach(${args[0]})`;
+            case "flatMap":
+              return `${obj}${dot}flatMap(${args[0]})${dot}toMutableList()`;
+          }
+        }
+        if (e.receiverKind === "map") {
+          switch (e.method) {
+            case "get": return `kilnMapGet(${obj}, ${args[0]})`;
+            case "set": return `kilnMapSet(${obj}, ${args[0]}, ${args[1]})`;
+            case "has": return `kilnMapHas(${obj}, ${args[0]})`;
+            case "delete": return `kilnMapDelete(${obj}, ${args[0]})`;
+            case "clear": return `${obj}${dot}clear()`;
+            case "keys": return `${obj}${dot}keys.toMutableList()`;
+            case "values": return `${obj}${dot}values.toMutableList()`;
+            case "entries": return `${obj}${dot}entries.map { Pair(it.key, it.value) }.toMutableList()`;
+          }
+        }
+        if (e.receiverKind === "set") {
+          switch (e.method) {
+            case "add": return `kilnSetAdd(${obj}, ${args[0]})`;
+            case "has": return `kilnSetHas(${obj}, ${args[0]})`;
+            case "delete": return `kilnSetDelete(${obj}, ${args[0]})`;
+            case "clear": return `${obj}${dot}clear()`;
+            case "values": return `${obj}${dot}toMutableList()`;
+          }
+        }
+        if (e.receiverKind === "string") {
+          switch (e.method) {
+            case "trim": return `kilnStringTrim(${obj})`;
+            case "trimStart": return `kilnStringTrimStart(${obj})`;
+            case "trimEnd": return `kilnStringTrimEnd(${obj})`;
+            case "toLowerCase": return `kilnStringToLowerCase(${obj})`;
+            case "toUpperCase": return `kilnStringToUpperCase(${obj})`;
+            case "startsWith": return `kilnStringStartsWith(${obj}, ${args.join(", ")})`;
+            case "endsWith": return `kilnStringEndsWith(${obj}, ${args.join(", ")})`;
+            case "includes": return `kilnStringIncludes(${obj}, ${args.join(", ")})`;
+            case "indexOf": return `kilnStringIndexOf(${obj}, ${args.join(", ")})`;
+            case "lastIndexOf": return `kilnStringLastIndexOf(${obj}, ${args.join(", ")})`;
+            case "slice": return `kilnStringSlice(${obj}${args.length ? ", " + args.join(", ") : ""})`;
+            case "substring": return `kilnStringSubstring(${obj}, ${args.join(", ")})`;
+            case "split": return `kilnStringSplit(${obj}, ${args.join(", ")})`;
+            case "replace": return `kilnStringReplace(${obj}, ${args[0]}, ${args[1]})`;
+            case "replaceAll": return `kilnStringReplaceAll(${obj}, ${args[0]}, ${args[1]})`;
+            case "padStart": return `kilnStringPadStart(${obj}, ${args.join(", ")})`;
+            case "padEnd": return `kilnStringPadEnd(${obj}, ${args.join(", ")})`;
+            case "at": return `kilnStringAt(${obj}, ${args[0]})`;
+            case "repeat": return `kilnStringRepeat(${obj}, ${args[0]})`;
+            case "localeCompare": return `kilnLocaleCompare(${obj}, ${args[0]})`;
+          }
+        }
+        if (e.receiverKind === "abortController" && e.method === "abort") {
+          return `${obj}${dot}abort(${args.join(", ")})`;
+        }
+        if (e.receiverKind === "abortSignal" && e.method === "throwIfAborted") {
+          return `${obj}${dot}throwIfAborted()`;
+        }
+        return `${obj}${dot}${ktIdent(e.method)}(${args.join(", ")})`;
+      }
+      case "member": {
+        const obj = emitExpr(e.object, { ...ctx, directAwait: false });
+        const dot = e.optional ? "?." : ".";
+        if (e.receiverKind === "dict") return `${obj}${dot}get(${escapeString(e.property)})`;
+        if (e.receiverKind === "array" && e.property === "length") return `${obj}${dot}size${dot}toDouble()`;
+        if (e.receiverKind === "string" && e.property === "length") return `${obj}${dot}length${dot}toDouble()`;
+        if ((e.receiverKind === "map" || e.receiverKind === "set") && e.property === "size") return `${obj}${dot}size${dot}toDouble()`;
+        return `${obj}${dot}${ktIdent(e.property)}`;
+      }
+      case "index": {
+        const obj = emitExpr(e.object, { ...ctx, directAwait: false });
+        const objBase = e.object.type.kind === "nullable" ? e.object.type.inner : e.object.type;
+        if (objBase.kind === "tuple" && e.index.kind === "numberLiteral") {
+          const dot = e.optional || e.object.type.kind === "nullable" ? "?." : ".";
+          if (e.index.value === 0) return `${obj}${dot}first`;
+          if (e.index.value === 1) return `${obj}${dot}second`;
+          if (e.index.value === 2) return `${obj}${dot}third`;
+        }
+        if (objBase.kind === "dict") {
+          const idx = emitExpr(e.index, { ...ctx, directAwait: false });
+          const dot = e.optional || e.object.type.kind === "nullable" ? "?." : ".";
+          return `${obj}${dot}get(${idx})`;
+        }
+        const idx = emitExpr(e.index, { ...ctx, directAwait: false });
+        const idxInt = e.index.type.kind === "int" ? idx : `(${idx}).toInt()`;
+        if (e.optional) return `${obj}?.getOrNull(${idxInt})`;
+        return `${obj}[${idxInt}]`;
+      }
+      case "objectLiteral": {
+        const objType = e.type.kind === "nullable" ? e.type.inner : e.type;
+        if (objType.kind === "dict") {
+          const valTy = emitType(objType.value);
+          if (e.spread) {
+            const base = emitExpr(e.spread, { ...ctx, directAwait: false });
+            const puts = e.fields.map(f => `put(${escapeString(f.name)}, ${emitExpr(f.value, { ...ctx, directAwait: false })})`);
+            return `LinkedHashMap<String, ${valTy}>(${base}).apply { ${puts.join("; ")} }`;
+          }
+          if (e.fields.length === 0) return `LinkedHashMap<String, ${valTy}>()`;
+          const pairs = e.fields.map(f => `${escapeString(f.name)} to ${emitExpr(f.value, { ...ctx, directAwait: false })}`);
+          return `linkedMapOf<String, ${valTy}>(${pairs.join(", ")})`;
+        }
+        const rec = recordById.get(e.recordId);
+        if (e.spread) {
+          const base = emitExpr(e.spread, { ...ctx, directAwait: false });
+          const overrides = e.fields.map(f => `${ktIdent(f.name)} = ${emitExpr(f.value, { ...ctx, directAwait: false })}`);
+          return `${base}.copy(${overrides.join(", ")})`;
+        }
+        const fieldMap = new Map(e.fields.map(f => [f.name, emitExpr(f.value, { ...ctx, directAwait: false })]));
+        if (rec) {
+          const args = rec.fields
+            .filter(f => fieldMap.has(f.name) || (!f.optional && rec.discriminantField !== f.name))
+            .map(f => {
+              const v = fieldMap.get(f.name);
+              return v !== undefined ? `${ktIdent(f.name)} = ${v}` : `${ktIdent(f.name)} = null`;
+            });
+          return `${ktIdent(rec.name)}(${args.join(", ")})`;
+        }
+        const args = e.fields.map(f => `${ktIdent(f.name)} = ${emitExpr(f.value, { ...ctx, directAwait: false })}`);
+        return `${ktIdent(e.recordName)}(${args.join(", ")})`;
+      }
+      case "arrayLiteral": {
+        const elemType = e.type.kind === "array" ? emitType(e.type.element) : "Any?";
+        if (e.elements.length === 0) return `mutableListOf<${elemType}>()`;
+        const hasSpread = e.elements.some(el => el.spread);
+        if (!hasSpread) {
+          return `mutableListOf<${elemType}>(${e.elements.map(el => emitExpr(el.value, { ...ctx, directAwait: false })).join(", ")})`;
+        }
+        const parts = e.elements.map(el =>
+          el.spread ? `addAll(${emitExpr(el.value, { ...ctx, directAwait: false })})` : `add(${emitExpr(el.value, { ...ctx, directAwait: false })})`,
+        );
+        return `mutableListOf<${elemType}>().apply { ${parts.join("; ")} }`;
+      }
+      case "tupleLiteral": {
+        const els = e.elements.map(el => emitExpr(el, { ...ctx, directAwait: false }));
+        if (els.length === 2) return `Pair(${els[0]}, ${els[1]})`;
+        if (els.length === 3) return `Triple(${els[0]}, ${els[1]}, ${els[2]})`;
+        return `mutableListOf<Any?>(${els.join(", ")})`;
+      }
+      case "spread": {
+        const inner = emitExpr(e.expr, { ...ctx, directAwait: false });
+        const elemKind = e.expr.type.kind === "array" ? e.expr.type.element.kind : "unknown";
+        if (elemKind === "number") return `*(${inner}).toDoubleArray()`;
+        if (elemKind === "int") return `*(${inner}).toIntArray()`;
+        if (elemKind === "boolean") return `*(${inner}).toBooleanArray()`;
+        return `*(${inner}).toTypedArray()`;
+      }
+      case "template": {
+        const parts: string[] = [];
+        for (let i = 0; i < e.quasis.length; i++) {
+          if (e.quasis[i].length > 0) parts.push(escapeString(e.quasis[i]));
+          if (i < e.expressions.length) {
+            const ex = e.expressions[i];
+            const rendered = emitExpr(ex, { ...ctx, directAwait: false });
+            parts.push(ex.type.kind === "string" ? rendered : `kilnToString(${rendered})`);
+          }
+        }
+        return parts.length ? `(${parts.join(" + ")})` : '""';
+      }
+      case "arrowFn": {
+        const params = e.params.map(p => `${ktIdent(p.name)}: ${emitType(p.type)}`).join(", ");
+        const header = e.params.length > 0 ? `${params} ->` : "";
+        if (e.body.kind === "expr") {
+          return `{ ${header} ${emitExpr(e.body.expr, { ...ctx, directAwait: false })} }`;
+        }
+        const label = `kilnFn_${++tempCounter}`;
+        // KILN-15-R1: для лямбды с ожидаемым `Any?` (createEffect apply) запоминаем метку;
+        // вложенным лямбдам флаг не достаётся — там голый `return` остаётся `return@…`.
+        const bodyLines = emitBlockStmtsToString(e.body.statements, {
+          ...ctx,
+          returnLabel: label,
+          applyLabel: ctx.expectAnyReturn ? label : undefined,
+          expectAnyReturn: false,
+        }, "    ");
+        return `${label}@{ ${header}\n${bodyLines}\n}`;
+      }
+      case "newMap": {
+        const k = emitType(e.keyType);
+        const v = emitType(e.valueType);
+        return `LinkedHashMap<${k}, ${v}>()`;
+      }
+      case "newSet": {
+        const el = emitType(e.elementType);
+        if (e.values) {
+          return `LinkedHashSet<${el}>(${emitExpr(e.values, { ...ctx, directAwait: false })})`;
+        }
+        return `LinkedHashSet<${el}>()`;
+      }
+      case "newAbortController":
+        return "KilnAbortController()";
+      case "newError":
+        return `KilnError(${emitExpr(e.message, { ...ctx, directAwait: false })})`;
+    }
+  }
+
+  function emitArrowBodyInline(fn: Extract<LogicExpr, { kind: "arrowFn" }>, ctx: EmitCtx): string {
+    if (fn.body.kind === "expr") {
+      return emitExpr(fn.body.expr, ctx);
+    }
+    const label = `kilnFn_${++tempCounter}`;
+    const bodyLines = emitBlockStmtsToString(fn.body.statements, { ...ctx, returnLabel: label }, "    ");
+    return `run ${label}@{\n${bodyLines}\n}`;
+  }
+
+  function emitBlockStmtsToString(stmts: LogicStmt[], ctx: EmitCtx, indent: string): string {
+    const saved = lines.length;
+    for (const s of stmts) emitStmt(s, ctx, indent);
+    const slice = lines.splice(saved);
+    return slice.join("\n");
+  }
+
+  function emitStmt(stmt: LogicStmt, ctx: EmitCtx, indent: string): void {
+    switch (stmt.kind) {
+      case "block":
+        if (stmt.transparent) {
+          for (const s of stmt.statements) emitStmt(s, ctx, indent);
+        } else {
+          pushLine(`${indent}run {`, stmt.span);
+          for (const s of stmt.statements) emitStmt(s, ctx, indent + "    ");
+          pushLine(`${indent}}`);
+        }
+        break;
+      case "varDecl": {
+        const kw = stmt.mutable ? "var" : "val";
+        const ty = emitType(stmt.type);
+        const init = coerceIntToNumber(stmt.init, stmt.type, emitExpr(stmt.init, { ...ctx, directAwait: false }));
+        pushLine(`${indent}${kw} ${ktIdent(stmt.name)}: ${ty} = ${init}`, stmt.span);
+        break;
+      }
+      case "expr":
+        pushLine(`${indent}${emitExpr(stmt.expr, { ...ctx, directAwait: false })}`, stmt.span);
+        break;
+      case "return": {
+        const retKw = ctx.returnLabel ? `return@${ctx.returnLabel}` : "return";
+        if (stmt.value) {
+          const valStr = coerceIntToNumber(
+            stmt.value,
+            ctx.expectedReturnType,
+            emitExpr(stmt.value, { ...ctx, directAwait: false }),
+          );
+          pushLine(`${indent}${retKw} ${valStr}`, stmt.span);
+        } else {
+          // KILN-15-R1: голый `return;` в лямбде с ожидаемым `Any?` → `return@… null`
+          // (только для самой лямбды apply; вложенные лямбды получают обычный `return@…`).
+          const kw = ctx.returnLabel && ctx.returnLabel === ctx.applyLabel ? `${retKw} null` : retKw;
+          pushLine(`${indent}${kw}`, stmt.span);
+        }
+        break;
+      }
+      case "if": {
+        const cond = emitExpr(stmt.condition, { ...ctx, directAwait: false });
+        pushLine(`${indent}if (${cond}) {`, stmt.span);
+        emitStmtBody(stmt.thenBranch, ctx, indent + "    ");
+        if (stmt.elseBranch) {
+          pushLine(`${indent}} else {`);
+          emitStmtBody(stmt.elseBranch, ctx, indent + "    ");
+        }
+        pushLine(`${indent}}`);
+        break;
+      }
+      case "switch": {
+        const targetStr = stmt.unionSwitch
+          ? emitExpr(stmt.unionSwitch.targetExpr, { ...ctx, directAwait: false })
+          : emitExpr(stmt.discriminant, { ...ctx, directAwait: false });
+        pushLine(`${indent}when (${targetStr}) {`, stmt.span);
+        const pendingPatterns: string[] = [];
+        let pendingHasDefault = false;
+        for (let ci = 0; ci < stmt.cases.length; ci++) {
+          const c = stmt.cases[ci];
+          const stmtsNoBreak = c.statements.filter(s => s.kind !== "break");
+          if (c.test === null) {
+            pendingHasDefault = true;
+          } else if (stmt.unionSwitch && c.variantRecordName) {
+            const pat =
+              c.variantRecordName === "KilnSettledFulfilled"
+                ? "KilnSettledFulfilled<*>"
+                : c.variantRecordName === "KilnJsonOk"
+                  ? "KilnJsonOk<*>"
+                  : ktIdent(c.variantRecordName);
+            const genericInvoke = pat === "KilnInvokeResult_ok" || pat === "KilnInvokeResult_error";
+            pendingPatterns.push(`is ${pat}${genericInvoke ? "<*>" : ""}`);
+          } else {
+            pendingPatterns.push(emitExpr(c.test, { ...ctx, directAwait: false }));
+          }
+          // Group consecutive empty cases into a single Kotlin `when` branch
+          if (c.statements.length === 0 && ci < stmt.cases.length - 1) {
+            continue;
+          }
+          const branchHeader = pendingHasDefault ? "else" : pendingPatterns.join(", ");
+          pushLine(`${indent}    ${branchHeader} -> {`, c.span);
+          for (const s of stmtsNoBreak) emitStmt(s, ctx, indent + "        ");
+          pushLine(`${indent}    }`);
+          pendingPatterns.length = 0;
+          pendingHasDefault = false;
+        }
+        if (!stmt.unionSwitch && stmt.exhaustive && !stmt.cases.some(c => c.test === null)) {
+          pushLine(`${indent}    else -> throw IllegalStateException("Exhaustive switch fell through")`);
+        }
+        pushLine(`${indent}}`);
+        break;
+      }
+      case "while": {
+        const cond = emitExpr(stmt.condition, { ...ctx, directAwait: false });
+        const lbl = stmt.label ? `${stmt.label}@ ` : "";
+        pushLine(`${indent}${lbl}while (${cond}) {`, stmt.span);
+        emitStmtBody(stmt.body, ctx, indent + "    ");
+        pushLine(`${indent}}`);
+        break;
+      }
+      case "for": {
+        const id = ++tempCounter;
+        const firstFlag = `__first_${id}`;
+        if (stmt.init) emitStmt(stmt.init, ctx, indent);
+        pushLine(`${indent}var ${firstFlag} = true`, stmt.span);
+        const lbl = stmt.label ? `${stmt.label}@ ` : "";
+        pushLine(`${indent}${lbl}while (true) {`, stmt.span);
+        if (stmt.update) {
+          pushLine(`${indent}    if (!${firstFlag}) { ${emitExpr(stmt.update, { ...ctx, directAwait: false })} }`);
+        }
+        pushLine(`${indent}    ${firstFlag} = false`);
+        if (stmt.condition) {
+          pushLine(`${indent}    if (!(${emitExpr(stmt.condition, { ...ctx, directAwait: false })})) break`);
+        }
+        let bodyCtx = ctx;
+        if (stmt.init && stmt.init.kind === "varDecl" && capturedSymbols.has(stmt.init.symbolId)) {
+          // Per-iteration closure binding matching JS `for (let i = ...)`
+          const iterVar = `__iter_${ktSafeSuffix(stmt.init.name)}_${id}`;
+          pushLine(`${indent}    var ${iterVar}: ${emitType(stmt.init.type)} = ${ktIdent(stmt.init.name)}`);
+          const nextRenames = new Map(ctx.renames);
+          nextRenames.set(stmt.init.symbolId, iterVar);
+          bodyCtx = { ...ctx, renames: nextRenames };
+        }
+        emitStmtBody(stmt.body, bodyCtx, indent + "    ");
+        pushLine(`${indent}}`);
+        break;
+      }
+      case "forOf": {
+        const iter = emitExpr(stmt.iterable, { ...ctx, directAwait: false });
+        const lbl = stmt.label ? `${stmt.label}@ ` : "";
+        if (stmt.binding.kind === "ident") {
+          if (stmt.binding.mutable) {
+            const rawVar = `__raw_${ktSafeSuffix(stmt.binding.name)}_${++tempCounter}`;
+            pushLine(`${indent}${lbl}for (${rawVar} in ${iter}) {`, stmt.span);
+            pushLine(`${indent}    var ${ktIdent(stmt.binding.name)}: ${emitType(stmt.binding.type)} = ${rawVar}`);
+          } else {
+            pushLine(`${indent}${lbl}for (${ktIdent(stmt.binding.name)} in ${iter}) {`, stmt.span);
+          }
+        } else {
+          pushLine(
+            `${indent}${lbl}for ((${ktIdent(stmt.binding.first.name)}, ${ktIdent(stmt.binding.second.name)}) in ${iter}) {`,
+            stmt.span,
+          );
+        }
+        emitStmtBody(stmt.body, ctx, indent + "    ");
+        pushLine(`${indent}}`);
+        break;
+      }
+      case "try": {
+        pushLine(`${indent}try {`, stmt.span);
+        for (const s of stmt.tryBlock) emitStmt(s, ctx, indent + "    ");
+        if (stmt.catchClause) {
+          const catchVar = `__kiln_e_${++tempCounter}`;
+          pushLine(`${indent}} catch (${catchVar}: Throwable) {`, stmt.catchClause.span);
+          pushLine(`${indent}    if (${catchVar} is CancellationException) throw ${catchVar}`);
+          if (stmt.catchClause.paramName) {
+            pushLine(
+              `${indent}    val ${ktIdent(stmt.catchClause.paramName)}: Any? = if (${catchVar} is KilnThrownException) ${catchVar}.value else kilnWrapHostError(${catchVar})`,
+            );
+          }
+          for (const s of stmt.catchClause.body) emitStmt(s, ctx, indent + "    ");
+        }
+        if (stmt.finallyBlock) {
+          pushLine(`${indent}} finally {`);
+          for (const s of stmt.finallyBlock) emitStmt(s, ctx, indent + "    ");
+        }
+        pushLine(`${indent}}`);
+        break;
+      }
+      case "throw":
+        pushLine(`${indent}throw KilnThrownException(${emitExpr(stmt.value, { ...ctx, directAwait: false })})`, stmt.span);
+        break;
+      case "break":
+        pushLine(stmt.label ? `${indent}break@${stmt.label}` : `${indent}break`, stmt.span);
+        break;
+      case "continue":
+        pushLine(stmt.label ? `${indent}continue@${stmt.label}` : `${indent}continue`, stmt.span);
+        break;
+    }
+  }
+
+  function emitStmtBody(stmt: LogicStmt, ctx: EmitCtx, indent: string): void {
+    if (stmt.kind === "block") {
+      for (const s of stmt.statements) emitStmt(s, ctx, indent);
+    } else {
+      emitStmt(stmt, ctx, indent);
+    }
+  }
+
+  // Header
+  pushLine(`@file:Suppress("UNUSED_VARIABLE", "UNUSED_PARAMETER", "REDUNDANT_ELSE_IN_WHEN", "USELESS_CAST", "NAME_SHADOWING", "UNREACHABLE_CODE")`);
+  pushLine(`package ${packageName}`);
+  pushLine("");
+  pushLine("import app.kiln.logic.*");
+  pushLine("import kotlinx.coroutines.CancellationException");
+  pushLine("import kotlinx.coroutines.async");
+  pushLine("import kotlinx.coroutines.coroutineScope");
+  for (const entry of options.fragments?.imports ?? []) pushLine(`import ${entry}`);
+  for (const imp of mod.imports) {
+    if (imp.kind === "local" && imp.resolvedFile) {
+      const pkg = kotlinPackageForModule(imp.resolvedFile, options.basePackage);
+      pushLine(`import ${pkg}.*`);
+      for (const n of imp.names) {
+        if (n.imported !== n.local) {
+          pushLine(`import ${pkg}.${ktIdent(n.imported)} as ${ktIdent(n.local)}`);
+        }
+      }
+    }
+  }
+  pushLine("");
+
+  // Sealed interfaces (discriminated unions)
+  for (const u of mod.unions) {
+    emitUnion(u);
+    pushLine("");
+  }
+
+  // Data classes (records & union variants)
+  for (const r of mod.records) {
+    emitRecord(r);
+    pushLine("");
+  }
+
+  // Top-level vars
+  for (const v of mod.vars) {
+    const kw = v.mutable ? "var" : "val";
+    const ty = emitType(v.type);
+    const init = coerceIntToNumber(v.init, v.type, emitExpr(v.init, { renames: new Map(), inCoroutineScope: false }));
+    pushLine(`${kw} ${ktIdent(v.name)}: ${ty} = ${init}`, v.span);
+  }
+  if (mod.vars.length) pushLine("");
+
+  // Top-level functions
+  for (const fn of mod.functions) {
+    emitFunction(fn);
+    pushLine("");
+  }
+
+  // Re-exports (forwarding declarations)
+  for (const exp of mod.exports) {
+    const targetPkg = exp.resolvedFile ? `${kotlinPackageForModule(exp.resolvedFile, options.basePackage)}.` : "";
+    for (const n of exp.names) {
+      if (n.targetKind === "type") {
+        const tps = n.typeParams?.length ? emitTypeParams(n.typeParams) : "";
+        const tpNames = n.typeParams?.length ? `<${n.typeParams.map(tp => tp.name).join(", ")}>` : "";
+        if (targetPkg || n.exported !== n.local) {
+          pushLine(`typealias ${ktIdent(n.exported)}${tps} = ${targetPkg}${ktIdent(n.local)}${tpNames}`, exp.span);
+        }
+      } else if (n.targetKind === "function" && n.fnSignature) {
+        if (!targetPkg && n.exported === n.local) continue;
+        const sig = n.fnSignature;
+        const suspendKw = sig.async ? "suspend " : "";
+        const tps = emitTypeParams(sig.typeParams);
+        const tpSpace = tps ? `${tps} ` : "";
+        const params = sig.params
+          .map(p => `${ktIdent(p.name)}: ${emitType(p.type)}${p.optional ? " = null" : ""}`)
+          .join(", ");
+        const callArgs = sig.params.map(p => ktIdent(p.name)).join(", ");
+        const retTy = emitType(sig.returnType, true);
+        pushLine(
+          `${suspendKw}fun ${tpSpace}${ktIdent(n.exported)}(${params}): ${retTy} = ${targetPkg}${ktIdent(n.local)}(${callArgs})`,
+          exp.span,
+        );
+      } else if (n.targetKind === "var" && n.varType) {
+        if (!targetPkg && n.exported === n.local) continue;
+        pushLine(`val ${ktIdent(n.exported)}: ${emitType(n.varType)} get() = ${targetPkg}${ktIdent(n.local)}`, exp.span);
+      }
+    }
+    if (exp.names.length) pushLine("");
+  }
+
+  function emitUnion(u: LogicUnionDecl): void {
+    const tps = emitTypeParams(u.typeParams);
+    const firstVariant = u.variants[0] ? recordById.get(u.variants[0].recordId) : undefined;
+    const discField = firstVariant?.fields.find(f => f.name === u.discriminant);
+    const discType = discField ? emitType(discField.type) : "String";
+    pushLine(`sealed interface ${ktIdent(u.name)}${tps} {`, u.span);
+    pushLine(`    val ${ktIdent(u.discriminant)}: ${discType}`);
+    pushLine("}");
+  }
+
+  function emitRecord(r: LogicRecordDecl): void {
+    const parentUnion = r.unionId ? unionById.get(r.unionId) : undefined;
+    const effectiveTps = r.typeParams.length > 0 ? r.typeParams : (parentUnion?.typeParams ?? []);
+    const tps = emitTypeParams(effectiveTps);
+    const parentTpArgs = parentUnion?.typeParams.length
+      ? `<${parentUnion.typeParams.map(tp => tp.name).join(", ")}>`
+      : "";
+    const superClause = r.unionId ? ` : ${ktIdent(r.unionId)}${parentTpArgs}` : "";
+    if (r.fields.length === 0) {
+      pushLine(`class ${ktIdent(r.name)}${tps}${superClause} {`, r.span);
+      pushLine(`    override fun equals(other: Any?): Boolean = other is ${ktIdent(r.name)}`);
+      pushLine("    override fun hashCode(): Int = 0");
+      pushLine("}");
+      return;
+    }
+    pushLine(`data class ${ktIdent(r.name)}${tps}(`, r.span);
+    for (let i = 0; i < r.fields.length; i++) {
+      const f = r.fields[i];
+      const isDisc = r.discriminantField === f.name;
+      const overrideKw = isDisc ? "override " : "";
+      const rawTy = emitType(f.type);
+      const ty = f.optional ? (rawTy.endsWith("?") ? rawTy : rawTy.includes("->") ? `(${rawTy})?` : `${rawTy}?`) : rawTy;
+      let def = "";
+      if (isDisc && r.discriminantValue !== undefined) {
+        if (typeof r.discriminantValue === "string") def = ` = ${escapeString(r.discriminantValue)}`;
+        else if (typeof r.discriminantValue === "number") def = ` = ${formatDoubleLiteral(r.discriminantValue)}`;
+        else def = ` = ${r.discriminantValue ? "true" : "false"}`;
+      } else if (f.optional) {
+        def = " = null";
+      }
+      const comma = i < r.fields.length - 1 ? "," : "";
+      pushLine(`    ${overrideKw}val ${ktIdent(f.name)}: ${ty}${def}${comma}`);
+    }
+    pushLine(`)${superClause}`);
+  }
+
+  function emitFunction(fn: LogicFunctionDecl): void {
+    const suspendKw = fn.effects.async ? "suspend " : "";
+    const tps = emitTypeParams(fn.typeParams);
+    const tpSpace = tps ? `${tps} ` : "";
+    const paramPrologue: string[] = [];
+    const params = fn.params
+      .map(p => {
+        if (p.rest) {
+          const elemTy = p.type.kind === "array" ? emitType(p.type.element) : "Any?";
+          const rawName = `__rest_${ktSafeSuffix(p.name)}`;
+          paramPrologue.push(`val ${ktIdent(p.name)}: MutableList<${elemTy}> = ${rawName}.toMutableList()`);
+          return `vararg ${rawName}: ${elemTy}`;
+        }
+        if (p.defaultValue) {
+          const ty = emitType(p.type);
+          const nullTy = ty.endsWith("?") ? ty : `${ty}?`;
+          const rawName = `__p_${ktSafeSuffix(p.name)}`;
+          const defExpr = emitExpr(p.defaultValue, { renames: new Map(), inCoroutineScope: false });
+          paramPrologue.push(`var ${ktIdent(p.name)}: ${ty} = ${rawName} ?: (${defExpr})`);
+          return `${rawName}: ${nullTy} = null`;
+        }
+        const ty = emitType(p.type);
+        const def = p.optional ? " = null" : "";
+        return `${ktIdent(p.name)}: ${ty}${def}`;
+      })
+      .join(", ");
+    const retType = emitType(fn.returnType, true);
+    pushLine(`${suspendKw}fun ${tpSpace}${ktIdent(fn.name)}(${params}): ${retType} {`, fn.span);
+    for (const line of paramPrologue) pushLine(`    ${line}`);
+    const ctx: EmitCtx = { renames: new Map(), inCoroutineScope: false, expectedReturnType: fn.returnType };
+    for (const s of fn.body) emitStmt(s, ctx, "    ");
+    pushLine("}");
+  }
+
+  const fragmentContext: EmitCtx = { renames: new Map(), inCoroutineScope: false };
+  options.fragments?.render({
+    line: pushLine,
+    expression: expr => emitExpr(expr, fragmentContext),
+    type: emitType,
+    statement: (stmt, indent) => emitStmt(stmt, fragmentContext, indent),
+  });
+
+  return {
+    fileName,
+    packageName,
+    code: finishCode(),
+    sourceMap: {
+      version: 1,
+      packageName,
+      generatedFile: fileName,
+      mappings,
+    },
+  };
+}

@@ -10,8 +10,8 @@ This repository includes or depends on the following third-party components.
   - `rhino/src/main/java/org/mozilla/javascript/dtoa/DoubleFormatter.java`
   - `rhino/src/main/java/org/mozilla/javascript/dtoa/MathUtils.java`
 - **Local paths:**
-  - `packages/runtime-logic/src/main/java/app/kiln/logic/DoubleFormatter.java`
-  - `packages/runtime-logic/src/main/java/app/kiln/logic/MathUtils.java`
+  - `targets/compose/runtime/logic/src/main/java/app/kiln/logic/DoubleFormatter.java`
+  - `targets/compose/runtime/logic/src/main/java/app/kiln/logic/MathUtils.java`
 - **License:** MIT (only these two MIT-licensed files were ported; no MPL-2.0 files from Rhino were copied)
 - **Copyright:** Copyright 2018-2020 Raffaello Giulietti
 
@@ -39,9 +39,9 @@ THE SOFTWARE.
 
 ## `@jridgewell/gen-mapping`
 
-- **Repository:** https://github.com/jridgewell/sourcemaps (directory `packages/gen-mapping`)
+- **Repository:** https://github.com/jridgewell/sourcemaps (каталог `gen-mapping` монорепозитория)
 - **Version:** `0.3.13`
-- **Usage:** `packages/logic/package.json` (`packages/logic/src/source-map.ts`)
+- **Usage:** `core/package.json` (`core/logic/src/source-map.ts`)
 - **License:** MIT
 - **Copyright:** Copyright 2024 Justin Ridgewell
 
@@ -78,5 +78,5 @@ golden tests. The Vite integration already uses this version through
 
 - **Repository:** https://github.com/coil-kt/coil
 - **Version:** `3.6.3`
-- **Usage:** `packages/runtime-compose/build.gradle.kts` (`KilnImage.kt`)
+- **Usage:** `targets/compose/runtime/ui/build.gradle.kts` (`KilnImage.kt`)
 - **License:** Apache-2.0

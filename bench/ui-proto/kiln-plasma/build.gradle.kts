@@ -55,14 +55,14 @@ providers.gradleProperty("kilnComposeReports").orNull?.let { dir ->
 
 kiln {
     config.set(layout.projectDirectory.file("kiln.config.json"))
-    cli.set(layout.projectDirectory.file("../../../packages/cli/bin/kiln.mjs"))
+    cli.set(layout.projectDirectory.file("../../../cli/bin/kiln.mjs"))
     compilerInputs.from(layout.projectDirectory.files("../../../.nvmrc", "../../../pnpm-lock.yaml"))
     compilerInputs.from(fileTree("../../../spec") {
         include("css/catalog.json", "css/dialect.json", "css/tokens-v2.json", "diagnostics.json")
     })
-    compilerInputs.from(fileTree("../../../packages") {
-        include("cli/src/**", "cli/types/*.d.ts", "frontend/src/**", "ir/src/**", "css-compiler/src/**", "logic/src/**", "*/package.json")
-    })
+    compilerInputs.from(fileTree("../../../core") { include("parse/**", "ir/**", "style/**", "logic/**", "api/*.d.ts", "package.json") })
+    compilerInputs.from(fileTree("../../../cli") { include("src/**", "package.json") })
+    compilerInputs.from(fileTree("../../../targets") { include("compose/emit/**", "compose/package.json", "web/emit/**", "web/package.json") })
 }
 
 dependencies {

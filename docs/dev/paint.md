@@ -11,7 +11,7 @@
 официального архива `https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip`
 (конечный HTTP 200 через `curl -sI -L`). Android загружает шрифты
 как assets, Chromium подключает те же байты через `@font-face`.
-[TTF и SIL OFL 1.1](../../packages/runtime-compose/src/main/assets/inter).
+[TTF и SIL OFL 1.1](../../targets/compose/runtime/ui/src/main/assets/inter).
 
 | Файл | Вес | SHA-256 |
 | --- | ---: | --- |

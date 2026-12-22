@@ -1,0 +1,82 @@
+// KILN-16 §5: направление импортов между пакетами.
+// core ↛ targets/cli/conformance; цель ↛ другая цель и cli; между пакетами — только по имени пакета.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join, normalize, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+// Имя пакета (первые два сегмента @scope/name) → каталог-владелец.
+const PKG_BY_NAME: Record<string, string> = {
+  "@plasma-media/kiln-core": "core",
+  "@plasma-media/kiln-target-compose": "targets/compose",
+  "@plasma-media/kiln-target-web": "targets/web",
+  "@plasma-media/kiln-vite-plugin": "targets/web/vite-plugin",
+  "@plasma-media/kiln-runtime-web": "targets/web/runtime",
+  "@plasma-media/kiln": "cli",
+  "@plasma-media/kiln-layout-parity": "conformance",
+};
+
+// Корни сканирования; targets/web покрывает вложенные vite-plugin и runtime обходом.
+const SCAN_ROOTS = ["core", "cli", "targets/compose", "targets/web"];
+
+function walk(dir: string, out: string[] = []): string[] {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === "node_modules") continue;
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) walk(full, out);
+    else if (/\.(?:[cm]?ts|mjs)$/.test(entry.name)) out.push(full);
+  }
+  return out;
+}
+
+// Убрать шаблонные строки, блочные и строчные комментарии, чтобы не ловить импорты в фикстурах и примерах.
+function strip(s: string): string {
+  return s
+    .replace(/`(?:[^`\\]|\\.`)*`/gs, '""')
+    .replace(/\/\*[\s\S]*?\*/g, "")
+    .replace(/\/\/[^\n]*/g, "");
+}
+
+const SPEC_RE = /^(?:import|export)\s+(?:type\s+)?(?:[^'";]*?\sfrom\s+)?["']([^"']+)["']/gm;
+
+test("импорты не нарушают направление core ↛ targets/cli/conformance, цель ↛ другая цель и cli", () => {
+  const violations: string[] = [];
+  for (const root of SCAN_ROOTS) {
+    const pkg = root;
+    for (const file of walk(join(repoRoot, root))) {
+      const stripped = strip(readFileSync(file, "utf8"));
+      const relFile = relative(repoRoot, file);
+      for (const match of stripped.matchAll(SPEC_RE)) {
+        const spec = match[1];
+        const pkgName = spec.split("/").slice(0, 2).join("/");
+        const target = PKG_BY_NAME[pkgName];
+        if (target) {
+          if (pkg === "core" && target !== "core") {
+            violations.push(`${relFile}: core → ${spec} (${target})`);
+          }
+          if (pkg.startsWith("targets/") && target.startsWith("targets/") &&
+              target.split("/")[1] !== pkg.split("/")[1]) {
+            violations.push(`${relFile}: ${pkg} → ${spec} (${target}), другая цель`);
+          }
+          if (pkg.startsWith("targets/") && target === "cli") {
+            violations.push(`${relFile}: ${pkg} → ${spec} (cli)`);
+          }
+        }
+        // Между пакетами — только по имени пакета; относительный импорт в другой пакет запрещён.
+        // spec/ и прочие не-пакетные каталоги (данные) не считаем пакетами.
+        if (spec.startsWith(".")) {
+          const resolved = normalize(join(dirname(file), spec));
+          const top = relative(repoRoot, resolved).split("/")[0];
+          const fileTop = pkg.split("/")[0];
+          if (["core", "targets", "cli", "conformance"].includes(top) && top !== fileTop) {
+            violations.push(`${relFile}: относительный импорт ${spec} выходит из пакета ${fileTop} в ${top}`);
+          }
+        }
+      }
+    }
+  }
+  assert.deepEqual(violations, [], `нарушены границы пакетов:\n${violations.join("\n")}`);
+});

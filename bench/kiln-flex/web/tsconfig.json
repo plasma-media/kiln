@@ -7,10 +7,10 @@
     "strict": true,
     "noEmit": true,
     "paths": {
-      "@plasma-media/kiln": ["../../../packages/cli/types/index.d.ts"],
-      "@plasma-media/kiln/prelude": ["../../../packages/cli/types/prelude.d.ts"]
+      "@plasma-media/kiln": ["../../../core/api/index.d.ts"],
+      "@plasma-media/kiln/prelude": ["../../../core/api/prelude.d.ts"]
     },
-    "types": ["../../../packages/cli/types/prelude"]
+    "types": ["../../../core/api/prelude"]
   },
-  "include": ["src", "../../../packages/cli/types/css.d.ts"]
+  "include": ["src", "../../../core/api/css.d.ts"]
 }

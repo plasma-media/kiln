@@ -85,15 +85,15 @@ UTF-16; поиск выбирает самый узкий содержащий �
 относительными путями без дублирования сегментов в production-бандле Vite.
 
 ```sh
-node --test packages/cli/test/ui.test.ts packages/runtime-web/test/virtual-list.test.ts
-./gradlew -p packages/runtime-compose testDebugUnitTest --no-daemon --tests '*UiTraceTest' --tests '*Kiln08bParityTest' --tests '*RoborazziVisualGoldenTest'
-PLAYWRIGHT_BROWSERS_PATH=/tmp/kiln04b-playwright pnpm --dir packages/test-harness ui
-PLAYWRIGHT_BROWSERS_PATH=/tmp/kiln04b-playwright pnpm --dir packages/test-harness scenario
+node --test cli/test/ui.test.ts targets/web/runtime/test/virtual-list.test.ts
+./gradlew -p targets/compose/runtime/ui testDebugUnitTest --no-daemon --tests '*UiTraceTest' --tests '*Kiln08bParityTest' --tests '*RoborazziVisualGoldenTest'
+PLAYWRIGHT_BROWSERS_PATH=/tmp/kiln04b-playwright pnpm --dir conformance ui
+PLAYWRIGHT_BROWSERS_PATH=/tmp/kiln04b-playwright pnpm --dir conformance scenario
 ```
 
-Журналы обеих целей сверяются с одним [эталоном](../../packages/test-harness/ui-trace.json).
+Журналы обеих целей сверяются с одним [эталоном](../../conformance/ui-trace.json).
 Геометрическая проверка использует размер раскрытого постера из существующего
-[эталона Chromium](../../packages/test-harness/chromium.golden.json).
+[эталона Chromium](../../conformance/chromium.golden.json).
 
 ## Открытые вопросы
 

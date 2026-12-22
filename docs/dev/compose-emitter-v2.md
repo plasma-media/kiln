@@ -9,7 +9,7 @@
 
 В замере на ТВ ([KILN-09c](../reviews/KILN-09c.md)) сгенерированная Главная (`bench/ui-proto/kiln-home`) отставала от ручного Compose (`bench/ui-proto/reference-compose`) в 4–5 раз по прокрутке (gfxinfo p95 550 против 113 мс) и на +1,1 с по холодному READY. Причина архитектурная:
 
-1. `packages/cli/src/ui-compose.ts` эмитировал интерпретатор дерева `LayoutNode`: каждая рекомпозиция заново строила списки `LayoutNode`, прогоняла строковый каскад (`KilnUiStyle.kt`), пересчитывала весь экран через `FlexLayout.kt` и `SubcomposeLayout` (`KilnLayout.kt`).
+1. `targets/compose/emit/ui.ts` эмитировал интерпретатор дерева `LayoutNode`: каждая рекомпозиция заново строила списки `LayoutNode`, прогоняла строковый каскад (`KilnUiStyle.kt`), пересчитывала весь экран через `FlexLayout.kt` и `SubcomposeLayout` (`KilnLayout.kt`).
 2. Все функции `Ui_*` возвращали `List<LayoutNode>`, из-за чего компилятор Compose не генерировал для них restart/skip-группы.
 
 По решению владельца от 2026-12-22 («Compose: единый flex-контейнер Kiln, CSS без урезаний», [docs/decisions.md](../decisions.md)):
@@ -88,7 +88,7 @@ inline fun KilnFlex(
 
 ### 3.3 Аудит штатных API Compose 1.12.1 и результаты пробы против Chromium golden
 
-Перед реализацией рантайма проведена проба штатных API Compose 1.12.1 (`foundation-layout:1.12.1`, `foundation:1.12.1`, `ui:1.12.1`, `ui-graphics:1.12.1`, `animation-core:1.12.1`) на эталонных фикстурах `packages/test-harness/fixtures.json`, `motion.fixtures.json` и `chromium.golden.json`.
+Перед реализацией рантайма проведена проба штатных API Compose 1.12.1 (`foundation-layout:1.12.1`, `foundation:1.12.1`, `ui:1.12.1`, `ui-graphics:1.12.1`, `animation-core:1.12.1`) на эталонных фикстурах `conformance/fixtures.json`, `motion.fixtures.json` и `chromium.golden.json`.
 
 #### Сводка по штатным заменам (Compose 1.12.1)
 
@@ -327,7 +327,7 @@ inline fun KilnFlex(
 
 #### Символьное правило компилятора (без знания размеров в dp на этапе сборки)
 
-В реальном компиляторе (`packages/cli/src/compose-layout.ts` + `ui-compose.ts`) многие размеры неизвестны статически (зависят от экрана, родителя, пропов, сигналов, переводов, масштаба шрифта). Поэтому правило пробы переведено в **символьную** форму:
+В реальном компиляторе (`targets/compose/emit/styles/layout.ts` + `ui-compose.ts`) многие размеры неизвестны статически (зависят от экрана, родителя, пропов, сигналов, переводов, масштаба шрифта). Поэтому правило пробы переведено в **символьную** форму:
 
 1. **Разделение «неизвестно компилятору» и «CSS-indefinite (не ограничено)»:**
    - **`FixedPx(M)`** — главный размер задан константой `px` во всех ветках варианта (без `%`/`calc`).
@@ -403,7 +403,7 @@ inline fun KilnFlex(
 
 ## 4. Стратегия стилей, вариантов, `@media` и токенов
 
-Вся работа каскада переносится из рантайма в компилятор. Единственный каскад — `cascade` из `css-compiler`; один механизм вариантов — `packages/cli/src/compose-variants.ts`.
+Вся работа каскада переносится из рантайма в компилятор. Единственный каскад — `cascade` из `css-compiler`; один механизм вариантов — `targets/compose/emit/styles/variants.ts`.
 
 1. **Оси и миры.** Ось — булево условие времени выполнения: условный класс, условие `@media`, состояние (`leaving`, `disabled`, `focus-visible`, `active`, `hover`, `focus`). Мир — одно достижимое сочетание осей: `focus-visible` только вместе с `focus`; точки ширины и высоты — каждый порог, середины между соседними и по единице за краями, поэтому дробные ширины учтены, а невозможные сочетания отброшены. Больше 12 осей на элементе — внутренняя ошибка компилятора с файлом и строкой.
 2. **Выражение.** `StyleVariants.expr(project)` строит по значениям во всех мирах минимальное Kotlin-выражение: константа, если значение не меняется, иначе дерево `if` только по значимым осям. Элемент без вариантов даёт тот же Kotlin, что и раньше: константы уровня файла.
@@ -436,13 +436,13 @@ inline fun KilnFlex(
 
 ## 6. Единый импорт `@plasma-media/kiln`
 
-- `packages/cli/package.json` (`@plasma-media/kiln`) экспортирует единые типы `"."` (`./types/index.d.ts`), `"./prelude"` (`./types/prelude.d.ts`) и внутренний `"./cli"` (`./src/index.ts` для `vite-plugin`).
+- `cli/package.json` (`@plasma-media/kiln`) экспортирует единые типы `"."` (`./types/index.d.ts`), `"./prelude"` (`./types/prelude.d.ts`) и внутренний `"./cli"` (`./src/index.ts` для `vite-plugin`).
 - Импорты из `@plasma-media/kiln-primitives`, `@kiln/logic`, `@plasma-media/kiln-runtime-web*` в пользовательском коде диагностируются ошибкой `KFR0006` с подсказкой заменить на `@plasma-media/kiln`.
 - Все экраны, фикстуры, `bench/ui-proto/kiln-home`, тесты и `docs/dev/*.md` переведены на `@plasma-media/kiln`.
 
 ## 7. Судьба `FlexLayout` / `KilnLayout` / каскада и план миграции тестов
 
-- **Из production-рантайма (`packages/runtime-compose/src/main`) убираются:** `KilnLayout.kt` (`LayoutNode`, `SubcomposeLayout`, дерево `KilnLayout`), `FlexLayout.kt` (дерево `LayoutNode`), `KilnUiStyle.kt` (рантайм-парсер CSS и `KilnUiRule`), `KilnText.kt` (`KilnTextEnvironment`/`TextMeasurer`/`Paragraph`), `KilnMotion.kt` / `KilnAnimatedStyle.kt` (ручной таймлайн `KilnTransition`/`KilnAnimation`/`interpolate*`), `KilnShadowCache` в `KilnPaint.kt`, `kilnUiNode` / `kilnUiMount`.
+- **Из production-рантайма (`targets/compose/runtime/ui/src/main`) убираются:** `KilnLayout.kt` (`LayoutNode`, `SubcomposeLayout`, дерево `KilnLayout`), `FlexLayout.kt` (дерево `LayoutNode`), `KilnUiStyle.kt` (рантайм-парсер CSS и `KilnUiRule`), `KilnText.kt` (`KilnTextEnvironment`/`TextMeasurer`/`Paragraph`), `KilnMotion.kt` / `KilnAnimatedStyle.kt` (ручной таймлайн `KilnTransition`/`KilnAnimation`/`interpolate*`), `KilnShadowCache` в `KilnPaint.kt`, `kilnUiNode` / `kilnUiMount`.
 - **Заменяются на:** `KilnFlex.kt` (`KilnFlex`, `KilnFlexContainerStyle`, `KilnFlexItemData`, `KilnFlexMeasurePolicy` по прямым `Measurable`-детям), `KilnRuntimeV2.kt` (`KilnScreenHost`, `KilnScope`, `KilnFocusGroupHost`, `Modifier.kilnButton`, `KilnLoading`, `KilnErrored`, `KilnFor`, `KilnShowPresence`, `KilnVirtualList` с `LazyLayoutCacheWindow`, `LocalKilnFontFamily`, `LocalKilnReducedMotion`), штатные `BasicText`, `Modifier.dropShadow`/`innerShadow`, `animate*AsState`/`updateTransition`/`keyframes`/`AnimatedVisibility`.
 - **Миграция тестов:**
   - `LayoutParityTest.kt` переводится с `KilnLayout(LayoutNode)` на `KilnFlex` + `BasicText` + `Modifier.kilnFlexItem(...)` + `Modifier.dropShadow`/`innerShadow`/`kilnBorder`/`kilnBackgroundLayers` (проверяет все кейсы `fixtures.json`, кроме 2 кейсов с `static`-предком для `position: absolute`, против `chromium.golden.json` с порогом ≤ 4 dp!).
@@ -646,7 +646,7 @@ KilnScope {
 1. **Двойное измерение `Measurable` в Compose запрещено.** В `KilnFlexMeasurePolicy` запросы размеров до финального `measure()` выполняются только через `minIntrinsicWidth`/`maxIntrinsicWidth`/`minIntrinsicHeight`/`maxIntrinsicHeight`; `measurable.measure(constraints)` вызывается ровно один раз на ребёнка.
 2. **Порядок `border`, `clip`, `box-shadow` и `graphicsLayer`.** `graphicsLayer` (масштаб фокуса) и `kilnBoxShadow` должны применяться до `clip(RoundedCornerShape(...))`, чтобы тень не обрезалась.
 3. **Размеры карточек внутри `LazyRow`/`LazyColumn`.** Внутри `LazyRow` ребёнок `Ui_PosterCard` получает `Constraints` от `LazyRow` (а не от `KilnFlex`), поэтому компилятор вешает явные `Modifier.width`/`height`/`size` на корневой элемент компонента (как `Modifier.size(150.dp, 225.dp)` на `PosterCard`) в дополнение к `kilnFlexItem`.
-4. **Стабильность параметров в отчётах Compose.** Списки из `packages/logic` имеют тип `MutableList<T>`. На `Screen_Home` и `Ui_PosterCard` все параметры стабильны (`String`, `FixtureItem`, `Double`, функции); для всех сгенерированных экранов проверяем отчёты компилятора на шаге 4.
+4. **Стабильность параметров в отчётах Compose.** Списки из `core/logic` имеют тип `MutableList<T>`. На `Screen_Home` и `Ui_PosterCard` все параметры стабильны (`String`, `FixtureItem`, `Double`, функции); для всех сгенерированных экранов проверяем отчёты компилятора на шаге 4.
 
 ## Открытые вопросы
 

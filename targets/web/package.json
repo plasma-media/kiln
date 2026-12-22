@@ -1,0 +1,14 @@
+{
+  "name": "@plasma-media/kiln-target-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./emit/ui": "./emit/ui.ts",
+    "./emit/logic": "./emit/logic.ts",
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@plasma-media/kiln-core": "workspace:*"
+  }
+}

@@ -39,8 +39,8 @@ CSS-эмиттер связывает авторский `:focus-visible` на �
 ## Проверка
 
 ```sh
-PLAYWRIGHT_BROWSERS_PATH=/tmp/kiln04b-playwright pnpm --dir packages/test-harness focus
-./gradlew -p packages/runtime-compose testDebugUnitTest --tests 'app.kiln.runtime.Focus*Test' --no-daemon
+PLAYWRIGHT_BROWSERS_PATH=/tmp/kiln04b-playwright pnpm --dir conformance focus
+./gradlew -p targets/compose/runtime/ui testDebugUnitTest --tests 'app.kiln.runtime.Focus*Test' --no-daemon
 ```
 
 Обе команды читают [JSON-сценарии](../../spec/focus/scenarios) и проверяют перечисленные в каждом шаге поля. Координаты Robolectric сравниваются с допуском 0,5 dp при округлении границ до целого пикселя. Фикстура `focus/paint.json` хранит разрешённые CSS-значения для пробы канта и пересоздаётся командой Chromium с `--write-paint`.

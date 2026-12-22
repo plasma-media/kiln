@@ -42,10 +42,10 @@ kotlin { jvmToolchain(21) }
 
 kiln {
     config.set(layout.projectDirectory.file("kiln.config.json"))
-    cli.set(layout.projectDirectory.file("../../packages/cli/bin/kiln.mjs"))
-    compilerInputs.from(fileTree("../../packages") {
-        include("cli/src/**", "frontend/src/**", "ir/src/**", "css-compiler/src/**", "logic/src/**")
-    })
+    cli.set(layout.projectDirectory.file("../../cli/bin/kiln.mjs"))
+    compilerInputs.from(fileTree("../../core") { include("parse/**", "ir/**", "style/**", "logic/**") })
+    compilerInputs.from(fileTree("../../cli") { include("src/**") })
+    compilerInputs.from(fileTree("../../targets") { include("compose/emit/**", "web/emit/**") })
 }
 
 dependencies {

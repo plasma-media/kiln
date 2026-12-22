@@ -17,12 +17,12 @@ pnpm typecheck
 pnpm test
 ```
 
-CLI запускается из checkout через Node с поддержкой удаления аннотаций TypeScript. Проверку типов выполняет tsrs. `pnpm test` включает dev-тест Vite; отдельно его можно запустить командой `node --test packages/vite-plugin/test/dev.test.ts`.
+CLI запускается из checkout через Node с поддержкой удаления аннотаций TypeScript. Проверку типов выполняет tsrs. `pnpm test` включает dev-тест Vite; отдельно его можно запустить командой `node --test targets/web/vite-plugin/test/dev.test.ts`.
 
 Gradle TestKit проверяет инкрементальную сборку и переносимый build cache во временных каталогах:
 
 ```sh
-./gradlew -p packages/gradle-plugin test --no-daemon
+./gradlew -p targets/compose/gradle-plugin test --no-daemon
 ```
 
 ## Входы и выходы
@@ -30,8 +30,8 @@ Gradle TestKit проверяет инкрементальную сборку и
 Конфиг [базовой фикстуры](../../fixtures/basic/kiln.config.json) задаёт пути относительно своего каталога. `sourceRoot` указывает корень исходников. `tsconfig` выбирает проект tsrs, по умолчанию `tsconfig.json`. В `tsconfig` задаются `include` и `paths`. Необязательный `routeRoot` указывает каталог файлов маршрутов. Конфиг `"translations": { "root": "strings", "locales": ["ru", "en", "uk", "kk"] }` задаёт каталог переводов и упорядоченный список локалей. Строковое значение `translations` поддерживает прежний формат с одним файлом на локаль. Форматы входов описаны в [маршрутах](routes.md) и [переводах](i18n.md).
 
 ```sh
-node packages/cli/bin/kiln.mjs build --config fixtures/basic/kiln.config.json --target compose --out build/kiln/compose
-node packages/cli/bin/kiln.mjs build --config fixtures/basic/kiln.config.json --target dom --out build/kiln/dom
+node cli/bin/kiln.mjs build --config fixtures/basic/kiln.config.json --target compose --out build/kiln/compose
+node cli/bin/kiln.mjs build --config fixtures/basic/kiln.config.json --target dom --out build/kiln/dom
 ```
 
 Каждый каталог вывода содержит `ir.json` и `manifest.json`. При импорте CSS-модулей обе цели получают `css-ir.json`, цель `dom` также получает CSS и карту исходников. [Формат CSS IR и темы](css.md). В manifest записываются версии форматов и CLI, цель, SHA-256 входов по путям относительно конфига и список выходов. Диапазоны IR используют полуоткрытые смещения UTF-16, пути указаны от `sourceRoot`. CLI печатает ошибки в формате `файл:строка:колонка: severity код: сообщение`, строка и колонка считаются с единицы. Компилятор формирует Kotlin в `compose/`, Solid TSX в `dom/` и точку входа веба `index.tsx`. Веб-плагин передаёт карты UI в Vite, Gradle добавляет позиции TSX к ошибкам сгенерированного Kotlin. [Диалект интерфейсов и карты](ui.md).
@@ -42,12 +42,12 @@ node packages/cli/bin/kiln.mjs build --config fixtures/basic/kiln.config.json --
 
 | Пакет | Роль |
 | --- | --- |
-| [frontend](../../packages/frontend/src/index.ts) | Проект tsrs, статические импорты и re-export, типы props, JSX и диагностика |
-| [ir](../../packages/ir/src/index.ts) | Версионированный формат и стабильная JSON-сериализация |
-| [cli](../../packages/cli/src/index.ts) | Команда `kiln build`, manifest, эмиттеры UI и публикация |
-| [gradle-plugin](../../packages/gradle-plugin/build.gradle.kts) | `compileKiln<Variant>`, входы Gradle и регистрация Kotlin через AGP |
-| [vite-plugin](../../packages/vite-plugin/src/index.ts) | Prebuild, `virtual:kiln/screens` и пересборка в dev |
-| [runtime-compose](../../packages/runtime-compose/build.gradle.kts), [runtime-web](../../packages/runtime-web/src/index.ts) | Привязки UI и экспорт версии рантайма |
+| [frontend](../../core/parse/index.ts) | Проект tsrs, статические импорты и re-export, типы props, JSX и диагностика |
+| [ir](../../core/ir/index.ts) | Версионированный формат и стабильная JSON-сериализация |
+| [cli](../../cli/src/index.ts) | Команда `kiln build`, manifest, эмиттеры UI и публикация |
+| [gradle-plugin](../../targets/compose/gradle-plugin/build.gradle.kts) | `compileKiln<Variant>`, входы Gradle и регистрация Kotlin через AGP |
+| [vite-plugin](../../targets/web/vite-plugin/src/index.ts) | Prebuild, `virtual:kiln/screens` и пересборка в dev |
+| [runtime-compose](../../targets/compose/runtime/ui/build.gradle.kts), [runtime-web](../../targets/web/runtime/src/index.ts) | Привязки UI и экспорт версии рантайма |
 
 ```sh
 ./gradlew -p fixtures/android-app assembleDebug

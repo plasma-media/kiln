@@ -1,5 +1,5 @@
 pluginManagement {
-    includeBuild("../../packages/gradle-plugin")
+    includeBuild("../../targets/compose/gradle-plugin")
     repositories {
         google()
         mavenCentral()
@@ -16,5 +16,5 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "bench-kiln-flex"
-includeBuild("../../packages/runtime-logic")
-includeBuild("../../packages/runtime-compose")
+includeBuild("../../targets/compose/runtime/logic")
+includeBuild("../../targets/compose/runtime/ui")

@@ -1,0 +1,16 @@
+{
+  "name": "@plasma-media/kiln-target-compose",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./emit/ui": "./emit/ui.ts",
+    "./emit/logic": "./emit/logic.ts",
+    "./emit/styles/layout": "./emit/styles/layout.ts",
+    "./emit/styles/styles": "./emit/styles/styles.ts",
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@plasma-media/kiln-core": "workspace:*"
+  }
+}
