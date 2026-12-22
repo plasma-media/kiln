@@ -1,4 +1,5 @@
 /**
+ * F4: what a caller adds to a component whose root is a flex item.
  * F5: where the emitter lifts the Compose bound with `wrapContent*(unbounded = true)` and where it
  * must not. Geometry is compared with Chromium by CompiledVariantsParityTest.
  */
@@ -95,4 +96,20 @@ test("lists and scrolls are unbounded above their items, so nothing is lifted th
     return <Box class={s.row}><Scroll class={s.bounded}><Box class={s.col}><Box class={s.sq} /></Box></Scroll></Box>;
   }`, `${css} .sq { height: 150px }`);
   assert.equal(lifted(code), 0, code);
+});
+
+test("flex-basis of a component root is applied by the caller, also in a parent without a container", () => {
+  const code = kotlin(`function Part() { return <Box class={s.part}><Box class={s.sq} /></Box>; }
+  export function T(props: { items: string[] }) {
+    return <Box class={s.page}>
+      <Box class={s.row}><Part /></Box>
+      <VirtualList class={s.bounded} direction="horizontal" items={props.items} keyed={(x: string) => x} itemSize={120}>{() => <Part />}</VirtualList>
+    </Box>;
+  }`, `${css} .part { flex: 0 0 120px; flex-direction: column }`);
+  const component = code.slice(code.indexOf("fun Ui_Part("), code.indexOf("@Composable", code.indexOf("fun Ui_Part(")));
+  assert.match(component, /FlexBox|Column/);
+  assert.doesNotMatch(component, /120\.0/);
+  // In the row the parent's scope gets the basis; the list item has no container scope, only a width.
+  assert.match(code, /Ui_Part\(\s+modifier = Modifier\.flex \{ shrink\(0f\); basis\(\(\(120\.0\)/);
+  assert.match(code, /__item, __index ->\s+[\w.]*Ui_Part\(\s+modifier = Modifier\.width\(\(\(120\.0\)/);
 });

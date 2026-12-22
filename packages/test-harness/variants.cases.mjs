@@ -148,6 +148,65 @@ export const cases = [
     steps: still,
     probes: squares,
   },
+  // A component root as a flex item gets from its caller what a plain element gets (F4): `a` is the
+  // component, `c` the element with the same style.
+  ...[
+    ["stretch-in-row", ".row { flex-direction: row }", ".i { }"],
+    ["stretch-in-column", ".row { flex-direction: column }", ".i { }"],
+    ["flex-zero-basis", ".row { flex-direction: row }", ".i { flex: 1 1 0px }"],
+    ["fixed-basis", ".row { flex-direction: row; align-items: start }", ".i { flex: 0 0 120px; height: 40px }"],
+    ["fixed-basis-in-column", ".row { flex-direction: column; align-items: start }", ".i { flex: 0 0 30px; width: 40px }"],
+    ["shrinking-basis", ".row { flex-direction: row; column-gap: 8px }", ".i { flex: 0 1 200px }"],
+    ["percent", ".row { flex-direction: row; align-items: start }", ".i { width: 30%; height: 50%; flex-shrink: 0 }"],
+    ["percent-limits", ".row { flex-direction: row; align-items: start }",
+      ".i { width: 200px; max-width: 25%; min-height: 40%; flex-shrink: 0 }"],
+    ["aspect-ratio", ".row { flex-direction: row; align-items: start }", ".i { flex: 0 0 90px; aspect-ratio: 3 / 2 }"],
+    ["margins", ".row { flex-direction: row }", ".i { margin: 5px 0 auto 12px; width: 50px; flex-shrink: 0 }"],
+    ["align-self", ".row { flex-direction: row }", ".i { align-self: flex-end; width: 50px; height: 30px }"],
+  ].map(([name, row, item]) => ({
+    name: `component-item-${name}`,
+    css: `.row { width: 300px; height: 100px } ${row} .i { flex-direction: column } ${item}
+      .dot { width: 10px; height: 10px; flex-shrink: 0 } ${red}`,
+    root: box("row", "row", {
+      children: [box("a", ["i", "r"], { component: true, children: [box("d", "dot")] }),
+        box("c", ["i", "g"], { children: [box("e", "dot")] })],
+    }),
+    steps: still,
+    probes: [["a", 1, 1], ["c", 1, 1]],
+  })),
+  // One growing item with a maximum (several are diagnosed, KCSS0014): component, then element.
+  ...[true, false].map(component => ({
+    name: `${component ? "component" : "element"}-item-grow-with-max`,
+    css: `.row { flex-direction: row; width: 300px; height: 100px } .i { flex: 1; max-width: 90px; flex-direction: column }
+      .dot { width: 10px; height: 10px; flex-shrink: 0 } .c { width: 20px; flex-shrink: 0 } ${red}`,
+    root: box("row", "row", {
+      children: [box("a", ["i", "r"], { component, children: [box("d", "dot")] }), box("c", ["c", "g"])],
+    }),
+    steps: still,
+    probes: [["a", 1, 90], ["c", 1, 1]],
+  })),
+  {
+    name: "component-item-stretched-by-class",
+    css: `.row { flex-direction: row; width: 300px; height: 100px; align-items: start } .hot { align-items: stretch }
+      .i { width: 50px; flex-direction: column } .dot { width: 10px; height: 10px; flex-shrink: 0 } ${red}`,
+    root: box("row", "row", {
+      toggle: ["hot"],
+      children: [box("a", ["i", "r"], { component: true, children: [box("d", "dot")] })],
+    }),
+    steps: toggled,
+    probes: [["a", 1, 1], ["a", 1, 90]],
+  },
+  {
+    name: "component-item-in-horizontal-list",
+    css: `.row { flex-direction: row; width: 300px; height: 100px } .l { width: 300px; height: 100px }
+      .i { width: 80px; height: 100px; flex-shrink: 0 } .in { flex: 0 0 40px; height: 30px; margin-left: 6px } ${red}`,
+    root: box("row", "row", {
+      children: [{ tag: "VirtualList", id: "l", classes: ["l"], item: "i", count: 1,
+        itemChildren: [box("a", ["in", "r"], { component: true })] }],
+    }),
+    steps: still,
+    probes: [],
+  },
   {
     name: "media-height-siblings",
     css: `.page { width: 320px; flex-direction: column; align-items: start }

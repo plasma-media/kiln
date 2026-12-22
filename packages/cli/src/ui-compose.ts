@@ -199,6 +199,7 @@ type Axis = "v" | "h";
 
 const ownSize = (s: ResolvedElementStyle, axis: Axis) => axis === "v" ? s.height : s.width;
 const maxSize = (s: ResolvedElementStyle, axis: Axis) => axis === "v" ? s.maxHeight : s.maxWidth;
+const minSize = (s: ResolvedElementStyle, axis: Axis) => axis === "v" ? s.minHeight : s.minWidth;
 
 /** A size Compose knows without its ancestors: it bounds the subtree along the axis. */
 const boundsItself = (s: ResolvedElementStyle, axis: Axis) =>
@@ -778,6 +779,8 @@ export function emitComposeUi(
       needsInnerClampBox: boolean;
       mainHandledByParent: boolean;
       crossStretchViaModifier: boolean;
+      /** A stretched item inside a clamp wrapper, which the element has to fill. */
+      stretchesInWrapper: boolean;
       mainAutoBefore: boolean;
       mainAutoAfter: boolean;
     } {
@@ -792,6 +795,7 @@ export function emitComposeUi(
       let needsInnerClampBox = false;
       let mainHandledByParent = false;
       let crossStretchViaModifier = false;
+      let stretchesInWrapper = false;
 
       const effectiveMainExpr = s.basis !== null
         ? opts.resolvedBasisExpr
@@ -850,13 +854,15 @@ export function emitComposeUi(
                           : effectiveAlign === "baseline" ? "FlexAlignSelf.Baseline"
                             : "FlexAlignSelf.Start";
           flexOps.push(`alignSelf(${selfAlign})`);
+          stretchesInWrapper = needsInnerClampBox && selfAlign === "FlexAlignSelf.Stretch" && !hasMaxCross;
         }
         mod += `.flex { ${flexOps.join("; ")} }`;
       } else if (parentCtx.kind === "row") {
         if (s.grow > 0) {
           mainHandledByParent = true;
           if (parentCtx.singleFlexMax && opts.effMaxWExpr !== null) {
-            mod += `.weight(${weightKt(s)}, fill = false).widthIn(max = (${opts.effMaxWExpr}).dp)`;
+            // fill = false only lets the maximum cap the share; the item still takes all of what is left to it.
+            mod += `.weight(${weightKt(s)}, fill = false).widthIn(max = (${opts.effMaxWExpr}).dp).fillMaxWidth()`;
           } else {
             mod += `.weight(${weightKt(s)}, fill = true)`;
           }
@@ -877,7 +883,8 @@ export function emitComposeUi(
         if (s.grow > 0) {
           mainHandledByParent = true;
           if (parentCtx.singleFlexMax && opts.effMaxHExpr !== null) {
-            mod += `.weight(${weightKt(s)}, fill = false).heightIn(max = (${opts.effMaxHExpr}).dp)`;
+            // fill = false only lets the maximum cap the share; the item still takes all of what is left to it.
+            mod += `.weight(${weightKt(s)}, fill = false).heightIn(max = (${opts.effMaxHExpr}).dp).fillMaxHeight()`;
           } else {
             mod += `.weight(${weightKt(s)}, fill = true)`;
           }
@@ -921,6 +928,7 @@ export function emitComposeUi(
         needsInnerClampBox,
         mainHandledByParent,
         crossStretchViaModifier,
+        stretchesInWrapper,
         mainAutoBefore,
         mainAutoAfter,
       };
@@ -1224,7 +1232,8 @@ export function emitComposeUi(
         `${forcedParam(axis)} = ${meta!.needsParent ? `{ __kiln_v: Int -> ${value} }` : value}`;
       const injected = parentCtx.injected;
       if (injected) return invoke(indent, [`modifier = ${injected}`]);
-      if (!meta?.rules || parentCtx.kind === "root") return invoke(indent, []);
+      // As the root of the calling component it is no flex item of anything this component can see.
+      if (!meta?.rules || (parentCtx.kind === "root" && node === emitting.body)) return invoke(indent, []);
 
       const scoped = callerVariants(meta, meta.rules(), whereOf(styles, node), parentCtx);
       let variants = scoped.variants;
@@ -1250,7 +1259,12 @@ export function emitComposeUi(
       }
       if (variants.every(s => s.isHidden)) return invoke(indent, []);
       variants = variants.restrict(s => !s.isHidden);
-      const scopeAt = scopeResolver(variants, parentCtx, meta);
+      const { layoutOf, sizes } = componentLayout(meta, parentCtx, variants, indent);
+      const scopeAt = (s: ResolvedElementStyle, world: World) => layoutOf(s, world).scope;
+      // A clamped `FlexBox` item needs a wrapper, as a plain element does. It cannot follow a class
+      // or state of the component root, which only the component's own modifier sees.
+      const needsBox = !meta.needsParent &&
+        variants.worlds.some((world, i) => scopeAt(variants.styleAt(i), world).needsInnerClampBox);
       // Alignment of content which does not fit goes with the parent modifiers (F5); a given size is a flag.
       const aligned = wraps.map(axis => chainPart(variants, (s, world) => {
         const ctx = ctxAt(parentCtx, world);
@@ -1258,16 +1272,24 @@ export function emitComposeUi(
         const align = givenAlign(s, ctx, axis);
         return align === "start" ? "" : unboundedContent(axis, align);
       })).join("");
+      // A percentage minimum is added by the caller too, so the component must not wrap below it.
       const forced = wraps.flatMap(axis => {
-        const value = booleanExpression(variants.decide((s, world) =>
-          String(forcedByParent(s, ctxAt(parentCtx, world), axis))));
+        const value = booleanExpression(variants.decide((s, world) => String(
+          forcedByParent(s, ctxAt(parentCtx, world), axis) || minSize(s, axis)?.percent != null)));
         return value === "false" ? [] : [forcedArg(axis, value)];
       });
-      const part = chainPart(variants, (s, world) => scopeAt(s, world).outerMod) + aligned;
+      const scopePart = chainPart(variants, (s, world) => scopeAt(s, world).outerMod);
+      const part = (needsBox ? "" : scopePart) + aligned + chainPart(variants, sizes);
       const spacer = (side: "mainAutoBefore" | "mainAutoAfter") =>
         emitMainAutoSpacerWhen(indent, parentCtx, variants, (s, world) => scopeAt(s, world)[side]);
       spacer("mainAutoBefore");
-      invoke(indent, [...(part ? scoped.args(`Modifier${part}`, indent) : []), ...forced]);
+      if (needsBox) {
+        line(indent, `Box(modifier = Modifier${scopePart}, contentAlignment = Alignment.TopStart) {`, node.span);
+        invoke(indent + "    ", [...(part ? scoped.args(`Modifier${part}`, indent + "    ") : []), ...forced]);
+        line(indent, "}");
+      } else {
+        invoke(indent, [...(part ? scoped.args(`Modifier${part}`, indent) : []), ...forced]);
+      }
       spacer("mainAutoAfter");
     }
 
@@ -1294,21 +1316,26 @@ export function emitComposeUi(
       return { variants, args };
     }
 
-    /** `buildParentScopeMod` of each world for a child which adds its sizes itself. */
-    function scopeResolver(
-      variants: StyleVariants,
+    /**
+     * Everything a flex item which is a component gets from its parent, as for a plain element:
+     * the parent-scope modifier and the sizes the component cannot derive from its own styles.
+     */
+    function componentLayout(
+      meta: Pick<ComponentRootMeta, "isText" | "isEmptyLeaf">,
       parentCtx: Ctx,
-      opts: { isText: boolean; isEmptyLeaf: boolean },
+      variants: StyleVariants,
+      indent: string,
     ) {
-      const cache = new Map<World, ReturnType<typeof buildParentScopeMod>>();
-      return (s: ResolvedElementStyle, world: World) => {
+      const densityExpr = declareDensity(variants, parentCtx, indent);
+      const cache = new Map<World, Layout>();
+      const layoutOf = (s: ResolvedElementStyle, world: World): Layout => {
         let found = cache.get(world);
         if (!found) {
           const ctx = ctxAt(parentCtx, world);
           const dims = computeBoxDimensions(s, ctx, false);
-          found = buildParentScopeMod(s, ctx, {
-            isText: opts.isText,
-            isEmptyLeaf: opts.isEmptyLeaf,
+          const scope = buildParentScopeMod(s, ctx, {
+            isText: meta.isText,
+            isEmptyLeaf: meta.isEmptyLeaf,
             baseModExpr: "",
             basisWExpr: ctx.basisWExpr,
             basisHExpr: ctx.basisHExpr,
@@ -1321,11 +1348,22 @@ export function emitComposeUi(
             mTopExpr: dims.mTopExpr,
             mRightExpr: dims.mRightExpr,
             mBottomExpr: dims.mBottomExpr,
+            densityExpr,
           });
-          cache.set(world, found);
+          cache.set(world, found = { ctx, dims, scope, stretchW: false, stretchH: false });
         }
         return found;
       };
+      const input: SizeInput = { needsBox: false, root: false, densityExpr, opts: {}, role: "caller" };
+      const tag = meta.isText ? "Text" : "Box";
+      const percent = (length: ParsedLength | null) => length?.percent != null;
+      const sizes = (s: ResolvedElementStyle, world: World) => {
+        const layout = layoutOf(s, world);
+        return clampGroup(s, layout) + widthGroup(tag, s, layout, input) + heightGroup(s, layout, input) +
+          ([s.minWidth, s.maxWidth, s.minHeight, s.maxHeight].some(percent) && !layout.scope.needsInnerClampBox
+            ? minMaxGroup(s, layout) : "");
+      };
+      return { layoutOf, sizes };
     }
 
     /**
@@ -1721,6 +1759,20 @@ export function emitComposeUi(
       stretchH: boolean | string;
     }
 
+    /** A wrapping `FlexBox` floors percentage sizes to whole pixels, as Chromium does. */
+    function declareDensity(variants: StyleVariants, parentCtx: Ctx, indent: string): string | undefined {
+      const needed = variants.worlds.some((world, i) => {
+        const s = variants.styleAt(i);
+        const ctx = ctxAt(parentCtx, world);
+        return ctx.kind === "flexbox" && ctx.wraps &&
+          (s.basis?.percent != null || (ctx.isRow ? s.width?.percent != null : s.height?.percent != null));
+      });
+      if (!needed) return undefined;
+      const name = next("__kiln_den_");
+      line(indent, `val ${name} = LocalDensity.current.density`);
+      return name;
+    }
+
     function emitElement(node: Tag, prepared: Prepared, indent: string, parentCtx: Ctx, opts: PrimitiveOpts) {
       const { rules } = prepared;
       const where = whereOf(styles, node);
@@ -1751,17 +1803,7 @@ export function emitComposeUi(
       }
 
       const root = parentCtx.kind === "root" && !isComponentRoot;
-      let densityExpr: string | undefined;
-      const needsDensity = variants.worlds.some((world, i) => {
-        const s = variants.styleAt(i);
-        const ctx = ctxAt(parentCtx, world);
-        return ctx.kind === "flexbox" && ctx.wraps &&
-          (s.basis?.percent != null || (ctx.isRow ? s.width?.percent != null : s.height?.percent != null));
-      });
-      if (needsDensity) {
-        densityExpr = next("__kiln_den_");
-        line(indent, `val ${densityExpr} = LocalDensity.current.density`);
-      }
+      const densityExpr = declareDensity(variants, parentCtx, indent);
 
       const layouts = new Map<World, Layout>();
       const layoutOf = (s: ResolvedElementStyle, world: World): Layout => {
@@ -1777,6 +1819,7 @@ export function emitComposeUi(
               needsInnerClampBox: false,
               mainHandledByParent: false,
               crossStretchViaModifier: false,
+              stretchesInWrapper: false,
               mainAutoBefore: false,
               mainAutoAfter: false,
             }
@@ -1844,8 +1887,9 @@ export function emitComposeUi(
       if (opts.ownsZIndex) boxMod += part(s => s.zIndex !== null ? `.zIndex(${ktFloat(s.zIndex)})` : "");
       boxMod += chainPart(variants, (s, world) => wrapsOf(s, world).outer);
       boxMod += part(clampGroup);
-      boxMod += part((s, l) => widthGroup(node, s, l, { needsBox, root, densityExpr, opts }));
-      boxMod += part((s, l) => heightGroup(s, l, { needsBox, root, densityExpr, opts }));
+      const role = isComponentRoot && parentCtx.kind === "root" ? "root" : "element";
+      boxMod += part((s, l) => widthGroup(node.name, s, l, { needsBox, root, densityExpr, opts, role }));
+      boxMod += part((s, l) => heightGroup(s, l, { needsBox, root, densityExpr, opts, role }));
       boxMod += part(minMaxGroup);
       boxMod += part((s, l) => s.aspectRatio !== null && l.dims.resolvedWExpr === null && l.dims.resolvedHExpr === null &&
         !opts.absRatioWExpr && !opts.absRatioHExpr ? `.aspectRatio(${ktFloat(s.aspectRatio)})` : "");
@@ -2333,18 +2377,22 @@ export function emitComposeUi(
           line(pad, "}");
           line(pad, `val ${mover} = remember { movableContentOf<Modifier> { ${body}.value(it) } }`);
 
-          const scope = scopeResolver(flowSpace, flowCtx, {
+          // A primitive adds its own sizes where it is emitted; a component gets them here.
+          const flow = componentLayout({
             isText: element.name === "Text",
             isEmptyLeaf: element.children.length === 0 && element.name !== "Text" && element.name !== "Image" &&
               element.name !== "Input",
-          });
+          }, flowCtx, flowSpace, pad);
+          const scope = (s: ResolvedElementStyle, world: World) => flow.layoutOf(s, world).scope;
+          const flowSizes = element.category === "component" ? flow.sizes : () => "";
           return {
             flow: (at: string) => {
               if (!flowSpace.worlds.length) return;
               line(at, `if (${condition("flow")}) {`);
               const inner = at + "    ";
               emitMainAutoSpacerWhen(inner, flowCtx, flowSpace, (s, w) => scope(s, w).mainAutoBefore);
-              line(inner, `${mover}(Modifier${chainPart(flowSpace, (s, w) => scope(s, w).outerMod)})`, child.span);
+              line(inner, `${mover}(Modifier${chainPart(flowSpace, (s, w) => scope(s, w).outerMod + flowSizes(s, w))})`,
+                child.span);
               emitMainAutoSpacerWhen(inner, flowCtx, flowSpace, (s, w) => scope(s, w).mainAutoAfter);
               line(at, "}");
             },
@@ -2480,6 +2528,7 @@ export function emitComposeUi(
       } else if (!ctx.isRow && dims.effMaxWExpr && dims.resolvedWExpr === null) {
         mod += `.widthIn(min = ${dims.effMinWExpr ? `(${dims.effMinWExpr}).dp` : "Dp.Unspecified"}, max = (${dims.effMaxWExpr}).dp).fillMaxWidth()`;
       }
+      if (scope.stretchesInWrapper) mod += ctx.isRow ? ".fillMaxHeight()" : ".fillMaxWidth()";
       return mod;
     }
 
@@ -2488,19 +2537,25 @@ export function emitComposeUi(
       root: boolean;
       densityExpr?: string;
       opts: PrimitiveOpts;
+      /**
+       * `root`: a component root, whose `flex-basis` only its caller can read. `caller`: what the
+       * caller adds to a component, which cannot see the parent: `flex-basis`, percentages and stretch.
+       */
+      role: "element" | "root" | "caller";
     }
 
-    function widthGroup(node: Tag, s: ResolvedElementStyle, layout: Layout, input: SizeInput): string {
+    function widthGroup(tag: string, s: ResolvedElementStyle, layout: Layout, input: SizeInput): string {
       const { dims, ctx, scope, stretchW } = layout;
-      const { needsBox, root, densityExpr, opts } = input;
+      const { needsBox, root, densityExpr, opts, role } = input;
       const parentIsRow = ctx.isRow;
       if (scope.mainHandledByParent && parentIsRow) {
         // Inside a clamp wrapper the parent sized the wrapper, not the element.
         return needsBox && !scope.needsInnerClampBox ? ".fillMaxWidth()" : "";
       }
       if (scope.needsInnerClampBox && parentIsRow && dims.effMaxWExpr) return "";
-      const wForMain = (parentIsRow && s.basis !== null) ? dims.resolvedBasisExpr : dims.resolvedWExpr;
-      if (wForMain !== null) {
+      const fromBasis = parentIsRow && s.basis !== null && role !== "root";
+      const wForMain = fromBasis ? dims.resolvedBasisExpr : dims.resolvedWExpr;
+      if (wForMain !== null && (role !== "caller" || fromBasis || s.width?.percent != null)) {
         const useFloor = densityExpr && parentIsRow && ((s.basis?.percent != null) || (s.width?.percent != null));
         if (wForMain.includes(".kiln")) {
           return useFloor
@@ -2522,20 +2577,21 @@ export function emitComposeUi(
           : "";
         return `${bounds}.fillMaxWidth()`;
       }
-      return root && s.width === null && s.display !== "inline-flex" && s.display !== "inline-block" && node.name !== "Text"
+      return root && s.width === null && s.display !== "inline-flex" && s.display !== "inline-block" && tag !== "Text"
         ? ".fillMaxWidth()" : "";
     }
 
     function heightGroup(s: ResolvedElementStyle, layout: Layout, input: SizeInput): string {
       const { dims, ctx, scope, stretchH } = layout;
-      const { needsBox, densityExpr, opts } = input;
+      const { needsBox, densityExpr, opts, role } = input;
       const parentIsRow = ctx.isRow;
       if (scope.mainHandledByParent && !parentIsRow) {
         return needsBox && !scope.needsInnerClampBox ? ".fillMaxHeight()" : "";
       }
       if (scope.needsInnerClampBox && !parentIsRow && dims.effMaxHExpr) return "";
-      const hForMain = (!parentIsRow && s.basis !== null) ? dims.resolvedBasisExpr : dims.resolvedHExpr;
-      if (hForMain !== null) {
+      const fromBasis = !parentIsRow && s.basis !== null && role !== "root";
+      const hForMain = fromBasis ? dims.resolvedBasisExpr : dims.resolvedHExpr;
+      if (hForMain !== null && (role !== "caller" || fromBasis || s.height?.percent != null)) {
         const useFloor = densityExpr && !parentIsRow && ((s.basis?.percent != null) || (s.height?.percent != null));
         if (hForMain.includes(".kiln")) {
           return useFloor
