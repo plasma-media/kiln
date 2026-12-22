@@ -17,10 +17,14 @@ import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection as ComposeLayoutDirection
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.min
@@ -46,6 +50,17 @@ data class KilnCorners(
             limit(rect.height, tl.y + bl.y), limit(rect.height, tr.y + br.y))
         return RoundRect(rect, tl * scale, tr * scale, br * scale, bl * scale)
     }
+}
+
+/**
+ * Stock Compose [Shape] backed by [KilnCorners] so percentage, calc(), and mixed-unit
+ * CSS `border-radius` values work directly with `Modifier.dropShadow`, `Modifier.innerShadow`,
+ * `Modifier.clip`, and `Modifier.background`.
+ */
+@androidx.compose.runtime.Immutable
+data class KilnCornersShape(val corners: KilnCorners) : Shape {
+    override fun createOutline(size: Size, layoutDirection: ComposeLayoutDirection, density: Density): Outline =
+        Outline.Rounded(corners.resolve(Rect(Offset.Zero, size), density.density))
 }
 
 enum class KilnBorderStyle { Solid, Dashed }

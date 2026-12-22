@@ -73,6 +73,8 @@ export interface ResolvedTextSpec {
   tabular: boolean;
   uppercase: boolean;
   keepAll: boolean;
+  breakAll: boolean;
+  hyphens: "auto" | "none" | null;
   preLine: boolean;
   nowrap: boolean;
   maxLines: number | null;
@@ -508,6 +510,8 @@ export function resolveDeclarations(raw: Record<string, string>, tag: string, ma
     tabular: raw["font-variant-numeric"] === "tabular-nums",
     uppercase: raw["text-transform"] === "uppercase",
     keepAll: raw["word-break"] === "keep-all",
+    breakAll: raw["word-break"] === "break-all",
+    hyphens: raw.hyphens === "auto" ? "auto" : raw.hyphens === "none" ? "none" : null,
     preLine: raw["white-space"] === "pre-line",
     nowrap: raw["white-space"] === "nowrap",
     maxLines: resolvedMaxLines,
@@ -825,6 +829,51 @@ export function ktBackgroundLayersExpr(layers: ParsedBackgroundLayer[]): string 
   return `listOf(${items.join(", ")})`;
 }
 
+export function ktShadowShape(r: [ParsedLength, ParsedLength, ParsedLength, ParsedLength]): string {
+  if (isAllZeroEdges(r)) return "RectangleShape";
+  return ktComposeShape(r) ?? `KilnCornersShape(${ktCorners(r)})`;
+}
+
+export function ktStockShadowCall(shadow: ParsedShadow, shapeExpr: string): string {
+  const fn = shadow.inset ? "innerShadow" : "dropShadow";
+  const args: string[] = [
+    `radius = ${ktDp(shadow.blur)}`,
+    `color = ${shadow.color}`,
+  ];
+  if (shadow.spread !== 0) args.push(`spread = ${ktDp(shadow.spread)}`);
+  if (shadow.x !== 0 || shadow.y !== 0) {
+    args.push(`offset = DpOffset(${ktDp(shadow.x)}, ${ktDp(shadow.y)})`);
+  }
+  return `.${fn}(${shapeExpr}, Shadow(${args.join(", ")}))`;
+}
+
+/**
+ * Emits chained stock Compose `Modifier.dropShadow(...)` calls for outer shadows in CSS paint order
+ * (CSS lists topmost shadow first, Compose draws modifiers in order so we reverse).
+ */
+export function ktStockDropShadowChain(
+  shadows: ParsedShadow[],
+  radii: [ParsedLength, ParsedLength, ParsedLength, ParsedLength],
+): string {
+  const outer = shadows.filter(s => !s.inset).reverse();
+  if (outer.length === 0) return "";
+  const shapeExpr = ktShadowShape(radii);
+  return outer.map(s => ktStockShadowCall(s, shapeExpr)).join("");
+}
+
+/**
+ * Emits chained stock Compose `Modifier.innerShadow(...)` calls for inset shadows in CSS paint order.
+ */
+export function ktStockInnerShadowChain(
+  shadows: ParsedShadow[],
+  radii: [ParsedLength, ParsedLength, ParsedLength, ParsedLength],
+): string {
+  const inset = shadows.filter(s => s.inset).reverse();
+  if (inset.length === 0) return "";
+  const shapeExpr = ktShadowShape(radii);
+  return inset.map(s => ktStockShadowCall(s, shapeExpr)).join("");
+}
+
 export function ktTextStyle(t: ResolvedTextSpec): string {
   const args: string[] = [
     `fontSize = ${t.fontSizeSp}.sp`,
@@ -838,13 +887,16 @@ export function ktTextStyle(t: ResolvedTextSpec): string {
   }
   if (t.lineHeightSp !== null) {
     args.push(`lineHeight = ${t.lineHeightSp}.sp`);
-    args.push("lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)");
+    args.push("lineHeightStyle = KilnDefaultLineHeightStyle");
   }
   if (t.letterSpacingSp !== 0) args.push(`letterSpacing = ${t.letterSpacingSp}.sp`);
   if (t.textAlignKt) args.push(`textAlign = ${t.textAlignKt}`);
   if (t.underline) args.push("textDecoration = TextDecoration.Underline");
   if (t.tabular) args.push('fontFeatureSettings = "tnum"');
   if (t.keepAll) args.push("lineBreak = LineBreak.Simple.copy(wordBreak = LineBreak.WordBreak.Phrase)");
+  else if (t.breakAll) args.push("lineBreak = LineBreak.Simple.copy(strictness = LineBreak.Strictness.Loose)");
+  if (t.hyphens === "auto") args.push("hyphens = Hyphens.Auto");
+  else if (t.hyphens === "none") args.push("hyphens = Hyphens.None");
   return `TextStyle(${args.join(", ")})`;
 }
 

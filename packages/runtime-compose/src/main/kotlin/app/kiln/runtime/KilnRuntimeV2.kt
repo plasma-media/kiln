@@ -73,6 +73,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -129,6 +130,11 @@ fun kilnCollapseWhitespace(value: String, preLine: Boolean = false, uppercase: B
 }
 
 val KilnDefaultPlatformTextStyle = PlatformTextStyle(includeFontPadding = false)
+val KilnDefaultLineHeightStyle = LineHeightStyle(
+    alignment = LineHeightStyle.Alignment.Center,
+    trim = LineHeightStyle.Trim.None,
+    mode = LineHeightStyle.Mode.Tight,
+)
 
 /**
  * Non-inline restartable recomposition boundary.
