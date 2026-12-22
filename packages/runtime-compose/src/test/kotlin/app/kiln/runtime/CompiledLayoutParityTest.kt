@@ -118,15 +118,17 @@ class CompiledLayoutParityTest {
             c.optJSONArray("probes")?.let { probesByName[c.getString("name")] = it }
         }
 
-        // Verify all 5 diagnostic-rejected cases were verified by the real compiler
+        // `KilnFlex` (KILN-12 switch) has no KCSS0014/0016: those two cases are measured instead.
+        val kiln = System.getProperty("kiln.flex.container", "flexbox") != "flexbox"
+        // Verify all diagnostic-rejected cases were verified by the real compiler
         assertEquals(
-            mapOf(
-                "grow-refreeze-at-max" to "KCSS0014",
+            listOfNotNull(
+                ("grow-refreeze-at-max" to "KCSS0014").takeUnless { kiln },
                 "absolute-skips-static-ancestor" to "KCSS0002",
-                "nested-baseline" to "KCSS0016",
+                ("nested-baseline" to "KCSS0016").takeUnless { kiln },
                 "absolute-escapes-intervening-clip" to "KCSS0002",
                 "negative-stack-behind-root" to "KCSS0017",
-            ),
+            ).toMap(),
             CompiledParityRegistry.verifiedDiagnostics,
         )
 
@@ -205,7 +207,7 @@ class CompiledLayoutParityTest {
                     layout59Total++
                     if (pass1) layout59Pass1++
                     if (pass4) layout59Pass4++
-                    if (!pass4 && case.name != "automatic-min-hidden") {
+                    if (!pass4 && (kiln || case.name != "automatic-min-hidden")) {
                         unexpectedFailures += "${case.name}: err=${String.format("%.2f", maxErr)} $worstDetail $probeDetail"
                     }
                 }

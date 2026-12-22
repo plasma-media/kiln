@@ -31,6 +31,10 @@ abstract class KilnTask : DefaultTask() {
     @get:Input
     abstract val nodeExecutable: Property<String>
 
+    /** `KILN_FLEX_CONTAINER` of the build: the compiler reads it, so it decides the outputs. */
+    @get:Input
+    abstract val flexContainer: Property<String>
+
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val compilerInputs: ConfigurableFileCollection
@@ -56,6 +60,7 @@ abstract class KilnTask : DefaultTask() {
                 "--target", "compose",
                 "--out", generatedDirectory.get().asFile.absolutePath,
             )
+            spec.environment("KILN_FLEX_CONTAINER", flexContainer.get())
             spec.errorOutput = stderr
             spec.isIgnoreExitValue = true
         }

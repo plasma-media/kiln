@@ -22,6 +22,16 @@ import {
 
 export type ContainerKind = "box" | "row" | "column" | "flexbox";
 
+/**
+ * KILN-12 comparison switch for the container of the `flexbox` branch: stock `FlexBox` (default) or
+ * `KilnFlex`. `kiln-margins` also gives `KilnFlex` the rows and columns with negative margins.
+ */
+export function kilnFlexContainer(): "flexbox" | "kiln" | "kiln-margins" {
+  const value = process.env.KILN_FLEX_CONTAINER || "flexbox";
+  if (value === "flexbox" || value === "kiln" || value === "kiln-margins") return value;
+  throw new Error("KILN_FLEX_CONTAINER must be flexbox, kiln or kiln-margins");
+}
+
 export type SymbolicAxis =
   | { kind: "fixed"; dp: number }
   | { kind: "unbounded" }
@@ -579,6 +589,22 @@ export function ktFlexBoxConfigExpr(s: ResolvedElementStyle, hasMainAutoMargin: 
   if (columnGap) lines.push(`columnGap((${columnGap}).dp)`);
   else if (s.columnGap !== 0) lines.push(`columnGap(${ktDp(s.columnGap)})`);
   return `FlexBoxConfig { ${lines.join("; ")} }`;
+}
+
+export function ktKilnFlexStyleExpr(s: ResolvedElementStyle, reportsBaseline = false): string {
+  const args: string[] = [];
+  if (s.direction !== "row") args.push("column = true");
+  if (s.wrap) args.push("wrap = true");
+  if (s.justifyContent !== "start" && s.justifyContent !== "flex-start") args.push(`justify = ${ktAlignEnum(s.justifyContent)}`);
+  if (s.alignItems !== "stretch") args.push(`alignItems = ${ktAlignEnum(s.alignItems)}`);
+  if (s.wrap && s.alignContent !== "stretch") args.push(`alignContent = ${ktAlignEnum(s.alignContent)}`);
+  for (const [name, property, value] of [["rowGap", "row-gap", s.rowGap], ["columnGap", "column-gap", s.columnGap]] as const) {
+    const dyn = s.dyn?.[property];
+    if (dyn) args.push(`${name} = (${dyn}).toDouble()`);
+    else if (value !== 0) args.push(`${name} = ${ktDouble(value)}`);
+  }
+  if (reportsBaseline) args.push("reportsBaseline = true");
+  return `KilnFlexStyle(${args.join(", ")})`;
 }
 
 export function lengthUsesPercent(len: ParsedLength | null): boolean {
