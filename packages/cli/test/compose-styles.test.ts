@@ -13,8 +13,8 @@ import {
   parseColor,
   parseLength,
   resolveDeclarations,
-  resolveVariant,
 } from "../src/compose-styles.ts";
+import { ElementRules } from "../src/compose-variants.ts";
 
 test("compose-styles parses lengths, calc, and colors accurately", () => {
   assert.deepEqual(parseLength("16px"), { dp: 16, percent: null });
@@ -160,10 +160,11 @@ test("compose-styles analyzes compile-time focus-visible, media, starting-style,
   assert.equal(ktEasing(analysis.transitions[0].easing), "CubicBezierEasing(0.2f, 0f, 0f, 1f)");
   assert.equal(analysis.animations.length, 1);
 
-  const focused = resolveVariant(res.ir, [sheet], "Button", [cardScoped], { states: ["focus-visible"] });
+  const rules = new ElementRules(res.ir, [sheet], "Button", "card", [cardScoped], []);
+  const focused = rules.at({ bits: new Set([rules.axis("focus-visible")!.id]) }).style;
   assert.equal(focused.shadows.length, 1);
   assert.deepEqual(focused.transform, [{ kind: "scale", sx: 1.1, sy: 1.1 }]);
 
-  const compact = resolveVariant(res.ir, [sheet], "Button", [cardScoped], { width: 400 });
+  const compact = rules.at({ bits: new Set(), width: 400 }).style;
   assert.deepEqual(compact.width, { dp: 120, percent: null });
 });

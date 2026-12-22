@@ -1026,26 +1026,3 @@ export function analyzeElementStyles(
     exitDurationMs,
   };
 }
-
-export function resolveVariant(
-  css: CssIr | undefined,
-  ownSheets: CssModule[],
-  tag: string,
-  classes: string[],
-  opts: { states?: string[]; leaving?: boolean; width?: number; height?: number; reducedMotion?: boolean } = {},
-): ResolvedElementStyle {
-  if (!css || classes.length === 0) return resolveDeclarations({}, tag);
-  const decls = cascade(css, { classes, ...opts });
-  const raw: Record<string, string> = {};
-  for (const [k, v] of Object.entries(decls)) raw[k] = v.css;
-  let maxLines: number | undefined;
-  for (const sheet of ownSheets) {
-    for (const rule of sheet.rules) {
-      if (rule.maxLines === undefined || rule.phase === "starting") continue;
-      if (rule.selectors.some(s => classes.includes(s.scoped) && (s.state === "base" || opts.states?.includes(s.state)))) {
-        maxLines = rule.maxLines;
-      }
-    }
-  }
-  return resolveDeclarations(raw, tag, maxLines);
-}

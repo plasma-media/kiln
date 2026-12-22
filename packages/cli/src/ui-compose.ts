@@ -1,7 +1,7 @@
 import type { CssIr, CssModule, Keyframes, MediaCondition } from "@plasma-media/kiln-css-compiler";
 import { emitKotlinModule, kotlinPackageForModule, ktIdent, type KotlinFragments, type LogicExpr } from "@plasma-media/kiln-logic";
 import { serialize } from "@plasma-media/kiln-ir";
-import type { UiClass, UiComponent, UiModule, UiNode, UiValue } from "@plasma-media/kiln-frontend";
+import type { UiComponent, UiModule, UiNode, UiValue } from "@plasma-media/kiln-frontend";
 import {
   analyzeElementStyles,
   isAllZeroEdges,
