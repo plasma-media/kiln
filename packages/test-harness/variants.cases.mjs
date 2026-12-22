@@ -168,9 +168,11 @@ export const cases = [
     name: "display-none-by-media-and-class",
     css: `.row { flex-direction: row; column-gap: 10px; width: 300px; height: 60px }
       .sq { width: 50px; height: 50px; flex-shrink: 0 } .tablet { display: none } .gone { display: none }
+      .never { display: none }
       @media (min-width: 600px) { .tablet { display: flex } } ${red}`,
     root: box("row", "row", {
-      children: [box("a", ["sq", "r"], { toggle: ["gone"] }), box("t", ["sq", "g", "tablet"]), box("c", ["sq", "b"])],
+      children: [box("a", ["sq", "r"], { toggle: ["gone"] }), box("n", ["sq", "g", "never"], { component: true }),
+        box("t", ["sq", "g", "tablet"]), box("c", ["sq", "b"])],
     }),
     steps: [{ width: 360 }, { width: 960 }, { width: 960, on: true }, { width: 360, on: true }, { width: 360 }],
     probes: [],

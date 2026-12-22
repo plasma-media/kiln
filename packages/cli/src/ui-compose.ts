@@ -1458,7 +1458,7 @@ export function emitComposeUi(
       const all = rules.variants(where).extend(parentCtx.dyn?.axes ?? [], undefined, where);
 
       // An element which is never shown only keeps its logical registrations (e.g. FocusGroup zones).
-      if (all.every(s => s.isHidden) && !opts.isComponentRoot) {
+      if (all.every(s => s.isHidden)) {
         if (node.name === "FocusGroup") emitFocusGroupRegistration(node, indent);
         return;
       }
