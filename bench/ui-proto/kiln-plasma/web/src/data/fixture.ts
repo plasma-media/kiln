@@ -20,30 +20,6 @@ export interface FixtureData {
   rows: FixtureRow[];
 }
 
-export interface RailItem {
-  id: string;
-  index: number;
-  icon: string;
-}
-
-export const RAIL_ITEMS: RailItem[] = [
-  { id: "home", index: 0, icon: "icon:rail-home" },
-  { id: "catalog", index: 1, icon: "icon:rail-catalog" },
-  { id: "search", index: 2, icon: "icon:rail-search" },
-  { id: "favorites", index: 3, icon: "icon:rail-favorites" },
-  { id: "history", index: 4, icon: "icon:rail-history" },
-  { id: "settings", index: 5, icon: "icon:rail-settings" },
-];
-
-export const RAIL_TARGET_IDS: string[] = [
-  "rail-0",
-  "rail-1",
-  "rail-2",
-  "rail-3",
-  "rail-4",
-  "rail-5",
-];
-
 export const SKELETON_ROWS: number[] = [0, 1];
 export const SKELETON_CARDS: number[] = [0, 1, 2, 3, 4];
 
@@ -52,6 +28,12 @@ export function resolveFixtureUrl(baseUrl: string, path: string): string {
   const cleanBase = baseUrl.endsWith("/") ? baseUrl : baseUrl + "/";
   const cleanPath = path.startsWith("/") ? path.slice(1) : path;
   return cleanBase + cleanPath;
+}
+
+/** «8.2»: одна строка с одним знаком после точки, как RatingBadge в эталоне (7.5). */
+export function formatRating(value: number): string {
+  const text = String(value);
+  return text.includes(".") ? text : text + ".0";
 }
 
 export function findItemById(rows: readonly FixtureRow[], itemId: string): FixtureItem | null {

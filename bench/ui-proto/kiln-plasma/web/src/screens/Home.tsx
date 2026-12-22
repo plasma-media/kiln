@@ -17,11 +17,10 @@ import {
   useTranslation,
 } from "@plasma-media/kiln";
 import {
-  RAIL_ITEMS,
-  RAIL_TARGET_IDS,
   SKELETON_CARDS,
   SKELETON_ROWS,
   findItemById,
+  formatRating,
   loadFixture,
   resolveFixtureUrl,
   rowTargetIds,
@@ -29,7 +28,6 @@ import {
   type FixtureData,
   type FixtureItem,
   type FixtureRow,
-  type RailItem,
 } from "../data/fixture";
 import styles from "./Home.module.css";
 
@@ -46,7 +44,6 @@ interface PosterCardProps {
 }
 
 function PosterCard(props: PosterCardProps) {
-  const [loaded, setLoaded] = createSignal(false);
   const posterUrl = createMemo(() => resolveFixtureUrl(props.baseUrl, props.item.poster));
 
   return (
@@ -56,22 +53,18 @@ function PosterCard(props: PosterCardProps) {
       onFocus={() => props.onFocusCard(props.item.id)}
       onClick={() => {}}
     >
-      <Show when={!loaded()}>
-        <Box class={styles.shimmer} />
-      </Show>
-      <Image
-        src={posterUrl()}
-        alt={props.item.title}
-        class={styles.posterImage}
-        onLoad={() => {
-          setLoaded(true);
-          if (props.rowIndex === 0) {
-            props.onRow0PosterLoaded(props.item.id);
-          }
-        }}
-      />
-      <Box class={styles.captionScrim} />
-      <Text class={styles.captionText}>{props.item.title}</Text>
+      <Box class={styles.poster}>
+        <Image
+          src={posterUrl()}
+          alt={props.item.title}
+          class={styles.posterImage}
+          onLoad={() => {
+            if (props.rowIndex === 0) {
+              props.onRow0PosterLoaded(props.item.id);
+            }
+          }}
+        />
+      </Box>
     </Button>
   );
 }
@@ -80,12 +73,10 @@ export function Home(props: HomeProps) {
   const { t } = useTranslation("home");
   const baseUrl = createMemo(() => props.baseUrl ?? "http://10.0.2.2:8765/");
   const [focusedId, setFocusedId] = createSignal("");
-  const [railOpen, setRailOpen] = createSignal(false);
   const [row0LoadedIds, setRow0LoadedIds] = createSignal<string[]>([]);
   const [readyLogged, setReadyLogged] = createSignal(false);
   const [prevBackdrop, setPrevBackdrop] = createSignal("");
   const [lastBackdrop, setLastBackdrop] = createSignal("");
-  const [heroLoaded, setHeroLoaded] = createSignal(false);
 
   const query = useQuery<FixtureData>({
     queryKey: ["fixture", baseUrl()],
@@ -130,7 +121,6 @@ export function Home(props: HomeProps) {
   );
 
   function handleFocusCard(itemId: string) {
-    setRailOpen(false);
     setFocusedId(itemId);
     logFrame("UIPROTO", "FOCUS " + itemId);
   }
@@ -178,7 +168,6 @@ export function Home(props: HomeProps) {
                 class={styles.zoneDecl}
                 kind="shelf"
                 targets={rowTargetIds(row())}
-                left="rail"
                 up={rowZoneId(rows(), rowIdx() - 1) ?? undefined}
                 down={rowZoneId(rows(), rowIdx() + 1) ?? undefined}
                 initialFocus={rowIdx() === 0 ? "r0i0" : undefined}
@@ -190,9 +179,6 @@ export function Home(props: HomeProps) {
           </For>
 
           <Box id="hero-backdrop" class={styles.heroBackdrop}>
-            <Show when={!heroLoaded()}>
-              <Box class={styles.shimmer} />
-            </Show>
             <Show when={prevBackdrop().length > 0}>
               <Image src={prevBackdrop()} alt="" class={styles.heroImageBase} />
             </Show>
@@ -202,7 +188,6 @@ export function Home(props: HomeProps) {
                   src={resolveFixtureUrl(baseUrl(), item.backdrop)}
                   alt={item.title}
                   class={styles.heroImage}
-                  onLoad={() => setHeroLoaded(true)}
                 />
               )}
             </Show>
@@ -215,9 +200,17 @@ export function Home(props: HomeProps) {
             {(item) => (
               <Box id="hero-text" class={styles.heroText}>
                 <Text heading={1} class={styles.heroTitle}>{item().title}</Text>
-                <Text class={styles.heroMeta}>
-                  {t("meta", { year: String(item().year), rating: String(item().rating) })}
-                </Text>
+                <Box class={styles.heroMeta}>
+                  <Text class={styles.heroMetaText}>{t("meta", { year: String(item().year) })}</Text>
+                  <Box class={styles.badge}>
+                    <Box class={styles.badgeSource}>
+                      <Text class={styles.badgeSourceText}>{t("tmdb")}</Text>
+                    </Box>
+                    <Box class={styles.badgeValue}>
+                      <Text class={styles.badgeValueText}>{formatRating(item().rating)}</Text>
+                    </Box>
+                  </Box>
+                </Box>
                 <Text class={styles.heroOverview}>{item().overview}</Text>
               </Box>
             )}
@@ -260,33 +253,15 @@ export function Home(props: HomeProps) {
             )}
           </VirtualList>
 
-          <Show
-            when={railOpen()}
-            fallback={<Box class={styles.railScrim} />}
-          >
-            <Box class={styles.menuScrim} />
-          </Show>
-
-          <FocusGroup
-            id="rail"
-            class={[styles.rail, { [styles.railExpanded]: railOpen() }]}
-            kind="rail"
-            targets={RAIL_TARGET_IDS}
-            right="row-r0"
-          >
-            <For each={RAIL_ITEMS} keyed={(item: RailItem) => item.id}>
-              {(item) => (
-                <Button
-                  id={"rail-" + String(item().index)}
-                  class={styles.railItem}
-                  onFocus={() => setRailOpen(true)}
-                  onClick={() => {}}
-                >
-                  <Image src={item().icon} alt={item().id} class={styles.railIcon} />
-                </Button>
-              )}
-            </For>
-          </FocusGroup>
+          <Box id="menu" class={styles.menu}>
+            <Image src="icon:mark" alt="" class={styles.menuMark} />
+            <Image src="icon:rail-home" alt="" class={[styles.menuIcon, styles.menuIconHome]} />
+            <Image src="icon:rail-catalog" alt="" class={[styles.menuIcon, styles.menuIconCatalog]} />
+            <Image src="icon:rail-search" alt="" class={[styles.menuIcon, styles.menuIconSearch]} />
+            <Image src="icon:rail-favorites" alt="" class={[styles.menuIcon, styles.menuIconFavorites]} />
+            <Image src="icon:rail-history" alt="" class={[styles.menuIcon, styles.menuIconHistory]} />
+            <Image src="icon:rail-settings" alt="" class={[styles.menuIcon, styles.menuIconSettings]} />
+          </Box>
         </Loading>
       </Errored>
     </Box>

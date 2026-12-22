@@ -4,21 +4,9 @@
     "--bg": "#0a0a0f",
     "--surface1": "#121219",
     "--surface2": "#1a1a23",
-    "--surface3": "#24242f",
     "--text-primary": "#f4f3f8",
     "--text-secondary": "#b9b7c6",
     "--focus": "#ffffff",
-    "--plasma": "#c7b6f7",
-    "--plasma-container": "#2b2645",
-    "--scrim-h760": "#0a0a0feb",
-    "--scrim-h1180": "#0a0a0f99",
-    "--scrim-rail0": "#0a0a0fd9",
-    "--scrim-rail110": "#0a0a0f8c",
-    "--scrim-menu200": "#0a0a0ff2",
-    "--scrim-menu320": "#0a0a0fb3",
-    "--scrim-menu500": "#0a0a0f66",
-    "--scrim-menu-end": "#0a0a0f40",
-    "--caption-end": "#0a0a0fe6",
-    "--caption-text": "#ffffffe6"
+    "--plasma-container": "#2b2645"
   }
 }
