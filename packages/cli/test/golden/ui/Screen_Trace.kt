@@ -14,7 +14,7 @@ private val __kilnStyles = listOf<KilnUiRule>(
 )
 @Composable
 fun Screen_Trace(label: String? = null, record: (String, Double) -> Unit) {
-    kilnUiMount(Ui_Trace({ label }, { record }))
+    kilnUiMount { Ui_Trace({ label }, { record }) }
 }
 @Composable
 internal fun Ui_Trace(__kiln_prop_label: () -> String? = { null }, __kiln_prop_record: () -> (String, Double) -> Unit): List<LayoutNode> {
@@ -176,7 +176,7 @@ internal fun Ui_Trace(__kiln_prop_label: () -> String? = { null }, __kiln_prop_r
 }
 @Composable
 fun Screen_TraceBranch(record: (String, Double) -> Unit, value: Double) {
-    kilnUiMount(Ui_TraceBranch({ record }, { value }))
+    kilnUiMount { Ui_TraceBranch({ record }, { value }) }
 }
 @Composable
 internal fun Ui_TraceBranch(__kiln_prop_record: () -> (String, Double) -> Unit, __kiln_prop_value: () -> Double): List<LayoutNode> {

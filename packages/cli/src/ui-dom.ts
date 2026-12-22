@@ -164,7 +164,12 @@ export function Overlay(props) {
   return <div data-kiln-ui="" {...omit(props, "modal")} role={props.modal ? "dialog" : undefined} aria-modal={props.modal || undefined}
     style={{ position: "absolute", inset: 0 }} />;
 }
-export function FocusGroup(props) { return <div data-kiln-ui="focus" role="group" {...props} />; }
+export function FocusGroup(props) {
+  return <div data-kiln-ui="focus" role="group"
+    data-kiln-focus-zone={props.id}
+    data-kiln-focus-kind={props.kind}
+    {...omit(props, "kind", "targets", "left", "right", "up", "down", "entry", "initialFocus", "listId", "outerListId", "outerKey")} />;
+}
 export function For(props) {
   const each = createMemo(() => {
     const items = props.each;
@@ -574,5 +579,10 @@ export function useRouteContext() {
       });
     },
   };
+}
+export function logFrame(tag, message) {
+  const emit = () => console.info(\`[\${tag}] \${message}\`);
+  if (typeof requestAnimationFrame === "function") requestAnimationFrame(emit);
+  else emit();
 }
 `;

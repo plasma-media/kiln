@@ -1,5 +1,7 @@
 package app.kiln.runtime
 
+import android.util.Log
+import android.view.Choreographer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
@@ -217,4 +219,10 @@ fun kilnUi_useRouteContext(): KilnUiRouteContext {
             router?.saveContext(PageContext(scrollAnchor = scrollAnchor, focusKey = focusKey))
         },
     )
+}
+
+fun kilnUi_logFrame(tag: String, message: String) {
+    Choreographer.getInstance().postFrameCallback {
+        Log.i(tag, message)
+    }
 }

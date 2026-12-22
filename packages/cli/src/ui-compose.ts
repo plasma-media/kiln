@@ -336,7 +336,7 @@ export function emitComposeUi(module: UiModule, modules: UiModule[], css: CssIr 
         line("", "@Composable");
         line("", `fun Screen_${name}(${parameters(false)}) {`);
         const args = component.props.map(prop => prop.name === "children" ? "children" : `{ ${ktIdent(prop.name)} }`);
-        line("    ", `kilnUiMount(Ui_${name}(${args.join(", ")}))`);
+        line("    ", `kilnUiMount { Ui_${name}(${args.join(", ")}) }`);
         line("", "}");
       }
       line("", "@Composable");

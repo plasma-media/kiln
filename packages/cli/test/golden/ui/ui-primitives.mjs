@@ -154,8 +154,16 @@ export function FocusGroup(props) {
 	var _el$7 = _tmpl$();
 	_$spread(_el$7, [{
 		"data-kiln-ui": "focus",
-		role: "group"
-	}, props], false);
+		role: "group",
+		get "data-kiln-focus-zone"() {
+			return props.id;
+		},
+		get "data-kiln-focus-kind"() {
+			return props.kind;
+		}
+	}, () => {
+		return omit(props, "kind", "targets", "left", "right", "up", "down", "entry", "initialFocus", "listId", "outerListId", "outerKey");
+	}], false);
 	return _el$7;
 }
 export function For(props) {
@@ -684,5 +692,10 @@ export function useRouteContext() {
 			});
 		}
 	};
+}
+export function logFrame(tag, message) {
+	const emit = () => console.info(`[${tag}] ${message}`);
+	if (typeof requestAnimationFrame === "function") requestAnimationFrame(emit);
+	else emit();
 }
 _$delegateEvents(["focusin"]);

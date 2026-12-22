@@ -15,7 +15,7 @@ export const flowTags = ["Show", "Switch", "Match", "For", "Loading", "Errored"]
 export const reactiveNames = ["createSignal", "createMemo", "untrack", "flush", "createEffect", "onCleanup", "omit", "merge"];
 export const uiHookNames = [
   "useQuery", "useInfiniteQuery", "useTranslation",
-  "useNavigate", "useGoBack", "useBackHandler", "useRouteParams", "useRouteContext",
+  "useNavigate", "useGoBack", "useBackHandler", "useRouteParams", "useRouteContext", "logFrame",
 ];
 const kotlinId = (name: string) => Array.from(name, char => /[a-zA-Z0-9]/.test(char)
   ? char : `_${char.codePointAt(0)!.toString(16)}_`).join("");
@@ -25,7 +25,8 @@ const attributes: Record<string, readonly string[]> = {
   Input: ["value", "placeholder", "disabled", "onInput", "onSubmit"],
   Scroll: ["direction"],
   VirtualList: ["items", "keyed", "contentType", "direction", "itemSize", "estimatedItemSize", "overscan", "prefetch", "anchorKey", "onAnchorChange", "onReachEnd", "onVisibleKeys", "fallback"],
-  Overlay: ["modal"], FocusGroup: [],
+  Overlay: ["modal"],
+  FocusGroup: ["kind", "targets", "left", "right", "up", "down", "entry", "initialFocus", "listId", "outerListId", "outerKey"],
   Show: ["when", "keyed", "fallback"], Switch: ["fallback"], Match: ["when"], For: ["each", "keyed", "fallback"],
   Loading: ["when", "keepPrevious", "fallback"], Errored: ["error", "onReset", "fallback"],
 };

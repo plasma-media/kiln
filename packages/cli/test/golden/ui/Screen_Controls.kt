@@ -13,7 +13,7 @@ private val __kilnStyles = listOf<KilnUiRule>(
 )
 @Composable
 fun Screen_Controls(label: String, image: String) {
-    kilnUiMount(Ui_Controls({ label }, { image }))
+    kilnUiMount { Ui_Controls({ label }, { image }) }
 }
 @Composable
 internal fun Ui_Controls(__kiln_prop_label: () -> String, __kiln_prop_image: () -> String): List<LayoutNode> {
