@@ -61,7 +61,7 @@ kiln {
         include("css/catalog.json", "css/dialect.json", "css/tokens-v2.json", "diagnostics.json")
     })
     compilerInputs.from(fileTree("../../../core") { include("parse/**", "ir/**", "style/**", "logic/**", "api/*.d.ts", "package.json") })
-    compilerInputs.from(fileTree("../../../cli") { include("src/**", "package.json") })
+    compilerInputs.from(fileTree("../../../cli") { include("src/**", "types.d.ts", "prelude.d.ts", "package.json") })
     compilerInputs.from(fileTree("../../../targets") { include("compose/emit/**", "compose/package.json", "web/emit/**", "web/package.json") })
 }
 

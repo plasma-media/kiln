@@ -70,7 +70,7 @@ val compilerSources = files(
     "../../pnpm-lock.yaml",
     fileTree("../../spec") { include("css/catalog.json", "css/dialect.json", "css/tokens-v2.json", "diagnostics.json") },
     fileTree("../../../../core") { include("ir/**", "style/**", "logic/**", "parse/**", "api/*.d.ts", "package.json") },
-    fileTree("../../../../cli") { include("bin/**", "src/**", "package.json") },
+    fileTree("../../../../cli") { include("bin/**", "src/**", "types.d.ts", "prelude.d.ts", "package.json") },
     fileTree("../../../../targets") { include("compose/emit/**", "compose/package.json", "web/emit/**", "web/package.json") },
 )
 
