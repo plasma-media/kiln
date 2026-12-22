@@ -760,6 +760,29 @@ export function ktPaintGroups(
 }
 
 /**
+ * On an axis of an absolute element which is stretched between two insets the margins only move the
+ * edges, so they are added to the insets.
+ */
+export function insetsWithMargins(s: ResolvedElementStyle): ResolvedElementStyle {
+  if (s.position !== "absolute") return s;
+  const inset: ResolvedElementStyle["inset"] = [...s.inset];
+  const margin: ResolvedElementStyle["margin"] = [...s.margin];
+  let changed = false;
+  for (const [start, end, size] of [[3, 1, s.width], [0, 2, s.height]] as const) {
+    if (size !== null || !s.inset[start] || !s.inset[end]) continue;
+    for (const side of [start, end]) {
+      const edge = s.inset[side]!;
+      const by = s.margin[side];
+      if (!by?.dp || by.percent !== null || by.dyn || edge.percent !== null || edge.dyn) continue;
+      inset[side] = { dp: edge.dp + by.dp, percent: null };
+      margin[side] = { dp: 0, percent: null };
+      changed = true;
+    }
+  }
+  return changed ? { ...s, inset, margin } : s;
+}
+
+/**
  * Checks whether a `position: absolute` child can use a direct 1-line BoxScope modifier
  * (`matchParentSize()`, `align(BottomStart).fillMaxWidth()...`, `offset(x, y)`) instead of
  * wrapping in `KilnAbsoluteSlot`. Covers 100% of TV Home absolute elements with 0 wrapper boxes!
@@ -770,6 +793,7 @@ export function trySimpleAbsoluteModifier(
   /** The parent border differs between variants: absorb it here, so that no variant needs a slot. */
   allowBorder = false,
 ): { mod: string; stretchW: boolean; stretchH: boolean } | null {
+  s = insetsWithMargins(s);
   if (s.position !== "absolute") return null;
   if (!allowBorder && !isAllZeroDouble(parentCtx.parentBorder)) return null;
   const [borderTop, borderRight, borderBottom, borderLeft] = parentCtx.parentBorder;

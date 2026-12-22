@@ -27,6 +27,7 @@ import {
   staticContentMain,
   styleUsesPercent,
   trySimpleAbsoluteModifier,
+  insetsWithMargins,
   type ContainerKind,
   type FlowChildSummary,
   type ParentLayoutContext,
@@ -198,6 +199,74 @@ function buildComponentMetaMap(modules: UiModule[], css: CssIr | undefined): Map
 type Axis = "v" | "h";
 
 const ownSize = (s: ResolvedElementStyle, axis: Axis) => axis === "v" ? s.height : s.width;
+/** Margins which a parent gives its child instead of the ones in CSS. */
+type Spacing = Map<UiNode, (style: ResolvedElementStyle) => ResolvedElementStyle>;
+
+/**
+ * A negative margin along the main axis of an item whose size is unknown: it comes out of the
+ * distance to the neighbour (gap plus their margins) while that stays positive. The container then
+ * has no `spacedBy`: every child gets its whole distance as its margin. Only for a fixed list of
+ * children whose margins do not vary. Returns the container's variants and fills `spacing`.
+ */
+function absorbNegativeSpacing(node: Tag, variants: StyleVariants, styles: ModuleStyles,
+  compMeta: Map<string, ComponentRootMeta>, spacing: Spacing): StyleVariants {
+  const own = variants.all();
+  const direction = own[0].direction;
+  const [start, end] = direction === "row" ? [3, 1] as const : [0, 2] as const;
+  const gapOf = (s: ResolvedElementStyle) => direction === "row" ? s.columnGap : s.rowGap;
+  const fixed = (length: ParsedLength | null) => length !== null && length.percent === null && !length.dyn;
+  const same = <T>(values: T[]) => values.every(value => value === values[0]);
+  if (!own.every(s => s.direction === direction && !s.wrap && s.alignItems !== "baseline" &&
+    ["start", "flex-start", "normal", "center", "end", "flex-end"].includes(s.justifyContent) &&
+    fixed(s.padding[start]) && fixed(s.padding[end])) ||
+    !same(own.map(gapOf)) || !same(own.map(s => s.padding[start]!.dp)) || !same(own.map(s => s.padding[end]!.dp))) return variants;
+
+  const items: { node: Tag; before: number; after: number; percent: boolean }[] = [];
+  let absolute = false;
+  const flat = (nodes: UiNode[]): UiNode[] => nodes.flatMap(n => n.kind === "fragment" ? flat(n.children) : [n]);
+  for (const child of flat(node.children)) {
+    if (child.kind !== "tag" || child.category === "flow") return variants;
+    const all = child.category === "component"
+      ? compMeta.get(`${child.componentFile}::${child.name}`)?.variants
+      : rulesOf(styles, child).variants(whereOf(styles, child)).all();
+    if (!all?.length) return variants;
+    if (all.every(s => s.position === "absolute")) {
+      absolute = true;
+      continue;
+    }
+    if (!all.every(s => !s.isHidden && s.position !== "absolute" && s.alignSelf !== "baseline" &&
+      fixed(s.margin[start]) && fixed(s.margin[end])) ||
+      !same(all.map(s => s.margin[start]!.dp)) || !same(all.map(s => s.margin[end]!.dp))) return variants;
+    items.push({ node: child, before: all[0].margin[start]!.dp, after: all[0].margin[end]!.dp,
+      percent: all.some(styleUsesPercent) });
+  }
+  if (!items.some(item => item.before < 0 || item.after < 0)) return variants;
+
+  const gap = gapOf(own[0]);
+  const first = items[0];
+  const last = items[items.length - 1];
+  const before = items.map((item, i) => i ? gap + items[i - 1].after + item.before : Math.max(0, item.before));
+  const after = items.map((item, i) => i === items.length - 1 ? Math.max(0, item.after) : 0);
+  const padStart = own[0].padding[start]!.dp + Math.min(0, first.before);
+  const padEnd = own[0].padding[end]!.dp + Math.min(0, last.after);
+  if (before.some(d => d < 0) || padStart < 0 || padEnd < 0) return variants;
+  if ((first.before < 0 || last.after < 0) && (absolute || items.some(item => item.percent))) return variants;
+
+  const length = (dp: number): ParsedLength => ({ dp, percent: null });
+  items.forEach((item, i) => spacing.set(item.node, s => {
+    const margin: ResolvedElementStyle["margin"] = [...s.margin];
+    margin[start] = length(before[i]);
+    margin[end] = length(after[i]);
+    return { ...s, margin };
+  }));
+  return variants.override(s => {
+    const padding: ResolvedElementStyle["padding"] = [...s.padding];
+    padding[start] = length(padStart);
+    padding[end] = length(padEnd);
+    return { ...s, padding, rowGap: direction === "row" ? s.rowGap : 0, columnGap: direction === "row" ? 0 : s.columnGap };
+  });
+}
+
 /** Static margins in CSS order; `null` is `auto` or a value only Kotlin knows. */
 type Margins = readonly (number | null)[];
 
@@ -213,8 +282,9 @@ function overlapping(s: ResolvedElementStyle, ctx: ParentLayoutContext, axis: Ax
   const after = Math.min(0, end ?? 0);
   if (!before && !after) return null;
   const main = (axis === "h") === ctx.isRow;
-  const size = main && s.basis !== null ? basis : given;
-  if (size === null || size.includes(".kiln")) return null;
+  const stretched = !main && given === null ? stretchedSize(s, ctx, axis, (start ?? 0) + (end ?? 0), margins) : null;
+  const size = stretched?.size ?? (main && s.basis !== null ? basis : given);
+  if (size === null || (!stretched && size.includes(".kiln"))) return null;
   const definite = (ctx.isRow ? ctx.basisWExpr : ctx.basisHExpr) !== null;
   const flexes = s.grow > 0 || Boolean(s.dyn?.["flex-grow"]) ||
     (ctx.kind === "flexbox" && !ctx.wraps && definite && !ctx.mainFits &&
@@ -222,12 +292,32 @@ function overlapping(s: ResolvedElementStyle, ctx: ParentLayoutContext, axis: Ax
   if (main && flexes) return null;
   const [dimension, near, far] = axis === "h"
     ? ["Width", "AbsoluteAlignment.Left", "AbsoluteAlignment.Right"] : ["Height", "Alignment.Top", "Alignment.Bottom"];
-  const sized = (less: number) => `.${dimension.toLowerCase()}((${shrunk(size, less)}).dp)`;
+  const value = stretched?.nullable ? "__s" : size;
+  const sized = (less: number) => `.${dimension.toLowerCase()}((${shrunk(value, less)}).dp)`;
   const moved = (align: string) => `.wrapContent${dimension}(${align}, unbounded = true)`;
   let chain = sized(before + after);
   if (before) chain += moved(far) + sized(after);
   if (after) chain += moved(near) + sized(0);
+  if (stretched?.nullable) chain = `.let { __m -> (${size})?.let { __s -> __m${chain} } ?: __m.fillMax${dimension}() }`;
   return { size, before, after, chain };
+}
+
+/**
+ * The size of an item stretched across a parent whose inner size is known: that size less the margins.
+ * `nullable` when only run time knows it.
+ */
+function stretchedSize(s: ResolvedElementStyle, ctx: ParentLayoutContext, axis: Axis, margin: number,
+  margins: Margins): { size: string; nullable: boolean } | null {
+  const [start, end] = axis === "h" ? [3, 1] : [0, 2];
+  const flex = ctx.kind === "row" || ctx.kind === "column" || (ctx.kind === "flexbox" && !ctx.wraps);
+  const align = s.alignSelf === "auto" ? ctx.alignItems : s.alignSelf;
+  const bounded = axis === "h" ? s.minWidth || s.maxWidth : s.minHeight || s.maxHeight;
+  if (!flex || align !== "stretch" || s.margin[start] === null || s.margin[end] === null ||
+    margins[start] === null || margins[end] === null || bounded || s.aspectRatio !== null) return null;
+  const known = axis === "h" ? ctx.staticW : ctx.staticH;
+  if (known !== null) return { size: ktDouble(Math.max(0, known - margin)), nullable: false };
+  const basis = axis === "h" ? ctx.basisWExpr : ctx.basisHExpr;
+  return basis === null ? null : { size: `(${basis}).kilnSub(${ktDouble(margin)})`, nullable: true };
 }
 
 /** The Kotlin number `size` plus a non-positive `change`, not below zero. */
@@ -420,7 +510,7 @@ function rootWraps(
   const module = modules.find(m => m.file === meta.moduleFile)!;
   if (!meta.rules || body.kind !== "tag" || ["Text", "Image", "Input", "VirtualList", "Scroll"].includes(body.name)) return [];
   if (body.name === "Button" && body.children.length === 0 && body.attributes.title?.kind === "value") return [];
-  if (!summarizeFlowChildren(body.children, moduleStyles(module, css), compMeta).flowSummaries.length) return [];
+  if (!summarizeFlowChildren(body.children, moduleStyles(module, css), compMeta, new Map()).flowSummaries.length) return [];
   return (["v", "h"] as const).filter(axis => meta.variants.some(s => !s.isHidden && contentSized(s, axis)) &&
     !subtreeNeedsBound(body, axis, module, meta.component, modules, css));
 }
@@ -527,6 +617,7 @@ function summarizeFlowChildren(
   nodes: UiNode[],
   styles: ModuleStyles,
   compMeta: Map<string, ComponentRootMeta>,
+  spacing: Spacing,
 ): { flowSummaries: FlowChildSummary[]; hasAbsolute: boolean; childUsesPercent: boolean } {
   const flat = flattenChildren(nodes);
   const flowSummaries: FlowChildSummary[] = [];
@@ -553,6 +644,8 @@ function summarizeFlowChildren(
     } else {
       return null;
     }
+    const change = spacing.get(node);
+    if (change) all = all.map(change);
     const visible = all.filter(v => !v.isHidden);
     if (visible.some(styleUsesPercent)) childUsesPercent = true;
     if (visible.some(v => v.position === "absolute")) hasAbsolute = true;
@@ -757,6 +850,7 @@ export function emitComposeUi(
   let mediaReduced: string | undefined;
   /** The component being emitted. */
   let emitting = module.components[0];
+    const spacing: Spacing = new Map();
 
   const render: KotlinFragments["render"] = writer => {
     let tempId = 0;
@@ -1139,6 +1233,10 @@ export function emitComposeUi(
       const mBottomExpr = mBottom.num !== null ? ktDouble(Math.max(0, mBottom.num)) : mBottom.expr ? `((${mBottom.expr}) ?: 0.0).coerceAtLeast(0.0)` : "0.0";
       const mLeftExpr = mLeft.num !== null ? ktDouble(Math.max(0, mLeft.num)) : mLeft.expr ? `((${mLeft.expr}) ?: 0.0).coerceAtLeast(0.0)` : "0.0";
 
+      /** A negative margin makes a stretched box bigger than its parent. */
+      const signed = (margin: { num: number | null }, clamped: string) =>
+        margin.num !== null && margin.num < 0 ? `(${ktDouble(margin.num)})` : clamped;
+
       // flex-basis
       const basisRes = resolveD(s.basis, parentCtx.isRow ? pW : pH, parentCtx.isRow ? stW : stH);
       let resolvedBasisExpr: string | null = null;
@@ -1170,7 +1268,7 @@ export function emitComposeUi(
           ownStaticW = Math.max(0, stW - mLeft.num - mRight.num - edgeHNum);
           ownBasisWExpr = ktDouble(ownStaticW);
         } else {
-          ownBasisWExpr = `(${pW}).kilnSub(${mLeftExpr} + ${mRightExpr} + ${edgeHExpr})`;
+          ownBasisWExpr = `(${pW}).kilnSub(${signed(mLeft, mLeftExpr)} + ${signed(mRight, mRightExpr)} + ${edgeHExpr})`;
         }
       } else if (isRoot && s.width === null && s.display !== "inline-flex" && s.display !== "inline-block" && pW !== null) {
         if (stW !== null && edgeHNum !== null) {
@@ -1193,7 +1291,7 @@ export function emitComposeUi(
           ownStaticH = Math.max(0, stH - mTop.num - mBottom.num - edgeVNum);
           ownBasisHExpr = ktDouble(ownStaticH);
         } else {
-          ownBasisHExpr = `(${pH}).kilnSub(${mTopExpr} + ${mBottomExpr} + ${edgeVExpr})`;
+          ownBasisHExpr = `(${pH}).kilnSub(${signed(mTop, mTopExpr)} + ${signed(mBottom, mBottomExpr)} + ${edgeVExpr})`;
         }
       }
 
@@ -1329,6 +1427,8 @@ export function emitComposeUi(
       }
       if (variants.every(s => s.isHidden)) return invoke(indent, []);
       variants = variants.restrict(s => !s.isHidden);
+      const given = spacing.get(node);
+      if (given) variants = variants.override(given);
       const { layoutOf, sizes } = componentLayout(meta, parentCtx, variants, indent);
       const scopeAt = (s: ResolvedElementStyle, world: World) => layoutOf(s, world).scope;
       // A clamped `FlexBox` item needs a wrapper, as a plain element does. It cannot follow a class
@@ -1634,8 +1734,9 @@ export function emitComposeUi(
       const args: string[] = [];
       /** Adds an argument when any variant needs it; `absent` is the slot's default. */
       const argument = (name: string, value: Argument, absent = "null") => {
-        const project = (s: ResolvedElementStyle, world: World) => value(s, ctxAt(parentCtx, world)) ?? absent;
-        if (variants.worlds.every((world, i) => value(variants.styleAt(i), ctxAt(parentCtx, world)) === null)) return;
+        const at = (s: ResolvedElementStyle, world: World) => value(insetsWithMargins(s), ctxAt(parentCtx, world));
+        const project = (s: ResolvedElementStyle, world: World) => at(s, world) ?? absent;
+        if (variants.worlds.every((world, i) => at(variants.styleAt(i), world) === null)) return;
         args.push(`${name} = ${variants.expr(project)}`);
       };
       const flag = (value: boolean) => value ? "true" : null;
@@ -1858,6 +1959,12 @@ export function emitComposeUi(
         line(indent, `if (${shown}) {`);
         indent += "    ";
         variants = variants.restrict(s => !s.isHidden);
+      }
+
+      const given = spacing.get(node);
+      if (given) variants = variants.override(given);
+      if (!["Text", "Image", "Input", "VirtualList"].includes(node.name)) {
+        variants = absorbNegativeSpacing(node, variants, styles, compMeta, spacing);
       }
 
       if (prepared.moving) {
@@ -2211,7 +2318,7 @@ export function emitComposeUi(
       root: boolean,
       layoutOf: (s: ResolvedElementStyle, world: World) => Layout,
     ): ContainerPlan {
-      const { flowSummaries, hasAbsolute, childUsesPercent } = summarizeFlowChildren(node.children, styles, compMeta);
+      const { flowSummaries, hasAbsolute, childUsesPercent } = summarizeFlowChildren(node.children, styles, compMeta, spacing);
       // Rule C: BoxWithConstraints ONLY when direct children use %/calc whose basis isn't already known statically
       const needsBwc = childUsesPercent && variants.worlds.some((world, i) => {
         const { dims, ctx } = layoutOf(variants.styleAt(i), world);

@@ -519,4 +519,72 @@ export const cases = [
     steps: still,
     probes: [],
   })),
+  // Negative margins of unknown size which stock modifiers still express: the distance to the
+  // neighbour absorbs a main axis margin, a stretched item takes its parent's size, insets take both.
+  ...[["auto-top", "", ".n { margin-top: -10px }"],
+    ["auto-bottom", "", ".n { margin-bottom: -6px }"],
+    ["auto-first", ".col { padding: 16px }", ".t { margin-top: -10px }"],
+    ["auto-last", ".col { padding: 16px }", ".z { margin-bottom: -10px }"],
+    ["auto-flexbox", ".col { justify-content: center; height: 300px } .t { flex-grow: 1 }", ".n { margin-top: -10px }"]]
+    .map(([name, column, item]) => ({
+      name: `negative-margin-${name}`,
+      css: `.col { flex-direction: column; width: 224px; gap: 14px; align-items: start } ${column}
+        .t { width: 180px; height: 40px; flex-shrink: 0 } .n { width: 100px; flex-direction: column; flex-shrink: 0 }
+        .d { width: 80px; height: 30px; flex-shrink: 0 } .z { width: 180px; height: 20px; flex-shrink: 0 } ${item} ${red}`,
+      root: box("col", "col", { children: [box("a", ["t", "r"]), box("c", ["n", "g"], { children: [box("f", "d")] }),
+        box("e", ["z", "b"])] }),
+      steps: still,
+      probes: [],
+    })),
+  ...[["row", "column"], ["column", "row"]].map(([direction, other]) => {
+    const [main, cross] = direction === "row" ? ["width", "height"] : ["height", "width"];
+    const [side, far] = direction === "row" ? ["top", "bottom"] : ["left", "right"];
+    return {
+      name: `negative-margin-stretch-in-${direction}`,
+      css: `.host { flex-direction: ${direction}; width: 300px; height: 100px } .n { ${main}: 100px; flex-shrink: 0; margin-${side}: -10px }
+        .m { ${main}: 80px; flex-shrink: 0; margin-${side}: -10px; margin-${far}: -6px } .p { ${main}: 40px; flex-shrink: 0 } ${red}`,
+      root: box("host", "host", { children: [box("a", ["p", "r"]), box("c", ["n", "g"]), box("e", ["m", "b"])] }),
+      steps: still,
+      probes: [],
+    };
+  }),
+  // Fragments shaped like the application screens: a card caption pulled up to its title, and a
+  // highlighted block which sticks out of its column on both sides.
+  {
+    name: "negative-margin-card-caption",
+    css: `.col { flex-direction: column; width: 112px; gap: 7px } .img { height: 63px; flex-shrink: 0 }
+      .title { font-size: 15px; line-height: 19px; height: 38px; overflow: hidden }
+      .note { font-size: 12px; line-height: 16px; margin-top: -5px } ${red}`,
+    root: box("col", "col", { children: [box("a", ["img", "r"]), text("c", "title"), text("e", "note")] }),
+    steps: still,
+    probes: [],
+  },
+  {
+    name: "negative-margin-highlighted-block",
+    css: `.host { flex-direction: column; width: 520px } .head { flex-direction: row; gap: 12px; margin-top: 24px }
+      .k { width: 60px; height: 24px } .n { position: relative; margin: 12px -12px 0; padding: 10px 12px; flex-direction: column }
+      .line { font-size: 13px; line-height: 18px; margin-top: 12px } ${red}`,
+    root: box("host", "host", { children: [box("head", "head", { children: [box("a", ["k", "r"])] }),
+      box("c", ["n", "g"], { children: [text("f", "line")] }), text("e", "line")] }),
+    steps: still,
+    probes: [],
+  },
+  {
+    name: "negative-margin-stretch-auto-width-block",
+    css: `.host { flex-direction: column; width: 300px } .h { height: 30px }
+      .n { position: relative; margin: 12px -24px 0; padding: 10px 24px; flex-direction: column } .d { width: 80px; height: 30px } ${red}`,
+    root: box("host", "host", { children: [box("a", ["h", "r"]), box("c", ["n", "g"], { children: [box("f", ["d", "b"])] }),
+      box("e", ["h", "r"])] }),
+    steps: still,
+    probes: [],
+  },
+  ...[["positive", "left: 50px; right: 50px; margin-left: -10px; margin-right: -10px"],
+  ].map(([name, edges]) => ({
+    name: `negative-margin-absolute-stretch-${name}`,
+    css: `.w { width: 300px; height: 100px; padding-left: 40px } .host { position: relative; width: 200px; height: 100px }
+      .q { position: absolute; ${edges}; top: 30px; height: 20px } ${red}`,
+    root: box("w", "w", { children: [box("host", "host", { children: [box("a", ["q", "r"])] })] }),
+    steps: still,
+    probes: [],
+  })),
 ];

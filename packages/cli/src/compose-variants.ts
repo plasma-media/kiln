@@ -186,6 +186,11 @@ export class StyleVariants {
   }
 
   /** Only the worlds where `predicate` holds, so that expressions stay minimal inside that branch. */
+  /** The same variants with every style rewritten. */
+  override(change: (style: ResolvedElementStyle) => ResolvedElementStyle): StyleVariants {
+    return new StyleVariants(this.axes, world => change(this.resolve(world)), "element", this.worlds);
+  }
+
   restrict(predicate: (style: ResolvedElementStyle, world: World) => boolean): StyleVariants {
     const worlds = this.worlds.filter((world, index) => predicate(this.styleAt(index), world));
     return worlds.length === this.worlds.length ? this : new StyleVariants(this.axes, this.resolve, "element", worlds);
