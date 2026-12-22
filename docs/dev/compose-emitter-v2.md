@@ -230,7 +230,100 @@ inline fun KilnFlex(
 - Количество `measure()` на каждом листе = 1 (не умножается), но **`FlexBox` вызывает `minIntrinsic*` и `maxIntrinsic*` рекурсивно на каждом уровне вложенности** (`4 → 96 → 1 216` вызовов при глубине `1 → 3 → 5`, т. е. 38 intrinsic-вызовов на лист на глубине 5 против `0` у `Row`/`Column`), из-за чего время measure+layout растёт в **2–4.3×** относительно `Row`/`Column`.
 - На `tv-home-row` с фиксированными `basis(150.dp)` `FlexBox` всё равно делает **74 intrinsic-вызова** (и ре-измеряет все 25 листьев при изменении ширины на 1 px), тогда как `Row+Column` делает **0 intrinsic-вызовов**.
 
-*(Решение о выборе контейнера — `FlexBox` 1.13.1, гибрид `Row`/`Column` + `FlexBox`, или `KilnFlex` — передано владельцу через оркестратора.)*
+- `VirtualList`: `LazyLayoutCacheWindow(ahead, behind)` в Compose `1.12.1` передавался через `rememberLazyListState(cacheWindow = ...)`, а в **`1.13.1`** (подтверждено по `foundation-android:1.13.1` `LazyDslKt`) этот overload `rememberLazyListState` стал `@Deprecated`, и `cacheWindow: LazyLayoutCacheWindow` передаётся **напрямую в `LazyRow(..., cacheWindow = ...)` и `LazyColumn(..., cacheWindow = ...)`**. После обновления на `1.13.1` (`KILN-11`) целевой код использует параметр `cacheWindow` на самом `LazyRow`/`LazyColumn`.
+
+#### Повторная проба 3 (2026-12-22): stock-only правило A/B/C (`Row`/`Column` + `FlexBox` 1.13.1 + `Box`/`BoxWithConstraints`)
+
+Чтобы убрать экспоненциальный рост intrinsic-вызовов вложенных `FlexBox` (`4 → 96 → 1 216`) и при этом остаться **строго на штатных компонентах Compose** (ноль кастомных `Layout`/`MeasurePolicy`/`Modifier.layout`), в `FlexBoxProbeTest.kt` проверено детерминированное правило выбора контейнера на этапе компиляции (`foundation-layout:1.13.1`, `compose-bom:2026.12.00`):
+
+- **Правило C (`Box` / `BoxWithConstraints`):** `Box` — для пустых листьев и контейнеров с `position: absolute`-детьми; `BoxWithConstraints` — **только** на контейнере с определённым размером (никогда на auto-ребёнке `FlexBox`).
+- **Правило A (`Row` / `Column`):** выбирается, когда раскладка гарантированно совпадает с CSS flex по точному статическому предикату (ниже). Единственный `flex: N` (`basis: 0`) ребёнок с `max-width`/`max-height` понижается в `Modifier.weight(N, fill = false).widthIn(max = ...)` / `.heightIn(max = ...)`.
+- **Правило B (`FlexBox`):** во всех остальных случаях — когда реально могут сработать `wrap`, `shrink`, ненулевой `basis` при `grow`, `sum(grow) < 1`, переполнение фиксированного контейнера, `gap` + `space-*`, `auto`-margin + `gap`, cross-`stretch` при неопределённом cross-размере или не-текстовый `baseline`.
+
+##### Точные статические условия для правила A (`Row` / `Column`)
+
+Контейнер с непустым списком flow-детей получает `Row` (`flex-direction: row`) или `Column` (`flex-direction: column`) **тогда и только тогда**, когда выполняются **все** 8 условий:
+1. `flex-wrap == nowrap`.
+2. Нет комбинации `mainGap > 0` с `justify-content ∈ {space-between, space-around, space-evenly}` (`Arrangement.spacedBy` не комбинируется со `Space*`).
+3. Нет комбинации `mainGap > 0` с `margin: auto` по главной оси (`Spacer(weight(1f))` добавил бы лишний зазор `gap`).
+4. Нет ребёнка с эффективным `align: stretch` и `crossSize == auto` (без `aspect-ratio`), если поперечный размер контейнера неопределён (`Row`/`Column` с `fillMaxHeight()`/`fillMaxWidth()` растянулся бы до максимума родителя вместо максимума соседей).
+5. Если задан `align-items: baseline` или `align-self: baseline`, все flow-дети — текстовые (`BasicText` предоставляет `FirstBaseline`).
+6. Если **главный размер контейнера неопределён (`auto`)**: ни один flow-ребёнок не имеет `flex-grow > 0`. (Сжатие невозможно; `Row`/`Column` тождественен CSS flex.)
+7. Если **главный размер контейнера определён**:
+   - **(7a)** Если есть дети с `flex-grow > 0`, то `Σ(flex-grow) ≥ 1.0` (`Row.weight` нормализует веса к 100% свободного места).
+   - **(7b)** У каждого ребёнка с `flex-grow > 0` `flex-basis` равен `0` (`0px` или `0%`), т. к. `Row.weight` распределяет остаток без учёта ненулевого `basis`.
+   - **(7c)** `min`/`max` по главной оси у растущих детей допускается только в одном случае: **ровно один** растущий ребёнок, без `min-main > 0`, с `max-main` → `weight(N, fill = false).widthIn(max)` / `.heightIn(max)`.
+   - **(7d)** Для всех нерастущих детей: либо все их главные размеры статически известны и их сумма с `gap` и `margin` **не превышает** определённый главный размер контейнера (`Σ ≤ definiteMain`), либо (если размер неизвестен) у них `flex-shrink == 0`, `justify-content ∉ {center, end}` и контейнер не требует клипинга переполнения с сохранением неклипнутой ширины ребёнка. **Важно:** любое известное переполнение (`Σ > definiteMain`) направляется в правило B (`FlexBox`) **даже при `flex-shrink: 0`**, т. к. штатный `Row`/`Column` зажимает переполняющего ребёнка до остатка `remainingSpace` вместо измерения в полную ширину и обрезки по `clipToBounds()` (см. `#40` ниже).
+8. Внутри оборачивающего `FlexBox(wrap)` процентные/`calc`-размеры по главной оси округляются вниз до целого физического пикселя (`floor(dp * density) / density`), чтобы `Dp.roundToPx()` на нечётных ширинах вроде `411 dp` (`183.5 → 184 px`, `184+12+184 = 380 > 379`) не переносил 2-ю карточку на следующую строку.
+
+##### Сводка прогона правила A/B/C на `foundation-layout:1.13.1`
+
+- **59 эталонных layout-кейсов Chromium:** **52 / 59 PASS ≤ 1.00 dp** (**52 / 57 валидных кейсов PASS ≤ 1.00 dp**, 0 кейсов в полосе 1–4 dp). По сравнению с чистым `FlexBox` (49/57) исправлены **`#38 display-variants`** (0.00 dp), **`#42 phone-360`** (0.00 dp) и **`#43 phone-411`** (0.50 dp).
+- **6 реальных экранных кейсов:** **6 / 6 PASS ≤ 1.00 dp** (включая **`real-text-flex1-max-width` = 0.00 dp** вместо 124 dp на чистом `FlexBox`).
+- **Оставшиеся 5 валидных провалов (все — на стороне правила B / Compose, 0 провалов в реальных экранных и телефонных/ТВ-кейсах):**
+  1. `#5 grow-refreeze-at-max` (**20.00 dp**): несколько `grow: 1` с `basis: 40px` и `max-width: 60px` на `a` → `FlexBox` не делает refreeze (`b` получает 80 вместо 90 dp).
+  2. `#13 automatic-min-hidden` (**60.00 dp**): `overflow: hidden` при shrink → `FlexBox` безусловно ограничивает сжатие по `minIntrinsicWidth` (200 вместо 140 dp).
+  3. `#24 baseline` (**5.00 dp**): не-текстовый `align-items: baseline` → `FlexBox` `FirstBaseline` не учитывает `margin-bottom: 5px`.
+  4. `#46 nested-baseline` (**28.00 dp**): вложенный не-текстовый baseline → ни `FlexBox`, ни `Row` не пробрасывают baseline пустого вложенного блока наружу.
+  5. `#58 negative-stack-behind-root` (прямоугольники 0.00 dp, paint probe **FAIL**): в Compose `zIndex(-1f)` на ребёнке не может рисоваться под `Modifier.background`/`drawBehind` родителя.
+  *(Кейсы `#37` и `#51` — N/A по утверждённому запрету `KCSS0002`.)*
+
+##### Выбор контейнера по правилу A/B/C и глубина вложенности `FlexBox`
+
+| Кейс / экран | Выбранные контейнеры по узлам | Вложенных уровней `FlexBox` друг в друга (max depth) | Отклонение (dp) |
+| --- | --- | ---: | ---: |
+| **TV Home: карточка (`PosterCard`)** | `card=Box(abs-only)` | **0** (depth 0) | — |
+| **TV Home: ряд (`HomeRow`)** | `rowBlock=Column(A)`, `rowItems=Row(A)` / `LazyRow`, `card=Box(abs-only)` | **0** (depth 0) | — |
+| **TV Home: hero (`HomeHero`)** | `hero=Column(A)`, `metaRow=Row(A)`, `actionsRow=Row(A)` | **0** (depth 0) | — |
+| `#44 plasma-tv-home` / `#45` (синтетика) | `root=FlexBox(unknown-size+shrink>0)`, `hero=Column(A)`, `shelf=Row(A)`, `rail=Column(A)` | **0** (depth 1) | 0.00 |
+| `#42 phone-360` | `root=Column(A:indefinite-main-no-grow)`, `title=Box`, `rail=FlexBox(wrap)`, `a/b/c=Box` | **0** (depth 1) | 0.00 |
+| `#43 phone-411` | `root=Column(A:indefinite-main-no-grow)`, `title=Box`, `rail=FlexBox(wrap)`, `a/b/c=Box` | **0** (depth 1) | 0.50 |
+| `real-title-flex1-min0-ellipsis` | `row=Row(A:fixed+flex-zero-basis)`, `title=BasicText`, `badge=Box` | **0** (depth 0) | 0.00 |
+| `real-title-flex1-overflow-hidden` | `row=Row(A:fixed+flex-zero-basis)`, `title=BasicText`, `badge=Box` | **0** (depth 0) | 0.00 |
+| `real-two-texts-row` | `row=Row(A:fixed+flex-zero-basis)`, `left=BasicText`, `right=BasicText` | **0** (depth 0) | 1.00 |
+| `real-text-flex1-max-width` | `row=Row(A:single-flex-max(weight,fill=false))`, `body=BasicText`, `action=Box` | **0** (depth 0) | 0.00 |
+| `real-wrapping-chips` | `chips=FlexBox(wrap)`, `chip0..5=BasicText` | **0** (depth 1) | 0.00 |
+| `real-card-aspect-ratio` | `row=Row(A:all-fixed-no-overflow)`, `poster=Box(abs-only)`, `backdrop=Box(abs-only)` | **0** (depth 0) | 0.50 |
+
+**Главный итог по вложенности:** на **всех 59 layout-кейсах**, **всех 6 реальных кейсах** и **экране TV Home** максимальная глубина `FlexBox` равна **1** (на TV Home — **0**), то есть **вложенных `FlexBox` внутри `FlexBox` — ноль**.
+
+##### Производительность правила A/B/C vs `Row`/`Column` vs `All-FlexBox` (`1.13.1`, один прогон JVM Robolectric, Linux `amd64`, 12 ядер, 40 warmup + 100 замеров)
+
+| Сценарий | Движок | Max `FlexBox` depth | Leaf `measure()` | Intrinsic-вызовы (`minW/maxW/minH/maxH`) | Медиана (µs) | Среднее (µs) |
+| --- | --- | ---: | ---: | --- | ---: | ---: |
+| `tv-poster-card` | Plain `Box` | 0 | 4 | **0** (`0/0/0/0`) | 321.9 | 329.9 |
+| `tv-poster-card` | **Rule A/B/C (`Box`)** | **0** | 4 | **0** (`0/0/0/0`) | **244.6** | **253.3** |
+| `tv-home-row` | Plain `Row+Column` | 0 | 5 | **0** (`0/0/0/0`) | 253.6 | 269.7 |
+| `tv-home-row` | **Rule A/B/C (`Column+Row+Box`)** | **0** | 5 | **0** (`0/0/0/0`) | **184.6** | **199.3** |
+| `tv-home-row` | All-`FlexBox` (depth 2) | 2 | 25 | 74 (`48/24/1/1`) | 375.5 | 390.2 |
+| `tv-home-hero` | Plain `Row+Column` | 0 | 7 | **0** (`0/0/0/0`) | 118.4 | 130.4 |
+| `tv-home-hero` | **Rule A/B/C (`Column+Row`)** | **0** | 7 | **0** (`0/0/0/0`) | **79.2** | **84.6** |
+| `tv-home-hero` | All-`FlexBox` (depth 2) | 2 | 7 | 34 (`10/10/7/7`) | 182.6 | 175.7 |
+| `phone-360-grid` | **Rule A/B/C (`Col+FlexBox[wrap]`)** | **1** | 4 | **3** (`3/0/0/0`, без рекурсии) | **401.4** | **406.6** |
+| `nest-depth-1-auto` | Plain `Row/Column` | 0 | 2 | **0** (`0/0/0/0`) | 39.1 | 40.7 |
+| `nest-depth-1-auto` | **Rule A/B/C (`Row/Column`)** | **0** | 2 | **0** (`0/0/0/0`) | **38.5** | **41.8** |
+| `nest-depth-1-auto` | All-`FlexBox` (depth 1) | 1 | 2 | 4 (`2/2/0/0`) | 49.1 | 57.5 |
+| `nest-depth-3-auto` | Plain `Row/Column` | 0 | 8 | **0** (`0/0/0/0`) | 47.5 | 54.0 |
+| `nest-depth-3-auto` | **Rule A/B/C (`Row/Column`)** | **0** | 8 | **0** (`0/0/0/0`) | **42.9** | **57.2** |
+| `nest-depth-3-auto` | All-`FlexBox` (depth 3) | 3 | 8 | 96 (`32/32/16/16`) | 72.9 | 80.5 |
+| `nest-depth-5-auto` | Plain `Row/Column` | 0 | 32 | **0** (`0/0/0/0`) | 69.2 | 73.6 |
+| `nest-depth-5-auto` | **Rule A/B/C (`Row/Column`)** | **0** | 32 | **0** (`0/0/0/0`) | **54.5** | **57.9** |
+| `nest-depth-5-auto` | All-`FlexBox` (depth 5) | 5 | 32 | 1 216 (`384/384/224/224`) | 236.6 | 264.8 |
+
+*(Разница ~15–25% между идентичными `Plain` и `Rule A/B/C` на `tv-*` — эффект прогрева JIT во время первого сценария; по коду и счётчикам `measure`/`intrinsic` они тождественны.)*
+
+##### Аудит расхождений между правилом A и правилом B (где A и B дали бы разные прямоугольники)
+
+Проба сравнила правило A с принудительным правилом B (`forceFlexBox = true`) на всех 26 кейсах, где сработало правило A:
+1. **Единственный найденный случай, где `Row` расходился с CSS flex при разрешённом правиле A (закрыт уточнением условия 7d):** **`#40 overflow-clip` (Δ = 60.00 dp)** — контейнер `width: 120px; overflow: hidden` с ребёнком `width: 180px; flex-shrink: 0`. Штатный `Row` обрезал `maxWidth` ребёнка до `remainingSpace` (`120 dp`), тогда как `FlexBox` измерил его в `180 dp` и обрезал через `clipToBounds()`. После добавления запрета на любое переполнение в условие 7d `#40` уходит в `FlexBox` и даёт **0.00 dp**.
+2. **4 случая, где правило A и правило B расходятся, причём правило A СОВПАДАЕТ с Chromium, а `FlexBox` (правило B) ошибается:**
+   - `#38 display-variants` (**Δ = 40.00 dp**): `display: inline-flex` ребёнок с `Row` даёт `40 dp` (0.00 dp), а с `FlexBox` схлопывается до `0 dp`.
+   - `#42 phone-360` (**Δ = 249.00 dp**) и `#43 phone-411` (**Δ = 287.00 dp**): `Column` вокруг `FlexBox(wrap)` передаёт свободные ограничения по высоте (0.00 / 0.50 dp), тогда как внешний `FlexBox(Column)` запрашивает `maxIntrinsicHeight` у `FlexBox(wrap)` и обрезает 2-ю строку карточек.
+   - `real-text-flex1-max-width` (**Δ = 124.00 dp**): `Row` с `weight(1f, fill = false).widthIn(max = 240.dp)` даёт **0.00 dp**, тогда как `FlexBox` оставляет пустой слот 124 dp.
+3. **23 остальных кейса из 26, где сработало правило A:** расхождение A vs B равно **0.00 dp**.
+4. **Пограничные случаи, сознательно исключённые из правила A условиями 1–7** (при ослаблении условий A разошлось бы с B): `Σ(flex-grow) < 1` (`#2`), `flex-grow > 0` с ненулевым `basis` (`#1`), `justify-content: center/end` при переполнении (`#20`), `gap > 0` + `space-*` (`#19`), cross-`stretch` при неопределённом cross-размере.
+
+*(Решение о выборе контейнера — правило A/B/C на 1.13.1 vs `KilnFlex` — остаётся за владельцем.)*
 
 #### Аудит `KilnFocus` относительно Compose 2D focus search
 

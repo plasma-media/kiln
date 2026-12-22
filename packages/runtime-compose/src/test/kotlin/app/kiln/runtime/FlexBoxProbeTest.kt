@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalFlexBoxApi
 import androidx.compose.foundation.layout.FlexAlignContent
 import androidx.compose.foundation.layout.FlexAlignItems
@@ -22,11 +23,11 @@ import androidx.compose.foundation.layout.FlexDirection as ComposeFlexDirection
 import androidx.compose.foundation.layout.FlexJustifyContent
 import androidx.compose.foundation.layout.FlexWrap
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -55,6 +56,7 @@ import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -79,19 +81,16 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * KILN-10 repeated FlexBox probe (probe code only):
- * 1) All 59 Chromium layout golden cases: raw FlexBox vs FlexBox + all meaning-preserving stock Compose lowerings
- *    (BoxWithConstraints, computed aspect-ratio, Spacer/alignSelf for auto margins, Box alignment for absolute,
- *     compile-time border+padding floor, absolutePadding for RTL, outer Box + inner widthIn/heightIn for min/max).
- *    Zero custom Layout / MeasurePolicy / Modifier.layout used in any lowering.
- * 2) 6 real screen cases (ellipsis title + badge, overflow:hidden title + badge, two texts baseline,
- *    flex:1 + max-width text block + button, wrapping chip row, aspect-ratio cards with overlay) vs Chromium.
- * 3) Performance & measurement/intrinsic call count: FlexBox vs stock Row/Column on TV Home card, row, hero
- *    and nesting depths 1, 3, 5.
+ * KILN-10 stock-only A/B/C container rule probe (probe code only, zero custom Layout/MeasurePolicy/Modifier.layout):
+ *   Rule A: Row / Column when provably equivalent to CSS flex (indefinite main size with no grow, or definite main size
+ *           with no shrink and fixed / flex:none / flex:N basis:0 children; single flex:N + max-width -> weight(N, fill=false) + widthIn(max)).
+ *   Rule B: FlexBox when shrink, non-zero basis with grow/shrink, wrap, gap+space-*, align-content, or overflow-center can take effect.
+ *   Rule C: Box for empty leaves & absolute children; BoxWithConstraints ONLY on containers with definite size.
  */
 @OptIn(ExperimentalFlexBoxApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -108,24 +107,176 @@ class FlexBoxProbeTest {
         val argb: Int,
     )
 
+    private sealed interface ParentScope {
+        data object None : ParentScope
+        data class InRow(val scope: RowScope, val definiteCross: Boolean) : ParentScope
+        data class InColumn(val scope: ColumnScope, val definiteCross: Boolean) : ParentScope
+        data class InFlexBox(val scope: FlexBoxScope, val wraps: Boolean) : ParentScope
+    }
+
+    private enum class PickedContainer { Box, Row, Column, FlexBox }
+
+    private class RuleTrace {
+        val picks = linkedMapOf<String, String>()
+        var maxFlexBoxDepth = 0
+        fun record(id: String, kind: String, flexDepth: Int) {
+            picks[id] = kind
+            if (flexDepth > maxFlexBoxDepth) maxFlexBoxDepth = flexDepth
+        }
+    }
+
+    /**
+     * Exact static predicate deciding Rule A (Row/Column) vs Rule B (FlexBox) vs Rule C (Box).
+     * Returns Pair(PickedContainer, reason).
+     */
+    private fun pickContainer(
+        node: ProbeNode,
+        ownDefiniteW: Double?,
+        ownDefiniteH: Double?,
+        flowChildren: List<ProbeNode>,
+    ): Pair<PickedContainer, String> {
+        val s = node.style
+        if (flowChildren.isEmpty()) return PickedContainer.Box to "empty/abs-only"
+
+        val isRow = s.direction == FlexDirection.Row
+        val mainGap = if (isRow) s.columnGap else s.rowGap
+        val definiteMain = if (isRow) ownDefiniteW else ownDefiniteH
+        val definiteCross = if (isRow) ownDefiniteH else ownDefiniteW
+
+        // 1. Wrapping always needs FlexBox
+        if (s.wrap) return PickedContainer.FlexBox to "wrap"
+
+        // 2. Combined gap > 0 with SpaceBetween/SpaceAround/SpaceEvenly -> FlexBox
+        val isSpaceJustify = s.justifyContent in setOf(
+            LayoutAlignment.SpaceBetween, LayoutAlignment.SpaceAround, LayoutAlignment.SpaceEvenly,
+        )
+        if (mainGap > 0.0 && isSpaceJustify) return PickedContainer.FlexBox to "gap+space-justify"
+
+        // 3. Auto main margins with gap > 0 -> FlexBox (Spacer would add extra gap)
+        val hasMainAutoMargin = flowChildren.any { ch ->
+            if (isRow) ch.style.margin.left == null || ch.style.margin.right == null
+            else ch.style.margin.top == null || ch.style.margin.bottom == null
+        }
+        if (hasMainAutoMargin && mainGap > 0.0) return PickedContainer.FlexBox to "auto-margin+gap"
+
+        // 4. Cross-axis stretch on auto-sized child when container cross size is indefinite -> FlexBox
+        //    (stock Row/Column fillMaxHeight/fillMaxWidth on indefinite cross expands to parent max instead of sibling max)
+        val hasIndefiniteStretch = definiteCross == null && flowChildren.any { ch ->
+            val align = if (ch.style.alignSelf == LayoutAlignment.Auto) s.alignItems else ch.style.alignSelf
+            val crossAuto = if (isRow) ch.style.height == null else ch.style.width == null
+            align == LayoutAlignment.Stretch && crossAuto && ch.style.aspectRatio == null
+        }
+        if (hasIndefiniteStretch) return PickedContainer.FlexBox to "indefinite-cross-stretch"
+
+        // 5. Non-text baseline alignment -> FlexBox (Compose Row.alignByBaseline only works on FirstBaseline providers)
+        val hasBaseline = s.alignItems == LayoutAlignment.Baseline || flowChildren.any { it.style.alignSelf == LayoutAlignment.Baseline }
+        if (hasBaseline && flowChildren.any { it.text == null }) {
+            return PickedContainer.FlexBox to "non-text-baseline"
+        }
+
+        // 6. Indefinite main axis: nothing can shrink; if no child grows -> Rule A!
+        if (definiteMain == null) {
+            val anyGrow = flowChildren.any { it.style.grow > 0.0 }
+            if (!anyGrow) {
+                return (if (isRow) PickedContainer.Row else PickedContainer.Column) to "A:indefinite-main-no-grow"
+            }
+            return PickedContainer.FlexBox to "indefinite-main+grow"
+        }
+
+        // 7. Definite main axis: analyze grow / shrink / basis / overflow statically
+        val growing = flowChildren.filter { it.style.grow > 0.0 }
+        val totalGrow = growing.sumOf { it.style.grow }
+
+        // 7a. Any grow with sum(grow) < 1.0 -> FlexBox (stock Row weight divides by sum, taking 100% of free space instead of sum*free)
+        if (growing.isNotEmpty() && totalGrow < 1.0 - 1e-6) {
+            return PickedContainer.FlexBox to "grow-sum<1"
+        }
+
+        // 7b. Growing children must have basis == 0 (0px or 0%) to map to stock weight(N)
+        for (g in growing) {
+            val b = g.style.basis
+            val isZeroBasis = b != null && b.dp == 0.0 && (b.percent == null || b.percent == 0.0)
+            if (!isZeroBasis) return PickedContainer.FlexBox to "grow+nonzero-basis"
+        }
+
+        // 7c. Min/max on growing children: allow SINGLE growing child with max-main (and no min-main) via weight(N, fill=false) + widthIn(max)
+        val growingWithMinMax = growing.filter { g ->
+            if (isRow) g.style.minWidth != null && g.style.minWidth.dp > 0.0 || g.style.maxWidth != null
+            else g.style.minHeight != null && g.style.minHeight.dp > 0.0 || g.style.maxHeight != null
+        }
+        if (growingWithMinMax.isNotEmpty()) {
+            val singleFlexMax = growing.size == 1 && growingWithMinMax.size == 1 && growingWithMinMax[0].let { g ->
+                if (isRow) (g.style.minWidth == null || g.style.minWidth.dp == 0.0) && g.style.maxWidth != null
+                else (g.style.minHeight == null || g.style.minHeight.dp == 0.0) && g.style.maxHeight != null
+            }
+            if (!singleFlexMax) return PickedContainer.FlexBox to "multi-grow+min/max"
+        }
+
+        // 7d. Check whether any non-growing child can shrink or overflow definiteMain
+        var knownMainSum = mainGap * max(0, flowChildren.size - 1)
+        var allFixedKnown = true
+        for (ch in flowChildren) {
+            if (ch in growing) continue
+            val cs = ch.style
+            val mainLen = cs.basis ?: if (isRow) cs.width else cs.height
+            val resolved = mainLen?.resolve(definiteMain)
+            val marginMain = if (isRow) (cs.margin.left?.resolve(ownDefiniteW) ?: 0.0) + (cs.margin.right?.resolve(ownDefiniteW) ?: 0.0)
+            else (cs.margin.top?.resolve(ownDefiniteW) ?: 0.0) + (cs.margin.bottom?.resolve(ownDefiniteW) ?: 0.0)
+            val padBorderMain = if (cs.boxSizing == LayoutBoxSizing.ContentBox) {
+                if (isRow) (cs.padding.left.resolve(ownDefiniteW) ?: 0.0) + (cs.padding.right.resolve(ownDefiniteW) ?: 0.0) + cs.border.left + cs.border.right
+                else (cs.padding.top.resolve(ownDefiniteW) ?: 0.0) + (cs.padding.bottom.resolve(ownDefiniteW) ?: 0.0) + cs.border.top + cs.border.bottom
+            } else 0.0
+            if (resolved != null) {
+                knownMainSum += resolved + padBorderMain + marginMain
+            } else {
+                // Unknown intrinsic main size: if shrink > 0, it might shrink; unless all non-growing have shrink == 0
+                allFixedKnown = false
+                if (cs.shrink > 0.0) return PickedContainer.FlexBox to "unknown-size+shrink>0"
+            }
+        }
+        // If known children overflow definiteMain -> ALWAYS FlexBox (even when shrink == 0):
+        // stock Row/Column clamps overflowing children's maxWidth/maxHeight to remainingSpace,
+        // whereas CSS flex (and FlexBox) measures them at full size and clips via overflow:hidden (#40).
+        if (allFixedKnown && knownMainSum > definiteMain + 1e-6) {
+            val why = when {
+                flowChildren.any { it !in growing && it.style.shrink > 0.0 } -> "overflow+shrink"
+                s.justifyContent == LayoutAlignment.Center || s.justifyContent == LayoutAlignment.End -> "overflow+center/end"
+                else -> "overflow+no-clamp"
+            }
+            return PickedContainer.FlexBox to why
+        }
+        // Also if not allFixedKnown and justify is Center/End -> conservative FlexBox
+        if (!allFixedKnown && (s.justifyContent == LayoutAlignment.Center || s.justifyContent == LayoutAlignment.End)) {
+            return PickedContainer.FlexBox to "unknown-overflow+center/end"
+        }
+
+        // Check cross-axis max-height/max-width with stretch -> Row/Column outer+inner clamp handles it, same as FlexBox
+        val reason = when {
+            growingWithMinMax.isNotEmpty() -> "A:single-flex-max(weight,fill=false)"
+            growing.isNotEmpty() -> "A:fixed+flex-zero-basis"
+            allFixedKnown -> "A:all-fixed-no-overflow"
+            else -> "A:flex-none-no-shrink"
+        }
+        return (if (isRow) PickedContainer.Row else PickedContainer.Column) to reason
+    }
+
     // =========================================================================
-    // 1. All 59 Chromium layout golden cases: raw FlexBox vs lowered FlexBox
+    // 1. All 59 Chromium layout golden cases + A-vs-B equivalence audit
     // =========================================================================
     @Test
-    fun probe59CasesRawVsLowered() {
+    fun probe59CasesRuleABC() {
         val fixtures = File(requireNotNull(System.getProperty("kiln.layout.fixtures")))
         val cases = JSONArray(fixtures.resolve("fixtures.json").readText())
         val golden = JSONObject(fixtures.resolve("chromium.golden.json").readText()).getJSONObject("cases")
-        val flVer = System.getProperty("kiln.probe.flVersion") ?: "1.12.1"
 
         var total = 0
-        var rawPass1 = 0
-        var rawPass4 = 0
-        var lowPass1 = 0
-        var lowPass4 = 0
+        var pass1 = 0
+        var pass4 = 0
+        var pickedARootCount = 0
+        var anyRuleADiffFromB = 0
 
-        println("=== FLEXBOX ($flVer) 59-CASE PROBE: RAW vs LOWERED ===")
-        println("IDX | NAME | RAW_DP | LOW_DP | RAW_PROBES | LOW_PROBES | STATUS | LOWERINGS | DETAIL")
+        println("=== STOCK-ONLY RULE A/B/C PROBE (59 LAYOUT CASES) ===")
+        println("IDX | NAME | RULE_ABC_DP | PROBES | STATUS | MAX_FB_DEPTH | PICKS | A_VS_B_DIFF | DETAIL")
 
         for (index in 0 until cases.length()) {
             val case = cases.getJSONObject(index)
@@ -146,100 +297,70 @@ class FlexBoxProbeTest {
                 List(hits.length()) { if (hits.isNull(it)) null else hits.getString(it) }
             }.orEmpty()
 
-            // Run RAW (no lowerings)
-            val rawRects = linkedMapOf<String, List<Double>>()
-            val rawObs = renderComposable(viewport, probes) {
-                Box(Modifier.width(viewport.getInt(0).dp).height(viewport.getInt(1).dp), contentAlignment = Alignment.TopStart) {
-                    RenderRawFlexBox(root, parentIsRow = true, isRoot = true, inFlexScope = null, rects = rawRects)
-                }
+            // Run with Rule A/B/C
+            val rectsABC = linkedMapOf<String, List<Double>>()
+            val trace = RuleTrace()
+            val obsABC = renderComposable(viewport, probes) {
+                RenderRootRuleABC(root, viewport, rectsABC, trace, forceFlexBox = false)
             }
-            val rawHits = if (probes == null) emptyList() else rawObs.map(colors::get)
-            val (rawErr, _) = computeError(visible, expectedRects, rawRects)
-            val rawProbesOk = probes == null || rawHits == expectedHits
-            if (rawErr <= 1.0 && rawProbesOk) rawPass1++
-            if (rawErr <= 4.0 && rawProbesOk) rawPass4++
+            val hitsABC = if (probes == null) emptyList() else obsABC.map(colors::get)
+            val (errABC, detailABC) = computeError(visible, expectedRects, rectsABC)
+            val probesOk = probes == null || hitsABC == expectedHits
+            if (errABC <= 1.0 && probesOk) pass1++
+            if (errABC <= 4.0 && probesOk) pass4++
 
-            // Run LOWERED (all meaning-preserving stock Compose lowerings)
-            val lowRects = linkedMapOf<String, List<Double>>()
-            val usedLowerings = linkedSetOf<String>()
-            var lowCrash: String? = null
-            var lowObs: List<Int> = emptyList()
-            try {
-                lowObs = renderComposable(viewport, probes) {
-                    val vpW = viewport.getInt(0).dp
-                    val vpH = viewport.getInt(1).dp
-                    Box(Modifier.width(vpW).height(vpH), contentAlignment = Alignment.TopStart) {
-                        val rootAutoInline = root.style.margin.left == null && root.style.margin.right == null
-                        if (rootAutoInline) {
-                            usedLowerings += "root-Box-center"
-                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                                RenderLoweredFlexBox(
-                                    node = root,
-                                    parentIsRow = true,
-                                    parentAlignItems = LayoutAlignment.Start,
-                                    parentBasisW = viewport.getDouble(0),
-                                    parentBasisH = viewport.getDouble(1),
-                                    isRoot = true,
-                                    inFlexScope = null,
-                                    rects = lowRects,
-                                    usedLowerings = usedLowerings,
-                                )
-                            }
-                        } else {
-                            RenderLoweredFlexBox(
-                                node = root,
-                                parentIsRow = true,
-                                parentAlignItems = LayoutAlignment.Start,
-                                parentBasisW = viewport.getDouble(0),
-                                parentBasisH = viewport.getDouble(1),
-                                isRoot = true,
-                                inFlexScope = null,
-                                rects = lowRects,
-                                usedLowerings = usedLowerings,
-                            )
-                        }
-                    }
+            // Also run with Rule B forced (pure FlexBox) to detect ANY case where A and B produce different rectangles!
+            val usedA = trace.picks.values.any { it.startsWith("Row(") || it.startsWith("Column(") }
+            if (usedA) pickedARootCount++
+            var abDiffStr = "-"
+            if (usedA) {
+                val rectsB = linkedMapOf<String, List<Double>>()
+                val traceB = RuleTrace()
+                renderComposable(viewport, null) {
+                    RenderRootRuleABC(root, viewport, rectsB, traceB, forceFlexBox = true)
                 }
-            } catch (t: Throwable) {
-                lowCrash = "${t.javaClass.simpleName}: ${t.message}"
+                var maxAB = 0.0
+                for (id in visible) {
+                    val a = rectsABC[id] ?: continue
+                    val b = rectsB[id] ?: continue
+                    maxAB = max(maxAB, a.zip(b).maxOf { (x, y) -> abs(x - y) })
+                }
+                if (maxAB > 1.0) {
+                    anyRuleADiffFromB++
+                    abDiffStr = String.format("Δ=%.2f", maxAB)
+                } else {
+                    abDiffStr = "0.00"
+                }
             }
-            val lowHits = if (probes == null || lowCrash != null) emptyList() else lowObs.map(colors::get)
-            val (lowErr, lowDetail) = if (lowCrash != null) Double.POSITIVE_INFINITY to lowCrash else computeError(visible, expectedRects, lowRects)
-            val lowProbesOk = probes == null || lowHits == expectedHits
-            if (lowErr <= 1.0 && lowProbesOk) lowPass1++
-            if (lowErr <= 4.0 && lowProbesOk) lowPass4++
 
             val status = when {
-                lowErr <= 1.0 && lowProbesOk -> "PASS_1DP"
-                lowErr <= 4.0 && lowProbesOk -> "PASS_4DP"
-                lowErr <= 4.0 && !lowProbesOk -> "FAIL_PROBES"
+                errABC <= 1.0 && probesOk -> "PASS_1DP"
+                errABC <= 4.0 && probesOk -> "PASS_4DP"
+                errABC <= 4.0 && !probesOk -> "FAIL_PROBES"
                 else -> "FAIL_RECT"
             }
-            val rawStr = if (rawErr.isFinite()) String.format("%.2f", rawErr) else "INF"
-            val lowStr = if (lowErr.isFinite()) String.format("%.2f", lowErr) else "INF"
-            val rpStr = if (probes == null) "-" else if (rawProbesOk) "OK" else "FAIL"
-            val lpStr = if (probes == null) "-" else if (lowProbesOk) "OK" else "FAIL(exp=$expectedHits,got=$lowHits)"
-            val det = if (status.startsWith("PASS")) "" else lowDetail
-            println("${index + 1} | $name | $rawStr | $lowStr | $rpStr | $lpStr | $status | ${usedLowerings.joinToString(",")} | $det")
+            val probeStr = if (probes == null) "-" else if (probesOk) "OK" else "FAIL(exp=$expectedHits,got=$hitsABC)"
+            val picksSummary = trace.picks.entries.joinToString("; ") { "${it.key}=${it.value}" }
+            println("${index + 1} | $name | ${String.format("%.2f", errABC)} | $probeStr | $status | ${trace.maxFlexBoxDepth} | $picksSummary | $abDiffStr | ${if (status.startsWith("PASS")) "" else detailABC}")
         }
-        println("=== SUMMARY ($flVer): total=$total | RAW pass<=1dp=$rawPass1 pass<=4dp=$rawPass4 | LOWERED pass<=1dp=$lowPass1 pass<=4dp=$lowPass4 ===")
+        println("=== RULE A/B/C SUMMARY: total=$total pass<=1dp=$pass1 pass<=4dp=$pass4 casesUsingRuleA=$pickedARootCount ruleADiffFromB(>1dp)=$anyRuleADiffFromB ===")
     }
 
     // =========================================================================
-    // 2. Six real screen cases vs Chromium 145
+    // 2. Six real screen cases under Rule A/B/C vs Chromium 145
     // =========================================================================
     @Test
-    fun probe6RealScreenCases() {
-        val flVer = System.getProperty("kiln.probe.flVersion") ?: "1.12.1"
+    fun probe6RealScreenCasesRuleABC() {
         val realPath = System.getProperty("kiln.probe.realScreenGolden")
             ?: "/home/alternativ/.config/orca/agy-sessions/cb1e2b6f1056a4fc393a6a1aed710500/brain/f2bd4a61-2a2a-4e24-b1b3-4b90e13e2526/scratch/real-screen.golden.json"
         val doc = JSONObject(File(realPath).readText())
         val fixtures = doc.getJSONArray("fixtures")
         val goldenCases = doc.getJSONObject("cases")
 
-        println("=== REAL SCREEN CASES ($flVer) vs Chromium ${doc.getString("chromium")} ===")
-        println("CASE | RAW_DP | LOW_DP | STATUS | LOWERINGS | DETAIL")
+        println("=== REAL SCREEN CASES (RULE A/B/C) vs Chromium ${doc.getString("chromium")} ===")
+        println("CASE | ERR_DP | STATUS | MAX_FB_DEPTH | PICKS | DETAIL")
 
+        var pass4 = 0
         for (i in 0 until fixtures.length()) {
             val c = fixtures.getJSONObject(i)
             val name = c.getString("name")
@@ -249,47 +370,25 @@ class FlexBoxProbeTest {
             val expectedRects = goldenCases.getJSONObject(name).getJSONObject("rects")
             val visible = expectedRects.keys().asSequence().toSet()
 
-            // RAW
-            val rawRects = linkedMapOf<String, List<Double>>()
+            val rects = linkedMapOf<String, List<Double>>()
+            val trace = RuleTrace()
             renderComposable(viewport, null) {
                 val ff = rememberKilnFontFamily()
                 CompositionLocalProvider(LocalKilnFontFamily provides ff) {
-                    Box(Modifier.width(viewport.getInt(0).dp).height(viewport.getInt(1).dp), contentAlignment = Alignment.TopStart) {
-                        RenderRawFlexBox(root, parentIsRow = true, isRoot = true, inFlexScope = null, rects = rawRects)
-                    }
+                    RenderRootRuleABC(root, viewport, rects, trace, forceFlexBox = false)
                 }
             }
-            val (rawErr, rawDet) = computeError(visible, expectedRects, rawRects)
-
-            // LOWERED
-            val lowRects = linkedMapOf<String, List<Double>>()
-            val used = linkedSetOf<String>()
-            renderComposable(viewport, null) {
-                val ff = rememberKilnFontFamily()
-                CompositionLocalProvider(LocalKilnFontFamily provides ff) {
-                    Box(Modifier.width(viewport.getInt(0).dp).height(viewport.getInt(1).dp), contentAlignment = Alignment.TopStart) {
-                        RenderLoweredFlexBox(
-                            node = root,
-                            parentIsRow = true,
-                            parentAlignItems = LayoutAlignment.Start,
-                            parentBasisW = viewport.getDouble(0),
-                            parentBasisH = viewport.getDouble(1),
-                            isRoot = true,
-                            inFlexScope = null,
-                            rects = lowRects,
-                            usedLowerings = used,
-                        )
-                    }
-                }
-            }
-            val (lowErr, lowDet) = computeError(visible, expectedRects, lowRects)
-            val status = if (lowErr <= 4.0) "PASS_4DP" else "FAIL_RECT"
-            println("$name | ${String.format("%.2f", rawErr)} | ${String.format("%.2f", lowErr)} | $status | ${used.joinToString(",")} | ${if (lowErr > 4.0) lowDet else "ok (rawDet=$rawDet)"}")
+            val (err, detail) = computeError(visible, expectedRects, rects)
+            val ok = err <= 4.0
+            if (ok) pass4++
+            val picksSummary = trace.picks.entries.joinToString("; ") { "${it.key}=${it.value}" }
+            println("$name | ${String.format("%.2f", err)} | ${if (ok) "PASS_4DP" else "FAIL_RECT"} | ${trace.maxFlexBoxDepth} | $picksSummary | ${if (ok) "" else detail}")
         }
+        println("=== REAL SCREEN SUMMARY: $pass4 / ${fixtures.length()} PASS <= 4 dp ===")
     }
 
     // =========================================================================
-    // 3. Performance + child measurement & intrinsic call count benchmark
+    // 3. Performance + measure & intrinsic call counts: Rule A/B/C vs Row/Column vs pure FlexBox
     // =========================================================================
     private class CallCounters {
         val measures = AtomicInteger(0)
@@ -332,12 +431,11 @@ class FlexBoxProbeTest {
     }
 
     @Test
-    fun probePerformanceAndCallCounts() {
-        val flVer = System.getProperty("kiln.probe.flVersion") ?: "1.12.1"
-        println("=== PERF & CALL COUNTS ($flVer): FlexBox vs Row/Column/Box (JVM Robolectric, ${Runtime.getRuntime().availableProcessors()} cores, ${System.getProperty("os.arch")}) ===")
-        println("SCENARIO | ENGINE | LEAF_MEASURES | INTRINSICS (minW/maxW/minH/maxH) | MEDIAN_US | MEAN_US")
+    fun probePerformanceRuleABC() {
+        println("=== PERF & CALL COUNTS (RULE A/B/C vs Plain Row/Column vs All-FlexBox, JVM Robolectric, ${Runtime.getRuntime().availableProcessors()} cores, ${System.getProperty("os.arch")}) ===")
+        println("SCENARIO | ENGINE | MAX_FB_DEPTH | LEAF_MEASURES | INTRINSICS (minW/maxW/minH/maxH) | MEDIAN_US | MEAN_US")
 
-        fun bench(name: String, engine: String, width: Int, height: Int, content: @Composable (CallCounters) -> Unit) {
+        fun bench(name: String, engine: String, fbDepth: Int, width: Int, height: Int, content: @Composable (CallCounters) -> Unit) {
             val counters = CallCounters()
             Robolectric.buildActivity(ComponentActivity::class.java).use { controller ->
                 val activity = controller.setup().get()
@@ -345,7 +443,6 @@ class FlexBoxProbeTest {
                 activity.setContentView(view, ViewGroup.LayoutParams(width, height))
                 shadowOf(Looper.getMainLooper()).idle()
 
-                // Exact single-pass counts (toggle width by 1px to force real re-measure/re-layout)
                 val wA = View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY)
                 val hA = View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY)
                 val wB = View.MeasureSpec.makeMeasureSpec(width - 1, View.MeasureSpec.EXACTLY)
@@ -359,7 +456,6 @@ class FlexBoxProbeTest {
                 val iMaxH = counters.maxIntH.get()
                 val iTot = counters.totalIntrinsics
 
-                // Warm-up 40 passes, then measure 100 passes alternating width by 1px to prevent Android View measure cache hit
                 repeat(40) { i ->
                     val w = if (i % 2 == 0) width - 1 else width
                     view.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), hA)
@@ -376,12 +472,17 @@ class FlexBoxProbeTest {
                 samples.sort()
                 val medianUs = samples[samples.size / 2] / 1000.0
                 val meanUs = samples.average() / 1000.0
-                println("$name | $engine | $mCount | $iTot ($iMinW/$iMaxW/$iMinH/$iMaxH) | ${String.format("%.1f", medianUs)} | ${String.format("%.1f", meanUs)}")
+                println("$name | $engine | $fbDepth | $mCount | $iTot ($iMinW/$iMaxW/$iMinH/$iMaxH) | ${String.format("%.1f", medianUs)} | ${String.format("%.1f", meanUs)}")
             }
         }
 
-        // A. TV Home PosterCard (150x225, 4 overlay children: shimmer, poster, scrim, caption)
-        bench("tv-poster-card", "Box", 150, 225) { c ->
+        // Global JIT warmup so first measured scenario isn't skewed by cold Compose/Robolectric classes
+        bench("_warmup", "warmup", 0, 200, 100) { c ->
+            Column { Row { CountingLeaf(40, 20, c) } }
+        }
+
+        // TV Home PosterCard: Rule A/B/C picks Box (abs-only -> 0 FlexBox!)
+        val posterCardContent: @Composable (CallCounters) -> Unit = { c ->
             Box(Modifier.size(150.dp, 225.dp)) {
                 CountingLeaf(150, 225, c, Modifier.matchParentSize())
                 CountingLeaf(150, 225, c, Modifier.matchParentSize())
@@ -389,18 +490,11 @@ class FlexBoxProbeTest {
                 CountingLeaf(134, 36, c, Modifier.align(Alignment.BottomCenter).padding(8.dp))
             }
         }
-        bench("tv-poster-card", "FlexBox+Box", 150, 225) { c ->
-            Box(Modifier.size(150.dp, 225.dp)) {
-                FlexBox(Modifier.matchParentSize()) {}
-                CountingLeaf(150, 225, c, Modifier.matchParentSize())
-                CountingLeaf(150, 225, c, Modifier.matchParentSize())
-                CountingLeaf(150, 124, c, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(124.dp))
-                CountingLeaf(134, 36, c, Modifier.align(Alignment.BottomCenter).padding(8.dp))
-            }
-        }
+        bench("tv-poster-card", "Plain Box", 0, 150, 225, posterCardContent)
+        bench("tv-poster-card", "Rule A/B/C (Box)", 0, 150, 225, posterCardContent)
 
-        // B. TV Home Row (Column: title + Row of 6 PosterCards, each card has 4 leaves = 25 leaves total)
-        bench("tv-home-row", "Row+Column", 960, 300) { c ->
+        // TV Home Row: Rule A/B/C picks Column + Row + Box (0 FlexBox!)
+        val homeRowContent: @Composable (CallCounters) -> Unit = { c ->
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 CountingLeaf(200, 24, c)
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -415,16 +509,10 @@ class FlexBoxProbeTest {
                 }
             }
         }
-        bench("tv-home-row", "FlexBox", 960, 300) { c ->
-            FlexBox(
-                Modifier.fillMaxWidth(),
-                config = FlexBoxConfig { direction(ComposeFlexDirection.Column); rowGap(12.dp) },
-            ) {
-                CountingLeaf(200, 24, c, Modifier.flex { basis(24.dp); alignSelf(FlexAlignSelf.Start) })
-                FlexBox(
-                    Modifier.flex { basis(225.dp); alignSelf(FlexAlignSelf.Stretch) },
-                    config = FlexBoxConfig { direction(ComposeFlexDirection.Row); columnGap(16.dp) },
-                ) {
+        val homeRowAllFlexBox: @Composable (CallCounters) -> Unit = { c ->
+            FlexBox(Modifier.fillMaxWidth(), config = FlexBoxConfig { direction(ComposeFlexDirection.Column); rowGap(12.dp) }) {
+                CountingLeaf(200, 24, c, Modifier.flex { alignSelf(FlexAlignSelf.Start) })
+                FlexBox(Modifier.flex { alignSelf(FlexAlignSelf.Start) }, config = FlexBoxConfig { direction(ComposeFlexDirection.Row); columnGap(16.dp) }) {
                     repeat(6) {
                         Box(Modifier.flex { basis(150.dp); shrink(0f); alignSelf(FlexAlignSelf.Start) }.height(225.dp)) {
                             CountingLeaf(150, 225, c, Modifier.matchParentSize())
@@ -436,9 +524,12 @@ class FlexBoxProbeTest {
                 }
             }
         }
+        bench("tv-home-row", "Plain Row+Column", 0, 960, 300, homeRowContent)
+        bench("tv-home-row", "Rule A/B/C (Column+Row+Box)", 0, 960, 300, homeRowContent)
+        bench("tv-home-row", "All-FlexBox (depth 2)", 2, 960, 300, homeRowAllFlexBox)
 
-        // C. TV Home Hero (Column: title, meta row of 3 chips, body text, buttons row of 2 buttons = 7 leaves)
-        bench("tv-home-hero", "Row+Column", 800, 300) { c ->
+        // TV Home Hero: Rule A/B/C picks Column + Row (0 FlexBox!)
+        val homeHeroContent: @Composable (CallCounters) -> Unit = { c ->
             Column(Modifier.size(800.dp, 300.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 CountingLeaf(480, 44, c)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -450,198 +541,133 @@ class FlexBoxProbeTest {
                 }
             }
         }
-        bench("tv-home-hero", "FlexBox", 800, 300) { c ->
-            FlexBox(
-                Modifier.size(800.dp, 300.dp),
-                config = FlexBoxConfig { direction(ComposeFlexDirection.Column); rowGap(12.dp) },
-            ) {
-                CountingLeaf(480, 44, c, Modifier.flex { basis(44.dp); shrink(0f); alignSelf(FlexAlignSelf.Start) })
-                FlexBox(
-                    Modifier.flex { shrink(0f); alignSelf(FlexAlignSelf.Start) },
-                    config = FlexBoxConfig { direction(ComposeFlexDirection.Row); columnGap(8.dp) },
-                ) {
-                    CountingLeaf(60, 20, c, Modifier.flex { basis(60.dp); shrink(0f); alignSelf(FlexAlignSelf.Start) })
-                    CountingLeaf(80, 20, c, Modifier.flex { basis(80.dp); shrink(0f); alignSelf(FlexAlignSelf.Start) })
-                    CountingLeaf(50, 20, c, Modifier.flex { basis(50.dp); shrink(0f); alignSelf(FlexAlignSelf.Start) })
+        val homeHeroAllFlexBox: @Composable (CallCounters) -> Unit = { c ->
+            FlexBox(Modifier.size(800.dp, 300.dp), config = FlexBoxConfig { direction(ComposeFlexDirection.Column); rowGap(12.dp) }) {
+                CountingLeaf(480, 44, c, Modifier.flex { alignSelf(FlexAlignSelf.Start) })
+                FlexBox(Modifier.flex { alignSelf(FlexAlignSelf.Start) }, config = FlexBoxConfig { direction(ComposeFlexDirection.Row); columnGap(8.dp) }) {
+                    CountingLeaf(60, 20, c, Modifier.flex { alignSelf(FlexAlignSelf.Start) })
+                    CountingLeaf(80, 20, c, Modifier.flex { alignSelf(FlexAlignSelf.Start) })
+                    CountingLeaf(50, 20, c, Modifier.flex { alignSelf(FlexAlignSelf.Start) })
                 }
-                CountingLeaf(520, 44, c, Modifier.flex { basis(44.dp); shrink(0f); alignSelf(FlexAlignSelf.Start) })
-                FlexBox(
-                    Modifier.flex { shrink(0f); alignSelf(FlexAlignSelf.Start) },
-                    config = FlexBoxConfig { direction(ComposeFlexDirection.Row); columnGap(12.dp) },
-                ) {
-                    CountingLeaf(112, 44, c, Modifier.flex { basis(112.dp); shrink(0f); alignSelf(FlexAlignSelf.Start) })
-                    CountingLeaf(120, 44, c, Modifier.flex { basis(120.dp); shrink(0f); alignSelf(FlexAlignSelf.Start) })
+                CountingLeaf(520, 44, c, Modifier.flex { alignSelf(FlexAlignSelf.Start) })
+                FlexBox(Modifier.flex { alignSelf(FlexAlignSelf.Start) }, config = FlexBoxConfig { direction(ComposeFlexDirection.Row); columnGap(12.dp) }) {
+                    CountingLeaf(112, 44, c, Modifier.flex { alignSelf(FlexAlignSelf.Start) })
+                    CountingLeaf(120, 44, c, Modifier.flex { alignSelf(FlexAlignSelf.Start) })
+                }
+            }
+        }
+        bench("tv-home-hero", "Plain Row+Column", 0, 800, 300, homeHeroContent)
+        bench("tv-home-hero", "Rule A/B/C (Column+Row)", 0, 800, 300, homeHeroContent)
+        bench("tv-home-hero", "All-FlexBox (depth 2)", 2, 800, 300, homeHeroAllFlexBox)
+
+        // phone-360 grid: Rule A/B/C picks Column (root) + FlexBox(wrap) (rail) -> max FlexBox depth = 1!
+        bench("phone-360-grid", "Rule A/B/C (Col+FlexBox[wrap])", 1, 360, 720) { c ->
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(16.dp)) {
+                val cardW = (maxWidth - 12.dp) / 2f
+                val cardH = cardW * 1.5f
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CountingLeaf(328, 36, c, Modifier.fillMaxWidth().height(36.dp))
+                    FlexBox(
+                        Modifier.fillMaxWidth(),
+                        config = FlexBoxConfig {
+                            direction(ComposeFlexDirection.Row)
+                            wrap(FlexWrap.Wrap)
+                            gap(12.dp)
+                        },
+                    ) {
+                        repeat(3) {
+                            CountingLeaf(
+                                cardW.value.roundToInt(),
+                                cardH.value.roundToInt(),
+                                c,
+                                Modifier.flex { basis(cardW); shrink(0f); alignSelf(FlexAlignSelf.Start) }.height(cardH),
+                            )
+                        }
+                    }
                 }
             }
         }
 
-        // D. Nesting depths 1, 3, 5 (alternating Row/Column with 2 children per level -> 2, 8, 32 leaves; auto-sized children!)
+        // Nesting depths 1, 3, 5: Rule A/B/C picks Row/Column at every auto-sized level -> 0 FlexBox, 0 intrinsics!
         for (depth in listOf(1, 3, 5)) {
             @Composable
             fun NestedStock(d: Int, c: CallCounters) {
-                if (d == 0) {
-                    CountingLeaf(40, 20, c)
-                } else if (d % 2 == 1) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        NestedStock(d - 1, c); NestedStock(d - 1, c)
-                    }
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        NestedStock(d - 1, c); NestedStock(d - 1, c)
-                    }
-                }
+                if (d == 0) CountingLeaf(40, 20, c)
+                else if (d % 2 == 1) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { NestedStock(d - 1, c); NestedStock(d - 1, c) }
+                else Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { NestedStock(d - 1, c); NestedStock(d - 1, c) }
             }
-
             @Composable
-            fun NestedFlexBox(d: Int, c: CallCounters, mod: Modifier = Modifier) {
-                if (d == 0) {
-                    CountingLeaf(40, 20, c, mod)
-                } else {
-                    val isRow = d % 2 == 1
-                    FlexBox(
-                        modifier = mod,
-                        config = FlexBoxConfig {
-                            direction(if (isRow) ComposeFlexDirection.Row else ComposeFlexDirection.Column)
-                            if (isRow) columnGap(4.dp) else rowGap(4.dp)
-                        },
-                    ) {
-                        NestedFlexBox(d - 1, c, Modifier.flex { alignSelf(FlexAlignSelf.Start) })
-                        NestedFlexBox(d - 1, c, Modifier.flex { alignSelf(FlexAlignSelf.Start) })
-                    }
+            fun FlexBoxScope.NestedFlexBox(d: Int, c: CallCounters) {
+                if (d == 0) CountingLeaf(40, 20, c, Modifier.flex { alignSelf(FlexAlignSelf.Start) })
+                else FlexBox(
+                    Modifier.flex { alignSelf(FlexAlignSelf.Start) },
+                    config = FlexBoxConfig {
+                        direction(if (d % 2 == 1) ComposeFlexDirection.Row else ComposeFlexDirection.Column)
+                        if (d % 2 == 1) columnGap(4.dp) else rowGap(4.dp)
+                    },
+                ) {
+                    NestedFlexBox(d - 1, c); NestedFlexBox(d - 1, c)
                 }
             }
-
-            bench("nest-depth-$depth-auto", "Row/Column", 960, 720) { c -> NestedStock(depth, c) }
-            bench("nest-depth-$depth-auto", "FlexBox", 960, 720) { c -> NestedFlexBox(depth, c) }
+            bench("nest-depth-$depth-auto", "Plain Row/Column", 0, 960, 720) { c -> NestedStock(depth, c) }
+            bench("nest-depth-$depth-auto", "Rule A/B/C (Row/Column)", 0, 960, 720) { c -> NestedStock(depth, c) }
+            bench("nest-depth-$depth-auto", "All-FlexBox (depth $depth)", depth, 960, 720) { c ->
+                FlexBox(config = FlexBoxConfig { direction(if (depth % 2 == 1) ComposeFlexDirection.Row else ComposeFlexDirection.Column) }) {
+                    NestedFlexBox(depth - 1, c); NestedFlexBox(depth - 1, c)
+                }
+            }
         }
     }
 
     // =========================================================================
-    // RAW FlexBox renderer (no lowerings — baseline)
+    // Rule A/B/C Renderer (pure stock Compose APIs only)
     // =========================================================================
     @Composable
-    private fun RenderRawFlexBox(
-        node: ProbeNode,
-        parentIsRow: Boolean,
-        isRoot: Boolean = false,
-        inFlexScope: FlexBoxScope?,
+    private fun RenderRootRuleABC(
+        root: ProbeNode,
+        viewport: JSONArray,
         rects: MutableMap<String, List<Double>>,
+        trace: RuleTrace,
+        forceFlexBox: Boolean,
     ) {
-        val s = node.style
-        if (s.display == LayoutDisplay.None) return
-
-        var mod: Modifier = Modifier
-        if (inFlexScope != null && s.position != LayoutPosition.Absolute) {
-            mod = with(inFlexScope) {
-                mod.flex {
-                    grow(s.grow.toFloat())
-                    shrink(s.shrink.toFloat())
-                    val mainLen = s.basis ?: if (parentIsRow) s.width else s.height
-                    when {
-                        mainLen == null -> basis(FlexBasis.Auto)
-                        mainLen.percent != null && mainLen.dp == 0.0 -> basis(FlexBasis.Percent((mainLen.percent / 100.0).toFloat()))
-                        mainLen.percent == null -> basis(mainLen.dp.dp)
-                        else -> basis(FlexBasis.Percent((mainLen.percent / 100.0).toFloat()))
-                    }
-                    alignSelf(
-                        when (s.alignSelf) {
-                            LayoutAlignment.Start -> FlexAlignSelf.Start
-                            LayoutAlignment.End -> FlexAlignSelf.End
-                            LayoutAlignment.Center -> FlexAlignSelf.Center
-                            LayoutAlignment.Stretch -> FlexAlignSelf.Stretch
-                            LayoutAlignment.Baseline -> FlexAlignSelf.Baseline
-                            else -> FlexAlignSelf.Auto
-                        },
+        val vpW = viewport.getInt(0).dp
+        val vpH = viewport.getInt(1).dp
+        Box(Modifier.width(vpW).height(vpH), contentAlignment = Alignment.TopStart) {
+            val rootAutoInline = root.style.margin.left == null && root.style.margin.right == null
+            if (rootAutoInline) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                    RenderNodeRuleABC(
+                        node = root,
+                        parentIsRow = true,
+                        parentAlignItems = LayoutAlignment.Start,
+                        parentBasisW = viewport.getDouble(0),
+                        parentBasisH = viewport.getDouble(1),
+                        parentScope = ParentScope.None,
+                        isRoot = true,
+                        rects = rects,
+                        trace = trace,
+                        flexDepth = 0,
+                        forceFlexBox = forceFlexBox,
                     )
                 }
+            } else {
+                RenderNodeRuleABC(
+                    node = root,
+                    parentIsRow = true,
+                    parentAlignItems = LayoutAlignment.Start,
+                    parentBasisW = viewport.getDouble(0),
+                    parentBasisH = viewport.getDouble(1),
+                    parentScope = ParentScope.None,
+                    isRoot = true,
+                    rects = rects,
+                    trace = trace,
+                    flexDepth = 0,
+                    forceFlexBox = forceFlexBox,
+                )
             }
         }
-        if (s.zIndex != null) mod = mod.zIndex(s.zIndex.toFloat())
-        if (s.position == LayoutPosition.Relative) {
-            mod = mod.offset(
-                (s.inset.left?.dp ?: s.inset.right?.dp?.unaryMinus() ?: 0.0).dp,
-                (s.inset.top?.dp ?: s.inset.bottom?.dp?.unaryMinus() ?: 0.0).dp,
-            )
-        }
-        val mL = (s.margin.left?.dp ?: 0.0).coerceAtLeast(0.0).dp
-        val mT = (s.margin.top?.dp ?: 0.0).coerceAtLeast(0.0).dp
-        val mR = (s.margin.right?.dp ?: 0.0).coerceAtLeast(0.0).dp
-        val mB = (s.margin.bottom?.dp ?: 0.0).coerceAtLeast(0.0).dp
-        if (mL > 0.dp || mT > 0.dp || mR > 0.dp || mB > 0.dp) mod = mod.padding(start = mL, top = mT, end = mR, bottom = mB)
-
-        val isFlexChild = inFlexScope != null && s.position != LayoutPosition.Absolute
-        val wByBasis = isFlexChild && parentIsRow && (s.basis != null || s.width != null)
-        val hByBasis = isFlexChild && !parentIsRow && (s.basis != null || s.height != null)
-        if (!wByBasis && s.width != null) {
-            if (s.width.percent != null && s.width.dp == 0.0) mod = mod.fillMaxWidth((s.width.percent / 100.0).toFloat().coerceIn(0f, 1f))
-            else if (s.width.percent == null) mod = mod.width(s.width.dp.dp)
-        } else if (isRoot && s.width == null && s.display != LayoutDisplay.InlineFlex && s.display != LayoutDisplay.InlineBlock) {
-            mod = mod.fillMaxWidth()
-        }
-        if (!hByBasis && s.height != null) {
-            if (s.height.percent != null && s.height.dp == 0.0) mod = mod.fillMaxHeight((s.height.percent / 100.0).toFloat().coerceIn(0f, 1f))
-            else if (s.height.percent == null) mod = mod.height(s.height.dp.dp)
-        }
-        val minW = s.minWidth?.takeIf { it.percent == null }?.dp?.dp ?: Dp.Unspecified
-        val maxW = s.maxWidth?.takeIf { it.percent == null }?.dp?.dp ?: Dp.Unspecified
-        if (minW != Dp.Unspecified || maxW != Dp.Unspecified) {
-            val effMax = if (minW != Dp.Unspecified && maxW != Dp.Unspecified && maxW < minW) minW else maxW
-            mod = mod.widthIn(min = minW, max = effMax)
-        }
-        val minH = s.minHeight?.takeIf { it.percent == null }?.dp?.dp ?: Dp.Unspecified
-        val maxH = s.maxHeight?.takeIf { it.percent == null }?.dp?.dp ?: Dp.Unspecified
-        if (minH != Dp.Unspecified || maxH != Dp.Unspecified) {
-            val effMax = if (minH != Dp.Unspecified && maxH != Dp.Unspecified && maxH < minH) minH else maxH
-            mod = mod.heightIn(min = minH, max = effMax)
-        }
-        if (s.aspectRatio != null && !(s.width != null && s.height != null)) {
-            mod = mod.aspectRatio(s.aspectRatio.toFloat(), matchHeightConstraintsFirst = s.height != null && s.width == null)
-        }
-        mod = mod.onGloballyPositioned {
-            val p = it.positionInRoot()
-            rects[node.id] = listOf(p.x.toDouble(), p.y.toDouble(), it.size.width.toDouble(), it.size.height.toDouble())
-        }.drawBehind { drawRect(Color(node.argb)) }
-        if (s.overflow == LayoutOverflow.Hidden) mod = mod.clipToBounds()
-
-        val pL = (s.padding.left.dp + s.border.left).coerceAtLeast(0.0).dp
-        val pT = (s.padding.top.dp + s.border.top).coerceAtLeast(0.0).dp
-        val pR = (s.padding.right.dp + s.border.right).coerceAtLeast(0.0).dp
-        val pB = (s.padding.bottom.dp + s.border.bottom).coerceAtLeast(0.0).dp
-        val padded = if (pL > 0.dp || pT > 0.dp || pR > 0.dp || pB > 0.dp) mod.padding(start = pL, top = pT, end = pR, bottom = pB) else mod
-
-        val body: @Composable () -> Unit = {
-            when {
-                node.text != null -> RenderProbeText(node.text, padded)
-                node.intrinsic != null && node.children.isEmpty() -> RenderIntrinsicLeaf(node.intrinsic, padded)
-                else -> {
-                    val thisIsRow = s.direction == FlexDirection.Row
-                    val cfg = FlexBoxConfig {
-                        direction(if (thisIsRow) ComposeFlexDirection.Row else ComposeFlexDirection.Column)
-                        wrap(if (s.wrap) FlexWrap.Wrap else FlexWrap.NoWrap)
-                        justifyContent(mapJustify(s.justifyContent))
-                        if (s.alignItems == LayoutAlignment.Baseline) alignItems(FirstBaseline)
-                        else alignItems(mapAlignItems(s.alignItems))
-                        alignContent(mapAlignContent(s.alignContent))
-                        if (s.rowGap != 0.0) rowGap(s.rowGap.dp)
-                        if (s.columnGap != 0.0) columnGap(s.columnGap.dp)
-                    }
-                    FlexBox(modifier = padded, config = cfg) {
-                        for (ch in node.children) RenderRawFlexBox(ch, parentIsRow = thisIsRow, inFlexScope = this, rects = rects)
-                    }
-                }
-            }
-        }
-        if (s.layoutDirection != null) {
-            CompositionLocalProvider(
-                LocalLayoutDirection provides if (s.layoutDirection == LayoutDirection.Rtl) ComposeLayoutDirection.Rtl else ComposeLayoutDirection.Ltr,
-            ) { body() }
-        } else body()
     }
 
-    // =========================================================================
-    // LOWERED FlexBox renderer (ALL meaning-preserving stock Compose APIs only;
-    // ZERO custom Layout / MeasurePolicy / Modifier.layout!)
-    // =========================================================================
     private fun needsPercentResolution(children: List<ProbeNode>): Boolean = children.any { ch ->
         val cs = ch.style
         listOfNotNull(
@@ -653,75 +679,72 @@ class FlexBoxProbeTest {
     }
 
     @Composable
-    private fun RenderLoweredFlexBox(
+    private fun RenderNodeRuleABC(
         node: ProbeNode,
         parentIsRow: Boolean,
         parentAlignItems: LayoutAlignment = LayoutAlignment.Stretch,
         parentBasisW: Double?,
         parentBasisH: Double?,
+        parentScope: ParentScope,
         isRoot: Boolean = false,
         absStretchW: Boolean = false,
         absStretchH: Boolean = false,
-        inFlexScope: FlexBoxScope?,
+        singleFlexMax: Boolean = false,
         rects: MutableMap<String, List<Double>>,
-        usedLowerings: MutableSet<String>,
+        trace: RuleTrace,
+        flexDepth: Int,
+        forceFlexBox: Boolean,
     ) {
         val s = node.style
         if (s.display == LayoutDisplay.None) return
 
-        // Resolve padding & border (in CSS, % padding ALWAYS uses containing block WIDTH)
+        // Resolve padding & border (% padding ALWAYS uses containing block WIDTH)
         val pTopDp = (s.padding.top.resolve(parentBasisW) ?: 0.0).coerceAtLeast(0.0)
         val pRightDp = (s.padding.right.resolve(parentBasisW) ?: 0.0).coerceAtLeast(0.0)
         val pBottomDp = (s.padding.bottom.resolve(parentBasisW) ?: 0.0).coerceAtLeast(0.0)
         val pLeftDp = (s.padding.left.resolve(parentBasisW) ?: 0.0).coerceAtLeast(0.0)
-        if (listOf(s.padding.top, s.padding.right, s.padding.bottom, s.padding.left).any { it.percent != null }) {
-            usedLowerings += "BWC-pct-padding"
-        }
         val edgeH = pLeftDp + pRightDp + s.border.left + s.border.right
         val edgeV = pTopDp + pBottomDp + s.border.top + s.border.bottom
 
         fun resolveOuter(len: LayoutLength?, basis: Double?, horiz: Boolean): Double? {
             val raw = len?.resolve(basis) ?: return null
-            if (len.percent != null) usedLowerings += if (len.dp != 0.0) "BWC-calc" else "BWC-pct"
             val extra = if (horiz) edgeH else edgeV
-            return if (s.boxSizing == LayoutBoxSizing.ContentBox) {
-                usedLowerings += "content-box"
-                max(0.0, raw) + extra
-            } else {
-                if (raw < extra) usedLowerings += "border-pad-floor"
-                max(raw, extra)
-            }
+            return if (s.boxSizing == LayoutBoxSizing.ContentBox) max(0.0, raw) + extra else max(raw, extra)
         }
 
-        // Resolve min/max with CSS rule: min beats max when min > max
         val rawMinW = resolveOuter(s.minWidth, parentBasisW, true)
         val rawMaxW = resolveOuter(s.maxWidth, parentBasisW, true)
         val effMinW = rawMinW?.let { max(it, edgeH) }
         val effMaxW = rawMaxW?.let { max(it, effMinW ?: edgeH) }
-        if (rawMinW != null && rawMaxW != null && rawMinW > rawMaxW) usedLowerings += "min>max-clamp"
 
         val rawMinH = resolveOuter(s.minHeight, parentBasisH, false)
         val rawMaxH = resolveOuter(s.maxHeight, parentBasisH, false)
         val effMinH = rawMinH?.let { max(it, edgeV) }
         val effMaxH = rawMaxH?.let { max(it, effMinH ?: edgeV) }
-        if (rawMinH != null && rawMaxH != null && rawMinH > rawMaxH) usedLowerings += "min>max-clamp"
 
-        var resolvedW = resolveOuter(s.width, parentBasisW, true)?.let { w ->
-            w.coerceIn(effMinW ?: edgeH, effMaxW ?: Double.POSITIVE_INFINITY)
+        var resolvedW = resolveOuter(s.width, parentBasisW, true)?.coerceIn(effMinW ?: edgeH, effMaxW ?: Double.POSITIVE_INFINITY)
+        var resolvedH = resolveOuter(s.height, parentBasisH, false)?.coerceIn(effMinH ?: edgeV, effMaxH ?: Double.POSITIVE_INFINITY)
+
+        // General lowering for wrapping FlexBox with %/calc main size (e.g. calc(50% - 6px) on odd widths like phone-411):
+        // Compose Dp.roundToPx() rounds .5 px UP, causing N * ceil(W/N) > W and spurious line wrap.
+        // Flooring %/calc main size to whole physical pixels preserves the intended column count within <= 0.5 dp.
+        val density = LocalDensity.current.density.toDouble()
+        val inWrappingFlexBox = parentScope is ParentScope.InFlexBox && parentScope.wraps
+        if (inWrappingFlexBox) {
+            if (parentIsRow && s.width?.percent != null && resolvedW != null) {
+                resolvedW = floor(resolvedW * density) / density
+            } else if (!parentIsRow && s.height?.percent != null && resolvedH != null) {
+                resolvedH = floor(resolvedH * density) / density
+            }
         }
-        var resolvedH = resolveOuter(s.height, parentBasisH, false)?.let { h ->
-            h.coerceIn(effMinH ?: edgeV, effMaxH ?: Double.POSITIVE_INFINITY)
-        }
-        // Lowering: computed size for aspect-ratio when one axis is known!
+
         if (s.aspectRatio != null) {
             if (resolvedW != null && resolvedH == null) {
-                usedLowerings += "computed-aspect-ratio"
                 val innerW = if (s.boxSizing == LayoutBoxSizing.BorderBox) resolvedW else max(0.0, resolvedW - edgeH)
                 val rawH = innerW / s.aspectRatio
                 val h = if (s.boxSizing == LayoutBoxSizing.BorderBox) max(rawH, edgeV) else max(0.0, rawH) + edgeV
                 resolvedH = h.coerceIn(effMinH ?: edgeV, effMaxH ?: Double.POSITIVE_INFINITY)
             } else if (resolvedH != null && resolvedW == null) {
-                usedLowerings += "computed-aspect-ratio"
                 val innerH = if (s.boxSizing == LayoutBoxSizing.BorderBox) resolvedH else max(0.0, resolvedH - edgeV)
                 val rawW = innerH * s.aspectRatio
                 val w = if (s.boxSizing == LayoutBoxSizing.BorderBox) max(rawW, edgeH) else max(0.0, rawW) + edgeH
@@ -735,91 +758,132 @@ class FlexBoxProbeTest {
         val mBottomDp = (s.margin.bottom?.resolve(parentBasisW) ?: 0.0).coerceAtLeast(0.0)
         val mainMarginDp = if (parentIsRow) mLeftDp + mRightDp else mTopDp + mBottomDp
 
-        // Cross-axis margin: auto -> alignSelf lowering
         val crossAutoBefore = if (parentIsRow) s.margin.top == null else s.margin.left == null
         val crossAutoAfter = if (parentIsRow) s.margin.bottom == null else s.margin.right == null
-        if (inFlexScope != null && (crossAutoBefore || crossAutoAfter)) usedLowerings += "cross-auto-alignSelf"
+        val effectiveAlign = if (s.alignSelf == LayoutAlignment.Auto) parentAlignItems else s.alignSelf
 
-        // Main-axis basis (including margin when emulated via outer absolutePadding!)
-        val isFlexChild = inFlexScope != null && s.position != LayoutPosition.Absolute
         val basisParent = if (parentIsRow) parentBasisW else parentBasisH
         val resolvedBasis: Double? = s.basis?.resolve(basisParent)?.let { raw ->
             val extra = if (s.boxSizing == LayoutBoxSizing.ContentBox) (if (parentIsRow) edgeH else edgeV) else 0.0
             val b = max(0.0, raw) + extra
             val mn = if (parentIsRow) effMinW else effMinH
             val mx = if (parentIsRow) effMaxW else effMaxH
-            b.coerceIn(mn ?: 0.0, mx ?: Double.POSITIVE_INFINITY)
+            val clamped = b.coerceIn(mn ?: 0.0, mx ?: Double.POSITIVE_INFINITY)
+            if (inWrappingFlexBox && s.basis.percent != null) floor(clamped * density) / density else clamped
         }
         val effectiveMainDp: Double? = when {
-            s.basis != null -> resolvedBasis // Note: if s.basis is indefinite %, resolvedBasis is null -> falls back to Auto (content)!
+            s.basis != null -> resolvedBasis
             parentIsRow -> resolvedW
             else -> resolvedH
         }
         val effectiveCrossDp: Double? = if (parentIsRow) resolvedH else resolvedW
 
-        // Check if we need outer-Box + inner-widthIn/heightIn wrapper for min/max on flexing/stretched items
-        val hasMaxMain = if (parentIsRow) effMaxW != null else effMaxH != null
-        val hasMaxCross = if (parentIsRow) effMaxH != null else effMaxW != null
-        val effectiveAlign = if (s.alignSelf == LayoutAlignment.Auto) parentAlignItems else s.alignSelf
-        val needsInnerClampBox = isFlexChild && (
-            (hasMaxMain && (s.grow > 0.0 || s.shrink > 0.0)) ||
-                (hasMaxCross && effectiveAlign == LayoutAlignment.Stretch && effectiveCrossDp == null)
-            )
-        if (needsInnerClampBox) usedLowerings += "outer+inner-maxClamp"
+        // Outer modifier according to parent scope (Row / Column / FlexBox / None)
+        var outerMod: Modifier = Modifier
+        var needsInnerClampBox = false
+        var mainHandledByParent = false
+        var crossStretchViaModifier = false
 
-        // Flex modifier on the direct child of FlexBox
-        var flexOuterMod: Modifier = Modifier
-        if (isFlexChild) {
-            flexOuterMod = with(inFlexScope!!) {
-                flexOuterMod.flex {
-                    grow(s.grow.toFloat())
-                    shrink(s.shrink.toFloat())
-                    if (effectiveMainDp != null) {
-                        basis((effectiveMainDp + mainMarginDp).dp)
-                    } else if (s.basis != null && s.basis.percent != null && basisParent == null) {
-                        // Indefinite % basis -> Auto
-                        basis(FlexBasis.Auto)
-                    } else {
-                        basis(FlexBasis.Auto)
+        when (parentScope) {
+            is ParentScope.InFlexBox -> {
+                val hasMaxMain = if (parentIsRow) effMaxW != null else effMaxH != null
+                val hasMaxCross = if (parentIsRow) effMaxH != null else effMaxW != null
+                needsInnerClampBox = (hasMaxMain && (s.grow > 0.0 || s.shrink > 0.0)) ||
+                    (hasMaxCross && effectiveAlign == LayoutAlignment.Stretch && effectiveCrossDp == null)
+                mainHandledByParent = !needsInnerClampBox && (effectiveMainDp != null || s.basis != null)
+                outerMod = with(parentScope.scope) {
+                    outerMod.flex {
+                        grow(s.grow.toFloat())
+                        shrink(s.shrink.toFloat())
+                        if (effectiveMainDp != null) basis((effectiveMainDp + mainMarginDp).dp)
+                        else basis(FlexBasis.Auto)
+                        alignSelf(
+                            when {
+                                crossAutoBefore && crossAutoAfter -> FlexAlignSelf.Center
+                                crossAutoBefore -> FlexAlignSelf.End
+                                crossAutoAfter -> FlexAlignSelf.Start
+                                effectiveAlign == LayoutAlignment.Stretch && effectiveCrossDp != null -> FlexAlignSelf.Start
+                                effectiveAlign == LayoutAlignment.Start -> FlexAlignSelf.Start
+                                effectiveAlign == LayoutAlignment.End -> FlexAlignSelf.End
+                                effectiveAlign == LayoutAlignment.Center -> FlexAlignSelf.Center
+                                effectiveAlign == LayoutAlignment.Stretch -> FlexAlignSelf.Stretch
+                                effectiveAlign == LayoutAlignment.Baseline -> FlexAlignSelf.Baseline
+                                else -> FlexAlignSelf.Start
+                            },
+                        )
                     }
-                    val resolvedAlignSelf = when {
-                        crossAutoBefore && crossAutoAfter -> FlexAlignSelf.Center
-                        crossAutoBefore -> FlexAlignSelf.End
-                        crossAutoAfter -> FlexAlignSelf.Start
-                        effectiveAlign == LayoutAlignment.Stretch && effectiveCrossDp != null -> {
-                            usedLowerings += "explicit-alignSelf"
-                            FlexAlignSelf.Start
-                        }
-                        effectiveAlign == LayoutAlignment.Start -> FlexAlignSelf.Start
-                        effectiveAlign == LayoutAlignment.End -> FlexAlignSelf.End
-                        effectiveAlign == LayoutAlignment.Center -> FlexAlignSelf.Center
-                        effectiveAlign == LayoutAlignment.Stretch -> FlexAlignSelf.Stretch
-                        effectiveAlign == LayoutAlignment.Baseline -> FlexAlignSelf.Baseline
-                        else -> FlexAlignSelf.Start
-                    }
-                    alignSelf(resolvedAlignSelf)
                 }
             }
+            is ParentScope.InRow -> {
+                if (s.grow > 0.0) {
+                    mainHandledByParent = true
+                    outerMod = with(parentScope.scope) {
+                        if (singleFlexMax && effMaxW != null) {
+                            outerMod.weight(s.grow.toFloat(), fill = false).widthIn(max = effMaxW.dp)
+                        } else {
+                            outerMod.weight(s.grow.toFloat(), fill = true)
+                        }
+                    }
+                }
+                outerMod = with(parentScope.scope) {
+                    when {
+                        crossAutoBefore && crossAutoAfter -> outerMod.align(Alignment.CenterVertically)
+                        crossAutoBefore -> outerMod.align(Alignment.Bottom)
+                        crossAutoAfter -> outerMod.align(Alignment.Top)
+                        effectiveAlign == LayoutAlignment.Baseline -> outerMod.alignByBaseline()
+                        effectiveAlign == LayoutAlignment.Center -> outerMod.align(Alignment.CenterVertically)
+                        effectiveAlign == LayoutAlignment.End -> outerMod.align(Alignment.Bottom)
+                        effectiveAlign == LayoutAlignment.Stretch && effectiveCrossDp == null && parentScope.definiteCross -> {
+                            crossStretchViaModifier = true
+                            outerMod.align(Alignment.Top)
+                        }
+                        else -> outerMod.align(Alignment.Top)
+                    }
+                }
+            }
+            is ParentScope.InColumn -> {
+                if (s.grow > 0.0) {
+                    mainHandledByParent = true
+                    outerMod = with(parentScope.scope) {
+                        if (singleFlexMax && effMaxH != null) {
+                            outerMod.weight(s.grow.toFloat(), fill = false).heightIn(max = effMaxH.dp)
+                        } else {
+                            outerMod.weight(s.grow.toFloat(), fill = true)
+                        }
+                    }
+                }
+                outerMod = with(parentScope.scope) {
+                    when {
+                        crossAutoBefore && crossAutoAfter -> outerMod.align(Alignment.CenterHorizontally)
+                        crossAutoBefore -> outerMod.align(Alignment.End)
+                        crossAutoAfter -> outerMod.align(Alignment.Start)
+                        effectiveAlign == LayoutAlignment.Center -> outerMod.align(Alignment.CenterHorizontally)
+                        effectiveAlign == LayoutAlignment.End -> outerMod.align(Alignment.End)
+                        effectiveAlign == LayoutAlignment.Stretch && effectiveCrossDp == null && parentScope.definiteCross -> {
+                            crossStretchViaModifier = true
+                            outerMod.align(Alignment.Start)
+                        }
+                        else -> outerMod.align(Alignment.Start)
+                    }
+                }
+            }
+            ParentScope.None -> Unit
         }
-        if (s.zIndex != null) flexOuterMod = flexOuterMod.zIndex(s.zIndex.toFloat())
+
+        if (s.zIndex != null) outerMod = outerMod.zIndex(s.zIndex.toFloat())
         if (s.position == LayoutPosition.Relative) {
             val dx = (s.inset.left?.resolve(parentBasisW) ?: s.inset.right?.resolve(parentBasisW)?.unaryMinus() ?: 0.0).dp
             val dy = (s.inset.top?.resolve(parentBasisH) ?: s.inset.bottom?.resolve(parentBasisH)?.unaryMinus() ?: 0.0).dp
-            if (dx != 0.dp || dy != 0.dp) flexOuterMod = flexOuterMod.offset(dx, dy)
+            if (dx != 0.dp || dy != 0.dp) outerMod = outerMod.offset(dx, dy)
         }
-        // Lowering: absolutePadding for physical CSS margins (never mirrored in RTL!)
         if (mLeftDp > 0.0 || mTopDp > 0.0 || mRightDp > 0.0 || mBottomDp > 0.0) {
-            if (s.layoutDirection == LayoutDirection.Rtl || LocalLayoutDirection.current == ComposeLayoutDirection.Rtl) {
-                usedLowerings += "absolutePadding-rtl"
-            }
-            flexOuterMod = flexOuterMod.absolutePadding(left = mLeftDp.dp, top = mTopDp.dp, right = mRightDp.dp, bottom = mBottomDp.dp)
+            outerMod = outerMod.absolutePadding(left = mLeftDp.dp, top = mTopDp.dp, right = mRightDp.dp, bottom = mBottomDp.dp)
         }
 
-        // Inner border-box modifier
         val renderBorderBox: @Composable (Modifier) -> Unit = { startMod ->
             var boxMod: Modifier = startMod
-            val widthHandledByBasis = isFlexChild && !needsInnerClampBox && parentIsRow && (effectiveMainDp != null || s.basis != null)
-            val heightHandledByBasis = isFlexChild && !needsInnerClampBox && !parentIsRow && (effectiveMainDp != null || s.basis != null)
+            val hasMaxMain = if (parentIsRow) effMaxW != null else effMaxH != null
+            val hasMaxCross = if (parentIsRow) effMaxH != null else effMaxW != null
 
             if (needsInnerClampBox) {
                 if (hasMaxMain && parentIsRow) boxMod = boxMod.widthIn(min = effMinW?.dp ?: Dp.Unspecified, max = effMaxW?.dp ?: Dp.Unspecified).fillMaxWidth()
@@ -828,19 +892,23 @@ class FlexBoxProbeTest {
                 if (hasMaxCross && !parentIsRow && effectiveCrossDp == null) boxMod = boxMod.widthIn(min = effMinW?.dp ?: Dp.Unspecified, max = effMaxW?.dp ?: Dp.Unspecified).fillMaxWidth()
             }
 
-            if (!widthHandledByBasis && !(needsInnerClampBox && parentIsRow && hasMaxMain) && resolvedW != null) {
-                boxMod = boxMod.width(resolvedW.dp)
-            } else if (absStretchW) {
-                boxMod = boxMod.fillMaxWidth()
-            } else if (isRoot && resolvedW == null && s.display != LayoutDisplay.InlineFlex && s.display != LayoutDisplay.InlineBlock) {
-                boxMod = boxMod.fillMaxWidth()
+            if (!(mainHandledByParent && parentIsRow) && !(needsInnerClampBox && parentIsRow && hasMaxMain)) {
+                val wForMain = if (parentIsRow && s.basis != null) resolvedBasis else resolvedW
+                when {
+                    wForMain != null -> boxMod = boxMod.width(wForMain.dp)
+                    absStretchW -> boxMod = boxMod.fillMaxWidth()
+                    crossStretchViaModifier && !parentIsRow -> boxMod = boxMod.widthIn(min = effMinW?.dp ?: Dp.Unspecified, max = effMaxW?.dp ?: Dp.Unspecified).fillMaxWidth()
+                    isRoot && s.width == null && s.display != LayoutDisplay.InlineFlex && s.display != LayoutDisplay.InlineBlock -> boxMod = boxMod.fillMaxWidth()
+                }
             }
-            if (!heightHandledByBasis && !(needsInnerClampBox && !parentIsRow && hasMaxMain) && resolvedH != null) {
-                boxMod = boxMod.height(resolvedH.dp)
-            } else if (absStretchH) {
-                boxMod = boxMod.fillMaxHeight()
+            if (!(mainHandledByParent && !parentIsRow) && !(needsInnerClampBox && !parentIsRow && hasMaxMain)) {
+                val hForMain = if (!parentIsRow && s.basis != null) resolvedBasis else resolvedH
+                when {
+                    hForMain != null -> boxMod = boxMod.height(hForMain.dp)
+                    absStretchH -> boxMod = boxMod.fillMaxHeight()
+                    crossStretchViaModifier && parentIsRow -> boxMod = boxMod.heightIn(min = effMinH?.dp ?: Dp.Unspecified, max = effMaxH?.dp ?: Dp.Unspecified).fillMaxHeight()
+                }
             }
-
             if (effMinW != null || effMaxW != null) {
                 boxMod = boxMod.widthIn(min = effMinW?.dp ?: Dp.Unspecified, max = effMaxW?.dp ?: Dp.Unspecified)
             }
@@ -871,110 +939,166 @@ class FlexBoxProbeTest {
             val flowChildren = node.children.filter { it.style.position != LayoutPosition.Absolute && it.style.display != LayoutDisplay.None }
             val absChildren = node.children.filter { it.style.position == LayoutPosition.Absolute && it.style.display != LayoutDisplay.None }
 
-            val hasMainAutoMargin = flowChildren.any { ch ->
-                if (thisIsRow) ch.style.margin.left == null || ch.style.margin.right == null
-                else ch.style.margin.top == null || ch.style.margin.bottom == null
-            }
-            if (hasMainAutoMargin) usedLowerings += "Spacer-auto-margin"
-
-            val childNeedBwc = needsPercentResolution(node.children)
-            // If this container is stretched horizontally by a Column parent with known width, its inner width is known without nested BoxWithConstraints
-            // (nested BoxWithConstraints inside an auto-sized FlexBox child crashes Compose because FlexBox queries intrinsics on SubcomposeLayout!).
-            val stretchedWFromParent = if (isFlexChild && !parentIsRow && effectiveAlign == LayoutAlignment.Stretch && resolvedW == null && parentBasisW != null) {
+            val stretchedWFromParent = if (parentScope != ParentScope.None && !parentIsRow && effectiveAlign == LayoutAlignment.Stretch && resolvedW == null && parentBasisW != null) {
                 max(0.0, parentBasisW - mLeftDp - mRightDp)
             } else null
-            val stretchedHFromParent = if (isFlexChild && parentIsRow && effectiveAlign == LayoutAlignment.Stretch && resolvedH == null && parentBasisH != null) {
+            val stretchedHFromParent = if (parentScope != ParentScope.None && parentIsRow && effectiveAlign == LayoutAlignment.Stretch && resolvedH == null && parentBasisH != null) {
                 max(0.0, parentBasisH - mTopDp - mBottomDp)
             } else null
-            val ownDefiniteW = (resolvedW ?: stretchedWFromParent)?.let { max(0.0, it - edgeH) }
+            val ownDefiniteW = (resolvedW ?: stretchedWFromParent ?: if (isRoot && s.width == null && s.display != LayoutDisplay.InlineFlex && s.display != LayoutDisplay.InlineBlock) parentBasisW else null)?.let { max(0.0, it - edgeH) }
             val ownDefiniteH = (resolvedH ?: stretchedHFromParent)?.let { max(0.0, it - edgeV) }
 
-            val renderChildren: @Composable (Double?, Double?, Modifier) -> Unit = { childBasisW, childBasisH, innerMod ->
+            val renderFlow: @Composable (Double?, Double?, Modifier) -> Unit = { childBasisW, childBasisH, innerMod ->
                 when {
-                    node.text != null -> RenderProbeText(node.text, innerMod)
-                    node.intrinsic != null && node.children.isEmpty() -> RenderIntrinsicLeaf(node.intrinsic, innerMod)
+                    node.text != null -> {
+                        trace.record(node.id, "BasicText", flexDepth)
+                        RenderProbeText(node.text, innerMod)
+                    }
+                    node.intrinsic != null && node.children.isEmpty() -> {
+                        trace.record(node.id, "Leaf", flexDepth)
+                        RenderIntrinsicLeaf(node.intrinsic, innerMod)
+                    }
                     else -> {
-                        val cfg = FlexBoxConfig {
-                            direction(if (thisIsRow) ComposeFlexDirection.Row else ComposeFlexDirection.Column)
-                            wrap(if (s.wrap) FlexWrap.Wrap else FlexWrap.NoWrap)
-                            justifyContent(if (hasMainAutoMargin) FlexJustifyContent.Start else mapJustify(s.justifyContent))
-                            if (s.alignItems == LayoutAlignment.Baseline) alignItems(FirstBaseline)
-                            else alignItems(mapAlignItems(s.alignItems))
-                            // Avoid 1.12.1 alignContent=Stretch bug on nowrap containers
-                            alignContent(if (s.wrap) mapAlignContent(s.alignContent) else FlexAlignContent.Start)
-                            if (s.rowGap != 0.0) rowGap(s.rowGap.dp)
-                            if (s.columnGap != 0.0) columnGap(s.columnGap.dp)
+                        val (rawPick, reason) = pickContainer(node, childBasisW, childBasisH, flowChildren)
+                        val pick = if (forceFlexBox && rawPick in setOf(PickedContainer.Row, PickedContainer.Column)) PickedContainer.FlexBox else rawPick
+                        val hasMainAuto = flowChildren.any { ch ->
+                            if (thisIsRow) ch.style.margin.left == null || ch.style.margin.right == null
+                            else ch.style.margin.top == null || ch.style.margin.bottom == null
                         }
-                        FlexBox(modifier = innerMod, config = cfg) {
-                            for (ch in flowChildren) {
-                                val autoBefore = if (thisIsRow) ch.style.margin.left == null else ch.style.margin.top == null
-                                val autoAfter = if (thisIsRow) ch.style.margin.right == null else ch.style.margin.bottom == null
-                                if (autoBefore) Spacer(Modifier.flex { grow(1f); shrink(0f); basis(0.dp) })
-                                RenderLoweredFlexBox(
-                                    node = ch,
-                                    parentIsRow = thisIsRow,
-                                    parentAlignItems = s.alignItems,
-                                    parentBasisW = childBasisW,
-                                    parentBasisH = childBasisH,
-                                    inFlexScope = this,
-                                    rects = rects,
-                                    usedLowerings = usedLowerings,
-                                )
-                                if (autoAfter) Spacer(Modifier.flex { grow(1f); shrink(0f); basis(0.dp) })
+                        val growing = flowChildren.filter { it.style.grow > 0.0 }
+                        val singleFlexMaxFlag = growing.size == 1 && growing[0].let { g ->
+                            if (thisIsRow) g.style.maxWidth != null else g.style.maxHeight != null
+                        }
+
+                        when (pick) {
+                            PickedContainer.Box -> {
+                                trace.record(node.id, "Box($reason)", flexDepth)
+                                Box(modifier = innerMod)
+                            }
+                            PickedContainer.Row -> {
+                                trace.record(node.id, "Row($reason)", flexDepth)
+                                val arr = mapRowArrangement(if (hasMainAuto) LayoutAlignment.Start else s.justifyContent, s.columnGap)
+                                Row(modifier = innerMod, horizontalArrangement = arr) {
+                                    for (ch in flowChildren) {
+                                        if (ch.style.margin.left == null) Spacer(Modifier.weight(1f))
+                                        RenderNodeRuleABC(
+                                            node = ch,
+                                            parentIsRow = true,
+                                            parentAlignItems = s.alignItems,
+                                            parentBasisW = childBasisW,
+                                            parentBasisH = childBasisH,
+                                            parentScope = ParentScope.InRow(this, definiteCross = childBasisH != null),
+                                            singleFlexMax = singleFlexMaxFlag && ch.style.grow > 0.0,
+                                            rects = rects,
+                                            trace = trace,
+                                            flexDepth = flexDepth,
+                                            forceFlexBox = forceFlexBox,
+                                        )
+                                        if (ch.style.margin.right == null) Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                            PickedContainer.Column -> {
+                                trace.record(node.id, "Column($reason)", flexDepth)
+                                val arr = mapColumnArrangement(if (hasMainAuto) LayoutAlignment.Start else s.justifyContent, s.rowGap)
+                                Column(modifier = innerMod, verticalArrangement = arr) {
+                                    for (ch in flowChildren) {
+                                        if (ch.style.margin.top == null) Spacer(Modifier.weight(1f))
+                                        RenderNodeRuleABC(
+                                            node = ch,
+                                            parentIsRow = false,
+                                            parentAlignItems = s.alignItems,
+                                            parentBasisW = childBasisW,
+                                            parentBasisH = childBasisH,
+                                            parentScope = ParentScope.InColumn(this, definiteCross = childBasisW != null),
+                                            singleFlexMax = singleFlexMaxFlag && ch.style.grow > 0.0,
+                                            rects = rects,
+                                            trace = trace,
+                                            flexDepth = flexDepth,
+                                            forceFlexBox = forceFlexBox,
+                                        )
+                                        if (ch.style.margin.bottom == null) Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                            PickedContainer.FlexBox -> {
+                                val nextDepth = flexDepth + 1
+                                trace.record(node.id, "FlexBox($reason)", nextDepth)
+                                val cfg = FlexBoxConfig {
+                                    direction(if (thisIsRow) ComposeFlexDirection.Row else ComposeFlexDirection.Column)
+                                    wrap(if (s.wrap) FlexWrap.Wrap else FlexWrap.NoWrap)
+                                    justifyContent(if (hasMainAuto) FlexJustifyContent.Start else mapJustify(s.justifyContent))
+                                    if (s.alignItems == LayoutAlignment.Baseline) alignItems(FirstBaseline)
+                                    else alignItems(mapAlignItems(s.alignItems))
+                                    alignContent(if (s.wrap) mapAlignContent(s.alignContent) else FlexAlignContent.Start)
+                                    if (s.rowGap != 0.0) rowGap(s.rowGap.dp)
+                                    if (s.columnGap != 0.0) columnGap(s.columnGap.dp)
+                                }
+                                FlexBox(modifier = innerMod, config = cfg) {
+                                    for (ch in flowChildren) {
+                                        val autoBefore = if (thisIsRow) ch.style.margin.left == null else ch.style.margin.top == null
+                                        val autoAfter = if (thisIsRow) ch.style.margin.right == null else ch.style.margin.bottom == null
+                                        if (autoBefore) Spacer(Modifier.flex { grow(1f); shrink(0f); basis(0.dp) })
+                                        RenderNodeRuleABC(
+                                            node = ch,
+                                            parentIsRow = thisIsRow,
+                                            parentAlignItems = s.alignItems,
+                                            parentBasisW = childBasisW,
+                                            parentBasisH = childBasisH,
+                                            parentScope = ParentScope.InFlexBox(this, wraps = s.wrap),
+                                            rects = rects,
+                                            trace = trace,
+                                            flexDepth = nextDepth,
+                                            forceFlexBox = forceFlexBox,
+                                        )
+                                        if (autoAfter) Spacer(Modifier.flex { grow(1f); shrink(0f); basis(0.dp) })
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
 
+            // Rule C: BoxWithConstraints ONLY on a container with definite size; Box for absolute children
+            val childNeedBwc = needsPercentResolution(node.children)
+            val hasDefiniteSizeForBwc = ownDefiniteW != null || ownDefiniteH != null
             val renderWithAbs: @Composable () -> Unit = {
-                val canUseBwc = !isFlexChild || effectiveMainDp != null // FlexBox queries intrinsics on auto-sized children -> SubcomposeLayout throws!
                 if (absChildren.isEmpty()) {
-                    if (childNeedBwc && (ownDefiniteW == null || ownDefiniteH == null) && canUseBwc) {
-                        usedLowerings += "BoxWithConstraints"
+                    if (childNeedBwc && hasDefiniteSizeForBwc && (ownDefiniteW == null || ownDefiniteH == null) && parentScope !is ParentScope.InFlexBox) {
                         BoxWithConstraints(modifier = paddedMod) {
                             val bwcW = ownDefiniteW ?: if (constraints.hasBoundedWidth) maxWidth.value.toDouble() else null
                             val bwcH = ownDefiniteH ?: if (constraints.hasFixedHeight && resolvedH != null) maxHeight.value.toDouble() else null
-                            renderChildren(bwcW, bwcH, Modifier.fillMaxWidth().let { if (resolvedH != null || absStretchH) it.fillMaxHeight() else it })
+                            renderFlow(bwcW, bwcH, Modifier.fillMaxWidth().let { if (resolvedH != null || absStretchH) it.fillMaxHeight() else it })
                         }
                     } else {
-                        if (childNeedBwc && (stretchedWFromParent != null || stretchedHFromParent != null)) usedLowerings += "propagated-BWC-size"
-                        renderChildren(ownDefiniteW, ownDefiniteH, paddedMod)
+                        renderFlow(ownDefiniteW, ownDefiniteH, paddedMod)
                     }
                 } else {
-                    usedLowerings += "Box-absolute"
-                    val containerPadBoxMod = boxMod
                     val renderAbsContainer: @Composable androidx.compose.foundation.layout.BoxScope.(Double?, Double?) -> Unit = { padBoxW, padBoxH ->
                         val cW = padBoxW?.let { max(0.0, it - pLeftDp - pRightDp) }
                         val cH = padBoxH?.let { max(0.0, it - pTopDp - pBottomDp) }
-                        renderChildren(
-                            cW,
-                            cH,
-                            Modifier.matchParentSize().absolutePadding(left = padL, top = padT, right = padR, bottom = padB),
-                        )
-                        for (absChild in absChildren) {
-                            RenderAbsoluteChild(
-                                absChild = absChild,
-                                parentStyle = s,
-                                padBoxW = padBoxW,
-                                padBoxH = padBoxH,
-                                pLeft = pLeftDp,
-                                pTop = pTopDp,
-                                pRight = pRightDp,
-                                pBottom = pBottomDp,
-                                rects = rects,
-                                usedLowerings = usedLowerings,
+                        if (flowChildren.isNotEmpty()) {
+                            renderFlow(
+                                cW,
+                                cH,
+                                Modifier.matchParentSize().absolutePadding(left = padL, top = padT, right = padR, bottom = padB),
                             )
+                        } else {
+                            trace.record(node.id, "Box(abs-only)", flexDepth)
+                        }
+                        for (absChild in absChildren) {
+                            RenderAbsoluteChildABC(absChild, s, padBoxW, padBoxH, pLeftDp, pTopDp, pRightDp, pBottomDp, rects, trace, flexDepth, forceFlexBox)
                         }
                     }
-                    if ((childNeedBwc || ownDefiniteW == null || ownDefiniteH == null) && canUseBwc) {
-                        BoxWithConstraints(modifier = containerPadBoxMod) {
+                    if (childNeedBwc && hasDefiniteSizeForBwc && (ownDefiniteW == null || ownDefiniteH == null) && parentScope !is ParentScope.InFlexBox) {
+                        BoxWithConstraints(modifier = boxMod) {
                             val pbW = max(0.0, maxWidth.value.toDouble() - s.border.left - s.border.right)
                             val pbH = max(0.0, maxHeight.value.toDouble() - s.border.top - s.border.bottom)
                             renderAbsContainer(pbW, pbH)
                         }
                     } else {
-                        Box(modifier = containerPadBoxMod) {
+                        Box(modifier = boxMod) {
                             val pbW = (resolvedW ?: stretchedWFromParent)?.let { max(0.0, it - s.border.left - s.border.right) }
                             val pbH = (resolvedH ?: stretchedHFromParent)?.let { max(0.0, it - s.border.top - s.border.bottom) }
                             renderAbsContainer(pbW, pbH)
@@ -987,22 +1111,18 @@ class FlexBoxProbeTest {
                 CompositionLocalProvider(
                     LocalLayoutDirection provides if (s.layoutDirection == LayoutDirection.Rtl) ComposeLayoutDirection.Rtl else ComposeLayoutDirection.Ltr,
                 ) { renderWithAbs() }
-            } else {
-                renderWithAbs()
-            }
+            } else renderWithAbs()
         }
 
         if (needsInnerClampBox) {
-            Box(modifier = flexOuterMod, contentAlignment = Alignment.TopStart) {
-                renderBorderBox(Modifier)
-            }
+            Box(modifier = outerMod, contentAlignment = Alignment.TopStart) { renderBorderBox(Modifier) }
         } else {
-            renderBorderBox(flexOuterMod)
+            renderBorderBox(outerMod)
         }
     }
 
     @Composable
-    private fun androidx.compose.foundation.layout.BoxScope.RenderAbsoluteChild(
+    private fun androidx.compose.foundation.layout.BoxScope.RenderAbsoluteChildABC(
         absChild: ProbeNode,
         parentStyle: LayoutStyle,
         padBoxW: Double?,
@@ -1012,47 +1132,42 @@ class FlexBoxProbeTest {
         pRight: Double,
         pBottom: Double,
         rects: MutableMap<String, List<Double>>,
-        usedLowerings: MutableSet<String>,
+        trace: RuleTrace,
+        flexDepth: Int,
+        forceFlexBox: Boolean,
     ) {
         val cs = absChild.style
-        val bL = parentStyle.border.left
-        val bT = parentStyle.border.top
-        val bR = parentStyle.border.right
-        val bB = parentStyle.border.bottom
-
         val left = cs.inset.left?.resolve(padBoxW)
         val right = cs.inset.right?.resolve(padBoxW)
         val top = cs.inset.top?.resolve(padBoxH)
         val bottom = cs.inset.bottom?.resolve(padBoxH)
-        if (listOfNotNull(cs.inset.left, cs.inset.right, cs.inset.top, cs.inset.bottom).any { it.percent != null }) {
-            usedLowerings += "BWC-pct-inset"
-        }
-
         val dualX = left != null && right != null
         val dualY = top != null && bottom != null
         val autoMX = cs.margin.left == null || cs.margin.right == null
         val autoMY = cs.margin.top == null || cs.margin.bottom == null
         val staticPos = left == null && right == null && top == null && bottom == null
 
-        var wrapper: Modifier = Modifier.absolutePadding(left = bL.dp, top = bT.dp, right = bR.dp, bottom = bB.dp)
+        var wrapper: Modifier = Modifier.absolutePadding(
+            left = parentStyle.border.left.dp,
+            top = parentStyle.border.top.dp,
+            right = parentStyle.border.right.dp,
+            bottom = parentStyle.border.bottom.dp,
+        )
         if (cs.zIndex != null) wrapper = wrapper.zIndex(cs.zIndex.toFloat())
 
         if (staticPos) {
-            usedLowerings += "Box-abs-static-align"
             val row = parentStyle.direction == FlexDirection.Row
             val hAlign = mapHorizontalAlignment(if (row) parentStyle.justifyContent else if (cs.alignSelf != LayoutAlignment.Auto) cs.alignSelf else parentStyle.alignItems)
             val vAlign = mapVerticalAlignment(if (!row) parentStyle.justifyContent else if (cs.alignSelf != LayoutAlignment.Auto) cs.alignSelf else parentStyle.alignItems)
-            val align = combineAlignment(hAlign, vAlign)
             Box(
                 modifier = wrapper.matchParentSize().absolutePadding(left = pLeft.dp, top = pTop.dp, right = pRight.dp, bottom = pBottom.dp),
-                contentAlignment = align,
+                contentAlignment = combineAlignment(hAlign, vAlign),
             ) {
-                RenderLoweredFlexBox(absChild, parentIsRow = row, parentBasisW = padBoxW, parentBasisH = padBoxH, inFlexScope = null, rects = rects, usedLowerings = usedLowerings)
+                RenderNodeRuleABC(absChild, parentIsRow = row, parentBasisW = padBoxW, parentBasisH = padBoxH, parentScope = ParentScope.None, rects = rects, trace = trace, flexDepth = flexDepth, forceFlexBox = forceFlexBox)
             }
             return
         }
 
-        // Compute stretch / alignment for dual insets (including auto margins & aspect-ratio)
         val explicitW = cs.width?.resolve(padBoxW)
         val explicitH = cs.height?.resolve(padBoxH)
         val blockStretch = cs.alignSelf == LayoutAlignment.Auto || (cs.alignSelf == LayoutAlignment.Stretch && cs.margin.top != null && cs.margin.bottom != null)
@@ -1060,10 +1175,6 @@ class FlexBoxProbeTest {
         val stretchW = dualX && explicitW == null && (cs.aspectRatio == null || (!stretchH && explicitH == null))
 
         if (dualX || dualY) {
-            if (autoMX || autoMY) usedLowerings += "Box-abs-auto-margin"
-            if (cs.alignSelf != LayoutAlignment.Auto) usedLowerings += "Box-abs-dual-align"
-            if (cs.aspectRatio != null) usedLowerings += "Box-abs-ratio"
-
             val hAlign = when {
                 dualX && cs.margin.left == null && cs.margin.right == null -> Alignment.CenterHorizontally
                 dualX && cs.margin.left == null -> Alignment.End
@@ -1077,10 +1188,8 @@ class FlexBoxProbeTest {
                 bottom != null && top == null -> Alignment.Bottom
                 else -> Alignment.Top
             }
-            // Note: negative margins / overflowing auto-margins need unbounded wrapContentSize
-            val overflowsV = dualY && explicitH != null && padBoxH != null && (padBoxH - (top ?: 0.0) - (bottom ?: 0.0)) < explicitH
-            val overflowsH = dualX && explicitW != null && padBoxW != null && (padBoxW - (left ?: 0.0) - (right ?: 0.0)) < explicitW
-            // Compute aspect-ratio override when dual insets give one stretched axis and ratio determines the other
+            val overflowsV = dualY && explicitH != null && padBoxH != null && (padBoxH - top - bottom) < explicitH
+            val overflowsH = dualX && explicitW != null && padBoxW != null && (padBoxW - left - right) < explicitW
             val computedRatioNode = if (cs.aspectRatio != null && (stretchW != stretchH) && padBoxW != null && padBoxH != null) {
                 val sw = if (stretchW) max(0.0, padBoxW - (left ?: 0.0) - (right ?: 0.0)) else null
                 val sh = if (stretchH) max(0.0, padBoxH - (top ?: 0.0) - (bottom ?: 0.0)) else null
@@ -1089,9 +1198,8 @@ class FlexBoxProbeTest {
                 absChild.copy(style = cs.copy(width = newW?.let { LayoutLength(it) } ?: cs.width, height = newH?.let { LayoutLength(it) } ?: cs.height))
             } else absChild
             val ratioOverflowsV = cs.aspectRatio != null && dualY && computedRatioNode.style.height?.resolve(padBoxH)?.let { h ->
-                padBoxH != null && h > padBoxH - (top ?: 0.0) - (bottom ?: 0.0)
+                padBoxH != null && h > padBoxH - top - bottom
             } == true
-
             val padMod = wrapper.matchParentSize().absolutePadding(
                 left = (left ?: 0.0).coerceAtLeast(0.0).dp,
                 top = (top ?: 0.0).coerceAtLeast(0.0).dp,
@@ -1101,43 +1209,20 @@ class FlexBoxProbeTest {
 
             if (overflowsV || overflowsH || ratioOverflowsV) {
                 if (autoMX || autoMY) {
-                    // CSS: horizontal negative auto margins clamp to start (0), vertical negative auto margins center
                     val effectiveH = if (overflowsH && autoMX) Alignment.Start else hAlign
                     val alignBox = combineAlignment(effectiveH, vAlign)
                     Box(modifier = padMod, contentAlignment = alignBox) {
                         Box(modifier = Modifier.wrapContentSize(align = alignBox, unbounded = true)) {
-                            RenderLoweredFlexBox(
-                                computedRatioNode,
-                                parentIsRow = parentStyle.direction == FlexDirection.Row,
-                                parentBasisW = padBoxW,
-                                parentBasisH = padBoxH,
-                                absStretchW = stretchW && computedRatioNode.style.width == null,
-                                absStretchH = stretchH && computedRatioNode.style.height == null,
-                                inFlexScope = null,
-                                rects = rects,
-                                usedLowerings = usedLowerings,
-                            )
+                            RenderNodeRuleABC(computedRatioNode, parentIsRow = parentStyle.direction == FlexDirection.Row, parentBasisW = padBoxW, parentBasisH = padBoxH, parentScope = ParentScope.None, absStretchW = stretchW && computedRatioNode.style.width == null, absStretchH = stretchH && computedRatioNode.style.height == null, rects = rects, trace = trace, flexDepth = flexDepth, forceFlexBox = forceFlexBox)
                         }
                     }
                 } else if (ratioOverflowsV) {
-                    val alignBox = combineAlignment(hAlign, Alignment.Top)
-                    Box(modifier = padMod, contentAlignment = alignBox) {
+                    Box(modifier = padMod, contentAlignment = combineAlignment(hAlign, Alignment.Top)) {
                         Box(modifier = Modifier.wrapContentSize(align = Alignment.TopStart, unbounded = true)) {
-                            RenderLoweredFlexBox(
-                                computedRatioNode,
-                                parentIsRow = parentStyle.direction == FlexDirection.Row,
-                                parentBasisW = padBoxW,
-                                parentBasisH = padBoxH,
-                                absStretchW = false,
-                                absStretchH = false,
-                                inFlexScope = null,
-                                rects = rects,
-                                usedLowerings = usedLowerings,
-                            )
+                            RenderNodeRuleABC(computedRatioNode, parentIsRow = parentStyle.direction == FlexDirection.Row, parentBasisW = padBoxW, parentBasisH = padBoxH, parentScope = ParentScope.None, rects = rects, trace = trace, flexDepth = flexDepth, forceFlexBox = forceFlexBox)
                         }
                     }
                 } else {
-                    // Dual-inset overflow with explicit align-self (e.g. #53 c): clamp aligned y into [0, available - used]
                     val availH = padBoxH ?: 0.0
                     val usedH = explicitH ?: 0.0
                     val freeY = availH - usedH - (top ?: 0.0) - (bottom ?: 0.0)
@@ -1147,40 +1232,16 @@ class FlexBoxProbeTest {
                         else -> 0.0
                     }
                     val clampedY = alignedY.coerceIn(0.0, max(0.0, availH - usedH))
-                    Box(
-                        modifier = wrapper.matchParentSize().offset(x = (left ?: 0.0).dp, y = clampedY.dp),
-                        contentAlignment = Alignment.TopStart,
-                    ) {
-                        RenderLoweredFlexBox(
-                            computedRatioNode,
-                            parentIsRow = parentStyle.direction == FlexDirection.Row,
-                            parentBasisW = padBoxW,
-                            parentBasisH = padBoxH,
-                            absStretchW = stretchW && computedRatioNode.style.width == null,
-                            absStretchH = false,
-                            inFlexScope = null,
-                            rects = rects,
-                            usedLowerings = usedLowerings,
-                        )
+                    Box(modifier = wrapper.matchParentSize().offset(x = (left ?: 0.0).dp, y = clampedY.dp), contentAlignment = Alignment.TopStart) {
+                        RenderNodeRuleABC(computedRatioNode, parentIsRow = parentStyle.direction == FlexDirection.Row, parentBasisW = padBoxW, parentBasisH = padBoxH, parentScope = ParentScope.None, absStretchW = stretchW && computedRatioNode.style.width == null, rects = rects, trace = trace, flexDepth = flexDepth, forceFlexBox = forceFlexBox)
                     }
                 }
             } else {
                 Box(modifier = padMod, contentAlignment = combineAlignment(hAlign, vAlign)) {
-                    RenderLoweredFlexBox(
-                        computedRatioNode,
-                        parentIsRow = parentStyle.direction == FlexDirection.Row,
-                        parentBasisW = padBoxW,
-                        parentBasisH = padBoxH,
-                        absStretchW = stretchW && computedRatioNode.style.width == null,
-                        absStretchH = stretchH && computedRatioNode.style.height == null,
-                        inFlexScope = null,
-                        rects = rects,
-                        usedLowerings = usedLowerings,
-                    )
+                    RenderNodeRuleABC(computedRatioNode, parentIsRow = parentStyle.direction == FlexDirection.Row, parentBasisW = padBoxW, parentBasisH = padBoxH, parentScope = ParentScope.None, absStretchW = stretchW && computedRatioNode.style.width == null, absStretchH = stretchH && computedRatioNode.style.height == null, rects = rects, trace = trace, flexDepth = flexDepth, forceFlexBox = forceFlexBox)
                 }
             }
         } else {
-            // Single-sided insets: use offset so overflowing absolute child keeps its full explicit width/height (e.g. #52)
             val align = when {
                 right != null && bottom != null -> Alignment.BottomEnd
                 right != null -> Alignment.TopEnd
@@ -1189,20 +1250,9 @@ class FlexBoxProbeTest {
             }
             val ox = (left ?: right?.unaryMinus() ?: 0.0).dp
             val oy = (top ?: bottom?.unaryMinus() ?: 0.0).dp
-            Box(
-                modifier = wrapper.matchParentSize().offset(x = ox, y = oy),
-                contentAlignment = align,
-            ) {
+            Box(modifier = wrapper.matchParentSize().offset(x = ox, y = oy), contentAlignment = align) {
                 Box(modifier = Modifier.wrapContentSize(align = align, unbounded = true)) {
-                    RenderLoweredFlexBox(
-                        absChild,
-                        parentIsRow = parentStyle.direction == FlexDirection.Row,
-                        parentBasisW = padBoxW,
-                        parentBasisH = padBoxH,
-                        inFlexScope = null,
-                        rects = rects,
-                        usedLowerings = usedLowerings,
-                    )
+                    RenderNodeRuleABC(absChild, parentIsRow = parentStyle.direction == FlexDirection.Row, parentBasisW = padBoxW, parentBasisH = padBoxH, parentScope = ParentScope.None, rects = rects, trace = trace, flexDepth = flexDepth, forceFlexBox = forceFlexBox)
                 }
             }
         }
@@ -1211,6 +1261,38 @@ class FlexBoxProbeTest {
     // =========================================================================
     // Helpers
     // =========================================================================
+    private fun mapRowArrangement(justify: LayoutAlignment, gapDp: Double): Arrangement.Horizontal = when {
+        gapDp > 0.0 -> when (justify) {
+            LayoutAlignment.End -> Arrangement.spacedBy(gapDp.dp, Alignment.End)
+            LayoutAlignment.Center -> Arrangement.spacedBy(gapDp.dp, Alignment.CenterHorizontally)
+            else -> Arrangement.spacedBy(gapDp.dp, Alignment.Start)
+        }
+        else -> when (justify) {
+            LayoutAlignment.End -> Arrangement.End
+            LayoutAlignment.Center -> Arrangement.Center
+            LayoutAlignment.SpaceBetween -> Arrangement.SpaceBetween
+            LayoutAlignment.SpaceAround -> Arrangement.SpaceAround
+            LayoutAlignment.SpaceEvenly -> Arrangement.SpaceEvenly
+            else -> Arrangement.Start
+        }
+    }
+
+    private fun mapColumnArrangement(justify: LayoutAlignment, gapDp: Double): Arrangement.Vertical = when {
+        gapDp > 0.0 -> when (justify) {
+            LayoutAlignment.End -> Arrangement.spacedBy(gapDp.dp, Alignment.Bottom)
+            LayoutAlignment.Center -> Arrangement.spacedBy(gapDp.dp, Alignment.CenterVertically)
+            else -> Arrangement.spacedBy(gapDp.dp, Alignment.Top)
+        }
+        else -> when (justify) {
+            LayoutAlignment.End -> Arrangement.Bottom
+            LayoutAlignment.Center -> Arrangement.Center
+            LayoutAlignment.SpaceBetween -> Arrangement.SpaceBetween
+            LayoutAlignment.SpaceAround -> Arrangement.SpaceAround
+            LayoutAlignment.SpaceEvenly -> Arrangement.SpaceEvenly
+            else -> Arrangement.Top
+        }
+    }
+
     @Composable
     private fun RenderProbeText(t: KilnText, modifier: Modifier) {
         val ff = LocalKilnFontFamily.current ?: rememberKilnFontFamily()
@@ -1309,11 +1391,7 @@ class FlexBoxProbeTest {
         else -> Alignment.BottomEnd
     }
 
-    private fun computeError(
-        visible: Set<String>,
-        expectedRects: JSONObject,
-        actualRects: Map<String, List<Double>>,
-    ): Pair<Double, String> {
+    private fun computeError(visible: Set<String>, expectedRects: JSONObject, actualRects: Map<String, List<Double>>): Pair<Double, String> {
         var maxError = 0.0
         var detail = ""
         for (id in visible) {
@@ -1328,11 +1406,7 @@ class FlexBoxProbeTest {
         return maxError to detail
     }
 
-    private fun renderComposable(
-        viewport: JSONArray,
-        probes: JSONArray?,
-        content: @Composable () -> Unit,
-    ): List<Int> {
+    private fun renderComposable(viewport: JSONArray, probes: JSONArray?, content: @Composable () -> Unit): List<Int> {
         return Robolectric.buildActivity(ComponentActivity::class.java).use { controller ->
             val activity = controller.setup().get()
             val width = viewport.getInt(0)
