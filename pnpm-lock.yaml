@@ -188,6 +188,12 @@ importers:
         specifier: workspace:*
         version: link:../../packages/cli
 
+  fixtures/effect-return:
+    dependencies:
+      '@plasma-media/kiln':
+        specifier: workspace:*
+        version: link:../../packages/cli
+
   fixtures/web-app:
     dependencies:
       '@plasma-media/kiln-runtime-web':
