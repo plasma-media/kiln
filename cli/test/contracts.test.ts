@@ -52,9 +52,9 @@ test("translation and route problems report the authored source position", conte
     .replace('t("search")', 't("search", { surplus: 1 })')
     .replace('count: 3, name: "A"', 'count: "three"')
     .replace('const { t } = useTranslation("catalog");\n  return <Text>{t("player")}</Text>;', 'useTranslation("unknown");\n  return <Text>Literal</Text>;')
-    .replace('to: "/title/$id", params: { id }, search: { from: "search" }',
-      'to: "/title/$id", params: { id: 42 }, search: { from: 123, extra: "" }')
-    + 'navigate({ to: "/unknown" });\n');
+    .replace('params: { id: "1" }, search: { from: "search" }',
+      'params: { id: 42 }, search: { from: 123, extra: "" }')
+    + 'export function BadRoute() {\n  const { t } = useTranslation("catalog");\n  const navigate = useNavigate();\n  return <Button onClick={() => navigate({ to: "/unknown" })}><Text>{t("search")}</Text></Button>;\n}\n');
   const result = build({ config: join(app, config), target: "dom", out: join(root, "out") });
   assert.equal(result.manifest, undefined);
   const errors = result.diagnostics.map(formatDiagnostic);
@@ -64,12 +64,12 @@ test("translation and route problems report the authored source position", conte
     ["strings/uk/catalog.json", 1, "KI18N0004"],
     ["strings/uk/catalog.json", 7, "KI18N0003"],
     ["domain/Screens.tsx", 4, "KI18N0006"],
-    ["domain/Screens.tsx", 8, "KI18N0007"],
-    ["domain/Screens.tsx", 12, "KI18N0007"],
-    ["domain/Screens.tsx", 15, "KI18N0005"],
-    ["domain/Screens.tsx", 16, "KI18N0008"],
-    ["domain/Screens.tsx", 23, "KROUTE0003"],
-    ["domain/Screens.tsx", 25, "KROUTE0002"],
+    ["domain/Screens.tsx", 9, "KI18N0007"],
+    ["domain/Screens.tsx", 13, "KI18N0007"],
+    ["domain/Screens.tsx", 16, "KI18N0005"],
+    ["domain/Screens.tsx", 17, "KI18N0008"],
+    ["domain/Screens.tsx", 9, "KROUTE0003"],
+    ["domain/Screens.tsx", 26, "KROUTE0002"],
   ] as const) {
     const expected = new RegExp(file + ":" + line + ":\\d+: error " + code);
     assert.ok(errors.some(error => expected.test(error)), errors.join("\n"));

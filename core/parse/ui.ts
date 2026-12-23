@@ -69,6 +69,14 @@ const sync = { async: false, canThrow: false, cancellable: false };
 const jsx = (node: ast.Node): node is ast.JsxElement | ast.JsxSelfClosingElement | ast.JsxFragment =>
   ast.isJsxElement(node) || ast.isJsxSelfClosingElement(node) || ast.isJsxFragment(node);
 
+// KILN-19a/2: есть ли в поддереве JSX — для отличения компонента от логического экспорта.
+const hasJsx = (node: ast.Node): boolean => {
+  if (jsx(node)) return true;
+  let found = false;
+  node.forEachChild(child => { if (!found) found = hasJsx(child); });
+  return found;
+};
+
 export function lowerUi(
   program: Program, checker: Checker, input: LogicSourceInput, fileName: (path: string) => string,
   declarations: { name: string; exported: boolean; exportName?: string; declaration: ComponentDecl }[],
@@ -106,6 +114,13 @@ export function lowerUi(
         : undefined;
     if (sym) localComponentSymbols.add(sym.id);
   }
+  // KILN-19a/2: компонент ли то, на что ссылается выражение, — по объявлению символа, не по имени.
+  const refersToComponent = (node: ast.Node): boolean => {
+    const decl = symbol(node)?.declarations[0]?.resolve();
+    if (!decl) return false;
+    if (ast.isFunctionDeclaration(decl)) return decl.body !== undefined && hasJsx(decl.body);
+    return ast.isVariableDeclaration(decl) && decl.initializer !== undefined && hasJsx(decl.initializer);
+  };
   const allowsNullType = (t: Type): boolean => {
     if (t.flags & TypeFlags.Any) return false;
     if (t.flags & TypeFlags.Null) return true;
@@ -529,7 +544,12 @@ export function lowerUi(
       const calleeSym = symbol(node.expression);
       const target = calleeSym?.declarations[0]?.resolve()?.getSourceFile();
       const sameFileComponent = target?.fileName === absoluteFile && calleeSym !== undefined && localComponentSymbols.has(calleeSym.id);
-      if (target && (sameFileComponent || target.fileName.endsWith(".tsx") && target.fileName !== absoluteFile ||
+      // KILN-19a/2: кросс-.tsx вызов — K128 только если цель компонент (вызов компонента как функции).
+      // Портативный логический экспорт (функция/константа верхнего уровня без JSX) разрешён в теле
+      // компонента, обработчике и createMemo; K128 остаётся для компонентов и кода внешнего пакета.
+      const crossTsxComponent = target !== undefined && target.fileName.endsWith(".tsx") && target.fileName !== absoluteFile &&
+        refersToComponent(node.expression);
+      if (target && (sameFileComponent || crossTsxComponent ||
           program.isSourceFileFromExternalLibrary(target) && !primitiveDeclaration(target.fileName))) {
         report("K128", node.expression, "Calls across the UI boundary require a portable logic export.");
       }
@@ -696,7 +716,7 @@ export function lowerUi(
       return { kind: "function", typeParams: [], params: [{ name: "value", type: unknown, optional: false }],
         returnType: { kind: "void" }, async: false };
     }
-  });
+  }, localComponentSymbols, (path: string) => isKilnTypeFile(path, typeFiles));
   diagnostics.push(...logicDiagnostics);
   return { file, source: source.getFullText(), components, logic, edits, imports };
 }

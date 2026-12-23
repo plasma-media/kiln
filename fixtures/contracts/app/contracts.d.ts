@@ -4,4 +4,4 @@ declare function createFileRoute(path: string): (options: {
   search?: Record<string, string>;
   history?: boolean;
 }) => unknown;
-declare function navigate(destination: { to: string; params?: unknown; search?: unknown; replace?: boolean }): void;
+

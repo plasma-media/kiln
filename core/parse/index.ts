@@ -410,6 +410,9 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
         }
       }
 
+      // KILN-19a/1: .tsx-файлы с компонентами (в т.ч. с амбиентными адаптерами, без представления).
+      // Компонент-лесс .tsx, импортируемый экраном, понижается как логический модуль.
+      const componentAbsFiles = new Set<string>();
       for (const [file, source] of applicationFiles) {
         if (!isKilnTypeFile(file, typeFiles)) inputs.add(file);
         collect(program.getSyntacticDiagnostics(file));
@@ -588,6 +591,16 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
           const roots: JsxNode[] = [];
           collectJsx(declaration.body, roots);
           if (!roots.length) return;
+          // KILN-19a/5: функция с JSX и именем со строчной буквы — не компонент Kiln.
+          if (name && /^[a-z]/.test(name.text)) {
+            const { line, character } = source.getLineAndCharacterOfPosition(declaration.getStart(source));
+            diagnostics.push({
+              code: "KLOG0024", level: "error", file: module.file, line: line + 1, column: character + 1,
+              message: `Function ${name.text} returns JSX but has a lowercase name: it is not a component. Make it a component — use an uppercase first letter.`,
+              span: span(declaration),
+            });
+            return;
+          }
           const parameter = declaration.parameters[0];
           const props: Component["props"] = parameter ? checker.getPropertiesOfType(checker.getTypeAtLocation(parameter))
             .map(prop => ({
@@ -689,7 +702,9 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
             fileName, uiDeclarations, cssBindings, diagnostics, typeFiles, config.contractsPackage);
           if (view) (result.ui ??= []).push(view);
         }
-
+        // KILN-19a/1: файл с компонентами не кандидат в логические модули (даже без представления).
+        // Локальный (без export) компонент — тоже компонент: файл понижает парсер UI.
+        if (module.components.length > 0 || uiDeclarations.length > 0) componentAbsFiles.add(file);
       }
 
       // Collect logic modules: explicit config.logic + value-imported .ts files under sourceRoot
@@ -698,10 +713,13 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
       const logicSelected = new Set<string>();
       const isLogicCandidate = (absFile: string) =>
         contains(sourceRoot, absFile) &&
-        /\.ts$/.test(absFile) &&
+        (/\.ts$/.test(absFile) || /\.tsx$/.test(absFile)) &&
         !absFile.endsWith(".d.ts") &&
         !(routeRoot && contains(routeRoot, absFile)) &&
-        applicationFiles.has(absFile);
+        applicationFiles.has(absFile) &&
+        // KILN-19a/1: .tsx-файл с компонентами не дублируется в логику;
+        // компонент-лесс .tsx, импортируемый экраном, понижается как логический модуль.
+        (!absFile.endsWith(".tsx") || !componentAbsFiles.has(absFile));
 
       const enqueueLogic = (absFile: string) => {
         if (isLogicCandidate(absFile) && !logicSelected.has(absFile)) {

@@ -128,7 +128,7 @@ test("routes, translations и таймеры в логике — возможн�
     ...logicModule,
     vars: [{ name: "t", symbolId: 1, exported: false, mutable: false, type: { kind: "number" }, span: { file: "logic/t.ts", start: 0, end: 10 },
       init: { kind: "call", callee: { kind: "ident", name: "setTimeout", type: { kind: "unknown" }, span: { file: "logic/t.ts", start: 0, end: 10 } },
-        typeArgs: [], args: [], builtin: "setTimeout", effects: { async: false, canThrow: false, cancellable: false },
+        typeArgs: [], args: [], builtin: "global.setTimeout", effects: { async: false, canThrow: false, cancellable: false },
         type: { kind: "number" }, span: { file: "logic/t.ts", start: 0, end: 10 } } }],
   };
   const withTimers = collectUsage(input({
