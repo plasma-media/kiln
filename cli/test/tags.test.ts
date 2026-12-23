@@ -210,3 +210,114 @@ export function Screen(props: { text: string }) {
   assert.deepEqual(lines.map(line => /Screen\.tsx\((\d+),\d+\): error (TS\d+)/.exec(line)?.slice(1)),
     [["4", "TS2339"], ["5", "TS2322"], ["6", "TS2322"]], result.stdout + result.stderr);
 });
+
+const slots = `function Panel(props: { children: Children }) { return <div>{props.children}</div>; }
+function Outer(props: { children: Children }) { return <Panel>{props.children}</Panel>; }
+function Row(props: { children: Children }) { return <div class={s.r}>{props.children}</div>; }`;
+const childrenType = `import type { Children } from "@plasma-media/kiln";\n`;
+
+test("the children of a call are laid out where the slot puts them; errors point at the call", context => {
+  const run = project(context);
+  const wrong: [string, string][] = [
+    ["<Panel><span /><span /></Panel>", "several inline"],
+    ["<Outer><span /><span /></Outer>", "several inline"],
+    ["<Panel children={<><span /><span /></>} />", "several inline"],
+    ["<Panel><div class={s.up} /><div class={s.down} /></Panel>", "margins would collapse"],
+    ["<Panel><div class={s.down} /></Panel>", "moves out"],
+    ["<Panel><img src={props.rows[0]} alt=\"\" /></Panel>", "is inline"],
+    ["<Panel><div class={s.grow} /></Panel>", "flex-grow"],
+  ];
+  for (const target of ["compose", "dom"]) {
+    for (const [body, reason] of wrong) {
+      const result = run(body, block, target, childrenType + slots);
+      assert.deepEqual(codes(result), ["KCSS0027"], `${body}: ${messages(result)}`);
+      assert.ok(messages(result).includes(reason), `${body}: ${messages(result)}`);
+      // The call is on the line of `return`, the components are above it.
+      const line = (childrenType + slots).split("\n").length + 4;
+      for (const error of result.errors) assert.equal(error.line, line, `${body}: ${messages(result)}`);
+    }
+    for (const body of ["<Row><div class={s.grow} /></Row>", "<Panel><div /><div /></Panel>", "<Outer><span>{props.rows[0]}</span></Outer>"]) {
+      assert.deepEqual(run(body, block, target, childrenType + slots).errors, [], `${target}: ${body}`);
+    }
+  }
+  assert.match(run("<Row><div class={s.grow} /></Row>", block, "compose", childrenType + slots).read("Screen_Home.kt"),
+    /kilnFlexItem/);
+  assert.match(run("<Panel children={<div class={s.wide} />} />", block, "compose", childrenType + slots).read("Screen_Home.kt"),
+    /children = \{/);
+});
+
+test("a text tag holds only text", context => {
+  const run = project(context);
+  const head = childrenType + `function Label(props: { children: Children }) { return <p>{props.children}</p>; }`;
+  for (const target of ["compose", "dom"]) {
+    for (const body of ["<p>{props.rows[0]}<span>{props.rows[0]}</span></p>", "<h2><Show when={props.on}>{props.rows[0]}</Show></h2>",
+      "<span>{props.on ? <span /> : null}</span>"]) {
+      const result = run(body, "", target);
+      assert.deepEqual(codes(result), ["KCSS0027"], `${body}: ${messages(result)}`);
+      assert.match(messages(result), /display: flex/);
+    }
+    const slot = run("<div />", "", target, head);
+    assert.ok(messages(slot).includes("{props.children} inside <p>"), messages(slot));
+    for (const body of ["<div class={s.r}>{props.rows[0]}{props.rows[1]}</div>", "<button>{props.rows[0]}{props.rows[1]}<div /></button>"]) {
+      const result = run(body, block, target);
+      assert.ok(messages(result).includes("two texts next to each other"), `${body}: ${messages(result)}`);
+    }
+  }
+});
+
+test("white space between expressions of a text is kept as JSX reads it", context => {
+  const run = project(context);
+  for (const tag of ["p", "span", "h3", "button"]) {
+    const spaced = `<${tag}>{props.rows[0]} {props.on ? props.rows[1] : ""}</${tag}>`;
+    assert.match(run(spaced).read("Screen_Home.kt"), /append\(" "\)/, tag);
+    assert.ok(run(spaced, "", "dom").read("Home.tsx").includes(`{props.rows[0]} {props.on`), tag);
+    const broken = `<${tag}>{props.rows[0]}\n    {props.rows[1]}</${tag}>`;
+    assert.doesNotMatch(run(broken).read("Screen_Home.kt"), /append\(" "\)/, tag);
+  }
+});
+
+test("inline elements of which only one shows at a time, or which have blocks between them, are fine", context => {
+  const run = project(context);
+  const head = `import { Match, Switch } from "@plasma-media/kiln";`;
+  const fine = [
+    "<div>{props.on ? <span /> : <span />}</div>",
+    "<div><Show when={props.on} fallback={<span />}><span /></Show></div>",
+    "<div><Switch fallback={<span />}><Match when={props.on}><span /></Match><Match when={!props.on}><span /></Match></Switch></div>",
+    "<div><h1 /><span /></div>",
+    "<div><div /><span /><div /></div>",
+    "<div><span />{props.on ? <div /> : <div />}<span /></div>",
+  ];
+  const wrong = [
+    "<div><span />{props.on ? <div /> : <span />}</div>",
+    "<div><span /><Show when={props.on}><div /></Show><span /></div>",
+    "<div><span /><div class={[{ [s.abs]: props.on }]} /><span /></div>",
+  ];
+  for (const target of ["compose", "dom"]) {
+    for (const body of fine) assert.deepEqual(run(body, block, target, head).errors, [], `${target}: ${body}`);
+    for (const body of wrong) assert.ok(messages(run(body, block, target, head)).includes("several inline"), `${target}: ${body}`);
+  }
+});
+
+test("a margin stays inside only if every variant of the parent holds it", context => {
+  const run = project(context);
+  for (const target of ["compose", "dom"]) {
+    for (const body of [
+      "<div class={[{ [s.held]: props.on }]}><div class={s.down} /></div>",
+      // The second block is the first one when the condition hides it.
+      "<div><Show when={props.on}><div /></Show><div class={s.down} /></div>",
+      "<div class={s.r}><div><div class={s.up} /><Show when={props.on}><div /></Show><div class={s.down} /></div></div>",
+    ]) {
+      const result = run(body, block, target);
+      assert.deepEqual(codes(result), ["KCSS0027"], `${target}: ${body}: ${messages(result)}`);
+    }
+    // Branches are not neighbours of each other.
+    assert.deepEqual(run("<div class={s.held}>{props.on ? <div class={s.up} /> : <div class={s.down} />}</div>", ".held { padding: 1px 0 } .up { margin-bottom: 4px } .down { margin-top: 4px }", target).errors, []);
+  }
+});
+
+test("a button wraps its text unless `white-space: nowrap`", context => {
+  const run = project(context);
+  assert.doesNotMatch(run("<button>{props.rows[0]}</button>").read("Screen_Home.kt"), /softWrap = false|maxLines = 1/);
+  assert.match(run("<button class={s.n}>{props.rows[0]}</button>", ".n { white-space: nowrap }").read("Screen_Home.kt"),
+    /softWrap = false, maxLines = 1/);
+});

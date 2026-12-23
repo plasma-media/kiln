@@ -68,7 +68,7 @@ internal fun Ui_Home(label: () -> String, count: () -> Double? = { null }, modif
     val __kiln_e_13 = __kiln_prop_label()
     KilnFlex(modifier = modifier.then(__kilnParent?.invoke(__kiln_pv_11) ?: Modifier).let { __m -> (((__kiln_an_10.value.toDouble()).kilnOuter(false, 4.0)).kilnClamp(null, null, 4.0))?.let { __m.width(it.dp) } ?: __m }.height((168.0).dp).then(if (__kiln_hov_9) Modifier.graphicsLayer { alpha = 0.9f } else Modifier).then(if (__kiln_fv_7) Modifier.border(2.dp, Color(0xFFF4F3F8), RectangleShape) else Modifier.border(2.dp, Color.Transparent, RectangleShape)).hoverable(__kiln_int_8).testTag(__kiln_e_12).semantics { contentDescription = __kiln_e_13 }.absolutePadding(left = ((0.0 + 2.0)).dp, top = ((0.0 + 2.0)).dp, right = ((0.0 + 2.0)).dp, bottom = ((0.0 + 2.0)).dp), style = __kiln_flexStyle_1) {
         Box(modifier = Modifier.kilnButton(), contentAlignment = Alignment.TopStart) {
-            BasicText(text = kilnCollapseWhitespace(kilnTextValue(__kiln_prop_label()), preLine = false, uppercase = false), style = kilnMergeTextStyle(__kiln_text_2, declared = 0), softWrap = false, maxLines = 1)
+            BasicText(text = kilnCollapseWhitespace(kilnTextValue(__kiln_prop_label()), preLine = false, uppercase = false), style = kilnMergeTextStyle(__kiln_text_2, declared = 0), modifier = Modifier.kilnWholeWords())
         }
     }
 }

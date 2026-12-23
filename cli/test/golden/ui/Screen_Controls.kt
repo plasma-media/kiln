@@ -83,7 +83,7 @@ internal fun Ui_Controls(label: () -> String, image: () -> String, modifier: Mod
                 },
             )
             Box(modifier = Modifier.kilnButton(onClick = change), contentAlignment = Alignment.TopStart) {
-                BasicText(text = kilnCollapseWhitespace(kilnTextValue(__kiln_prop_label()), preLine = false, uppercase = false), style = kilnMergeTextStyle(__kiln_text_2, declared = 0), softWrap = false, maxLines = 1)
+                BasicText(text = kilnCollapseWhitespace(kilnTextValue(__kiln_prop_label()), preLine = false, uppercase = false), style = kilnMergeTextStyle(__kiln_text_2, declared = 0), modifier = Modifier.kilnWholeWords())
             }
             val __kiln_e_3 = text()
             val __kiln_e_4 = kilnFn_4@{ value: String ->

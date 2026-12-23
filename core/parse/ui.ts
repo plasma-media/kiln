@@ -215,6 +215,8 @@ export function lowerUi(
     return { kind: "classes", entries };
   }
 
+  /** Inside a text tag or a button, whose white space between expressions is a part of the text. */
+  let spaces = false;
   function tree(node: ast.Expression, lowering: LogicLowering): UiNode {
     const range = span(node);
     if (ast.isParenthesizedExpression(node)) return tree(node.expression, lowering);
@@ -233,12 +235,28 @@ export function lowerUi(
       return { kind: "value", expression: lowering.expression(node), span: range };
     }
     const children: UiNode[] = [];
+    const outer = spaces;
+    if (!ast.isJsxFragment(node)) {
+      const opening = ast.isJsxElement(node) ? node.openingElement : node;
+      const own = ast.isIdentifier(opening.tagName) ? htmlTags[opening.tagName.text] : undefined;
+      spaces = own === "Text" || own === "Button";
+    }
+    // As JSX reads it: white space is text unless it holds a line break. Beside elements it is not a child:
+    // a browser drops it from a flex container.
+    const spaced = spaces && !ast.isJsxSelfClosingElement(node) &&
+      node.children.some(child => ast.isJsxExpression(child) && child.expression) &&
+      !node.children.some(child => ast.isJsxElement(child) || ast.isJsxSelfClosingElement(child));
     if (!ast.isJsxSelfClosingElement(node)) for (const child of node.children) {
-      if (ast.isJsxText(child)) continue; // Frontend reports authored UI text through KI18N0008.
+      if (ast.isJsxText(child)) { // Frontend reports authored UI text through KI18N0008.
+        if (spaced && /^[ \t]+$/.test(child.text)) children.push({ kind: "value", span: span(child),
+          expression: { kind: "stringLiteral", value: child.text, type: { kind: "string" }, span: span(child) } });
+        continue;
+      }
       if (ast.isJsxExpression(child)) {
         if (child.expression) children.push(tree(child.expression, lowering));
       } else children.push(tree(child, lowering));
     }
+    spaces = outer;
     if (ast.isJsxFragment(node)) return { kind: "fragment", children, span: range };
     const tag = ast.isJsxElement(node) ? node.openingElement : node;
     const resolved = symbol(tag.tagName);
@@ -290,6 +308,13 @@ export function lowerUi(
       // The emitters name a label `title`.
       const key = authored === "aria-label" && category === "primitive" ? "title" : authored;
       const init = attr.initializer;
+      // `children={…}` is the same as children between the tags, which win over it.
+      if (key === "children" && category === "component" && init && ast.isJsxExpression(init) && init.expression) {
+        if (ast.isJsxSelfClosingElement(node) || !node.children.some(child => !ast.isJsxText(child))) {
+          children.push(tree(init.expression, lowering));
+        }
+        continue;
+      }
       if (key === "children" && category !== "component") {
         if (init && ast.isJsxExpression(init) && init.expression) children.push(tree(init.expression, lowering));
         else if (init && jsx(init)) children.push(tree(init, lowering));

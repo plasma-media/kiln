@@ -88,7 +88,7 @@ internal fun Ui_Trace(label: () -> String? = { null }, record: (String, Double) 
         val __kiln_e_4 = {  log("focus", 1.0) }
         val __kiln_e_5 = {  log("blur", 1.0) }
         Box(modifier = Modifier.kilnButton(id = __kiln_e_3, onFocus = __kiln_e_4, onBlur = __kiln_e_5, onClick = advance), contentAlignment = Alignment.TopStart) {
-            BasicText(text = kilnCollapseWhitespace(kilnTextValue((__kiln_prop_label() ?: "")), preLine = false, uppercase = false), style = kilnMergeTextStyle(__kiln_text_2, declared = 0), softWrap = false, maxLines = 1)
+            BasicText(text = kilnCollapseWhitespace(kilnTextValue((__kiln_prop_label() ?: "")), preLine = false, uppercase = false), style = kilnMergeTextStyle(__kiln_text_2, declared = 0), modifier = Modifier.kilnWholeWords())
         }
         val __kiln_e_6 = "noise"
         val __kiln_e_7 = {  log("focus", 2.0) }
@@ -97,28 +97,28 @@ internal fun Ui_Trace(label: () -> String? = { null }, record: (String, Double) 
     setNoise(1.0)
     kilnUi_flush()
 }), contentAlignment = Alignment.TopStart) {
-            BasicText(text = kilnCollapseWhitespace(kilnTextValue((__kiln_prop_label() ?: "")), preLine = false, uppercase = false), style = kilnMergeTextStyle(__kiln_text_2, declared = 0), softWrap = false, maxLines = 1)
+            BasicText(text = kilnCollapseWhitespace(kilnTextValue((__kiln_prop_label() ?: "")), preLine = false, uppercase = false), style = kilnMergeTextStyle(__kiln_text_2, declared = 0), modifier = Modifier.kilnWholeWords())
         }
         val __kiln_e_9 = "effect"
         Box(modifier = Modifier.kilnButton(id = __kiln_e_9, onClick = kilnFn_4@{
     setEffect({ old: Double -> (old + 1.0) })
     kilnUi_flush()
 }), contentAlignment = Alignment.TopStart) {
-            BasicText(text = kilnCollapseWhitespace(kilnTextValue((__kiln_prop_label() ?: "")), preLine = false, uppercase = false), style = kilnMergeTextStyle(__kiln_text_2, declared = 0), softWrap = false, maxLines = 1)
+            BasicText(text = kilnCollapseWhitespace(kilnTextValue((__kiln_prop_label() ?: "")), preLine = false, uppercase = false), style = kilnMergeTextStyle(__kiln_text_2, declared = 0), modifier = Modifier.kilnWholeWords())
         }
         val __kiln_e_10 = "branch"
         Box(modifier = Modifier.kilnButton(id = __kiln_e_10, onClick = kilnFn_5@{
     setBranch({ old: Double -> (old + 1.0) })
     kilnUi_flush()
 }), contentAlignment = Alignment.TopStart) {
-            BasicText(text = kilnCollapseWhitespace(kilnTextValue((__kiln_prop_label() ?: "")), preLine = false, uppercase = false), style = kilnMergeTextStyle(__kiln_text_2, declared = 0), softWrap = false, maxLines = 1)
+            BasicText(text = kilnCollapseWhitespace(kilnTextValue((__kiln_prop_label() ?: "")), preLine = false, uppercase = false), style = kilnMergeTextStyle(__kiln_text_2, declared = 0), modifier = Modifier.kilnWholeWords())
         }
         val __kiln_e_11 = "close"
         Box(modifier = Modifier.kilnButton(id = __kiln_e_11, onClick = kilnFn_6@{
     setBranch(0.0)
     kilnUi_flush()
 }), contentAlignment = Alignment.TopStart) {
-            BasicText(text = kilnCollapseWhitespace(kilnTextValue((__kiln_prop_label() ?: "")), preLine = false, uppercase = false), style = kilnMergeTextStyle(__kiln_text_2, declared = 0), softWrap = false, maxLines = 1)
+            BasicText(text = kilnCollapseWhitespace(kilnTextValue((__kiln_prop_label() ?: "")), preLine = false, uppercase = false), style = kilnMergeTextStyle(__kiln_text_2, declared = 0), modifier = Modifier.kilnWholeWords())
         }
         val __kiln_e_12 = "async"
         val __kiln_async_13 = kilnUiAsyncHandler(kilnFn_7@{ signal: KilnAbortSignal ->
@@ -131,7 +131,7 @@ internal fun Ui_Trace(label: () -> String? = { null }, record: (String, Double) 
     }
 })
         Box(modifier = Modifier.kilnButton(id = __kiln_e_12, onClick = __kiln_async_13), contentAlignment = Alignment.TopStart) {
-            BasicText(text = kilnCollapseWhitespace(kilnTextValue((__kiln_prop_label() ?: "")), preLine = false, uppercase = false), style = kilnMergeTextStyle(__kiln_text_2, declared = 0), softWrap = false, maxLines = 1)
+            BasicText(text = kilnCollapseWhitespace(kilnTextValue((__kiln_prop_label() ?: "")), preLine = false, uppercase = false), style = kilnMergeTextStyle(__kiln_text_2, declared = 0), modifier = Modifier.kilnWholeWords())
         }
         KilnScope {
             val __kiln_e_14 = branch()

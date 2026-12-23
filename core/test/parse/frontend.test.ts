@@ -14,9 +14,9 @@ test("diagnoses a statically known in-flow child in an isolated block", () => {
     cpSync(resolve(fixtures, "basic"), copy, { recursive: true });
     writeFileSync(resolve(copy, "src/screens/Home.tsx"),
       'import styles from "./Home.module.css";\n' +
-      'export function Home() { return <><span class={styles.block}><div /></span>' +
-      '<span class={styles.block}><div class={styles.absolute} /></span>' +
-      '<span class={styles.block}><div class={styles.hidden} /></span></>; }\n');
+      'export function Home() { return <><button class={styles.block}><div /></button>' +
+      '<button class={styles.block}><div class={styles.absolute} /></button>' +
+      '<button class={styles.block}><div class={styles.hidden} /></button></>; }\n');
     writeFileSync(resolve(copy, "src/screens/Home.module.css"),
       ".block { display: block; position: relative; }\n.absolute { position: absolute; }\n.hidden { display: none; }\n");
     const blockErrors = analyze(resolve(copy, "kiln.config.json")).diagnostics;
@@ -26,8 +26,8 @@ test("diagnoses a statically known in-flow child in an isolated block", () => {
     assert.equal(blockErrors[0].line, 1);
     writeFileSync(resolve(copy, "src/screens/Home.tsx"),
       'import styles from "./Home.module.css";\n' +
-      'export function Home() { return <span class={styles.block}><div class={styles.absolute} />' +
-      '<div class={styles.hidden} /></span>; }\n');
+      'export function Home() { return <button class={styles.block}><div class={styles.absolute} />' +
+      '<div class={styles.hidden} /></button>; }\n');
     assert.deepEqual(analyze(resolve(copy, "kiln.config.json")).diagnostics, []);
   } finally {
     rmSync(copy, { recursive: true, force: true });

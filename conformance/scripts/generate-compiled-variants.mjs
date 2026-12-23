@@ -37,8 +37,21 @@ function source(testCase) {
     const attributes = [node.id ? `id="${node.id}"` : "", classes(node),
       node.tag === "Input" ? `value=""` : "",
       node.disabled ? "disabled={props.on}" : ""].filter(Boolean).join(" ");
-    const children = node.tag === "Text" || node.title !== undefined ? "{props.word}" : (node.children ?? []).map(place).join("");
+    const spaced = { both: "{props.word} {props.word}", yes: "{props.word} {props.on ? props.word : props.word}",
+      no: "{props.word}\n{props.word}" }[node.spaced];
+    const children = spaced ?? (node.tag === "Text" || node.title !== undefined ? "{props.word}" : (node.children ?? []).map(place).join(""));
     const tag = tags[node.tag];
+    // `wrap`: the element is the root of that many components, and its children come through their slots.
+    if (node.wrap) {
+      let inner = `<${tag} ${attributes}>{props.children}</${tag}>`;
+      let component = "";
+      for (let level = 0; level < node.wrap; level++) {
+        component = `Slot${components.length}`;
+        components.push(`function ${component}(props: { on: boolean; word: string; children: Children }) {\n  return ${inner};\n}`);
+        inner = `<${component} on={props.on} word={props.word}>{props.children}</${component}>`;
+      }
+      return `<${component} on={props.on} word={props.word}>${children}</${component}>`;
+    }
     return children ? `<${tag} ${attributes}>${children}</${tag}>` : `<${tag} ${attributes} />`;
   };
   /** An element of a parent, possibly behind `<Show>` or in a component of its own. */
@@ -52,7 +65,7 @@ function source(testCase) {
   };
   const root = element(testCase.root);
   const tsx = [
-    `import { For, Show, VirtualList } from "@plasma-media/kiln";`,
+    `import { For, Show, VirtualList, type Children } from "@plasma-media/kiln";`,
     `import s from "./${name}.module.css";`,
     ...components,
     `export function ${name}(props: { on: boolean; word: string; items: string[] }) {`,
