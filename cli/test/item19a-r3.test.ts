@@ -5,6 +5,8 @@ import { join, resolve } from "node:path";
 import test from "node:test";
 import { analyzeLogicSources } from "@plasma-media/kiln-core/logic";
 import { analyze } from "@plasma-media/kiln-core/parse";
+import { emitKotlinModule } from "../../targets/compose/emit/logic.ts";
+import { emitJsModule } from "../../targets/web/emit/logic.ts";
 import { build } from "../src/index.ts";
 
 const fixtures = resolve(import.meta.dirname, "../../fixtures");
@@ -142,4 +144,14 @@ test("KILN-19a/R3: компонент под другим именем — K128;
   writeFileSync(join(local, "../app/screens/Main.tsx"), 'import { Text } from "@plasma-media/kiln";\n' +
     'import { half } from "./Lib";\nexport function Main() { return <Text>{String(half(1))}</Text>; }\n');
   assert.deepEqual(analyze(local).diagnostics, []);
+});
+
+// Из настоящего analyze убираем только `builtin`: так выглядит вызов, для которого цель не имеет
+// записи. Обе цели обязаны упасть, а не напечатать `obj.method(args)`.
+test("KILN-19a/R3: запасного пути нет — встроенный метод без записи роняет обе цели", () => {
+  const result = analyzeLogicSources({ "m.ts": "export function f(): number[] { return [1].map(x => x); }" });
+  assert.deepEqual(result.diagnostics, []);
+  const module = JSON.parse(JSON.stringify(result.ir.modules[0], (key, value) => (key === "builtin" ? undefined : value)));
+  assert.throws(() => emitKotlinModule(module), /KILN-19a/);
+  assert.throws(() => emitJsModule(module), /KILN-19a/);
 });
