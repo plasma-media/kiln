@@ -184,4 +184,16 @@ class CompiledBehaviourTest {
         pass(200)
         assertTrue("gone", !exists("leaver") && exists("fallback"))
     }
+
+    /** `createEffect` runs again for a new value of what it reads: a signal or a memo. */
+    @Test fun effectAppliesNewValuesOnly() {
+        show("Effects")
+        assertEquals(listOf("small", "few"), state.seen.toList())
+        for (expected in listOf("recompute,cleanup,small", "recompute,cleanup,big", "recompute,cleanup,big,many", "recompute,cleanup,big")) {
+            compose.runOnUiThread { state.seen.clear() }
+            compose.onNodeWithTag("more").performSemanticsAction(SemanticsActions.OnClick)
+            compose.waitForIdle()
+            assertEquals(expected, state.seen.joinToString(","))
+        }
+    }
 }

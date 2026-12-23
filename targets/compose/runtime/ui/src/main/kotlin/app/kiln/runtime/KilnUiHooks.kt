@@ -72,8 +72,7 @@ fun <T> kilnUi_useQuery(
     val state = rememberQuery(client, options)
     LaunchedEffect(state.value) { kilnUiNotifyDep(state) }
     return {
-        kilnUiTrackDep(state)
-        val current = state.value
+        val current = kilnUiTrackDep(state) { state.value }
         KilnUiQueryResult(
             status = current.status,
             data = current.data,
@@ -115,8 +114,7 @@ fun <T, P> kilnUi_useInfiniteQuery(
     val state = rememberInfiniteQuery(client, options)
     LaunchedEffect(state.value) { kilnUiNotifyDep(state) }
     return {
-        kilnUiTrackDep(state)
-        val current = state.value
+        val current = kilnUiTrackDep(state) { state.value }
         val data: KilnInfiniteData<T, P>? = current.data
         val pages = data?.pages ?: mutableListOf()
         val pageParams = data?.pageParams ?: mutableListOf()

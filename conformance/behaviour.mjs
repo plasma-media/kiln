@@ -218,6 +218,21 @@ try {
     expect(!gone.leaver && gone.fallback, `leaving, gone: ${JSON.stringify(gone)}`);
   };
 
+  // `createEffect` runs again for a new value of what it reads: a signal or a memo.
+  cases.effects = async () => {
+    await show("Effects", {});
+    const press = async () => {
+      await page.evaluate(() => { window.seen.length = 0; document.getElementById("more").click(); });
+      await frames();
+      return (await seen()).join();
+    };
+    expect((await seen()).join() === "small,few", `effects, mount: ${await seen()}`);
+    for (const expected of ["recompute,cleanup,small", "recompute,cleanup,big", "recompute,cleanup,big,many", "recompute,cleanup,big"]) {
+      const got = await press();
+      expect(got === expected, `effects: ${got}, expected ${expected}`);
+    }
+  };
+
   for (const [name, run] of Object.entries(cases)) {
     if (only && name !== only) continue;
     await run();

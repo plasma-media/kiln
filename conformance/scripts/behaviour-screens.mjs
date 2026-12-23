@@ -68,6 +68,23 @@ export function Leaving(props: { shown: boolean; label: string | null; onLoaded:
   </Box>;
 }
 `,
+  // Item 6: an effect runs again when what it reads itself gives a new value — a memo which gives
+  // the same value runs nothing. As Solid does, `apply` follows every run of `compute`.
+  Effects: `import { Box, Button, createEffect, createMemo, createSignal, onCleanup } from "@plasma-media/kiln";
+export function Effects(props: { onLoaded: (value: string) => void }) {
+  const [count, setCount] = createSignal(0);
+  const many = createMemo(() => count() > 2);
+  createEffect(() => {
+    onCleanup(() => props.onLoaded("recompute"));
+    return count() > 1;
+  }, big => {
+    props.onLoaded(big ? "big" : "small");
+    return () => props.onLoaded("cleanup");
+  });
+  createEffect(() => many(), value => { props.onLoaded(value ? "many" : "few"); });
+  return <Box id="root"><Button id="more" onClick={() => setCount(count() + 1)} /></Box>;
+}
+`,
 };
 
 /** The props of every screen as Compose passes them from the state of the test. */
@@ -77,6 +94,7 @@ export const composeArguments = {
   Strip: "items = state.items, mode = state.mode",
   Rows: "rows = state.rows, items = state.items",
   Motion: "shown = state.shown",
+  Effects: "onLoaded = { state.seen.add(it) }",
   Leaving: "shown = state.shown, label = state.label, onLoaded = { state.seen.add(it) }",
 };
 
