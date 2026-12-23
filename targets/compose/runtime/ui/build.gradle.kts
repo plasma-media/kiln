@@ -215,6 +215,27 @@ val generateHomeTestSources = tasks.register<GenerateContracts>("generateHomeTes
     }
 }
 
+// KILN-23: the screen of the Plasma prototype itself, whose motion order its TSX describes.
+val plasmaFixture = layout.projectDirectory.dir("../../../../bench/ui-proto/kiln-plasma")
+val plasmaOutput = layout.buildDirectory.dir("generated/plasma-tests")
+val generatePlasmaTestSources = tasks.register<GenerateContracts>("generatePlasmaTestSources") {
+    inputs.files(fileTree(plasmaFixture.dir("web")), plasmaFixture.file("kiln.config.json"))
+    inputs.files(compilerSources)
+    destination.set(plasmaOutput)
+    commandLine("node", contractCompiler.file("bin/kiln.mjs").asFile, "build",
+        "--config", plasmaFixture.file("kiln.config.json").asFile, "--target", "compose", "--out", plasmaOutput.get().asFile)
+    doLast {
+        // Its own namespace: the other home screen is a `Screen_Home` too.
+        plasmaOutput.get().asFile.walkTopDown().filter { it.isFile && it.extension == "kt" }.forEach { f ->
+            val updated = f.readText()
+                .replace("package kiln.generated.", "package kiln.generated.benchplasma.")
+                .replace("import kiln.generated.", "import kiln.generated.benchplasma.")
+                .replace("kiln.generated.m_screens.", "kiln.generated.benchplasma.m_screens.")
+            f.writeText(updated)
+        }
+    }
+}
+
 androidComponents.onVariants { variant ->
     variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]?.sources?.kotlin?.let { kt ->
         kt.addGeneratedSourceDirectory(generateContractTestSources, GenerateContracts::destination)
@@ -224,6 +245,7 @@ androidComponents.onVariants { variant ->
         kt.addGeneratedSourceDirectory(generatePropLazyTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledParityTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateHomeTestSources, GenerateContracts::destination)
+        kt.addGeneratedSourceDirectory(generatePlasmaTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledVariantsTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledScrollTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledPlatformTestSources, GenerateContracts::destination)

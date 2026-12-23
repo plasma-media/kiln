@@ -23,3 +23,5 @@ fixtures/web-app/.kiln-platform-*/
 conformance/.kiln-platform-*/
 conformance/.platform-generated/
 fixtures/web-app/.platform-generated/
+conformance/.plasma-row-generated/
+fixtures/web-app/.plasma-row-generated/
