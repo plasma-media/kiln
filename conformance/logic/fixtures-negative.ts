@@ -146,4 +146,13 @@ export const NEGATIVE_FIXTURES: NegativeFixture[] = [
   { id: "19b_object_keys_array", source: `export function f(a: number[]) {\n  return Object.keys(a);\n}`, code: "KLOG0023", line: 2, column: 10 },
   { id: "19b_maybe_compound", source: `export function f(a: number[]) {\n  let v = a[0];\n  v += 1;\n  return v ?? 0;\n}`, code: "KLOG0015", line: 3, column: 3 },
   { id: "19b_set_from_tuple", source: `export function f(t: [number, number]) {\n  return new Set(t);\n}`, code: "KLOG0023", line: 2, column: 10 },
+  { id: "19b_field_assign", source: `type P = { x: number; n: number; inner: { x: number } };\nexport function f(p: P) {\n  p.x = 2;\n  return p;\n}`, code: "KLOG0015", line: 3, column: 3 },
+  { id: "19b_field_compound", source: `type P = { x: number; n: number; inner: { x: number } };\nexport function f(p: P) {\n  p.x += 1;\n  return p;\n}`, code: "KLOG0015", line: 3, column: 3 },
+  { id: "19b_field_increment", source: `type P = { x: number; n: number; inner: { x: number } };\nexport function f(p: P) {\n  p.n++;\n  return p;\n}`, code: "KLOG0015", line: 3, column: 3 },
+  { id: "19b_field_prefix", source: `type P = { x: number; n: number; inner: { x: number } };\nexport function f(p: P) {\n  --p.n;\n  return p;\n}`, code: "KLOG0015", line: 3, column: 5 },
+  { id: "19b_field_nested", source: `type P = { x: number; n: number; inner: { x: number } };\nexport function f(p: P) {\n  p.inner.x = 1;\n  return p;\n}`, code: "KLOG0015", line: 3, column: 3 },
+  { id: "19b_field_element", source: `type P = { x: number; n: number; inner: { x: number } };\nexport function f(p: P) {\n  p["x"] = 1;\n  return p;\n}`, code: "KLOG0015", line: 3, column: 3 },
+  { id: "19b_field_value", source: `type P = { x: number; n: number; inner: { x: number } };\nexport function f(p: P) {\n  const y = (p.x = 3);\n  return p;\n}`, code: "KLOG0015", line: 3, column: 14 },
+  { id: "19b_field_union", source: `type P = { kind: "a"; x: number } | { kind: "b" };\nexport function f(p: P) {\n  if (p.kind === "a") p.x = 1;\n  return p;\n}`, code: "KLOG0015", line: 3, column: 23 },
+  { id: "19b_array_length", source: `type P = number[];\nexport function f(p: P) {\n  p.length = 0;\n  return p;\n}`, code: "KLOG0015", line: 3, column: 3 },
 ];

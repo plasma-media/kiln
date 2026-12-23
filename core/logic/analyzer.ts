@@ -1101,6 +1101,21 @@ function analyzeSingleModule(
     }
   }
 
+  /** Записи неизменяемы: иначе сигнал не заметит правку поля, а класс на устройстве станет нестабильным. */
+  function checkFieldWrite(target: LogicExpr, node: ast.Expression): void {
+    const written = skipWrappers(node);
+    if (!ast.isPropertyAccessExpression(written) && !ast.isElementAccessExpression(written)) return;
+    const holder = unwrapNullable(resolveType(checker.getNonNullableType(checker.getTypeAtLocation(written.expression)), written.expression));
+    const field = ast.isPropertyAccessExpression(written) ? written.name.text
+      : ast.isStringLiteral(written.argumentExpression) ? written.argumentExpression.text : undefined;
+    if (target.kind === "member" && field !== undefined && (holder.kind === "array" || isStringType(holder))) {
+      report("KLOG0015", node, `Operation write to ${field} is not supported for type ${holder.kind}; build a new value instead.`);
+    } else if (holder.kind === "record" || holder.kind === "union") {
+      const owner = snippetOf(written.expression);
+      report("KLOG0015", node, `Records are immutable in Kiln: a field cannot be written. Hint: { ...${owner}, ${field ?? "field"}: value }.`);
+    }
+  }
+
   function asyncFunctionArg(arg: ast.Expression): boolean {
     if ((ast.isArrowFunction(arg) || ast.isFunctionExpression(arg)) &&
         arg.modifiers?.some(m => m.kind === ast.SyntaxKind.AsyncKeyword)) return true;
@@ -3040,6 +3055,7 @@ function analyzeSingleModule(
       if (expr.operator === ast.SyntaxKind.PlusPlusToken || expr.operator === ast.SyntaxKind.MinusMinusToken) {
         const isInt = isIntType(operand.type);
         const op = expr.operator === ast.SyntaxKind.PlusPlusToken ? "++" : "--";
+        checkFieldWrite(operand, expr.operand);
         return { kind: "update", op, prefix: true, operand, isIntOp: isInt, type: isInt ? { kind: "int" } : { kind: "number" }, span: spanOf(expr) };
       }
       report("KLOG0014", expr, `Construct unary operator ${ast.SyntaxKind[expr.operator]} is not supported in the Kiln logic profile.`);
@@ -3050,6 +3066,7 @@ function analyzeSingleModule(
       const operand = lowerExpr(expr.operand);
       const isInt = isIntType(operand.type);
       const op = expr.operator === ast.SyntaxKind.PlusPlusToken ? "++" : "--";
+      checkFieldWrite(operand, expr.operand);
       return { kind: "update", op, prefix: false, operand, isIntOp: isInt, type: isInt ? { kind: "int" } : { kind: "number" }, span: spanOf(expr) };
     }
 
@@ -3078,6 +3095,7 @@ function analyzeSingleModule(
       if (assignOp) {
         const target = lowerExpr(expr.left);
         const value = lowerExpr(expr.right);
+        checkFieldWrite(target, expr.left);
         const isInt = isIntType(target.type) && isIntType(value.type);
         if (assignOp === "+=" && isStringType(target.type) && !isStringType(value.type) && value.type.kind !== "unknown") {
           report("KLOG0005", expr, "Implicit type coercion is not supported: string += non-string.");
