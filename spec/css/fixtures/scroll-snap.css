@@ -1,0 +1,7 @@
+.row { scroll-snap-type: x mandatory; scroll-padding: 1px 2px 3px; }
+.column { scroll-snap-type: y mandatory; scroll-padding-top: 48px; scroll-padding-right: auto; scroll-padding-bottom: 0; scroll-padding-left: 107px; }
+.off { scroll-snap-type: none; scroll-padding: auto; }
+.start { scroll-snap-align: start; }
+.center { scroll-snap-align: center; }
+.end { scroll-snap-align: end; }
+.none { scroll-snap-align: none; }

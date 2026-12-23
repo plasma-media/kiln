@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "css": "scroll-snap.css",
+  "covers": [
+    "scroll-padding",
+    "scroll-padding-top",
+    "scroll-padding-right",
+    "scroll-padding-bottom",
+    "scroll-padding-left",
+    "scroll-snap-align",
+    "scroll-snap-type"
+  ],
+  "rules": [
+    {
+      "selector": ".row",
+      "declarations": {
+        "scroll-snap-type": "x mandatory",
+        "scroll-padding-top": "1px",
+        "scroll-padding-right": "2px",
+        "scroll-padding-bottom": "3px",
+        "scroll-padding-left": "2px"
+      }
+    },
+    {
+      "selector": ".column",
+      "declarations": {
+        "scroll-snap-type": "y mandatory",
+        "scroll-padding-top": "48px",
+        "scroll-padding-right": "auto",
+        "scroll-padding-bottom": "0",
+        "scroll-padding-left": "107px"
+      }
+    },
+    {
+      "selector": ".off",
+      "declarations": {
+        "scroll-snap-type": "none",
+        "scroll-padding-top": "auto",
+        "scroll-padding-right": "auto",
+        "scroll-padding-bottom": "auto",
+        "scroll-padding-left": "auto"
+      }
+    },
+    {
+      "selector": ".start",
+      "declarations": {
+        "scroll-snap-align": "start"
+      }
+    },
+    {
+      "selector": ".center",
+      "declarations": {
+        "scroll-snap-align": "center"
+      }
+    },
+    {
+      "selector": ".end",
+      "declarations": {
+        "scroll-snap-align": "end"
+      }
+    },
+    {
+      "selector": ".none",
+      "declarations": {
+        "scroll-snap-align": "none"
+      }
+    }
+  ]
+}

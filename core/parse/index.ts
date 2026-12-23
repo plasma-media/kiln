@@ -315,6 +315,7 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
   }[] = [];
   const staticClasses = new Map<JsxNode["attributes"][number], number>();
   const directChildren = new Map<JsxNode, JsxNode[]>();
+  const jsxNodes: JsxNode[] = [];
   let theme = defaultTheme as ReturnType<typeof readTheme>;
   if (tokens) {
     inputs.add(tokens);
@@ -564,6 +565,7 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
             }
           });
           roots.push(entry);
+          jsxNodes.push(entry);
           if (!ast.isJsxSelfClosingElement(node)) {
             const direct: JsxNode[] = [];
             for (const child of node.children) {
@@ -822,6 +824,21 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
       const declaration = rules.find(({ rule }) => rule.declarations.display === display)!;
       diagnostics.push(cssDiagnostic("KCSS0002", { property: "display", value: display.css },
         declaration.file, cssInputs.get(declaration.file)!.source, display.span));
+    }
+
+    // Scroll position properties work only on the two scrolling elements.
+    for (const node of jsxNodes) {
+      if (node.kind !== "primitive" || node.name === "VirtualList" || node.name === "Scroll") continue;
+      const classes = node.attributes.find(attribute => attribute.name === "class")?.cssClasses?.map(item => item.scoped);
+      if (!classes?.length) continue;
+      for (const { file, rule } of matching(classes)) {
+        for (const [property, value] of Object.entries(rule.declarations)) {
+          if (property !== "scroll-snap-type" && !property.startsWith("scroll-padding-")) continue;
+          diagnostics.push(cssDiagnostic("KCSS0020", {
+            property: property.startsWith("scroll-padding-") ? "scroll-padding" : property, element: node.name,
+          }, file, cssInputs.get(file)!.source, value.span));
+        }
+      }
     }
 
     const transparentFlow = new Set(["Show", "Switch", "Match", "For", "Loading", "Errored"]);

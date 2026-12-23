@@ -170,7 +170,12 @@ export function compileCss(inputs: CssInput[], theme: Theme = {}): { ir: CssIr; 
         const resolved = resolve(value, refs);
         if (!resolved) continue;
         const rangeValue = rangeOf(value, range);
-        const invalid = () => report("KCSS0002", { property, value: input.source.slice(rangeValue.start, rangeValue.end) }, rangeValue);
+        // The scroll-snap properties are narrow subsets of CSS: the message lists what is left.
+        const invalid = () => {
+          const value = input.source.slice(rangeValue.start, rangeValue.end);
+          if (property.startsWith("scroll-snap-")) report("KCSS0021", { property, value, allowed: spec!.grammar }, rangeValue);
+          else report("KCSS0002", { property, value }, rangeValue);
+        };
         if (isClamp && context === "normal") {
           const expected = property === "display" ? "-webkit-box" : property === "-webkit-box-orient" ? "vertical" : "<positive-integer>";
           if (matches(expected, resolved)) {

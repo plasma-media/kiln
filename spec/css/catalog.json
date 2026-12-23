@@ -1228,6 +1228,105 @@
       "cost": "normal",
       "source": "catalog:row-gap"
     },
+    "scroll-padding": {
+      "tier": 1,
+      "kind": "shorthand",
+      "grammar": "[auto | <nonnegative-length>]{1,4}",
+      "expandsTo": [
+        "scroll-padding-top",
+        "scroll-padding-right",
+        "scroll-padding-bottom",
+        "scroll-padding-left"
+      ],
+      "expansion": "trbl",
+      "units": [
+        "px"
+      ],
+      "initial": {
+        "scroll-padding-top": "auto",
+        "scroll-padding-right": "auto",
+        "scroll-padding-bottom": "auto",
+        "scroll-padding-left": "auto"
+      },
+      "inherits": false,
+      "animation": "per-longhand",
+      "cost": "normal",
+      "source": "catalog:scroll-padding"
+    },
+    "scroll-padding-bottom": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "auto | <nonnegative-length>",
+      "units": [
+        "px"
+      ],
+      "initial": "auto",
+      "inherits": false,
+      "animation": "discrete",
+      "cost": "normal",
+      "source": "catalog:scroll-padding-bottom"
+    },
+    "scroll-padding-left": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "auto | <nonnegative-length>",
+      "units": [
+        "px"
+      ],
+      "initial": "auto",
+      "inherits": false,
+      "animation": "discrete",
+      "cost": "normal",
+      "source": "catalog:scroll-padding-left"
+    },
+    "scroll-padding-right": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "auto | <nonnegative-length>",
+      "units": [
+        "px"
+      ],
+      "initial": "auto",
+      "inherits": false,
+      "animation": "discrete",
+      "cost": "normal",
+      "source": "catalog:scroll-padding-right"
+    },
+    "scroll-padding-top": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "auto | <nonnegative-length>",
+      "units": [
+        "px"
+      ],
+      "initial": "auto",
+      "inherits": false,
+      "animation": "discrete",
+      "cost": "normal",
+      "source": "catalog:scroll-padding-top"
+    },
+    "scroll-snap-align": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "none | start | center | end",
+      "units": [],
+      "initial": "none",
+      "inherits": false,
+      "animation": "discrete",
+      "cost": "normal",
+      "source": "catalog:scroll-snap-align"
+    },
+    "scroll-snap-type": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "none | x mandatory | y mandatory",
+      "units": [],
+      "initial": "none",
+      "inherits": false,
+      "animation": "discrete",
+      "cost": "normal",
+      "source": "catalog:scroll-snap-type"
+    },
     "text-align": {
       "tier": 1,
       "kind": "longhand",
