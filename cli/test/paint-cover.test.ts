@@ -11,7 +11,7 @@ const source = readFileSync(join(fixture, "src/screens/Cover.tsx"), "utf8");
 const styles = readFileSync(join(fixture, "src/screens/Cover.module.css"), "utf8");
 
 /** Compiles the fixture screen with edits of its TSX and CSS; returns the Kotlin of the screen. */
-function compile(context: TestContext, edit: { tsx?: [string, string][]; css?: string; mode?: string } = {}) {
+function compile(context: TestContext, edit: { tsx?: [string, string][]; css?: string } = {}) {
   const root = mkdtempSync(join(tmpdir(), "kiln-paint-"));
   context.after(() => rmSync(root, { force: true, recursive: true }));
   cpSync(fixture, root, { recursive: true });
@@ -23,17 +23,11 @@ function compile(context: TestContext, edit: { tsx?: [string, string][]; css?: s
   writeFileSync(join(root, "src/screens/Cover.tsx"), tsx);
   writeFileSync(join(root, "src/screens/Cover.module.css"), styles + (edit.css ?? ""));
   delete process.env.KILN_FLEX_CONTAINER;
-  if (edit.mode === undefined) delete process.env.KILN_PAINT;
-  else process.env.KILN_PAINT = edit.mode;
-  try {
-    const out = join(root, "out");
-    const result = build({ config: join(root, "kiln.config.json"), target: "compose", out });
-    assert.deepEqual(result.diagnostics.filter(d => d.level === "error"), []);
-    const file = readdirSync(out, { recursive: true, encoding: "utf8" }).find(name => name.endsWith("Screen_Cover.kt"))!;
-    return readFileSync(join(out, file), "utf8");
-  } finally {
-    delete process.env.KILN_PAINT;
-  }
+  const out = join(root, "out");
+  const result = build({ config: join(root, "kiln.config.json"), target: "compose", out });
+  assert.deepEqual(result.diagnostics.filter(d => d.level === "error"), []);
+  const file = readdirSync(out, { recursive: true, encoding: "utf8" }).find(name => name.endsWith("Screen_Cover.kt"))!;
+  return readFileSync(join(out, file), "utf8");
 }
 
 const count = (text: string, part: string) => text.split(part).length - 1;
@@ -55,6 +49,7 @@ for (const [name, edit, scrims] of accepted) {
     const kotlin = compile(context, edit);
     assert.equal(baked(kotlin), scrims, kotlin);
     assert.equal(count(kotlin, "KilnPictureImage("), 2);
+    assert.equal(count(kotlin, ".kilnCoveredFill("), name === "pictures without a wrapper" ? 0 : 1);
   });
 }
 
@@ -111,19 +106,6 @@ test("KILN-22: an opaque solid box covers the pictures below", context => {
     css: ".lid { position: absolute; left: 0; top: 0; width: 96px; height: 36px; background-color: #000000; }",
   });
   assert.match(kotlin, /KilnPaintSolid\(__kiln_pg_\d+, layer = 2\)/);
-});
-
-test("KILN_PAINT selects the parts", context => {
-  const parts = (mode: string) => {
-    const kotlin = compile(context, { mode });
-    return [kotlin.includes("rememberKilnPaintGroup("), kotlin.includes("cull = true"), baked(kotlin) > 0,
-      kotlin.includes(".kilnCoveredFill(")];
-  };
-  assert.deepEqual(parts("none"), [false, false, false, false]);
-  assert.deepEqual(parts("cull"), [true, true, false, true]);
-  assert.deepEqual(parts("bake"), [true, false, true, false]);
-  assert.deepEqual(parts("all"), [true, true, true, true]);
-  assert.throws(() => compile(context, { mode: "some" }), /KILN_PAINT must be/);
 });
 
 // A blend mode would break the linearity which baking relies on; the dialect does not have it at all.

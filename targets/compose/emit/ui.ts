@@ -49,7 +49,7 @@ import {
   type World,
 } from "./styles/variants.ts";
 import { applyMotion } from "./styles/motion.ts";
-import { kilnPaintMode, planPaintCover, type CoverGroup, type CoverPlan } from "./paint-cover.ts";
+import { planPaintCover, type CoverGroup, type CoverPlan } from "./paint-cover.ts";
 
 export const uiPackage = (file: string) =>
   "kiln.generated." + file.split("/").map(segment => "m_" + safeIdentifier(segment)).join(".");
@@ -885,9 +885,6 @@ export function emitComposeUi(
 ) {
   const css = withMaxLines(authoredCss);
   const flexContainer = kilnFlexContainer();
-  const paintMode = kilnPaintMode();
-  const paintCulls = paintMode === "cull" || paintMode === "all";
-  const paintBakes = paintMode === "bake" || paintMode === "all";
   const first = module.components.find(component => component.exported) ?? module.components[0];
   const fileName = `Screen_${safeIdentifier(first.name)}.kt`;
   const packageName = uiPackage(module.file);
@@ -1536,9 +1533,9 @@ export function emitComposeUi(
       for (const axis of group.axes) axis.kt = mediaKt.get(axis.id)!;
       const over = new StyleVariants(group.axes, () => resolveDeclarations({}, "Box"), "picture");
       const expr = (project: (world: World) => string) => over.expr((_, world) => project(world));
-      line(indent, `val ${name} = rememberKilnPaintGroup(layers = ${group.layers}, cull = ${paintCulls}, ` +
+      line(indent, `val ${name} = rememberKilnPaintGroup(layers = ${group.layers}, ` +
         `width = ${expr(w => group.size(w).width)}, height = ${expr(w => group.size(w).height)}, ` +
-        `scrims = ${paintBakes ? expr(w => group.scrims(w)) : "emptyList()"})`, group.anchor.span);
+        `scrims = ${expr(w => group.scrims(w))})`, group.anchor.span);
     }
 
     function emitNode(node: UiNode, indent: string, parentCtx: Ctx, opts: PrimitiveOpts = {}) {
@@ -2344,10 +2341,10 @@ export function emitComposeUi(
         return found;
       };
       const coverRole = cover.roles.get(node);
-      if (coverRole?.kind === "scrim" && paintBakes) boxMod += `.kilnBakedScrim(${coverNames.get(coverRole.group)})`;
+      if (coverRole?.kind === "scrim") boxMod += `.kilnBakedScrim(${coverNames.get(coverRole.group)})`;
       for (let group = 0; group < 7; group++) {
         // A plain fill under a picture which covers it is not drawn.
-        boxMod += group === 2 && coverRole?.kind === "wrapper" && paintCulls
+        boxMod += group === 2 && coverRole?.kind === "wrapper"
           ? part(s => !s.backgrounds.length && !s.dyn?.["background-color"] && s.backgroundColor?.alpha
             ? `.kilnCoveredFill(${coverNames.get(coverRole.group)}, ${s.backgroundColor.kt})` : paintOf(s)[group])
           : part(s => paintOf(s)[group]);
@@ -3333,8 +3330,7 @@ export function emitComposeUi(
       runSetup(component.setup, "    ");
       emitting = component;
       windowReaders = windowAccessors(component.setup);
-      cover = paintMode === "none" ? { groups: [], roles: new Map(), rejected: [] }
-        : planPaintCover(component.body, { rules: node => rulesOf(styles, node), keyframes });
+      cover = planPaintCover(component.body, { rules: node => rulesOf(styles, node), keyframes });
       coverNames = new Map();
       emitNode(component.body, "    ", defaultRootContext(), {
         isComponentRoot: true,

@@ -18,15 +18,6 @@ import type { ElementRules, VariantAxis, World } from "./styles/variants.ts";
 
 type Tag = Extract<UiNode, { kind: "tag" }>;
 
-export type KilnPaintMode = "none" | "cull" | "bake" | "all";
-
-/** Temporary build switch of KILN-22, to be removed after the TV measurement. */
-export function kilnPaintMode(): KilnPaintMode {
-  const value = process.env.KILN_PAINT || "all";
-  if (value === "none" || value === "cull" || value === "bake" || value === "all") return value;
-  throw new Error("KILN_PAINT must be none, cull, bake or all");
-}
-
 export interface CoverGroup {
   /** The list element before which the group has to be declared. */
   anchor: UiNode;

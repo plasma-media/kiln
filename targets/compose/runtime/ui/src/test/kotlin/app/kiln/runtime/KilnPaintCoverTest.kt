@@ -38,9 +38,10 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * KILN-22: `fixtures/paint-cover` compiled with `KILN_PAINT=none|cull|bake|all`, the four screens
- * drawn under each other with one clock. Every frame must look like `none`, and the events of the
- * runtime show that the work was really left out.
+ * KILN-22: `fixtures/paint-cover` compiled once and drawn twice under each other with one clock.
+ * `plain` gets its pictures as host painters ([LocalKilnImage]), which are never culled or baked:
+ * it is the screen without the optimisation. `all` loads them itself. Every frame must look the
+ * same, and the events of the runtime show that the work was really left out.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w100dp-h240dp-mdpi")
@@ -48,7 +49,7 @@ import org.robolectric.annotation.GraphicsMode
 class KilnPaintCoverTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private val modes = listOf("none", "cull", "bake", "all")
+    private val modes = listOf("plain", "all")
     private var previous by mutableStateOf("")
     private var current by mutableStateOf("")
     private val events = modes.associateWith { mutableListOf<String>() }
@@ -84,7 +85,7 @@ class KilnPaintCoverTest {
     private fun Screen(mode: String) {
         CompositionLocalProvider(
             LocalKilnImage provides { src ->
-                if (mode != "none") null
+                if (mode != "plain") null
                 else when {
                     src.startsWith("late-") && !pending.isCompleted -> none
                     else -> pictures[src.removePrefix("late-")]?.let { BitmapPainter(it.asImageBitmap()) } ?: none
@@ -94,12 +95,7 @@ class KilnPaintCoverTest {
             LocalKilnPaintObserver provides observers.getValue(mode),
         ) {
             Box(Modifier.size(96.dp, 54.dp)) {
-                when (mode) {
-                    "none" -> kiln.generated.paint_none.m_screens.m_Cover_2e_tsx.Screen_Cover(previous, current)
-                    "cull" -> kiln.generated.paint_cull.m_screens.m_Cover_2e_tsx.Screen_Cover(previous, current)
-                    "bake" -> kiln.generated.paint_bake.m_screens.m_Cover_2e_tsx.Screen_Cover(previous, current)
-                    else -> kiln.generated.paint_all.m_screens.m_Cover_2e_tsx.Screen_Cover(previous, current)
-                }
+                kiln.generated.paint.m_screens.m_Cover_2e_tsx.Screen_Cover(previous, current)
             }
         }
     }
@@ -127,7 +123,7 @@ class KilnPaintCoverTest {
         return bitmap
     }
 
-    /** Compares every mode with `none`; returns the `none` picture. */
+    /** Compares the optimised screen with the plain one; returns the plain picture. */
     private fun assertSame(step: String): List<Int> {
         val bitmap = capture()
         val reference = (0 until 54).flatMap { y -> (0 until 96).map { x -> bitmap.getPixel(x, y) } }
@@ -164,17 +160,14 @@ class KilnPaintCoverTest {
             frames(6)
             seen += assertSame("${quarter * 25} %")
             has("all", "baked:0"); has("all", "baked:1"); has("all", "scrim-skip"); hasNot("all", "scrim")
-            has("bake", "scrim-skip"); hasNot("cull", "scrim-skip")
             // The previous picture stays under the new one until the transition ends.
-            hasNot("all", "skip:0"); hasNot("cull", "skip:0")
+            hasNot("all", "skip:0")
         }
         assertEquals("the transition is visible", 3, seen.distinct().size)
         frames(20)
         assertSame("after the transition")
         has("all", "skip:0"); has("all", "fill-skip"); has("all", "baked:1"); has("all", "scrim-skip")
-        has("cull", "skip:0"); has("cull", "fill-skip"); hasNot("cull", "scrim-skip")
-        hasNot("bake", "skip:0"); has("bake", "scrim-skip")
-        hasNot("none", "skip:0")
+        hasNot("plain", "skip:0"); hasNot("plain", "fill-skip"); hasNot("plain", "scrim-skip")
     }
 
     @Test
@@ -252,7 +245,7 @@ class KilnPaintCoverTest {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             CompositionLocalProvider(LocalKilnPictures provides pipeline, LocalKilnPaintObserver provides { log.add(it) }) {
-                kiln.generated.paint_all.m_screens.m_Cover_2e_tsx.Screen_Cover("b", "")
+                kiln.generated.paint.m_screens.m_Cover_2e_tsx.Screen_Cover("b", "")
             }
         }
         view = compose.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
@@ -276,7 +269,7 @@ class KilnPaintCoverTest {
         val pipeline = KilnPicturePipeline(upload = { threads.add(Thread.currentThread()); it.copy(Bitmap.Config.ARGB_8888, false) })
         compose.setContent {
             CompositionLocalProvider(LocalKilnPictures provides pipeline, LocalKilnPaintObserver provides { log.add(it) }) {
-                kiln.generated.paint_all.m_screens.m_Cover_2e_tsx.Screen_Cover(file.absolutePath, "")
+                kiln.generated.paint.m_screens.m_Cover_2e_tsx.Screen_Cover(file.absolutePath, "")
             }
         }
         view = compose.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
@@ -305,7 +298,7 @@ class KilnPaintCoverTest {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             CompositionLocalProvider(LocalKilnPictures provides pipeline) {
-                kiln.generated.paint_all.m_screens.m_Cover_2e_tsx.Screen_Cover(previous, current)
+                kiln.generated.paint.m_screens.m_Cover_2e_tsx.Screen_Cover(previous, current)
             }
         }
         repeat(200) {

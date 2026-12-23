@@ -215,22 +215,19 @@ val generateHomeTestSources = tasks.register<GenerateContracts>("generateHomeTes
     }
 }
 
-// KILN-22: one screen compiled with every value of the temporary `KILN_PAINT` switch, so that the
-// pictures can be compared. Each copy gets its own package.
+// KILN-22: the screen with covered pictures and baked scrims, in a package of its own.
 val paintFixture = layout.projectDirectory.dir("../../../../fixtures/paint-cover")
-val paintCoverSources = listOf("none", "cull", "bake", "all").map { mode ->
-    val output = layout.buildDirectory.dir("generated/paint-$mode-tests")
-    tasks.register<GenerateContracts>("generatePaint${mode.replaceFirstChar { it.uppercaseChar() }}TestSources") {
-        inputs.files(fileTree(paintFixture) { exclude("node_modules/**") })
-        inputs.files(compilerSources)
-        destination.set(output)
-        environment("KILN_PAINT", mode)
-        commandLine("node", contractCompiler.file("bin/kiln.mjs").asFile, "build",
-            "--config", paintFixture.file("kiln.config.json").asFile, "--target", "compose", "--out", output.get().asFile)
-        doLast {
-            output.get().asFile.walkTopDown().filter { it.isFile && it.extension == "kt" }.forEach { f ->
-                f.writeText(f.readText().replace("kiln.generated.", "kiln.generated.paint_$mode."))
-            }
+val paintCoverOutput = layout.buildDirectory.dir("generated/paint-cover-tests")
+val generatePaintCoverTestSources = tasks.register<GenerateContracts>("generatePaintCoverTestSources") {
+    inputs.files(fileTree(paintFixture) { exclude("node_modules/**") })
+    inputs.files(compilerSources)
+    destination.set(paintCoverOutput)
+    commandLine("node", contractCompiler.file("bin/kiln.mjs").asFile, "build",
+        "--config", paintFixture.file("kiln.config.json").asFile, "--target", "compose",
+        "--out", paintCoverOutput.get().asFile)
+    doLast {
+        paintCoverOutput.get().asFile.walkTopDown().filter { it.isFile && it.extension == "kt" }.forEach { f ->
+            f.writeText(f.readText().replace("kiln.generated.", "kiln.generated.paint."))
         }
     }
 }
@@ -247,6 +244,6 @@ androidComponents.onVariants { variant ->
         kt.addGeneratedSourceDirectory(generateCompiledVariantsTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledScrollTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledPlatformTestSources, GenerateContracts::destination)
-        paintCoverSources.forEach { kt.addGeneratedSourceDirectory(it, GenerateContracts::destination) }
+        kt.addGeneratedSourceDirectory(generatePaintCoverTestSources, GenerateContracts::destination)
     }
 }

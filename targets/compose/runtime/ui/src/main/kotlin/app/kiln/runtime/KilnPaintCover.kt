@@ -208,7 +208,6 @@ internal class KilnPictureSlot(
 @Stable
 class KilnPaintGroup internal constructor(
     layers: Int,
-    val cull: Boolean,
     val width: Double,
     val height: Double,
     val scrims: List<KilnScrim>,
@@ -245,14 +244,13 @@ class KilnPaintGroup internal constructor(
 @Composable
 fun rememberKilnPaintGroup(
     layers: Int,
-    cull: Boolean,
     width: Double,
     height: Double,
     scrims: List<KilnScrim>,
 ): KilnPaintGroup {
     val observer = LocalKilnPaintObserver.current
-    return remember(layers, cull, width, height, scrims) {
-        KilnPaintGroup(layers, cull, width, height, scrims, observer)
+    return remember(layers, width, height, scrims) {
+        KilnPaintGroup(layers, width, height, scrims, observer)
     }
 }
 
@@ -360,7 +358,7 @@ fun KilnPictureImage(
         role = Role.Image
     }
     Box(drawn.drawBehind {
-        if (group.cull && group.topCover > layer) {
+        if (group.topCover > layer) {
             group.observer?.invoke("skip:$layer")
             return@drawBehind
         }
@@ -395,7 +393,7 @@ fun Modifier.kilnBakedScrim(group: KilnPaintGroup): Modifier = drawWithContent {
 
 /** A solid background under the pictures: not drawn while one of them covers it. */
 fun Modifier.kilnCoveredFill(group: KilnPaintGroup, color: Color): Modifier = drawBehind {
-    if (group.cull && group.topCover >= 0) group.observer?.invoke("fill-skip")
+    if (group.topCover >= 0) group.observer?.invoke("fill-skip")
     else {
         group.observer?.invoke("fill")
         drawRect(color)
