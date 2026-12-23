@@ -192,6 +192,8 @@ try {
   await is("pages", "plain page 7");
   await click("fetch");
   await is("read", "plain 9");
+  await click("load");
+  await is("read", "plain 1,declared 2,maybe 3,none,nested,one,chosen");
   assert.deepEqual(errors, []);
   console.log("hooks: ok");
 } finally {

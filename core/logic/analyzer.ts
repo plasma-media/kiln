@@ -782,7 +782,7 @@ function analyzeSingleModule(
       }
 
       // Resolve contextual type first (e.g. a named record or discriminated union variant)
-      const contextual = checker.getContextualType(expr);
+      const contextual = contextualType(expr);
       const exprType = checker.getTypeAtLocation(expr);
       const spreadNodes = [
         ...literal.properties.filter(ast.isSpreadAssignment).map(p => p.expression),
@@ -1018,7 +1018,7 @@ function analyzeSingleModule(
         parent.operatorToken.kind === ast.SyntaxKind.ExclamationEqualsEqualsToken)) return "value";
     if (ast.isTemplateSpan(parent)) return "value";
     if (ast.isCallExpression(parent) && ast.isIdentifier(parent.expression) && parent.expression.text === "String") return "value";
-    const contextual = checker.getContextualType(top as ast.Expression);
+    const contextual = contextualType(top as ast.Expression);
     if (contextual && (contextual.isUnionType() ? contextual.getTypes() : [contextual]).some(t => t.flags & TypeFlags.Null)) return "value";
     return undefined;
   }
@@ -1312,6 +1312,14 @@ function analyzeSingleModule(
     const decl = sym.declarations[0]?.resolve();
     if (!decl) return true;
     return decl.getSourceFile().fileName === absoluteFile;
+  }
+
+  /** Ожидаемый тип выражения; в async-функции это `T | PromiseLike<T>`, а значение — `T`. */
+  function contextualType(node: ast.Expression): TsType | undefined {
+    const expected = checker.getContextualType(node);
+    if (!expected?.isUnionType()) return expected;
+    const like = expected.getTypes().find(member => member.getSymbol()?.name === "PromiseLike" && member.isTypeReference());
+    return like ? checker.getTypeArguments(like as TypeReference)[0] : expected;
   }
 
   /**
@@ -3064,7 +3072,7 @@ function analyzeSingleModule(
     // Тип берётся из IR: `Promise.allSettled` TypeScript называет кортежем, а Kiln понижает в список.
     if (ast.isArrayLiteralExpression(expr) || unwrapNullable(lowered.type).kind !== "tuple") return;
     const parent = expr.parent;
-    const contextual = checker.getContextualType(expr);
+    const contextual = contextualType(expr);
     const expected = contextual && checker.getNonNullableType(contextual);
     const asList = (ast.isSpreadElement(parent) && ast.isArrayLiteralExpression(parent.parent)) ||
       (ast.isForOfStatement(parent) && parent.expression === expr) ||
@@ -4438,7 +4446,7 @@ function analyzeSingleModule(
     }
 
     if (ast.isArrayLiteralExpression(expr)) {
-      let contextual = checker.getContextualType(expr);
+      let contextual = contextualType(expr);
       // KILN-32: `return [value, toggle] as const` своего хука — кортеж, а не список.
       if (insideHook && ast.isAsExpression(expr.parent)) {
         const asConst = checker.getTypeAtLocation(expr.parent);
@@ -4470,7 +4478,7 @@ function analyzeSingleModule(
       let queryCallback = false;
       // Литерал настроек без аннотации: типы колбэкам берутся из его собственной формы.
       if (ast.isPropertyAssignment(expr.parent) && ast.isObjectLiteralExpression(expr.parent.parent) &&
-          !checker.getContextualType(expr.parent.parent) && expr.parent.name.getText(source) === "getNextPageParam") {
+          !contextualType(expr.parent.parent) && expr.parent.name.getText(source) === "getNextPageParam") {
         const shape = resolveType(checker.getTypeAtLocation(expr.parent.parent), expr.parent.parent);
         if (shape.kind === "record" && shape.id === "KilnUiInfiniteQueryOptions") {
           queryCallback = true;
@@ -4482,14 +4490,14 @@ function analyzeSingleModule(
         }
       }
       if (ast.isPropertyAssignment(expr.parent) && ast.isObjectLiteralExpression(expr.parent.parent)) {
-        const contextualRecord = checker.getContextualType(expr.parent.parent);
+        const contextualRecord = contextualType(expr.parent.parent);
         const recordName = contextualRecord ? getSymbolName(contextualRecord) : undefined;
         // Значение `UiQueryOptions` — запись `KilnUiQueryOptions` рантайма; литерал прямо в `useQuery({…})`
         // разбирается полями, и у рантайма для его колбэков свои перегрузки.
         const direct = ast.isCallExpression(expr.parent.parent.parent);
         if (recordName && (KILN_QUERY_RECORDS.has(recordName) || !direct && KILN_QUERY_RECORDS.has(`Kiln${recordName}`))) {
           queryCallback = true;
-          const contextual = checker.getContextualType(expr);
+          const contextual = contextualType(expr);
           const signature = contextual?.isUnionType()
             ? contextual.getTypes().flatMap(t => t.getCallSignatures())[0]
             : contextual?.getCallSignatures()[0];
