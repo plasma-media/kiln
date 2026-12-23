@@ -529,7 +529,11 @@ export function lowerUi(
       const calleeSym = symbol(node.expression);
       const target = calleeSym?.declarations[0]?.resolve()?.getSourceFile();
       const sameFileComponent = target?.fileName === absoluteFile && calleeSym !== undefined && localComponentSymbols.has(calleeSym.id);
-      if (target && (sameFileComponent || target.fileName.endsWith(".tsx") && target.fileName !== absoluteFile ||
+      // KILN-19a/5: функция верхнего уровня .tsx может вызывать портативный логический экспорт
+      // из другого .tsx (импорт функции); случай «другой .tsx» для неё не блокируем.
+      const crossTsx = target !== undefined && target.fileName.endsWith(".tsx") && target.fileName !== absoluteFile
+        && !lowering.inTopLevelFunction?.();
+      if (target && (sameFileComponent || crossTsx ||
           program.isSourceFileFromExternalLibrary(target) && !primitiveDeclaration(target.fileName))) {
         report("K128", node.expression, "Calls across the UI boundary require a portable logic export.");
       }
@@ -696,7 +700,7 @@ export function lowerUi(
       return { kind: "function", typeParams: [], params: [{ name: "value", type: unknown, optional: false }],
         returnType: { kind: "void" }, async: false };
     }
-  });
+  }, localComponentSymbols, (path: string) => isKilnTypeFile(path, typeFiles));
   diagnostics.push(...logicDiagnostics);
   return { file, source: source.getFullText(), components, logic, edits, imports };
 }

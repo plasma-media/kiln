@@ -233,6 +233,8 @@ export interface LogicLowering {
   typeFor(type: TsType, node: ast.Node): LogicType;
   parameters(nodes: readonly ast.ParameterDeclaration[]): { params: LogicParam[]; preamble: LogicStmt[] };
   scope<T>(run: () => T): T;
+  /** KILN-19a/5: true при понижении функции верхнего уровня .tsx (не тела компонента). */
+  inTopLevelFunction?: () => boolean;
 }
 
 export function lowerLogicFragments(
@@ -244,8 +246,10 @@ export function lowerLogicFragments(
   lower: (context: LogicLowering) => void,
   overrideExpression?: (node: ast.Expression, context: LogicLowering) => LogicExpr | undefined,
   overrideType?: (type: TsType, node: ast.Node) => LogicType | undefined,
+  skipSymbols?: Set<number>,
+  isKilnFile?: (path: string) => boolean,
 ): LogicModule {
-  return analyzeSingleModule(program, checker, input, fileNameForPath, diagnostics, { lower, overrideExpression, overrideType });
+  return analyzeSingleModule(program, checker, input, fileNameForPath, diagnostics, { lower, overrideExpression, overrideType, skipSymbols, isKilnFile });
 }
 
 function analyzeSingleModule(
@@ -258,6 +262,8 @@ function analyzeSingleModule(
     lower: (context: LogicLowering) => void;
     overrideExpression?: (node: ast.Expression, context: LogicLowering) => LogicExpr | undefined;
     overrideType?: (type: TsType, node: ast.Node) => LogicType | undefined;
+    skipSymbols?: Set<number>;
+    isKilnFile?: (path: string) => boolean;
   },
 ): LogicModule {
   const { file, absoluteFile, source } = input;
@@ -289,6 +295,9 @@ function analyzeSingleModule(
   let inFinallyDepth = 0;
   let abortScopeDepth = 0;
   let tempCounter = 0;
+  // KILN-19a/5: глубина понижения функций верхнего уровня .tsx-модуля (не компонент).
+  // При >0 в вызовах запрещены хуки Kiln и реактивные примитивы вне компонента.
+  let topLevelFnDepth = 0;
 
   function freshTemp(prefix: string): string {
     return `__kiln_${prefix}_${++tempCounter}`;
@@ -1951,6 +1960,25 @@ function analyzeSingleModule(
   }
 
   function lowerExpr(expr: ast.Expression): LogicExpr {
+    // KILN-19a/5: запрещённые конструкции в функциях верхнего уровня .tsx — до overrideExpression,
+    // иначе kiln-хуки понижаются в kilnUi_* без ошибки.
+    if (topLevelFnDepth > 0 && ast.isCallExpression(expr) && ast.isIdentifier(expr.expression)) {
+      const tsSym = checker.getSymbolAtLocation(expr.expression);
+      const symId = tsSym ? tsSymbolToLogicSymbol.get(tsSym.id) : undefined;
+      const kilnKey = symId !== undefined ? kilnImportedNames.get(symId) : undefined;
+      const prohibitedReactive = new Set(["createSignal", "createMemo", "createEffect", "onCleanup"]);
+      if (kilnKey && (kilnKey.startsWith("use") || prohibitedReactive.has(kilnKey))) {
+        report("KLOG0023", expr, `Kiln hook ${kilnKey}() is not supported outside a component; call it in a component and pass the value as a parameter.`);
+        return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+      }
+      if (tsSym && fragments?.isKilnFile) {
+        const declFile = tsSym.declarations[0]?.resolve()?.getSourceFile().fileName ?? "";
+        if (/\.d\.[cm]?ts$/.test(declFile) && !fragments.isKilnFile(declFile)) {
+          report("KLOG0023", expr, `Ambient function ${expr.expression.text}() from a non-Kiln type file is not supported; use useNavigate() in a component.`);
+          return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+        }
+      }
+    }
     const overridden = fragments?.overrideExpression?.(expr, fragmentContext);
     if (overridden) return overridden;
 
@@ -3420,12 +3448,133 @@ function analyzeSingleModule(
       pushScope("function");
       try { return run(); } finally { popScope(); }
     },
+    inTopLevelFunction: () => topLevelFnDepth > 0,
   };
 
   // Module scope
   pushScope("module");
   if (fragments) {
     fragments.lower(fragmentContext);
+
+    // KILN-19a/5: функции и константы верхнего уровня .tsx-модуля.
+    // Kiln-импорты объявляем (тип unknown, без resolveType и без диагностики) — для обнаружения
+    // хуков в запрещённых конструкциях.
+    const skip = fragments.skipSymbols;
+    for (const stmt of source.statements) {
+      if (!ast.isImportDeclaration(stmt)) continue;
+      const spec = stmt.moduleSpecifier;
+      if (!ast.isStringLiteral(spec)) continue;
+      if (!ALLOWED_KILN_IMPORTS.has(spec.text)) continue;
+      const clause = stmt.importClause;
+      if (clause?.namedBindings && ast.isNamedImports(clause.namedBindings)) {
+        for (const el of clause.namedBindings.elements) {
+          const isTypeOnly = Boolean(clause.phaseModifier === ast.SyntaxKind.TypeKeyword || el.isTypeOnly);
+          if (isTypeOnly) continue;
+          const local = el.name.text;
+          const tsSym = checker.getSymbolAtLocation(el.name);
+          const symbolId = declareSymbol(local, "import", false, { kind: "unknown" }, el, tsSym);
+          kilnImportedNames.set(symbolId, (el.propertyName ?? el.name).text);
+        }
+      }
+    }
+
+    // KILN-19a/5: функция верхнего уровня .tsx с JSX в теле — это компонент (уже в skip) или
+    // ошибка KLOG0024 из парсера; не понижаем как логику, чтобы не было каскада KLOG0014.
+    const bodyHasJsx = (node: ast.Node): boolean => {
+      if (ast.isJsxElement(node) || ast.isJsxSelfClosingElement(node) || ast.isJsxFragment(node)) return true;
+      let found = false;
+      node.forEachChild(child => { if (!found) found = bodyHasJsx(child); });
+      return found;
+    };
+
+    // Функции (не компоненты) и константы верхнего уровня — тот же LogicLowering, что тела компонентов.
+    topLevelFnDepth = 1;
+    for (const stmt of source.statements) {
+      if (ast.isFunctionDeclaration(stmt)) {
+        if (!stmt.name || !stmt.body) continue;
+        const tsSym = checker.getSymbolAtLocation(stmt.name);
+        if (tsSym && skip?.has(tsSym.id)) continue;
+        if (bodyHasJsx(stmt.body)) continue;
+        const isExported = Boolean(stmt.modifiers?.some(m => m.kind === ast.SyntaxKind.ExportKeyword));
+        const isAsync = Boolean(stmt.modifiers?.some(m => m.kind === ast.SyntaxKind.AsyncKeyword));
+        const typeParams = lowerTypeParams(stmt.typeParameters);
+        checkTypeNode(stmt.type);
+        const fnScope = pushScope("function");
+        const { params, preamble } = lowerParams(stmt.parameters);
+        const sig = checker.getSignaturesOfType(checker.getTypeAtLocation(stmt), 0)[0];
+        const retTs = sig ? checker.getReturnTypeOfSignature(sig) : checker.getVoidType();
+        const rawRet = resolveType(retTs, stmt);
+        const returnType = isAsync && rawRet.kind === "promise" ? rawRet.value : rawRet;
+        const hasAbortParam = isAsync && params.some(p => unwrapNullable(p.type).kind === "abortSignal");
+        if (hasAbortParam) abortScopeDepth++;
+        const body = [...preamble, ...stmt.body.statements.map(s => lowerStmt(s)).filter((s): s is LogicStmt => s !== null)];
+        if (hasAbortParam) abortScopeDepth--;
+        popScope();
+        const effects = computeEffects(isAsync, params, body);
+        const symbolId = (tsSym ? tsSymbolToLogicSymbol.get(tsSym.id) : undefined) ?? -1;
+        functions.push({ name: stmt.name.text, symbolId, exported: isExported, typeParams, params, returnType, effects, scopeId: fnScope, body, span: spanOf(stmt) });
+        continue;
+      }
+      if (ast.isVariableStatement(stmt)) {
+        const list = stmt.declarationList;
+        const isConst = Boolean(list.flags & ast.NodeFlags.Const);
+        const isLet = Boolean(list.flags & ast.NodeFlags.Let);
+        if (!isConst && !isLet) continue;
+        for (const d of list.declarations) {
+          if (!ast.isIdentifier(d.name) || !d.initializer) continue;
+          const tsSym = checker.getSymbolAtLocation(d.name);
+          if (tsSym && skip?.has(tsSym.id)) continue;
+          const init = lowerExpr(d.initializer);
+          const tsType = d.type ? checker.getTypeFromTypeNode(d.type) : checker.getTypeAtLocation(d.name);
+          let type = resolveType(tsType, d.type ?? d);
+          if (!d.type && init.type.kind === "array" && type.kind === "tuple") type = init.type;
+          const symbolId = declareSymbol(d.name.text, isConst ? "const" : "let", !isConst, type, d, tsSym);
+          vars.push({ name: d.name.text, symbolId, exported: Boolean(stmt.modifiers?.some(m => m.kind === ast.SyntaxKind.ExportKeyword)), mutable: !isConst, type, init, span: spanOf(d) });
+        }
+      }
+    }
+    topLevelFnDepth = 0;
+
+    // .tsx-импорты, на которые есть ссылка в телах функций верхнего уровня, — добавляем в
+    // mod.imports (модульный эмиттер цели напечатает строку). Импорты, используемые только в
+    // JSX/компонентах, не дублируем: их строки печатает эмиттер цели из module.imports.
+    // .ts-импорты уже в logicFiles и печатаются эмиттером цели; импорты типов не вызываем.
+    const referencedTopLevel = new Set<string>();
+    for (const stmt of source.statements) {
+      if (!ast.isFunctionDeclaration(stmt) || !stmt.name || !stmt.body) continue;
+      const fnSym = checker.getSymbolAtLocation(stmt.name);
+      if (fnSym && skip?.has(fnSym.id)) continue;
+      const walk = (n: ast.Node): void => {
+        if (ast.isIdentifier(n)) referencedTopLevel.add(n.text);
+        n.forEachChild(walk);
+      };
+      walk(stmt.body);
+    }
+    for (const stmt of source.statements) {
+      if (!ast.isImportDeclaration(stmt)) continue;
+      const spec = stmt.moduleSpecifier;
+      if (!ast.isStringLiteral(spec)) continue;
+      if (ALLOWED_KILN_IMPORTS.has(spec.text)) continue;
+      const clause = stmt.importClause;
+      if (clause?.namedBindings && ast.isNamedImports(clause.namedBindings)) {
+        const resolved = program.getResolvedModuleFromModuleSpecifier(spec, absoluteFile);
+        const resolvedPath = resolved?.resolvedFileName ?? "";
+        const isNodeModules = resolvedPath.includes("/node_modules/") || resolvedPath.includes("\\node_modules\\");
+        if (resolved && !resolved.isExternalLibraryImport && !isNodeModules && /\.tsx$/.test(resolvedPath)) {
+          const names: LogicImportDecl["names"] = [];
+          for (const el of clause.namedBindings.elements) {
+            const isTypeOnly = Boolean(clause.phaseModifier === ast.SyntaxKind.TypeKeyword || el.isTypeOnly);
+            if (isTypeOnly) continue;
+            if (!referencedTopLevel.has(el.name.text)) continue;
+            names.push({ imported: (el.propertyName ?? el.name).text, local: el.name.text, symbolId: -1, isTypeOnly: false });
+          }
+          if (names.length) {
+            imports.push({ specifier: spec.text, resolvedFile: fileNameForPath(resolved.resolvedFileName), kind: "local", names, span: spanOf(stmt) });
+          }
+        }
+      }
+    }
+
     popScope();
     return finish();
   }

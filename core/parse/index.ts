@@ -588,6 +588,16 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
           const roots: JsxNode[] = [];
           collectJsx(declaration.body, roots);
           if (!roots.length) return;
+          // KILN-19a/5: функция с JSX и именем со строчной буквы — не компонент Kiln.
+          if (name && /^[a-z]/.test(name.text)) {
+            const { line, character } = source.getLineAndCharacterOfPosition(declaration.getStart(source));
+            diagnostics.push({
+              code: "KLOG0024", level: "error", file: module.file, line: line + 1, column: character + 1,
+              message: `Function ${name.text} returns JSX but has a lowercase name: it is not a component. Make it a component — use an uppercase first letter.`,
+              span: span(declaration),
+            });
+            return;
+          }
           const parameter = declaration.parameters[0];
           const props: Component["props"] = parameter ? checker.getPropertiesOfType(checker.getTypeAtLocation(parameter))
             .map(prop => ({

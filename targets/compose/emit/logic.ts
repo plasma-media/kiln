@@ -67,9 +67,12 @@ export interface KotlinFragments {
 
 export function emitKotlinModule(
   mod: LogicModule,
-  options: { basePackage?: string; packageName?: string; fileName?: string; fragments?: KotlinFragments } = {},
+  options: { basePackage?: string; packageName?: string; fileName?: string; fragments?: KotlinFragments; importPackage?: (file: string) => string } = {},
 ): KotlinEmitResult {
   const packageName = options.packageName ?? kotlinPackageForModule(mod.file, options.basePackage);
+  // KILN-19a/5: кросс-.tsx импорт должен ссылаться на пакет экрана цели (где эмитятся функции),
+  // а не на базовый пакет логики. Цель .tsx передаёт свой резолвер пакетов.
+  const importPackage = options.importPackage ?? ((file: string) => kotlinPackageForModule(file, options.basePackage));
   const fileName = options.fileName ?? kotlinFileNameForModule(mod.file);
 
   const lines: string[] = [];
@@ -1555,7 +1558,7 @@ export function emitKotlinModule(
   for (const entry of options.fragments?.imports ?? []) pushLine(`import ${entry}`);
   for (const imp of mod.imports) {
     if (imp.kind === "local" && imp.resolvedFile) {
-      const pkg = kotlinPackageForModule(imp.resolvedFile, options.basePackage);
+      const pkg = importPackage(imp.resolvedFile);
       pushLine(`import ${pkg}.*`);
       for (const n of imp.names) {
         if (n.imported !== n.local) {
@@ -1699,7 +1702,9 @@ export function emitKotlinModule(
       })
       .join(", ");
     const retType = emitType(fn.returnType, true);
-    pushLine(`${suspendKw}fun ${tpSpace}${ktIdent(fn.name)}(${params}): ${retType} {`, fn.span);
+    // KILN-19a/5: функции верхнего уровня .tsx без export — private (рядом с экраном).
+    const visibility = mod.file.endsWith(".tsx") && !fn.exported ? "private " : "";
+    pushLine(`${visibility}${suspendKw}fun ${tpSpace}${ktIdent(fn.name)}(${params}): ${retType} {`, fn.span);
     for (const line of paramPrologue) pushLine(`    ${line}`);
     const ctx: EmitCtx = { renames: new Map(), inCoroutineScope: false, expectedReturnType: fn.returnType };
     for (const s of fn.body) emitStmt(s, ctx, "    ");

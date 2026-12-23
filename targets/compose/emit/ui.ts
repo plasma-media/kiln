@@ -3183,7 +3183,7 @@ export function emitComposeUi(
     }
   };
 
-  const kt = emitKotlinModule(module.logic, { packageName, fileName, fragments: { imports, render } });
+  const kt = emitKotlinModule(module.logic, { packageName, fileName, fragments: { imports, render }, importPackage: uiPackage });
   const path = `compose/${packageName.slice("kiln.generated.".length).replaceAll(".", "/")}/${fileName}`;
   outputs.set(path, kt.code);
   outputs.set(`${path}.map.json`, serialize(kt.sourceMap));

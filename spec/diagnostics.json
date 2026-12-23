@@ -895,6 +895,18 @@
         "en": "Built-in function Math.hypot is not supported by the Kiln profile."
       }
     },
+    "KLOG0024": {
+      "level": "error",
+      "message": {
+        "ru": "Функция {name} возвращает JSX, но имя со строчной буквы: это не компонент. Сделайте компонентом — назовите с заглавной буквы.",
+        "en": "Function {name} returns JSX but has a lowercase name: it is not a component. Make it a component — use an uppercase first letter."
+      },
+      "example": {
+        "args": { "name": "posterCard" },
+        "ru": "Функция posterCard возвращает JSX, но имя со строчной буквы: это не компонент. Сделайте компонентом — назовите с заглавной буквы.",
+        "en": "Function posterCard returns JSX but has a lowercase name: it is not a component. Make it a component — use an uppercase first letter."
+      }
+    },
     "KTGT0001": {
       "level": "error",
       "message": {
