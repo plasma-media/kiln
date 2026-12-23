@@ -284,7 +284,7 @@ export function emitJsModule(
    */
   const JS_CALL_HANDLED: Record<JsCallId, true> = {
     "global.parseInt": true, "global.parseFloat": true, "global.String": true, "global.Number": true,
-    "global.encodeURIComponent": true, "global.decodeURIComponent": true, "String.fromCharCode": true,
+    "global.encodeURIComponent": true, "global.decodeURIComponent": true, "String.fromCharCode": true, "global.structuredClone": true, "console.log": true, "console.error": true, "Date.now": true,
     "Math.random": true, "Math.sin": true, "Math.cos": true,
     "global.setTimeout": true, "global.setInterval": true, "global.clearTimeout": true, "global.clearInterval": true,
     "Promise.all": true, "Promise.race": true, "Promise.allSettled": true,
@@ -299,6 +299,11 @@ export function emitJsModule(
 
   function escapeTemplateQuasi(s: string): string {
     return s.replaceAll("\\", "\\\\").replaceAll("`", "\\`").replaceAll("${", "\\${");
+  }
+
+  /** Цель записи: у `d[k]` нет `?? null`, иначе JS не разбирается. */
+  function emitTarget(e: LogicExpr): string {
+    return e.kind === "index" ? `${emitExpr(e.object)}[${emitExpr(e.index)}]` : emitExpr(e);
   }
 
   function emitExpr(e: LogicExpr, directAwait = false): string {
@@ -344,7 +349,7 @@ export function emitJsModule(
       case "conditional":
         return `(${emitExpr(e.condition)} ? ${emitExpr(e.whenTrue)} : ${emitExpr(e.whenFalse)})`;
       case "assign": {
-        const tgt = emitExpr(e.target);
+        const tgt = emitTarget(e.target);
         const val = emitExpr(e.value);
         if (e.isIntOp && e.op !== "=") {
           const fn = e.op === "+=" ? "intAdd" : e.op === "-=" ? "intSub" : e.op === "*=" ? "intMul" : e.op === "/=" ? "intDiv" : "intMod";
@@ -353,7 +358,7 @@ export function emitJsModule(
         return `(${tgt} ${e.op} ${val})`;
       }
       case "update": {
-        const opd = emitExpr(e.operand);
+        const opd = emitTarget(e.operand);
         if (e.isIntOp) {
           const fn = e.op === "++" ? "intAdd" : "intSub";
           if (e.prefix) return `(${opd} = ${helper(fn)}(${opd}, ${helper("int")}(1)))`;
@@ -423,6 +428,12 @@ export function emitJsModule(
               case "Math.min": return `Math.min(${args.join(", ")})`;
               case "Math.max": return `Math.max(${args.join(", ")})`;
               case "global.String": return `String(${args[0]})`;
+              case "global.structuredClone": return `structuredClone(${args[0]})`;
+              case "Date.now": return `${helper("now")}()`;
+              case "console.log":
+              case "console.error":
+                // Одной строкой: `%s` в первом аргументе не подставляется, как и в Compose.
+                return `${e.builtin}([${args.map(a => `String(${a})`).join(", ")}].join(" "))`;
               case "global.Number": return `Number(${args[0]})`;
               case "global.encodeURIComponent": return `${helper("kilnEncodeURIComponent")}(${args[0]})`;
               case "global.decodeURIComponent": return `${helper("kilnDecodeURIComponent")}(${args[0]})`;

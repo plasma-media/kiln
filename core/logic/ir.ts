@@ -64,6 +64,15 @@ export interface RecordField {
   optional: boolean;
 }
 
+/** Ключ формы записи или объединения в `CloneShapes`: имя и аргументы типа. */
+export const cloneKey = (t: { id: string; typeArgs: LogicType[] }): string => `${t.id}<${JSON.stringify(t.typeArgs)}>`;
+
+/** Всё, что нужно цели для копии по типу: поля записей и варианты объединений. */
+export interface CloneShapes {
+  records: Record<string, { name: string; fields: { name: string; type: LogicType }[] }>;
+  unions: Record<string, { variants: LogicType[] }>;
+}
+
 export type LogicType =
   | { kind: "number" }
   | { kind: "int" }
@@ -320,6 +329,8 @@ export type LogicExpr =
       args: LogicExpr[];
       /** KILN-19a: идентификатор встроенной функции — JS-каталог (`JsBuiltinId`) или Kiln-вызов. */
       builtin?: JsBuiltinId | KilnBuiltinId;
+      /** Только у `structuredClone`. */
+      cloneShapes?: CloneShapes;
       method?: string;
       effects: CallEffects;
       type: LogicType;

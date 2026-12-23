@@ -14,6 +14,8 @@ export function Main() {
   return (
     <Box>
       <Text>{lateState()}</Text>
+      <Button onClick={() => { const at = Date.now(); console.log("at", at, n() > 0, null); console.error(); setN(structuredClone([n()]).length); }}>{String(4)}</Button>
+      <Text>{String(Date.now() > 0)}</Text>
       <Row onPick={g} onPair={() => save()} onNone={save} />
       <Row onPick={() => save()} onPair={(k: string) => { setN(k.length); }} onNone={sink} />
       <Row onPick={save} onPair={g} />

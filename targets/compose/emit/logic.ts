@@ -11,7 +11,7 @@ import type {
 } from "@plasma-media/kiln-core/logic";
 
 type MethodCallNode = Extract<LogicExpr, { kind: "methodCall" }>;
-import { offsetToLineCol, type JsCallId, type JsMethodId } from "@plasma-media/kiln-core/logic";
+import { cloneKey, offsetToLineCol, type CloneShapes, type JsCallId, type JsMethodId } from "@plasma-media/kiln-core/logic";
 import type { KotlinSourceMap, KotlinSourceMapEntry } from "./source-map.ts";
 
 const KT_KEYWORDS = new Set([
@@ -228,6 +228,74 @@ export function emitKotlinModule(
         return `kilnJsonEncodePrimitive(${vExpr})`;
     }
   }
+  /** `structuredClone`: выражение по типу; функция на тип — только для рекурсивных записей и объединений. */
+  function emitKtClone(shapes: CloneShapes, root: LogicType, vExpr: string): string {
+    const children = (t: LogicType): LogicType[] => {
+      switch (t.kind) {
+        case "nullable": return [t.inner];
+        case "array": case "set": return [t.element];
+        case "tuple": return t.elements;
+        case "dict": return [t.value];
+        case "map": return [t.key, t.value];
+        case "record": return shapes.records[cloneKey(t)].fields.map(f => f.type);
+        case "union": return shapes.unions[cloneKey(t)].variants;
+        default: return [];
+      }
+    };
+    const recursive = new Map<string, { type: LogicType; name: string }>();
+    const stack = new Set<string>();
+    const seen = new Set<string>();
+    const scan = (t: LogicType): void => {
+      const key = t.kind === "record" || t.kind === "union" ? cloneKey(t) : undefined;
+      if (key !== undefined) {
+        if (stack.has(key)) {
+          if (!recursive.has(key)) recursive.set(key, { type: t, name: `__clone_${++tempCounter}` });
+          return;
+        }
+        if (seen.has(key)) return;
+        stack.add(key);
+      }
+      children(t).forEach(scan);
+      if (key !== undefined) { stack.delete(key); seen.add(key); }
+    };
+    scan(root);
+
+    const copy = (t: LogicType, v: string): string => {
+      const found = t.kind === "record" || t.kind === "union" ? recursive.get(cloneKey(t)) : undefined;
+      return found ? `${found.name}(${v})` : body(t, v);
+    };
+    const body = (t: LogicType, v: string): string => {
+      const x = `__c_${++tempCounter}`;
+      switch (t.kind) {
+        case "nullable": return `${v}?.let { ${x} -> ${copy(t.inner, x)} }`;
+        case "array": return `${v}.map { ${x} -> ${copy(t.element, x)} }.toMutableList()`;
+        case "set": return `${v}.mapTo(LinkedHashSet()) { ${x} -> ${copy(t.element, x)} }`;
+        case "dict": return `${v}.entries.associateTo(LinkedHashMap()) { ${x} -> ${x}.key to ${copy(t.value, `${x}.value`)} }`;
+        case "map": return `${v}.entries.associateTo(LinkedHashMap()) { ${x} -> ${copy(t.key, `${x}.key`)} to ${copy(t.value, `${x}.value`)} }`;
+        case "tuple": {
+          if (t.elements.length === 2) return `${v}.let { ${x} -> Pair(${copy(t.elements[0], `${x}.first`)}, ${copy(t.elements[1], `${x}.second`)}) }`;
+          if (t.elements.length === 3) return `${v}.let { ${x} -> Triple(${copy(t.elements[0], `${x}.first`)}, ${copy(t.elements[1], `${x}.second`)}, ${copy(t.elements[2], `${x}.third`)}) }`;
+          return `${v}.let { ${x} -> mutableListOf<Any?>(${t.elements.map((el, i) => copy(el, `(${x}[${i}] as ${emitType(el)})`)).join(", ")}) }`;
+        }
+        case "record": {
+          const fields = shapes.records[cloneKey(t)].fields;
+          if (fields.length === 0) return v;
+          return `${v}.let { ${x} -> ${x}.copy(${fields.map(f => `${ktIdent(f.name)} = ${copy(f.type, `${x}.${ktIdent(f.name)}`)}`).join(", ")}) }`;
+        }
+        case "union": {
+          const branches = shapes.unions[cloneKey(t)].variants.map(variant =>
+            `is ${ktIdent((variant as Extract<LogicType, { kind: "record" }>).name)} -> ${copy(variant, x)}`);
+          return `when (val ${x} = ${v}) { ${branches.join("; ")} }`;
+        }
+        default: return v;
+      }
+    };
+    if (recursive.size === 0) return copy(root, vExpr);
+    const declared = [...recursive.values()].map(f => `lateinit var ${f.name}: (${emitType(f.type)}) -> ${emitType(f.type)}`);
+    const defined = [...recursive.values()].map(f => `${f.name} = { __v -> ${body(f.type, "__v")} }`);
+    return `run { ${[...declared, ...defined, copy(root, vExpr)].join("; ")} }`;
+  }
+
   for (const sc of mod.scopes) {
     for (const symId of sc.captures) capturedSymbols.add(symId);
   }
@@ -670,7 +738,7 @@ export function emitKotlinModule(
    */
   const JS_CALL_HANDLED: Record<JsCallId, true> = {
     "global.parseInt": true, "global.parseFloat": true, "global.String": true, "global.Number": true,
-    "global.encodeURIComponent": true, "global.decodeURIComponent": true, "String.fromCharCode": true,
+    "global.encodeURIComponent": true, "global.decodeURIComponent": true, "String.fromCharCode": true, "global.structuredClone": true, "console.log": true, "console.error": true, "Date.now": true,
     "Math.random": true, "Math.sin": true, "Math.cos": true,
     "global.setTimeout": true, "global.setInterval": true, "global.clearTimeout": true, "global.clearInterval": true,
     "Promise.all": true, "Promise.race": true, "Promise.allSettled": true,
@@ -1103,7 +1171,10 @@ export function emitKotlinModule(
         return `(if (${c}) (${t}) else (${f}))`;
       }
       case "assign": {
-        const tgt = emitExpr(e.target, ctx);
+        // Запись по ключу словаря: чтение `.get(k)` слева от `=` не компилируется.
+        const tgt = e.op === "=" && e.target.kind === "index" && unwrap(e.target.object.type).kind === "dict"
+          ? `${emitExpr(e.target.object, ctx)}[${emitExpr(e.target.index, ctx)}]`
+          : emitExpr(e.target, ctx);
         const val = e.op === "=" && unwrap(e.target.type).kind === "function"
           ? coerce(e.value, e.target.type, emitExpr(e.value, ctx), ctx)
           : emitExpr(e.value, ctx);
@@ -1202,6 +1273,10 @@ export function emitKotlinModule(
               case "Math.min": return `kilnMathMin(${args.join(", ")})`;
               case "Math.max": return `kilnMathMax(${args.join(", ")})`;
               case "global.String": return `kilnToString(${args[0]})`;
+              case "global.structuredClone": return emitKtClone(e.cloneShapes!, e.args[0].type, args[0]);
+              case "Date.now": return `kilnNow()`;
+              case "console.log": return `kilnConsoleLog(${args.map(a => `kilnToString(${a})`).join(", ")})`;
+              case "console.error": return `kilnConsoleError(${args.map(a => `kilnToString(${a})`).join(", ")})`;
               case "global.Number": return `kilnNumber(${args[0]})`;
               case "global.encodeURIComponent": return `kilnEncodeURIComponent(${args[0]})`;
               case "global.decodeURIComponent": return `kilnDecodeURIComponent(${args[0]})`;

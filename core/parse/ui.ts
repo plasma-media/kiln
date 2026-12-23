@@ -5,7 +5,7 @@ import {
   lowerLogicFragments, type LogicDiagnostic, type LogicExpr, type LogicLowering,
   type LogicModule, type LogicParam, type LogicSourceInput, type LogicStmt, type LogicType,
 } from "../logic/index.ts";
-import { undefinedEdits } from "../logic/analyzer.ts";
+import { sourceRewrites } from "../logic/analyzer.ts";
 import type { Diagnostic } from "./index.ts";
 import { isKilnTypeFile } from "./type-files.ts";
 
@@ -719,7 +719,7 @@ export function lowerUi(
     }
   }, localComponentSymbols, (path: string) => isKilnTypeFile(path, typeFiles));
   diagnostics.push(...logicDiagnostics);
-  edits.push(...undefinedEdits(source));
+  edits.push(...sourceRewrites(source));
   return { file, source: source.getFullText(), components, logic, edits, imports };
 }
 

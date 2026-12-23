@@ -31,6 +31,8 @@ import {
   type LogicTopVarDecl,
   type LogicType,
   type LogicUnionDecl,
+  cloneKey,
+  type CloneShapes,
   type RecordField,
   type TypeParam,
 } from "./ir.ts";
@@ -146,7 +148,22 @@ function unwrapNullable(t: LogicType): LogicType {
  * `undefined`. В модуле с таким `let` пишем `= null`, сравнения с `undefined` становятся
  * нестрогими (`== null`), прочие значения `undefined` — `null`, как в `.ts`.
  */
-export function undefinedEdits(source: ast.SourceFile): { start: number; end: number; text: string }[] {
+/** Правки исходника .tsx, который веб берёт как есть: часы Kiln вместо `Date.now()` и `let` без значения. */
+export function sourceRewrites(source: ast.SourceFile): { start: number; end: number; text: string }[] {
+  const clock: { start: number; end: number; text: string }[] = [];
+  const findClock = (node: ast.Node): void => {
+    if (ast.isCallExpression(node) && node.arguments.length === 0 && ast.isPropertyAccessExpression(node.expression) &&
+        ast.isIdentifier(node.expression.expression) && node.expression.expression.text === "Date" && node.expression.name.text === "now") {
+      clock.push({ start: node.getStart(source), end: node.getEnd(), text: "__kilnDateNow()" });
+    }
+    node.forEachChild(findClock);
+  };
+  findClock(source);
+  if (clock.length) clock.unshift({ start: 0, end: 0, text: 'import { now as __kilnDateNow } from "@plasma-media/kiln-runtime-web";\n' });
+  return [...clock, ...undefinedEdits(source)];
+}
+
+function undefinedEdits(source: ast.SourceFile): { start: number; end: number; text: string }[] {
   const bare = source.statements.flatMap(stmt => ast.isVariableStatement(stmt)
     ? stmt.declarationList.declarations.filter(d => !d.initializer && ast.isIdentifier(d.name))
     : []);
@@ -592,6 +609,125 @@ function analyzeSingleModule(
     }
     reportBuiltinMiss(display, expr);
     return true;
+  }
+
+  /** `console.log`/`console.error`: только строка, число, boolean и null. */
+  function lowerConsoleCall(expr: ast.CallExpression, method: string): LogicExpr {
+    const failed: LogicExpr = { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+    if (method !== "log" && method !== "error") {
+      reportBuiltinMiss(`console.${method}`, expr);
+      return failed;
+    }
+    const name = `console.${method}` as const;
+    const scalar = (t: LogicType): boolean => t.kind === "nullable" ? scalar(t.inner)
+      : ["string", "number", "int", "boolean", "null", "literal", "literalUnion"].includes(t.kind);
+    let rejected = false;
+    const args = expr.arguments.map(a => {
+      if (ast.isSpreadElement(a)) {
+        report("KLOG0023", a, `Built-in ${name}() does not support spread arguments. Hint: ${name}(items.join(" ")).`);
+        rejected = true;
+        return failed;
+      }
+      const tsType = checker.getTypeAtLocation(a);
+      const members = tsType.isUnionType() ? tsType.getTypes() : [tsType];
+      if (members.some(m => m.flags & (TypeFlags.Undefined | TypeFlags.Void))) {
+        report("KLOG0023", a, `Built-in ${name}() does not accept undefined. Hint: ${name}(x ?? null).`);
+        rejected = true;
+        return failed;
+      }
+      const lowered = lowerExpr(a);
+      if (!scalar(lowered.type)) {
+        report("KLOG0023", a, `Built-in ${name}() accepts string, number, boolean and null; got ${lowered.type.kind}. Hint: JSON.stringify(x).`);
+        rejected = true;
+      }
+      return lowered;
+    });
+    if (rejected) return failed;
+    return {
+      kind: "call",
+      callee: { kind: "ident", name, type: { kind: "unknown" }, span: spanOf(expr.expression) },
+      typeArgs: [],
+      args,
+      builtin: name,
+      effects: { async: false, canThrow: false, cancellable: false },
+      type: { kind: "void" },
+      span: spanOf(expr),
+    };
+  }
+
+  /** Подставить аргументы обобщённой записи в тип поля. */
+  function substituteType(t: LogicType, bound: Map<string, LogicType | undefined>): LogicType {
+    if (t.kind === "typeParam") return bound.get(t.name) ?? t;
+    if (t.kind === "nullable") return { ...t, inner: substituteType(t.inner, bound) };
+    if (t.kind === "array" || t.kind === "set") return { ...t, element: substituteType(t.element, bound) };
+    if (t.kind === "tuple") return { ...t, elements: t.elements.map(e => substituteType(e, bound)) };
+    if (t.kind === "dict") return { ...t, value: substituteType(t.value, bound) };
+    if (t.kind === "map") return { ...t, key: substituteType(t.key, bound), value: substituteType(t.value, bound) };
+    if (t.kind === "record" || t.kind === "union") return { ...t, typeArgs: t.typeArgs.map(a => substituteType(a, bound)) };
+    return t;
+  }
+
+  /** Формы записей и объединений для копии по типу; строка — почему тип скопировать нельзя. */
+  function cloneShapesOf(root: LogicType): CloneShapes | string {
+    const shapes: CloneShapes = { records: {}, unions: {} };
+    let refused = "";
+    const walk = (t: LogicType): void => {
+      if (refused) return;
+      switch (t.kind) {
+        case "number": case "int": case "string": case "boolean": case "null": case "literal": case "literalUnion":
+          return;
+        case "nullable": return walk(t.inner);
+        case "array": case "set": return walk(t.element);
+        case "tuple": return t.elements.forEach(walk);
+        case "dict": return walk(t.value);
+        case "map": walk(t.key); return walk(t.value);
+        case "record": {
+          const key = cloneKey(t);
+          if (shapes.records[key]) return;
+          const decl = recordById.get(t.id);
+          if (!decl) { refused = t.name; return; }
+          const bound = new Map(decl.typeParams.map((param, i) => [param.name, t.typeArgs[i]]));
+          const fields = decl.fields.map(f => ({ name: f.name, type: substituteType(f.type, bound) }));
+          shapes.records[key] = { name: decl.name, fields };
+          return fields.forEach(f => walk(f.type));
+        }
+        case "union": {
+          const key = cloneKey(t);
+          if (shapes.unions[key]) return;
+          const decl = unionById.get(t.id);
+          if (!decl) { refused = t.name; return; }
+          const variants: LogicType[] = decl.variants.map(v =>
+            ({ kind: "record", id: v.recordId, name: v.recordName, typeArgs: t.typeArgs, fields: [] }));
+          shapes.unions[key] = { variants };
+          return variants.forEach(walk);
+        }
+        default: refused = t.kind;
+      }
+    };
+    walk(root);
+    return refused || shapes;
+  }
+
+  function lowerStructuredClone(expr: ast.CallExpression): LogicExpr {
+    const failed: LogicExpr = { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+    if (checkBuiltinArity("global.structuredClone", "structuredClone", expr.arguments.length, expr)) return failed;
+    const value = lowerExpr(expr.arguments[0]);
+    const shapes = cloneShapesOf(value.type);
+    if (typeof shapes === "string") {
+      report("KLOG0023", expr, `Built-in structuredClone() cannot copy a value containing ${shapes}. Hint: copy the data fields only.`);
+      return failed;
+    }
+    return {
+      kind: "call",
+      callee: { kind: "ident", name: "structuredClone", type: { kind: "unknown" }, span: spanOf(expr.expression) },
+      typeArgs: [],
+      args: [value],
+      builtin: "global.structuredClone",
+      cloneShapes: shapes,
+      effects: { async: false, canThrow: false, cancellable: false },
+      type: value.type,
+      span: spanOf(expr),
+    };
   }
 
   function asyncFunctionArg(arg: ast.Expression): boolean {
@@ -2896,6 +3032,9 @@ function analyzeSingleModule(
             span: spanOf(expr),
           };
         }
+        if (isGlobalSymbol(tsSym, "structuredClone")) {
+          return lowerStructuredClone(expr);
+        }
         // Kiln runtime builtin call
         const symId = tsSym ? tsSymbolToLogicSymbol.get(tsSym.id) : undefined;
         const kilnKey = symId !== undefined ? kilnImportedNames.get(symId) : undefined;
@@ -2996,6 +3135,24 @@ function analyzeSingleModule(
         const nsName = expr.expression.expression.text;
         const methodName = expr.expression.name.text;
         const nsSym = checker.getSymbolAtLocation(expr.expression.expression);
+        if (nsName === "console" && isGlobalSymbol(nsSym, "console")) {
+          return lowerConsoleCall(expr, methodName);
+        }
+        if (nsName === "Date" && methodName === "now" && isGlobalSymbol(nsSym, "Date")) {
+          if (checkBuiltinArity("Date.now", "Date.now", expr.arguments.length, expr)) {
+            return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+          }
+          return {
+            kind: "call",
+            callee: { kind: "ident", name: "now", type: { kind: "unknown" }, span: spanOf(expr.expression) },
+            typeArgs: [],
+            args: [],
+            builtin: "now",
+            effects: { async: false, canThrow: false, cancellable: false },
+            type: { kind: "number" },
+            span: spanOf(expr),
+          };
+        }
         if (nsName === "Date" && isGlobalSymbol(nsSym, "Date")) {
           report("KLOG0013", expr, "Date and Date.parse are not supported; use the Kiln time API.");
           return { kind: "numberLiteral", value: 0, type: { kind: "number" }, span: spanOf(expr) };
@@ -4134,7 +4291,7 @@ function analyzeSingleModule(
   return finish();
 
   function finish(): LogicModule {
-    const sourceEdits = file.endsWith(".tsx") && !fragments ? undefinedEdits(source) : [];
+    const sourceEdits = file.endsWith(".tsx") && !fragments ? sourceRewrites(source) : [];
     return { file, imports, exports, records, unions, vars, functions, scopes, symbols, lineStarts,
       ...(sourceEdits.length ? { sourceEdits } : {}) };
   }

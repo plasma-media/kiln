@@ -3,6 +3,8 @@ export interface Positive19bFixture {
   id: string;
   source: string;
   expected: string;
+  async?: boolean;
+  console?: boolean;
 }
 
 /** Фикстура из тела `run()`. */
@@ -191,4 +193,51 @@ export async function run(): Promise<string> {
   };
   return items.map((s) => decodeURIComponent(s)).join(" ") + "|" + String(bad.every((s) => fail(s) === "URIError: URI malformed")) + "|" + String(decodeURIComponent(encodeURIComponent("Ёж 😀 %")) === "Ёж 😀 %");`,
     " a+b c пр 😀 /?# %2F яA \u{10FFFF}|true|true", 'import { errorMessage } from "@plasma-media/kiln";\n'),
+  {
+    ...body("console", `  console.log();
+  console.log("a", 1, true, null);
+  console.log(0.1 + 0.2, -1, NaN, Infinity, 1e9, 1e21, -0, 1.5);
+  console.log("%s %d", "x", 2);
+  const name: string | null = null;
+  console.error("e", name);
+  console.error();
+  return "r";`, "r|out:\na 1 true null\n0.30000000000000004 -1 NaN Infinity 1000000000 1e+21 0 1.5\n%s %d x 2\n|err:e null\n\n"),
+    console: true,
+  },
+  body("date_now", `  const a = Date.now();
+  return String(a) + "," + String(now() === a);`, "1700000000000,true", 'import { now } from "@plasma-media/kiln";\n'),
+  body("structured_clone", `  const src: Root = {
+    n: 1, s: "a", flag: null, list: [{ v: [1] }], pair: [[2], { v: [3] }],
+    dict: { k: [4] }, map: new Map<string, number[]>(), set: new Set<string>(["q"]),
+    opt: { v: [6] }, shape: { kind: "box", items: [7] }, tree: { kids: [{ kids: [], tags: ["x"] }], tags: ["y"] },
+  };
+  src.map.set("m", [5]);
+  const c = structuredClone(src);
+  c.list[0]?.v.push(9); c.list.push({ v: [] }); c.pair[0].push(9); c.pair[1].v.push(9);
+  c.dict["k"]?.push(9); c.dict["z"] = []; c.map.get("m")?.push(9); c.set.add("w");
+  c.opt?.v.push(9);
+  const sh = c.shape;
+  if (sh.kind === "box") sh.items.push(9);
+  c.tree.kids[0]?.tags.push("z"); c.tree.tags.push("z");
+  return show(src) + " " + show(c);`,
+    "1:1:2:3:4:1:5:1:6:7:x:y 1:1.9,:2.9:3.9:4.9:2:5.9:2:6.9:7.9:x.z:y.z", `type Box = { v: number[] };
+type Shape = { kind: "box"; items: number[] } | { kind: "none"; why: string };
+type Tree = { kids: Tree[]; tags: string[] };
+type Root = { n: number; s: string; flag: boolean | null; list: Box[]; pair: [number[], Box]; dict: Record<string, number[]>;
+  map: Map<string, number[]>; set: Set<string>; opt?: Box; shape: Shape; tree: Tree };
+const show = (r: Root): string => {
+  const sh = r.shape;
+  return [
+  String(r.n), r.list.map((b) => b.v.join(".")).join(","), r.pair[0].join("."), r.pair[1].v.join("."),
+  (r.dict["k"] ?? []).join("."), String(Object.keys(r.dict).length), (r.map.get("m") ?? []).join("."), String(r.set.size),
+  r.opt?.v.join(".") ?? "-", sh.kind === "box" ? sh.items.join(".") : sh.why,
+  r.tree.kids.map((k) => k.tags.join(".")).join(","), r.tree.tags.join("."),
+].join(":");
+};
+`),
+  body("structured_clone_scalars", `  const a: number | null = null;
+  const t: [number, string, boolean] = [1, "b", false];
+  return [String(structuredClone(0)), String(structuredClone(-1)), String(structuredClone(NaN)), String(structuredClone(Infinity)),
+    String(structuredClone(1e9)), String(structuredClone(1.5)), structuredClone("s"), String(structuredClone(a)), String(structuredClone(t)[1])].join(",");`,
+    "0,-1,NaN,Infinity,1000000000,1.5,s,null,b"),
 ];

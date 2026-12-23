@@ -134,6 +134,10 @@ fun kilnIntToNumber(a: Int): Double = a.toDouble()
 
 fun kilnFormatNumber(n: Double): String = DoubleFormatter.toString(n)
 
+fun kilnConsoleLog(vararg parts: String) = println(parts.joinToString(" "))
+
+fun kilnConsoleError(vararg parts: String) = System.err.println(parts.joinToString(" "))
+
 fun kilnToString(value: Any?): String = when (value) {
     null -> "null"
     is String -> value

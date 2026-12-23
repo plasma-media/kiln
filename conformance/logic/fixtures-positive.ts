@@ -15,6 +15,8 @@ export interface PositiveFixture {
   http?: boolean;
   source: string;
   extraFiles?: Record<string, string>;
+  /** Сверять и вывод console: к результату добавляется `|out:…|err:…`. */
+  console?: boolean;
   expected: string;
 }
 

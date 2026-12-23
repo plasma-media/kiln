@@ -79,7 +79,7 @@ export function generateDifferentialArtifacts(options: { jsOut?: string; ktOut: 
     if (fx) {
       runnerImports.push(`import ${kt.packageName}.run as run_${id}`);
       runnerEntries.push(
-        `        FixtureEntry(${JSON.stringify(id)}, ${JSON.stringify(fx.expected)}) { baseUrl -> run_${id}(${fx.http ? "baseUrl" : ""}) }`,
+        `        FixtureEntry(${JSON.stringify(id)}, ${JSON.stringify(fx.expected)}) { baseUrl -> ${fx.console ? "captured { " : ""}run_${id}(${fx.http ? "baseUrl" : ""})${fx.console ? " }" : ""} }`,
       );
     }
   }
@@ -94,6 +94,20 @@ export function generateDifferentialArtifacts(options: { jsOut?: string; ktOut: 
     "import app.kiln.logic.diff.m_stack_probe.boom as stackProbeBoom",
     "",
     "data class FixtureEntry(val id: String, val expected: String, val fn: suspend (String) -> String)",
+    "",
+    "private suspend fun captured(run: suspend () -> String): String {",
+    "    val out = java.io.ByteArrayOutputStream()",
+    "    val err = java.io.ByteArrayOutputStream()",
+    "    val oldOut = System.out",
+    "    val oldErr = System.err",
+    '    System.setOut(java.io.PrintStream(out, true, "UTF-8"))',
+    '    System.setErr(java.io.PrintStream(err, true, "UTF-8"))',
+    "    val result = try { run() } finally {",
+    "        System.setOut(oldOut)",
+    "        System.setErr(oldErr)",
+    "    }",
+    '    return result + "|out:" + out.toString("UTF-8") + "|err:" + err.toString("UTF-8")',
+    "}",
     "",
     "object LogicDiffRunner {",
     "    val fixtures: List<FixtureEntry> = listOf(",
