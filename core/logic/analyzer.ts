@@ -2956,6 +2956,10 @@ function analyzeSingleModule(
 
       // Regular function call
       const callee = lowerExpr(expr.expression);
+      // KILN-19a/б: b["push"](x) — элемент-доступ со строковым литералом уже понижен в
+      // methodCall с аргументами (см. ElementAccessExpression); не оборачивать в call, иначе
+      // аргументы дублируются и цель не компилируется.
+      if (callee.kind === "methodCall" && callee.builtin !== undefined) return callee;
       const args = expr.arguments.map(a => lowerExpr(a));
       const sig = checker.getResolvedSignature(expr);
       const inferredTypeArgs = checker.getTypeArgumentsForResolvedSignature(sig).map(t => resolveType(t, expr));
