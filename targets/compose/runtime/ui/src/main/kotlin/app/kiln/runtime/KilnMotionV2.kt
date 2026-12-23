@@ -42,8 +42,6 @@ import kotlinx.coroutines.withContext
  *   `iterations` and `paused` via [KilnKeyframesTrack].
  * - Whether something moves is up to the screen, as on the web: `prefers-reduced-motion` is only the
  *   source of `@media`, and the "remove animations" setting of Android does not end them by itself.
- * - Whether something moves is up to the screen, as on the web: `prefers-reduced-motion` is only the
- *   source of `@media`, and the "remove animations" setting of Android does not end them by itself.
  */
 
 enum class KilnAnimDirection { Normal, Reverse, Alternate, AlternateReverse }
