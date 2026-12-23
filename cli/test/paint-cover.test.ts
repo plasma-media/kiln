@@ -32,14 +32,14 @@ function compile(context: TestContext, edit: { tsx?: [string, string][]; css?: s
 const count = (text: string, part: string) => text.split(part).length - 1;
 const baked = (kotlin: string) => count(kotlin, ".kilnBakedScrim(");
 
-const between = "      <Box class={styles.scrimLeft} />\n";
+const between = "      <div class={styles.scrimLeft} />\n";
 
 const accepted: [string, Parameters<typeof compile>[1], number][] = [
   ["the hero shape", {}, 2],
   ["an element which is never shown does not stand between", {
-    tsx: [[between, "      <Box class={styles.gone} />\n" + between]], css: ".gone { display: none; }",
+    tsx: [[between, "      <div class={styles.gone} />\n" + between]], css: ".gone { display: none; }",
   }, 2],
-  ["pictures without a wrapper", { tsx: [["<Box class={styles.hero}>", "<>"], ["      </Box>\n      <Box class={styles.scrimLeft}", "      </>\n      <Box class={styles.scrimLeft}"]] }, 2],
+  ["pictures without a wrapper", { tsx: [["<div class={styles.hero}>", "<>"], ["      </div>\n      <div class={styles.scrimLeft}", "      </>\n      <div class={styles.scrimLeft}"]] }, 2],
   ["a solid colour as a scrim", { css: ".scrimBottom { background-image: none; background-color: #00000080; }" }, 2],
 ];
 
@@ -60,16 +60,15 @@ const refused: [string, Parameters<typeof compile>[1], number][] = [
   }, 0],
   ["opacity below one", { css: ".scrimLeft { opacity: 0.5; }" }, 0],
   // The scrims declare `pointer-events: none`, which over a control is its own error (KCSS0024).
-  ["a handler", { tsx: [[between, "      <Button class={styles.scrimLeft} onClick={() => {}} />\n"],
-    ["Box, Image", "Box, Button, Image"]], css: ".scrimLeft { pointer-events: auto; }" }, 0],
-  ["a condition", { tsx: [[between, "      <Show when={props.current.length > 0}><Box class={styles.scrimLeft} /></Show>\n"]] }, 0],
+  ["a handler", { tsx: [[between, "      <button class={styles.scrimLeft} onClick={() => {}} />\n"]], css: ".scrimLeft { pointer-events: auto; }" }, 0],
+  ["a condition", { tsx: [[between, "      <Show when={props.current.length > 0}><div class={styles.scrimLeft} /></Show>\n"]] }, 0],
   ["a signal in the class", { tsx: [[between,
-    "      <Box class={[styles.scrimLeft, { [styles.wide]: props.current.length > 0 }]} />\n"]],
+    "      <div class={[styles.scrimLeft, { [styles.wide]: props.current.length > 0 }]} />\n"]],
     css: ".wide { width: 70px; }" }, 0],
-  ["children", { tsx: [[between, "      <Box class={styles.scrimLeft}><Box /></Box>\n"]] }, 0],
+  ["children", { tsx: [[between, "      <div class={styles.scrimLeft}><div /></div>\n"]] }, 0],
   ["reaching beyond the picture", { css: ".scrimLeft { width: 97px; }" }, 0],
   ["a size from the parent", { css: ".scrimLeft { width: 50%; }" }, 0],
-  ["an element between", { tsx: [[between, "      <Box class={styles.other} />\n" + between]],
+  ["an element between", { tsx: [[between, "      <div class={styles.other} />\n" + between]],
     css: ".other { position: absolute; left: 0; top: 0; width: 4px; height: 4px; }" }, 0],
   ["rounded corners of the scrim", { css: ".scrimLeft { border-radius: 4px; }" }, 0],
   ["rounded corners of the wrapper", { css: ".hero { border-radius: 4px; }" }, 0],
@@ -102,7 +101,7 @@ test("KILN-22: different values by @media are chosen at run time", context => {
 
 test("KILN-22: an opaque solid box covers the pictures below", context => {
   const kotlin = compile(context, {
-    tsx: [["      </Box>\n      <Box class={styles.scrimLeft}", "        <Box class={styles.lid} />\n      </Box>\n      <Box class={styles.scrimLeft}"]],
+    tsx: [["      </div>\n      <div class={styles.scrimLeft}", "        <div class={styles.lid} />\n      </div>\n      <div class={styles.scrimLeft}"]],
     css: ".lid { position: absolute; left: 0; top: 0; width: 96px; height: 36px; background-color: #000000; }",
   });
   assert.match(kotlin, /KilnPaintSolid\(__kiln_pg_\d+, layer = 2\)/);

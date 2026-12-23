@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
  * используется: чужой `app/src/core/api/x.d.ts` под путь пакета не попадает
  * (KILN-18-5, KILN-18-R1 правка 3).
  */
-export const apiTypeUrls = ["../api/index.d.ts", "../api/prelude.d.ts", "../api/css.d.ts", "../package.json"].map(
+export const apiTypeUrls = ["../api/index.d.ts", "../api/prelude.d.ts", "../api/css.d.ts", "../api/jsx-runtime.d.ts", "../package.json"].map(
   file => new URL(file, import.meta.url),
 );
 

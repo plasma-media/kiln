@@ -67,7 +67,7 @@ KILN-27: оба обхода ниже больше не нужны и удале
 | `overflow-wrap: normal` | Починено `kilnWholeWords` (`overflow-wrap-normal-*`, `flex-clip-long-word-text`); остаток ниже |
 | `@keyframes` с разными списками `transform` | Ошибка `KCSS0018` |
 | Наследование цвета и шрифта | Починено (`inherit-*`) |
-| `scroll-padding`, `scroll-snap-type`, `scroll-behavior` на `Box` | Ошибка `KCSS0020` |
+| `scroll-padding`, `scroll-snap-type`, `scroll-behavior` на непрокручиваемом `div` | Ошибка `KCSS0020` |
 
 Остаётся после KILN-25 (пара Chromium/Robolectric или проба, в таблице каталога это не «совпадает»):
 
@@ -94,7 +94,7 @@ KILN-27: оба обхода ниже больше не нужны и удале
 | Отрицательный `margin` у корневого элемента экрана | Сдвигается за край | Отступ становится нулём | `margin: -10px` сверху и слева: x −10/y −10 → **0/0**, 10 dp |
 | `position: absolute` между `inset`, `inset` + `margin` меньше нуля (`left: -10px; right: -10px` или `left: 0; margin: 0 -10px`) | Выступает за родителя | Обрезается до нуля | x 30/w 220 → **40/200**, 10 dp |
 
-Колонка `overflow: auto` (9.7) не перемерялась: такого значения диалект не принимает, прокрутка — `Scroll`.
+Колонка `overflow: auto` (9.7) не перемерялась: диалект принимал его позже (KILN-26) только по одной оси: `overflow-x` или `overflow-y`.
 
 Как было записано до KILN-27: совпадает с Chromium (кейсы parity `negative-margin-*`):
 

@@ -16,10 +16,10 @@ const brokenCss = [
   ".under { width: 40px; height: 40px; z-index: -1; }",
 ].join("\n");
 const brokenScreen = [
-  'import { Box } from "@plasma-media/kiln";',
+  '',
   'import styles from "./Home.module.css";',
   "export function Home() {",
-  "  return <Box class={styles.row}><Box class={styles.under} /></Box>;",
+  "  return <div class={styles.row}><div class={styles.under} /></div>;",
   "}",
   "",
 ].join("\n");

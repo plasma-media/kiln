@@ -167,6 +167,13 @@ interface ModuleStyles {
 
 type Tag = Extract<UiNode, { kind: "tag" }>;
 
+/** A button whose content is text only: one centred label instead of a container. */
+function textButton(node: Tag): boolean {
+  const text = (child: UiNode): boolean => child.kind === "value" || child.kind === "conditional" && text(child.yes) && text(child.no) ||
+    child.kind === "fragment" && child.children.length > 0 && child.children.every(text);
+  return node.name === "Button" && node.children.length > 0 && node.children.every(text);
+}
+
 /** Primitives which are a block in the DOM, so their `width: auto` takes the whole containing block. */
 const blockPrimitives = new Set(["Box", "Text", "Scroll", "FocusGroup", "VirtualList", "Overlay"]);
 const fillsContainingBlock = (s: ResolvedElementStyle) =>
@@ -278,6 +285,7 @@ export function rulesOf(styles: ModuleStyles, node: Tag): ElementRules {
   const rules = new ElementRules(styles.css && { ...styles.css, modules: styles.ownSheets }, styles.ownSheets, node.name,
     `${styles.file}:${node.span?.start}`,
     cls.baseScoped, cls.conditionals, node.attributes.disabled ? [] : ["disabled"]);
+  if (node.inBlock) rules.inBlock = node.name;
   rules.raised = raisedTags.has(node);
   return rules;
 }
@@ -677,7 +685,7 @@ function rootWraps(
   const body = meta.component.body;
   const module = modules.find(m => m.file === meta.moduleFile)!;
   if (!meta.rules || body.kind !== "tag" || ["Text", "Image", "Input", "VirtualList", "Scroll"].includes(body.name)) return [];
-  if (body.name === "Button" && body.children.length === 0 && body.attributes.title?.kind === "value") return [];
+  if (textButton(body)) return [];
   if (!summarizeFlowChildren(body.children, moduleStyles(module, css), compMeta).flowSummaries.length) return [];
   return (["v", "h"] as const).filter(axis => meta.variants.some(s => !s.isHidden && contentSized(s, axis)) &&
     !subtreeNeedsBound(body, axis, module, meta.component, modules, css));
@@ -2378,7 +2386,7 @@ export function emitComposeUi(
       type Group = (s: ResolvedElementStyle, layout: Layout) => string;
       const part = (group: Group) => chainPart(variants, (s, world) => group(s, layoutOf(s, world)));
 
-      const titled = node.name === "Button" && node.children.length === 0 && node.attributes.title?.kind === "value";
+      const titled = textButton(node);
       const plan = isVirtualList || titled || ["Text", "Image", "Input"].includes(node.name)
         ? null : planContainer(node, variants, root, layoutOf,
           isComponentRoot && baselineComponents(modules, css).has(`${module.file}::${emitting.name}`));
@@ -2664,7 +2672,7 @@ export function emitComposeUi(
           textArgs()[0].replace("style =", "textStyle ="),
         ];
         line(bodyIndent, `KilnInput(${args.join(", ")})`, node.span);
-      } else if (node.name === "Button" && node.children.length === 0 && titleExprVal) {
+      } else if (textButton(node)) {
         const boxAlign = arg(s => {
           const hAl = (s.direction === "row" ? s.justifyContent : s.alignItems);
           const vAl = (s.direction === "row" ? s.alignItems : s.justifyContent);
@@ -2673,9 +2681,10 @@ export function emitComposeUi(
               : vAl === "center" ? "Alignment.CenterStart"
                 : "Alignment.TopStart";
         });
+        const label = emitTextValueExpr(node.children, bodyIndent);
         const singleLine = (s: ResolvedElementStyle) => s.text.nowrap || (s.text.maxLines === null && !s.text.preLine);
         const btArgs = [
-          `text = ${arg(s => textExpr(titleExprVal, s))}`,
+          `text = ${arg(s => textExpr(label, s))}`,
           ...textArgs(),
           ...(variants.all().every(s => singleLine(s) || breaksWords(s) === "true") ? []
             : [`modifier = Modifier${wholeWords(arg(s => singleLine(s) ? "true" : breaksWords(s)))}`]),

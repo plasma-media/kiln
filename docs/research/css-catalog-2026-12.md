@@ -185,7 +185,9 @@
 | `box-sizing` | border-box, content-box | 731 | — | measure / L | CSS | CSS размеры учитывают padding и border | Tier 1 |
 | `aspect-ratio` | auto, положительное число или отношение | 9 | — | aspectRatio/measure / M | CSS | округление и ограничения | Tier 1 |
 | `z-index` | целое и auto | 313 | — | zIndex / M | CSS | контекст наложения | Tier 1 |
-| `overflow` | hidden, visible; scroll через Scroll | 1670 | — | clip / M | CSS | clip и hit-test | Tier 1 |
+| `overflow` | hidden, visible; прокрутка — overflow-x/-y | 1670 | — | clip / M | CSS | clip и hit-test | Tier 1 |
+| `overflow-x` | auto | 0 | — | прокрутка / M | CSS | одна ось; добавлено KILN-26 | Tier 1 |
+| `overflow-y` | auto | 0 | — | прокрутка / M | CSS | одна ось; добавлено KILN-26 | Tier 1 |
 | `background` | цвет, transparent, linear/radial-gradient, слои | 5345 | 11† | draw/Brush / L | CSS | позиция эллипса, alpha, порядок слоёв | Tier 1 |
 | `background-color` | цвет, transparent, linear/radial-gradient, слои | 0 | — | draw/Brush / L | CSS | позиция эллипса, alpha, порядок слоёв | Tier 1 |
 | `background-image` | цвет, transparent, linear/radial-gradient, слои | 0 | — | draw/Brush / L | CSS | позиция эллипса, alpha, порядок слоёв | Tier 1 |
@@ -248,7 +250,7 @@
 | `float` | left, right | 0 | 12† | — / L | CSS | текстовый flow | Отказ: не нужен для экранов и не воспроизведён |
 | `scroll-snap-type` | none, x mandatory, y mandatory | 0 | — | BringIntoViewSpec / M | CSS | только VirtualList и Scroll | Tier 1 |
 | `scroll-snap-align` | none, start, center, end; одно значение | 0 | — | BringIntoViewSpec / M | CSS | положение считает контейнер | Tier 1 |
-| `scroll-behavior` | auto, smooth | 0 | — | прокрутка к фокусу / M | CSS | только VirtualList и Scroll; добавлено KILN-24 | Tier 1 |
+| `scroll-behavior` | auto, smooth | 0 | — | прокрутка к фокусу / M | CSS | только VirtualList и прокручиваемый элемент; добавлено KILN-24 | Tier 1 |
 | `scroll-padding` | auto, length ≥0; shorthand 1–4 | 0 | — | BringIntoViewSpec / M | CSS | только VirtualList и Scroll | Tier 1 |
 | `scroll-padding-top` | auto, length ≥0 | 0 | — | BringIntoViewSpec / M | CSS | только VirtualList и Scroll | Tier 1 |
 | `scroll-padding-right` | auto, length ≥0 | 0 | — | BringIntoViewSpec / M | CSS | только VirtualList и Scroll | Tier 1 |

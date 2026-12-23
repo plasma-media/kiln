@@ -24,7 +24,7 @@ const catalogKeys = Object.keys(catalog.properties).concat(
 assert.deepEqual(Object.keys(support).sort(), [...catalogKeys].sort(), "ключи css-support расходятся с каталогом");
 
 /** `list` styles a scrolling element, `item` a direct child of a snapping one. */
-type Template = "box" | "text" | "image" | "list" | "item";
+type Template = "box" | "div" | "text" | "image" | "list" | "item";
 
 interface Sample {
   values: [string, string];
@@ -124,6 +124,10 @@ const samples: Record<string, Sample> = {
   opacity: { values: ["0.2", "0.8"] },
   outline: { values: ["0", "none"] },
   overflow: { values: ["visible", "hidden"] },
+  // Only `auto` is a value of one axis: the other one is rejected. What `auto` generates is
+  // checked by the scrolling tests.
+  "overflow-x": { values: ["auto", "hidden"], template: "div" },
+  "overflow-y": { values: ["auto", "hidden"], template: "div" },
   "overflow-wrap": text(["normal", "anywhere"]),
   padding: edge(),
   "padding-bottom": edge(),
@@ -198,12 +202,16 @@ function css(property: string, sample: Sample, value: string, place: Place): str
   const target = [...Object.entries(common).map(([name, content]) => `${name}: ${content}`), sample.target ?? "",
     place === "base" ? declaration : ""].filter(Boolean).join("; ");
   const toggled = [sample.toggled ?? "color: #ffffff", place === "class" ? declaration : ""].filter(Boolean).join("; ");
+  // Flex properties need a flex container: a `div` is a block without `display`.
+  const flex = "display: flex; flex-direction: column";
+  const scroller = "display: flex; flex-direction: column; overflow-y: auto";
+  const own = sample.template === "list" ? `${scroller}; ` : sample.template === "item" || sample.template === "div" ? `${flex}; ` : "";
   return [
     keyframes,
-    `.p { width: 300px; height: 200px; align-items: start; ${sample.parent ?? ""} }`,
-    `.k { width: 40px; height: 20px; ${sample.child ?? ""} }`,
-    `.k2 { width: 40px; height: 20px }`,
-    `.t { ${target} }`,
+    `.p { ${sample.template === "item" ? scroller : flex}; width: 300px; height: 200px; align-items: start; ${sample.parent ?? ""} }`,
+    `.k { ${flex}; width: 40px; height: 20px; ${sample.child ?? ""} }`,
+    `.k2 { ${flex}; width: 40px; height: 20px }`,
+    `.t { ${own}${target} }`,
     `.c { ${toggled} }`,
     place === "media" ? `@media (min-width: 600px) { .t { ${declaration} } }` : "",
     place === "focus-visible" ? `.t:focus-visible { ${declaration} }` : "",
@@ -213,17 +221,16 @@ function css(property: string, sample: Sample, value: string, place: Place): str
 function screen(name: string, template: Template = "box"): string {
   const classes = "class={[s.t, { [s.c]: on() }]}";
   // Literal strings in markup are rejected by the i18n rule, so the content comes from a prop.
-  const element = template === "list" ? `<Scroll direction="horizontal" ${classes}><Box class={s.k} /></Scroll>`
-    : template === "item" ? `<Scroll direction="horizontal" class={s.p}><Box ${classes} /></Scroll>`
-    : template === "text" ? `<Text id="t" ${classes}>{props.words}</Text>`
-    : template === "image" ? `<Image src={props.words} alt={props.words} ${classes} />`
-      : `<Button id="t" ${classes} onClick={() => setOn(true)}><Box class={s.k} /><Box class={s.k2} /></Button>`;
-  const names = template === "list" || template === "item" ? "Box, Scroll, createSignal" : template === "box" ? "Box, Button" : template === "text" ? "Box, Text" : "Box, Image";
-  return `import { ${names}${names.includes("createSignal") ? "" : ", createSignal"} } from "@plasma-media/kiln";
+  const element = template === "list" || template === "div" ? `<div ${classes}><div class={s.k} /></div>`
+    : template === "item" ? `<div class={s.p}><div ${classes} /></div>`
+    : template === "text" ? `<span id="t" ${classes}>{props.words}</span>`
+    : template === "image" ? `<img src={props.words} alt={props.words} ${classes} />`
+      : `<button id="t" ${classes} onClick={() => setOn(true)}><div class={s.k} /><div class={s.k2} /></button>`;
+  return `import { createSignal } from "@plasma-media/kiln";
 import s from "./${name}.module.css";
 export function ${name}(props: { words: string }) {
   const [on, setOn] = createSignal(false);
-  return <Box class={s.p}>${element}</Box>;
+  return <div class={s.p}>${element}</div>;
 }
 `;
 }

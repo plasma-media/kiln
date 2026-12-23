@@ -6,6 +6,8 @@ import { join, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
 import { KILN_LOGIC_DTS } from "@plasma-media/kiln-core/logic";
 
+const repoRoot = resolve(import.meta.dirname, "../..");
+
 const bin = resolve(import.meta.dirname, "../bin/kiln.mjs");
 
 function createProject(context: TestContext, logicSource: string, extraConfig: Record<string, unknown> = {}) {
@@ -25,7 +27,8 @@ function createProject(context: TestContext, logicSource: string, extraConfig: R
         target: "es2022",
         module: "esnext",
         moduleResolution: "bundler",
-        jsx: "preserve",
+        jsx: "preserve", jsxImportSource: "@plasma-media/kiln",
+        paths: { "@plasma-media/kiln/jsx-runtime": [join(repoRoot, "core/api/jsx-runtime.d.ts")] },
         strict: true,
         noEmit: true,
         skipLibCheck: true,
@@ -44,7 +47,7 @@ function createProject(context: TestContext, logicSource: string, extraConfig: R
   writeFileSync(join(src, "ui.d.ts"), 'declare function Box(props: { children?: number }): JSX.Element;');
   writeFileSync(
     join(src, "Screen.tsx"),
-    `import { doubleVal } from "./calc";\nexport function Home() { const v = doubleVal(3); return <Box>{v}</Box>; }\n`,
+    `import { doubleVal } from "./calc";\nexport function Home() { const v = doubleVal(3); return <div>{v}</div>; }\n`,
     "utf8",
   );
   return dir;

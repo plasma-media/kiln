@@ -6,71 +6,70 @@ import { fileURLToPath } from "node:url";
 
 export const screens = {
   // Item 1: `onLoad` once per `src`, also for a picture from the cache.
-  Pictures: `import { Box, Image, Show } from "@plasma-media/kiln";
+  Pictures: `import { Show } from "@plasma-media/kiln";
 import s from "./Behaviour.module.css";
 export function Pictures(props: { src: string; shown: boolean; onLoaded: (src: string) => void }) {
-  return <Box id="root" class={s.root}>
-    <Show when={props.shown}><Image src={props.src} alt="" class={s.picture} onLoad={() => props.onLoaded(props.src)} /></Show>
-  </Box>;
+  return <div id="root" class={s.root}>
+    <Show when={props.shown}><img src={props.src} alt="" class={s.picture} onLoad={() => props.onLoaded(props.src)} /></Show>
+  </div>;
 }
 `,
   // Item 2: `scroll-behavior`. The cards grow on focus, so a transition ends while the row moves.
-  Row: `import { Button, VirtualList } from "@plasma-media/kiln";
+  Row: `import { VirtualList } from "@plasma-media/kiln";
 import s from "./Behaviour.module.css";
 export function Row(props: { items: string[]; mode: string }) {
   return <VirtualList id="c" direction="horizontal" class={[s.row, { [s.smooth]: props.mode === "smooth", [s.media]: props.mode === "media" }]}
-    items={props.items} keyed={(x: string) => x} estimatedItemSize={100} overscan={12} prefetch={12}>{(x) => <Button id={x()} class={s.card} />}</VirtualList>;
+    items={props.items} keyed={(x: string) => x} estimatedItemSize={100} overscan={12} prefetch={12}>{(x) => <button id={x()} class={s.card} />}</VirtualList>;
 }
 `,
-  Strip: `import { Button, For, Scroll } from "@plasma-media/kiln";
+  Strip: `import { For } from "@plasma-media/kiln";
 import s from "./Behaviour.module.css";
 export function Strip(props: { items: string[]; mode: string }) {
-  return <Scroll id="c" direction="horizontal" class={[s.row, { [s.smooth]: props.mode === "smooth", [s.media]: props.mode === "media" }]}>
-    <For each={props.items} keyed={(x: string) => x}>{(x) => <Button id={x()} class={s.card} />}</For></Scroll>;
+  return <div id="c" class={[s.row, s.scroller, { [s.smooth]: props.mode === "smooth", [s.media]: props.mode === "media" }]}>
+    <For each={props.items} keyed={(x: string) => x}>{(x) => <button id={x()} class={s.card} />}</For></div>;
 }
 `,
   // Rows in a column, both smooth: focus given back by Back still moves at once.
-  Rows: `import { Box, Button, VirtualList } from "@plasma-media/kiln";
+  Rows: `import { VirtualList } from "@plasma-media/kiln";
 import s from "./Behaviour.module.css";
 export function Rows(props: { rows: string[]; items: string[] }) {
   return <VirtualList id="outer" direction="vertical" class={[s.column, s.smooth]} items={props.rows}
     keyed={(r: string) => r} estimatedItemSize={120} overscan={8} prefetch={8}>{(r) =>
-    <Box class={s.block}>
+    <div class={s.block}>
       <VirtualList id={r()} direction="horizontal" class={[s.row, s.smooth]} items={props.items}
         keyed={(x: string) => x} estimatedItemSize={120} overscan={12} prefetch={12}>{(x) =>
-        <Button id={r() + x()} class={s.card} />
+        <button id={r() + x()} class={s.card} />
       }</VirtualList>
-    </Box>
+    </div>
   }</VirtualList>;
 }
 `,
   // Item 3: the system asks for reduced motion; only the rule of the screen may answer.
-  Motion: `import { Box } from "@plasma-media/kiln";
-import s from "./Behaviour.module.css";
+  Motion: `import s from "./Behaviour.module.css";
 export function Motion(props: { shown: boolean }) {
-  return <Box id="root" class={s.root}>
-    <Box id="moves" class={[s.moves, { [s.right]: props.shown }]} />
-    <Box id="stops" class={[s.moves, s.still, { [s.right]: props.shown }]} />
-    <Box id="runs" class={s.runs} />
-  </Box>;
+  return <div id="root" class={s.root}>
+    <div id="moves" class={[s.moves, { [s.right]: props.shown }]} />
+    <div id="stops" class={[s.moves, s.still, { [s.right]: props.shown }]} />
+    <div id="runs" class={s.runs} />
+  </div>;
 }
 `,
   // Item 4: the content of `Show` with `:leaving` stays to leave; it keeps its state and takes no focus.
-  Leaving: `import { Box, Button, Show } from "@plasma-media/kiln";
+  Leaving: `import { Show } from "@plasma-media/kiln";
 import s from "./Behaviour.module.css";
 export function Leaving(props: { shown: boolean; label: string | null; onLoaded: (value: string) => void }) {
-  return <Box id="root" class={s.root}>
-    <Show when={props.shown} fallback={<Box id="fallback" class={s.picture} />}>
-      <Button id="leaver" class={s.leaver} onClick={() => props.onLoaded("click")} />
+  return <div id="root" class={s.root}>
+    <Show when={props.shown} fallback={<div id="fallback" class={s.picture} />}>
+      <button id="leaver" class={s.leaver} onClick={() => props.onLoaded("click")} />
     </Show>
-    <Show when={props.label}>{(label) => <Button id="named" class={s.leaver} title={label()} />}</Show>
-    <Show when={props.shown}><Button id="plain" class={s.card} /></Show>
-  </Box>;
+    <Show when={props.label}>{(label) => <button id="named" class={s.leaver}>{label()}</button>}</Show>
+    <Show when={props.shown}><button id="plain" class={s.card} /></Show>
+  </div>;
 }
 `,
   // Item 6: an effect runs again when what it reads itself gives a new value — a memo which gives
   // the same value runs nothing. As Solid does, `apply` follows every run of `compute`.
-  Effects: `import { Box, Button, createEffect, createMemo, createSignal, onCleanup } from "@plasma-media/kiln";
+  Effects: `import { createEffect, createMemo, createSignal, onCleanup } from "@plasma-media/kiln";
 export function Effects(props: { onLoaded: (value: string) => void }) {
   const [count, setCount] = createSignal(0);
   const many = createMemo(() => count() > 2);
@@ -82,14 +81,13 @@ export function Effects(props: { onLoaded: (value: string) => void }) {
     return () => props.onLoaded("cleanup");
   });
   createEffect(() => many(), value => { props.onLoaded(value ? "many" : "few"); });
-  return <Box id="root"><Button id="more" onClick={() => setCount(count() + 1)} /></Box>;
+  return <div id="root"><button id="more" onClick={() => setCount(count() + 1)} /></div>;
 }
 `,
   // KILN-25: an animated colour which the texts inherit is read below the component.
-  Tint: `import { Box, Text } from "@plasma-media/kiln";
-import s from "./Behaviour.module.css";
+  Tint: `import s from "./Behaviour.module.css";
 export function Tint(props: { on: boolean; label: string }) {
-  return <Box id="root" class={[s.root, s.tint, { [s.tinted]: props.on }]}><Text>{props.label}</Text></Box>;
+  return <div id="root" class={[s.root, s.tint, { [s.tinted]: props.on }]}><span>{props.label}</span></div>;
 }
 `,
 };
@@ -107,13 +105,14 @@ export const composeArguments = {
 };
 
 export const css = `
-.root { width: 500px; height: 300px; flex-direction: column; }
+.root { display: flex; width: 500px; height: 300px; flex-direction: column; }
 .picture { width: 100px; height: 60px; }
 .row { display: flex; width: 500px; height: 100px; scroll-snap-type: x mandatory; }
 .column { width: 500px; height: 300px; flex-direction: column; scroll-snap-type: y mandatory; }
-.block { width: 500px; height: 120px; flex-shrink: 0; scroll-snap-align: start; }
+.block { display: flex; width: 500px; height: 120px; flex-shrink: 0; scroll-snap-align: start; }
 .card { width: 120px; height: 100px; flex-shrink: 0; scroll-snap-align: start; transition: width 100ms linear; }
 .card:focus { width: 160px; }
+.scroller { overflow-x: auto; }
 .smooth { scroll-behavior: smooth; }
 @media (min-width: 700px) { .media { scroll-behavior: smooth; } }
 .moves { position: relative; left: 0; width: 10px; height: 10px; transition: width 200ms linear; }
@@ -135,8 +134,8 @@ export function writeBehaviourScreens(directory) {
   mkdirSync(target, { recursive: true });
   writeFileSync(join(directory, "tsconfig.json"), JSON.stringify({
     compilerOptions: {
-      target: "ES2022", module: "ESNext", moduleResolution: "Bundler", jsx: "preserve", strict: true, noEmit: true,
-      paths: { "@plasma-media/kiln": [join(repoRoot, "core/api/index.d.ts")] },
+      target: "ES2022", module: "ESNext", moduleResolution: "Bundler", jsx: "preserve", jsxImportSource: "@plasma-media/kiln", strict: true, noEmit: true,
+      paths: { "@plasma-media/kiln": [join(repoRoot, "core/api/index.d.ts")], "@plasma-media/kiln/jsx-runtime": [join(repoRoot, "core/api/jsx-runtime.d.ts")] },
     },
     include: ["src/**/*", join(repoRoot, "core/api/css.d.ts")],
   }));

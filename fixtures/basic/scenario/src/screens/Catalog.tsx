@@ -1,21 +1,4 @@
-import {
-  Box,
-  Button,
-  Errored,
-  FocusGroup,
-  Loading,
-  Overlay,
-  Show,
-  Text,
-  VirtualList,
-  createMemo,
-  createSignal,
-  useBackHandler,
-  useInfiniteQuery,
-  useNavigate,
-  useRouteContext,
-  useTranslation,
-} from "@plasma-media/kiln";
+import { Errored, FocusGroup, Loading, Show, VirtualList, createMemo, createSignal, useBackHandler, useInfiniteQuery, useNavigate, useRouteContext, useTranslation } from "@plasma-media/kiln";
 import { fetchCatalogPage, flattenCatalogPages, type CatalogItem, type CatalogPage } from "../data/catalog";
 import styles from "./Catalog.module.css";
 
@@ -51,29 +34,29 @@ export function Catalog(props: CatalogProps) {
   });
 
   return (
-    <Box id="catalog-screen" class={styles.page}>
-      <Box class={styles.header}>
-        <Text id="catalog-title" heading={1} class={styles.title}>{t("title")}</Text>
+    <div id="catalog-screen" class={styles.page}>
+      <div class={styles.header}>
+        <h1 id="catalog-title" class={styles.title}>{t("title")}</h1>
         <Show when={focusedId().length > 0}>
-          <Box id="focus-badge" class={styles.badge}>
-            <Text>{focusedId()}</Text>
-          </Box>
+          <div id="focus-badge" class={styles.badge}>
+            <span>{focusedId()}</span>
+          </div>
         </Show>
-      </Box>
+      </div>
       <Errored
         error={query().error}
         onReset={() => query().refetch()}
         fallback={(err, reset) => (
-          <Box id="catalog-error">
-            <Text>{t("error.prefix", { message: err })}</Text>
-            <Button id="catalog-retry" class={styles.button} onClick={reset} title={t("retry")} />
-          </Box>
+          <div class={styles.row2} id="catalog-error">
+            <span>{t("error.prefix", { message: err })}</span>
+            <button id="catalog-retry" class={styles.button} onClick={reset}>{t("retry")}</button>
+          </div>
         )}
       >
         <Loading
           when={query().isLoading}
           keepPrevious={true}
-          fallback={<Text id="catalog-loading">{t("loading")}</Text>}
+          fallback={<span id="catalog-loading">{t("loading")}</span>}
         >
           <FocusGroup id="catalog-group">
             <VirtualList
@@ -100,39 +83,30 @@ export function Catalog(props: CatalogProps) {
                 if (log !== undefined) log("reachEnd", String(items().length));
                 query().fetchNextPage();
               }}
-              fallback={<Text id="catalog-empty">{t("empty")}</Text>}
+              fallback={<span id="catalog-empty">{t("empty")}</span>}
             >
               {(item) => (
-                <Box
-                  id={"card-" + item().id}
-                  class={[styles.poster, { [styles.expanded]: focusedId() === item().id }]}
-                >
-                  <Button
-                    id={item().id}
-                    class={styles.button}
-                    title={item().title}
-                    onFocus={() => {
+                <div id={"card-" + item().id} class={[styles.poster, { [styles.expanded]: focusedId() === item().id }]}>
+                  <button id={item().id} class={styles.button} onFocus={() => {
                       setFocusedId(item().id);
                       routeCtx.save(item().id, item().id);
                       const log = props.onLog;
                       if (log !== undefined) log("focus", item().id);
-                    }}
-                    onClick={() => {
+                    }} onClick={() => {
                       routeCtx.save(item().id, item().id);
                       navigate({ to: "/details/$id", params: { id: item().id } });
-                    }}
-                  />
-                </Box>
+                    }}>{item().title}</button>
+                </div>
               )}
             </VirtualList>
           </FocusGroup>
         </Loading>
       </Errored>
       <Show when={modalOpen()}>
-        <Overlay id="catalog-modal" modal={true} class={styles.modalBackdrop}>
-          <Button id="modal-close" class={styles.button} title={t("details.back")} onClick={() => setModalOpen(false)} />
-        </Overlay>
+        <dialog id="catalog-modal" class={styles.modalBackdrop}>
+          <button id="modal-close" class={styles.button} onClick={() => setModalOpen(false)}>{t("details.back")}</button>
+        </dialog>
       </Show>
-    </Box>
+    </div>
   );
 }

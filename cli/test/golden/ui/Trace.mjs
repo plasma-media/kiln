@@ -1,6 +1,9 @@
+import { template as _$template } from "@solidjs/web";
+import { insert as _$insert } from "@solidjs/web";
 import { createComponent as _$createComponent } from "@solidjs/web";
 import { mergeProps as _$mergeProps } from "@solidjs/web";
-import { Text as __kilnText, Button as __kilnButton, FocusGroup as __kilnFocusGroup, For as __kilnFor } from "../../ui-primitives.tsx";
+var _tmpl$ = /* @__PURE__ */ _$template(`<span data-kiln-ui>`);
+import { Button as __kilnButton, FocusGroup as __kilnFocusGroup, For as __kilnFor } from "../../ui-primitives.tsx";
 import { Show as __kilnShow } from "solid-js";
 import { createEffect, createMemo, createSignal, flush, merge, omit, onCleanup, untrack } from "solid-js";
 import { pending } from "../../logic/model/pending.mjs";
@@ -35,60 +38,57 @@ export function Trace(props            ) {
 		return [
 			_$createComponent(__kilnButton, {
 				id: "advance",
-				get title() {
-					return merged.label;
-				},
 				onClick: advance,
 				onFocus: () => log("focus", 1),
-				onBlur: () => log("blur", 1)
+				onBlur: () => log("blur", 1),
+				get children() {
+					return merged.label;
+				}
 			}),
 			_$createComponent(__kilnButton, {
 				id: "noise",
-				get title() {
-					return merged.label;
-				},
 				onClick: () => {
 					setNoise(1);
 					flush();
 				},
 				onFocus: () => log("focus", 2),
-				onBlur: () => log("blur", 2)
+				onBlur: () => log("blur", 2),
+				get children() {
+					return merged.label;
+				}
 			}),
 			_$createComponent(__kilnButton, {
 				id: "effect",
-				get title() {
-					return merged.label;
-				},
 				onClick: () => {
 					setEffect((old) => old + 1);
 					flush();
+				},
+				get children() {
+					return merged.label;
 				}
 			}),
 			_$createComponent(__kilnButton, {
 				id: "branch",
-				get title() {
-					return merged.label;
-				},
 				onClick: () => {
 					setBranch((old) => old + 1);
 					flush();
+				},
+				get children() {
+					return merged.label;
 				}
 			}),
 			_$createComponent(__kilnButton, {
 				id: "close",
-				get title() {
-					return merged.label;
-				},
 				onClick: () => {
 					setBranch(0);
 					flush();
+				},
+				get children() {
+					return merged.label;
 				}
 			}),
 			_$createComponent(__kilnButton, {
 				id: "async",
-				get title() {
-					return merged.label;
-				},
 				onClick: async (signal             ) => {
 					log("started", 0);
 					try {
@@ -97,6 +97,9 @@ export function Trace(props            ) {
 					} finally {
 						log("finished", 0);
 					}
+				},
+				get children() {
+					return merged.label;
 				}
 			}),
 			_$createComponent(__kilnShow, {
@@ -128,9 +131,11 @@ export function TraceBranch(props
 	const log = props.record;
 	const value = props.value;
 	onCleanup(() => log("branch", value));
-	return _$createComponent(__kilnText, { get children() {
+	var _el$ = _tmpl$();
+	_$insert(_el$, () => {
 		return props.value;
-	} });
+	});
+	return _el$;
 }
 function TraceRow(props
 
@@ -151,9 +156,11 @@ function TraceRow(props
 			log("row", clicks());
 		},
 		get children() {
-			return _$createComponent(__kilnText, { get children() {
+			var _el$2 = _tmpl$();
+			_$insert(_el$2, () => {
 				return props.keyValue;
-			} });
+			});
+			return _el$2;
 		}
 	});
 }

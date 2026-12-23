@@ -1,4 +1,4 @@
-import { Box, Button, FocusGroup, Text, VirtualList, createSignal } from "@plasma-media/kiln";
+import { FocusGroup, VirtualList, createSignal } from "@plasma-media/kiln";
 import { SETTINGS, SETTING_IDS, type Setting } from "../data/settings";
 import styles from "./Settings.module.css";
 
@@ -7,7 +7,7 @@ export function Settings() {
   const [narrow, setNarrow] = createSignal(false);
 
   return (
-    <Box class={styles.screen}>
+    <div class={styles.screen}>
       <FocusGroup id="zone" class={styles.zone} kind="rail" targets={SETTING_IDS} listId="settings" initialFocus="s0" />
       <VirtualList
         id="settings"
@@ -20,16 +20,16 @@ export function Settings() {
         prefetch={2}
       >
         {(item) => (
-          <Button id={item().id} class={styles.row} onClick={() => setNarrow(!narrow())}>
-            <Box class={styles.icon} />
-            <Box class={styles.texts}>
-              <Text class={styles.title}>{item().title}</Text>
-              <Text class={styles.desc}>{item().desc}</Text>
-            </Box>
-            <Text class={styles.value}>{item().value}</Text>
-          </Button>
+          <button id={item().id} class={styles.row} onClick={() => setNarrow(!narrow())}>
+            <div class={styles.icon} />
+            <div class={styles.texts}>
+              <span class={styles.title}>{item().title}</span>
+              <span class={styles.desc}>{item().desc}</span>
+            </div>
+            <span class={styles.value}>{item().value}</span>
+          </button>
         )}
       </VirtualList>
-    </Box>
+    </div>
   );
 }

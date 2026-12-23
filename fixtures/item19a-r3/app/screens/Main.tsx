@@ -1,4 +1,5 @@
-import { Box, Button, Text, createMemo } from "@plasma-media/kiln";
+import styles from "./Main.module.css";
+import { createMemo } from "@plasma-media/kiln";
 import { half, limits } from "./Lib";
 import { scaled, UNIT as unit, local } from "./Panel";
 
@@ -18,16 +19,16 @@ function counted(): number { return numbers.push(2); }
 export function Main() {
   const total = createMemo(counted);
   return (
-    <Box>
-      <Text>{String(p + q + low + high + first + sum)}</Text>
-      <Text>{String(later ?? -1)}</Text>
-      <Text>{rest.map(top).join(",") + halves.join(",")}</Text>
-      <Text>{String(parseFloat("1.5") + Math.floor(2.5))}</Text>
-      <Text>{String([3, 1].sort((a, b) => a - b).findIndex(() => true))}</Text>
-      <Button onClick={ping}>{String(total())}</Button>
-      <Button onClick={counted}>{String(sum)}</Button>
-      <Text>{String(scaled(2) + unit + local(1) + numbers.map(local).length)}</Text>
-    </Box>
+    <div class={styles.row}>
+      <span>{String(p + q + low + high + first + sum)}</span>
+      <span>{String(later ?? -1)}</span>
+      <span>{rest.map(top).join(",") + halves.join(",")}</span>
+      <span>{String(parseFloat("1.5") + Math.floor(2.5))}</span>
+      <span>{String([3, 1].sort((a, b) => a - b).findIndex(() => true))}</span>
+      <button onClick={ping}>{String(total())}</button>
+      <button onClick={counted}>{String(sum)}</button>
+      <span>{String(scaled(2) + unit + local(1) + numbers.map(local).length)}</span>
+    </div>
   );
 }
 

@@ -75,23 +75,23 @@ test("external .ts, .tsx and CSS are compiled through paths, relative paths and 
 test("a CSS module imported through a paths alias works without any external file", context => {
   const { run, write } = project(context);
   write("app/src/Home.tsx", [
-    'import { Box } from "@plasma-media/kiln";',
+    '',
     'import own from "@app/ui/home.module.css";',
-    "export function Home() { return <Box class={own.root} />; }",
+    "export function Home() { return <div class={own.root} />; }",
   ].join("\n"));
   for (const target of targets) {
     const built = run(target);
     assert.deepEqual(built.diagnostics, []);
     assert.deepEqual(JSON.parse(built.read("css-ir.json")).modules.map((module: { file: string }) => module.file), ["ui/home.module.css"]);
   }
-  write("app/src/Home.tsx", 'import own from "@app/ui/missing.module.css";\nimport { Box } from "@plasma-media/kiln";\nexport function Home() { return <Box class={own.root} />; }\n');
+  write("app/src/Home.tsx", 'import own from "@app/ui/missing.module.css";\n\nexport function Home() { return <div class={own.root} />; }\n');
   assert.ok(run("dom").diagnostics.some(item => item.level === "error" && item.file === "Home.tsx" && item.line === 1));
 });
 
 test("a routed external component is a screen", context => {
   const { run, write } = project(context);
   write("app/kiln.config.json", JSON.stringify({ sourceRoot: "src", tsconfig: "tsconfig.json", routeRoot: "src/routes" }));
-  write("lib/Page.tsx", 'import { Box } from "@plasma-media/kiln";\nexport function Page() { return <Box />; }\n');
+  write("lib/Page.tsx", '\nexport function Page() { return <div />; }\n');
   write("app/src/routes/index.ts", [
     'import { createFileRoute } from "@plasma-media/kiln";',
     'import { Page } from "@lib/Page";',
@@ -132,9 +132,9 @@ test("an external module may not take the output name of another one", context =
 test("packages are judged by their real path", context => {
   const { root, run, write } = project(context);
   const source = (name: string) => [
-    'import { Text } from "@plasma-media/kiln";',
+    '',
     `import { value } from "${name}";`,
-    "export function Home() { return <Text>{value()}</Text>; }",
+    "export function Home() { return <span>{value()}</span>; }",
   ].join("\n");
   const code = 'export function value(): string { return "PACKAGE"; }\n';
   const manifest = JSON.stringify({ name: "dep", type: "module", exports: { ".": "./index.ts" } });
@@ -199,7 +199,7 @@ test("a value import without a file in the output is an error on the import line
   config.compilerOptions.resolveJsonModule = true;
   write("app/tsconfig.json", JSON.stringify(config));
   const home = (line: string, use: string) => write("app/src/Home.tsx",
-    `import { Text } from "@plasma-media/kiln";\n${line}\nexport function Home() { return <Text>{${use}}</Text>; }\n`);
+    `\n${line}\nexport function Home() { return <span>{${use}}</span>; }\n`);
   for (const [line, use, reason] of [
     ['import data from "./data.json";', "data.name", /only \.ts, \.tsx/],
     ['import { native } from "./native";', "native()", /declaration file|external npm package/],
@@ -246,9 +246,9 @@ test("a .tsx without components imports the file its .ts code was written to", c
   write("app/src/tags.ts", 'export function tag(): string { return "TAG"; }\n');
   write("app/src/words.tsx", 'import { tag } from "./tags";\nexport function words(): string { return tag(); }\n');
   write("app/src/Home.tsx", [
-    'import { Text } from "@plasma-media/kiln";',
+    '',
     'import { words } from "./words";',
-    "export function Home() { return <Text>{words()}</Text>; }",
+    "export function Home() { return <span>{words()}</span>; }",
   ].join("\n"));
   for (const target of targets) {
     const built = run(target);
@@ -274,10 +274,10 @@ test("external modules of another platform's branch stay out of the build", cont
   const { run, write } = project(context);
   for (const name of ["Tv", "Web", "Both"]) {
     write(`lib/${name}.tsx`, [
-      'import { Box, Text } from "@plasma-media/kiln";',
+      '',
       `import { ${name.toLowerCase()} } from "./${name}Logic";`,
       `import styles from "@lib/${name}.module.css";`,
-      `export function ${name}() { return <Box class={styles.root}><Text>{${name.toLowerCase()}()}</Text></Box>; }`,
+      `export function ${name}() { return <div class={styles.root}><span>{${name.toLowerCase()}()}</span></div>; }`,
     ].join("\n"));
     write(`lib/${name}Logic.ts`,
       `export function ${name.toLowerCase()}(): string { return "${name.toUpperCase()}_CODE"; }\n`);
@@ -291,15 +291,17 @@ test("external modules of another platform's branch stay out of the build", cont
     "export function tvWords(): string { return tv() + spare(); }",
   ].join("\n"));
   write("lib/Words.ts", 'export function both(): string { return "KEPT_WORDS"; }\nexport function spare(): string { return "SPARE"; }\n');
+  write("app/src/row.module.css", ".row { display: flex; }\n");
   write("app/src/Home.tsx", [
-    'import { Box, Show, Text, usePlatform } from "@plasma-media/kiln";',
+    'import layout from "./row.module.css";',
+    'import { Show, usePlatform } from "@plasma-media/kiln";',
     'import { Tv } from "@lib/Tv";',
     'import { Web } from "@lib/Web";',
     'import { Both } from "@lib/Both";',
     'import { words, tvWords } from "./words";',
     "export function Home() {",
     '  const android = usePlatform() === "android";',
-    "  return <Box><Both /><Text>{words()}</Text><Show when={android} fallback={<Web />}><Tv /><Text>{tvWords()}</Text></Show></Box>;",
+    "  return <div class={layout.row}><Both /><span>{words()}</span><Show when={android} fallback={<Web />}><Tv /><span>{tvWords()}</span></Show></div>;",
     "}",
   ].join("\n"));
   for (const [target, platform, kept, gone] of [

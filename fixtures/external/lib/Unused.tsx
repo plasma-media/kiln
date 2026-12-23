@@ -1,5 +1,5 @@
-import { Box } from "@plasma-media/kiln";
+import styles from "./Unused.module.css";
 
 export function Unused() {
-  return <Box />;
+  return <div class={styles.row} />;
 }

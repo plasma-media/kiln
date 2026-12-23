@@ -1,6 +1,6 @@
 import { SymbolFlags, TypeFlags, type Checker, type Program, type Type, type TypeReference } from "tsrs/sync";
 import * as ast from "tsrs/ast";
-import { primitives, safeIdentifier, type Span } from "../ir/index.ts";
+import { htmlAttributes, htmlTags, primitives, removedPrimitives, safeIdentifier, tagAttributes, type Span } from "../ir/index.ts";
 import {
   lowerLogicFragments, type LogicDiagnostic, type LogicExpr, type LogicLowering,
   type LogicModule, type LogicParam, type LogicSourceInput, type LogicStmt, type LogicType,
@@ -13,10 +13,6 @@ import { isPackageFile } from "./project-files.ts";
 import type { HookProject } from "./hooks.ts";
 import { runSetupOnce } from "./setup-once.ts";
 
-export const primitiveTags = {
-  Box: "div", Text: "span", Image: "img", Button: "button", Input: "input",
-  Scroll: "div", VirtualList: "div", Overlay: "div", FocusGroup: "div",
-} as const;
 export const flowTags = ["Show", "Switch", "Match", "For", "Loading", "Errored"] as const;
 export const reactiveNames = ["createSignal", "createMemo", "untrack", "flush", "createEffect", "onCleanup", "omit", "merge",
   "createContext", "useContext"];
@@ -25,16 +21,23 @@ export const uiHookNames = [
   "useNavigate", "useGoBack", "useBackHandler", "useRouteParams", "useRouteContext", "logFrame", "useQueryClient",
   "usePlatform", "useTvMode", "useWindowClass", "setTvMode",
 ];
-const commonAttrs = ["id", "title", "class", "ref", "onFocus", "onBlur", "children"];
+const primitiveAttrs = ["id", "class", "aria-label", "ref", "onFocus", "onBlur", "children"];
 const attributes: Record<string, readonly string[]> = {
-  Box: [], Text: ["heading"], Image: ["src", "alt", "onLoad", "onError"], Button: ["disabled", "onClick"],
-  Input: ["value", "placeholder", "disabled", "onInput", "onSubmit"],
-  Scroll: ["direction"],
   VirtualList: ["items", "keyed", "contentType", "direction", "itemSize", "estimatedItemSize", "overscan", "prefetch", "anchorKey", "onAnchorChange", "onReachEnd", "onVisibleKeys", "fallback"],
-  Overlay: ["modal"],
   FocusGroup: ["kind", "targets", "left", "right", "up", "down", "entry", "initialFocus", "listId", "outerListId", "outerKey"],
   Show: ["when", "keyed", "fallback"], Switch: ["fallback"], Match: ["when"], For: ["each", "keyed", "fallback"],
   Loading: ["when", "keepPrevious", "fallback"], Errored: ["error", "onReset", "fallback"],
+};
+/** What to write instead of an attribute which the elements do not have. */
+const attributeHints: Record<string, string> = {
+  title: "Hint: a label is aria-label; visible text is a child.",
+  heading: "Hint: write <h1>…<h6>.",
+  direction: "Hint: write overflow-x: auto or overflow-y: auto in the class.",
+  modal: "Hint: a modal layer is <dialog> inside <Show>.",
+  open: "Hint: a <dialog> is open while it is rendered; wrap it in <Show>.",
+  style: "Hint: styles are CSS module classes.",
+  onclick: "Hint: onClick, on <button>.",
+  onClick: "Hint: only <button> takes onClick.",
 };
 
 export type UiDiagnosticCode = "K126" | "K127" | "K128" | "K201";
@@ -54,6 +57,10 @@ export type UiNode = { provided?: UiProvided[] } & (
   | { kind: "slot"; name: string; span: Span }
   | { kind: "callback"; parameters: LogicParam[]; setup: LogicStmt[]; body: UiNode; span: Span }
   | { kind: "tag"; name: string; category: "primitive" | "flow" | "component"; componentFile?: string;
+      /** The authored HTML tag; `name` is then the kind of the element. */
+      tag?: string;
+      /** Every variant of the parent is a block container: the element does not shrink, a button is as wide as its content. */
+      inBlock?: boolean;
       children: UiNode[]; attributes: Record<string, UiValue>; span: Span });
 export interface UiComponent {
   /** Контексты без значения по умолчанию, нужные компоненту и его хукам: имя и файл объявления. */
@@ -247,20 +254,26 @@ export function lowerUi(
     const tag = ast.isJsxElement(node) ? node.openingElement : node;
     const resolved = symbol(tag.tagName);
     if (resolved && project?.contexts.has(resolved.id)) return provider(tag, children, lowering, range);
-    const name = resolved?.name ?? original(tag.tagName);
-    const declaration = resolved?.declarations[0]?.resolve();
+    const intrinsic = ast.isIdentifier(tag.tagName) && /^[a-z]/.test(tag.tagName.text) ? tag.tagName.text : undefined;
+    const name = intrinsic ? htmlTags[intrinsic] ?? "Box" : resolved?.name ?? original(tag.tagName);
+    const declaration = intrinsic ? undefined : resolved?.declarations[0]?.resolve();
     const declaredFile = declaration?.getSourceFile().fileName;
-    const declaredPrimitive = declaredFile?.endsWith(".d.ts") && (primitives as readonly string[]).includes(name);
+    const fromKiln = declaredFile?.endsWith(".d.ts") && primitiveDeclaration(declaredFile);
+    const declaredPrimitive = fromKiln && (primitives as readonly string[]).includes(name);
     const declaredFlow = declaredFile?.endsWith(".d.ts") && (flowTags as readonly string[]).includes(name);
-    const category = declaredPrimitive ? "primitive" : declaredFlow ? "flow" : "component";
+    const category = intrinsic || declaredPrimitive ? "primitive" : declaredFlow ? "flow" : "component";
     const componentFile = category === "component" && declaredFile?.endsWith(".tsx") ? fileName(declaredFile) : undefined;
     const staticComponent = componentFile && declaration && (ast.isFunctionDeclaration(declaration) ||
       ast.isVariableDeclaration(declaration) && declaration.initializer &&
       (ast.isArrowFunction(declaration.initializer) || ast.isFunctionExpression(declaration.initializer)));
-    if (category === "component" && !staticComponent) {
-      report("K126", tag.tagName, "JSX tag must resolve to a primitive or a function component.");
+    if (intrinsic && !htmlTags[intrinsic]) {
+      report("K126", tag.tagName, `Unsupported tag <${intrinsic}>. Hint: the tags are ${Object.keys(htmlTags).join(", ")}.`);
+    } else if (category === "component" && !staticComponent) {
+      const removed = removedPrimitives[original(tag.tagName)];
+      report("K126", tag.tagName, "JSX tag must resolve to a primitive or a function component." +
+        (removed ? ` Hint: ${original(tag.tagName)} is gone, write ${removed}.` : ""));
     }
-    if (category !== "component") {
+    if (!intrinsic && category !== "component") {
       const rendered = `__kiln${name}`;
       edit(tag.tagName, rendered);
       if (ast.isJsxElement(node)) edit(node.closingElement.tagName, rendered);
@@ -277,12 +290,16 @@ export function lowerUi(
         report("K127", attr, "JSX spread needs a statically projected props object.");
         continue;
       }
-      const key = original(attr.name);
-      if (category !== "component" && !((attributes[name] ?? []).includes(key) ||
-          category === "primitive" && commonAttrs.includes(key))) {
-        report("K127", attr.name, `Unsupported attribute ${key} on ${name}.`);
+      const authored = original(attr.name);
+      const allowed = intrinsic ? [...htmlAttributes, ...tagAttributes[intrinsic] ?? []] as readonly string[]
+        : category === "primitive" ? [...primitiveAttrs, ...attributes[name] ?? []] : attributes[name] ?? [];
+      if (category !== "component" && !allowed.includes(authored)) {
+        const hint = attributeHints[authored];
+        report("K127", attr.name, `Unsupported attribute ${authored} on ${intrinsic ? `<${intrinsic}>` : name}.${hint ? ` ${hint}` : ""}`);
         continue;
       }
+      // The emitters name a label `title`.
+      const key = authored === "aria-label" && category === "primitive" ? "title" : authored;
       const init = attr.initializer;
       if (key === "children" && category !== "component") {
         if (init && ast.isJsxExpression(init) && init.expression) children.push(tree(init.expression, lowering));
@@ -301,6 +318,11 @@ export function lowerUi(
         key === "class" && category === "primitive" ? classes(init.expression, lowering) : value(init.expression, lowering, key);
       else if (jsx(init)) props[key] = { kind: "node", node: tree(init, lowering) };
     }
+    if (intrinsic) {
+      // What the tag itself says, for the emitters.
+      if (/^h[1-6]$/.test(intrinsic)) props.heading = { kind: "value", expression: { kind: "numberLiteral", value: Number(intrinsic[1]), type: { kind: "number" }, span: span(tag.tagName) } };
+      if (intrinsic === "dialog") props.modal = { kind: "value", expression: { kind: "booleanLiteral", value: true, type: { kind: "boolean" }, span: span(tag.tagName) } };
+    }
     if ((category === "flow" && name === "For") || (category === "primitive" && name === "VirtualList")) {
       const each = name === "VirtualList" ? props.items : props.each;
       const keyed = props.keyed;
@@ -310,7 +332,7 @@ export function lowerUi(
         checkStaticKeys(tag, each.expression, selector);
       }
     }
-    return { kind: "tag", name, category, componentFile, children, attributes: props, span: range };
+    return { kind: "tag", name, category, componentFile, ...(intrinsic ? { tag: intrinsic } : {}), children, attributes: props, span: range };
   }
 
   /** `<Ctx value={…}>`: дети остаются на своих местах и помечаются значением контекста. */

@@ -3,11 +3,11 @@
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "jsx": "preserve",
+    "jsx": "preserve", "jsxImportSource": "@plasma-media/kiln",
     "strict": true,
     "noEmit": true,
     "paths": {
-      "@plasma-media/kiln": ["../../../core/api/index.d.ts"],
+      "@plasma-media/kiln": ["../../../core/api/index.d.ts"], "@plasma-media/kiln/jsx-runtime": ["../../../core/api/jsx-runtime.d.ts"],
       "@plasma-media/kiln/prelude": ["../../../core/api/prelude.d.ts"]
     },
     "types": ["../../../core/api/prelude"]

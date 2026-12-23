@@ -1,5 +1,4 @@
-import { Button, FocusGroup, For, Show, Text, createEffect, createMemo, createSignal,
-  flush, merge, omit, onCleanup, untrack } from "@plasma-media/kiln";
+import { FocusGroup, For, Show, createEffect, createMemo, createSignal, flush, merge, omit, onCleanup, untrack } from "@plasma-media/kiln";
 
 import { pending } from "../model/pending";
 import styles from "./Trace.module.css";
@@ -33,14 +32,12 @@ export function Trace(props: TraceProps) {
     log("after", twice());
   };
   return <FocusGroup>
-    <Button id="advance" title={merged.label} onClick={advance}
-      onFocus={() => log("focus", 1)} onBlur={() => log("blur", 1)} />
-    <Button id="noise" title={merged.label} onClick={() => { setNoise(1); flush(); }}
-      onFocus={() => log("focus", 2)} onBlur={() => log("blur", 2)} />
-    <Button id="effect" title={merged.label} onClick={() => { setEffect(old => old + 1); flush(); }} />
-    <Button id="branch" title={merged.label} onClick={() => { setBranch(old => old + 1); flush(); }} />
-    <Button id="close" title={merged.label} onClick={() => { setBranch(0); flush(); }} />
-    <Button id="async" title={merged.label} onClick={async (signal: AbortSignal) => {
+    <button id="advance" onClick={advance} onFocus={() => log("focus", 1)} onBlur={() => log("blur", 1)}>{merged.label}</button>
+    <button id="noise" onClick={() => { setNoise(1); flush(); }} onFocus={() => log("focus", 2)} onBlur={() => log("blur", 2)}>{merged.label}</button>
+    <button id="effect" onClick={() => { setEffect(old => old + 1); flush(); }}>{merged.label}</button>
+    <button id="branch" onClick={() => { setBranch(old => old + 1); flush(); }}>{merged.label}</button>
+    <button id="close" onClick={() => { setBranch(0); flush(); }}>{merged.label}</button>
+    <button id="async" onClick={async (signal: AbortSignal) => {
       log("started", 0);
       try {
         await pending(signal);
@@ -48,7 +45,7 @@ export function Trace(props: TraceProps) {
       } finally {
         log("finished", 0);
       }
-    }} />
+    }}>{merged.label}</button>
     <Show when={branch()} keyed>{key => <TraceBranch {...branchProps} value={key} />}</Show>
     <For each={rows()} keyed={item => item}>
       {item => <TraceRow keyValue={item()} record={log} />}
@@ -60,15 +57,15 @@ export function TraceBranch(props: { record: TraceProps["record"]; value: number
   const log = props.record;
   const value = props.value;
   onCleanup(() => log("branch", value));
-  return <Text>{props.value}</Text>;
+  return <span>{props.value}</span>;
 }
 
 function TraceRow(props: { keyValue: number; record: TraceProps["record"] }) {
   const log = props.record;
   const [clicks, setClicks] = createSignal<number>(0);
-  return <Button id={String(props.keyValue)} class={styles.row} onClick={() => {
+  return <button id={String(props.keyValue)} class={styles.row} onClick={() => {
     setClicks(value => value + 1);
     flush();
     log("row", clicks());
-  }}><Text>{props.keyValue}</Text></Button>;
+  }}><span>{props.keyValue}</span></button>;
 }

@@ -1,37 +1,12 @@
 /// <reference path="./css.d.ts" />
 
 // === UI Primitives & Control Flow ===
+// Elements are HTML tags: their types are in jsx-runtime.d.ts.
 
 export interface Element { readonly __kilnElement?: never }
 export type Children = Element | string | number | boolean | null | undefined | readonly Children[];
 export type Class = string | Readonly<Record<string, boolean>> | readonly Class[];
 export interface ElementRef { focus(): void }
-export interface Common {
-  id?: string;
-  class?: Class;
-  title?: string;
-  ref?: (element: ElementRef) => void;
-  children?: Children;
-  onFocus?: () => void;
-  onBlur?: () => void;
-}
-export function Box(props: Common): Element;
-export function Text(props: Common & { heading?: 1 | 2 | 3 | 4 | 5 | 6 }): Element;
-export function Image(props: Omit<Common, "children"> & {
-  src: string;
-  alt?: string;
-  onLoad?: () => void;
-  onError?: () => void;
-}): Element;
-export function Button(props: Common & { disabled?: boolean; onClick?: (() => void) | ((signal: AbortSignal) => Promise<void>) }): Element;
-export function Input(props: Omit<Common, "children"> & {
-  value: string;
-  placeholder?: string;
-  disabled?: boolean;
-  onInput?: (value: string) => void;
-  onSubmit?: (value: string) => void;
-}): Element;
-export function Scroll(props: Common & { direction?: "horizontal" | "vertical" }): Element;
 export function VirtualList<T>(props: {
   id?: string;
   class?: Class;
@@ -50,8 +25,14 @@ export function VirtualList<T>(props: {
   fallback?: Children;
   children: (item: Accessor<T>, index: Accessor<number>) => Children;
 }): Element;
-export function Overlay(props: Common & { modal?: boolean }): Element;
-export function FocusGroup(props: Common & {
+export function FocusGroup(props: {
+  id?: string;
+  class?: Class;
+  "aria-label"?: string;
+  ref?: (element: ElementRef) => void;
+  children?: Children;
+  onFocus?: () => void;
+  onBlur?: () => void;
   kind?: "shelf" | "grid" | "rail" | "modal" | "anchor" | "spatial";
   targets?: readonly string[];
   left?: string;
@@ -315,12 +296,4 @@ export class QueryClient {
   getQueryData<T>(queryKey: KilnQueryKeyPart[]): T | null;
   setQueryData<T>(queryKey: KilnQueryKeyPart[], data: T): T;
   executeMutation<V, T>(options: KilnMutationOptions<V, T>, value: V): Promise<T>;
-}
-
-type KilnElement = Element;
-declare global {
-  namespace JSX {
-    interface Element extends KilnElement {}
-    interface ElementChildrenAttribute { children: {} }
-  }
 }

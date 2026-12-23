@@ -8,6 +8,10 @@
       "types": "./types.d.ts",
       "default": "./src/index.ts"
     },
+    "./jsx-runtime": {
+      "types": "./jsx-runtime.d.ts"
+    },
+    "./tsconfig": "./tsconfig.app.json",
     "./prelude": {
       "types": "./prelude.d.ts"
     },

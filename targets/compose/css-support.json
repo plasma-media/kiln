@@ -69,6 +69,8 @@
  "opacity": "graphicsLayer",
  "outline": "draw",
  "overflow": "modifier",
+ "overflow-x": "scroll",
+ "overflow-y": "scroll",
  "overflow-wrap": "text style",
  "padding": "flex-Layout",
  "padding-bottom": "flex-Layout",

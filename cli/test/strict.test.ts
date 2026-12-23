@@ -16,7 +16,7 @@ function project(context: TestContext) {
   return (css: string, body: string, code: string, extra = "") => {
     writeFileSync(join(root, "src/screens/Home.module.css"), css.includes(".b ") ? css : `${css} .b { opacity: 1 }`);
     writeFileSync(join(root, "src/screens/Home.tsx"), [
-      `import { Box, Button, For, Show, Text, type Children, type Element } from "@plasma-media/kiln";`,
+      `import { For, Show, type Children, type Element } from "@plasma-media/kiln";`,
       `import s from "./Home.module.css";`,
       extra,
       `export function Home(props: { on: boolean; rows: string[] }) {`,
@@ -31,7 +31,7 @@ function project(context: TestContext) {
   };
 }
 
-const toggled = `<Box class={[s.a, { [s.b]: props.on }]} />`;
+const toggled = `<div class={[s.a, { [s.b]: props.on }]} />`;
 
 test("KCSS0022: motion a browser shows and Compose would skip", context => {
   const run = project(context);
@@ -65,17 +65,17 @@ test("KCSS0023: position changes where the element cannot leave the flow", conte
   const run = project(context);
   const css = ".w { position: relative } .a { width: 1px } .b { position: absolute }";
   const errors = (body: string, extra = "", sheet = css) => run(sheet, body, "KCSS0023", extra).length;
-  const item = `<Box class={[s.a, { [s.b]: props.on }]} />`;
-  assert.equal(errors(`<Box class={s.w}>${item}</Box>`), 0);
-  assert.equal(errors(`<Box class={s.w}><For each={props.rows}>{(row) => <Box id={row} class={[s.a, { [s.b]: props.on }]} />}</For></Box>`), 1);
-  assert.equal(errors(`<Box class={s.w}><Show when={props.on}>${item}</Show></Box>`), 1);
-  const part = `function Part(props: { on: boolean }) { return <Box class={[s.a, { [s.b]: props.on }]} />; }`;
-  assert.equal(errors(`<Box class={s.w}><Part on={props.on} /></Box>`, part), 1);
+  const item = `<div class={[s.a, { [s.b]: props.on }]} />`;
+  assert.equal(errors(`<div class={s.w}>${item}</div>`), 0);
+  assert.equal(errors(`<div class={s.w}><For each={props.rows}>{(row) => <div id={row} class={[s.a, { [s.b]: props.on }]} />}</For></div>`), 1);
+  assert.equal(errors(`<div class={s.w}><Show when={props.on}>${item}</Show></div>`), 1);
+  const part = `function Part(props: { on: boolean }) { return <div class={[s.a, { [s.b]: props.on }]} />; }`;
+  assert.equal(errors(`<div class={s.w}><Part on={props.on} /></div>`, part), 1);
   const media = ".w { position: relative } .a { width: 1px } @media (min-width: 600px) { .a { position: absolute } }";
-  const wide = `function Part() { return <Box class={s.a} />; }`;
-  assert.equal(errors(`<Box class={s.w}><Part /></Box>`, wide, media), 0);
-  assert.equal(errors(`<Box class={s.w}><Show when={props.on}><Box class={s.a} /></Show></Box>`, "", media), 0);
-  assert.equal(errors(`<Box class={s.w}><For each={props.rows}>{(row) => <Box id={row} class={s.a} />}</For></Box>`, "", media), 1);
+  const wide = `function Part() { return <div class={s.a} />; }`;
+  assert.equal(errors(`<div class={s.w}><Part /></div>`, wide, media), 0);
+  assert.equal(errors(`<div class={s.w}><Show when={props.on}><div class={s.a} /></Show></div>`, "", media), 0);
+  assert.equal(errors(`<div class={s.w}><For each={props.rows}>{(row) => <div id={row} class={s.a} />}</For></div>`, "", media), 1);
 });
 
 test("KCSS0024 and KCSS0025: values Compose cannot repeat", context => {
@@ -83,7 +83,7 @@ test("KCSS0024 and KCSS0025: values Compose cannot repeat", context => {
   assert.deepEqual(run(".a { visibility: visible }", toggled, "KCSS0024"), [{ property: "visibility", value: "visible" }]);
   // A plain element takes no pointer input anyway; over a control the declaration would be lost.
   assert.deepEqual(run(".a { pointer-events: none }", toggled, "KCSS0024"), []);
-  assert.deepEqual(run(".a { pointer-events: none }", `<Box class={s.a}><Button id="x" onClick={() => {}} /></Box>`,
+  assert.deepEqual(run(".a { pointer-events: none }", `<div class={s.a}><button id="x" onClick={() => {}} /></div>`,
     "KCSS0024"), [{ property: "pointer-events", value: "none" }]);
   assert.deepEqual(run(".a { width: inherit }", toggled, "KCSS0025"), [{ property: "width" }]);
   assert.deepEqual(run(".a { color: inherit; visibility: hidden }", toggled, "KCSS0025"), []);
@@ -91,14 +91,14 @@ test("KCSS0024 and KCSS0025: values Compose cannot repeat", context => {
 
 test("KLOG0025: markup passed to a component in a property other than children", context => {
   const run = project(context);
-  const card = (type: string) => `function Page(props: { ${type} }) { return <Box />; }`;
+  const card = (type: string) => `function Page(props: { ${type} }) { return <div />; }`;
   const found = (extra: string, body: string) => run(".a { opacity: 1 }", body, "KLOG0025", extra)
     .map(message => /^Property (\w+) /.exec(String(message))?.[1]).sort();
   // Both the declaration and the place of the call.
-  assert.deepEqual(found(card("tv: Element; touch?: Element"), `<Page tv={<Box />} />`), ["touch", "tv", "tv"]);
+  assert.deepEqual(found(card("tv: Element; touch?: Element"), `<Page tv={<div />} />`), ["touch", "tv", "tv"]);
   assert.deepEqual(found(card("tv: Children"), `<Page tv="a" />`), ["tv"]);
-  assert.deepEqual(found(card("row: (item: string) => Element"), `<Box />`), ["row"]);
-  assert.deepEqual(found(card("slot: unknown"), `<Page slot={<Box />} />`), ["slot"]);
+  assert.deepEqual(found(card("row: (item: string) => Element"), `<div />`), ["row"]);
+  assert.deepEqual(found(card("slot: unknown"), `<Page slot={<div />} />`), ["slot"]);
   // `children` and the built-in `fallback` keep working.
-  assert.deepEqual(found(card("children?: Children"), `<Page><Show when={props.on} fallback={<Box />}><Box /></Show></Page>`), []);
+  assert.deepEqual(found(card("children?: Children"), `<Page><Show when={props.on} fallback={<div />}><div /></Show></Page>`), []);
 });

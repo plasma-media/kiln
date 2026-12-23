@@ -128,9 +128,9 @@ try {
   assert.deepEqual((await entries()).map(([name]) => name).filter(
     name => ["started", "finished", "completed"].includes(name)), ["started", "finished"]);
   const compiled = await vite.transformRequest("/build/kiln/dom/dom/ui/screens/Home.tsx");
-  assert.ok(compiled?.map?.sourcesContent?.some(source => source?.includes("/* Ё😀 */ return <Box")));
+  assert.ok(compiled?.map?.sourcesContent?.some(source => source?.includes("/* Ё😀 */ return <div")));
   const map = new SourceMap({ ...compiled.map, sourceRoot: "" });
-  const authored = compiled.map.sourcesContent.find(source => source?.includes("/* Ё😀 */ return <Box"));
+  const authored = compiled.map.sourcesContent.find(source => source?.includes("/* Ё😀 */ return <div"));
   const sourceLines = authored.split("\n");
   const sourceRow = sourceLines.findIndex(line => line.includes("Ё😀"));
   const sourceColumns = new Set([...sourceLines[sourceRow].matchAll(/props\.label/g)].map(match => match.index));

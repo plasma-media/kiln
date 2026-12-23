@@ -1,0 +1,103 @@
+# Сдача KILN-26, часть А: теги веба вместо примитивов
+
+Часть Б (oxlint, oxfmt, Stylelint) — отдельными коммитами после этого отчёта.
+
+## Приёмка
+
+| Пункт | Свидетельство |
+| --- | --- |
+| Теги вместо старых имён, без псевдонимов | Каталог тегов и атрибутов — `core/ir/index.ts:7-31`. Незнакомый тег и атрибут — `K126` с подсказкой (`core/parse/ui.ts:270-300`), импорт старого имени — `KFR0006` с заменой (`core/parse/index.ts:790-803`). Свой компонент `Box` разрешён. Тесты `cli/test/tags.test.ts` |
+| Типы JSX без глобального `JSX` | `core/api/jsx-runtime.d.ts` (только типы), `@plasma-media/kiln/jsx-runtime`, `jsxImportSource`. `tsrs` 7.1.0 это поддерживает: незнакомый тег — `TS2339`, незнакомый атрибут — `TS2322`, конфликтующий глобальный `JSX` не мешает (тест `types: …` в `tags.test.ts`) |
+| Готовый `tsconfig` | `cli/tsconfig.app.json`, экспорт `@plasma-media/kiln/tsconfig`; тот же тест собирает проект из одного `extends` с CSS-модулем |
+| Плагин Vite | Не менялся |
+| Блок без `display` | `core/parse/elements.ts:126-240` (`KCSS0027`), колонка в Compose — `targets/compose/emit/styles/styles.ts`, ширина по содержимому у `button`/`img`/`input` — `emit/styles/variants.ts:281` |
+| `p`, `h1`…`h6` | Отступы и кегль браузера обнулены (`targets/web/emit/ui.ts:236`), правило записано в `docs/dev/ui.md`, «Блок» |
+| `button` | Решение: flex-контейнер, дети в строку, растянуты, прижаты к началу; в блоке ширина по содержимому. Chromium: кнопка с `display: flex` в блоке шириной 300 px имеет 16.9 px. `docs/dev/ui.md`, «Кнопка» |
+| Прокрутка | `core/parse/elements.ts:72-100`, `KCSS0026`: две оси, условие, `@media`, `overflow` вместе с осью, не `div`. `scroll-snap-*`, `scroll-padding`, `scroll-behavior` на таком `div` (`cli/test/scroll-snap.test.ts`, `conformance/scroll.mjs`) |
+| `dialog` | Внутри компилятора — прежний `Overlay modal`; `showModal()` нет. Chromium: `<dialog open>` и `div` с `position: absolute` дают одинаковые пиксели и прямоугольники (без фона и с фоном), стили браузера сняты |
+| `onInput` | Без изменений, строка |
+| Веб без обёрток | Теги печатаются как есть с `data-kiln-ui`; компонентами остались `button`, `input` и прокручиваемый элемент (`targets/web/emit/ui.ts:89-130`) |
+| Экраны переписаны скриптом | `tools/migrate-tags.mjs` выполнен и удалён |
+
+## Дефекты, найденные по пути
+
+- **Фрагмент внутри элемента ломал веб-сборку.** Solid 2 не принимает `<div><>…</></div>`: раньше родителем был компонент. Эмиттер разворачивает фрагменты, стоящие между тегами (`targets/web/emit/ui.ts:119`); отсечение чужой платформы больше не добавляет `<>…</>` в позиции ребёнка (`core/target/platform.ts:366`).
+- **Сообщения об элементах внутри прокрутки** называли внутренний вид (`<Box>`), теперь тег.
+
+## Что изменилось в поведении и ожиданиях тестов
+
+- Подпись кнопки из `title` стала её содержимым: в Compose пропал дубль `contentDescription`, `title =` у `kilnButton` не печатается, значение читается в `BasicText` напрямую. Проверки, читавшие `title`/`contentDescription` (`behaviour.mjs`, `CompiledVariantsStateTest`), переведены на `textContent` и `aria-label`.
+- `aria-label` на кнопке без содержимого не рисует текст: видимый текст — только дети.
+- Тестовые CSS и генераторы `conformance` полагались на то, что `Box` — flex-строка: им добавлен `display: flex` (в генераторах — класс `.kbox` первым в листе, тот же сброс, что в Chromium-эталоне). Прокручиваемым элементам добавлен `overflow-x`/`-y: auto`.
+- `variants.golden.json` только дополнен (два новых кейса `css-overflow-x-auto`, `css-overflow-y-auto`), прежние значения не менялись.
+- Каталог CSS: `overflow-x`, `overflow-y` (значение `auto`), фикстура `spec/css/fixtures/overflow-axis.*`, строки в `docs/research/css-catalog-2026-12.md` (их требует `check-spec.py`).
+
+## Вид до и после
+
+- Снимок вывода против `base26.json`: 447 записей, ошибок сборки 0, отличаются 179. Kotlin изменился только там, где была `title`-кнопка (прототипы `kiln-home`, `kiln-plasma`, `fixtures/basic`); остальное — карты исходников, IR, CSS IR, номера строк в предупреждениях и веб-вывод (прямые теги, новый `ui-defaults.css`).
+- Chromium, 10 экранов до и после (снято после переписывания экранов, до правок отсечения платформ и фрагментов): все PNG побайтно равны. Геометрия DOM отличается в одном месте — `Controls` из `fixtures/basic`: `span` в прокрутке стали flex-элементами (высота 17 → 22 px, не видно). Прежняя прокрутка в вебе не была flex-контейнером, а в Compose была.
+
+## Мутации
+
+Каждая ловится (`tags`, `scroll-snap`, `compose-overflow`, `ui`):
+
+| Мутация | Падает |
+| --- | --- |
+| Свойства flex на блоке не проверяются | `a block container: …` |
+| Строчные дети не проверяются | `a block container: …` |
+| Схлопывание `margin` не проверяется | `a block container: …` |
+| Две оси принимаются | `overflow: auto along one axis …` |
+| Прокрутка по условию принимается | `overflow: auto along one axis …` |
+| Ось перепутана (обе цели) | `UI golden …`, `compose-overflow` |
+| Compose: блок — строка | `a button without width …` |
+| Compose: кнопка в блоке растянута | `a button without width …` |
+| DOM: `dialog` без `open` | `the web target prints the tags …` |
+| DOM: фрагмент не разворачивается | `a fragment written between the tags …`, `UI golden …` |
+
+## Прогоны
+
+`K=$PWD bash .orchestration/checks.sh` на финальном состоянии:
+
+```
+install exit=0 0s
+typecheck exit=0 1s
+plasma exit=0 40s
+rt-logic exit=0 53s
+nodetest exit=0 55s
+h-golden exit=0 4s
+h-variants exit=0 77s
+rt-compose exit=0 83s
+h-focus exit=0 1s
+h-contracts exit=0 3s
+gplugin exit=0 4s
+androidapp exit=0 29s
+kilnhome exit=0 9s
+testdiff exit=0 30s
+h-ui exit=0 130s
+h-scenario exit=0 3s
+webapp exit=0 1s
+why-ts exit=0 0s
+why-lcss exit=0 0s
+spec exit=0 0s
+privacy exit=0 0s
+ALLDONE
+```
+
+Первый полный прогон дал два падения: `rt-compose` (`hooks-project`: у `position: absolute` не было родителя с `position: relative`) и `h-ui` (проверка читала `title` кнопки; `plasma-row` один раз показал «not monotonic» и дважды прошёл отдельно — похоже на флак под нагрузкой, причина не установлена). Первые два исправлены.
+
+`pnpm test`: 312/312 после переезда тестов; новые тесты — `cli/test/tags.test.ts`.
+
+Версии: Node 26.15.0, pnpm 12.5.1, `tsrs` 7.1.0, `@solidjs/compiler` 2.0.5. Изменено 135 файлов, новые — `git show --stat`.
+
+## Не проверено
+
+- Физические ТВ и эмулятор не трогались; Compose проверен Robolectric.
+- Редактор (VS Code, JetBrains) руками не открывался: проверен тот же чекер из командной строки.
+- Фокус внутри `dialog`, «Назад» и возврат фокуса отдельно не перепроверялись: код тот же, что у `Overlay modal`, покрыт прежними тестами. В вебе у `Overlay modal` и раньше не было своей ловушки фокуса.
+- Ширина кнопки в блоке сверена с Chromium отдельным замером, а пары Chromium/Robolectric для блочной раскладки в `variants.cases.mjs` нет.
+
+## Риски и вопросы
+
+- Правило про `button`/`img`/`input` без `width` строгое: кнопка корнем компонента в блоке — ошибка, нужен `display: flex` у родителя.
+- Русский текст `KCSS0026`/`KCSS0027` содержит английскую причину.
+- Библиотеке вне папки приложения (`fixtures/external/lib`) при сборке прямо из репозитория не видны ни `@plasma-media/kiln`, ни `jsx-runtime`: пакет должен резолвиться из её папки, как и раньше.

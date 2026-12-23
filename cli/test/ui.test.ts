@@ -66,12 +66,12 @@ for (const eol of ["\n", "\r\n"]) test(`UI maps authored UTF-16 spans with ${eol
 test("diagnoses dialect boundaries and duplicate static keys at authored positions", context => {
   const { source, config, out } = prepare(context);
   const text = [
-    'import { Box, For } from "@plasma-media/kiln";',
+    'import { For } from "@plasma-media/kiln";',
     'import { Label } from "./Label";',
     'export function Bad() {',
     '  const Dynamic = Box;',
     '  Label({ label: "" });',
-    '  return <><Dynamic /><Box missing /><For each={[1, 1]} keyed={item => item}>{item => <Box title={String(item())} />}</For></>;',
+    '  return <><Dynamic /><div missing /><For each={[1, 1]} keyed={item => item}>{item => <div aria-label={String(item())} />}</For></>;',
     '}',
   ].join("\n");
   writeFileSync(source, text);
@@ -86,7 +86,7 @@ test("diagnoses dialect boundaries and duplicate static keys at authored positio
 test("KILN-08a-R1 regressions: F2 conditional onCleanup, F4 multiline span, F5 nullable merge, F6 For without selector, F7 primitives, F8 same-file component", context => {
   const { source, config, out } = prepare(context);
 
-  // F4: multiline nested expression pending(signal) in Trace.tsx maps to line 46, not outer lambda line 43.
+  // F4: multiline nested expression pending(signal) in Trace.tsx maps to line 43, not outer lambda line 40.
   const baseBuild = build({ config, target: "compose", out });
   assert.deepEqual(baseBuild.diagnostics, []);
   const traceKtPath = join(out, "compose/m_screens/m_Trace_2e_tsx/Screen_Trace.kt");
@@ -97,14 +97,14 @@ test("KILN-08a-R1 regressions: F2 conditional onCleanup, F4 multiline span, F5 n
   const pendingCol = traceLines[pendingRow].indexOf("pending(signal)");
   const mappedPending = lookupKotlinLocation(traceMap, pendingRow + 1, pendingCol + 1);
   assert.equal(mappedPending?.file, "screens/Trace.tsx");
-  assert.equal(mappedPending?.line, 46);
+  assert.equal(mappedPending?.line, 43);
 
   // F2: conditional onCleanup in component body wraps setup with kilnUiOwner().withActive.
   writeFileSync(source, [
-    'import { Box, onCleanup } from "@plasma-media/kiln";',
+    'import { onCleanup } from "@plasma-media/kiln";',
     'export function Home(props: { active: boolean }) {',
     '  if (props.active) { onCleanup(() => {}); }',
-    '  return <Box />;',
+    '  return <div />;',
     '}',
   ].join("\n"));
   const f2 = build({ config, target: "compose", out });
@@ -115,10 +115,10 @@ test("KILN-08a-R1 regressions: F2 conditional onCleanup, F4 multiline span, F5 n
 
   // F5: merge default on nullable prop is rejected with KLOG0019 and ?? hint.
   writeFileSync(source, [
-    'import { Box, merge } from "@plasma-media/kiln";',
+    'import { merge } from "@plasma-media/kiln";',
     'export function Home(props: { label?: string | null }) {',
     '  const m = merge({ label: "fallback" }, props);',
-    '  return <Box title={m.label ?? ""} />;',
+    '  return <div aria-label={m.label ?? ""} />;',
     '}',
   ].join("\n"));
   const f5 = build({ config, target: "compose", out });
@@ -128,9 +128,9 @@ test("KILN-08a-R1 regressions: F2 conditional onCleanup, F4 multiline span, F5 n
 
   // F6: static duplicate keys in <For> without selector and with keyed={true} both emit K201.
   writeFileSync(source, [
-    'import { For, Text } from "@plasma-media/kiln";',
+    'import { For } from "@plasma-media/kiln";',
     'export function Home() {',
-    '  return <><For each={[1, 1]}>{item => <Text>{item}</Text>}</For><For each={[2, 2]} keyed={true}>{item => <Text>{item}</Text>}</For></>;',
+    '  return <><For each={[1, 1]}>{item => <span>{item}</span>}</For><For each={[2, 2]} keyed={true}>{item => <span>{item}</span>}</For></>;',
     '}',
   ].join("\n"));
   const f6 = build({ config, target: "compose", out });
@@ -138,19 +138,19 @@ test("KILN-08a-R1 regressions: F2 conditional onCleanup, F4 multiline span, F5 n
 
   // F7: narrowed Class and For.each reject false via tsrs; explicit children prop compiles cleanly.
   writeFileSync(source, [
-    'import { Box } from "@plasma-media/kiln";',
+    '',
     'import styles from "./Home.module.css";',
     'export function Home() {',
-    '  return <Box class={[styles.root]} children={<Box />} />;',
+    '  return <div class={[styles.root]} children={<div />} />;',
     '}',
   ].join("\n"));
   const f7Ok = build({ config, target: "compose", out });
   assert.deepEqual(f7Ok.diagnostics, []);
 
   writeFileSync(source, [
-    'import { For, Text } from "@plasma-media/kiln";',
+    'import { For } from "@plasma-media/kiln";',
     'export function Home() {',
-    '  return <For each={false as any} keyed={(item: number) => item}>{item => <Text>{item()}</Text>}</For>;',
+    '  return <For each={false as any} keyed={(item: number) => item}>{item => <span>{item()}</span>}</For>;',
     '}',
   ].join("\n"));
   const f7For = build({ config, target: "compose", out });
@@ -158,11 +158,11 @@ test("KILN-08a-R1 regressions: F2 conditional onCleanup, F4 multiline span, F5 n
 
   // F8: calling same-file component as plain function emits K128.
   writeFileSync(source, [
-    'import { Box } from "@plasma-media/kiln";',
-    'function Sub(props: { label: string }) { return <Box title={props.label} />; }',
+    '',
+    'function Sub(props: { label: string }) { return <div aria-label={props.label} />; }',
     'export function Home() {',
     '  Sub({ label: "x" });',
-    '  return <Box />;',
+    '  return <div />;',
     '}',
   ].join("\n"));
   const f8 = build({ config, target: "compose", out });
@@ -199,10 +199,10 @@ test("Image primitive compiles onLoad and onError for both Compose and DOM", con
   const { config, out } = prepare(context);
   const screenPath = join(out, "../inputs/src/screens/ImageCard.tsx");
   writeFileSync(screenPath, `
-import { Image, createSignal } from "@plasma-media/kiln";
+import { createSignal } from "@plasma-media/kiln";
 export function ImageCard(props: { url: string; alt: string }) {
   const [loaded, setLoaded] = createSignal(false);
-  return <Image src={props.url} alt={loaded() ? props.alt : ""} onLoad={() => setLoaded(true)} onError={() => setLoaded(false)} />;
+  return <img src={props.url} alt={loaded() ? props.alt : ""} onLoad={() => setLoaded(true)} onError={() => setLoaded(false)} />;
 }
 `);
   for (const target of ["compose", "dom"] as const) {
@@ -217,7 +217,7 @@ export function ImageCard(props: { url: string; alt: string }) {
       assert.match(code, /onError =/);
       assert.doesNotMatch(code, /kilnUiNode|LayoutNode|KilnUiRule/);
     } else {
-      assert.match(code, /<__kilnImage/);
+      assert.match(code, /<img data-kiln-ui=""/);
       assert.match(code, /onLoad=/);
       assert.match(code, /onError=/);
     }
@@ -228,9 +228,9 @@ test("KLOG0022 rejects async work in focus/lifecycle handlers and createEffect, 
   const { source, config, out } = prepare(context);
   // onFocus with an async handler is rejected with KLOG0022.
   writeFileSync(source, [
-    'import { Box, Button } from "@plasma-media/kiln";',
+    '',
     'export function Home() {',
-    '  return <Box title={"t"}><Button title={"t"} onFocus={async () => { }} /></Box>;',
+    '  return <div aria-label={"t"}><button onFocus={async () => { }}>{"t"}</button></div>;',
     '}',
   ].join("\n"));
   const focus = build({ config, target: "compose", out });
@@ -240,10 +240,10 @@ test("KLOG0022 rejects async work in focus/lifecycle handlers and createEffect, 
 
   // onClick keeps compiling with an async handler (no KLOG0022).
   writeFileSync(source, [
-    'import { Box, Button } from "@plasma-media/kiln";',
+    '',
     'async function load(): Promise<string> { return "x"; }',
     'export function Home() {',
-    '  return <Box title={"t"}><Button title={"t"} onClick={async () => { await load(); }} /></Box>;',
+    '  return <div aria-label={"t"}><button onClick={async () => { await load(); }}>{"t"}</button></div>;',
     '}',
   ].join("\n"));
   const click = build({ config, target: "compose", out });
@@ -251,11 +251,11 @@ test("KLOG0022 rejects async work in focus/lifecycle handlers and createEffect, 
 
   // createEffect with an async apply is rejected with KLOG0022.
   writeFileSync(source, [
-    'import { Box, createEffect } from "@plasma-media/kiln";',
+    'import { createEffect } from "@plasma-media/kiln";',
     'async function load(): Promise<string> { return "x"; }',
     'export function Home() {',
     '  createEffect(() => 1, async (v) => { await load(); });',
-    '  return <Box title={"t"} />;',
+    '  return <div aria-label={"t"} />;',
     '}',
   ].join("\n"));
   const effect = build({ config, target: "compose", out });
@@ -269,10 +269,10 @@ test("KLOG0022 rejects async work in focus/lifecycle handlers and createEffect, 
 test("KLOG0022 detects onFocus={asyncFnRef} (ссылка на async-функцию)", context => {
   const { source, config, out } = prepare(context);
   writeFileSync(source, [
-    'import { Box, Button } from "@plasma-media/kiln";',
+    '',
     'async function load(): Promise<string> { return "x"; }',
     'export function Home() {',
-    '  return <Box title={"t"}><Button title={"t"} onFocus={load} /></Box>;',
+    '  return <div aria-label={"t"}><button onFocus={load}>{"t"}</button></div>;',
     '}',
   ].join("\n"));
   const res = build({ config, target: "compose", out });
@@ -284,10 +284,10 @@ test("KLOG0022 detects onFocus={asyncFnRef} (ссылка на async-функц�
 test("KLOG0022 detects call typed Promise<T> | undefined", context => {
   const { source, config, out } = prepare(context);
   writeFileSync(source, [
-    'import { Box, Button } from "@plasma-media/kiln";',
+    '',
     'function maybeLoad(): Promise<string> | undefined { return undefined; }',
     'export function Home() {',
-    '  return <Box title={"t"}><Button title={"t"} onFocus={() => { maybeLoad(); }} /></Box>;',
+    '  return <div aria-label={"t"}><button onFocus={() => { maybeLoad(); }}>{"t"}</button></div>;',
     '}',
   ].join("\n"));
   const res = build({ config, target: "compose", out });
@@ -298,9 +298,9 @@ test("KLOG0022 detects call typed Promise<T> | undefined", context => {
 test("KLOG0022 does not false-positive on async declaration that is never called", context => {
   const { source, config, out } = prepare(context);
   writeFileSync(source, [
-    'import { Box, Button } from "@plasma-media/kiln";',
+    '',
     'export function Home() {',
-    '  return <Box title={"t"}><Button title={"t"} onFocus={() => { const f = async () => {}; }} /></Box>;',
+    '  return <div aria-label={"t"}><button onFocus={() => { const f = async () => {}; }}>{"t"}</button></div>;',
     '}',
   ].join("\n"));
   const res = build({ config, target: "compose", out });
@@ -312,11 +312,11 @@ test("timer component emits clearAll-on-unmount cleanup for DOM", context => {
   const { source, config, out } = prepare(context);
   writeFileSync(source, [
     'import type { HomeProps as Props } from "@model/types";',
-    'import { Box, Button } from "@plasma-media/kiln";',
+    '',
     'export function Home(props: Props) {',
     '  const id = setTimeout(() => {}, 700);',
     '  clearTimeout(id);',
-    '  return <Box title={props.label}><Button title={props.label} /></Box>;',
+    '  return <div aria-label={props.label}><button>{props.label}</button></div>;',
     '}',
   ].join("\n"));
   const res = build({ config, target: "dom", out });
@@ -330,7 +330,7 @@ test("diagnoses deprecated internal Kiln imports with KFR0006 and hint", context
   const { source, config, out } = prepare(context);
   writeFileSync(source, [
     'import { Box } from "@plasma-media/kiln-primitives";',
-    'export function Home() { return <Box />; }',
+    'export function Home() { return <div />; }',
   ].join("\n"));
   const uiRes = build({ config, target: "compose", out });
   const kfr = uiRes.diagnostics.filter(d => d.code === "KFR0006");

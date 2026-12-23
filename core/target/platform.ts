@@ -34,6 +34,8 @@ class Folder {
   private readonly source: string;
   /** Литералы, выведенные из платформы: только такие условия сворачиваются. */
   private readonly derived = new WeakSet<object>();
+  /** Nodes written between the tags of another one, where `{…}` is enough and a fragment is not allowed. */
+  private readonly jsxChildren = new WeakSet<UiNode>();
   private readonly constants = new Map<number, Value>();
   /** Начала выражений-операторов блока: там «(» без «;» склеилось бы с предыдущей строкой. */
   private readonly statementStarts = new Set<number>();
@@ -301,6 +303,7 @@ class Folder {
   }
 
   node(node: UiNode): UiNode {
+    if (node.kind === "tag" || node.kind === "fragment") node.children.forEach(child => this.jsxChildren.add(child));
     switch (node.kind) {
       case "fragment": return { ...node, children: node.children.map(child => this.node(child)) };
       case "value": return { ...node, expression: this.expr(node.expression) };
@@ -360,15 +363,16 @@ class Folder {
       return { kind: "fragment", children: rest.children.map(child => this.node(child)), span: node.span };
     }
     const fallback = node.attributes.fallback;
+    const inside = this.jsxChildren.has(node);
     if (!fallback || fallback.kind === "classes") {
-      this.replace(node.span.start, node.span.end, "<></>");
+      this.replace(node.span.start, node.span.end, inside ? "{null}" : "<></>");
       return { kind: "fragment", children: [], span: node.span };
     }
     const span = fallback.kind === "node" ? fallback.node.span : fallback.expression.span;
     const out: UiNode = fallback.kind === "node" ? this.node(fallback.node)
       : { kind: "value", expression: this.expr(fallback.expression), span };
-    this.replace(node.span.start, span.start, "<>{");
-    this.replace(span.end, node.span.end, "}</>");
+    this.replace(node.span.start, span.start, inside ? "{" : "<>{");
+    this.replace(span.end, node.span.end, inside ? "}" : "}</>");
     return out;
   }
 

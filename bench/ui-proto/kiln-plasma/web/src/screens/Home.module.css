@@ -1,4 +1,5 @@
 .root {
+  display: flex;
   position: relative;
   width: 960px;
   height: 540px;
@@ -7,6 +8,7 @@
 }
 
 .heroBackdrop {
+  display: flex;
   position: absolute;
   left: 0;
   top: 0;
@@ -41,6 +43,7 @@
 }
 
 .scrimLeft {
+  display: flex;
   position: absolute;
   left: 0;
   top: 0;
@@ -56,6 +59,7 @@
 }
 
 .scrimBottom {
+  display: flex;
   position: absolute;
   left: 0;
   top: 180px;
@@ -74,6 +78,7 @@
 }
 
 .heroText {
+  display: flex;
   position: absolute;
   left: 112px;
   top: 64px;
@@ -94,6 +99,7 @@
 }
 
 .heroMeta {
+  display: flex;
   margin-top: 12px;
   align-items: center;
   column-gap: 12px;
@@ -117,6 +123,7 @@
 }
 
 .badge {
+  display: flex;
   height: 20px;
   border-radius: 5px;
   overflow: hidden;
@@ -124,6 +131,7 @@
 }
 
 .badgeSource {
+  display: flex;
   height: 20px;
   background-color: #01b4e4;
   padding-left: 6px;
@@ -140,6 +148,7 @@
 }
 
 .badgeValue {
+  display: flex;
   height: 20px;
   background-color: #0a0a0f1f;
   padding-left: 6px;
@@ -168,6 +177,7 @@
 }
 
 .rowBlock {
+  display: flex;
   scroll-snap-align: start;
   width: 960px;
   height: 216px;
@@ -214,6 +224,7 @@
 }
 
 .poster {
+  display: flex;
   position: relative;
   width: 112px;
   height: 168px;
@@ -246,6 +257,7 @@
 }
 
 .cardOpenLayer {
+  display: flex;
   position: absolute;
   inset: 0;
   opacity: 0;
@@ -265,6 +277,7 @@
 }
 
 .cardScrim {
+  display: flex;
   position: absolute;
   inset: 0;
   background-image: linear-gradient(
@@ -276,6 +289,7 @@
 }
 
 .cardCaption {
+  display: flex;
   position: absolute;
   left: 12px;
   bottom: 12px;
@@ -296,11 +310,13 @@
 }
 
 .cardBadge {
+  display: flex;
   margin-top: 4px;
   align-self: flex-start;
 }
 
 .menu {
+  display: flex;
   position: absolute;
   left: 0;
   top: 0;
@@ -357,6 +373,7 @@
 }
 
 .skeletonScreen {
+  display: flex;
   position: absolute;
   inset: 0;
   width: 960px;
@@ -365,6 +382,7 @@
 }
 
 .skeletonHero {
+  display: flex;
   position: absolute;
   left: 112px;
   top: 64px;
@@ -375,6 +393,7 @@
 }
 
 .skeletonRows {
+  display: flex;
   position: absolute;
   left: 107px;
   top: 300px;
@@ -383,11 +402,13 @@
 }
 
 .skeletonRow {
+  display: flex;
   flex-direction: row;
   column-gap: 2px;
 }
 
 .skeletonCard {
+  display: flex;
   width: 122px;
   height: 178px;
   border-radius: 17px;
@@ -395,6 +416,7 @@
 }
 
 .errorBox {
+  display: flex;
   position: absolute;
   left: 112px;
   top: 200px;

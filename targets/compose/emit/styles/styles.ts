@@ -586,7 +586,9 @@ export function resolveDeclarations(authored: Record<string, string>, tag: strin
     raw,
     display,
     isHidden: display === "none",
-    direction: raw["flex-direction"] === "column" ? "column" : "row",
+    // Without `display` a `div` or `dialog` is a block container: a column of full-width children (KILN-26).
+    direction: raw["flex-direction"] === "column" || (tag === "Box" || tag === "Scroll" || isOverlay) &&
+      (raw.display ?? "block") === "block" ? "column" : "row",
     wrap: raw["flex-wrap"] === "wrap",
     justifyContent: raw["justify-content"] ?? "start",
     alignItems: raw["align-items"] ?? "stretch",

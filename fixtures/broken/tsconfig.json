@@ -2,7 +2,7 @@
   "compilerOptions": {
     "strict": true,
     "noEmit": true,
-    "jsx": "preserve",
+    "jsx": "preserve", "jsxImportSource": "@plasma-media/kiln",
     "types": []
   },
   "include": ["src"]

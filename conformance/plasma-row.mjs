@@ -27,9 +27,9 @@ for (const entry of ["web", "kiln.config.json"]) cpSync(join(prototype, entry), 
 const api = fileURLToPath(new URL("../core/api/", import.meta.url));
 writeFileSync(join(project, "web/tsconfig.json"), JSON.stringify({
   compilerOptions: {
-    target: "ES2022", module: "ESNext", moduleResolution: "bundler", jsx: "preserve", strict: true, noEmit: true,
+    target: "ES2022", module: "ESNext", moduleResolution: "bundler", jsx: "preserve", jsxImportSource: "@plasma-media/kiln", strict: true, noEmit: true,
     paths: {
-      "@plasma-media/kiln": [join(api, "index.d.ts")],
+      "@plasma-media/kiln": [join(api, "index.d.ts")], "@plasma-media/kiln/jsx-runtime": [join(api, "jsx-runtime.d.ts")],
       "@plasma-media/kiln/prelude": [join(api, "prelude.d.ts")],
     },
     types: [join(api, "prelude")],

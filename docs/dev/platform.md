@@ -18,11 +18,11 @@
 const platform = usePlatform();
 const tv = useTvMode();
 const size = useWindowClass();
-return <Box>
+return <div>
   <Show when={platform === "tizen" || platform === "webos"}><ColorKeysHint /></Show>
   <Show when={tv()} fallback={<TouchBar />}><Rail /></Show>
   <Show when={size() !== "compact"}><Details /></Show>
-</Box>;
+</div>;
 ```
 
 ## Ветки чужой платформы

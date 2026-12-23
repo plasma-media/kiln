@@ -1,21 +1,4 @@
-import {
-  Box,
-  Button,
-  Errored,
-  FocusGroup,
-  For,
-  Image,
-  Loading,
-  Show,
-  Text,
-  VirtualList,
-  createEffect,
-  createMemo,
-  createSignal,
-  logFrame,
-  useQuery,
-  useTranslation,
-} from "@plasma-media/kiln";
+import { Errored, FocusGroup, For, Loading, Show, VirtualList, createEffect, createMemo, createSignal, logFrame, useQuery, useTranslation } from "@plasma-media/kiln";
 import {
   RAIL_ITEMS,
   RAIL_TARGET_IDS,
@@ -50,29 +33,19 @@ function PosterCard(props: PosterCardProps) {
   const posterUrl = createMemo(() => resolveFixtureUrl(props.baseUrl, props.item.poster));
 
   return (
-    <Button
-      id={props.item.id}
-      class={styles.card}
-      onFocus={() => props.onFocusCard(props.item.id)}
-      onClick={() => {}}
-    >
+    <button id={props.item.id} class={styles.card} onFocus={() => props.onFocusCard(props.item.id)} onClick={() => {}}>
       <Show when={!loaded()}>
-        <Box class={styles.shimmer} />
+        <div class={styles.shimmer} />
       </Show>
-      <Image
-        src={posterUrl()}
-        alt={props.item.title}
-        class={styles.posterImage}
-        onLoad={() => {
+      <img src={posterUrl()} alt={props.item.title} class={styles.posterImage} onLoad={() => {
           setLoaded(true);
           if (props.rowIndex === 0) {
             props.onRow0PosterLoaded(props.item.id);
           }
-        }}
-      />
-      <Box class={styles.captionScrim} />
-      <Text class={styles.captionText}>{props.item.title}</Text>
-    </Button>
+        }} />
+      <div class={styles.captionScrim} />
+      <span class={styles.captionText}>{props.item.title}</span>
+    </button>
   );
 }
 
@@ -140,35 +113,35 @@ export function Home(props: HomeProps) {
   }
 
   return (
-    <Box id="home-root" class={styles.root}>
+    <div id="home-root" class={styles.root}>
       <Errored
         error={query().error}
         onReset={() => query().refetch()}
         fallback={(err, reset) => (
-          <Box id="home-error" class={styles.errorBox}>
-            <Text class={styles.errorText}>{t("error", { message: err })}</Text>
-            <Button id="home-retry" class={styles.retryButton} title={t("retry")} onClick={reset} />
-          </Box>
+          <div id="home-error" class={styles.errorBox}>
+            <span class={styles.errorText}>{t("error", { message: err })}</span>
+            <button id="home-retry" class={styles.retryButton} onClick={reset}>{t("retry")}</button>
+          </div>
         )}
       >
         <Loading
           when={query().isLoading}
           keepPrevious={true}
           fallback={
-            <Box id="home-skeleton" class={styles.skeletonScreen}>
-              <Box class={styles.skeletonHero} />
-              <Box class={styles.skeletonRows}>
+            <div id="home-skeleton" class={styles.skeletonScreen}>
+              <div class={styles.skeletonHero} />
+              <div class={styles.skeletonRows}>
                 <For each={SKELETON_ROWS} keyed={(r: number) => r}>
                   {() => (
-                    <Box class={styles.skeletonRow}>
+                    <div class={styles.skeletonRow}>
                       <For each={SKELETON_CARDS} keyed={(c: number) => c}>
-                        {() => <Box class={styles.skeletonCard} />}
+                        {() => <div class={styles.skeletonCard} />}
                       </For>
-                    </Box>
+                    </div>
                   )}
                 </For>
-              </Box>
-            </Box>
+              </div>
+            </div>
           }
         >
           <For each={rows()} keyed={(row: FixtureRow) => row.id}>
@@ -189,37 +162,32 @@ export function Home(props: HomeProps) {
             )}
           </For>
 
-          <Box id="hero-backdrop" class={styles.heroBackdrop}>
+          <div id="hero-backdrop" class={styles.heroBackdrop}>
             <Show when={!heroLoaded()}>
-              <Box class={styles.shimmer} />
+              <div class={styles.shimmer} />
             </Show>
             <Show when={prevBackdrop().length > 0}>
-              <Image src={prevBackdrop()} alt="" class={styles.heroImageBase} />
+              <img src={prevBackdrop()} alt="" class={styles.heroImageBase} />
             </Show>
             <Show when={focusedItem()} keyed={true}>
               {(item) => (
-                <Image
-                  src={resolveFixtureUrl(baseUrl(), item.backdrop)}
-                  alt={item.title}
-                  class={styles.heroImage}
-                  onLoad={() => setHeroLoaded(true)}
-                />
+                <img src={resolveFixtureUrl(baseUrl(), item.backdrop)} alt={item.title} class={styles.heroImage} onLoad={() => setHeroLoaded(true)} />
               )}
             </Show>
-          </Box>
+          </div>
 
-          <Box class={styles.scrimLeft} />
-          <Box class={styles.scrimBottom} />
+          <div class={styles.scrimLeft} />
+          <div class={styles.scrimBottom} />
 
           <Show when={focusedItem()}>
             {(item) => (
-              <Box id="hero-text" class={styles.heroText}>
-                <Text heading={1} class={styles.heroTitle}>{item().title}</Text>
-                <Text class={styles.heroMeta}>
+              <div id="hero-text" class={styles.heroText}>
+                <h1 class={styles.heroTitle}>{item().title}</h1>
+                <span class={styles.heroMeta}>
                   {t("meta", { year: String(item().year), rating: String(item().rating) })}
-                </Text>
-                <Text class={styles.heroOverview}>{item().overview}</Text>
-              </Box>
+                </span>
+                <span class={styles.heroOverview}>{item().overview}</span>
+              </div>
             )}
           </Show>
 
@@ -234,8 +202,8 @@ export function Home(props: HomeProps) {
             prefetch={2}
           >
             {(row, rowIdx) => (
-              <Box id={"row-block-" + row().id} class={styles.rowBlock}>
-                <Text class={styles.rowTitle}>{row().title}</Text>
+              <div id={"row-block-" + row().id} class={styles.rowBlock}>
+                <span class={styles.rowTitle}>{row().title}</span>
                 <VirtualList
                   id={"row-" + row().id}
                   class={styles.rowItems}
@@ -256,15 +224,15 @@ export function Home(props: HomeProps) {
                     />
                   )}
                 </VirtualList>
-              </Box>
+              </div>
             )}
           </VirtualList>
 
           <Show
             when={railOpen()}
-            fallback={<Box class={styles.railScrim} />}
+            fallback={<div class={styles.railScrim} />}
           >
-            <Box class={styles.menuScrim} />
+            <div class={styles.menuScrim} />
           </Show>
 
           <FocusGroup
@@ -276,19 +244,14 @@ export function Home(props: HomeProps) {
           >
             <For each={RAIL_ITEMS} keyed={(item: RailItem) => item.id}>
               {(item) => (
-                <Button
-                  id={"rail-" + String(item().index)}
-                  class={styles.railItem}
-                  onFocus={() => setRailOpen(true)}
-                  onClick={() => {}}
-                >
-                  <Image src={item().icon} alt={item().id} class={styles.railIcon} />
-                </Button>
+                <button id={"rail-" + String(item().index)} class={styles.railItem} onFocus={() => setRailOpen(true)} onClick={() => {}}>
+                  <img src={item().icon} alt={item().id} class={styles.railIcon} />
+                </button>
               )}
             </For>
           </FocusGroup>
         </Loading>
       </Errored>
-    </Box>
+    </div>
   );
 }

@@ -1,4 +1,5 @@
-import { Button, Show, Text, createEffect, createSignal, delay, useQuery } from "@plasma-media/kiln";
+import styles from "./Session.module.css";
+import { Show, createEffect, createSignal, delay, useQuery } from "@plasma-media/kiln";
 import { useCounter } from "../state/counter";
 import { note } from "../state/log";
 import { reset, summary } from "../state/report";
@@ -8,7 +9,7 @@ const [taps, setTaps] = createSignal(0);
 
 function Reader(props: { id: string }) {
   createEffect(() => visits(), value => note(props.id + " sees " + String(value)));
-  return <Text id={props.id}>{`${greeting()} ${taps()}`}</Text>;
+  return <span id={props.id}>{`${greeting()} ${taps()}`}</span>;
 }
 
 export default function Session() {
@@ -20,18 +21,18 @@ export default function Session() {
     visit();
     return "done";
   } });
-  return <Box>
+  return <div class={styles.row}>
     <Show when={shown()}><Reader id="one" /></Show>
     <Reader id="two" />
-    <Text id="summary">{summary()}</Text>
-    <Text id="background">{background().data ?? ""}</Text>
-    <Button id="visit" onClick={() => { visit(); setTaps(value => value + 1); }} />
-    <Button id="set" onClick={() => setVisits(10)} />
-    <Button id="rename" onClick={async () => { await rename("ann"); }} />
-    <Button id="reset" onClick={() => reset()} />
-    <Text id="saved">{`${saved()}`}</Text>
-    <Button id="kick" onClick={() => kick()} />
-    <Button id="save" onClick={() => { save(); visit(); }} />
-    <Button id="hide" onClick={() => setShown(false)} />
-  </Box>;
+    <span id="summary">{summary()}</span>
+    <span id="background">{background().data ?? ""}</span>
+    <button id="visit" onClick={() => { visit(); setTaps(value => value + 1); }} />
+    <button id="set" onClick={() => setVisits(10)} />
+    <button id="rename" onClick={async () => { await rename("ann"); }} />
+    <button id="reset" onClick={() => reset()} />
+    <span id="saved">{`${saved()}`}</span>
+    <button id="kick" onClick={() => kick()} />
+    <button id="save" onClick={() => { save(); visit(); }} />
+    <button id="hide" onClick={() => setShown(false)} />
+  </div>;
 }

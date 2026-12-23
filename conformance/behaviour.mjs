@@ -192,7 +192,7 @@ try {
         if (!element) return null;
         element.focus();
         return { width: element.getBoundingClientRect().width, leaving: element.hasAttribute("data-kiln-leaving"),
-          focusable: document.activeElement === element, same: element === window.kept, title: element.title };
+          focusable: document.activeElement === element, same: element === window.kept, title: element.textContent };
       };
       return { leaver: of("leaver"), named: of("named"), plain: !!document.getElementById("plain"), fallback: !!document.getElementById("fallback") };
     });

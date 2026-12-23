@@ -14,9 +14,9 @@ test("diagnoses a statically known in-flow child in an isolated block", () => {
     cpSync(resolve(fixtures, "basic"), copy, { recursive: true });
     writeFileSync(resolve(copy, "src/screens/Home.tsx"),
       'import styles from "./Home.module.css";\n' +
-      'export function Home() { return <><Box class={styles.block}><Box /></Box>' +
-      '<Box class={styles.block}><Box class={styles.absolute} /></Box>' +
-      '<Box class={styles.block}><Box class={styles.hidden} /></Box></>; }\n');
+      'export function Home() { return <><span class={styles.block}><div /></span>' +
+      '<span class={styles.block}><div class={styles.absolute} /></span>' +
+      '<span class={styles.block}><div class={styles.hidden} /></span></>; }\n');
     writeFileSync(resolve(copy, "src/screens/Home.module.css"),
       ".block { display: block; position: relative; }\n.absolute { position: absolute; }\n.hidden { display: none; }\n");
     const blockErrors = analyze(resolve(copy, "kiln.config.json")).diagnostics;
@@ -26,8 +26,8 @@ test("diagnoses a statically known in-flow child in an isolated block", () => {
     assert.equal(blockErrors[0].line, 1);
     writeFileSync(resolve(copy, "src/screens/Home.tsx"),
       'import styles from "./Home.module.css";\n' +
-      'export function Home() { return <Box class={styles.block}><Box class={styles.absolute} />' +
-      '<Box class={styles.hidden} /></Box>; }\n');
+      'export function Home() { return <span class={styles.block}><div class={styles.absolute} />' +
+      '<div class={styles.hidden} /></span>; }\n');
     assert.deepEqual(analyze(resolve(copy, "kiln.config.json")).diagnostics, []);
   } finally {
     rmSync(copy, { recursive: true, force: true });
@@ -40,7 +40,7 @@ test("diagnoses position: absolute inside a static direct parent", () => {
     cpSync(resolve(fixtures, "basic"), copy, { recursive: true });
     writeFileSync(resolve(copy, "src/screens/Home.tsx"),
       'import styles from "./Home.module.css";\n' +
-      'export function Home() { return <Box class={styles.staticBox}><Box class={styles.abs} /></Box>; }\n');
+      'export function Home() { return <div class={styles.staticBox}><div class={styles.abs} /></div>; }\n');
     writeFileSync(resolve(copy, "src/screens/Home.module.css"),
       ".staticBox { width: 100px; }\n.abs { position: absolute; left: 0; top: 0; }\n");
     const errors = analyze(resolve(copy, "kiln.config.json")).diagnostics;
@@ -108,7 +108,7 @@ test("reports missing CSS imports with one-based UTF-16 positions across CRLF an
   try {
     cpSync(resolve(fixtures, "basic"), copy, { recursive: true });
     const file = resolve(copy, "src/screens/Home.tsx");
-    writeFileSync(file, '\ufeff// кириллица 😀\r\nimport x from "./missing.module.css";\r\nexport function Home() { return <Box />; }\r\n');
+    writeFileSync(file, '\ufeff// кириллица 😀\r\nimport x from "./missing.module.css";\r\nexport function Home() { return <div />; }\r\n');
     const diagnostic = analyze(resolve(copy, "kiln.config.json")).diagnostics.find(d => d.code === "KFR0004");
     assert.ok(diagnostic);
     assert.equal(diagnostic.line, 2);
@@ -123,7 +123,7 @@ test("reports UTF-16 columns after Cyrillic and emoji with CRLF and BOM", () => 
   try {
     cpSync(resolve(fixtures, "basic"), copy, { recursive: true });
     writeFileSync(resolve(copy, "src/screens/Home.tsx"),
-      '\ufeff// BOM\r\nexport function Home() { const text = "Ё😀"; const invalid: string = 123; return <Box />; }\r\n');
+      '\ufeff// BOM\r\nexport function Home() { const text = "Ё😀"; const invalid: string = 123; return <div />; }\r\n');
     const diagnostic = analyze(resolve(copy, "kiln.config.json")).diagnostics.find(d => d.code === "KFR0001");
     assert.ok(diagnostic);
     assert.equal(diagnostic.line, 2);

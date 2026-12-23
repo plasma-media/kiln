@@ -289,16 +289,16 @@
     "KCSS0020": {
       "level": "error",
       "message": {
-        "ru": "Свойство {property} ничего не делает на {element}: оно действует только на VirtualList и Scroll. Перенесите его на прокручиваемый элемент или уберите.",
-        "en": "Property {property} has no effect on {element}: it applies only to VirtualList and Scroll. Move it to the scrolling element or remove it."
+        "ru": "Свойство {property} ничего не делает на {element}: оно действует только на VirtualList и на элементе с overflow-x или overflow-y: auto. Перенесите его на прокручиваемый элемент или уберите.",
+        "en": "Property {property} has no effect on {element}: it applies only to VirtualList and an element with overflow-x or overflow-y: auto. Move it to the scrolling element or remove it."
       },
       "example": {
         "args": {
           "property": "scroll-snap-type",
-          "element": "Box"
+          "element": "<div>"
         },
-        "ru": "Свойство scroll-snap-type ничего не делает на Box: оно действует только на VirtualList и Scroll. Перенесите его на прокручиваемый элемент или уберите.",
-        "en": "Property scroll-snap-type has no effect on Box: it applies only to VirtualList and Scroll. Move it to the scrolling element or remove it."
+        "ru": "Свойство scroll-snap-type ничего не делает на <div>: оно действует только на VirtualList и на элементе с overflow-x или overflow-y: auto. Перенесите его на прокручиваемый элемент или уберите.",
+        "en": "Property scroll-snap-type has no effect on <div>: it applies only to VirtualList and an element with overflow-x or overflow-y: auto. Move it to the scrolling element or remove it."
       }
     },
     "KCSS0021": {
@@ -371,6 +371,34 @@
         },
         "ru": "width: inherit не поддерживается: свойство не наследуется. Напишите значение явно.",
         "en": "width: inherit is not supported: the property is not inherited. Write the value itself."
+      }
+    },
+    "KCSS0026": {
+      "level": "error",
+      "message": {
+        "ru": "Прокрутка: {reason}.",
+        "en": "Scrolling: {reason}."
+      },
+      "example": {
+        "args": {
+          "reason": "overflow together with overflow-y: auto: remove overflow"
+        },
+        "ru": "Прокрутка: overflow together with overflow-y: auto: remove overflow.",
+        "en": "Scrolling: overflow together with overflow-y: auto: remove overflow."
+      }
+    },
+    "KCSS0027": {
+      "level": "error",
+      "message": {
+        "ru": "Блочная раскладка: {reason}.",
+        "en": "Block layout: {reason}."
+      },
+      "example": {
+        "args": {
+          "reason": "gap does nothing on a block container: add display: flex to <div>"
+        },
+        "ru": "Блочная раскладка: gap does nothing on a block container: add display: flex to <div>.",
+        "en": "Block layout: gap does nothing on a block container: add display: flex to <div>."
       }
     },
     "KFOC0001": {

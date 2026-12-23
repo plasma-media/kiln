@@ -1,5 +1,6 @@
-import { Box, Text, type Children } from "@plasma-media/kiln";
+import styles from "./Label.module.css";
+import { type Children } from "@plasma-media/kiln";
 
 export function Label(props: { label: string; children?: Children }) {
-  return <Box><Text>{props.label}</Text>{props.children}</Box>;
+  return <div class={styles.row}><span>{props.label}</span>{props.children}</div>;
 }

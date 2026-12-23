@@ -1,4 +1,5 @@
-import { Box, Text, createEffect, createSignal, untrack } from "@plasma-media/kiln";
+import styles from "./EffectsReturn.module.css";
+import { createEffect, createSignal, untrack } from "@plasma-media/kiln";
 
 /**
  * KILN-15-FIX 6: голые `return;` в `createEffect` apply (подпись Kotlin `apply: (T) -> Any?`).
@@ -43,5 +44,5 @@ export function EffectsReturn() {
     last = v;
   });
 
-  return <Box><Text>{count()}</Text></Box>;
+  return <div class={styles.row}><span>{count()}</span></div>;
 }

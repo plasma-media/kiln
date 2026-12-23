@@ -41,12 +41,12 @@ test("KILN-19a/5: функция с JSX и именем со строчной б
   symlinkSync(join(repoRoot, "cli"), join(root, "node_modules/@plasma-media/kiln"), "dir");
   const helpers = join(root, "app/screens/Helpers.tsx");
   writeFileSync(helpers, readFileSync(helpers, "utf8") +
-    "\nexport function posterCard(props: { value: number }) {\n  return <Text>{String(props.value)}</Text>;\n}\n");
+    "\nexport function posterCard(props: { value: number }) {\n  return <span>{String(props.value)}</span>;\n}\n");
   const result = analyze(join(root, "kiln.config.json"));
   const klog24 = result.diagnostics.filter(d => d.code === "KLOG0024");
   assert.equal(klog24.length, 1);
   assert.equal(klog24[0].file, "screens/Helpers.tsx");
-  assert.equal(klog24[0].line, 17);
+  assert.equal(klog24[0].line, 16);
   assert.equal(klog24[0].column, 1);
   assert.match(klog24[0].message, /posterCard/);
   // без каскада: не должно быть KLOG0014 (JSX в логе) на это же место

@@ -208,6 +208,8 @@
 | `outline` | `none` | pair: `css-outline-none` |
 | `overflow` | `hidden` | pair: `negative-margin-card-caption` |
 | `overflow` | `visible` | pair: `css-overflow-visible` |
+| `overflow-x` | `auto` | pair: `css-overflow-x-auto` |
+| `overflow-y` | `auto` | pair: `css-overflow-y-auto` |
 | `overflow-wrap` | `normal` | differs: URL и имя файла переносятся после `/`, `.`, `_`; pair: `css-overflow-wrap-normal` |
 | `overflow-wrap` | `anywhere` | pair: `overflow-wrap-anywhere-cyrillic` |
 | `padding` | `10px` | pair: `overflow-painted-column` |

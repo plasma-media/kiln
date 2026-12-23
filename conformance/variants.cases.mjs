@@ -1,7 +1,7 @@
 // Conditional CSS cases shared by the Chromium reference (variants.mjs) and the compiled Compose
 // screens (../runtime-compose/scripts/generate-compiled-variants.mjs).
 //
-// A node is rendered as <Box>/<Text>/<Button> in TSX and as div/button in HTML. `toggle` classes
+// A node is rendered as <div>/<span>/<button> in TSX and as div/button in HTML. `toggle` classes
 // follow the `on` prop, which the steps switch while the screen is running. Motion lasts seconds, so
 // that one 16 ms frame of offset between the targets stays inside the tolerances.
 

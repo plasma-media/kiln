@@ -53,11 +53,11 @@ function project(context: { after(fn: () => void): void }, statement: string): s
   cpSync(join(fixtures, "item19a-r3/app"), join(dir, "app"), { recursive: true });
   for (const file of ["kiln.config.json", "tsconfig.json"]) cpSync(join(fixtures, "item19a-r3", file), join(dir, file));
   writeFileSync(join(dir, "app/screens/Other.tsx"), "export const other = 1;\n");
-  writeFileSync(join(dir, "app/screens/Main.tsx"), `import { Text } from "@plasma-media/kiln";
+  writeFileSync(join(dir, "app/screens/Main.tsx"), `
 let v = 1;
 ${statement}
 export function Main() {
-  return <Text>{String(v)}</Text>;
+  return <span>{String(v)}</span>;
 }
 `);
   return join(dir, "kiln.config.json");
@@ -117,13 +117,13 @@ test("KILN-19a/R3: в JSX функция из каталога работает,
   for (const call of ['parseFloat("1")', "Math.floor(1.5)", 'parseInt("1")']) {
     const config = project(context, "");
     writeFileSync(join(config, "../app/screens/Main.tsx"),
-      `import { Text } from "@plasma-media/kiln";\nexport function Main() { return <Text>{${call}}</Text>; }\n`);
+      `\nexport function Main() { return <span>{${call}}</span>; }\n`);
     assert.deepEqual(analyze(config).diagnostics, [], call);
   }
   for (const call of ["Math.hypot(1, 2)", 'btoa("x")', "isNaN(1)", "navigator.userAgent"]) {
     const config = project(context, "");
     writeFileSync(join(config, "../app/screens/Main.tsx"),
-      `import { Text } from "@plasma-media/kiln";\nexport function Main() { return <Text>{${call}}</Text>; }\n`);
+      `\nexport function Main() { return <span>{${call}}</span>; }\n`);
     assert.deepEqual(analyze(config).diagnostics.map(d => d.code), ["KLOG0023"], call);
   }
 });
@@ -131,18 +131,18 @@ test("KILN-19a/R3: в JSX функция из каталога работает,
 test("KILN-19a/R3: компонент под другим именем — K128; локальный компонент не ломает хелперы файла", context => {
   const alias = project(context, "");
   writeFileSync(join(alias, "../app/screens/Row.tsx"),
-    'import { Text } from "@plasma-media/kiln";\nexport function Row() { return <Text>{String(1)}</Text>; }\n');
-  writeFileSync(join(alias, "../app/screens/Main.tsx"), 'import { Text, createMemo } from "@plasma-media/kiln";\n' +
+    '\nexport function Row() { return <span>{String(1)}</span>; }\n');
+  writeFileSync(join(alias, "../app/screens/Main.tsx"), 'import { createMemo } from "@plasma-media/kiln";\n' +
     'import { Row as row } from "./Row";\n' +
-    'export function Main() { const v = createMemo(() => { row(); return 1; }); return <Text>{String(v())}</Text>; }\n');
+    'export function Main() { const v = createMemo(() => { row(); return 1; }); return <span>{String(v())}</span>; }\n');
   assert.deepEqual(analyze(alias).diagnostics.map(d => d.code), ["K128"]);
 
   const local = project(context, "");
   writeFileSync(join(local, "../app/screens/Lib.tsx"),
-    'import { Text } from "@plasma-media/kiln";\nfunction Row() { return <Text>{String(1)}</Text>; }\n' +
+    '\nfunction Row() { return <span>{String(1)}</span>; }\n' +
     'export function half(x: number): number { return x / 2; }\nexport const limits = { low: 3, high: 4 };\n');
-  writeFileSync(join(local, "../app/screens/Main.tsx"), 'import { Text } from "@plasma-media/kiln";\n' +
-    'import { half } from "./Lib";\nexport function Main() { return <Text>{String(half(1))}</Text>; }\n');
+  writeFileSync(join(local, "../app/screens/Main.tsx"), '\n' +
+    'import { half } from "./Lib";\nexport function Main() { return <span>{String(half(1))}</span>; }\n');
   assert.deepEqual(analyze(local).diagnostics, []);
 });
 

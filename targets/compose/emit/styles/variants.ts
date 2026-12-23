@@ -212,6 +212,8 @@ export class ElementRules {
   private readonly cache = new Map<string, ElementState>();
   /** A later sibling would be drawn over this element, though CSS draws it over that sibling. */
   raised = false;
+  /** The kind of an element whose parent is a block container: it does not shrink (KILN-26). */
+  inBlock?: string;
 
   constructor(
     css: CssIr | undefined,
@@ -276,6 +278,12 @@ export class ElementRules {
       for (const [name, value] of Object.entries(declarations)) if (name !== maxLinesProperty) raw[name] = value.css;
       const lines = declarations[maxLinesProperty]?.css;
       let style = resolveDeclarations(raw, this.tag, lines === undefined ? undefined : Number(lines));
+      if (this.inBlock) {
+        // A button, an image and an input do not stretch in a block: they are as wide as their content.
+        const shrinks = this.inBlock === "Button" || this.inBlock === "Image" || this.inBlock === "Input";
+        style = { ...style, shrink: 0, ...(shrinks && style.width === null && style.alignSelf === "auto" &&
+          style.position !== "absolute" ? { alignSelf: "flex-start" } : {}) };
+      }
       if (this.raised && !style.zIndex && paintsAbove(style)) style = { ...style, zIndex: raisedZIndex };
       found = { declarations, style };
       this.cache.set(key, found);

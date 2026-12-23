@@ -76,10 +76,10 @@ test("F2: Solid 2.0 runs owner onCleanup in LIFO order and ignores onCleanup ins
 
   const { home, config, out } = prepare(context);
   writeFileSync(home, [
-    'import { Box, onCleanup } from "@plasma-media/kiln";',
+    'import { onCleanup } from "@plasma-media/kiln";',
     'export function Home(props: { active: boolean }) {',
     '  if (props.active) { onCleanup(() => {}); }',
-    '  return <Box />;',
+    '  return <div />;',
     '}',
   ].join("\n"));
   const result = build({ config, target: "compose", out });
@@ -132,10 +132,10 @@ test("F4: lookupKotlinLocation misattributes multiline nested expression pending
 test("F5: merge default on nullable prop compiles without diagnostic and turns null into default in Compose", context => {
   const { home, config, out } = prepare(context);
   writeFileSync(home, [
-    'import { Box, merge } from "@plasma-media/kiln";',
+    'import { merge } from "@plasma-media/kiln";',
     'export function Home(props: { label?: string | null }) {',
     '  const m = merge({ label: "fallback" }, props);',
-    '  return <Box title={m.label ?? ""} />;',
+    '  return <div aria-label={m.label ?? ""} />;',
     '}',
   ].join("\n"));
   const result = build({ config, target: "compose", out });
@@ -147,9 +147,9 @@ test("F5: merge default on nullable prop compiles without diagnostic and turns n
 test("F6: static duplicate keys in <For each={[1, 1]}> without selector emit no K201 diagnostic", context => {
   const { home, config, out } = prepare(context);
   writeFileSync(home, [
-    'import { For, Text } from "@plasma-media/kiln";',
+    'import { For } from "@plasma-media/kiln";',
     'export function Home() {',
-    '  return <><For each={[1, 1]}>{item => <Text>{item}</Text>}</For><For each={[2, 2]} keyed={true}>{item => <Text>{item}</Text>}</For></>;',
+    '  return <><For each={[1, 1]}>{item => <span>{item}</span>}</For><For each={[2, 2]} keyed={true}>{item => <span>{item}</span>}</For></>;',
     '}',
   ].join("\n"));
   const result = build({ config, target: "compose", out });
@@ -160,10 +160,10 @@ test("F6: static duplicate keys in <For each={[1, 1]}> without selector emit no 
 test("F7: primitives types allow Class falsy entries, explicit children prop, and For each={false}, which emitter rejects or miscompiles", context => {
   const { home, config, out } = prepare(context);
   writeFileSync(home, [
-    'import { Box } from "@plasma-media/kiln";',
+    '',
     'import styles from "./Home.module.css";',
     'export function Home() {',
-    '  return <Box class={[styles.root, false]} children={<Box />} />;',
+    '  return <div class={[styles.root, false]} children={<div />} />;',
     '}',
   ].join("\n"));
   const result = build({ config, target: "compose", out });
@@ -173,9 +173,9 @@ test("F7: primitives types allow Class falsy entries, explicit children prop, an
 
   // For each={false} compiles through frontend without diagnostic, emitting invalid Kotlin `false.isNullOrEmpty()`.
   writeFileSync(home, [
-    'import { For, Text } from "@plasma-media/kiln";',
+    'import { For } from "@plasma-media/kiln";',
     'export function Home() {',
-    '  return <For each={false} keyed={(item: number) => item}>{item => <Text>{item()}</Text>}</For>;',
+    '  return <For each={false} keyed={(item: number) => item}>{item => <span>{item()}</span>}</For>;',
     '}',
   ].join("\n"));
   const forResult = build({ config, target: "compose", out });
@@ -188,11 +188,11 @@ test("F7: primitives types allow Class falsy entries, explicit children prop, an
 test("F8: calling a same-file component as a plain function bypasses K128 and emits non-existent Kotlin call", context => {
   const { home, config, out } = prepare(context);
   writeFileSync(home, [
-    'import { Box } from "@plasma-media/kiln";',
-    'function Sub(props: { label: string }) { return <Box title={props.label} />; }',
+    '',
+    'function Sub(props: { label: string }) { return <div aria-label={props.label} />; }',
     'export function Home() {',
     '  Sub({ label: "x" });',
-    '  return <Box />;',
+    '  return <div />;',
     '}',
   ].join("\n"));
   const result = build({ config, target: "compose", out });

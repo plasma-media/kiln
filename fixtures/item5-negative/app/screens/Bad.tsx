@@ -1,4 +1,4 @@
-import { Text, useNavigate, useTranslation, useQuery, createSignal, createMemo, createEffect, onCleanup } from "@plasma-media/kiln";
+import { useNavigate, useTranslation, useQuery, createSignal, createMemo, createEffect, onCleanup } from "@plasma-media/kiln";
 
 export function BadUseNavigate(): number {
   useNavigate();
@@ -41,5 +41,5 @@ export function BadAmbientNavigate(): number {
 }
 
 export function BadMain(props: { value: number }) {
-  return <Text>{String(props.value)}</Text>;
+  return <span>{String(props.value)}</span>;
 }

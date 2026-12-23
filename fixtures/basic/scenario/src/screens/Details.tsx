@@ -1,11 +1,4 @@
-import {
-  Box,
-  Button,
-  Text,
-  useGoBack,
-  useRouteParams,
-  useTranslation,
-} from "@plasma-media/kiln";
+import { useGoBack, useRouteParams, useTranslation } from "@plasma-media/kiln";
 import styles from "./Catalog.module.css";
 
 export function Details() {
@@ -15,18 +8,13 @@ export function Details() {
   const itemId = () => params()["id"] ?? "";
 
   return (
-    <Box id="details-screen" class={styles.page}>
-      <Text id="details-heading" heading={1} class={styles.title}>
+    <div id="details-screen" class={styles.page}>
+      <h1 id="details-heading" class={styles.title}>
         {t("details.heading", { id: itemId() })}
-      </Text>
-      <Button
-        id="details-back"
-        class={styles.button}
-        title={t("details.back")}
-        onClick={() => {
+      </h1>
+      <button id="details-back" class={styles.button} onClick={() => {
           goBack();
-        }}
-      />
-    </Box>
+        }}>{t("details.back")}</button>
+    </div>
   );
 }

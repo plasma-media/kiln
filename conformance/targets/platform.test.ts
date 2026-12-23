@@ -87,13 +87,13 @@ test("a capability which the target lacks is an error in its own branches only",
   const root = mkdtempSync(join(tmpdir(), ".kiln-platform-"));
   context.after(() => rmSync(root, { force: true, recursive: true }));
   writePlatformProject(root, { Forms: [
-    'import { Box, Button, Image, Show, logFrame, usePlatform } from "@plasma-media/kiln";',
+    'import { Show, logFrame, usePlatform } from "@plasma-media/kiln";',
     "export function Forms(props: { src: string }) {",
     "  const p = usePlatform();",
-    "  return <Box>",
-    '    <Show when={p === "web"}><Image src={props.src} /></Show>',
-    '    <Button onClick={() => { if (p === "web") logFrame("a", "b"); }} />',
-    "  </Box>;",
+    "  return <div>",
+    '    <Show when={p === "web"}><img src={props.src} /></Show>',
+    '    <button onClick={() => { if (p === "web") logFrame("a", "b"); }} />',
+    "  </div>;",
     "}",
   ].join("\n") });
   const target: KilnTarget = {
