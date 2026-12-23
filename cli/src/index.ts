@@ -9,7 +9,7 @@ import { compareText, serialize, type ProjectIr } from "@plasma-media/kiln-core/
 import { cssSpecUrls, type CssIr } from "@plasma-media/kiln-core/style";
 import type { LogicProjectIr } from "@plasma-media/kiln-core/logic";
 import type { KilnTarget, TargetInput } from "@plasma-media/kiln-core/target";
-import { checkTarget, foldPlatform } from "@plasma-media/kiln-core/target";
+import { checkTarget, targetInput } from "@plasma-media/kiln-core/target";
 import { compose } from "@plasma-media/kiln-target-compose";
 import { dom } from "@plasma-media/kiln-target-web";
 import cliPackage from "../package.json" with { type: "json" };
@@ -189,13 +189,13 @@ type Prepared = { diagnostics: Diagnostic[]; failed: true } | {
  * При ошибках разбора config не читается: `analyze` уже сообщил KFR0002.
  */
 function prepare(configPath: string): Prepared {
-  const { ir, diagnostics, inputFiles, css, cssSources, translations, routes, logic, logicSources, ui, cssChecks, sources } =
+  const { ir, diagnostics, inputFiles, css, cssSources, translations, routes, logic, logicSources, ui, cssChecks, sources, graph } =
     analyze(configPath, [...apiTypeUrls, ...cliTypeUrls]);
   if (diagnostics.some(diagnostic => diagnostic.level === "error")) return { diagnostics, failed: true };
   const config = readConfig(configPath);
   const input: TargetInput = {
     ir, css, cssSources, views: ui ?? [], logic, logicSources, translations, routes,
-    contractsPackage: config.contractsPackage, cssChecks, sources,
+    contractsPackage: config.contractsPackage, cssChecks, sources, graph,
   };
   return { diagnostics, failed: false, input, config, inputFiles, ir, css, logic, routes };
 }
@@ -240,7 +240,7 @@ export function build(options: BuildOptions): { diagnostics: Diagnostic[]; manif
   if (prepared.css) outputs.set("css-ir.json", serialize(prepared.css));
   if (prepared.routes?.length) outputs.set("routes.json", serialize(prepared.routes));
   if (prepared.logic?.modules.length) outputs.set("logic-ir.json", serialize(logicIrForDump(prepared.logic)));
-  for (const [path, content] of target.emit(foldPlatform(prepared.input, platform))) outputs.set(path, content);
+  for (const [path, content] of target.emit(targetInput(target, prepared.input, platform))) outputs.set(path, content);
 
   const checkout = fileURLToPath(new URL("../../", import.meta.url));
   const manifest: Manifest = {

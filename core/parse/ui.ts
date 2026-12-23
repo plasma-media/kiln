@@ -36,7 +36,9 @@ const attributes: Record<string, readonly string[]> = {
 export type UiDiagnosticCode = "K126" | "K127" | "K128" | "K201";
 export type ComponentDecl = ast.FunctionDeclaration | ast.ArrowFunction | ast.FunctionExpression;
 export interface UiProp { name: string; type: LogicType; optional: boolean }
-export interface UiClass { module: string; name: string; test?: LogicExpr }
+export interface UiClass { module: string; name: string; test?: LogicExpr;
+  /** Свойство `[s.name]: test` целиком — чтобы свёртка убрала его из исходника. */
+  span?: Span }
 export type UiValue = { kind: "value"; expression: LogicExpr } | { kind: "classes"; entries: UiClass[] }
   | { kind: "node"; node: UiNode };
 export type UiNode =
@@ -173,19 +175,19 @@ export function lowerUi(
   }
   function classes(expr: ast.Expression, lowering: LogicLowering): UiValue {
     const entries: UiClass[] = [];
-    function add(node: ast.Expression, test?: LogicExpr) {
+    function add(node: ast.Expression, test?: LogicExpr, property?: Span) {
       if (ast.isArrayLiteralExpression(node)) {
-        for (const entry of node.elements) add(entry, test);
+        for (const entry of node.elements) add(entry, test, property);
       } else if (ast.isObjectLiteralExpression(node)) {
         for (const entry of node.properties) {
           if (ast.isPropertyAssignment(entry) && ast.isComputedPropertyName(entry.name)) {
-            add(entry.name.expression, lowering.expression(entry.initializer));
+            add(entry.name.expression, lowering.expression(entry.initializer), span(entry));
           } else report("K127", entry, "A conditional class requires a computed CSS module key.");
         }
       } else if (ast.isPropertyAccessExpression(node)) {
         const binding = checker.getSymbolAtLocation(node.expression);
         const module = cssBindings.get(binding?.id ?? -1);
-        if (module) entries.push({ module, name: node.name.text, ...(test ? { test } : {}) });
+        if (module) entries.push({ module, name: node.name.text, ...(test ? { test, span: property } : {}) });
         else report("K127", node, "Expected a CSS module class.");
       } else report("K127", node, "Expected a CSS module class.");
     }

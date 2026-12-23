@@ -1,5 +1,5 @@
 import { capabilities } from "./capabilities.ts";
-import { foldPlatform } from "./platform.ts";
+import { targetInput } from "./prune.ts";
 import type { Capability, KilnTarget, TargetInput } from "./index.ts";
 import type { Diagnostic, UiNode } from "../parse/index.ts";
 import type { Span } from "../ir/index.ts";
@@ -209,8 +209,8 @@ export function collectUsage(input: TargetInput): ProjectUsage {
  * диагностика `KTGT0001`; плюс запреты самой цели (`target.check`).
  */
 export function checkTarget(target: KilnTarget, source: TargetInput, platform: string = target.platforms[0]): Diagnostic[] {
-  // Возможности и проверки цели видят только ветки этой платформы.
-  const input = foldPlatform(source, platform);
+  // Возможности и проверки цели видят только то, что попадёт в эту сборку.
+  const input = targetInput(target, source, platform);
   const usage = collectUsage(input);
   // Сами вызовы `usePlatform()` свёртка убирает: возможность берётся из исходного проекта.
   const platformSite = input.views === source.views ? undefined : collectUsage(source).capabilities.get("usePlatform");

@@ -13,11 +13,13 @@ import { contains, filesBelow, readConfig, relativePath } from "./config.ts";
 import { apiTypeUrls, isKilnTypeFile } from "./type-files.ts";
 
 import { compileRoutes, type RouteCode, type RouteDefinition } from "./routes.ts";
+import { buildGraph, type ProjectGraph } from "./graph.ts";
 import { readTranslations, type TranslationCatalog, type TranslationCode } from "./translations.ts";
 
 import { lowerUi, type ComponentDecl, type UiDiagnosticCode, type UiModule, type UiNode } from "./ui.ts";
 export { contains, readConfig, relativePath };
 export * from "./ui.ts";
+export type { GraphFile, GraphImport, GraphRef, GraphUnit, ProjectGraph } from "./graph.ts";
 export type { RouteCode, RouteDefinition, SearchKind } from "./routes.ts";
 export type { TranslationCatalog, TranslationCode } from "./translations.ts";
 export type { Span } from "../ir/index.ts";
@@ -247,6 +249,8 @@ export interface FrontendResult {
   cssChecks?: CssCheckContext;
   /** Тексты файлов маршрутов и переводов, ключ — путь из их span (точные позиции возможностей проекта). */
   sources?: Record<string, string>;
+  /** Граф объявлений; есть, только если сборка может свернуть ветки (`usePlatform`, `useTvMode`). */
+  graph?: ProjectGraph;
 }
 
 export interface CssCheckContext {
@@ -767,6 +771,12 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
         const nextFile = logicQueue.shift()!;
         const sf = applicationFiles.get(nextFile);
         if (sf) collectValueImports(nextFile, sf);
+      }
+
+      const projectFiles = new Map([...applicationFiles].filter(([file]) => !/\.d\.[cm]?ts$/.test(file) &&
+        !isKilnTypeFile(file, typeFiles) && (contains(sourceRoot, file) || Boolean(routeRoot && contains(routeRoot, file)))));
+      if ([...projectFiles.values()].some(source => /usePlatform|useTvMode/.test(source.getFullText()))) {
+        result.graph = buildGraph(program, checker, projectFiles, fileName);
       }
 
       if (logicSelected.size > 0) {

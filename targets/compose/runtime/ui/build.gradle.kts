@@ -183,6 +183,7 @@ val compiledPlatformOutput = layout.buildDirectory.dir("generated/compiled-platf
 val generateCompiledPlatformTestSources = tasks.register<GenerateContracts>("generateCompiledPlatformTestSources") {
     inputs.file(layout.projectDirectory.file("../../../../conformance/scripts/generate-compiled-platform.mjs"))
     inputs.file(layout.projectDirectory.file("../../../../conformance/scripts/platform-screens.mjs"))
+    inputs.file(layout.projectDirectory.file("../../../../conformance/scripts/prune-screens.mjs"))
     inputs.files(compilerSources)
     destination.set(compiledPlatformOutput)
     commandLine("node", layout.projectDirectory.file("../../../../conformance/scripts/generate-compiled-platform.mjs").asFile,

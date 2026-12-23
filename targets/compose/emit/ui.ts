@@ -1,5 +1,5 @@
 import type { CssIr, CssModule, Keyframes, MediaCondition } from "@plasma-media/kiln-core/style";
-import { emitKotlinModule, kotlinPackageForModule, ktIdent, type KotlinFragments } from "./logic.ts";
+import { emitKotlinModule, kotlinFileNameForModule, kotlinPackageForModule, ktIdent, type KotlinFragments } from "./logic.ts";
 import type { LogicExpr, LogicType } from "@plasma-media/kiln-core/logic";
 import { safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
 import { showExitDurationMs, type UiComponent, type UiModule, type UiNode, type UiValue } from "@plasma-media/kiln-core/parse";
@@ -813,7 +813,8 @@ export function emitComposeUi(
 ) {
   const css = withMaxLines(authoredCss);
   const first = module.components.find(component => component.exported) ?? module.components[0];
-  const fileName = `Screen_${safeIdentifier(first.name)}.kt`;
+  // Без компонентов остаётся то, что нужно другим экранам: вывод этой платформы убрал свои.
+  const fileName = first ? `Screen_${safeIdentifier(first.name)}.kt` : kotlinFileNameForModule(module.file);
   const packageName = uiPackage(module.file);
 
   const imports = [
