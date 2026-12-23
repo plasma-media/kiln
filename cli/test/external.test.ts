@@ -268,3 +268,55 @@ test("kiln inputs lists external files, also when the build fails", context => {
   write("lib/suffix.ts", "export function suffix(): string { return 1; }\n");
   assert.ok("../lib/suffix.ts" in inputs({ config }));
 });
+
+// Стык с KILN-30: ветка чужой платформы убирает и внешние модули.
+test("external modules of another platform's branch stay out of the build", context => {
+  const { run, write } = project(context);
+  for (const name of ["Tv", "Web", "Both"]) {
+    write(`lib/${name}.tsx`, [
+      'import { Box, Text } from "@plasma-media/kiln";',
+      `import { ${name.toLowerCase()} } from "./${name}Logic";`,
+      `import styles from "@lib/${name}.module.css";`,
+      `export function ${name}() { return <Box class={styles.root}><Text>{${name.toLowerCase()}()}</Text></Box>; }`,
+    ].join("\n"));
+    write(`lib/${name}Logic.ts`,
+      `export function ${name.toLowerCase()}(): string { return "${name.toUpperCase()}_CODE"; }\n`);
+    write(`lib/${name}.module.css`, `.root { width: ${{ Tv: 11, Web: 22, Both: 33 }[name]}px; }\n`);
+  }
+  // Копия `.tsx` без компонентов: свёртка переписывает её импорт, замена пути идёт поверх.
+  write("app/src/words.tsx", [
+    'import { tv } from "@lib/TvLogic";',
+    'import { both, spare } from "@lib/Words";',
+    "export function words(): string { return both(); }",
+    "export function tvWords(): string { return tv() + spare(); }",
+  ].join("\n"));
+  write("lib/Words.ts", 'export function both(): string { return "KEPT_WORDS"; }\nexport function spare(): string { return "SPARE"; }\n');
+  write("app/src/Home.tsx", [
+    'import { Box, Show, Text, usePlatform } from "@plasma-media/kiln";',
+    'import { Tv } from "@lib/Tv";',
+    'import { Web } from "@lib/Web";',
+    'import { Both } from "@lib/Both";',
+    'import { words, tvWords } from "./words";',
+    "export function Home() {",
+    '  const android = usePlatform() === "android";',
+    "  return <Box><Both /><Text>{words()}</Text><Show when={android} fallback={<Web />}><Tv /><Text>{tvWords()}</Text></Show></Box>;",
+    "}",
+  ].join("\n"));
+  for (const [target, platform, kept, gone] of [
+    ["compose", "android", "TV", "WEB"], ["dom", "web", "WEB", "TV"], ["dom", "tizen", "WEB", "TV"],
+  ] as const) {
+    const built = run(target, platform);
+    assert.deepEqual(built.diagnostics, []);
+    const text = built.text();
+    const width = { TV: 11, WEB: 22, BOTH: 33 };
+    for (const name of [kept, "BOTH"] as const) {
+      assert.ok(text.includes(`${name}_CODE`), `${platform} ${name}`);
+      assert.match(text, new RegExp(`\\b${width[name]}(?:px|\\.0\\.dp|\\.dp)`), `${platform} ${name} css`);
+    }
+    assert.ok(!text.includes(`${gone}_CODE`), `${platform} ${gone}`);
+    assert.doesNotMatch(text, new RegExp(`\\b${width[gone]}(?:px|\\.0\\.dp|\\.dp)`), `${platform} ${gone} css`);
+    assert.ok(!built.outputs.some(name => name.includes(gone === "TV" ? "/Tv" : "/Web")), built.outputs.join());
+    assert.ok(text.includes("KEPT_WORDS"));
+    assertResolved(built);
+  }
+});

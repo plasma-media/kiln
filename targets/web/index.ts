@@ -79,7 +79,7 @@ export const dom: KilnTarget = {
       if (mod.file.endsWith(".tsx")) {
         // Файл, уже напечатанный парсером UI (с правками исходника), не перетираем.
         let source = input.logicSources?.[mod.file];
-        const edits = [...mod.sourceEdits ?? [], ...copiedSourceEdits(mod, source ?? "")];
+        const edits = copiedSourceEdits(mod, source ?? "");
         for (const edit of edits.sort((a, b) => b.start - a.start)) {
           source = source?.slice(0, edit.start) + edit.text + source?.slice(edit.end);
         }

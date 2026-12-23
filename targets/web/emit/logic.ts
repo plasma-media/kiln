@@ -22,24 +22,31 @@ export function jsFileNameForModule(file: string): string {
 
 /** Импорты и переэкспорты копии исходника `.tsx` без компонентов: те же переходы между выходами. */
 export function copiedSourceEdits(mod: LogicModule, source: string): { start: number; end: number; text: string }[] {
+  // Правки свёртки уже могли переписать оператор целиком: тогда путь меняется в их тексте.
+  const edits = (mod.sourceEdits ?? []).map(edit => ({ ...edit }));
   const from = `dom/ui/${outputName(mod.file)}`;
   const references = [
     ...mod.imports.filter(item => item.kind === "local"),
     ...mod.exports.filter(item => item.specifier),
   ];
-  return references.flatMap(({ specifier, resolvedFile, span }) => {
-    if (!specifier || !resolvedFile) return [];
+  for (const { specifier, resolvedFile, span } of references) {
+    if (!specifier || !resolvedFile) continue;
     const target = resolvedFile.endsWith(".tsx") ? `dom/ui/${outputName(resolvedFile)}`
       : `dom/logic/${jsFileNameForModule(resolvedFile)}`;
     const authored = posix.join(posix.dirname(from), specifier);
-    if (specifier.startsWith(".") && (authored === target || `${authored}.tsx` === target)) return [];
-    const statement = source.slice(span.start, span.end);
-    const quote = Math.max(statement.lastIndexOf(`"${specifier}"`), statement.lastIndexOf(`'${specifier}'`));
-    if (quote < 0) return [];
+    if (specifier.startsWith(".") && (authored === target || `${authored}.tsx` === target)) continue;
     let path = posix.relative(posix.dirname(from), target);
     if (!path.startsWith(".")) path = `./${path}`;
-    return [{ start: span.start + quote, end: span.start + quote + specifier.length + 2, text: JSON.stringify(path) }];
-  });
+    const rewritten = edits.find(edit => edit.start <= span.start && edit.end >= span.end);
+    if (rewritten) {
+      rewritten.text = rewritten.text.replace(JSON.stringify(specifier), JSON.stringify(path));
+      continue;
+    }
+    const statement = source.slice(span.start, span.end);
+    const quote = Math.max(statement.lastIndexOf(`"${specifier}"`), statement.lastIndexOf(`'${specifier}'`));
+    if (quote >= 0) edits.push({ start: span.start + quote, end: span.start + quote + specifier.length + 2, text: JSON.stringify(path) });
+  }
+  return edits;
 }
 
 /**

@@ -462,6 +462,13 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
           roots.push(target);
         }
       }
+      /** Путь `*.module.css` из исходников проекта: относительный или через псевдоним `paths`. */
+      const cssPath = (specifier: string, from: string) => {
+        if (!specifier.endsWith(".module.css")) return;
+        if (specifier.startsWith(".")) return resolve(dirname(from), specifier);
+        const alias = resolvePathAlias(program.getCompilerOptions(), specifier);
+        return alias && !isPackageFile(alias) ? alias : undefined;
+      };
       const compiledFiles = [...compiled].sort((a, b) => compareText(fileName(a), fileName(b)));
 
       if (routeRoot) {
@@ -708,10 +715,9 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
             const specifier = node.moduleSpecifier;
             if (!specifier || !ast.isStringLiteral(specifier)) return;
             const reference = specifier.text;
-            const alias = !reference.startsWith(".") && reference.endsWith(".module.css")
-              ? resolvePathAlias(program.getCompilerOptions(), reference) : undefined;
-            if (reference.endsWith(".module.css") && (reference.startsWith(".") || alias && !isPackageFile(alias))) {
-              const css = canonical(alias ?? resolve(dirname(file), reference));
+            const sheet = cssPath(reference, file);
+            if (sheet !== undefined) {
+              const css = canonical(sheet);
               if (statSync(css, { throwIfNoEntry: false })?.isFile()) {
                 inputs.add(css);
                 const name = fileName(css);
@@ -845,11 +851,7 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
           const reference = specifier.text;
           if (reference === "@plasma-media/kiln" || DEPRECATED_KILN_IMPORTS.has(reference)) continue;
           // Относительный и псевдонимный `*.module.css` разобраны выше.
-          if (reference.endsWith(".module.css") && (reference.startsWith(".") ||
-              resolvePathAlias(program.getCompilerOptions(), reference))) {
-            const css = resolvePathAlias(program.getCompilerOptions(), reference);
-            if (!css || !isPackageFile(css)) continue;
-          }
+          if (cssPath(reference, file) !== undefined) continue;
           const resolved = program.getResolvedModuleFromModuleSpecifier(specifier, file);
           const target = resolved && instanceOf(resolved.resolvedFileName);
           if (target && (compiled.has(target) && isProjectCode(target) || isKilnTypeFile(target, typeFiles))) continue;
@@ -872,10 +874,11 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
         }
       }
 
+      // В графе то же, что собирается: всё под `sourceRoot`, достижимое из внешних папок и маршруты.
       const projectFiles = new Map([...applicationFiles].filter(([file]) => !/\.d\.[cm]?ts$/.test(file) &&
-        !isKilnTypeFile(file, typeFiles) && (contains(sourceRoot, file) || Boolean(routeRoot && contains(routeRoot, file)))));
+        !isKilnTypeFile(file, typeFiles) && (compiled.has(file) || Boolean(routeRoot && contains(routeRoot, file)))));
       if ([...projectFiles.values()].some(source => /usePlatform|useTvMode/.test(source.getFullText()))) {
-        result.graph = buildGraph(program, checker, projectFiles, fileName);
+        result.graph = buildGraph(program, checker, projectFiles, fileName, importedFile, cssPath);
       }
 
       if (logicSelected.size > 0) {
