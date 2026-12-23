@@ -5,8 +5,8 @@ import { join, resolve } from "node:path";
 import test from "node:test";
 import { analyzeLogicSources } from "@plasma-media/kiln-core/logic";
 import { analyze } from "@plasma-media/kiln-core/parse";
-import { emitKotlinModule } from "../../targets/compose/emit/logic.ts";
-import { emitJsModule } from "../../targets/web/emit/logic.ts";
+import { emitKotlinModule } from "@plasma-media/kiln-target-compose/emit/logic";
+import { emitJsModule } from "@plasma-media/kiln-target-web/emit/logic";
 import { build } from "../src/index.ts";
 
 const fixtures = resolve(import.meta.dirname, "../../fixtures");
