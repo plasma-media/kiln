@@ -166,6 +166,19 @@ try {
       !result.scrolls.includes("smooth"), `restore: ${JSON.stringify(result)}`);
   };
 
+  // `prefers-reduced-motion` alone stops nothing; the `@media` rule of the screen does.
+  cases.reducedMotion = async () => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await show("Motion", { shown: false });
+    const widths = () => page.evaluate(() => ["moves", "stops", "runs"].map(id => document.getElementById(id).getBoundingClientRect().width));
+    await set({ shown: true });
+    const [moves, stops, runs] = await widths();
+    expect(moves < 100 && stops === 210 && runs < 100, `reduced motion: ${[moves, stops, runs]}`);
+    await page.waitForTimeout(500);
+    expect((await widths()).join() === "210,210,210", `reduced motion, settled: ${await widths()}`);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+  };
+
   for (const [name, run] of Object.entries(cases)) {
     if (only && name !== only) continue;
     await run();

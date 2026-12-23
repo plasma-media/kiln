@@ -2023,7 +2023,6 @@ export function emitComposeUi(
       focused?: string;
       interaction?: string;
       disabled?: string;
-      reduced?: string;
     }
 
     /** Declares the Kotlin variables of every condition of the element. */
@@ -2042,13 +2041,6 @@ export function emitComposeUi(
         return motion.transitions.length > 0 || motion.animations.length > 0;
       });
       const prepared: Prepared = { rules, moving };
-      if (moving) {
-        prepared.reduced = mediaReduced;
-        if (!prepared.reduced) {
-          prepared.reduced = next("__kiln_red_");
-          line(indent, `val ${prepared.reduced} = LocalKilnReducedMotion.current`);
-        }
-      }
       const idAttr = node.attributes.id;
       const idExpr = idAttr?.kind === "value" ? writer.expression(idAttr.expression) : "null";
       const focusAxis = rules.axis("focus");
@@ -2216,7 +2208,6 @@ export function emitComposeUi(
           startingAt: rules.hasStarting ? world => rules.at(world, true).style : undefined,
           keyframes,
           tag: node.name,
-          reduced: prepared.reduced!,
           name: next,
           line: code => line(indent, code),
         });

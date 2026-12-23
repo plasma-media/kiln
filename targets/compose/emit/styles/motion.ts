@@ -160,8 +160,6 @@ export interface MotionInput {
   startingAt?: (world: World) => Style;
   keyframes: Keyframes[];
   tag: string;
-  /** Kotlin boolean of `prefers-reduced-motion`. */
-  reduced: string;
   name(prefix: string): string;
   line(code: string): void;
 }
@@ -173,7 +171,7 @@ const peakOf = (values: (string | null)[]) => Math.max(0, ...values.map(value =>
 
 /** Emits transition and animation state and returns variants which read the running values. */
 export function applyMotion(input: MotionInput): StyleVariants {
-  const { motionAt, startingAt, keyframes, reduced, name, line } = input;
+  const { motionAt, startingAt, keyframes, name, line } = input;
   let variants = input.variants;
   const motions = variants.worlds.map(motionAt);
   const transitioned = new Set(motions.flatMap(m => m.transitions.filter(t => t.durationMs > 0).map(t => t.property)));
@@ -230,7 +228,6 @@ export function applyMotion(input: MotionInput): StyleVariants {
       args.push(`startingValue = ${variants.expr((_, world) =>
         channel.get(padTransform(startingAt!(world), variants.styleAt(0).transform.map(identity)))!)}`);
     }
-    args.push(`reducedMotion = ${reduced}`);
     // Channels with equal values and timing (four equal border sides) share one state.
     const call = `rememberKiln${channel.color ? "Color" : "Float"}Transition(${args.join(", ")})`;
     let state = states.get(call);
@@ -277,7 +274,6 @@ export function applyMotion(input: MotionInput): StyleVariants {
       `direction = ${text(entry => `KilnAnimDirection.${enumName(entry.direction)}`, "KilnAnimDirection.Normal")}`,
       `fill = ${text(entry => `KilnAnimFill.${enumName(entry.fillMode)}`, "KilnAnimFill.None")}`,
       `paused = ${text(entry => String(entry.playState === "paused"), "false")}`,
-      `reducedMotion = ${reduced}`,
     ];
     line(`val ${clock} = rememberKilnAnimationClock(${args.join(", ")})`);
     animated.push(...tracks);

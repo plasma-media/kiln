@@ -83,27 +83,36 @@ class KilnImageTest {
         }
         fun load(count: Int) = compose.waitUntil(10_000) {
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-            if (!compose.mainClock.autoAdvance) compose.mainClock.advanceTimeByFrame()
             loaded == count
         }
+        // Written on the UI thread and announced, or the recomposer of an earlier test can miss it.
+        fun set(change: () -> Unit) = compose.runOnUiThread {
+            change()
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        }
+        fun pixel(): Int {
+            lateinit var bitmap: android.graphics.Bitmap
+            compose.runOnUiThread {
+                val view = compose.activity.findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0)
+                bitmap = android.graphics.Bitmap.createBitmap(view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888)
+                view.draw(android.graphics.Canvas(bitmap))
+            }
+            return bitmap.getPixel(10, 10)
+        }
         load(1)
-        width = 40
+        // A crossfade of Coil runs by the real time: it would still be at its beginning here.
+        compose.waitForIdle()
+        assertEquals(android.graphics.Color.RED, pixel())
+        set { width = 40 }
         compose.waitForIdle()
         assertEquals(1, loaded)
-        shown = false
+        set { shown = false }
         compose.waitForIdle()
-        compose.mainClock.autoAdvance = false
-        shown = true
-        repeat(3) { compose.mainClock.advanceTimeByFrame() }
+        set { shown = true }
         load(2)
-        compose.mainClock.advanceTimeByFrame()
-        lateinit var bitmap: android.graphics.Bitmap
-        compose.runOnUiThread {
-            val view = compose.activity.findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0)
-            bitmap = android.graphics.Bitmap.createBitmap(view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888)
-            view.draw(android.graphics.Canvas(bitmap))
-        }
-        assertEquals(android.graphics.Color.RED, bitmap.getPixel(10, 10))
+        compose.waitForIdle()
+        assertEquals(2, loaded)
+        assertEquals(android.graphics.Color.RED, pixel())
         file.delete()
     }
 }

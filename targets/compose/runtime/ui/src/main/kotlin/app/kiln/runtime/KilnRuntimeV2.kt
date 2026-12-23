@@ -813,11 +813,10 @@ fun KilnShowPresence(
     fallback: @Composable () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
-    val reduced = LocalKilnReducedMotion.current
     // [present] outlives [visible] by the exit duration and is written by the effect only.
     var present by remember { mutableStateOf(visible) }
-    val leaves = !reduced && exitDurationMs > 0L
-    LaunchedEffect(visible, exitDurationMs, reduced) {
+    val leaves = exitDurationMs > 0L
+    LaunchedEffect(visible, exitDurationMs) {
         if (visible) {
             present = true
         } else {

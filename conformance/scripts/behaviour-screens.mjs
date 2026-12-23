@@ -44,6 +44,17 @@ export function Rows(props: { rows: string[]; items: string[] }) {
   }</VirtualList>;
 }
 `,
+  // Item 3: the system asks for reduced motion; only the rule of the screen may answer.
+  Motion: `import { Box } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+export function Motion(props: { shown: boolean }) {
+  return <Box id="root" class={s.root}>
+    <Box id="moves" class={[s.moves, { [s.right]: props.shown }]} />
+    <Box id="stops" class={[s.moves, s.still, { [s.right]: props.shown }]} />
+    <Box id="runs" class={s.runs} />
+  </Box>;
+}
+`,
 };
 
 /** The props of every screen as Compose passes them from the state of the test. */
@@ -52,10 +63,11 @@ export const composeArguments = {
   Row: "items = state.items, mode = state.mode",
   Strip: "items = state.items, mode = state.mode",
   Rows: "rows = state.rows, items = state.items",
+  Motion: "shown = state.shown",
 };
 
 export const css = `
-.root { width: 500px; height: 300px; }
+.root { width: 500px; height: 300px; flex-direction: column; }
 .picture { width: 100px; height: 60px; }
 .row { display: flex; width: 500px; height: 100px; scroll-snap-type: x mandatory; }
 .column { width: 500px; height: 300px; flex-direction: column; scroll-snap-type: y mandatory; }
@@ -64,6 +76,11 @@ export const css = `
 .card:focus { width: 160px; }
 .smooth { scroll-behavior: smooth; }
 @media (min-width: 700px) { .media { scroll-behavior: smooth; } }
+.moves { position: relative; left: 0; width: 10px; height: 10px; transition: width 200ms linear; }
+.right { width: 210px; }
+@media (prefers-reduced-motion: reduce) { .still { transition: none; } }
+.runs { width: 10px; height: 10px; animation: grow 200ms linear 100ms both; }
+@keyframes grow { from { width: 10px; } to { width: 210px; } }
 `;
 
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));

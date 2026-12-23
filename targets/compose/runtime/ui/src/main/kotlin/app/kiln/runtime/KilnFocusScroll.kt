@@ -3,6 +3,7 @@ package app.kiln.runtime
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -31,6 +32,7 @@ import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.requireLayoutCoordinates
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.relocation.BringIntoViewModifierNode
@@ -41,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 
 /** Materializes the logical index. The owner acknowledges its tagged placement separately. */
@@ -277,6 +280,10 @@ internal class KilnScroller(
     fun scrollBy(distance: Float) {
         if (distance != 0f) state?.dispatchRawDelta(distance)
     }
+
+    suspend fun animateBy(distance: Float) {
+        if (distance != 0f) kilnAtFullMotion { state?.animateScrollBy(distance) }
+    }
 }
 
 internal val LocalKilnScroller = compositionLocalOf<KilnScroller?> { null }
@@ -295,6 +302,9 @@ private class KilnInstantRevealNode(var scroller: KilnScroller) : Modifier.Node(
     override suspend fun bringIntoView(childCoordinates: LayoutCoordinates, boundsProvider: () -> Rect?) {
         if (scroller.instant) {
             boundsProvider()?.let { scroller.scrollBy(scroller.distance(childCoordinates, it)) }
+        } else if (currentCoroutineContext()[MotionDurationScale]?.scaleFactor == 0f) {
+            // Compose would end its smooth scroll at once; the screen asked for a smooth one.
+            boundsProvider()?.let { scroller.animateBy(scroller.distance(childCoordinates, it)) }
         }
         // Containers around this one; this one has nothing left to do.
         bringIntoView {
