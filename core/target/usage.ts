@@ -50,8 +50,7 @@ function walkExpr(expr: LogicExpr, visit: (expr: LogicExpr) => void): void {
     case "member": walkExpr(expr.object, visit); break;
     case "index": walkExpr(expr.object, visit); walkExpr(expr.index, visit); break;
     case "objectLiteral":
-      if (expr.spread) walkExpr(expr.spread, visit);
-      expr.fields.forEach(field => walkExpr(field.value, visit));
+      expr.parts.forEach(part => walkExpr(part.value, visit));
       break;
     case "arrayLiteral": expr.elements.forEach(element => walkExpr(element.value, visit)); break;
     case "tupleLiteral": expr.elements.forEach(element => walkExpr(element, visit)); break;

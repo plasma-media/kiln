@@ -6,6 +6,8 @@ import { POSITIVE_FIXTURES_19A_SPREAD } from "./fixtures-positive-19a-spread.ts"
 import { POSITIVE_FIXTURES_19A_INDEX } from "./fixtures-positive-19a-index.ts";
 import { POSITIVE_FIXTURES_19A_CALLBACK } from "./fixtures-positive-19a-callback.ts";
 import { POSITIVE_FIXTURES_19A_MATRIX } from "./fixtures-positive-19a-matrix.ts";
+import { POSITIVE_FIXTURES_19B } from "./fixtures-positive-19b.ts";
+import { RECEIVER_FIXTURES_19B } from "./fixtures-positive-19b-receivers.ts";
 import { POSITIVE_FIXTURES_19A_SLOTS } from "./fixtures-positive-19a-slots.ts";
 
 export interface PositiveFixture {
@@ -14,6 +16,8 @@ export interface PositiveFixture {
   http?: boolean;
   source: string;
   extraFiles?: Record<string, string>;
+  /** Сверять и вывод console: к результату добавляется `|out:…|err:…`. */
+  console?: boolean;
   expected: string;
 }
 
@@ -1730,4 +1734,6 @@ export async function run(): Promise<string> {
   ...POSITIVE_FIXTURES_19A_CALLBACK,
   ...POSITIVE_FIXTURES_19A_MATRIX,
   ...POSITIVE_FIXTURES_19A_SLOTS,
+  ...POSITIVE_FIXTURES_19B,
+  ...RECEIVER_FIXTURES_19B,
 ];

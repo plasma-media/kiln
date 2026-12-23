@@ -1,5 +1,6 @@
 import type { Span } from "@plasma-media/kiln-core/ir";
 import type {
+  ObjectPart,
   LogicExpr,
   LogicFunctionDecl,
   LogicModule,
@@ -11,7 +12,7 @@ import type {
 } from "@plasma-media/kiln-core/logic";
 
 type MethodCallNode = Extract<LogicExpr, { kind: "methodCall" }>;
-import { offsetToLineCol, type JsCallId, type JsMethodId } from "@plasma-media/kiln-core/logic";
+import { cloneKey, isPureExpr, offsetToLineCol, type CloneShapes, type JsCallId, type JsMethodId } from "@plasma-media/kiln-core/logic";
 import type { KotlinSourceMap, KotlinSourceMapEntry } from "./source-map.ts";
 
 const KT_KEYWORDS = new Set([
@@ -25,7 +26,8 @@ export function ktIdent(name: string): string {
     name.includes("$") || name.includes("__d")
       ? name.replace(/__d|\$/g, m => (m === "$" ? "__d1" : "__d0"))
       : name;
-  return KT_KEYWORDS.has(mangled) || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(mangled) ? `\`${mangled}\`` : mangled;
+  // `_`, `__` … в Kotlin зарезервированы и пишутся только в кавычках.
+  return KT_KEYWORDS.has(mangled) || /^_+$/.test(mangled) || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(mangled) ? `\`${mangled}\`` : mangled;
 }
 
 function ktSafeSuffix(name: string): string {
@@ -61,6 +63,13 @@ export interface KotlinFragments {
     line(text: string, span?: Span): void;
     expression(expr: LogicExpr): string;
     type(type: LogicType): string;
+    /**
+     * Значение-обработчик ровно под Kotlin-тип `(params) -> Unit`. `direct` — выражение стоит
+     * прямо в аргументе вызова, где Kotlin сам принимает лямбду без параметров и `::fn`.
+     */
+    handler(expr: LogicExpr, params: LogicType[], direct?: boolean): string;
+    /** Тело `{ signal -> … }` для асинхронного обработчика из условного выражения. */
+    asyncBranches(expr: LogicExpr): string;
     statement(stmt: LogicStmt, indent: string): void;
   }): void;
 }
@@ -194,6 +203,11 @@ export function emitKotlinModule(
         const kvVar = `__jed_${++tempCounter}`;
         return `("{" + (${vExpr}).entries.joinToString(",") { ${kvVar} -> kilnJsonQuoteString(${kvVar}.key) + ":" + ${emitKtJsonEncoder(t.value, `${kvVar}.value`)} } + "}")`;
       }
+      case "tuple": {
+        const tmp = `__jep_${++tempCounter}`;
+        const slots = t.elements.map((el, i) => emitKtJsonEncoder(el, `${tmp}.${["first", "second", "third"][i]}`));
+        return `run { val ${tmp} = ${vExpr}; "[" + listOf(${slots.join(", ")}).joinToString(",") + "]" }`;
+      }
       case "record": {
         const rec = recordById.get(t.id);
         const order = rec?.declFieldOrder ?? t.fields.map(f => f.name);
@@ -220,6 +234,118 @@ export function emitKotlinModule(
         return `kilnJsonEncodePrimitive(${vExpr})`;
     }
   }
+  /** `structuredClone`: выражение по типу; функция на тип — только для рекурсивных записей и объединений. */
+  function emitKtClone(shapes: CloneShapes, root: LogicType, vExpr: string): string {
+    const children = (t: LogicType): LogicType[] => {
+      switch (t.kind) {
+        case "nullable": return [t.inner];
+        case "array": case "set": return [t.element];
+        case "tuple": return t.elements;
+        case "dict": return [t.value];
+        case "map": return [t.key, t.value];
+        case "record": return shapes.records[cloneKey(t)].fields.map(f => f.type);
+        case "union": return shapes.unions[cloneKey(t)].variants;
+        default: return [];
+      }
+    };
+    const recursive = new Map<string, { type: LogicType; name: string }>();
+    const stack = new Set<string>();
+    const seen = new Set<string>();
+    const scan = (t: LogicType): void => {
+      const key = t.kind === "record" || t.kind === "union" ? cloneKey(t) : undefined;
+      if (key !== undefined) {
+        if (stack.has(key)) {
+          if (!recursive.has(key)) recursive.set(key, { type: t, name: `__clone_${++tempCounter}` });
+          return;
+        }
+        if (seen.has(key)) return;
+        stack.add(key);
+      }
+      children(t).forEach(scan);
+      if (key !== undefined) { stack.delete(key); seen.add(key); }
+    };
+    scan(root);
+
+    const copy = (t: LogicType, v: string): string => {
+      const found = t.kind === "record" || t.kind === "union" ? recursive.get(cloneKey(t)) : undefined;
+      return found ? `${found.name}(${v})` : body(t, v);
+    };
+    const body = (t: LogicType, v: string): string => {
+      const x = `__c_${++tempCounter}`;
+      switch (t.kind) {
+        case "nullable": return `${v}?.let { ${x} -> ${copy(t.inner, x)} }`;
+        case "array": return `${v}.map { ${x} -> ${copy(t.element, x)} }.toMutableList()`;
+        case "set": return `${v}.mapTo(LinkedHashSet()) { ${x} -> ${copy(t.element, x)} }`;
+        case "dict": return `${v}.entries.associateTo(LinkedHashMap()) { ${x} -> ${x}.key to ${copy(t.value, `${x}.value`)} }`;
+        case "map": return `${v}.entries.associateTo(LinkedHashMap()) { ${x} -> ${copy(t.key, `${x}.key`)} to ${copy(t.value, `${x}.value`)} }`;
+        case "tuple": {
+          if (t.elements.length === 2) return `${v}.let { ${x} -> Pair(${copy(t.elements[0], `${x}.first`)}, ${copy(t.elements[1], `${x}.second`)}) }`;
+          if (t.elements.length === 3) return `${v}.let { ${x} -> Triple(${copy(t.elements[0], `${x}.first`)}, ${copy(t.elements[1], `${x}.second`)}, ${copy(t.elements[2], `${x}.third`)}) }`;
+          return `${v}.let { ${x} -> mutableListOf<Any?>(${t.elements.map((el, i) => copy(el, `(${x}[${i}] as ${emitType(el)})`)).join(", ")}) }`;
+        }
+        case "record": {
+          const fields = shapes.records[cloneKey(t)].fields;
+          if (fields.length === 0) return v;
+          return `${v}.let { ${x} -> ${x}.copy(${fields.map(f => `${ktIdent(f.name)} = ${copy(f.type, `${x}.${ktIdent(f.name)}`)}`).join(", ")}) }`;
+        }
+        case "union": {
+          const branches = shapes.unions[cloneKey(t)].variants.map(variant =>
+            `is ${ktIdent((variant as Extract<LogicType, { kind: "record" }>).name)} -> ${copy(variant, x)}`);
+          return `when (val ${x} = ${v}) { ${branches.join("; ")} }`;
+        }
+        default: return v;
+      }
+    };
+    if (recursive.size === 0) return copy(root, vExpr);
+    const declared = [...recursive.values()].map(f => `lateinit var ${f.name}: (${emitType(f.type)}) -> ${emitType(f.type)}`);
+    const defined = [...recursive.values()].map(f => `${f.name} = { __v -> ${body(f.type, "__v")} }`);
+    return `run { ${[...declared, ...defined, copy(root, vExpr)].join("; ")} }`;
+  }
+
+  /** Последовательная запись в словарь: повторный ключ остаётся на месте, как в JS. */
+  function emitDictParts(valueType: string, parts: ObjectPart[], ctx: EmitCtx): string {
+    const out = `__dict${++tempCounter}`;
+    const steps = parts.map(p => {
+      const value = emitExpr(p.value, { ...ctx, directAwait: false });
+      if (p.kind === "field") return `${out}[${escapeString(p.name)}] = ${value}`;
+      return p.value.type.kind === "nullable" ? `${value}?.let { ${out}.putAll(it) }` : `${out}.putAll(${value})`;
+    });
+    return `run { val ${out} = LinkedHashMap<String, ${valueType}>(); ${steps.join("; ")}; ${out} }`;
+  }
+
+  /** Запись из нескольких источников: каждая часть — в переменную по порядку, поле берёт последний источник. */
+  function emitRecordParts(e: Extract<LogicExpr, { kind: "objectLiteral" }>, ctx: EmitCtx): string {
+    const rec = recordById.get(e.recordId);
+    const temps = e.parts.map(part => {
+      const name = `__part${++tempCounter}`;
+      const rendered = emitExpr(part.value, { ...ctx, directAwait: false });
+      const value = part.kind === "field"
+        ? coerce(part.value, rec?.fields.find(f => f.name === part.name)?.type, rendered, ctx)
+        : rendered;
+      return { part, name, declaration: `val ${name} = ${value}` };
+    });
+    const args: string[] = [];
+    for (const field of rec?.fields ?? []) {
+      let current: string | undefined;
+      for (const { part, name } of temps) {
+        if (part.kind === "field") {
+          if (part.name === field.name) current = name;
+          continue;
+        }
+        const nullable = part.value.type.kind === "nullable";
+        const source = part.value.type.kind === "nullable" ? part.value.type.inner : part.value.type;
+        if (source.kind !== "record") continue;
+        const own = (recordById.get(source.id)?.fields ?? source.fields).find(f => f.name === field.name);
+        if (!own) continue;
+        const read = `${name}${nullable ? "?." : "."}${ktIdent(field.name)}`;
+        current = current !== undefined && (nullable || own.optional) ? `(${read} ?: ${current})` : read;
+      }
+      if (current !== undefined) args.push(`${ktIdent(field.name)} = ${current}`);
+      else if (rec?.discriminantField !== field.name) args.push(`${ktIdent(field.name)} = null`);
+    }
+    return `run { ${temps.map(t => t.declaration).join("; ")}; ${ktIdent(rec?.name ?? e.recordName)}(${args.join(", ")}) }`;
+  }
+
   for (const sc of mod.scopes) {
     for (const symId of sc.captures) capturedSymbols.add(symId);
   }
@@ -363,6 +489,11 @@ export function emitKotlinModule(
       else if (ch === "\r") out += "\\r";
       else if (ch === "\t") out += "\\t";
       else if (options.fragments && (ch === "\u0001" || ch === "\u0002")) out += ch === "\u0001" ? "\\u0001" : "\\u0002";
+      // Одиночный суррогат не переживает запись файла в UTF-8; пара остаётся как есть.
+      else if (ch >= "\ud800" && ch <= "\udfff") {
+        const pair = s.codePointAt(i)!;
+        if (pair > 0xffff) { out += ch + s[++i]; } else out += "\\u" + ch.charCodeAt(0).toString(16);
+      }
       else out += ch;
     }
     return out + '"';
@@ -429,8 +560,7 @@ export function emitKotlinModule(
           walkExpr(e.index, false);
           break;
         case "objectLiteral":
-          if (e.spread) walkExpr(e.spread, false);
-          e.fields.forEach(f => walkExpr(f.value, false));
+          e.parts.forEach(p => walkExpr(p.value, false));
           break;
         case "arrayLiteral":
           e.elements.forEach(el => walkExpr(el.value, false));
@@ -524,46 +654,48 @@ export function emitKotlinModule(
    * переключателя по receiverKind+method; вывод побайтово тот же.
    */
   type MethodEmit = (e: MethodCallNode, obj: string, dot: string, args: string[], ctx: EmitCtx) => string;
+  /** Значение типа Int там, где помощник рантайма ждёт Double. */
+  const asNumber = (expr: LogicExpr, rendered: string): string =>
+    unwrap(expr.type).kind === "int" ? `kilnIntToNumber(${rendered})` : rendered;
+  const numberArgs = (e: MethodCallNode, args: string[]): string[] => args.map((a, i) => asNumber(e.args[i], a));
   const JS_METHOD_TABLE: Record<JsMethodId, MethodEmit> = {
+    "Number.toFixed": (e, obj, dot, args) => `kilnToFixed(${[asNumber(e.object, obj), ...numberArgs(e, args)].join(", ")})`,
+    "Number.toString": (e, obj) => `kilnToString(${obj})`,
     "Array.map": (e, obj, dot, args, ctx) => emitElementMethod(e, obj, dot, args, ctx, "map"),
     "Array.filter": (e, obj, dot, args, ctx) => emitElementMethod(e, obj, dot, args, ctx, "filter"),
     "Array.flatMap": (e, obj, dot, args, ctx) => emitElementMethod(e, obj, dot, args, ctx, "flatMap"),
     "Array.reduce": (e, obj, dot, args, ctx) => {
       const fn = e.args[0];
       const elem = elementType(e);
-      const initial = coerce(e.args[1], e.type, args[1], ctx);
+      // У `a?.reduce()` тип вызова nullable, а аккумулятор — нет.
+      const result = e.optional ? unwrap(e.type) : e.type;
+      const initial = coerce(e.args[1], result, args[1], ctx);
       const indexed = fnArity(fn) >= 3;
-      if (fn.kind === "arrowFn" && isFullArrow(fn, indexed ? [e.type, elem, NUMBER] : [e.type, elem])) {
+      if (fn.kind === "arrowFn" && isFullArrow(fn, indexed ? [result, elem, NUMBER] : [result, elem])) {
         if (!indexed) return `${obj}${dot}fold(${initial}, ${args[0]})`;
         const [p0, p1, p2] = fn.params.map(p => ktIdent(p.name));
         const body = emitArrowBodyInline(fn, ctx);
         return `${obj}${dot}foldIndexed(${initial}) { __idx, ${p0}, ${p1} -> val ${p2} = __idx.toDouble(); ${body} }`;
       }
-      const params = [`__acc: ${emitType(e.type)}`, `__el: ${emitType(elem)}`];
-      const passed: CallbackArg[] = [{ code: "__acc", type: e.type }, { code: "__el", type: elem }];
+      const params = [`__acc: ${emitType(result)}`, `__el: ${emitType(elem)}`];
+      const passed: CallbackArg[] = [{ code: "__acc", type: result }, { code: "__el", type: elem }];
       if (indexed) {
         params.unshift("__idx: Int");
         passed.push(INDEX_ARG);
       }
-      return withCallback(obj, dot, callbackLambda(fn, params, passed, ctx, { returns: e.type }),
+      return withCallback(obj, dot, callbackLambda(fn, params, passed, ctx, { returns: result }),
         (receiver, lambda) => `${receiver}${indexed ? "foldIndexed" : "fold"}(${initial}, ${lambda})`);
     },
-    "Array.find": (e, obj, dot, args, ctx) =>
-      withCallback(obj, dot, unaryCallback(e, args, ctx), (receiver, lambda) => `${receiver}firstOrNull(${lambda})`),
-    "Array.findLast": (e, obj, dot, args, ctx) =>
-      withCallback(obj, dot, unaryCallback(e, args, ctx), (receiver, lambda) => `${receiver}lastOrNull(${lambda})`),
-    "Array.findIndex": (e, obj, dot, args, ctx) =>
-      withCallback(obj, dot, unaryCallback(e, args, ctx), (receiver, lambda) => `${receiver}indexOfFirst(${lambda}).toDouble()`),
-    "Array.findLastIndex": (e, obj, dot, args, ctx) =>
-      withCallback(obj, dot, unaryCallback(e, args, ctx), (receiver, lambda) => `${receiver}indexOfLast(${lambda}).toDouble()`),
+    "Array.find": (e, obj, dot, args, ctx) => emitVisit(e, obj, dot, args, ctx, "firstOrNull", "kilnArrayFind"),
+    "Array.findLast": (e, obj, dot, args, ctx) => emitVisit(e, obj, dot, args, ctx, "lastOrNull", "kilnArrayFindLast"),
+    "Array.findIndex": (e, obj, dot, args, ctx) => emitVisit(e, obj, dot, args, ctx, "indexOfFirst", "kilnArrayFindIndex") + ".toDouble()",
+    "Array.findLastIndex": (e, obj, dot, args, ctx) => emitVisit(e, obj, dot, args, ctx, "indexOfLast", "kilnArrayFindLastIndex") + ".toDouble()",
     "Array.at": (e, obj, dot, args) => `kilnArrayAt(${obj}, ${args[0]})`,
     "Array.sort": (e, obj, dot, args, ctx) => `kilnArraySort(${obj}, ${comparator(e, args, ctx)})`,
     "Array.toSorted": (e, obj, dot, args, ctx) => `kilnArrayToSorted(${obj}, ${comparator(e, args, ctx)})`,
     "Array.toReversed": (e, obj, dot) => `${obj}${dot}asReversed()${dot}toMutableList()`,
-    "Array.some": (e, obj, dot, args, ctx) =>
-      withCallback(obj, dot, unaryCallback(e, args, ctx), (receiver, lambda) => `${receiver}any(${lambda})`),
-    "Array.every": (e, obj, dot, args, ctx) =>
-      withCallback(obj, dot, unaryCallback(e, args, ctx), (receiver, lambda) => `${receiver}all(${lambda})`),
+    "Array.some": (e, obj, dot, args, ctx) => emitVisit(e, obj, dot, args, ctx, "any", "kilnArraySome"),
+    "Array.every": (e, obj, dot, args, ctx) => emitVisit(e, obj, dot, args, ctx, "all", "kilnArrayEvery"),
     "Array.includes": (e, obj, dot, args) => `kilnArrayIncludes(${obj}, ${args.join(", ")})`,
     "Array.indexOf": (e, obj, dot, args) => `kilnArrayIndexOf(${obj}, ${args.join(", ")})`,
     "Array.lastIndexOf": (e, obj, dot, args) => `kilnArrayLastIndexOf(${obj}, ${args.join(", ")})`,
@@ -571,30 +703,57 @@ export function emitKotlinModule(
       // KILN-19a/4: ноль и больше аргументов, spread в любом месте; аргументы
       // вычисляются до записи (b.push(...b) не зациклится), возврат — новая длина.
       if (e.args.length === 0) return `run { ${obj}.size.toDouble() }`;
-      if (e.args.length === 1 && e.args[0].kind !== "spread") {
+      if (e.args.length === 1 && e.args[0].kind !== "spread" && isPureExpr(e.object) && isPureExpr(e.args[0])) {
         return `run { ${obj}.add(${args[0]}); ${obj}.size.toDouble() }`;
       }
       const pre: string[] = [];
       const writes: string[] = [];
+      // Приёмник — один раз и раньше аргументов; простое имя читать дважды безвредно.
+      let target = obj;
+      if (!isPureExpr(e.object) || !e.args.every(isPureExpr)) {
+        target = `__recv${++tempCounter}`;
+        pre.push(`val ${target} = ${obj}`);
+      }
       for (let i = 0; i < e.args.length; i++) {
         const a = e.args[i];
         const t = `__push${++tempCounter}`;
         if (a.kind === "spread") {
           pre.push(`val ${t} = ${emitExpr(a.expr, { ...ctx, directAwait: false })}.toMutableList()`);
-          writes.push(`${obj}.addAll(${t})`);
+          writes.push(`${target}.addAll(${t})`);
         } else {
           pre.push(`val ${t} = ${args[i]}`);
-          writes.push(`${obj}.add(${t})`);
+          writes.push(`${target}.add(${t})`);
         }
       }
-      return `run { ${[...pre, ...writes, `${obj}.size.toDouble()`].join("; ")} }`;
+      return `run { ${[...pre, ...writes, `${target}.size.toDouble()`].join("; ")} }`;
     },
     "Array.pop": (e, obj, dot) => `${obj}${dot}removeLastOrNull()`,
+    "Array.shift": (e, obj, dot) => `${obj}${dot}removeFirstOrNull()`,
+    "Array.splice": (e, obj, dot, args, ctx) => {
+      const count = e.args.length > 1 ? asNumber(e.args[1], args[1]) : "Double.POSITIVE_INFINITY";
+      return `kilnArraySplice(${obj}, ${asNumber(e.args[0], args[0])}, ${count}, ${itemList(e, e.args.slice(2), ctx)})`;
+    },
+    "Array.unshift": (e, obj, dot, args, ctx) => `kilnArrayUnshift(${obj}, ${itemList(e, e.args, ctx)})`,
+    "Array.reverse": (e, obj) => `kilnArrayReverse(${obj})`,
+    "Array.fill": (e, obj, dot, args, ctx) => {
+      const value = coerce(e.args[0], elementType(e), args[0], ctx);
+      return `kilnArrayFill(${[obj, value, ...numberArgs(e, args).slice(1)].join(", ")})`;
+    },
+    "Array.flat": (e, obj, dot) => {
+      const elem = elementType(e);
+      const inner = unwrap(elem);
+      const parts = (it: string): string | undefined => inner.kind === "tuple" && inner.elements.length <= 3
+        ? `listOf(${["first", "second", "third"].slice(0, inner.elements.length).map(p => `${it}.${p}`).join(", ")})`
+        : inner.kind === "array" || inner.kind === "tuple" ? it : undefined;
+      const spread = parts("it");
+      if (spread === undefined) return `${obj}${dot}toMutableList()`;
+      if (elem.kind !== "nullable") return `${obj}${dot}flatMap { ${spread} }${dot}toMutableList()`;
+      return `${obj}${dot}flatMap { __item -> __item?.let { ${spread} } ?: listOf(null) }${dot}toMutableList()`;
+    },
     "Array.slice": (e, obj, dot, args) => `kilnArraySlice(${obj}${args.length ? ", " + args.join(", ") : ""})`,
     "Array.concat": (e, obj, dot, args) => `kilnArrayConcat(${obj}${args.length ? ", " + args.join(", ") : ""})`,
     "Array.join": (e, obj, dot, args) => `kilnArrayJoin(${obj}${args.length ? ", " + args[0] : ""})`,
-    "Array.forEach": (e, obj, dot, args, ctx) =>
-      withCallback(obj, dot, unaryCallback(e, args, ctx), (receiver, lambda) => `${receiver}forEach(${lambda})`),
+    "Array.forEach": (e, obj, dot, args, ctx) => emitVisit(e, obj, dot, args, ctx, "forEach", "forEachIndexed"),
     "Map.get": (e, obj, dot, args) => `kilnMapGet(${obj}, ${args[0]})`,
     "Map.set": (e, obj, dot, args) => `kilnMapSet(${obj}, ${args[0]}, ${args[1]})`,
     "Map.has": (e, obj, dot, args) => `kilnMapHas(${obj}, ${args[0]})`,
@@ -627,6 +786,8 @@ export function emitKotlinModule(
     "String.padEnd": (e, obj, dot, args) => `kilnStringPadEnd(${obj}, ${args.join(", ")})`,
     "String.at": (e, obj, dot, args) => `kilnStringAt(${obj}, ${args[0]})`,
     "String.repeat": (e, obj, dot, args) => `kilnStringRepeat(${obj}, ${args[0]})`,
+    "String.charAt": (e, obj, dot, args) => `kilnStringCharAt(${[obj, ...numberArgs(e, args)].join(", ")})`,
+    "String.charCodeAt": (e, obj, dot, args) => `kilnStringCharCodeAt(${[obj, ...numberArgs(e, args)].join(", ")})`,
     "String.localeCompare": (e, obj, dot, args) => `kilnLocaleCompare(${obj}, ${args[0]})`,
     "AbortController.abort": (e, obj, dot, args) => `${obj}${dot}abort(${args.join(", ")})`,
     "AbortSignal.throwIfAborted": (e, obj, dot) => `${obj}${dot}throwIfAborted()`,
@@ -638,12 +799,14 @@ export function emitKotlinModule(
    * (в переключателе вызовов или в пути `new`).
    */
   const JS_CALL_HANDLED: Record<JsCallId, true> = {
-    "global.parseInt": true, "global.parseFloat": true, "global.String": true,
+    "global.parseInt": true, "global.parseFloat": true, "global.String": true, "global.Number": true,
+    "global.encodeURIComponent": true, "global.decodeURIComponent": true, "String.fromCharCode": true, "global.structuredClone": true, "console.log": true, "console.error": true, "Date.now": true,
+    "Math.random": true, "Math.sin": true, "Math.cos": true,
     "global.setTimeout": true, "global.setInterval": true, "global.clearTimeout": true, "global.clearInterval": true,
     "Promise.all": true, "Promise.race": true, "Promise.allSettled": true,
     "Array.from": true,
     "JSON.stringify": true,
-    "Object.keys": true, "Object.values": true, "Object.entries": true, "Object.fromEntries": true,
+    "Object.assign": true, "Object.keys": true, "Object.values": true, "Object.entries": true, "Object.fromEntries": true,
     "Number.parseInt": true, "Number.parseFloat": true, "Number.isNaN": true, "Number.isFinite": true, "Number.isInteger": true,
     "Math.floor": true, "Math.ceil": true, "Math.round": true, "Math.abs": true, "Math.trunc": true, "Math.sign": true,
     "Math.sqrt": true, "Math.log": true, "Math.exp": true, "Math.clz32": true, "Math.pow": true, "Math.min": true, "Math.max": true,
@@ -708,7 +871,7 @@ export function emitKotlinModule(
     ktParams: string[],
     passed: CallbackArg[],
     ctx: EmitCtx,
-    opts: { returns?: LogicType; launch?: boolean } = {},
+    opts: { returns?: LogicType; launch?: boolean; discard?: boolean } = {},
   ): Callback {
     const own = fnArity(fn);
     const fnType = fn.kind === "arrowFn" || fn.kind === "conditional" ? undefined : functionType(fn);
@@ -735,13 +898,17 @@ export function emitKotlinModule(
       const value = fn.kind === "conditional"
         ? functionValue(fn, widestType(fn), ctx)
         : emitExpr(fn, { ...ctx, directAwait: false });
-      prelude = `val ${callee} = ${value}; `;
+      // Без объявленного suspend-типа Kotlin считает лямбду во временной переменной обычной.
+      const literal = fn.kind === "arrowFn" || fn.kind === "conditional";
+      const annotation = literal && fnAsync(fn) ? `: ${emitType(suspendType(fn))}` : "";
+      prelude = `val ${callee}${annotation} = ${value}; `;
     }
 
     let call = `${callee}(${args.join(", ")})`;
     const returned = fn.kind === "arrowFn" ? fn.returnType : fnType?.returnType;
     if (opts.returns && returned && needsIntWidening(returned, opts.returns)) call = `kilnIntToNumber(${call})`;
     if (opts.launch) call = `kilnLaunchDeferred { ${call} }`;
+    if (opts.discard && returned && returned.kind !== "void" && returned.kind !== "never") call = `${call}; Unit`;
     const lambda = ktParams.length ? `{ ${ktParams.join(", ")} -> ${call} }` : `{ ${call} }`;
     return { prelude, lambda };
   }
@@ -754,6 +921,12 @@ export function emitKotlinModule(
       return b.params.length > a.params.length ? b : a;
     }
     return functionType(fn);
+  }
+
+  function suspendType(fn: LogicExpr): FunctionType {
+    const base = fn.kind === "conditional" ? widestType(fn) : functionType(fn);
+    const returnType = base.returnType.kind === "promise" ? base.returnType.value : base.returnType;
+    return { ...base, async: true, returnType };
   }
 
   /** Нужна ли обёртка, чтобы значение-функция подошло под тип `target`. */
@@ -770,11 +943,57 @@ export function emitKotlinModule(
       return `(if (${c}) (${functionValue(fn.whenTrue, target, ctx)}) else (${functionValue(fn.whenFalse, target, ctx)}))`;
     }
     if (!needsAdapter(fn, target)) return emitExpr(fn, { ...ctx, directAwait: false });
+    return adaptFunction(fn, target, ctx);
+  }
+
+  function adaptFunction(fn: LogicExpr, target: FunctionType, ctx: EmitCtx, discard = false): string {
     const id = ++tempCounter;
     const generic = (t: LogicType): boolean => emitType(t) !== "" && JSON.stringify(t).includes('"typeParam"');
     const params = target.params.map((p, i) => (generic(p.type) ? `__p${id}_${i}` : `__p${id}_${i}: ${emitType(p.type)}`));
     const passed = target.params.map((p, i) => ({ code: `__p${id}_${i}`, type: p.type }));
-    return asValue(callbackLambda(fn, params, passed, ctx));
+    return asValue(callbackLambda(fn, params, passed, ctx, { discard }));
+  }
+
+  /**
+   * Обработчик UI: `(params) -> Unit`. Функция с меньшим числом параметров — тем же адаптером,
+   * что и у методов. Ссылка с непустым результатом вне аргумента тоже требует обёртки.
+   */
+  function handlerValue(fn: LogicExpr, params: LogicType[], direct: boolean, ctx: EmitCtx): string {
+    const plain = (): string => emitExpr(fn, { ...ctx, directAwait: false });
+    // Nullable-функция (необязательный prop дальше по цепочке) передаётся как есть.
+    if (fn.type.kind !== "function" || fnAsync(fn)) return plain();
+    const target: FunctionType = {
+      kind: "function", typeParams: [], returnType: { kind: "void" }, async: false,
+      params: params.map((type, i) => ({ name: `p${i}`, type, optional: false })),
+    };
+    const unit = (t: LogicType): boolean => t.kind === "void" || t.kind === "never";
+    // `val x = …` не знает ожидаемого типа: лямбда с результатом там не становится `-> Unit`.
+    const adapt = (): string => adaptFunction(fn, target, ctx, !direct);
+    if (fn.kind === "arrowFn") {
+      // Литерал без параметров Kotlin сам подгоняет под один неиспользуемый параметр.
+      const fits = direct
+        ? isFullArrow(fn, params) || (fn.params.length === 0 && params.length <= 1)
+        : isFullArrow(fn, params) && unit(fn.returnType);
+      return fits ? plain() : adapt();
+    }
+    const returnsValue = (value: LogicExpr): boolean => value.kind === "conditional"
+      ? returnsValue(value.whenTrue) || returnsValue(value.whenFalse)
+      : value.kind !== "arrowFn" && value.type.kind === "function" && !unit(value.type.returnType) &&
+        !(direct && value.kind === "ident" && value.topFunction === true);
+    if (needsAdapter(fn, target) || returnsValue(fn)) return adapt();
+    return plain();
+  }
+
+  /** Асинхронный обработчик-тернарник: у каждой ветви свой suspend-тип и свой вызов. */
+  function asyncBranches(fn: LogicExpr, ctx: EmitCtx): string {
+    if (fn.kind === "conditional") {
+      const c = emitExpr(fn.condition, { ...ctx, directAwait: false });
+      return `if (${c}) { ${asyncBranches(fn.whenTrue, ctx)} } else { ${asyncBranches(fn.whenFalse, ctx)} }`;
+    }
+    const takesSignal = fnArity(fn) > 0;
+    const name = `__branch${++tempCounter}`;
+    const value = emitExpr(fn, { ...ctx, directAwait: false });
+    return `val ${name}: suspend (${takesSignal ? "KilnAbortSignal" : ""}) -> Unit = ${value}; ${name}(${takesSignal ? "signal" : ""})`;
   }
 
   /** Приведение значения к типу слота: Int → Double и арность функции. */
@@ -840,6 +1059,52 @@ export function emitKotlinModule(
     return callbackLambda(fn, [`__el: ${emitType(elem)}`], [{ code: "__el", type: elem }], ctx);
   }
 
+  /** find*, some, every, forEach: с индексом — помощник рантайма (у `forEach` — `forEachIndexed`). */
+  function emitVisit(
+    e: MethodCallNode, obj: string, dot: string, args: string[], ctx: EmitCtx, plain: string, indexed: string,
+  ): string {
+    const fn = e.args[0];
+    if (fnArity(fn) < 2) {
+      return withCallback(obj, dot, unaryCallback(e, args, ctx), (receiver, lambda) => `${receiver}${plain}(${lambda})`);
+    }
+    const elem = elementType(e);
+    let callback: Callback;
+    if (fn.kind === "arrowFn" && isFullArrow(fn, [elem, NUMBER])) {
+      const [p0, p1] = fn.params.map(p => ktIdent(p.name));
+      callback = { prelude: "", lambda: `{ __idx, ${p0} -> val ${p1} = __idx.toDouble(); ${emitArrowBodyInline(fn, ctx)} }` };
+    } else {
+      callback = callbackLambda(fn, ["__idx: Int", `__el: ${emitType(elem)}`], [{ code: "__el", type: elem }, INDEX_ARG], ctx);
+    }
+    return withCallback(obj, dot, callback, (receiver, lambda) =>
+      indexed === "forEachIndexed" ? `${receiver}${indexed}(${lambda})` : `${indexed}(${receiver.replace(/\??\.$/, "")}, ${lambda})`);
+  }
+
+  /** `Array.from({ length }, fn)`: первый аргумент колбэка — всегда отсутствие значения. */
+  function emitArrayFrom(e: Extract<LogicExpr, { kind: "call" }>, args: string[], ctx: EmitCtx): string {
+    const fn = e.args[1];
+    const length = asNumber(e.args[0], args[0]);
+    if (fn.kind === "arrowFn" && (fn.params.length < 2 || !needsIntWidening(NUMBER, fn.params[1].type))) {
+      const index = fn.params[1] ? `val ${ktIdent(fn.params[1].name)} = __idx.toDouble(); ` : "";
+      return `kilnArrayFrom(${length}) { __idx -> ${index}${emitArrowBodyInline(fn, ctx)} }`;
+    }
+    const callback = callbackLambda(fn, ["__idx: Int"], [{ code: "null", type: { kind: "null" } }, INDEX_ARG], ctx);
+    if (!callback.prelude || isPureExpr(e.args[0])) {
+      return asValue({ prelude: callback.prelude, lambda: `kilnArrayFrom(${length}) ${callback.lambda}` });
+    }
+    const size = `__len${++tempCounter}`;
+    return `run { val ${size} = ${length}; ${callback.prelude}kilnArrayFrom(${size}) ${callback.lambda} }`;
+  }
+
+  /** Аргументы-элементы (со spread) одним новым списком: он готов до записи в массив. */
+  function itemList(e: MethodCallNode, items: LogicExpr[], ctx: EmitCtx): string {
+    const elem = elementType(e);
+    if (items.length === 0) return `emptyList<${emitType(elem)}>()`;
+    const adds = items.map(item => item.kind === "spread"
+      ? `addAll(${emitExpr(item.expr, { ...ctx, directAwait: false })})`
+      : `add(${coerce(item, elem, emitExpr(item, { ...ctx, directAwait: false }), ctx)})`);
+    return `mutableListOf<${emitType(elem)}>().apply { ${adds.join("; ")} }`;
+  }
+
   function comparator(e: MethodCallNode, args: string[], ctx: EmitCtx): string {
     const fn = e.args[0];
     const elem = elementType(e);
@@ -861,6 +1126,77 @@ export function emitKotlinModule(
       return `kilnIntToNumber(${rendered})`;
     }
     return rendered;
+  }
+
+  /** Присваивания на месте оператора; в остальных местах им нужно значение. */
+  const statementWrites = new WeakSet<LogicExpr>();
+
+  /** `a[i] op= v` и `a[i]++`: массив и индекс вычисляются один раз, `body` получает готовую цель. */
+  function throughIndex(target: LogicExpr, value: LogicExpr | undefined, ctx: EmitCtx, body: (place: string) => string): string {
+    if (target.kind !== "index" || (isPureExpr(target.object) && isPureExpr(target.index) && (!value || isPureExpr(value)))) {
+      return body(emitExpr(target, ctx));
+    }
+    const list = `__list${++tempCounter}`;
+    const at = `__at${++tempCounter}`;
+    const object = emitExpr(target.object, { ...ctx, directAwait: false });
+    const index = emitExpr(target.index, { ...ctx, directAwait: false });
+    const position = target.index.type.kind === "int" ? index : `(${index}).toInt()`;
+    return `run { val ${list} = ${object}; val ${at} = ${position}; ${body(`${list}[${at}]`)} }`;
+  }
+
+  /** `new Map(x)` и `new Set(x)`: порядок и повторы — как у записи по одному элементу. */
+  function emitCollection(target: "Map" | "Set", typeArgs: string, source: LogicExpr | undefined, ctx: EmitCtx): string {
+    const empty = `LinkedHashMap<${typeArgs}>()`.replace("LinkedHashMap", `LinkedHash${target}`);
+    if (!source) return empty;
+    const type = unwrap(source.type);
+    if (type.kind === "null") return empty;
+    const code = emitExpr(source, { ...ctx, directAwait: false });
+    const convert = (value: string): string => {
+      if (target === "Map") return type.kind === "map" ? `LinkedHashMap<${typeArgs}>(${value})` : `kilnMapOf<${typeArgs}>(${value})`;
+      if (type.kind === "map") return `kilnSetOf<${typeArgs}>(${value}.entries.map { Pair(it.key, it.value) })`;
+      if (type.kind === "string" || type.kind === "literal" || type.kind === "literalUnion") return `kilnSetOfString(${value})`;
+      return `kilnSetOf<${typeArgs}>(${value})`;
+    };
+    if (source.type.kind !== "nullable") return convert(code);
+    const item = `__from${++tempCounter}`;
+    return `(${code}?.let { ${item} -> ${convert(item)} } ?: ${empty})`;
+  }
+
+  type DictTarget = Extract<LogicExpr, { kind: "index" }>;
+  const dictTarget = (target: LogicExpr): DictTarget | undefined =>
+    target.kind === "index" && unwrap(target.object.type).kind === "dict" ? target : undefined;
+
+  /**
+   * `d[k] op= v`, `d[k]++`, `d[k] ??= v`: словарь и ключ — по одному разу, отсутствующий ключ
+   * читается как `undefined` в JS (число — NaN, строка — "undefined").
+   */
+  function dictCompound(target: DictTarget, ctx: EmitCtx, body: (map: string, key: string) => string): string {
+    const map = `__map${++tempCounter}`;
+    const key = `__key${++tempCounter}`;
+    const object = emitExpr(target.object, { ...ctx, directAwait: false });
+    const index = emitExpr(target.index, { ...ctx, directAwait: false });
+    return `run { val ${map} = ${object}; val ${key} = ${index}; ${body(map, key)} }`;
+  }
+
+  /** Старое значение по ключу; у `Int` отсутствие не представить — исключение. */
+  const storedValue = (type: LogicType, read: string): string => {
+    const base = unwrap(type);
+    if (base.kind === "int") return `${read}!!`;
+    if (base.kind === "string") return `(${read} ?: "undefined")`;
+    return `(${read} ?: Double.NaN)`;
+  };
+
+  /** Поле объединения: в sealed-интерфейсе объявлен только дискриминант, остальное — по вариантам. */
+  function unionField(e: Extract<LogicExpr, { kind: "member" }>, obj: string): string | undefined {
+    const type = unwrap(e.object.type);
+    const union = type.kind === "union" ? unionById.get(type.id) : undefined;
+    if (!union || e.property === union.discriminant || e.optional || e.object.type.kind === "nullable") return undefined;
+    const holders = union.variants.filter(v => recordById.get(v.recordId)?.fields.some(f => f.name === e.property));
+    if (holders.length === 0) return undefined;
+    const value = `__variant${++tempCounter}`;
+    const branches = holders.map(v => `is ${ktIdent(v.recordName)} -> ${value}.${ktIdent(e.property)}`);
+    if (holders.length < union.variants.length) branches.push(`else -> error(${escapeString(`no field ${e.property}`)})`);
+    return `when (val ${value} = ${obj}) { ${branches.join("; ")} }`;
   }
 
   function emitExpr(e: LogicExpr, ctx: EmitCtx): string {
@@ -972,25 +1308,59 @@ export function emitKotlinModule(
         return `(if (${c}) (${t}) else (${f}))`;
       }
       case "assign": {
-        const tgt = emitExpr(e.target, ctx);
-        const val = e.op === "=" && unwrap(e.target.type).kind === "function"
+        const compound = e.op === "=" ? undefined : dictTarget(e.target);
+        if (compound) {
+          return dictCompound(compound, ctx, (map, key) => {
+            const value = emitExpr(e.value, { ...ctx, directAwait: false });
+            const next = `__next${++tempCounter}`;
+            if (e.op === "??=") {
+              return `${map}[${key}] ?: run { val ${next} = ${value}; ${map}[${key}] = ${next}; ${next} }`;
+            }
+            const old = storedValue(e.target.type, `${map}[${key}]`);
+            return `val ${next} = ${old} ${e.op.slice(0, -1)} ${value}; ${map}[${key}] = ${next}; ${next}`;
+          });
+        }
+        // Запись по ключу словаря: чтение `.get(k)` слева от `=` не компилируется.
+        const dictKey = e.op === "=" && e.target.kind === "index" && unwrap(e.target.object.type).kind === "dict"
+          ? `${emitExpr(e.target.object, ctx)}[${emitExpr(e.target.index, ctx)}]`
+          : undefined;
+        const val = () => e.op === "=" && unwrap(e.target.type).kind === "function"
           ? coerce(e.value, e.target.type, emitExpr(e.value, ctx), ctx)
           : emitExpr(e.value, ctx);
-        if (e.isIntOp && e.op !== "=") {
-          const fn = e.op === "+=" ? "kilnIntAdd" : e.op === "-=" ? "kilnIntSub" : e.op === "*=" ? "kilnIntMul" : e.op === "/=" ? "kilnIntDiv" : "kilnIntMod";
-          return `${tgt} = ${fn}(${tgt}, ${val})`;
-        }
-        return `${tgt} ${e.op} ${val}`;
+        const fn = !e.isIntOp || e.op === "=" ? undefined
+          : e.op === "+=" ? "kilnIntAdd" : e.op === "-=" ? "kilnIntSub" : e.op === "*=" ? "kilnIntMul" : e.op === "/=" ? "kilnIntDiv" : "kilnIntMod";
+        const write = (tgt: string): string => {
+          const code = fn ? `${tgt} = ${fn}(${tgt}, ${val()})` : `${tgt} ${e.op} ${val()}`;
+          // Присваивание в Kotlin — не выражение.
+          return statementWrites.has(e) ? code : `${code}; ${tgt}`;
+        };
+        if (dictKey !== undefined) return statementWrites.has(e) ? write(dictKey) : `run { ${write(dictKey)} }`;
+        // Простое составное присваивание Kotlin сам вычисляет индекс один раз.
+        if (!fn && statementWrites.has(e)) return write(emitExpr(e.target, ctx));
+        const written = throughIndex(e.target, e.value, ctx, write);
+        return statementWrites.has(e) || written.startsWith("run {") ? written : `run { ${written} }`;
       }
       case "update": {
-        const opd = emitExpr(e.operand, ctx);
-        if (e.isIntOp) {
-          const fn = e.op === "++" ? "kilnIntAdd" : "kilnIntSub";
-          if (e.prefix) return `run { ${opd} = ${fn}(${opd}, 1); ${opd} }`;
-          return `run { val __prev = ${opd}; ${opd} = ${fn}(${opd}, 1); __prev }`;
+        const stored = dictTarget(e.operand);
+        if (stored) {
+          return dictCompound(stored, ctx, (map, key) => {
+            const old = `__old${++tempCounter}`;
+            const next = e.isIntOp
+              ? `${e.op === "++" ? "kilnIntAdd" : "kilnIntSub"}(${old}, 1)`
+              : `${old} ${e.op === "++" ? "+" : "-"} 1.0`;
+            const read = storedValue(e.type, `${map}[${key}]`);
+            return `val ${old} = ${read}; val __new = ${next}; ${map}[${key}] = __new; ${e.prefix ? "__new" : old}`;
+          });
         }
-        if (e.prefix) return `run { ${opd} = ${opd} ${e.op === "++" ? "+" : "-"} 1.0; ${opd} }`;
-        return `run { val __prev = ${opd}; ${opd} = ${opd} ${e.op === "++" ? "+" : "-"} 1.0; __prev }`;
+        return throughIndex(e.operand, undefined, ctx, opd => {
+          if (e.isIntOp) {
+            const fn = e.op === "++" ? "kilnIntAdd" : "kilnIntSub";
+            if (e.prefix) return `run { ${opd} = ${fn}(${opd}, 1); ${opd} }`;
+            return `run { val __prev = ${opd}; ${opd} = ${fn}(${opd}, 1); __prev }`;
+          }
+          if (e.prefix) return `run { ${opd} = ${opd} ${e.op === "++" ? "+" : "-"} 1.0; ${opd} }`;
+          return `run { val __prev = ${opd}; ${opd} = ${opd} ${e.op === "++" ? "+" : "-"} 1.0; __prev }`;
+        });
       }
       case "await": {
         if (e.expr.kind === "call") {
@@ -1027,6 +1397,7 @@ export function emitKotlinModule(
               case "intNeg": return `kilnIntNeg(${args.join(", ")})`;
               case "intToNumber": return `kilnIntToNumber(${args.join(", ")})`;
               case "now": return `kilnNow()`;
+              case "nonNull": return `${args[0]}!!`;
               case "monotonicNow": return `kilnMonotonicNow()`;
               case "delay": return `kilnDelay(${args.join(", ")})`;
               case "global.setTimeout":
@@ -1049,7 +1420,7 @@ export function emitKotlinModule(
               case "withAbort": return `kilnWithAbort(${args.join(", ")})`;
               case "withScopeAbort": return `kilnWithScopeAbort(${args.join(", ")})`;
               case "errorMessage": return `kilnErrorMessage(${args.join(", ")})`;
-              case "Array.from": return `(${args[0]}).toMutableList()`;
+              case "Array.from": return e.args.length > 1 ? emitArrayFrom(e, args, ctx) : `(${args[0]}).toMutableList()`;
               case "Number.isNaN": return `kilnNumberIsNaN(${args[0]})`;
               case "Number.isFinite": return `kilnNumberIsFinite(${args[0]})`;
               case "Number.isInteger": return `kilnNumberIsInteger(${args[0]})`;
@@ -1071,6 +1442,22 @@ export function emitKotlinModule(
               case "Math.min": return `kilnMathMin(${args.join(", ")})`;
               case "Math.max": return `kilnMathMax(${args.join(", ")})`;
               case "global.String": return `kilnToString(${args[0]})`;
+              case "global.structuredClone": return emitKtClone(e.cloneShapes!, e.args[0].type, args[0]);
+              case "Date.now": return `kilnNow()`;
+              case "console.log": return `kilnConsoleLog(${args.map(a => `kilnToString(${a})`).join(", ")})`;
+              case "console.error": return `kilnConsoleError(${args.map(a => `kilnToString(${a})`).join(", ")})`;
+              case "global.Number": return `kilnNumber(${args[0]})`;
+              case "global.encodeURIComponent": return `kilnEncodeURIComponent(${args[0]})`;
+              case "global.decodeURIComponent": return `kilnDecodeURIComponent(${args[0]})`;
+              case "String.fromCharCode":
+                return `kilnStringFromCharCode(${e.args.map((a, i) => a.kind === "spread"
+                  ? (a.expr.type.kind === "array" && a.expr.type.element.kind === "int"
+                    ? `*(${emitExpr(a.expr, { ...ctx, directAwait: false })}).map { it.toDouble() }.toDoubleArray()`
+                    : args[i])
+                  : asNumber(a, args[i])).join(", ")})`;
+              case "Math.random": return `kilnMathRandom()`;
+              case "Math.sin": return `kilnMathSin(${asNumber(e.args[0], args[0])})`;
+              case "Math.cos": return `kilnMathCos(${asNumber(e.args[0], args[0])})`;
               case "Object.keys": {
                 const a0 = e.args[0];
                 const a0Ty = a0 ? (a0.type.kind === "nullable" ? a0.type.inner : a0.type) : undefined;
@@ -1078,7 +1465,8 @@ export function emitKotlinModule(
                 if (a0Ty?.kind === "record") {
                   const rec = recordById.get(a0Ty.id);
                   const order = rec?.declFieldOrder ?? a0Ty.fields.map(f => f.name);
-                  return `mutableListOf<String>(${order.map(k => escapeString(k)).join(", ")})`;
+                  const keys = `mutableListOf<String>(${order.map(k => escapeString(k)).join(", ")})`;
+                  return isPureExpr(a0!) ? keys : `run { ${args[0]}; ${keys} }`;
                 }
                 return `mutableListOf<String>()`;
               }
@@ -1283,7 +1671,14 @@ export function emitKotlinModule(
         if (e.receiverKind === "array" && e.property === "length") return `${obj}${dot}size${dot}toDouble()`;
         if (e.receiverKind === "string" && e.property === "length") return `${obj}${dot}length${dot}toDouble()`;
         if ((e.receiverKind === "map" || e.receiverKind === "set") && e.property === "size") return `${obj}${dot}size${dot}toDouble()`;
-        return `${obj}${dot}${ktIdent(e.property)}`;
+        if (e.narrowedRecordName) {
+          const typeArgs = e.type.kind === "record" && e.type.typeArgs.length ? `<${e.type.typeArgs.map(a => emitType(a)).join(", ")}>` : "";
+          return `(${obj}${dot}${ktIdent(e.property)} as ${ktIdent(e.narrowedRecordName)}${typeArgs})`;
+        }
+        // У пары и тройки нет size; получатель при этом всё равно вычисляется.
+        const holder = e.object.type.kind === "nullable" ? e.object.type.inner : e.object.type;
+        if (holder.kind === "tuple" && e.property === "length") return `${obj}${dot}let { ${holder.elements.length}.0 }`;
+        return unionField(e, obj) ?? `${obj}${dot}${ktIdent(e.property)}`;
       }
       case "index": {
         const obj = emitExpr(e.object, { ...ctx, directAwait: false });
@@ -1301,39 +1696,57 @@ export function emitKotlinModule(
         }
         const idx = emitExpr(e.index, { ...ctx, directAwait: false });
         const idxInt = e.index.type.kind === "int" ? idx : `(${idx}).toInt()`;
+        if (objBase.kind === "array" && (e.safe || e.optional)) {
+          // Дробный, отрицательный и NaN индекс — «нет элемента», а не округление.
+          const read = e.optional || e.object.type.kind === "nullable"
+            ? `${obj}?.let { __items -> kilnArrayGetOrNull(__items, ${idx}) }`
+            : `kilnArrayGetOrNull(${obj}, ${idx})`;
+          return e.safe === "condition" ? `(${read} == true)` : read;
+        }
         if (e.optional) return `${obj}?.getOrNull(${idxInt})`;
         return `${obj}[${idxInt}]`;
       }
       case "objectLiteral": {
         const objType = e.type.kind === "nullable" ? e.type.inner : e.type;
+        const fields = e.parts.flatMap(p => p.kind === "field" ? [p] : []);
+        const spreads = e.parts.flatMap(p => p.kind === "spread" ? [p.value] : []);
+        // Один ведущий spread — прежний короткий вывод; всё остальное — по частям слева направо.
+        const spread = spreads.length === 1 && e.parts[0].kind === "spread" && spreads[0].type.kind !== "nullable"
+          ? spreads[0]
+          : undefined;
+        const general = spreads.length > 0 && !spread;
         if (objType.kind === "dict") {
           const valTy = emitType(objType.value);
-          if (e.spread) {
-            const base = emitExpr(e.spread, { ...ctx, directAwait: false });
-            const puts = e.fields.map(f => `put(${escapeString(f.name)}, ${emitExpr(f.value, { ...ctx, directAwait: false })})`);
+          if (general) return emitDictParts(valTy, e.parts, ctx);
+          if (spread) {
+            const base = emitExpr(spread, { ...ctx, directAwait: false });
+            const puts = fields.map(f => `put(${escapeString(f.name)}, ${emitExpr(f.value, { ...ctx, directAwait: false })})`);
             return `LinkedHashMap<String, ${valTy}>(${base}).apply { ${puts.join("; ")} }`;
           }
-          if (e.fields.length === 0) return `LinkedHashMap<String, ${valTy}>()`;
-          const pairs = e.fields.map(f => `${escapeString(f.name)} to ${emitExpr(f.value, { ...ctx, directAwait: false })}`);
+          if (fields.length === 0) return `LinkedHashMap<String, ${valTy}>()`;
+          const pairs = fields.map(f => `${escapeString(f.name)} to ${emitExpr(f.value, { ...ctx, directAwait: false })}`);
           return `linkedMapOf<String, ${valTy}>(${pairs.join(", ")})`;
         }
         const rec = recordById.get(e.recordId);
-        if (e.spread) {
+        const sameRecord = spread && (spread.type.kind !== "record" || objType.kind !== "record" || spread.type.id === objType.id);
+        // Конструктор другой записи читает значения в порядке полей: годится только для одного значения.
+        if (general || (spread && !sameRecord && fields.length > 1)) return emitRecordParts(e, ctx);
+        if (spread) {
           const resultType = e.type.kind === "nullable" ? e.type.inner : e.type;
-          const baseType = e.spread.type.kind === "nullable" ? e.spread.type.inner : e.spread.type;
+          const baseType = spread.type.kind === "nullable" ? spread.type.inner : spread.type;
           const differentRecord =
             baseType.kind === "record" && resultType.kind === "record" && baseType.id !== resultType.id;
           if (!differentRecord) {
             // Тот же тип записи — прежний путь copy.
-            const base = emitExpr(e.spread, { ...ctx, directAwait: false });
-            const overrides = e.fields.map(f => `${ktIdent(f.name)} = ${emitExpr(f.value, { ...ctx, directAwait: false })}`);
+            const base = emitExpr(spread, { ...ctx, directAwait: false });
+            const overrides = fields.map(f => `${ktIdent(f.name)} = ${emitExpr(f.value, { ...ctx, directAwait: false })}`);
             return `${base}.copy(${overrides.join(", ")})`;
           }
           // KILN-19a/4: тип результата — другая запись; строим конструктор результата
           // по полям, источник вычисляем один раз (до чтения полей).
           const srcTmp = `__spread${++tempCounter}`;
-          const src = emitExpr(e.spread, { ...ctx, directAwait: false });
-          const overrideMap = new Map(e.fields.map(f => [f.name, emitExpr(f.value, { ...ctx, directAwait: false })]));
+          const src = emitExpr(spread, { ...ctx, directAwait: false });
+          const overrideMap = new Map(fields.map(f => [f.name, emitExpr(f.value, { ...ctx, directAwait: false })]));
           // KILN-19a: поле не в литерале — сохраняем значение из источника, если источник его
           // имеет; null ставится только если поля нет ни в источнике, ни в литерале.
           const srcRec = baseType.kind === "record" ? recordById.get(baseType.id) : undefined;
@@ -1347,12 +1760,15 @@ export function emitKotlinModule(
           }
           return `run { val ${srcTmp} = ${src}; ${ktIdent(e.recordName)}(${args.join(", ")}) }`;
         }
-        const fieldMap = new Map(e.fields.map(f => {
+        const fieldMap = new Map(fields.map(f => {
           const rendered = emitExpr(f.value, { ...ctx, directAwait: false });
           return [f.name, coerce(f.value, rec?.fields.find(r => r.name === f.name)?.type, rendered, ctx)];
         }));
         if (rec) {
-          const args = rec.fields
+          const written = fields.map(f => f.name);
+          const rank = (name: string): number => written.includes(name) ? written.indexOf(name) : written.length;
+          const declared = fields.every(f => isPureExpr(f.value)) ? rec.fields : [...rec.fields].sort((a, b) => rank(a.name) - rank(b.name));
+          const args = declared
             .filter(f => fieldMap.has(f.name) || (!f.optional && rec.discriminantField !== f.name))
             .map(f => {
               const v = fieldMap.get(f.name);
@@ -1360,7 +1776,7 @@ export function emitKotlinModule(
             });
           return `${ktIdent(rec.name)}(${args.join(", ")})`;
         }
-        const args = e.fields.map(f => `${ktIdent(f.name)} = ${emitExpr(f.value, { ...ctx, directAwait: false })}`);
+        const args = fields.map(f => `${ktIdent(f.name)} = ${emitExpr(f.value, { ...ctx, directAwait: false })}`);
         return `${ktIdent(e.recordName)}(${args.join(", ")})`;
       }
       case "arrayLiteral": {
@@ -1420,18 +1836,10 @@ export function emitKotlinModule(
         }, "    ");
         return `${label}@{ ${header}\n${bodyLines}\n}`;
       }
-      case "newMap": {
-        const k = emitType(e.keyType);
-        const v = emitType(e.valueType);
-        return `LinkedHashMap<${k}, ${v}>()`;
-      }
-      case "newSet": {
-        const el = emitType(e.elementType);
-        if (e.values) {
-          return `LinkedHashSet<${el}>(${emitExpr(e.values, { ...ctx, directAwait: false })})`;
-        }
-        return `LinkedHashSet<${el}>()`;
-      }
+      case "newMap":
+        return emitCollection("Map", `${emitType(e.keyType)}, ${emitType(e.valueType)}`, e.entries, ctx);
+      case "newSet":
+        return emitCollection("Set", emitType(e.elementType), e.values, ctx);
       case "newAbortController":
         return "KilnAbortController()";
       case "newError":
@@ -1441,6 +1849,7 @@ export function emitKotlinModule(
 
   function emitArrowBodyInline(fn: Extract<LogicExpr, { kind: "arrowFn" }>, ctx: EmitCtx): string {
     if (fn.body.kind === "expr") {
+      if (fn.returnType.kind === "void") statementWrites.add(fn.body.expr);
       return emitExpr(fn.body.expr, ctx);
     }
     const label = `kilnFn_${++tempCounter}`;
@@ -1474,6 +1883,7 @@ export function emitKotlinModule(
         break;
       }
       case "expr":
+        statementWrites.add(stmt.expr);
         pushLine(`${indent}${emitExpr(stmt.expr, { ...ctx, directAwait: false })}`, stmt.span);
         break;
       case "return": {
@@ -1562,6 +1972,7 @@ export function emitKotlinModule(
         const lbl = stmt.label ? `${stmt.label}@ ` : "";
         pushLine(`${indent}${lbl}while (true) {`, stmt.span);
         if (stmt.update) {
+          statementWrites.add(stmt.update);
           pushLine(`${indent}    if (!${firstFlag}) { ${emitExpr(stmt.update, { ...ctx, directAwait: false })} }`);
         }
         pushLine(`${indent}    ${firstFlag} = false`);
@@ -1819,6 +2230,8 @@ export function emitKotlinModule(
     line: pushLine,
     expression: expr => emitExpr(expr, fragmentContext),
     type: emitType,
+    handler: (expr, params, direct = false) => handlerValue(expr, params, direct, fragmentContext),
+    asyncBranches: expr => asyncBranches(expr, fragmentContext),
     statement: (stmt, indent) => emitStmt(stmt, fragmentContext, indent),
   });
 

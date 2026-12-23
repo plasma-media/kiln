@@ -84,6 +84,12 @@ export function resetClock(): void {
   customClock = null;
 }
 
+/** Значение, которого здесь ждут без `undefined`. */
+export function kilnNonNull<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) throw new Error("TypeError: value is absent");
+  return value;
+}
+
 export function now(): number {
   if (customClock) return customClock.now();
   return Date.now();
@@ -224,6 +230,40 @@ export function errorMessage(value: unknown): string {
     return (value as { message: string }).message;
   }
   return String(value);
+}
+
+/** `n.toFixed(d)` с тем же текстом ошибки, что на второй цели (`errorMessage`). */
+export function kilnToFixed(value: number, digits = 0): string {
+  try {
+    return value.toFixed(digits);
+  } catch (error) {
+    if (error instanceof RangeError) throw new Error("RangeError: toFixed() digits argument must be between 0 and 100");
+    throw error;
+  }
+}
+
+/** `Array.from({ length }, fn)`: слишком большая длина — тот же текст ошибки, что на второй цели. */
+export function kilnArrayFrom<T>(length: number, map: (value: undefined, index: number) => T): T[] {
+  if (Math.trunc(length) > 4294967295) throw new Error("RangeError: Invalid array length");
+  return Array.from({ length }, map as (value: unknown, index: number) => T);
+}
+
+/** `encodeURIComponent` / `decodeURIComponent` с тем же текстом ошибки, что на второй цели. */
+function kilnUri(run: () => string): string {
+  try {
+    return run();
+  } catch (error) {
+    if (error instanceof URIError) throw new Error("URIError: URI malformed");
+    throw error;
+  }
+}
+
+export function kilnEncodeURIComponent(value: string): string {
+  return kilnUri(() => encodeURIComponent(value));
+}
+
+export function kilnDecodeURIComponent(value: string): string {
+  return kilnUri(() => decodeURIComponent(value));
 }
 
 export function kilnArraySort<T>(arr: T[], cmp: (a: T, b: T) => number): T[] {

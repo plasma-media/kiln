@@ -125,12 +125,13 @@ class Folder {
         break;
       }
       case "objectLiteral":
-        node.fields.forEach((field: Node, index: number) => {
+        node.parts.forEach((part: Node, index: number) => {
+          if (part.kind !== "field") return;
           // `{ isWeb }` после подстановки: `{ isWeb: true }`.
-          const { span } = field.value;
-          if (field.value.kind === "ident" && literal(out.fields[index].value) && field.value.name === field.name &&
-              this.source.slice(span.start, span.end) === field.name && !this.source.slice(0, span.start).trimEnd().endsWith(":")) {
-            this.replace(span.start, span.end, `${field.name}: ${JSON.stringify(literal(out.fields[index].value)!.value)}`);
+          const { span } = part.value;
+          if (part.value.kind === "ident" && literal(out.parts[index].value) && part.value.name === part.name &&
+              this.source.slice(span.start, span.end) === part.name && !this.source.slice(0, span.start).trimEnd().endsWith(":")) {
+            this.replace(span.start, span.end, `${part.name}: ${JSON.stringify(literal(out.parts[index].value)!.value)}`);
           }
         });
         break;

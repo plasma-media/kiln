@@ -72,7 +72,11 @@ export const dom: KilnTarget = {
       // KILN-19a/1: компонент-лесс .tsx, импортируемый экраном, эмитится как исходный код
       // в dom/ui/<file> — там, где кросс-.tsx импорт в Main.tsx ожидает его (domUiPath).
       if (mod.file.endsWith(".tsx")) {
-        const source = input.logicSources?.[mod.file];
+        // Файл, уже напечатанный парсером UI (с правками исходника), не перетираем.
+        let source = input.logicSources?.[mod.file];
+        for (const edit of [...mod.sourceEdits ?? []].sort((a, b) => b.start - a.start)) {
+          source = source?.slice(0, edit.start) + edit.text + source?.slice(edit.end);
+        }
         if (source !== undefined) outputs.set(domUiPath(mod.file), source);
         continue;
       }
