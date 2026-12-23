@@ -63,7 +63,7 @@ test("external .ts, .tsx and CSS are compiled through paths, relative paths and 
     for (const value of ["OUTER", "LOCAL", "BASE", "OTHER", "SUFFIX"]) assert.ok(text.includes(`"${value}"`), `${target} ${value}`);
     assert.ok(built.outputs.every(name => !name.split("/").includes("..")));
     // Внешние файлы с теми же именами лежат отдельно от внутренних и друг от друга.
-    assert.equal(built.outputs.filter(name => /(?:FavLogic\.kt|fav\.mjs)$/.test(name)).length, 3);
+    assert.equal(built.outputs.filter(name => /(?:FavLogic\.kt|fav\.mjs)$/.test(name)).length, 4);
     assert.ok(text.includes("336699"), "external component style");
     assert.ok(text.includes("223344"), "external CSS module by alias");
     assert.ok(!text.includes('"UNUSED"') && !built.outputs.some(name => /[Uu]nused/.test(name)), "unimported files");
