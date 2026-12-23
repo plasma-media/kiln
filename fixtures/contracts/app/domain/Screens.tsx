@@ -1,11 +1,12 @@
-import { Text } from "@plasma-media/kiln";
+import { Text, Button, useNavigate } from "@plasma-media/kiln";
 export function Home() {
   const { t } = useTranslation("catalog");
   return <Text>{t("home")}</Text>;
 }
 export function Search() {
   const { t } = useTranslation("catalog");
-  return <Text>{t("search")}</Text>;
+  const navigate = useNavigate();
+  return <Button onClick={() => navigate({ to: "/title/$id", params: { id: "1" }, search: { from: "search" } })}><Text>{t("search")}</Text></Button>;
 }
 export function Details() {
   const { t } = useTranslation("catalog");
@@ -18,7 +19,4 @@ export function Player() {
 export function Settings() {
   const { t } = useTranslation("catalog");
   return <Text>{t("settings")}</Text>;
-}
-export function openTitle(id: string) {
-  navigate({ to: "/title/$id", params: { id }, search: { from: "search" } });
 }
