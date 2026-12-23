@@ -1249,9 +1249,14 @@ export function emitKotlinModule(
           const srcTmp = `__spread${++tempCounter}`;
           const src = emitExpr(e.spread, { ...ctx, directAwait: false });
           const overrideMap = new Map(e.fields.map(f => [f.name, emitExpr(f.value, { ...ctx, directAwait: false })]));
+          // KILN-19a: поле не в литерале — сохраняем значение из источника, если источник его
+          // имеет; null ставится только если поля нет ни в источнике, ни в литерале.
+          const srcRec = baseType.kind === "record" ? recordById.get(baseType.id) : undefined;
+          const srcFieldNames = new Set((srcRec?.fields ?? []).map(sf => sf.name));
           const args: string[] = [];
           for (const f of rec?.fields ?? []) {
             if (overrideMap.has(f.name)) args.push(`${ktIdent(f.name)} = ${overrideMap.get(f.name)}`);
+            else if (srcFieldNames.has(f.name)) args.push(`${ktIdent(f.name)} = ${srcTmp}.${ktIdent(f.name)}`);
             else if (f.optional) args.push(`${ktIdent(f.name)} = null`);
             else args.push(`${ktIdent(f.name)} = ${srcTmp}.${ktIdent(f.name)}`);
           }
