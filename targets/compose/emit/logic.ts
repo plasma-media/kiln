@@ -61,6 +61,13 @@ export interface KotlinFragments {
     line(text: string, span?: Span): void;
     expression(expr: LogicExpr): string;
     type(type: LogicType): string;
+    /**
+     * Значение-обработчик ровно под Kotlin-тип `(params) -> Unit`. `direct` — выражение стоит
+     * прямо в аргументе вызова, где Kotlin сам принимает лямбду без параметров и `::fn`.
+     */
+    handler(expr: LogicExpr, params: LogicType[], direct?: boolean): string;
+    /** Тело `{ signal -> … }` для асинхронного обработчика из условного выражения. */
+    asyncBranches(expr: LogicExpr): string;
     statement(stmt: LogicStmt, indent: string): void;
   }): void;
 }
@@ -708,7 +715,7 @@ export function emitKotlinModule(
     ktParams: string[],
     passed: CallbackArg[],
     ctx: EmitCtx,
-    opts: { returns?: LogicType; launch?: boolean } = {},
+    opts: { returns?: LogicType; launch?: boolean; discard?: boolean } = {},
   ): Callback {
     const own = fnArity(fn);
     const fnType = fn.kind === "arrowFn" || fn.kind === "conditional" ? undefined : functionType(fn);
@@ -735,13 +742,17 @@ export function emitKotlinModule(
       const value = fn.kind === "conditional"
         ? functionValue(fn, widestType(fn), ctx)
         : emitExpr(fn, { ...ctx, directAwait: false });
-      prelude = `val ${callee} = ${value}; `;
+      // Без объявленного suspend-типа Kotlin считает лямбду во временной переменной обычной.
+      const literal = fn.kind === "arrowFn" || fn.kind === "conditional";
+      const annotation = literal && fnAsync(fn) ? `: ${emitType(suspendType(fn))}` : "";
+      prelude = `val ${callee}${annotation} = ${value}; `;
     }
 
     let call = `${callee}(${args.join(", ")})`;
     const returned = fn.kind === "arrowFn" ? fn.returnType : fnType?.returnType;
     if (opts.returns && returned && needsIntWidening(returned, opts.returns)) call = `kilnIntToNumber(${call})`;
     if (opts.launch) call = `kilnLaunchDeferred { ${call} }`;
+    if (opts.discard && returned && returned.kind !== "void" && returned.kind !== "never") call = `${call}; Unit`;
     const lambda = ktParams.length ? `{ ${ktParams.join(", ")} -> ${call} }` : `{ ${call} }`;
     return { prelude, lambda };
   }
@@ -754,6 +765,12 @@ export function emitKotlinModule(
       return b.params.length > a.params.length ? b : a;
     }
     return functionType(fn);
+  }
+
+  function suspendType(fn: LogicExpr): FunctionType {
+    const base = fn.kind === "conditional" ? widestType(fn) : functionType(fn);
+    const returnType = base.returnType.kind === "promise" ? base.returnType.value : base.returnType;
+    return { ...base, async: true, returnType };
   }
 
   /** Нужна ли обёртка, чтобы значение-функция подошло под тип `target`. */
@@ -770,11 +787,57 @@ export function emitKotlinModule(
       return `(if (${c}) (${functionValue(fn.whenTrue, target, ctx)}) else (${functionValue(fn.whenFalse, target, ctx)}))`;
     }
     if (!needsAdapter(fn, target)) return emitExpr(fn, { ...ctx, directAwait: false });
+    return adaptFunction(fn, target, ctx);
+  }
+
+  function adaptFunction(fn: LogicExpr, target: FunctionType, ctx: EmitCtx, discard = false): string {
     const id = ++tempCounter;
     const generic = (t: LogicType): boolean => emitType(t) !== "" && JSON.stringify(t).includes('"typeParam"');
     const params = target.params.map((p, i) => (generic(p.type) ? `__p${id}_${i}` : `__p${id}_${i}: ${emitType(p.type)}`));
     const passed = target.params.map((p, i) => ({ code: `__p${id}_${i}`, type: p.type }));
-    return asValue(callbackLambda(fn, params, passed, ctx));
+    return asValue(callbackLambda(fn, params, passed, ctx, { discard }));
+  }
+
+  /**
+   * Обработчик UI: `(params) -> Unit`. Функция с меньшим числом параметров — тем же адаптером,
+   * что и у методов. Ссылка с непустым результатом вне аргумента тоже требует обёртки.
+   */
+  function handlerValue(fn: LogicExpr, params: LogicType[], direct: boolean, ctx: EmitCtx): string {
+    const plain = (): string => emitExpr(fn, { ...ctx, directAwait: false });
+    // Nullable-функция (необязательный prop дальше по цепочке) передаётся как есть.
+    if (fn.type.kind !== "function" || fnAsync(fn)) return plain();
+    const target: FunctionType = {
+      kind: "function", typeParams: [], returnType: { kind: "void" }, async: false,
+      params: params.map((type, i) => ({ name: `p${i}`, type, optional: false })),
+    };
+    const unit = (t: LogicType): boolean => t.kind === "void" || t.kind === "never";
+    // `val x = …` не знает ожидаемого типа: лямбда с результатом там не становится `-> Unit`.
+    const adapt = (): string => adaptFunction(fn, target, ctx, !direct);
+    if (fn.kind === "arrowFn") {
+      // Литерал без параметров Kotlin сам подгоняет под один неиспользуемый параметр.
+      const fits = direct
+        ? isFullArrow(fn, params) || (fn.params.length === 0 && params.length <= 1)
+        : isFullArrow(fn, params) && unit(fn.returnType);
+      return fits ? plain() : adapt();
+    }
+    const returnsValue = (value: LogicExpr): boolean => value.kind === "conditional"
+      ? returnsValue(value.whenTrue) || returnsValue(value.whenFalse)
+      : value.kind !== "arrowFn" && value.type.kind === "function" && !unit(value.type.returnType) &&
+        !(direct && value.kind === "ident" && value.topFunction === true);
+    if (needsAdapter(fn, target) || returnsValue(fn)) return adapt();
+    return plain();
+  }
+
+  /** Асинхронный обработчик-тернарник: у каждой ветви свой suspend-тип и свой вызов. */
+  function asyncBranches(fn: LogicExpr, ctx: EmitCtx): string {
+    if (fn.kind === "conditional") {
+      const c = emitExpr(fn.condition, { ...ctx, directAwait: false });
+      return `if (${c}) { ${asyncBranches(fn.whenTrue, ctx)} } else { ${asyncBranches(fn.whenFalse, ctx)} }`;
+    }
+    const takesSignal = fnArity(fn) > 0;
+    const name = `__branch${++tempCounter}`;
+    const value = emitExpr(fn, { ...ctx, directAwait: false });
+    return `val ${name}: suspend (${takesSignal ? "KilnAbortSignal" : ""}) -> Unit = ${value}; ${name}(${takesSignal ? "signal" : ""})`;
   }
 
   /** Приведение значения к типу слота: Int → Double и арность функции. */
@@ -1819,6 +1882,8 @@ export function emitKotlinModule(
     line: pushLine,
     expression: expr => emitExpr(expr, fragmentContext),
     type: emitType,
+    handler: (expr, params, direct = false) => handlerValue(expr, params, direct, fragmentContext),
+    asyncBranches: expr => asyncBranches(expr, fragmentContext),
     statement: (stmt, indent) => emitStmt(stmt, fragmentContext, indent),
   });
 

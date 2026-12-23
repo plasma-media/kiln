@@ -175,9 +175,8 @@ export function emitJsModule(
     fnArg.kind === "arrowFn"
       ? fnArg.effects.async && !fnArg.params.some(p => p.rest)
       : fnArg.type.kind === "function" && (fnArg.type.async || fnArg.type.returnType.kind === "promise");
-  const asyncCallbackMethod: MethodEmit = (e, obj, dot, args) => {
-    const fnArg = e.args[0];
-    if (!fnArg || !isAsyncCallback(fnArg)) return genericMethod(e, obj, dot, args);
+  /** Обёртка асинхронного колбэка: сигнал идёт сразу после собственных параметров функции. */
+  const launchWrapper = (fnArg: LogicExpr, code: string): string => {
     const paramCount =
       fnArg.kind === "arrowFn"
         ? fnArg.params.length
@@ -186,23 +185,22 @@ export function emitJsModule(
           : 1;
     const ks = `__ks_${++tempCounter}`;
     const parentSig = inAsyncFn ? "__kiln_signal" : "null";
-    const cbParams =
-      paramCount === 0
-        ? ""
-        : paramCount === 1
-          ? "__el"
-          : paramCount === 2
-            ? "__el, __idx"
-            : "__el, __idx, __arr";
-    const passArgs =
-      paramCount === 0
-        ? ks
-        : paramCount === 1
-          ? `__el, ${ks}`
-          : paramCount === 2
-            ? `__el, __idx, ${ks}`
-            : `__el, __idx, __arr, ${ks}`;
-    return `${obj}${dot}${e.method}((${cbParams}) => ${helper("kilnLaunch")}(${parentSig}, (${ks}) => (${args[0]})(${passArgs})))`;
+    const names = ["__el", "__idx", "__arr"].slice(0, paramCount);
+    return `(${names.join(", ")}) => ${helper("kilnLaunch")}(${parentSig}, (${ks}) => (${code})(${[...names, ks].join(", ")}))`;
+  };
+  // У ветвей условного выражения своё число параметров — обёртка у каждой ветви своя.
+  const launchConditional = (fnArg: Extract<LogicExpr, { kind: "conditional" }>): string => {
+    const branch = (value: LogicExpr): string => {
+      if (value.kind === "conditional") return launchConditional(value);
+      if (value.kind === "arrowFn" || value.kind === "ident") return `(${launchWrapper(value, emitExpr(value))})`;
+      return `((__cb) => ${launchWrapper(value, "__cb")})(${emitExpr(value)})`;
+    };
+    return `(${emitExpr(fnArg.condition)} ? ${branch(fnArg.whenTrue)} : ${branch(fnArg.whenFalse)})`;
+  };
+  const asyncCallbackMethod: MethodEmit = (e, obj, dot, args) => {
+    const fnArg = e.args[0];
+    if (!fnArg || !isAsyncCallback(fnArg)) return genericMethod(e, obj, dot, args);
+    return `${obj}${dot}${e.method}(${launchWrapper(fnArg, args[0])})`;
   };
   const JS_METHOD_TABLE: Record<JsMethodId, MethodEmit> = {
     "Array.map": asyncCallbackMethod,
@@ -487,6 +485,10 @@ export function emitJsModule(
             // Асинхронный колбэк-выражение вызывается из обёртки на каждом элементе, а вычислить
             // его надо один раз.
             const fnArg = e.args[0];
+            if ((e.builtin === "Array.map" || e.builtin === "Array.flatMap") &&
+                fnArg.kind === "conditional" && isAsyncCallback(fnArg)) {
+              return `${obj}${dot}${e.method}(${launchConditional(fnArg)})`;
+            }
             if ((e.builtin === "Array.map" || e.builtin === "Array.flatMap") &&
                 fnArg.kind !== "arrowFn" && fnArg.kind !== "ident" && isAsyncCallback(fnArg)) {
               return `((__obj, __cb) => ${emit(e, "__obj", dot, ["__cb"])})(${obj}, ${args[0]})`;

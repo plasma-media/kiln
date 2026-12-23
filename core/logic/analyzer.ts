@@ -141,6 +141,35 @@ function unwrapNullable(t: LogicType): LogicType {
   return t.kind === "nullable" ? t.inner : t;
 }
 
+/**
+ * KILN-19a/R3: `let v: T | undefined;` в `.tsx` на другой цели — `null`, а веб печатает исходник, где это
+ * `undefined`. В модуле с таким `let` пишем `= null`, сравнения с `undefined` становятся
+ * нестрогими (`== null`), прочие значения `undefined` — `null`, как в `.ts`.
+ */
+export function undefinedEdits(source: ast.SourceFile): { start: number; end: number; text: string }[] {
+  const bare = source.statements.flatMap(stmt => ast.isVariableStatement(stmt)
+    ? stmt.declarationList.declarations.filter(d => !d.initializer && ast.isIdentifier(d.name))
+    : []);
+  const edits = bare.map(d => {
+    const end = (d.type ?? d.name).getEnd();
+    return { start: end, end, text: " = null" };
+  });
+  if (edits.length === 0) return edits;
+  const replace = (node: ast.Node, text: string) => edits.push({ start: node.getStart(source), end: node.getEnd(), text });
+  const isUndefined = (node: ast.Node): boolean => ast.isIdentifier(node) && node.text === "undefined";
+  const walk = (node: ast.Node): void => {
+    if (ast.isBinaryExpression(node) && (isUndefined(node.left) || isUndefined(node.right))) {
+      const kind = node.operatorToken.kind;
+      if (kind === ast.SyntaxKind.EqualsEqualsEqualsToken) replace(node.operatorToken, "==");
+      if (kind === ast.SyntaxKind.ExclamationEqualsEqualsToken) replace(node.operatorToken, "!=");
+    }
+    if (isUndefined(node)) replace(node, "null");
+    node.forEachChild(walk);
+  };
+  walk(source);
+  return edits;
+}
+
 export function analyzeLogicProject(
   program: Program,
   checker: Checker,
@@ -3752,12 +3781,9 @@ function analyzeSingleModule(
   // Module scope
   pushScope("module");
   if (fragments) {
-    fragments.lower(fragmentContext);
-
-    // KILN-19a/5: функции и константы верхнего уровня .tsx-модуля.
-    // Kiln-импорты объявляем (тип unknown, без resolveType и без диагностики) — для обнаружения
-    // хуков в запрещённых конструкциях.
-    const skip = fragments.skipSymbols;
+    // Kiln-импорты объявляем (тип unknown, без resolveType и без диагностики) до понижения
+    // компонентов: иначе `delay()`, `now()`, `int()` в них не узнаются как встроенные.
+    // Они же нужны для обнаружения хуков в запрещённых конструкциях.
     for (const stmt of source.statements) {
       if (!ast.isImportDeclaration(stmt)) continue;
       const spec = stmt.moduleSpecifier;
@@ -3775,6 +3801,11 @@ function analyzeSingleModule(
         }
       }
     }
+
+    fragments.lower(fragmentContext);
+
+    // KILN-19a/5: функции и константы верхнего уровня .tsx-модуля.
+    const skip = fragments.skipSymbols;
 
     // KILN-19a/5: функция верхнего уровня .tsx с JSX в теле — это компонент (уже в skip) или
     // ошибка KLOG0024 из парсера; не понижаем как логику, чтобы не было каскада KLOG0014.
@@ -3978,6 +4009,8 @@ function analyzeSingleModule(
   return finish();
 
   function finish(): LogicModule {
-    return { file, imports, exports, records, unions, vars, functions, scopes, symbols, lineStarts };
+    const sourceEdits = file.endsWith(".tsx") && !fragments ? undefinedEdits(source) : [];
+    return { file, imports, exports, records, unions, vars, functions, scopes, symbols, lineStarts,
+      ...(sourceEdits.length ? { sourceEdits } : {}) };
   }
 }

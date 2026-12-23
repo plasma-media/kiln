@@ -403,6 +403,8 @@ export interface LogicModule {
   symbols: LogicSymbol[];
   /** Line start offsets (UTF-16) of original source for source map generation */
   lineStarts: number[];
+  /** Правки исходника компонент-лесс `.tsx`, который веб копирует как есть. */
+  sourceEdits?: { start: number; end: number; text: string }[];
 }
 
 export interface LogicProjectIr {
