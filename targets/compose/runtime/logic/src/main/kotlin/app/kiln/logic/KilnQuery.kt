@@ -93,7 +93,11 @@ fun <T, P> infiniteQueryOptions(options: KilnInfiniteOptions<T, P>) = options
 fun <V, T> mutationOptions(options: KilnMutationOptions<V, T>) = options
 
 /** Active entries own all work for their key. Soil holds the inactive entries and their TTLs. */
-class KilnQueryClient(idleCapacity: Int = DEFAULT_IDLE_CAPACITY) : AutoCloseable {
+class KilnQueryClient(
+    idleCapacity: Int = DEFAULT_IDLE_CAPACITY,
+    /** The client of the application: nobody owns it, so `close` only drops the keys nobody reads. */
+    private val shared: Boolean = false,
+) : AutoCloseable {
     init {
         require(idleCapacity > 0) { "idleCapacity must be positive" }
     }
@@ -442,6 +446,10 @@ class KilnQueryClient(idleCapacity: Int = DEFAULT_IDLE_CAPACITY) : AutoCloseable
 
     override fun close() {
         synchronized(monitor) {
+            if (shared) {
+                idle.clear()
+                return
+            }
             closed = true
             active.values.forEach { cancelFetch(it) }
             active.clear()

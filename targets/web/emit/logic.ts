@@ -518,7 +518,7 @@ export function emitJsModule(
               case "queryMethod": {
                 const client = emitExpr(e.callee);
                 switch (e.method) {
-                  case "close": return `${client}.clear()`;
+                  case "close": return `${client}.close()`;
                   case "getQueryData": return `(${client}.getQueryData(${args[0]}) ?? null)`;
                   case "executeMutation":
                     return `${helper("kilnExecuteMutation")}(${client}, ${args.join(", ")}, ${sigExpr ?? "null"})`;

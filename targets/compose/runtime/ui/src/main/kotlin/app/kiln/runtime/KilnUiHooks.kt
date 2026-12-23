@@ -58,7 +58,7 @@ fun <T> kilnUi_useQuery(
     retry: Double? = null,
     retryDelay: Double? = null,
 ): () -> KilnUiQueryResult<T> {
-    val client = LocalKilnQueryClient.current ?: rememberQueryClient()
+    val client = kilnUi_useQueryClient()
     val scope = rememberCoroutineScope()
     val options = remember(queryKey, staleTime, gcTime, enabled, retry, retryDelay) {
         KilnQueryOptions(
@@ -98,7 +98,7 @@ fun <T, P> kilnUi_useInfiniteQuery(
     retry: Double? = null,
     retryDelay: Double? = null,
 ): () -> KilnUiInfiniteQueryResult<T, P> {
-    val client = LocalKilnQueryClient.current ?: rememberQueryClient()
+    val client = kilnUi_useQueryClient()
     val scope = rememberCoroutineScope()
     val options = remember(queryKey, initialPageParam, staleTime, gcTime, enabled, retry, retryDelay) {
         KilnInfiniteOptions(

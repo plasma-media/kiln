@@ -20,6 +20,8 @@ import kiln.generated.m_screens.m_Recompose_2e_tsx.Screen_ViaHook
 import kiln.generated.m_screens.m_Session_2e_tsx.Screen_Session
 import org.junit.Assert.assertEquals
 import org.junit.Before
+import kiln.generated.m_screens.m_Shared_2e_tsx.Screen_Shared
+import androidx.compose.runtime.CompositionLocalProvider
 import org.junit.Assert.assertTrue
 import kiln.generated.m_screens.m_Context_2e_tsx.Screen_Missing
 import kiln.generated.m_screens.m_Context_2e_tsx.Screen_Context
@@ -43,6 +45,9 @@ class CompiledHooksTest {
 
     @Before fun start() {
         lines.clear()
+        kilnResetApplicationQueryClient()
+        // The «server» of the project is state of its module: it lives as long as the process.
+        kiln.generated.logic.m_state.m_catalog.setServer(1.0)
         compose.setContent { screen() }
     }
 
@@ -207,5 +212,62 @@ class CompiledHooksTest {
         compose.runOnUiThread { router.back() }
         settle()
         assertEquals("host", text("/"))
+    }
+
+    @Test fun theCacheIsOneForTheApplication() {
+        show { Screen_Shared() }
+        await("left", "items 1")
+        await("right", "items 1")
+        assertEquals("one request for two readers", 1, lines.count { it == "request" })
+        click("publish")
+        await("left", "items 2")
+        await("right", "items 2")
+        assertEquals(2, lines.count { it == "request" })
+        click("patch")
+        await("left", "patched")
+        await("right", "patched")
+        click("cached")
+        assertEquals("patched true", text("read"))
+        click("fetch")
+        await("read", "fetched")
+        click("prefetch")
+        await("read", "prefetched")
+        // The answers outlive their readers; `close` drops those nobody reads and leaves the client usable.
+        click("hide")
+        click("show")
+        await("left", "patched")
+        assertEquals("fresh: no new request", 2, lines.count { it == "request" })
+        click("close")
+        assertEquals("patched none", text("read"))
+        click("stale")
+        await("left", "items 2")
+        await("right", "items 2")
+        assertEquals(3, lines.count { it == "request" })
+    }
+
+    /** A new activity reads the answers of the old one, and the old one is not held. */
+    @Test fun theApplicationClientHoldsNoActivity() {
+        show { Screen_Shared() }
+        await("left", "items 1")
+        val client = kilnApplicationQueryClient(compose.activity)
+        val old = java.lang.ref.WeakReference(compose.activity)
+        show {}
+        compose.activityRule.scenario.recreate()
+        compose.activityRule.scenario.onActivity { activity ->
+            assertTrue(activity !== old.get())
+            assertTrue(client === kilnApplicationQueryClient(activity))
+            activity.setContent { Screen_Shared() }
+        }
+        settle()
+        await("left", "items 1")
+        assertEquals(1, lines.count { it == "request" })
+    }
+
+    @Test fun theClientOfTheHostComesFirst() {
+        val own = app.kiln.logic.KilnQueryClient()
+        own.setQueryData(mutableListOf<Any?>("catalog"), "host")
+        show { CompositionLocalProvider(LocalKilnQueryClient provides own) { Screen_Shared() } }
+        click("cached")
+        assertEquals("host true", text("read"))
     }
 }
