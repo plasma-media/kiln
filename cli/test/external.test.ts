@@ -311,10 +311,10 @@ test("external modules of another platform's branch stay out of the build", cont
     const width = { TV: 11, WEB: 22, BOTH: 33 };
     for (const name of [kept, "BOTH"] as const) {
       assert.ok(text.includes(`${name}_CODE`), `${platform} ${name}`);
-      assert.match(text, new RegExp(`\\b${width[name]}(?:px|\\.0\\.dp|\\.dp)`), `${platform} ${name} css`);
+      assert.match(text, new RegExp(`\\b${width[name]}(?:px|\\.0\\)\\.dp)`), `${platform} ${name} css`);
     }
     assert.ok(!text.includes(`${gone}_CODE`), `${platform} ${gone}`);
-    assert.doesNotMatch(text, new RegExp(`\\b${width[gone]}(?:px|\\.0\\.dp|\\.dp)`), `${platform} ${gone} css`);
+    assert.doesNotMatch(text, new RegExp(`\\b${width[gone]}(?:px|\\.0\\)\\.dp)`), `${platform} ${gone} css`);
     assert.ok(!built.outputs.some(name => name.includes(gone === "TV" ? "/Tv" : "/Web")), built.outputs.join());
     assert.ok(text.includes("KEPT_WORDS"));
     assertResolved(built);
