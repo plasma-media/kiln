@@ -157,6 +157,20 @@ test("conditions with a signal, after `return`, and constants passed on", contex
   assert.equal(web.read("dom/logic/registry.mjs").includes("record()"), true);
 });
 
+test("what nothing reached before stays, together with everything it needs", context => {
+  const root = project(context, {
+    "tags.ts": `export function tagWeb(): string { return "mk-web-tag"; }
+export function spare(): string { return "mk-spare" + tagWeb(); }
+`,
+    "screens/Home.tsx": `import { Box, usePlatform } from "@plasma-media/kiln";
+import { tagWeb } from "../tags";
+export function Home() { const p = usePlatform(); return <Box id={p === "web" ? tagWeb() : "x"} />; }
+`,
+  });
+  const code = compile(root, "android").code;
+  assert.equal(code.includes("mk-spare") && code.includes("mk-web-tag"), true);
+});
+
 test("a condition which calls something keeps the call", context => {
   const root = project(context, { "screens/Effect.tsx": `import { Box, Button, logFrame, usePlatform } from "@plasma-media/kiln";
 function probe(): boolean { return true; }

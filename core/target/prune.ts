@@ -208,8 +208,8 @@ function pruneChecks(checks: CssCheckContext, css: CssIr, swept: Sweep): CssChec
       .filter(item => !live(item.span)).map(item => item.scoped));
     return checks.classesOf(node)?.filter(name => scoped.has(name) && !dead.has(name));
   };
-  const primitiveChildren = (node: JsxNode) => checks.primitiveChildren(node).filter(child => live(child.span));
-  return { ...checks, ir: css, parents: checks.parents.filter(node => live(node.span)), classesOf, primitiveChildren };
+  // Узел мёртвой ветки остаётся без классов, поэтому правила цели ничего на нём не найдут.
+  return { ...checks, ir: css, classesOf };
 }
 
 function prune(source: TargetInput, folded: TargetInput): { input: TargetInput; kiln: Set<string> } {
