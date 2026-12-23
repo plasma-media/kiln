@@ -2,7 +2,7 @@ import type { ProjectIr } from "../ir/index.ts";
 import type { CssIr } from "../style/index.ts";
 import type { LogicProjectIr } from "../logic/index.ts";
 import type { Diagnostic, RouteDefinition, TranslationCatalog, UiModule } from "../parse/index.ts";
-import type { CssCheckContext } from "../parse/index.ts";
+import type { CssCheckContext, ProjectGraph } from "../parse/index.ts";
 import { capabilities, type Capability } from "./capabilities.ts";
 
 export { capabilities };
@@ -27,12 +27,18 @@ export interface TargetInput {
   cssChecks?: CssCheckContext;
   /** Тексты файлов маршрутов и переводов (ключ — путь из их span): точные позиции возможностей проекта. */
   sources?: Record<string, string>;
+  /** Граф объявлений: по нему убирается то, что достижимо только из свёрнутых веток. */
+  graph?: ProjectGraph;
+  /** Текст, убранный свёрткой, по файлам; заполняет `foldPlatform`. */
+  dead?: Record<string, { start: number; end: number }[]>;
 }
 
 export interface KilnTarget {
   id: string;
   /** Платформы цели — значения `usePlatform()`; первая — по умолчанию. */
   platforms: readonly string[];
+  /** Платформы, где `useTvMode()` постоянен, пока проект не зовёт `setTvMode`. */
+  tvMode?: Readonly<Record<string, boolean>>;
   /**
    * Статус на каждую возможность. `Record<Capability, …>` намеренно полный:
    * добавили возможность в ядро — typecheck падает у каждой цели, пока она не объявит статус.
@@ -47,3 +53,4 @@ export interface KilnTarget {
 
 export * from "./usage.ts";
 export * from "./platform.ts";
+export * from "./prune.ts";

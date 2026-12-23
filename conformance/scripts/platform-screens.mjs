@@ -134,7 +134,7 @@ export function Modes() {
 export const platformScreens = { Forms: forms, Modes: modes };
 
 /** A whole Kiln project; the public types come from the CLI package, with the targets' platforms. */
-export function writePlatformProject(directory, screens = platformScreens) {
+export function writePlatformProject(directory, screens = platformScreens, files = {}) {
   mkdirSync(join(directory, "src/screens"), { recursive: true });
   writeFileSync(join(directory, "tsconfig.json"), JSON.stringify({
     compilerOptions: {
@@ -146,4 +146,8 @@ export function writePlatformProject(directory, screens = platformScreens) {
   writeFileSync(join(directory, "kiln.config.json"), JSON.stringify({ sourceRoot: "src", tsconfig: "tsconfig.json" }));
   writeFileSync(join(directory, "src/screens/Forms.module.css"), css);
   for (const [name, source] of Object.entries(screens)) writeFileSync(join(directory, `src/screens/${name}.tsx`), source);
+  for (const [name, source] of Object.entries(files)) {
+    mkdirSync(dirname(join(directory, "src", name)), { recursive: true });
+    writeFileSync(join(directory, "src", name), source);
+  }
 }

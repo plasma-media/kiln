@@ -18,6 +18,7 @@ const catalogKeys = new Set<string>([
 export const dom: KilnTarget = {
   id: "dom",
   platforms: ["web", "tizen", "webos"],
+  tvMode: { tizen: true, webos: true },
   capabilities: {
     Box: "implemented", Text: "implemented", Image: "implemented", Button: "implemented",
     Input: "implemented", Scroll: "implemented", Overlay: "implemented",
