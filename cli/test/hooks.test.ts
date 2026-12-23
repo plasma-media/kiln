@@ -185,3 +185,12 @@ export default function Home() {
   assert.doesNotMatch(kotlin, /BasicText\(text = ""/);
   assert.match(kotlin, /kilnUiTruthy\(on\(\)\)/);
 });
+
+test("KLOG0026: a loop with return in the setup of a hook can not be run once", context => {
+  const errors = errorsOf(context, screen(`  const n = usePick();\n  return <Box id={String(n)} />;`, `function usePick() {
+  const [items] = createSignal([1, 2]);
+  for (const item of items()) { if (item > 1) return item; }
+  return 0;
+}`));
+  assert.ok(errors.some(d => d.code === "KLOG0026" && /can not be run once/.test(d.message)), JSON.stringify(errors.map(d => [d.code, d.message])));
+});

@@ -86,3 +86,9 @@ export function plainPages(first: number) {
     getNextPageParam: (last: string) => last.length > 0 ? null : 0,
   };
 }
+
+/** A hook given a plain value takes it once; what it returns is computed once too. */
+export function useStable(name: string) {
+  const title = useTitle(name.length);
+  return { name: name + "!", upper: () => (title().data ?? "") };
+}

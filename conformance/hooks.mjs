@@ -196,6 +196,26 @@ try {
   await is("read", "a none,b default,c d,e none");
   await click("load");
   await is("read", "plain 1,declared 2,maybe 3,none,nested,one,chosen");
+  await open("Once", "#frozen");
+  const tv = false;
+  await is("frozen", `a 10 a! title 1 ${tv}`);
+  await is("live", "a 10 0");
+  await is("row", "row 10 10");
+  await is("setups", "1");
+  for (let i = 0; i < 3; i++) await click("tap");
+  await is("live", "a 13 3");
+  await is("row", "row 10 13");
+  await is("taps", "3");
+  await click("rename");
+  await is("live", "b 13 3");
+  await is("frozen", `a 10 a! title 1 ${tv}`);
+  // Solid does not render a plain array again: it keeps what the body put into it.
+  await is("kept", "if a");
+  await is("setups", "1");
+  await open("Once:Root", "#on");
+  await click("flip");
+  await is("on", "1");
+  await is("choice", "0");
   assert.deepEqual(errors, []);
   console.log("hooks: ok");
 } finally {

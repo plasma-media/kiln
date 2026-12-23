@@ -41,3 +41,10 @@ export async function all(...ids: string[]): Promise<string> {
   await delay(1);
   return ids.join(" ");
 }
+
+export const [setups, setSetups] = createSignal(0);
+
+/** A write from the setup of a component: repeating it would render it again, forever. */
+export function bumpSetups(): void {
+  setTimeout(() => setSetups(value => value + 1), 0);
+}

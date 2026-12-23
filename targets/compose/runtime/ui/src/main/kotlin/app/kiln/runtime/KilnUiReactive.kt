@@ -19,6 +19,7 @@ import app.kiln.logic.KilnAbortSignal
 import app.kiln.logic.KilnTimers
 import app.kiln.logic.kilnWithOwnerScope
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.reflect.KProperty
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
@@ -192,6 +193,15 @@ private fun <T> memoOf(compute: () -> () -> T): () -> T {
 }
 
 fun <T> kilnModule_createMemo(compute: () -> T): () -> T = memoOf { compute }
+
+/** A `let` of a setup: one for the instance of the component, and not reactive, as in Solid. */
+class KilnRef<T>(private var value: T) {
+    operator fun getValue(thisRef: Any?, property: KProperty<*>): T = value
+
+    operator fun setValue(thisRef: Any?, property: KProperty<*>, next: T) {
+        value = next
+    }
+}
 
 fun kilnUi_flush() = requireNotNull(writes.get()).flush()
 

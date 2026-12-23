@@ -20,6 +20,8 @@ import kiln.generated.m_screens.m_Recompose_2e_tsx.Screen_ViaHook
 import kiln.generated.m_screens.m_Session_2e_tsx.Screen_Session
 import org.junit.Assert.assertEquals
 import org.junit.Before
+import kiln.generated.m_screens.m_Once_2e_tsx.Screen_Once
+import kiln.generated.m_screens.m_Once_2e_tsx.Screen_Root
 import kiln.generated.m_screens.m_Options_2e_tsx.Screen_Options
 import kiln.generated.m_screens.m_Shared_2e_tsx.Screen_Shared
 import androidx.compose.runtime.CompositionLocalProvider
@@ -311,5 +313,32 @@ class CompiledHooksTest {
         await("read", "a none,b default,c d,e none")
         click("load")
         await("read", "plain 1,declared 2,maybe 3,none,nested,one,chosen")
+    }
+
+    @Test fun theBodyOfAComponentRunsOnce() {
+        show { Screen_Once() }
+        val tv = kilnIsTvDevice(compose.activity)
+        await("frozen", "a 10 a! title 1 $tv")
+        assertEquals("a 10 0", text("live"))
+        assertEquals("row 10 10", text("row"))
+        await("setups", "1")
+        repeat(3) { click("tap") }
+        assertEquals("a 13 3", text("live"))
+        assertEquals("row 10 13", text("row"))
+        // The `let` and the list outlive the re-renders of the component.
+        assertEquals("3", text("taps"))
+        click("rename")
+        assertEquals("b 13 3", text("live"))
+        assertEquals("a 10 a! title 1 $tv", text("frozen"))
+        assertEquals("if a, tap, tap, tap", text("kept"))
+        assertEquals(1, lines.count { it.startsWith("body log") })
+        assertEquals("1", text("setups"))
+    }
+
+    @Test fun whatAComponentReturnsIsChosenOnce() {
+        show { Screen_Root() }
+        click("flip")
+        assertEquals("1", text("on"))
+        assertEquals("0", text("choice"))
     }
 }

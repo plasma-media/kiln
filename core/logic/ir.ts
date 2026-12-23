@@ -241,7 +241,7 @@ export interface LogicImportDecl {
 }
 
 export type LogicStmt =
-  | { kind: "block"; scopeId: number; statements: LogicStmt[]; transparent?: boolean; span: Span }
+  | { kind: "block"; scopeId: number; statements: LogicStmt[]; transparent?: boolean; span: Span; once?: true }
   | {
       kind: "varDecl";
       once?: true;
@@ -336,7 +336,8 @@ export type LogicalOp = "&&" | "||";
 /** `??=` бывает только у записи по ключу словаря. */
 export type AssignOp = "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "??=";
 
-export type LogicExpr =
+/** `once` — значение берётся один раз на экземпляр компонента (см. установку). */
+export type LogicExpr = { once?: true } & (
   | { kind: "numberLiteral"; value: number; type: LogicType; span: Span }
   | { kind: "stringLiteral"; value: string; type: LogicType; span: Span }
   | { kind: "booleanLiteral"; value: boolean; type: LogicType; span: Span }
@@ -438,7 +439,7 @@ export type LogicExpr =
   | { kind: "newMap"; entries?: LogicExpr; keyType: LogicType; valueType: LogicType; type: LogicType; span: Span }
   | { kind: "newSet"; values?: LogicExpr; elementType: LogicType; type: LogicType; span: Span }
   | { kind: "newAbortController"; type: LogicType; span: Span }
-  | { kind: "newError"; message: LogicExpr; type: LogicType; span: Span };
+  | { kind: "newError"; message: LogicExpr; type: LogicType; span: Span });
 
 export interface LogicModule {
   file: string;

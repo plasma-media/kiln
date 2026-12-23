@@ -300,6 +300,8 @@ export interface LogicHooks {
   leave(node: ast.Node): { timers: boolean; cleanup: boolean; window: boolean };
   /** Операторы установки с особым разбором (`useTranslation`, `useNavigate`, `omit`); иначе `undefined`. */
   statement(node: ast.Statement, context: LogicLowering): LogicStmt[] | undefined;
+  /** Всё тело хука, когда оно понижено. */
+  finish(statements: LogicStmt[]): LogicStmt[];
 }
 
 export type KilnTypeOverride = (type: TsType, checker: Checker, resolve: (inner: TsType) => LogicType) => LogicType | undefined;
@@ -2774,6 +2776,7 @@ function analyzeSingleModule(
       topLevelFnDepth = depth;
       insideHook = outer;
     }
+    statements = hooks.finish(statements);
     const left = hooks.leave(node);
     return { statements, flags: { ...(left.timers ? { timers: true as const } : {}), ...(left.cleanup ? { cleanup: true as const } : {}),
       ...(left.window ? { window: true as const } : {}) } };

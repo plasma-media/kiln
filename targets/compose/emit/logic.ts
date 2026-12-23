@@ -1205,6 +1205,7 @@ export function emitKotlinModule(
   }
 
   function emitExpr(e: LogicExpr, ctx: EmitCtx): string {
+    if (e.once) return `remember { kilnUi_untrack { ${emitExpr({ ...e, once: undefined }, ctx)} } }`;
     const code = emitExprCode(e, ctx);
     return options.fragments ? marked(code, e.span) : code;
   }
@@ -1874,7 +1875,11 @@ export function emitKotlinModule(
   function emitStmt(stmt: LogicStmt, ctx: EmitCtx, indent: string): void {
     switch (stmt.kind) {
       case "block":
-        if (stmt.transparent) {
+        if (stmt.once) {
+          pushLine(`${indent}remember { kilnUi_untrack {`, stmt.span);
+          for (const s of stmt.statements) emitStmt(s, ctx, indent + "    ");
+          pushLine(`${indent}} }`);
+        } else if (stmt.transparent) {
           for (const s of stmt.statements) emitStmt(s, ctx, indent);
         } else {
           pushLine(`${indent}run {`, stmt.span);
@@ -1886,14 +1891,17 @@ export function emitKotlinModule(
         const kw = stmt.mutable ? "var" : "val";
         const ty = emitType(stmt.type);
         const init = coerce(stmt.init, stmt.type, emitExpr(stmt.init, { ...ctx, directAwait: false }), ctx);
-        pushLine(`${indent}${kw} ${ktIdent(stmt.name)}: ${ty} = ${stmt.once ? `remember { ${init} }` : init}`, stmt.span);
+        // `let` установки: ссылка переживает перерисовку, и присваивания из обработчиков не теряются.
+        pushLine(stmt.once
+          ? `${indent}${kw} ${ktIdent(stmt.name)}: ${ty} by remember<KilnRef<${ty}>> { KilnRef(kilnUi_untrack { ${init} }) }`
+          : `${indent}${kw} ${ktIdent(stmt.name)}: ${ty} = ${init}`, stmt.span);
         break;
       }
       case "expr":
         statementWrites.add(stmt.expr);
         {
           const code = emitExpr(stmt.expr, { ...ctx, directAwait: false });
-          pushLine(`${indent}${stmt.once ? `remember { ${code}; Unit }` : code}`, stmt.span);
+          pushLine(`${indent}${stmt.once ? `remember { kilnUi_untrack { ${code}; Unit } }` : code}`, stmt.span);
         }
         break;
       case "return": {
