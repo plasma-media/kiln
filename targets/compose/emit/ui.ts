@@ -2,7 +2,7 @@ import type { CssIr, CssModule, Keyframes, MediaCondition } from "@plasma-media/
 import { emitKotlinModule, kotlinFileNameForModule, kotlinPackageForModule, ktIdent, type KotlinFragments } from "./logic.ts";
 import type { LogicExpr, LogicType } from "@plasma-media/kiln-core/logic";
 import { safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
-import type { UiComponent, UiModule, UiNode, UiValue } from "@plasma-media/kiln-core/parse";
+import { showExitDurationMs, type UiComponent, type UiModule, type UiNode, type UiValue } from "@plasma-media/kiln-core/parse";
 import {
   analyzeElementStyles,
   isAllZeroEdges,
@@ -1705,20 +1705,7 @@ export function emitComposeUi(
         emitNode(cb.body, pad, parentCtx);
       };
 
-      // Compute max exitDurationMs if any direct child uses :leaving
-      let exitDurationMs = 0;
-      if (node.name === "Show") {
-        const flat = node.children.length === 1 && node.children[0].kind === "callback"
-          ? flattenChildren([node.children[0].body])
-          : flattenChildren(node.children);
-        for (const ch of flat) {
-          if (ch.kind === "tag" && ch.category === "primitive") {
-            const cls = collectClassScoped(ch.attributes.class, css);
-            const an = analyzeElementStyles(css, ownSheets, keyframes, ch.name, cls.allScoped, cls.baseScoped);
-            exitDurationMs = Math.max(exitDurationMs, an.exitDurationMs);
-          }
-        }
-      }
+      const exitDurationMs = showExitDurationMs(node, css && { ...css, modules: ownSheets });
 
       line(indent, "KilnScope {", node.span);
       const pad = indent + "    ";
@@ -1728,11 +1715,14 @@ export function emitComposeUi(
         const keyed = node.attributes.keyed?.kind === "value" &&
           node.attributes.keyed.expression.kind === "booleanLiteral" &&
           node.attributes.keyed.expression.value;
-        if (node.name === "Show" && exitDurationMs > 0 && !keyed) {
+        if (exitDurationMs > 0) {
+          // Read while it shows: an accessor first called during the exit would have nothing to give.
+          line(pad, `val kilnShown = kilnShowValue(${when})`);
+          line(pad, `if (kilnUiTruthy(${when})) kilnShown()`);
           line(pad, `KilnShowPresence(visible = kilnUiTruthy(${when}), exitDurationMs = ${Math.round(exitDurationMs)}L, fallback = {`);
           emitFallback(node.attributes.fallback, pad + "    ");
           line(pad, "}) {");
-          emitBody(node.children, [`{ requireNotNull(${when}) }`], pad + "    ");
+          emitBody(node.children, ["kilnShown"], pad + "    ");
           line(pad, "}");
         } else {
           line(pad, `if (kilnUiTruthy(${when})) {`);
@@ -1869,7 +1859,6 @@ export function emitComposeUi(
       focused?: string;
       interaction?: string;
       disabled?: string;
-      reduced?: string;
     }
 
     /** Declares the Kotlin variables of every condition of the element. */
@@ -1888,13 +1877,6 @@ export function emitComposeUi(
         return motion.transitions.length > 0 || motion.animations.length > 0;
       });
       const prepared: Prepared = { rules, moving };
-      if (moving) {
-        prepared.reduced = mediaReduced;
-        if (!prepared.reduced) {
-          prepared.reduced = next("__kiln_red_");
-          line(indent, `val ${prepared.reduced} = LocalKilnReducedMotion.current`);
-        }
-      }
       const idAttr = node.attributes.id;
       const idExpr = idAttr?.kind === "value" ? writer.expression(idAttr.expression) : "null";
       const focusAxis = rules.axis("focus");
@@ -2057,7 +2039,6 @@ export function emitComposeUi(
           startingAt: rules.hasStarting ? world => rules.at(world, true).style : undefined,
           keyframes,
           tag: node.name,
-          reduced: prepared.reduced!,
           name: next,
           line: code => line(indent, code),
         });
@@ -2586,7 +2567,7 @@ export function emitComposeUi(
         node.attributes.direction.expression.kind === "stringLiteral" &&
         node.attributes.direction.expression.value === "horizontal";
       const scrollSuffix = isScroll
-        ? (scrollHoriz ? ".horizontalScroll(rememberScrollState())" : ".verticalScroll(rememberScrollState())")
+        ? `.kilnScroll(horizontal = ${scrollHoriz})`
         : "";
 
       // Every `Scroll` has its own rule, with or without the CSS properties.
@@ -2972,7 +2953,7 @@ export function emitComposeUi(
       line(indent, `KilnFocusGroupHost(${args.join(", ")})`, node.span);
     }
 
-    /** Arguments for `scroll-snap-type` and `scroll-padding` of a scrolling element; none when unset. */
+    /** Arguments for `scroll-snap-type`, `scroll-padding` and `scroll-behavior` of a scrolling element; none when unset. */
     function scrollSnapArgs(variants: StyleVariants, typeName: string, paddingName: string): string[] {
       const type = (s: ResolvedElementStyle) => {
         const value = s.raw["scroll-snap-type"];
@@ -2987,7 +2968,9 @@ export function emitComposeUi(
       const optional = (name: string, value: (s: ResolvedElementStyle) => string | null, fallback: string) =>
         variants.worlds.every((_, i) => value(variants.styleAt(i)) === null)
           ? [] : [`${name} = ${variants.expr(s => value(s) ?? fallback)}`];
-      return [...optional(typeName, type, "null"), ...optional(paddingName, padding, "PaddingValues(0.dp)")];
+      const smooth = (s: ResolvedElementStyle) => s.raw["scroll-behavior"] === "smooth" ? "true" : null;
+      return [...optional(typeName, type, "null"), ...optional(paddingName, padding, "PaddingValues(0.dp)"),
+        ...optional("smoothScroll", smooth, "false")];
     }
 
     /** `KilnVirtualList` call: the element's size and paint are in `modifier`. */

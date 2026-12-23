@@ -147,3 +147,15 @@ export function motion(declarations: Record<string, CssValue>, keyframes: Keyfra
   });
   return { transitions: [...transitions.values()], animations };
 }
+
+/**
+ * KILN-24: how long an element of these classes takes to leave: the longest transition or finite
+ * animation of its `:leaving` style; 0 when no rule of theirs has `:leaving`. Both targets use it.
+ */
+export function exitDurationMs(css: CssIr, classes: string[]): number {
+  if (!css.modules.some(sheet => sheet.rules.some(rule =>
+    rule.selectors.some(selector => selector.state === presenceState && classes.includes(selector.scoped))))) return 0;
+  const { transitions, animations } = motion(cascade(css, { classes, leaving: true }), css.modules.flatMap(sheet => sheet.keyframes));
+  return Math.max(0, ...transitions.map(item => item.durationMs + item.delayMs),
+    ...animations.map(item => typeof item.iterations === "number" ? item.delayMs + item.durationMs * item.iterations : 0));
+}

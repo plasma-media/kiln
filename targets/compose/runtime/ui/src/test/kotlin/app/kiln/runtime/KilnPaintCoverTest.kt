@@ -73,7 +73,7 @@ class KilnPaintCoverTest {
 
     private val loader = KilnPictureLoader { _, src, _, _ ->
         if (src.startsWith("late-")) pending.await()
-        pictures[src.removePrefix("late-")]?.let { KilnLoadedPicture(it, cached = true) }
+        pictures[src.removePrefix("late-")]?.let { KilnLoadedPicture(it) }
     }
 
     private val pipelines = modes.associateWith {
@@ -195,7 +195,7 @@ class KilnPaintCoverTest {
         previous = "late-b"
         start()
         frames(10)
-        assertSame("current fading, previous not loaded")
+        assertSame("current shown, previous not loaded")
         has("all", "scrim"); has("all", "original:1")
         frames(30)
         pending.complete(Unit)
@@ -237,8 +237,9 @@ class KilnPaintCoverTest {
         has("all", "skip:0"); has("all", "scrim-skip")
     }
 
+    /** KILN-24: the runtime has no fade of its own, a picture covers from the frame it is loaded in. */
     @Test
-    fun aLoadedPictureFadesInBeforeItCovers() {
+    fun aLoadedPictureCoversAtOnce() {
         val log = mutableListOf<String>()
         val pipeline = KilnPicturePipeline({ _, _, _, _ -> KilnLoadedPicture(pictures.getValue("a")) },
             Dispatchers.Unconfined, { it })
@@ -251,10 +252,42 @@ class KilnPaintCoverTest {
         view = compose.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
         frames(4)
         log.clear(); capture()
-        assertTrue("during the fade: $log", "fill" in log && "scrim" in log)
-        frames(20)
-        log.clear(); capture()
-        assertTrue("after the fade: $log", "fill-skip" in log && "scrim-skip" in log)
+        assertTrue("right after the load: $log", "fill-skip" in log && "scrim-skip" in log)
+    }
+
+    /** `onLoad` once per `src`: not again for another size, and also for a picture from the cache. */
+    @Test
+    fun onLoadOncePerSource() {
+        val pipeline = KilnPicturePipeline({ _, _, _, _ -> KilnLoadedPicture(pictures.getValue("a")) },
+            Dispatchers.Unconfined, { it })
+        var width by mutableStateOf(96)
+        var src by mutableStateOf("a")
+        var shown by mutableStateOf(true)
+        val loads = mutableListOf<String>()
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            CompositionLocalProvider(LocalKilnPictures provides pipeline) {
+                if (shown) {
+                    val group = rememberKilnPaintGroup(1, 96.0, 36.0, emptyList())
+                    KilnPictureImage(src, null, group, 0, { 1f }, Modifier.size(width.dp, 36.dp), onLoad = { loads.add(src) })
+                }
+            }
+        }
+        frames(5)
+        assertEquals(listOf("a"), loads)
+        for (next in listOf(80, 60, 96)) {
+            width = next
+            frames(5)
+        }
+        assertEquals("another size", listOf("a"), loads)
+        src = "b"
+        frames(5)
+        assertEquals(listOf("a", "b"), loads)
+        shown = false
+        frames(3)
+        shown = true
+        frames(5)
+        assertEquals("shown again from the cache", listOf("a", "b", "b"), loads)
     }
 
     @Test
@@ -290,7 +323,7 @@ class KilnPaintCoverTest {
         val made = mutableListOf<WeakReference<Bitmap>>()
         val entry = 96 * 36 * 4 * 2
         val pipeline = KilnPicturePipeline(
-            { _, _, _, _ -> KilnLoadedPicture(Bitmap.createBitmap(96, 36, Bitmap.Config.ARGB_8888).apply { setHasAlpha(false) }, true) },
+            { _, _, _, _ -> KilnLoadedPicture(Bitmap.createBitmap(96, 36, Bitmap.Config.ARGB_8888).apply { setHasAlpha(false) }) },
             Dispatchers.Unconfined,
             { it.copy(Bitmap.Config.ARGB_8888, false).also { copy -> made.add(WeakReference(copy)) } },
             cacheBytes = entry * 4,

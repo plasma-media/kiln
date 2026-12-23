@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "css": "scroll-behavior.css",
+  "covers": [
+    "scroll-behavior"
+  ],
+  "rules": [
+    {
+      "selector": ".row",
+      "declarations": {
+        "scroll-behavior": "smooth"
+      }
+    },
+    {
+      "selector": ".column",
+      "declarations": {
+        "scroll-behavior": "auto"
+      }
+    }
+  ]
+}

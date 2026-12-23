@@ -211,8 +211,13 @@ class KilnFocus(
         return true
     }
 
+    /** From a change of route until something gets focus: that focus is given back, not moved. */
+    internal var restoring = false
+        private set
+
     fun confirm(id: String?) {
         if (id != null && !usable(id, true)) return
+        if (id != null) restoring = false
         if (focus != id) {
             cancelPress()
             explicitVisible = null
@@ -377,6 +382,7 @@ class KilnFocus(
     }
 
     fun switchRoute(route: String, entry: String?, modality: FocusModality = this.modality, revision: Int = this.revision) {
+        restoring = true
         this.route = route
         this.modality = modality
         this.revision = revision

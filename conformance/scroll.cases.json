@@ -24,6 +24,13 @@
     ["middle back", "pad", true, 3, 1040, 260, 260, 430, 600],
     ["last", "pad", true, 7, 0, 740, 740, 910, 1040]
   ],
+  "behavior": {
+    "comment": "KILN-24, scroll-behavior. A row of 500 with x mandatory, align start, 20 cards of 120; the focused card grows to 160 over 100 ms. auto: the place in the frame of the focus; smooth: an animation; both end at index * 120.",
+    "viewport": 500,
+    "count": 20,
+    "itemSize": 120,
+    "goals": { "i2": 240, "i4": 480 }
+  },
   "rowsInColumn": {
     "comment": "A row with x mandatory inside a column with y mandatory, both align start, no padding. Column 500, 8 row blocks of 120 (end of scroll 460); rows as above. Keys move one after another; x and y are the place of the focused item in the column.",
     "columns": ["name", "row", "item", "x", "y"],

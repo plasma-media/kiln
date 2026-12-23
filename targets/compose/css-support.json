@@ -84,6 +84,7 @@
  "scroll-padding-left": "scroll",
  "scroll-padding-right": "scroll",
  "scroll-padding-top": "scroll",
+ "scroll-behavior": "scroll",
  "scroll-snap-align": "scroll",
  "scroll-snap-type": "scroll",
  "text-align": "text style",

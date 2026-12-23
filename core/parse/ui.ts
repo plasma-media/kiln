@@ -6,6 +6,7 @@ import {
   type LogicModule, type LogicParam, type LogicSourceInput, type LogicStmt, type LogicType,
 } from "../logic/index.ts";
 import { sourceRewrites } from "../logic/analyzer.ts";
+import { exitDurationMs, type CssIr } from "../style/model.ts";
 import type { Diagnostic } from "./index.ts";
 import { isKilnTypeFile } from "./type-files.ts";
 
@@ -80,6 +81,24 @@ const hasJsx = (node: ast.Node): boolean => {
   node.forEachChild(child => { if (!found) found = hasJsx(child); });
   return found;
 };
+
+/**
+ * KILN-24: how long the content of `<Show>` stays to leave: the longest of its direct primitive
+ * children; 0 — it is removed at once. `css` holds the sheets of the module. Both targets use it.
+ */
+export function showExitDurationMs(node: UiNode, css: CssIr | undefined): number {
+  if (!css || node.kind !== "tag" || node.category !== "flow" || node.name !== "Show") return 0;
+  const keyed = node.attributes.keyed;
+  if (keyed?.kind === "value" && keyed.expression.kind === "booleanLiteral" && keyed.expression.value) return 0;
+  const flatten = (nodes: UiNode[]): UiNode[] => nodes.flatMap(item => item.kind === "fragment" ? flatten(item.children) : [item]);
+  const only = node.children.length === 1 ? node.children[0] : undefined;
+  return Math.max(0, ...flatten(only?.kind === "callback" ? [only.body] : node.children).map(child => {
+    const attr = child.kind === "tag" && child.category === "primitive" ? child.attributes.class : undefined;
+    if (attr?.kind !== "classes") return 0;
+    return exitDurationMs(css, attr.entries.flatMap(entry =>
+      css.modules.find(sheet => sheet.file === entry.module)?.classes[entry.name] ?? []));
+  }));
+}
 
 export function lowerUi(
   program: Program, checker: Checker, input: LogicSourceInput, fileName: (path: string) => string,

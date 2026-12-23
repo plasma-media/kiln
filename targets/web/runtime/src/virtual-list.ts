@@ -1,3 +1,5 @@
+import { kilnInstantly } from "./scroll-snap.ts";
+
 export interface VirtualListConfig<T> {
   items: readonly T[];
   keyed: (item: T) => string | number;
@@ -63,6 +65,7 @@ export class VirtualListEngine<T> {
   private scrollOffset = 0;
   private anchorKey: string | null = null;
   private anchorRelativeOffset = 0;
+  private shift = 0;
   private duplicateKey = false;
   private duplicateValue?: string;
   private retention: VirtualFocusRetention = { activeKey: null, pendingKey: null };
@@ -231,11 +234,13 @@ export class VirtualListEngine<T> {
     const anchorRelBefore = this.anchorRelativeOffset;
     this.measured.set(ck, size);
     this.rebuildOffsets();
+    this.shift = 0;
 
     if (anchorKeyBefore !== null) {
       const anchorIdx = this.keyToIndex.get(anchorKeyBefore);
       const measuredIdx = this.keyToIndex.get(key);
       if (anchorIdx !== undefined && measuredIdx !== undefined && measuredIdx < anchorIdx) {
+        this.shift = size - prev;
         const nextScroll = Math.max(0, this.offsetOf(anchorIdx) - anchorRelBefore);
         const maxScroll = Math.max(0, this.totalSize() - this.viewportSize);
         this.scrollOffset = Math.max(0, Math.min(maxScroll, nextScroll));
@@ -243,6 +248,14 @@ export class VirtualListEngine<T> {
     }
     this.captureAnchor();
     return true;
+  }
+
+  /**
+   * How far the last measurement moved the content before the anchor. Only this is written to the
+   * DOM: the position of the engine knows neither paddings nor gaps, and the browser clamps itself.
+   */
+  anchorShift(): number {
+    return this.shift;
   }
 
   /** Invalidate cached measurements when viewport size or font scale changes. */
@@ -475,10 +488,10 @@ export async function restoreDomVirtualRowBack(
   const scrolled = inner.scrollToKey(itemKey);
   await Promise.resolve();
   if (scrolled) {
-    let focused = inner.focusKey(itemKey);
+    let focused = kilnInstantly(() => inner.focusKey(itemKey));
     if (focused === null) {
       await waitNextFrame();
-      focused = inner.focusKey(itemKey);
+      focused = kilnInstantly(() => inner.focusKey(itemKey));
     }
     if (focused !== null) {
       return { rowRestored: true, itemRestored: true, focusedKey: focused };
@@ -491,7 +504,7 @@ export async function restoreDomVirtualRowBack(
     ? keys.filter(k => k !== itemKey).sort((a, b) => Math.abs(keys.indexOf(a) - targetIdx) - Math.abs(keys.indexOf(b) - targetIdx))
     : [...keys];
   for (const candidate of ordered) {
-    const focused = inner.focusKey(candidate);
+    const focused = kilnInstantly(() => inner.focusKey(candidate));
     if (focused !== null) {
       return { rowRestored: true, itemRestored: false, focusedKey: focused };
     }

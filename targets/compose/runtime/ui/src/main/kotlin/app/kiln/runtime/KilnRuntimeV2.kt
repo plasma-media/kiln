@@ -15,6 +15,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.hoverable
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.input.pointer.pointerInput
@@ -805,6 +806,23 @@ fun <T> KilnFor(
     }
 }
 
+/**
+ * What the content of a leaving `<Show>` reads: the last value of `when` which showed it — the current
+ * one is already falsy, and the content is still there.
+ */
+@Composable
+fun <T> kilnShowValue(value: T): () -> (T & Any) {
+    val current = rememberUpdatedState(value)
+    val last = remember { arrayOfNulls<Any>(1) }
+    return remember {
+        {
+            current.value.also { if (kilnUiTruthy(it)) last[0] = it }
+            @Suppress("UNCHECKED_CAST")
+            (requireNotNull(last[0]) as (T & Any))
+        }
+    }
+}
+
 @Composable
 fun KilnShowPresence(
     visible: Boolean,
@@ -812,11 +830,10 @@ fun KilnShowPresence(
     fallback: @Composable () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
-    val reduced = LocalKilnReducedMotion.current
     // [present] outlives [visible] by the exit duration and is written by the effect only.
     var present by remember { mutableStateOf(visible) }
-    val leaves = !reduced && exitDurationMs > 0L
-    LaunchedEffect(visible, exitDurationMs, reduced) {
+    val leaves = exitDurationMs > 0L
+    LaunchedEffect(visible, exitDurationMs) {
         if (visible) {
             present = true
         } else {
@@ -857,6 +874,7 @@ fun <T> KilnVirtualList(
     itemSpacing: Dp = 0.dp,
     scrollSnapType: String? = null,
     scrollPadding: PaddingValues = PaddingValues(0.dp),
+    smoothScroll: Boolean = false,
     fallback: @Composable () -> Unit = {},
     content: @Composable (() -> T, () -> Double) -> Unit,
 ) {
@@ -947,9 +965,9 @@ fun <T> KilnVirtualList(
         }
     }
 
-    val listModifier = if (id != null) modifier.testTag(id) else modifier
+    val taggedModifier = if (id != null) modifier.testTag(id) else modifier
     val horizontal = direction == "horizontal"
-    KilnScrollContainer(horizontal, scrollSnapType, scrollPadding, { listState.canScrollForward }) { host ->
+    KilnScrollContainer(horizontal, scrollSnapType, scrollPadding, { listState.canScrollForward }, smoothScroll) { host ->
         // Without mandatory snap the list keeps the default fling.
         val fling = if (host.snapping && host.align != KilnSnapAlign.None) {
             val density = LocalDensity.current
@@ -961,6 +979,10 @@ fun <T> KilnVirtualList(
         } else {
             ScrollableDefaults.flingBehavior()
         }
+        val scroller = LocalKilnScroller.current!!
+        scroller.state = listState
+        scroller.endPadding = { listState.layoutInfo.afterContentPadding }
+        val listModifier = taggedModifier.onPlaced { scroller.viewport = it }
         if (horizontal) {
             LazyRow(
                 state = listState,
@@ -1024,7 +1046,8 @@ private fun KilnVirtualListItemWrapper(
     val itemScope = remember(listId, itemKey, parentScope) {
         if (listId != null) VirtualListItemScope(listId, itemKey, parentScope) else parentScope
     }
-    Box(Modifier.onFocusChanged { state ->
+    val scroller = LocalKilnScroller.current
+    Box((if (scroller != null) Modifier.kilnInstantReveal(scroller) else Modifier).onFocusChanged { state ->
         itemFocused = state.hasFocus
         if (state.hasFocus) onActiveKey(itemKey)
     }) {

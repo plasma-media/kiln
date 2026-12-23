@@ -146,7 +146,10 @@ try {
     return page.evaluate(() => window.seen);
   };
 
-  /** `atEnd`: a case which is only recorded, see docs/reviews/KILN-23.md. */
+  /**
+   * `atEnd`: the card which collapses is at the end of the list, so the content gets shorter and the
+   * scroll meets its end: one move is allowed, but only one way (KILN-24).
+   */
   const report = (name, seen, atEnd = false) => {
     const places = seen.map(frame => frame.x);
     const last = places.at(-1);
@@ -156,9 +159,11 @@ try {
     const distinct = places.filter((x, i) => i === 0 || Math.abs(x - places[i - 1]) > 0.5).map(x => Math.round(x));
     console.log(`${name}: place ${distinct.join(" ")}; arrives ${ms(settled)}, shrinks ${ms(shrink)}`);
     const shrunkAfter = shrink < 0 ? Infinity : seen[shrink].t - seen[0].t;
-    // At the end of a list the web `VirtualList` swings the items while its content gets shorter,
-    // with or without the wait: no delay of the screen can answer that, so it is not asserted.
-    if (atEnd) return shrunkAfter;
+    if (atEnd) {
+      const steps = places.slice(1).map((x, i) => x - places[i]);
+      expect(!(steps.some(step => step > 1) && steps.some(step => step < -1)), `${name}: swings ${distinct.join(" ")}`);
+      return shrunkAfter;
+    }
     const direction = last >= places[0] ? 1 : -1;
     expect(places.every((x, i) => i === 0 || (x - places[i - 1]) * direction >= -1), `${name}: not monotonic`);
     expect(places.every(x => (x - last) * direction <= 1), `${name}: overshoots`);
@@ -182,6 +187,27 @@ try {
   await move("left", 5, 4);
   await move("last card", 12, 13, { atEnd: true });
   await move("left near the end of ten", 5, 4, { items: 10, atEnd: true });
+
+  // The last card grows at the end of the row: it moves with its growth and never crosses the
+  // trailing padding (43 px).
+  await home();
+  await walk(12);
+  await focus("r0i13");
+  const edges = await page.evaluate(() => new Promise(done => {
+    const seen = [];
+    const from = performance.now();
+    const read = () => {
+      seen.push(document.getElementById("r0i13").getBoundingClientRect().right);
+      if (performance.now() - from < 2600) requestAnimationFrame(read);
+      else done(seen);
+    };
+    read();
+  }));
+  expect(await width("r0i13") === 309, `growth at the right edge: r0i13 is ${await width("r0i13")}`);
+  // The first frames are the travel to the card, which starts past the edge.
+  const inside = edges.findIndex(right => right <= 918);
+  expect(inside >= 0 && edges.slice(inside).every(right => right <= 918),
+    `growth at the right edge: ${[...new Set(edges.map(Math.round))].join(" ")}`);
 
   await home();
   await walk(2);
@@ -218,12 +244,13 @@ try {
   await home();
   await walk(2);
   await focus("r0i3");
-  await page.waitForTimeout(150);
+  // Long enough for the smooth scroll to arrive, shorter than the wait of the screen.
+  await page.waitForTimeout(400);
   // The layer of a focused card is there for its backdrop to load, and is not seen before it opens.
   const layer = await layerOpacity("r0i3");
   expect(layer === "0", `the layer of a card which is not open: opacity ${layer}`);
   const before = await place("r0i3");
-  await page.waitForTimeout(700);
+  await page.waitForTimeout(600);
   console.log(`new card before and after the collapse of the old one: ${before} -> ${await place("r0i3")}`);
 
   assert.deepEqual(errors, [], "page errors");

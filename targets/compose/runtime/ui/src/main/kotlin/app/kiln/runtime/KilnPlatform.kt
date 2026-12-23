@@ -33,8 +33,7 @@ fun kilnUi_useTvMode(): () -> Boolean {
     val detected = remember(context) { kilnIsTvDevice(context) }
     return remember(detected) {
         {
-            kilnUiTrackDep(tvOverride)
-            tvOverride.value ?: detected
+            kilnUiTrackDep(tvOverride) { tvOverride.value } ?: detected
         }
     }
 }
@@ -55,8 +54,7 @@ fun kilnUi_useWindowClass(): () -> String {
     }
     return remember(windowClass) {
         {
-            kilnUiTrackDep(windowClass)
-            windowClass.value
+            kilnUiTrackDep(windowClass) { windowClass.value }
         }
     }
 }

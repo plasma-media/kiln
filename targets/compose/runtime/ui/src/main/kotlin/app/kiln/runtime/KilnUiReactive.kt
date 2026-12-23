@@ -29,6 +29,12 @@ fun kilnUiTruthy(value: Any?): Boolean = when (value) {
 private fun primitive(value: Any?) = value == null || value is String || value is Number || value is Boolean
 private fun equal(left: Any?, right: Any?) = if (primitive(left) && primitive(right)) left == right else left === right
 
+/** `===` of JavaScript, by which Solid compares what a signal or a memo gives. */
+private fun same(left: Any?, right: Any?) = when {
+    left is Number && right is Number -> left.toDouble() == right.toDouble()
+    else -> equal(left, right)
+}
+
 private class Identity(val value: Any?) {
     override fun equals(other: Any?): Boolean = other is Identity && equal(value, other.value)
     override fun hashCode(): Int = if (primitive(value)) value.hashCode() else System.identityHashCode(value)
@@ -36,11 +42,21 @@ private class Identity(val value: Any?) {
 fun kilnUiIdentity(value: Any?): Any = Identity(value)
 
 private val depCollector = ThreadLocal<MutableSet<Any>?>()
+/** The signals and memos an effect reads itself: each tells whether it still gives what it gave. */
+private val readCollector = ThreadLocal<MutableList<() -> Boolean>?>()
+
+private fun <T> recordRead(value: T, read: () -> T): T {
+    readCollector.get()?.add { same(read(), value) }
+    return value
+}
+
 private val effectCleanup = ThreadLocal<MutableList<() -> Any?>?>()
 @PublishedApi internal val activeOwner = ThreadLocal<KilnUiOwner?>()
 
 internal interface KilnScheduledEffect {
     val deps: Set<Any>
+    /** As in Solid: a memo which gives the same value does not run its readers again. */
+    fun stale(): Boolean
     fun run()
     fun dispose()
 }
@@ -70,7 +86,7 @@ private class UiWrites {
                 if (changed.isNotEmpty()) {
                     val snapshot = effects.toList()
                     for (effect in snapshot) {
-                        if (effect in effects && effect.deps.any { it in changed }) {
+                        if (effect in effects && effect.deps.any { it in changed } && effect.stale()) {
                             effect.run()
                         }
                     }
@@ -86,15 +102,16 @@ private class UiWrites {
 }
 private val writes = ThreadLocal.withInitial(::UiWrites)
 
-internal fun kilnUiTrackDep(dep: Any) {
+internal fun <T> kilnUiTrackDep(dep: Any, read: () -> T): T {
     depCollector.get()?.add(dep)
+    return recordRead(read(), read)
 }
 
 internal fun kilnUiNotifyDep(dep: Any) {
     val batch = writes.get() ?: return
     val snapshot = batch.effects.toList()
     for (effect in snapshot) {
-        if (effect in batch.effects && dep in effect.deps) {
+        if (effect in batch.effects && dep in effect.deps && effect.stale()) {
             effect.run()
         }
     }
@@ -104,13 +121,13 @@ internal fun kilnUiNotifyDep(dep: Any) {
 fun <T> kilnUi_createSignal(initial: T): Pair<() -> T, (Any?) -> Unit> {
     val state = remember {
         mutableStateOf(initial, object : SnapshotMutationPolicy<T> {
-            override fun equivalent(a: T, b: T) = equal(a, b)
+            override fun equivalent(a: T, b: T) = same(a, b)
         })
     }
     return remember {
         val read: () -> T = {
             depCollector.get()?.add(state)
-            state.value
+            recordRead(state.value) { state.value }
         }
         val write: (Any?) -> Unit = { value ->
             val batch = requireNotNull(writes.get())
@@ -120,7 +137,7 @@ fun <T> kilnUi_createSignal(initial: T): Pair<() -> T, (Any?) -> Unit> {
                 @Suppress("UNCHECKED_CAST")
                 val next = if (value is Function1<*, *>) (value as (T) -> T)(previous) else value as T
                 state.value = next
-                if (!equal(previous, next)) state else null
+                if (!same(previous, next)) state else null
             }
             if (schedule) android.os.Handler(android.os.Looper.getMainLooper()).post { batch.flush() }
         }
@@ -132,11 +149,14 @@ fun kilnUi_flush() = requireNotNull(writes.get()).flush()
 
 fun <T> kilnUi_untrack(compute: () -> T): T {
     val saved = depCollector.get()
+    val savedReads = readCollector.get()
     depCollector.set(null)
+    readCollector.set(null)
     return try {
         Snapshot.withoutReadObservation(compute)
     } finally {
         depCollector.set(saved)
+        readCollector.set(savedReads)
     }
 }
 
@@ -148,11 +168,14 @@ fun <T> kilnUi_createMemo(compute: () -> T): () -> T {
         derivedStateOf {
             val captured = linkedSetOf<Any>()
             val saved = depCollector.get()
+            val savedReads = readCollector.get()
             depCollector.set(captured)
+            readCollector.set(null)
             try {
                 latest.value()
             } finally {
                 depCollector.set(saved)
+                readCollector.set(savedReads)
                 memoDeps.clear()
                 memoDeps.addAll(captured)
             }
@@ -162,7 +185,7 @@ fun <T> kilnUi_createMemo(compute: () -> T): () -> T {
         {
             val value = memo.value
             depCollector.get()?.addAll(memoDeps)
-            value
+            recordRead(value) { memo.value }
         }
     }
 }
@@ -243,20 +266,28 @@ private class EffectNode<T>(
     var errorBoundary: KilnErrorBoundaryState? = null,
 ) : KilnScheduledEffect {
     override var deps: Set<Any> = emptySet()
+    /** `onCleanup` of the last `compute`, and what the last `apply` returned. */
     private var callbacks = mutableListOf<() -> Any?>()
+    private var applyCleanup: (() -> Any?)? = null
     private var disposed = false
     private var hasLastValue = false
     private var lastValue: Any? = null
+    private var reads: List<() -> Boolean> = emptyList()
     var initialized = false
+
+    override fun stale() = reads.isEmpty() || reads.any { !it() }
 
     override fun run() {
         if (disposed) return
         disposeCallbacks()
         val nextDeps = linkedSetOf<Any>()
         val registered = mutableListOf<() -> Any?>()
+        val nextReads = mutableListOf<() -> Boolean>()
         val prevDeps = depCollector.get()
+        val prevReads = readCollector.get()
         val prevCleanup = effectCleanup.get()
         depCollector.set(nextDeps)
+        readCollector.set(nextReads)
         effectCleanup.set(registered)
         val value = try {
             compute()
@@ -270,9 +301,11 @@ private class EffectNode<T>(
             throw error
         } finally {
             depCollector.set(prevDeps)
+            readCollector.set(prevReads)
             effectCleanup.set(prevCleanup)
         }
         deps = nextDeps
+        reads = nextReads
         callbacks = registered
         lastValue = value
         hasLastValue = true
@@ -280,6 +313,8 @@ private class EffectNode<T>(
         val prevApplyDeps = depCollector.get()
         val prevApplyCleanup = effectCleanup.get()
         val prevApplyOwner = activeOwner.get()
+        val prevApplyReads = readCollector.get()
+        readCollector.set(null)
         depCollector.set(null)
         effectCleanup.set(null)
         activeOwner.set(null)
@@ -296,16 +331,20 @@ private class EffectNode<T>(
             depCollector.set(prevApplyDeps)
             effectCleanup.set(prevApplyCleanup)
             activeOwner.set(prevApplyOwner)
+            readCollector.set(prevApplyReads)
         }
-        if (returned is Function0<*>) registered.add(returned)
+        applyCleanup = returned as? Function0<*>
     }
 
     fun recheckIfChanged() {
         if (disposed || !hasLastValue) return
         val nextDeps = linkedSetOf<Any>()
+        val nextReads = mutableListOf<() -> Boolean>()
         val prevDeps = depCollector.get()
+        val prevReads = readCollector.get()
         val prevCleanup = effectCleanup.get()
         depCollector.set(nextDeps)
+        readCollector.set(nextReads)
         effectCleanup.set(null)
         val probe = try {
             Snapshot.withoutReadObservation { compute() }
@@ -319,16 +358,19 @@ private class EffectNode<T>(
             throw error
         } finally {
             depCollector.set(prevDeps)
+            readCollector.set(prevReads)
             effectCleanup.set(prevCleanup)
         }
         deps = nextDeps
+        reads = nextReads
         if (!equal(probe, lastValue)) run()
     }
 
     private fun disposeCallbacks() {
-        // LIFO order matches Solid 2.0 (F2).
-        val active = callbacks.asReversed().toList()
+        // As Solid 2.0 (F2): those of `compute` in LIFO order, then the one `apply` returned.
+        val active = callbacks.asReversed() + listOfNotNull(applyCleanup)
         callbacks = mutableListOf()
+        applyCleanup = null
         active.forEach { it() }
     }
 
