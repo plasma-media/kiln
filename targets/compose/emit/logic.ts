@@ -1309,6 +1309,7 @@ export function emitKotlinModule(
               case "intNeg": return `kilnIntNeg(${args.join(", ")})`;
               case "intToNumber": return `kilnIntToNumber(${args.join(", ")})`;
               case "now": return `kilnNow()`;
+              case "nonNull": return `${args[0]}!!`;
               case "monotonicNow": return `kilnMonotonicNow()`;
               case "delay": return `kilnDelay(${args.join(", ")})`;
               case "global.setTimeout":

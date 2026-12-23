@@ -84,6 +84,12 @@ export function resetClock(): void {
   customClock = null;
 }
 
+/** Значение, которого здесь ждут без `undefined`. */
+export function kilnNonNull<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) throw new Error("TypeError: value is absent");
+  return value;
+}
+
 export function now(): number {
   if (customClock) return customClock.now();
   return Date.now();

@@ -882,7 +882,7 @@ function analyzeSingleModule(
   }
 
   /** Проверяет ли окружающий код, что элемента по индексу может не быть. */
-  function checkedIndexRead(read: ast.ElementAccessExpression, type: LogicType): "value" | "condition" | undefined {
+  function presenceCheck(read: ast.Expression, type: LogicType): "value" | "condition" | undefined {
     let node: ast.Node = read;
     while (ast.isParenthesizedExpression(node.parent) || ast.isNonNullExpression(node.parent) || ast.isAsExpression(node.parent)) node = node.parent;
     const parent = node.parent;
@@ -925,6 +925,169 @@ function analyzeSingleModule(
       return t.kind === ast.SyntaxKind.UndefinedKeyword || (ast.isLiteralTypeNode(t) && t.literal.kind === ast.SyntaxKind.NullKeyword);
     };
     return maybe(declared) ? "value" : undefined;
+  }
+
+  const skipWrappers = (node: ast.Node): ast.Node => {
+    while (ast.isParenthesizedExpression(node) || ast.isNonNullExpression(node) || ast.isAsExpression(node)) node = node.expression;
+    return node;
+  };
+
+  const tsTypeHasNull = (t: TsType): boolean =>
+    (t.isUnionType() ? t.getTypes() : [t]).some(m => Boolean(m.flags & (TypeFlags.Null | TypeFlags.Undefined)));
+
+  /** Что читается по индексу: у массива элемент может не найтись, у словаря ключ. */
+  function indexedContainer(node: ast.Node): "array" | "dict" | undefined {
+    if (!ast.isElementAccessExpression(node)) return undefined;
+    const container = checker.getNonNullableType(checker.getTypeAtLocation(node.expression));
+    if (checker.isArrayType(container)) return "array";
+    if (checker.isTupleType(container) || isStringType(resolveType(container, node.expression))) return undefined;
+    return checker.getIndexInfosOfType(container).length > 0 ? "dict" : undefined;
+  }
+
+  function isAssignmentTarget(node: ast.Node): boolean {
+    const parent = node.parent;
+    if (ast.isPrefixUnaryExpression(parent) || ast.isPostfixUnaryExpression(parent)) {
+      return parent.operator === ast.SyntaxKind.PlusPlusToken || parent.operator === ast.SyntaxKind.MinusMinusToken;
+    }
+    return ast.isBinaryExpression(parent) && parent.left === node &&
+      parent.operatorToken.kind >= ast.SyntaxKind.FirstAssignment && parent.operatorToken.kind <= ast.SyntaxKind.LastAssignment;
+  }
+
+  /** Позиция, где отсутствие значения допустимо и на обеих целях значит одно и то же. */
+  function acceptsAbsence(node: ast.Expression, type: LogicType): "value" | "condition" | undefined {
+    const check = presenceCheck(node, type);
+    if (check) return check;
+    let top: ast.Node = node;
+    while (ast.isParenthesizedExpression(top.parent)) top = top.parent;
+    const parent = top.parent;
+    if (ast.isBinaryExpression(parent) && (parent.operatorToken.kind === ast.SyntaxKind.EqualsEqualsEqualsToken ||
+        parent.operatorToken.kind === ast.SyntaxKind.ExclamationEqualsEqualsToken)) return "value";
+    if (ast.isTemplateSpan(parent)) return "value";
+    if (ast.isCallExpression(parent) && ast.isIdentifier(parent.expression) && parent.expression.text === "String") return "value";
+    const contextual = checker.getContextualType(top as ast.Expression);
+    if (contextual && (contextual.isUnionType() ? contextual.getTypes() : [contextual]).some(t => t.flags & TypeFlags.Null)) return "value";
+    return undefined;
+  }
+
+  let maybeCache: Set<number> | undefined;
+
+  /**
+   * Переменные, в которых отсутствие значения доживает до проверки: взяты чтением по индексу
+   * (или копией такой переменной) и где-то проверяются. Их тип в IR nullable.
+   */
+  function maybeSymbols(): Set<number> {
+    if (maybeCache) return maybeCache;
+    maybeCache = new Set();
+    const origins = new Map<number, "array" | "dict">();
+    const links = new Map<number, number[]>();
+    const symbolOf = (node: ast.Node): number | undefined => checker.getSymbolAtLocation(node)?.id;
+    const feed = (name: ast.Node, value: ast.Expression): void => {
+      const to = symbolOf(name);
+      if (to === undefined || tsTypeHasNull(checker.getTypeAtLocation(name))) return;
+      const source = skipWrappers(value);
+      const container = indexedContainer(source);
+      if (container) origins.set(to, container);
+      if (!ast.isIdentifier(source)) return;
+      const from = symbolOf(source);
+      if (from === undefined) return;
+      links.set(from, [...links.get(from) ?? [], to]);
+      links.set(to, [...links.get(to) ?? [], from]);
+    };
+    const collect = (node: ast.Node): void => {
+      if (ast.isVariableDeclaration(node) && node.initializer) {
+        if (ast.isIdentifier(node.name)) feed(node.name, node.initializer);
+        else if (ast.isArrayBindingPattern(node.name) && checker.isArrayType(checker.getTypeAtLocation(node.initializer))) {
+          for (const el of node.name.elements) {
+            if (ast.isOmittedExpression(el) || !el.name || el.dotDotDotToken || el.initializer || !ast.isIdentifier(el.name)) continue;
+            const id = symbolOf(el.name);
+            if (id !== undefined && !tsTypeHasNull(checker.getTypeAtLocation(el.name))) origins.set(id, "array");
+          }
+        }
+      }
+      if (ast.isBinaryExpression(node) && node.operatorToken.kind === ast.SyntaxKind.EqualsToken && ast.isIdentifier(node.left)) {
+        feed(node.left, node.right);
+      }
+      node.forEachChild(collect);
+    };
+    collect(source);
+    if (origins.size === 0) return maybeCache;
+    const checked = new Set<number>();
+    const uses = (node: ast.Node): void => {
+      if (ast.isIdentifier(node) && !isAssignmentTarget(node)) {
+        const id = ast.isShorthandPropertyAssignment(node.parent)
+          ? checker.getShorthandAssignmentValueSymbol(node.parent)?.id
+          : symbolOf(node);
+        if (id !== undefined && (origins.has(id) || links.has(id)) && presenceCheck(node, { kind: "unknown" })) checked.add(id);
+      }
+      node.forEachChild(uses);
+    };
+    uses(source);
+    for (const [start, container] of origins) {
+      const group = new Set([start]);
+      for (const id of group) for (const next of links.get(id) ?? []) group.add(next);
+      // Чтение словаря в ненулевую переменную иначе не компилируется: такая переменная всегда nullable.
+      if (container === "dict" || [...group].some(id => checked.has(id))) for (const id of group) maybeCache.add(id);
+    }
+    return maybeCache;
+  }
+
+  const isMaybeName = (name: ast.Node): boolean => {
+    const id = checker.getSymbolAtLocation(name)?.id;
+    return id !== undefined && maybeSymbols().has(id);
+  };
+
+  const nullableOf = (type: LogicType): LogicType =>
+    type.kind === "nullable" || type.kind === "null" ? type : { kind: "nullable", inner: type };
+
+  /** Значение, которого здесь ждут без `undefined`: исключение на обеих целях, если его нет. */
+  function nonNull(value: LogicExpr, type: LogicType, span: Span): LogicExpr {
+    return {
+      kind: "call",
+      callee: { kind: "ident", name: "kilnNonNull", type: { kind: "unknown" }, span },
+      typeArgs: [],
+      args: [value],
+      builtin: "nonNull",
+      effects: { async: false, canThrow: true, cancellable: false },
+      type,
+      span,
+    };
+  }
+
+  /** Использование переменной из `maybeSymbols`: проверка видит nullable, остальные — значение. */
+  function maybeUse(use: ast.Identifier, ident: LogicExpr, type: LogicType): LogicExpr {
+    const plain: LogicExpr = { ...ident, type: nullableOf(type) } as LogicExpr;
+    if (isAssignmentTarget(use)) {
+      const parent = use.parent;
+      if (ast.isBinaryExpression(parent) && parent.operatorToken.kind === ast.SyntaxKind.EqualsToken) return plain;
+      report("KLOG0015", use, `Operation compound assignment is not supported for a value that may be absent; write ${use.text} = ${use.text} + 1.`);
+      return plain;
+    }
+    let top: ast.Node = use;
+    while (ast.isParenthesizedExpression(top.parent)) top = top.parent;
+    const parent = top.parent;
+    if (ast.isVariableDeclaration(parent) && parent.initializer === top && isMaybeName(parent.name)) return plain;
+    if (ast.isBinaryExpression(parent) && parent.right === top && parent.operatorToken.kind === ast.SyntaxKind.EqualsToken &&
+        ast.isIdentifier(parent.left) && isMaybeName(parent.left)) return plain;
+    const accepted = acceptsAbsence(use, type);
+    if (accepted === "condition") {
+      return { kind: "binary", op: "===", left: plain, right: { kind: "booleanLiteral", value: true, type: { kind: "boolean" }, span: ident.span }, isIntOp: false, type: { kind: "boolean" }, span: ident.span } as LogicExpr;
+    }
+    return accepted ? plain : nonNull(plain, type, ident.span);
+  }
+
+  /** `a[i]`: проверяемое чтение не бросает, непроверяемое чтение словаря требует значение. */
+  function lowerIndexRead(expr: ast.ElementAccessExpression, object: LogicExpr, index: LogicExpr, optional: boolean, type: LogicType): LogicExpr {
+    const container = indexedContainer(expr);
+    const parent = expr.parent;
+    const intoMaybe = (ast.isVariableDeclaration(parent) && parent.initializer === expr && isMaybeName(parent.name)) ||
+      (ast.isBinaryExpression(parent) && parent.right === expr && ast.isIdentifier(parent.left) && isMaybeName(parent.left));
+    const safe = isAssignmentTarget(expr) ? undefined
+      : intoMaybe ? "value"
+      : container === "dict" ? acceptsAbsence(expr, type) : presenceCheck(expr, type);
+    const read: LogicExpr = { kind: "index", object, index, optional, ...(safe ? { safe } : {}), type, span: spanOf(expr) };
+    const unchecked = container === "dict" && !safe && !optional && !isAssignmentTarget(expr) &&
+      type.kind !== "nullable" && type.kind !== "null" && type.kind !== "unknown";
+    return unchecked ? nonNull(read, type, spanOf(expr)) : read;
   }
 
   function asyncFunctionArg(arg: ast.Expression): boolean {
@@ -1545,8 +1708,9 @@ function analyzeSingleModule(
   ): void {
     if (ast.isIdentifier(pattern)) {
       const tsType = checker.getTypeAtLocation(pattern);
-      const type = resolveType(tsType, pattern);
+      let type = resolveType(tsType, pattern);
       const tsSym = checker.getSymbolAtLocation(pattern);
+      if (tsSym && maybeSymbols().has(tsSym.id)) type = nullableOf(type);
       const symbolId = declareSymbol(pattern.text, mutable ? "let" : "const", mutable, type, pattern, tsSym);
       out.push({
         kind: "varDecl",
@@ -1727,8 +1891,10 @@ function analyzeSingleModule(
               ? baseType.element
               : { kind: "unknown" };
         const hasDefault = Boolean(el.initializer);
+        const maybe = !hasDefault && ast.isIdentifier(el.name) && isMaybeName(el.name);
         let elemAccess: LogicExpr = {
           kind: "index",
+          ...(maybe ? { safe: "value" as const } : {}),
           object: baseExpr,
           index: { kind: "numberLiteral", value: idx, type: { kind: "number" }, span: spanOf(el) },
           optional: hasDefault && baseType.kind === "array",
@@ -1941,6 +2107,7 @@ function analyzeSingleModule(
           type = init.type;
         }
         const tsSym = checker.getSymbolAtLocation(d.name);
+        if (tsSym && maybeSymbols().has(tsSym.id)) type = nullableOf(type);
         const symbolId = declareSymbol(d.name.text, isConst ? "const" : "let", !isConst, type, d, tsSym);
         decls.push({
           kind: "varDecl",
@@ -2160,9 +2327,10 @@ function analyzeSingleModule(
           if (d && ast.isIdentifier(d.name) && d.initializer) {
             checkTypeNode(d.type);
             const tsType = d.type ? checker.getTypeFromTypeNode(d.type) : checker.getTypeAtLocation(d.name);
-            const type = resolveType(tsType, d);
+            let type = resolveType(tsType, d);
             const initExpr = lowerExpr(d.initializer);
             const tsSym = checker.getSymbolAtLocation(d.name);
+            if (tsSym && maybeSymbols().has(tsSym.id)) type = nullableOf(type);
             const symbolId = declareSymbol(d.name.text, isConst ? "const" : "let", !isConst, type, d, tsSym);
             init = { kind: "varDecl", name: d.name.text, symbolId, mutable: !isConst, type, init: initExpr, span: spanOf(d) };
           }
@@ -2816,7 +2984,7 @@ function analyzeSingleModule(
           }
         }
       }
-      return {
+      const ident: LogicExpr = {
         kind: "ident",
         ...(topFunction ? { topFunction } : {}),
         name: expr.text,
@@ -2825,6 +2993,7 @@ function analyzeSingleModule(
         type,
         span: spanOf(expr),
       };
+      return tsSym && maybeSymbols().has(tsSym.id) ? maybeUse(expr, ident, unwrapNullable(type)) : ident;
     }
 
     if (ast.isTemplateExpression(expr)) {
@@ -3917,8 +4086,7 @@ function analyzeSingleModule(
       }
       const index = lowerExpr(arg);
       const type = resolveType(checker.getTypeAtLocation(expr), expr);
-      const safe = checkedIndexRead(expr, type);
-      return { kind: "index", object, index, optional, ...(safe ? { safe } : {}), type, span: spanOf(expr) };
+      return lowerIndexRead(expr, object, index, optional, type);
     }
 
     if (ast.isObjectLiteralExpression(expr)) return lowerObjectParts(expr, [], expr);

@@ -310,4 +310,70 @@ const show = (r: Root): string => {
     out.push(String(lists[i]?.[i] ?? -7));
   }
   return out.join("");`, "tto1-51f-02-7fo0-5-7f-0-5-7f-0-5-7"),
+  body("maybe_const", `  const a = [4, 5];
+  const first = (i: number): number => { const v = a[i]; return v ?? -4; };
+  const early = (i: number): number => { const v = a[i]; if (v === undefined) return -4; return v + 1; };
+  const loose = (i: number): number => { const v = a[i]; if (v !== undefined) { return v * 10; } return -4; };
+  const ternary = (i: number): number => { const v = a[i]; return v === undefined ? -4 : v + 100; };
+  const nil = (i: number): number => { const v = a[i]; return null === v ? -4 : v; };
+  const text = (i: number): string => { const v = a[i]; if (v === undefined) { return "none:" + String(v ?? 0); } return String(v); };
+  return [0, 1, 9, -1, 0.5].map((i) => [first(i), early(i), loose(i), ternary(i), nil(i)].map((x) => String(x)).join(",") + "," + text(i)).join(" ");`,
+    "4,5,40,104,4,4 5,6,50,105,5,5 -4,-4,-4,-4,-4,none:0 -4,-4,-4,-4,-4,none:0 -4,-4,-4,-4,-4,none:0"),
+  body("maybe_let_alias", `  const a = [4];
+  let v = a[9];
+  const copy = v;
+  const before = copy ?? -1;
+  if (v === undefined) v = 7;
+  v = v + 1;
+  let w = 0;
+  w = a[5];
+  const after = w ?? -2;
+  return [before, v, after].map((x) => String(x)).join(",");`, "-1,8,-2"),
+  body("maybe_destructure", `  const none: number[] = [];
+  const pair = [1, 2];
+  const [x] = none;
+  const [y, z] = pair;
+  const r = { items: none };
+  const head = r.items[0];
+  const flags: boolean[] = [true];
+  const on = flags[0];
+  const off = flags[3];
+  const out = [String(x ?? -1), String((y ?? 0) + (z ?? 0)), String(head === undefined)];
+  if (on) out.push("on");
+  if (!off) out.push("off");
+  return out.join(",");`, "-1,3,true,on,off"),
+  body("maybe_values", `  const rows: Row[] = [{ n: 1, tags: ["a"] }];
+  const show = (i: number): string => {
+    const row = rows[i];
+    if (row === undefined) return "-";
+    row.tags.push("b");
+    const { n } = row;
+    return row.tags.join("") + String(n) + String(row.n + 1) + String(take(row));
+  };
+  const lists = [[1]];
+  const list = lists[5];
+  list?.push(2);
+  return show(0) + show(3) + String(list?.length ?? 0);`, "ab121-0", "type Row = { n: number; tags: string[] };\nconst take = (r: Row): number => r.n;\n"),
+  body("maybe_dict", `  const d: Record<string, number> = { a: 1 };
+  const have = d["a"];
+  const direct = d["a"] + 1;
+  const miss = d["zz"];
+  const early = (k: string): number => { const v = d[k]; if (v === undefined) return -1; return v + 1; };
+  return [have + 1, direct, miss ?? -3, early("a"), early("q"), d["q"] ?? -4].map((x) => String(x)).join(",");`, "2,2,-3,2,-1,-4"),
+  body("maybe_union", `  const shapes: Shape[] = [{ kind: "box", items: [1] }, { kind: "none", why: "w" }];
+  const show = (i: number): string => {
+    const sh = shapes[i];
+    if (sh === undefined) return "-";
+    if (sh.kind === "box") return sh.items.join("");
+    return sh.why;
+  };
+  const tag = (i: number): string => {
+    const sh = shapes[i];
+    if (sh === null) return "-";
+    switch (sh.kind) {
+      case "box": return String(sh.items.length);
+      case "none": return sh.why;
+    }
+  };
+  return show(0) + show(1) + show(2) + tag(0) + tag(1) + tag(2);`, "1w-1w-", "type Shape = { kind: \"box\"; items: number[] } | { kind: \"none\"; why: string };\n"),
 ];

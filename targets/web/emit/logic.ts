@@ -400,6 +400,8 @@ export function emitJsModule(
               case "global.clearTimeout":
               case "global.clearInterval":
                 return `clearTimeout(${args.join(", ")})`;
+              case "nonNull":
+                return `${helper("kilnNonNull")}(${args[0]})`;
               case "int":
               case "intAdd":
               case "intSub":

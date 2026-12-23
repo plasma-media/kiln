@@ -6,7 +6,7 @@ export const logicIrVersion = 1;
 /** Kiln-собственные встроенные вызовы (не из JS-каталога). */
 export type KilnBuiltinId =
   | "int" | "intAdd" | "intSub" | "intMul" | "intDiv" | "intMod" | "intNeg" | "intToNumber"
-  | "now" | "monotonicNow" | "delay" | "withAbort" | "withScopeAbort" | "errorMessage"
+  | "now" | "nonNull" | "monotonicNow" | "delay" | "withAbort" | "withScopeAbort" | "errorMessage"
   | "jsonDecode" | "jsonEncode" | "invoke" | "fetch" | "fetchText" | "fetchJson"
   | "queryOptions" | "infiniteQueryOptions" | "mutationOptions" | "newQueryClient" | "queryMethod";
 
@@ -79,6 +79,7 @@ export function isPureExpr(e: LogicExpr): boolean {
     case "numberLiteral": case "stringLiteral": case "booleanLiteral": case "nullLiteral": case "ident": case "arrowFn":
       return true;
     case "member": return isPureExpr(e.object);
+    case "call": return e.builtin === "nonNull" && isPureExpr(e.args[0]);
     case "unary": return isPureExpr(e.operand);
     case "binary": return isPureExpr(e.left) && isPureExpr(e.right);
     case "spread": return isPureExpr(e.expr);

@@ -11,11 +11,14 @@ function Row(props: { onPick: (v: number) => void; onPair: (k: string, v: number
 
 export function Main() {
   const [n, setN] = createSignal(0);
+  const [items] = createSignal<number[]>([1]);
+  const pick = (): number => { const v = items()[n()]; if (v === undefined) return -1; return v + 1; };
   return (
     <Box>
       <Text>{lateState()}</Text>
       <Button onClick={() => { const at = Date.now(); console.log("at", at, n() > 0, null); console.error(); setN(structuredClone([n()]).length); }}>{String(4)}</Button>
       <Text>{String(Date.now() > 0)}</Text>
+      <Button onClick={() => { const first = items()[9]; setN(first ?? pick()); }}>{String(pick())}</Button>
       <Row onPick={g} onPair={() => save()} onNone={save} />
       <Row onPick={() => save()} onPair={(k: string) => { setN(k.length); }} onNone={sink} />
       <Row onPick={save} onPair={g} />
