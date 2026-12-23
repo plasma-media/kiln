@@ -283,6 +283,12 @@ importers:
         specifier: workspace:*
         version: link:../../cli
 
+  fixtures/paint-cover:
+    dependencies:
+      '@plasma-media/kiln':
+        specifier: workspace:*
+        version: link:../../cli
+
   fixtures/prop-lazy:
     dependencies:
       '@plasma-media/kiln':
