@@ -10,7 +10,6 @@ import androidx.compose.runtime.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.layout.FlexDirection as ComposeFlexDirection
 import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.animation.core.*
@@ -19,7 +18,6 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -77,16 +75,15 @@ internal fun Ui_Controls(label: () -> String, image: () -> String, modifier: Mod
 })
     __kiln_owner_1.leave(__kiln_prev_2)
     Box(modifier = modifier.kilnFocusGroup()) {
-        FlexBox(modifier = Modifier.matchParentSize(), config = __kiln_flexCfg_1) {
+        KilnFlex(modifier = Modifier.matchParentSize(), style = __kiln_flexStyle_1) {
             kiln.generated.m_screens.m_Label_2e_tsx.Ui_Label(
                 label = { __kiln_prop_label() },
-                modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) },
                 children = {
                     BasicText(text = kilnTextValue(next()), modifier = Modifier, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
                 },
             )
             val __kiln_e_3 = __kiln_prop_label()
-            Box(modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }.kilnButton(title = __kiln_e_3, onClick = change), contentAlignment = Alignment.TopStart) {
+            Box(modifier = Modifier.kilnButton(title = __kiln_e_3, onClick = change), contentAlignment = Alignment.TopStart) {
                 BasicText(text = __kiln_e_3, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false), softWrap = false, maxLines = 1)
             }
             val __kiln_e_4 = text()
@@ -94,37 +91,37 @@ internal fun Ui_Controls(label: () -> String, image: () -> String, modifier: Mod
     setText(value)
     kilnUi_flush()
 }
-            KilnInput(value = __kiln_e_4, onInput = __kiln_e_5, onSubmit = null, placeholder = null, disabled = kilnUiTruthy(false), modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) })
+            KilnInput(value = __kiln_e_4, onInput = __kiln_e_5, onSubmit = null, placeholder = null, disabled = kilnUiTruthy(false), modifier = Modifier)
             KilnScope {
                 if (kilnUiTruthy((count() == 1.0))) {
                     key(0) {
-                        BasicText(text = kilnTextValue(count()), modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+                        BasicText(text = kilnTextValue(count()), modifier = Modifier, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
                     }
                 } else if (kilnUiTruthy((count() == 2.0))) {
                     key(1) {
-                        BasicText(text = kilnTextValue(next()), modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+                        BasicText(text = kilnTextValue(next()), modifier = Modifier, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
                     }
                 } else {
-                    BasicText(text = kilnTextValue(__kiln_prop_label()), modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+                    BasicText(text = kilnTextValue(__kiln_prop_label()), modifier = Modifier, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
                 }
             }
             KilnScope {
                 val __kiln_e_6 = (count() > 0.0)
                 if (kilnUiTruthy(__kiln_e_6)) {
-                    BasicText(text = kilnTextValue(next()), modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+                    BasicText(text = kilnTextValue(next()), modifier = Modifier, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
                 } else {
-                    BasicText(text = kilnTextValue(__kiln_prop_label()), modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+                    BasicText(text = kilnTextValue(__kiln_prop_label()), modifier = Modifier, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
                 }
             }
             KilnScrollViewport(horizontal = false) {
-                FlexBox(modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }.verticalScroll(rememberScrollState()), config = __kiln_flexCfg_1) {
+                KilnFlex(modifier = Modifier.kilnFlexItem(__kiln_item_3).verticalScroll(rememberScrollState()), style = __kiln_flexStyle_1) {
                     KilnScope {
                         val __kiln_e_7 = mutableListOf<Double>(1.0, 2.0)
                         val __kiln_e_8 = { item: Double -> item }
                         KilnFor(items = __kiln_e_7, selector = { __item, __index -> __kiln_e_8(__item) }, fallback = {
                         }) { __item, __index ->
                             val item = __item
-                            BasicText(text = kilnTextValue(item()), modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+                            BasicText(text = kilnTextValue(item()), modifier = Modifier, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
                         }
                     }
                     KilnScope {
@@ -132,7 +129,7 @@ internal fun Ui_Controls(label: () -> String, image: () -> String, modifier: Mod
                         KilnFor(items = __kiln_e_9, selector = { __item, __index -> kilnUiIdentity(__item) }, fallback = {
                         }) { __item, __index ->
                             val item = __item()
-                            BasicText(text = kilnTextValue(item), modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+                            BasicText(text = kilnTextValue(item), modifier = Modifier, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
                         }
                     }
                     KilnScope {
@@ -141,7 +138,7 @@ internal fun Ui_Controls(label: () -> String, image: () -> String, modifier: Mod
                         }) { __item, __index ->
                             val item = __item
                             val index = __index()
-                            BasicText(text = kilnTextValue((item() + index)), modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+                            BasicText(text = kilnTextValue((item() + index)), modifier = Modifier, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
                         }
                     }
                 }
@@ -151,10 +148,10 @@ internal fun Ui_Controls(label: () -> String, image: () -> String, modifier: Mod
             val __kiln_e_11 = count()
             if (kilnUiTruthy(__kiln_e_11)) {
                 key(kilnUiIdentity(__kiln_e_11)) {
-                    FlexBox(modifier = Modifier.matchParentSize(), config = __kiln_flexCfg_1) {
+                    KilnFlex(modifier = Modifier.matchParentSize(), style = __kiln_flexStyle_1) {
                         val __kiln_e_12 = __kiln_prop_image()
                         val __kiln_e_13 = __kiln_prop_label()
-                        KilnImageContent(src = __kiln_e_12, alt = __kiln_e_13, contentScale = ContentScale.Fit, modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) })
+                        KilnImageContent(src = __kiln_e_12, alt = __kiln_e_13, contentScale = ContentScale.Fit, modifier = Modifier)
                     }
                 }
             }
@@ -162,5 +159,6 @@ internal fun Ui_Controls(label: () -> String, image: () -> String, modifier: Mod
     }
 }
 
-private val __kiln_flexCfg_1 = FlexBoxConfig { direction(ComposeFlexDirection.Row); alignItems(FlexAlignItems.Stretch) }
+private val __kiln_flexStyle_1 = KilnFlexStyle()
 private val __kiln_text_2 = TextStyle(fontSize = 16.sp, fontWeight = FontWeight(400), platformStyle = KilnDefaultPlatformTextStyle)
+private val __kiln_item_3 = KilnFlexItem(clips = true)

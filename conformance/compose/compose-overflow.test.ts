@@ -107,9 +107,9 @@ test("flex-basis of a component root is applied by the caller, also in a parent 
     </Box>;
   }`, `${css} .part { flex: 0 0 120px; flex-direction: column }`);
   const component = code.slice(code.indexOf("fun Ui_Part("), code.indexOf("@Composable", code.indexOf("fun Ui_Part(")));
-  assert.match(component, /FlexBox|Column/);
+  assert.match(component, /KilnFlex|Column/);
   assert.doesNotMatch(component, /120\.0/);
   // In the row the parent's scope gets the basis; the list item has no container scope, only a width.
-  assert.match(code, /Ui_Part\(\s+modifier = Modifier\.flex \{ shrink\(0f\); basis\(\(\(120\.0\)/);
+  assert.match(code, /Ui_Part\(\s+modifier = Modifier\.kilnFlexItem\(KilnFlexItem\(shrink = 0\.0, basis = \(120\.0\)/);
   assert.match(code, /__item, __index ->\s+[\w.]*Ui_Part\(\s+modifier = Modifier\.width\(\(\(120\.0\)/);
 });
