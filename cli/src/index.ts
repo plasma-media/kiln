@@ -67,7 +67,8 @@ function logicIrForDump(logic: LogicProjectIr): unknown {
         return { ...obj, builtin: CATALOG_BUILTIN_TO_LEGACY[obj.builtin] };
       }
       const out: Record<string, unknown> = {};
-      for (const [k, val] of Object.entries(obj)) out[k] = walk(val);
+      // `topFunction` — служебная пометка для вывода Compose, в дамп не идёт.
+      for (const [k, val] of Object.entries(obj)) if (k !== "topFunction") out[k] = walk(val);
       return out;
     }
     return v;
