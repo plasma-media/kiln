@@ -1,0 +1,60 @@
+.root {
+  position: relative;
+  width: 96px;
+  height: 54px;
+  background-color: #102030;
+}
+
+.hero {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 96px;
+  height: 36px;
+  overflow: hidden;
+  background-color: #c04080;
+}
+
+.base {
+  position: absolute;
+  inset: 0;
+  width: 96px;
+  height: 36px;
+  object-fit: cover;
+}
+
+@starting-style {
+  .current {
+    opacity: 0;
+  }
+}
+
+.current {
+  position: absolute;
+  inset: 0;
+  width: 96px;
+  height: 36px;
+  object-fit: cover;
+  opacity: 1;
+  transition: opacity 400ms linear;
+}
+
+.scrimLeft {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 61px;
+  height: 36px;
+  background-image: linear-gradient(90deg, #0a0a0f 0%, #0a0a0fe0 48%, #0a0a0f00 100%);
+  pointer-events: none;
+}
+
+.scrimBottom {
+  position: absolute;
+  left: 0;
+  top: 18px;
+  width: 96px;
+  height: 18px;
+  background-image: linear-gradient(180deg, #0a0a0f00 0%, #0a0a0f 100%);
+  pointer-events: none;
+}

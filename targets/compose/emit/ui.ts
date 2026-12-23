@@ -49,6 +49,7 @@ import {
   type World,
 } from "./styles/variants.ts";
 import { applyMotion } from "./styles/motion.ts";
+import { kilnPaintMode, planPaintCover, type CoverGroup, type CoverPlan } from "./paint-cover.ts";
 
 export const uiPackage = (file: string) =>
   "kiln.generated." + file.split("/").map(segment => "m_" + safeIdentifier(segment)).join(".");
@@ -884,6 +885,9 @@ export function emitComposeUi(
 ) {
   const css = withMaxLines(authoredCss);
   const flexContainer = kilnFlexContainer();
+  const paintMode = kilnPaintMode();
+  const paintCulls = paintMode === "cull" || paintMode === "all";
+  const paintBakes = paintMode === "bake" || paintMode === "all";
   const first = module.components.find(component => component.exported) ?? module.components[0];
   const fileName = `Screen_${safeIdentifier(first.name)}.kt`;
   const packageName = uiPackage(module.file);
@@ -963,6 +967,9 @@ export function emitComposeUi(
   let emitting = module.components[0];
   /** KILN-21: accessors of `useTvMode`/`useWindowClass` in it, and the memos over them. */
   let windowReaders = new Set<number>();
+  /** KILN-22: covered and baked elements of the component being emitted, and their Kotlin groups. */
+  let cover: CoverPlan = { groups: [], roles: new Map(), rejected: [] };
+  let coverNames = new Map<CoverGroup, string>();
     const spacing: Spacing = new Map();
 
   const render: KotlinFragments["render"] = writer => {
@@ -1508,7 +1515,19 @@ export function emitComposeUi(
     /**
      * Emits a UiNode directly as stock Jetpack Compose code (`Unit`), preserving parent layout scope.
      */
+    function declareCover(group: CoverGroup, indent: string) {
+      const name = next("__kiln_pg_");
+      coverNames.set(group, name);
+      for (const axis of group.axes) axis.kt = mediaKt.get(axis.id)!;
+      const over = new StyleVariants(group.axes, () => resolveDeclarations({}, "Box"), "picture");
+      const expr = (project: (world: World) => string) => over.expr((_, world) => project(world));
+      line(indent, `val ${name} = rememberKilnPaintGroup(layers = ${group.layers}, cull = ${paintCulls}, ` +
+        `width = ${expr(w => group.size(w).width)}, height = ${expr(w => group.size(w).height)}, ` +
+        `scrims = ${paintBakes ? expr(w => group.scrims(w)) : "emptyList()"})`, group.anchor.span);
+    }
+
     function emitNode(node: UiNode, indent: string, parentCtx: Ctx, opts: PrimitiveOpts = {}) {
+      for (const group of cover.groups) if (group.anchor === node) declareCover(group, indent);
       // The containers are inline: without a scope of its own, a new mode or window class read by
       // one element would recompose the whole component.
       if (windowReaders.size && elementReads(node, windowReaders)) {
@@ -2307,12 +2326,24 @@ export function emitComposeUi(
         if (!found) paint.set(s, found = ktPaintGroups(s, { isImage: node.name === "Image", includeClip: !isVirtualList }));
         return found;
       };
-      for (let group = 0; group < 7; group++) boxMod += part(s => paintOf(s)[group]);
+      const coverRole = cover.roles.get(node);
+      if (coverRole?.kind === "scrim" && paintBakes) boxMod += `.kilnBakedScrim(${coverNames.get(coverRole.group)})`;
+      for (let group = 0; group < 7; group++) {
+        // A plain fill under a picture which covers it is not drawn.
+        boxMod += group === 2 && coverRole?.kind === "wrapper" && paintCulls
+          ? part(s => !s.backgrounds.length && !s.dyn?.["background-color"] && s.backgroundColor?.alpha
+            ? `.kilnCoveredFill(${coverNames.get(coverRole.group)}, ${s.backgroundColor.kt})` : paintOf(s)[group])
+          : part(s => paintOf(s)[group]);
+      }
 
       // Interaction and semantics keep state: they never depend on the variant.
       if (node.name !== "Button" && node.name !== "Input" && prepared.interaction) {
         if (rules.axis("hover")) boxMod += `.hoverable(${prepared.interaction})`;
         if (rules.axis("active")) boxMod += `.kilnPressSource(${prepared.interaction})`;
+      }
+
+      if (coverRole?.kind === "solid") {
+        line(indent, `KilnPaintSolid(${coverNames.get(coverRole.group)}, layer = ${coverRole.layer})`);
       }
 
       // Attributes: id (testTag), title (evaluated ONCE with exact source span!), heading, FocusGroup, Overlay, Button
@@ -2471,7 +2502,11 @@ export function emitComposeUi(
         ];
         if (onLoadExpr !== "null") args.push(`onLoad = ${onLoadExpr}`);
         if (onErrorExpr !== "null") args.push(`onError = ${onErrorExpr}`);
-        line(bodyIndent, `KilnImageContent(${args.join(", ")})`, node.span);
+        if (coverRole?.kind === "image") {
+          args.splice(2, 1, `group = ${coverNames.get(coverRole.group)}`, `layer = ${coverRole.layer}`,
+            `alpha = { ${arg(s => s.visibilityHidden ? "0f" : s.dyn?.opacity ?? ktFloat(s.opacity))} }`);
+          line(bodyIndent, `KilnPictureImage(${args.join(", ")})`, node.span);
+        } else line(bodyIndent, `KilnImageContent(${args.join(", ")})`, node.span);
       } else if (node.name === "Input") {
         const valExpr = readAttr(node, "value", "null", bodyIndent);
         const phExpr = readAttr(node, "placeholder", "null", bodyIndent);
@@ -3277,6 +3312,9 @@ export function emitComposeUi(
       runSetup(component.setup, "    ");
       emitting = component;
       windowReaders = windowAccessors(component.setup);
+      cover = paintMode === "none" ? { groups: [], roles: new Map(), rejected: [] }
+        : planPaintCover(component.body, { rules: node => rulesOf(styles, node), keyframes });
+      coverNames = new Map();
       emitNode(component.body, "    ", defaultRootContext(), {
         isComponentRoot: true,
         needsParent: meta.needsParent,

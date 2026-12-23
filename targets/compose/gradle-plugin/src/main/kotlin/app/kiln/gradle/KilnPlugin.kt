@@ -29,6 +29,7 @@ class KilnPlugin : Plugin<Project> {
                     task.flexContainer.set(
                         project.providers.environmentVariable("KILN_FLEX_CONTAINER").orElse("flexbox"),
                     )
+                    task.paintMode.set(project.providers.environmentVariable("KILN_PAINT").orElse("all"))
                     task.compilerInputs.from(kiln.compilerInputs)
                     task.projectInputs.from(kiln.config.map { config ->
                         project.fileTree(config.asFile.parentFile) { tree ->

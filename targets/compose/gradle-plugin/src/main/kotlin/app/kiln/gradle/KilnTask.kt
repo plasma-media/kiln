@@ -35,6 +35,10 @@ abstract class KilnTask : DefaultTask() {
     @get:Input
     abstract val flexContainer: Property<String>
 
+    /** `KILN_PAINT` of the build (KILN-22, temporary); read by the compiler. */
+    @get:Input
+    abstract val paintMode: Property<String>
+
     /** Value of `usePlatform()`; part of the cache key. */
     @get:Input
     val platform: String = "android"
@@ -66,6 +70,7 @@ abstract class KilnTask : DefaultTask() {
                 "--out", generatedDirectory.get().asFile.absolutePath,
             )
             spec.environment("KILN_FLEX_CONTAINER", flexContainer.get())
+            spec.environment("KILN_PAINT", paintMode.get())
             spec.errorOutput = stderr
             spec.isIgnoreExitValue = true
         }
