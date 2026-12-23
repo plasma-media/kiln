@@ -116,31 +116,33 @@ internal fun Ui_Controls(label: () -> String, image: () -> String, modifier: Mod
                     BasicText(text = kilnTextValue(__kiln_prop_label()), modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
                 }
             }
-            FlexBox(modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }.verticalScroll(rememberScrollState()), config = __kiln_flexCfg_1) {
-                KilnScope {
-                    val __kiln_e_7 = mutableListOf<Double>(1.0, 2.0)
-                    val __kiln_e_8 = { item: Double -> item }
-                    KilnFor(items = __kiln_e_7, selector = { __item, __index -> __kiln_e_8(__item) }, fallback = {
-                    }) { __item, __index ->
-                        val item = __item
-                        BasicText(text = kilnTextValue(item()), modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+            KilnScrollViewport(horizontal = false) {
+                FlexBox(modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }.verticalScroll(rememberScrollState()), config = __kiln_flexCfg_1) {
+                    KilnScope {
+                        val __kiln_e_7 = mutableListOf<Double>(1.0, 2.0)
+                        val __kiln_e_8 = { item: Double -> item }
+                        KilnFor(items = __kiln_e_7, selector = { __item, __index -> __kiln_e_8(__item) }, fallback = {
+                        }) { __item, __index ->
+                            val item = __item
+                            BasicText(text = kilnTextValue(item()), modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+                        }
                     }
-                }
-                KilnScope {
-                    val __kiln_e_9 = mutableListOf<Double>(5.0, 6.0)
-                    KilnFor(items = __kiln_e_9, selector = { __item, __index -> kilnUiIdentity(__item) }, fallback = {
-                    }) { __item, __index ->
-                        val item = __item()
-                        BasicText(text = kilnTextValue(item), modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+                    KilnScope {
+                        val __kiln_e_9 = mutableListOf<Double>(5.0, 6.0)
+                        KilnFor(items = __kiln_e_9, selector = { __item, __index -> kilnUiIdentity(__item) }, fallback = {
+                        }) { __item, __index ->
+                            val item = __item()
+                            BasicText(text = kilnTextValue(item), modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+                        }
                     }
-                }
-                KilnScope {
-                    val __kiln_e_10 = mutableListOf<Double>(3.0, 4.0)
-                    KilnFor(items = __kiln_e_10, selector = { __item, __index -> __index }, fallback = {
-                    }) { __item, __index ->
-                        val item = __item
-                        val index = __index()
-                        BasicText(text = kilnTextValue((item() + index)), modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+                    KilnScope {
+                        val __kiln_e_10 = mutableListOf<Double>(3.0, 4.0)
+                        KilnFor(items = __kiln_e_10, selector = { __item, __index -> __index }, fallback = {
+                        }) { __item, __index ->
+                            val item = __item
+                            val index = __index()
+                            BasicText(text = kilnTextValue((item() + index)), modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+                        }
                     }
                 }
             }

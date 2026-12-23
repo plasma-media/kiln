@@ -40,3 +40,28 @@ test("KCSS0020: container scroll properties elsewhere warn and do not stop the b
   const fine = run(".a { scroll-snap-type: x mandatory; scroll-padding: 4px; }", "<Scroll class={s.a}><Box /></Scroll>");
   assert.deepEqual(fine.diagnostics.filter(d => d.code === "KCSS0020"), []);
 });
+
+const snap = ".c { scroll-snap-type: x mandatory; }\n.s { scroll-snap-align: start; }\n.e { scroll-snap-align: end; }\n.p { width: 10px; }";
+
+test("KCSS0019: an alignment which Compose cannot know statically", context => {
+  const run = project(context);
+  const list = (item: string) =>
+    `<VirtualList id="l" class={s.c} direction="horizontal" items={props.rows} keyed={(r: string) => r}>{(row) => ${item}}</VirtualList>`;
+  const check = (body: string, css = snap) => {
+    const result = run(css, body);
+    return result.diagnostics.filter(d => d.code === "KCSS0019").map(d => [d.line, d.column, (d as { args?: any }).args.reason]);
+  };
+  assert.deepEqual(check(`<Scroll class={s.c}><Box class={s.s} /><Box class={s.e} /></Scroll>`), [[2, 6, "start ≠ end"]]);
+  assert.deepEqual(check(`<Scroll class={s.c}><Box class={s.s} /><Box class={s.p} /></Scroll>`), [[2, 6, "start ≠ none"]]);
+  assert.deepEqual(check(list(`<Box class={[s.p, { [s.s]: row() === "a" }]} />`)), [[2, 6, "class/:state"]]);
+  assert.deepEqual(check(list(`<Box class={s.p}><Box class={s.s} /></Box>`)), [[2, 6, "<Box> inside an item"]]);
+  assert.deepEqual(check(list(`<Box class={s.s} />`)), []);
+  assert.deepEqual(check(`<Scroll class={s.c}><Box class={s.s} /><Box class={s.s} /></Scroll>`), []);
+  // The same dependency on the screen size in every item is known.
+  assert.deepEqual(check(`<Scroll class={s.c}><Box class={s.s} /><Box class={s.s} /></Scroll>`,
+    `${snap}\n@media (min-width: 600px) { .s { scroll-snap-align: center; } }`), []);
+  // Without snapping the items may differ.
+  assert.deepEqual(check(`<Scroll><Box class={s.s} /><Box class={s.e} /></Scroll>`), []);
+  assert.equal(run(snap, `<Scroll class={s.c}><Box class={s.s} /><Box class={s.e} /></Scroll>`, "dom")
+    .diagnostics.filter(d => d.code === "KCSS0019").length, 0);
+});

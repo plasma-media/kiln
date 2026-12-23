@@ -1,0 +1,27 @@
+{
+  "comment": "Expected scroll positions, computed by hand from the KILN-20 rules. Area: viewport 500 minus scroll-padding; 8 items of 120; a long case makes the focused item 700. 'from' is the position before focus, the result is clamped to the content.",
+  "viewport": 500,
+  "count": 8,
+  "itemSize": 120,
+  "longSize": 700,
+  "paddings": { "none": [0, 0], "pad": [100, 40] },
+  "columns": ["name", "padding", "long", "index", "from", "none", "start", "center", "end"],
+  "cases": [
+    ["first", "none", false, 0, 460, 0, 0, 0, 0],
+    ["middle forward", "none", false, 3, 0, 0, 360, 170, 0],
+    ["middle back", "none", false, 3, 460, 360, 360, 170, 0],
+    ["last", "none", false, 7, 0, 460, 460, 460, 460],
+    ["first", "pad", false, 0, 460, 0, 0, 0, 0],
+    ["middle forward", "pad", false, 3, 0, 20, 260, 140, 20],
+    ["middle back", "pad", false, 3, 460, 260, 260, 140, 20],
+    ["last", "pad", false, 7, 0, 460, 460, 460, 460],
+    ["first", "none", true, 0, 1040, 0, 0, 100, 200],
+    ["middle forward", "none", true, 3, 0, 360, 360, 460, 560],
+    ["middle back", "none", true, 3, 1040, 360, 360, 460, 560],
+    ["last", "none", true, 7, 0, 840, 840, 940, 1040],
+    ["first", "pad", true, 0, 1040, 0, 0, 70, 240],
+    ["middle forward", "pad", true, 3, 0, 260, 260, 430, 600],
+    ["middle back", "pad", true, 3, 1040, 260, 260, 430, 600],
+    ["last", "pad", true, 7, 0, 740, 740, 910, 1040]
+  ]
+}
