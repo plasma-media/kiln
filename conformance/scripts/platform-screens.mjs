@@ -10,6 +10,7 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 export const markupForms = {
   show: "android", noteq: "android", not: "android", and: "android", or: "android", alias: "android",
   switch: "android", ternary: "android", attr: "android", memo: "android", root: "android", tv: "tv",
+  gone: "web", child: "android",
 };
 
 /** Forms in a click handler: the same markers, logged. */
@@ -23,6 +24,11 @@ import s from "./Forms.module.css";
 function Root() {
   const p = usePlatform();
   return <Show when={p === "android"} fallback={<Box id="mk-root-no" />}><Box id="mk-root-yes" /></Show>;
+}
+
+function Gone() {
+  const p = usePlatform();
+  return <Show when={p === "web"}><Box id="mk-gone-yes" /></Show>;
 }
 
 export function Forms() {
@@ -47,6 +53,9 @@ export function Forms() {
     <Box id={isAndroid ? "mk-attr-yes" : "mk-attr-no"} />
     <Box id={memo()} />
     <Root />
+    <Gone />
+    <Show when={!isWeb}><Box id="mk-gone-no" /></Show>
+    <Show when={p === "android" ? "mk-child-yes" : ""} fallback={<Box id="mk-child-no" />}>{name => <Box id={name()} />}</Show>
     <Switch>
       <Match when={p === "tizen" || p === "webos"}><Box id="mk-tv-yes" /></Match>
       <Match when={true}><Box id="mk-tv-no" /></Match>
@@ -56,6 +65,7 @@ export function Forms() {
     <Show when={on() || p === "android"} fallback={<Box id="mk-signal-off" />}><Box id="mk-signal-or" /></Show>
     <Button id="run" onClick={() => {
       if (p === "android") { logFrame("kiln", "mk-h-if-yes"); } else { logFrame("kiln", "mk-h-if-no"); }
+      setOn(false)
       isAndroid ? logFrame("kiln", "mk-h-ternary-yes") : logFrame("kiln", "mk-h-ternary-no")
       if (p === "android" && !on()) logFrame("kiln", "mk-h-and-yes");
       if (p !== "android" && !on()) logFrame("kiln", "mk-h-and-no");

@@ -42,6 +42,8 @@ test("the Kotlin of a platform names no marker of another one", context => {
   assert.match(code, /on\(\) && false|on\(\) && true/);
   assert.match(code, /mk-signal-and/);
   assert.match(code, /mk-signal-off/);
+  // `gone` is a root without `fallback`: nothing is left of it here.
+  assert.match(code, /mk-gone-no/);
 });
 
 test("the built Vite bundle of each web platform has the strings of its branches only", async context => {

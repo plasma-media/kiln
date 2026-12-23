@@ -33,9 +33,9 @@ class CompiledPlatformTest {
     fun onlyAndroidBranchesRunOnAndroid() {
         compose.setContent { kiln.generated.m_screens.m_Forms_2e_tsx.Screen_Forms() }
         compose.waitForIdle()
-        val forms = listOf("show", "noteq", "not", "and", "or", "alias", "switch", "ternary", "attr", "memo", "root", "tv")
+        val forms = listOf("show", "noteq", "not", "and", "or", "alias", "switch", "ternary", "attr", "memo", "root", "tv", "gone", "child")
         for (form in forms) {
-            val (live, dead) = if (form == "tv") "no" to "yes" else "yes" to "no"
+            val (live, dead) = if (form == "tv" || form == "gone") "no" to "yes" else "yes" to "no"
             assertEquals("live $form", true, exists("mk-$form-$live"))
             assertEquals("dead $form", false, exists("mk-$form-$dead"))
         }

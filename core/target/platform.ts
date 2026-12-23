@@ -32,6 +32,8 @@ class Folder {
   /** Литералы, выведенные из платформы: только такие условия сворачиваются. */
   private readonly derived = new WeakSet<object>();
   private readonly constants = new Map<number, Value>();
+  /** Начала выражений-операторов блока: там «(» без «;» склеилось бы с предыдущей строкой. */
+  private readonly statementStarts = new Set<number>();
   /** Операторы, оставшиеся от свёрнутого условия. */
   private readonly folded = new WeakSet<object>();
 
@@ -60,11 +62,7 @@ class Folder {
   private keep(expr: Node, part: Node): Node {
     const value = literal(part);
     if (value) return this.constant(value.value, expr.span);
-    // Начало строки с «(» без «;» склеилось бы с предыдущей.
-    const before = this.source.slice(0, expr.span.start).trimEnd();
-    const statement = /[^;{}(\[,=&|?:>]$/.test(before) && /\n\s*$/.test(this.source.slice(0, expr.span.start)) &&
-      !/\breturn$/.test(before);
-    this.replace(expr.span.start, part.span.start, statement ? ";(" : "(");
+    this.replace(expr.span.start, part.span.start, this.statementStarts.has(expr.span.start) ? ";(" : "(");
     this.replace(part.span.end, expr.span.end, ")");
     return { ...part };
   }
@@ -76,6 +74,7 @@ class Folder {
   statements(list: readonly LogicStmt[]): LogicStmt[] {
     const out: LogicStmt[] = [];
     for (const stmt of list) {
+      if (stmt.kind === "expr") this.statementStarts.add(stmt.expr.span.start);
       const result = this.visit(stmt) as LogicStmt;
       out.push(result);
       // После свёрнутого `if (…) return` остаток недостижим: он тоже чужая ветка.

@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { chromium } from "playwright";
-import { writePlatformProject } from "./scripts/platform-screens.mjs";
+import { alive, handlerForms, markupForms, writePlatformProject } from "./scripts/platform-screens.mjs";
 
 const app = new URL("../fixtures/web-app/", import.meta.url);
 const require = createRequire(new URL("package.json", app));
@@ -25,7 +25,8 @@ writeFileSync(join(root, "index.html"), `<!doctype html><meta charset="utf-8">
 <div id="app"></div><script type="module" src="/main.tsx"></script>`);
 writeFileSync(join(root, "main.tsx"), `import { render } from "@solidjs/web";
 import { screens } from "virtual:kiln/screens";
-const Screen = screens["screens/Modes.tsx#Modes"] as any;
+const name = location.hash.slice(1) || "Modes";
+const Screen = screens["screens/" + name + ".tsx#" + name] as any;
 render(() => <Screen />, document.getElementById("app")!);
 `);
 
@@ -86,6 +87,29 @@ try {
       assert.deepEqual(effects.filter(value => !value.endsWith("tv")), ["expanded", "medium", "compact", "expanded"], platform);
       assert.deepEqual(errors, [], platform);
       await page.close();
+
+      // The forms of a condition run as this platform: elements and what the handler logs.
+      const forms = await browser.newPage();
+      const messages = [];
+      forms.on("pageerror", error => errors.push(error.message));
+      forms.on("console", message => messages.push(message.text()));
+      await forms.goto(`http://127.0.0.1:${vite.httpServer.address().port}/#Forms`);
+      await forms.waitForSelector("#run", { state: "attached" });
+      const marker = (form, on) => `mk-${form}-${alive(on, platform) ? "yes" : "no"}`;
+      for (const [form, on] of Object.entries(markupForms)) {
+        const ids = await forms.evaluate(form => [...document.querySelectorAll(`[id^="mk-${form}-"]`)].map(e => e.id), form);
+        assert.deepEqual(ids, [marker(form, on)], `${platform}: ${form}`);
+        checked++;
+      }
+      await forms.evaluate(() => document.getElementById("run").click());
+      const expected = Object.entries(handlerForms).map(([form, on]) => marker(form, on)).sort();
+      const logged = () => messages.filter(line => line.startsWith("[kiln] ")).map(line => line.slice("[kiln] ".length)).sort();
+      for (let wait = 0; wait < 50 && logged().length < expected.length; wait++) await forms.waitForTimeout(20);
+      await forms.waitForTimeout(50);
+      assert.deepEqual(logged(), expected, `${platform}: handler`);
+      assert.deepEqual(errors, [], platform);
+      checked++;
+      await forms.close();
     } finally {
       await vite.close();
     }
