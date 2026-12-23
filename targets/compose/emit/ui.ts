@@ -2,7 +2,7 @@ import type { CssIr, CssModule, Keyframes, MediaCondition } from "@plasma-media/
 import { emitKotlinModule, kotlinPackageForModule, ktIdent, type KotlinFragments } from "./logic.ts";
 import type { LogicExpr, LogicType } from "@plasma-media/kiln-core/logic";
 import { safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
-import type { UiComponent, UiModule, UiNode, UiValue } from "@plasma-media/kiln-core/parse";
+import { showExitDurationMs, type UiComponent, type UiModule, type UiNode, type UiValue } from "@plasma-media/kiln-core/parse";
 import {
   analyzeElementStyles,
   isAllZeroEdges,
@@ -1859,20 +1859,7 @@ export function emitComposeUi(
         emitNode(cb.body, pad, parentCtx);
       };
 
-      // Compute max exitDurationMs if any direct child uses :leaving
-      let exitDurationMs = 0;
-      if (node.name === "Show") {
-        const flat = node.children.length === 1 && node.children[0].kind === "callback"
-          ? flattenChildren([node.children[0].body])
-          : flattenChildren(node.children);
-        for (const ch of flat) {
-          if (ch.kind === "tag" && ch.category === "primitive") {
-            const cls = collectClassScoped(ch.attributes.class, css);
-            const an = analyzeElementStyles(css, ownSheets, keyframes, ch.name, cls.allScoped, cls.baseScoped);
-            exitDurationMs = Math.max(exitDurationMs, an.exitDurationMs);
-          }
-        }
-      }
+      const exitDurationMs = showExitDurationMs(node, css && { ...css, modules: ownSheets });
 
       line(indent, "KilnScope {", node.span);
       const pad = indent + "    ";
@@ -1882,11 +1869,14 @@ export function emitComposeUi(
         const keyed = node.attributes.keyed?.kind === "value" &&
           node.attributes.keyed.expression.kind === "booleanLiteral" &&
           node.attributes.keyed.expression.value;
-        if (node.name === "Show" && exitDurationMs > 0 && !keyed) {
+        if (exitDurationMs > 0) {
+          // Read while it shows: an accessor first called during the exit would have nothing to give.
+          line(pad, `val kilnShown = kilnShowValue(${when})`);
+          line(pad, `if (kilnUiTruthy(${when})) kilnShown()`);
           line(pad, `KilnShowPresence(visible = kilnUiTruthy(${when}), exitDurationMs = ${Math.round(exitDurationMs)}L, fallback = {`);
           emitFallback(node.attributes.fallback, pad + "    ");
           line(pad, "}) {");
-          emitBody(node.children, [`{ requireNotNull(${when}) }`], pad + "    ");
+          emitBody(node.children, ["kilnShown"], pad + "    ");
           line(pad, "}");
         } else {
           line(pad, `if (kilnUiTruthy(${when})) {`);

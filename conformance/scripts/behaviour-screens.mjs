@@ -55,6 +55,19 @@ export function Motion(props: { shown: boolean }) {
   </Box>;
 }
 `,
+  // Item 4: the content of `Show` with `:leaving` stays to leave; it keeps its state and takes no focus.
+  Leaving: `import { Box, Button, Show } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+export function Leaving(props: { shown: boolean; label: string | null; onLoaded: (value: string) => void }) {
+  return <Box id="root" class={s.root}>
+    <Show when={props.shown} fallback={<Box id="fallback" class={s.picture} />}>
+      <Button id="leaver" class={s.leaver} onClick={() => props.onLoaded("click")} />
+    </Show>
+    <Show when={props.label}>{(label) => <Button id="named" class={s.leaver} title={label()} />}</Show>
+    <Show when={props.shown}><Button id="plain" class={s.card} /></Show>
+  </Box>;
+}
+`,
 };
 
 /** The props of every screen as Compose passes them from the state of the test. */
@@ -64,6 +77,7 @@ export const composeArguments = {
   Strip: "items = state.items, mode = state.mode",
   Rows: "rows = state.rows, items = state.items",
   Motion: "shown = state.shown",
+  Leaving: "shown = state.shown, label = state.label, onLoaded = { state.seen.add(it) }",
 };
 
 export const css = `
@@ -79,6 +93,8 @@ export const css = `
 .moves { position: relative; left: 0; width: 10px; height: 10px; transition: width 200ms linear; }
 .right { width: 210px; }
 @media (prefers-reduced-motion: reduce) { .still { transition: none; } }
+.leaver { width: 200px; height: 40px; flex-shrink: 0; transition: width 200ms linear; }
+.leaver:leaving { width: 0px; }
 .runs { width: 10px; height: 10px; animation: grow 200ms linear 100ms both; }
 @keyframes grow { from { width: 10px; } to { width: 210px; } }
 `;

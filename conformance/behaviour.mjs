@@ -179,6 +179,45 @@ try {
     await page.emulateMedia({ reducedMotion: "no-preference" });
   };
 
+  // `:leaving`: the element stays for the time of its transition, with its state, out of reach.
+  cases.leaving = async () => {
+    await show("Leaving", { shown: true, label: "one" });
+    await page.evaluate(() => {
+      window.kept = document.getElementById("leaver");
+      window.kept.focus();
+    });
+    const read = () => page.evaluate(() => {
+      const of = id => {
+        const element = document.getElementById(id);
+        if (!element) return null;
+        element.focus();
+        return { width: element.getBoundingClientRect().width, leaving: element.hasAttribute("data-kiln-leaving"),
+          focusable: document.activeElement === element, same: element === window.kept, title: element.title };
+      };
+      return { leaver: of("leaver"), named: of("named"), plain: !!document.getElementById("plain"), fallback: !!document.getElementById("fallback") };
+    });
+    await set({ shown: false, label: null });
+    const going = await read();
+    expect(going.leaver?.leaving && !going.leaver.focusable && going.leaver.same && going.leaver.width > 0 && going.leaver.width < 200 &&
+      !going.fallback && !going.plain && going.named?.leaving && going.named.title === "one", `leaving: ${JSON.stringify(going)}`);
+    await page.evaluate(() => document.getElementById("leaver")?.click());
+    const box = await page.evaluate(() => document.getElementById("leaver")?.getBoundingClientRect().toJSON());
+    if (box) await page.mouse.click(box.x + 1, box.y + box.height / 2);
+    // Back before it has left: the same element, on its way from where it was.
+    await set({ shown: true, label: "two" });
+    const back = await read();
+    expect(back.leaver?.same && !back.leaver.leaving && back.leaver.focusable && back.leaver.width < 200 &&
+      back.named.title === "two", `leaving, back: ${JSON.stringify(back)}`);
+    await page.waitForTimeout(400);
+    expect((await read()).leaver?.width === 200, `leaving, settled: ${JSON.stringify(await read())}`);
+    await set({ shown: false });
+    await page.waitForTimeout(120);
+    expect((await read()).leaver?.leaving, "leaving: gone before its time");
+    await page.waitForTimeout(200);
+    const gone = await read();
+    expect(!gone.leaver && gone.fallback, `leaving, gone: ${JSON.stringify(gone)}`);
+  };
+
   for (const [name, run] of Object.entries(cases)) {
     if (only && name !== only) continue;
     await run();

@@ -35,7 +35,8 @@ export function createDomFocus(
       element.toggleAttribute("data-kiln-focus-visible", id === focus && controller.focusVisible);
       element.toggleAttribute("data-kiln-hover", id === controller.hover);
       element.toggleAttribute("data-kiln-active", id === controller.active);
-      element.toggleAttribute("data-kiln-leaving", leaving);
+      // A screen leaving by `<Show>` is inert: its mark is not the controller's to remove.
+      element.toggleAttribute("data-kiln-leaving", leaving || !!element.closest("[inert]"));
       element.style.pointerEvents = leaving ? "none" : "";
     }
     options.changed?.();

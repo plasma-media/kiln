@@ -7,7 +7,7 @@ import { cascade, cssIrVersion, motion, presenceState, statePriority, type CssIr
 import { position, rangeOf, rules, split, SyntaxErrorAt, tokenize, type Range, type Rule, type Token } from "./syntax.ts";
 
 export { cssSpecUrls, defaultTheme, position };
-export { cascade, cssIrVersion, motion } from "./model.ts";
+export { cascade, cssIrVersion, exitDurationMs, motion } from "./model.ts";
 export type { CssIr, CssModule, CssValue, Keyframes, MediaCondition } from "./model.ts";
 export { emitCss, emitCssWithMap } from "./emit.ts";
 

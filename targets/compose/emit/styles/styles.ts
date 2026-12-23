@@ -6,6 +6,7 @@ import {
   type CssValue,
   type Keyframes,
   type MediaCondition,
+  exitDurationMs,
 } from "@plasma-media/kiln-core/style";
 
 export interface ParsedLength {
@@ -1049,19 +1050,7 @@ export function analyzeElementStyles(
   const starting = startRes ? resolveDeclarations(startRes.raw, tag, startRes.maxLines) : null;
   const baseMotion = css && baseScoped.length ? motion(baseRes.decls, keyframes) : { transitions: [], animations: [] };
 
-  let exitDurationMs = 0;
-  if (states.has("leaving") && css) {
-    const leavingRes = resolveFor(allScoped, { leaving: true });
-    const leavingMotion = motion(leavingRes.decls, keyframes);
-    for (const tr of leavingMotion.transitions) {
-      exitDurationMs = Math.max(exitDurationMs, tr.durationMs + tr.delayMs);
-    }
-    for (const anim of leavingMotion.animations) {
-      if (typeof anim.iterations === "number") {
-        exitDurationMs = Math.max(exitDurationMs, anim.delayMs + anim.durationMs * anim.iterations);
-      }
-    }
-  }
+  const exitMs = css ? exitDurationMs({ ...css, modules: ownSheets }, allScoped) : 0;
 
   return {
     scopedClasses: allScoped,
@@ -1080,6 +1069,6 @@ export function analyzeElementStyles(
     starting,
     transitions: baseMotion.transitions,
     animations: baseMotion.animations,
-    exitDurationMs,
+    exitDurationMs: exitMs,
   };
 }

@@ -1,5 +1,5 @@
 import { basename, dirname, posix } from "node:path";
-import { flowTags, primitiveTags, reactiveNames, uiHookNames, type UiEdit, type UiModule } from "@plasma-media/kiln-core/parse";
+import { flowTags, primitiveTags, reactiveNames, showExitDurationMs, uiHookNames, type UiEdit, type UiModule, type UiNode } from "@plasma-media/kiln-core/parse";
 import type { CssIr } from "@plasma-media/kiln-core/style";
 import { buildSourceMapV3, type LineMapping } from "@plasma-media/kiln-core/logic";
 import { serialize } from "@plasma-media/kiln-core/ir";
@@ -47,7 +47,8 @@ export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map
     }
     edits.push({ start: entry.start, end: entry.end, text });
   }
-  const used = new Set(module.edits.map(edit => edit.text));
+  const presence = presenceEdits(module, css, edits);
+  const used = new Set(edits.map(edit => edit.text));
   const customFlow = ["For", "Loading", "Errored"];
   const bindings = [...primitives, ...customFlow].filter(name => used.has(`__kiln${name}`));
   const flow = flowTags.filter(name => !customFlow.includes(name) && used.has(`__kiln${name}`));
@@ -57,6 +58,7 @@ export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map
   const imports = [
     bindings.length ? `import { ${bindings.map(name => `${name} as __kiln${name}`).join(", ")} } from ${JSON.stringify(relativeImport(file, "dom/ui-primitives.tsx"))};` : "",
     flow.length ? `import { ${flow.map(name => `${name} as __kiln${name}`).join(", ")} } from "solid-js";` : "",
+    presence ? `import { Presence as __kilnPresence } from ${JSON.stringify(relativeImport(file, "dom/ui-presence.tsx"))};` : "",
     usesTimers ? `import { createKilnTimers } from "@plasma-media/kiln-runtime-web";` : "",
     usesTimers && !hasOnCleanup ? `import { onCleanup } from "solid-js";` : "",
   ].filter(Boolean);
@@ -67,6 +69,7 @@ export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map
   outputs.set(`${file}.map`, serialize(map));
   const usesUiHooks = module.imports.some(entry => entry.specifier === "@plasma-media/kiln" &&
     entry.names.some(name => !name.typeOnly && uiHookNames.includes(name.imported) && name.imported !== "useTranslation"));
+  if (presence) outputs.set("dom/ui-presence.tsx", domPresence);
   if (bindings.length || usesUiHooks) {
     outputs.set("dom/ui-primitives.tsx", domPrimitives(platform));
     outputs.set("dom/ui-defaults.css", uiDefaults);
@@ -74,6 +77,76 @@ export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map
 }
 
 // Retain authored UTF-16 columns through replacements, including CRLF.
+/**
+ * KILN-24: `<Show>` whose content has a `:leaving` style becomes `Presence`, which keeps the content
+ * for that time; every other `<Show>` stays the one of Solid. Returns whether there is such a tag.
+ */
+function presenceEdits(module: UiModule, css: CssIr | undefined, edits: UiEdit[]) {
+  const own = new Set(module.imports.map(entry => entry.css));
+  const sheets = css && { ...css, modules: css.modules.filter(sheet => own.has(sheet.file)) };
+  let found = false;
+  function visit(node: UiNode) {
+    if (node.kind === "fragment") node.children.forEach(visit);
+    else if (node.kind === "conditional") { visit(node.yes); visit(node.no); }
+    else if (node.kind === "callback") visit(node.body);
+    else if (node.kind === "tag") {
+      const exit = showExitDurationMs(node, sheets);
+      if (exit > 0) {
+        // The renames of this tag: the opening name comes first, the closing one (if any) last.
+        const names = edits.filter(edit => edit.text === "__kilnShow" && edit.start >= node.span.start && edit.end <= node.span.end)
+          .sort((a, b) => a.start - b.start);
+        const opening = names[0], closing = names.at(-1)!;
+        const nested = node.children.length > 0;
+        for (const name of new Set(nested ? [opening, closing] : [opening])) edits[edits.indexOf(name)] = { ...name, text: "__kilnPresence" };
+        edits.push({ start: opening.end, end: opening.end, text: ` exit={${exit}}` });
+        found = true;
+      }
+      node.children.forEach(visit);
+      for (const value of Object.values(node.attributes)) if (value.kind === "node") visit(value.node);
+    }
+  }
+  for (const component of module.components) visit(component.body);
+  return found;
+}
+
+const domPresence = `import { children, createEffect, createMemo, createSignal, untrack } from "solid-js";
+
+/**
+ * <Show> with a :leaving style. The content outlives \`when\` by \`exit\` ms: it keeps its state, gets
+ * data-kiln-leaving and takes no focus and no clicks. When \`when\` comes back the marks are removed.
+ */
+export function Presence(props) {
+  const visible = createMemo(() => !!props.when);
+  // What the content reads while it leaves: the last value which showed it.
+  const value = createMemo(previous => props.when || previous);
+  const [present, setPresent] = createSignal(untrack(visible));
+  createEffect(visible, now => {
+    if (now) { setPresent(true); return; }
+    const timer = setTimeout(() => setPresent(false), untrack(() => props.exit));
+    return () => clearTimeout(timer);
+  });
+  const shown = createMemo(() => visible() || present());
+  const content = createMemo(() => {
+    if (!shown()) return undefined;
+    const child = props.children;
+    return typeof child === "function" && child.length ? untrack(() => child(() => value())) : child;
+  });
+  const nodes = children(content);
+  createEffect(() => !visible() && present() ? nodes.toArray().filter(node => node instanceof Element) : undefined, roots => {
+    if (!roots) return;
+    const inert = roots.filter(root => !root.inert);
+    const marked = roots.flatMap(root => [root, ...root.querySelectorAll("*")]);
+    for (const root of inert) root.inert = true;
+    for (const element of marked) element.setAttribute("data-kiln-leaving", "");
+    return () => {
+      for (const root of inert) root.inert = false;
+      for (const element of marked) element.removeAttribute("data-kiln-leaving");
+    };
+  });
+  return createMemo(() => shown() ? nodes() : props.fallback);
+}
+`;
+
 function mappedEdits(source: string, edits: UiEdit[], prefix: string) {
   const chunks = [prefix];
   const mappings: LineMapping[] = [];

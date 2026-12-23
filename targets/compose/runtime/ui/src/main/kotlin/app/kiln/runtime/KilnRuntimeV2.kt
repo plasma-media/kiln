@@ -806,6 +806,23 @@ fun <T> KilnFor(
     }
 }
 
+/**
+ * What the content of a leaving `<Show>` reads: the last value of `when` which showed it — the current
+ * one is already falsy, and the content is still there.
+ */
+@Composable
+fun <T> kilnShowValue(value: T): () -> (T & Any) {
+    val current = rememberUpdatedState(value)
+    val last = remember { arrayOfNulls<Any>(1) }
+    return remember {
+        {
+            current.value.also { if (kilnUiTruthy(it)) last[0] = it }
+            @Suppress("UNCHECKED_CAST")
+            (requireNotNull(last[0]) as (T & Any))
+        }
+    }
+}
+
 @Composable
 fun KilnShowPresence(
     visible: Boolean,

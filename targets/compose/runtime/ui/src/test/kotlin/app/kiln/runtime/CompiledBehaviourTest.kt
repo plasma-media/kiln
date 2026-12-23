@@ -7,11 +7,17 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import java.io.File
 import kotlin.math.abs
 import kotlinx.coroutines.MainScope
@@ -30,6 +36,7 @@ internal class BehaviourState {
     var src by mutableStateOf("a")
     var shown by mutableStateOf(true)
     var mode by mutableStateOf("auto")
+    var label by mutableStateOf<String?>("one")
     val seen = mutableStateListOf<String>()
     val items = MutableList(20) { "i$it" }
     val rows = MutableList(8) { "r$it" }
@@ -134,5 +141,47 @@ class CompiledBehaviourTest {
         assertTrue("restored", restored)
         assertTrue("moved by frames: ${places.distinct()}", places.isNotEmpty() && places.distinct().size == 1)
         assertEquals(0f, places.last(), 1f)
+    }
+
+    private fun node(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode()
+    private fun width(tag: String) = node(tag).size.width
+    private fun focused(tag: String) = node(tag).config.getOrNull(SemanticsProperties.Focused) == true
+    private fun change(write: () -> Unit) = compose.runOnUiThread { write(); Snapshot.sendApplyNotifications() }
+    private fun pass(ms: Long) {
+        compose.mainClock.advanceTimeBy(ms)
+        compose.waitForIdle()
+    }
+
+    /** `:leaving`: the element stays for the time of its transition, with its state, out of reach. */
+    @Test fun leavingStaysForItsTransition() {
+        show("Leaving")
+        compose.mainClock.autoAdvance = false
+        focus("leaver")
+        pass(50)
+        val id = node("leaver").id
+        change { state.shown = false; state.label = null }
+        pass(96)
+        assertTrue("on its way: ${width("leaver")}", width("leaver") in 1..199)
+        assertTrue("no fallback yet", !exists("fallback"))
+        assertTrue("without :leaving it goes at once", !exists("plain"))
+        compose.onNodeWithText("one").assertExists()
+        assertTrue("no focus", !focused("leaver"))
+        if (node("leaver").config.getOrNull(SemanticsActions.OnClick) != null) {
+            compose.onNodeWithTag("leaver").performSemanticsAction(SemanticsActions.OnClick)
+        }
+        compose.onNodeWithTag("leaver").performTouchInput { click() }
+        assertEquals("no clicks", emptyList<String>(), state.seen.toList())
+        change { state.shown = true; state.label = "two" }
+        pass(32)
+        assertEquals("the same element", id, node("leaver").id)
+        assertTrue("from where it was: ${width("leaver")}", width("leaver") < 200)
+        compose.onNodeWithText("two").assertExists()
+        pass(400)
+        assertEquals(200, width("leaver"))
+        change { state.shown = false }
+        pass(120)
+        assertTrue("gone before its time", exists("leaver"))
+        pass(200)
+        assertTrue("gone", !exists("leaver") && exists("fallback"))
     }
 }
