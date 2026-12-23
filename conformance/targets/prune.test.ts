@@ -93,6 +93,7 @@ test("a build into the same directory for another platform leaves no file of the
 const forms = {
   "tags.ts": `export function tagA(): string { return "mk-tag-a"; }
 export function tagB(): string { return "mk-tag-b"; }
+export function tagNever(): string { return "mk-never-used"; }
 `,
   "state.ts": `export let webCount = 0;
 export let tvCount = 0;
@@ -140,14 +141,14 @@ test("conditions with a signal, after `return`, and constants passed on", contex
   for (const absent of ["mk-signal-web", "mk-module-signal", "mk-if-web", "mk-tag-a", "mk-registry", "webCount", "moduleConstant"]) {
     assert.equal(android.code.includes(absent), false, `android: ${absent}`);
   }
-  for (const present of ["mk-and-fallback", "mk-or-android", "mk-tag-b", "mk-info", "mk-after-return-android", "tvCount", "sideEffect"]) {
+  for (const present of ["mk-and-fallback", "mk-or-android", "mk-tag-b", "mk-info", "mk-after-return-android", "tvCount", "sideEffect", "mk-never-used"]) {
     assert.equal(android.code.includes(present), true, `android: ${present}`);
   }
   for (const absent of ["mk-tag-b", "mk-info", "mk-after-return-android", "tvCount"]) {
     assert.equal(web.code.includes(absent), false, `web: ${absent}`);
   }
   // A signal on the left keeps the branch where the platform does not decide it.
-  for (const present of ["mk-signal-web", "mk-module-signal", "mk-tag-a", "mk-registry", "mk-or-android", "webCount"]) {
+  for (const present of ["mk-signal-web", "mk-module-signal", "mk-tag-a", "mk-registry", "mk-or-android", "webCount", "mk-never-used"]) {
     assert.equal(web.code.includes(present), true, `web: ${present}`);
   }
   // The module with a side effect is not loaded at all where nothing of it is used.
@@ -253,18 +254,39 @@ export function Other() { return <Box class={s.parent} />; }
   compile(root, "android");
 });
 
-test("the screen of a route stays, although only the route imports it", context => {
+test("the screen of a route stays, although a screen uses it in a foreign branch only", context => {
   const root = project(context, {
     "routes/index.ts": `import { createFileRoute } from "@plasma-media/kiln";
 import { Main } from "../screens/Main";
 export const Route = createFileRoute("/")({ component: Main });
 `,
-    "screens/Main.tsx": `import { Box, usePlatform } from "@plasma-media/kiln";
-export function Main() { return <Box id={usePlatform()} />; }
+    "screens/Main.tsx": `import { Box } from "@plasma-media/kiln";
+export function Main() { return <Box id="mk-main" />; }
+`,
+    "screens/Home.tsx": `import { usePlatform } from "@plasma-media/kiln";
+import { Main } from "./Main";
+export function Home() { const p = usePlatform(); return <>{p === "web" ? <Main /> : <></>}</>; }
 `,
   });
   writeFileSync(join(root, "kiln.config.json"), JSON.stringify({ sourceRoot: "src", routeRoot: "src/routes", tsconfig: "tsconfig.json" }));
-  for (const platform of ["android", "web"] as const) assert.equal(compile(root, platform).code.includes("Main"), true);
+  for (const platform of ["android", "web"] as const) assert.equal(compile(root, platform).code.includes("mk-main"), true, platform);
+});
+
+test("elements of a foreign branch are not checked, although their classes stay", context => {
+  const root = project(context, {
+    "screens/Panel.tsx": `import { Box, usePlatform } from "@plasma-media/kiln";
+import s from "./Panel.module.css";
+export function Panel() {
+  const p = usePlatform();
+  return <Box>
+    {p === "web" ? <Box class={s.parent}><Box class={s.child} /></Box> : <></>}
+    <Box class={s.parent} /><Box class={s.child} />
+  </Box>;
+}
+`,
+    "screens/Panel.module.css": zIndex,
+  });
+  compile(root, "android");
 });
 
 test("the built Vite bundle of each web platform has nothing of the other branch", async context => {
