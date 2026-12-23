@@ -1,5 +1,6 @@
 import { POSITIVE_FIXTURES_07 } from "./fixtures-positive-07.ts";
 import { POSITIVE_FIXTURES_06B } from "./fixtures-positive-06b.ts";
+import { POSITIVE_FIXTURES_ARITY } from "./fixtures-positive-arity.ts";
 
 export interface PositiveFixture {
   id: string;
@@ -1716,4 +1717,5 @@ export async function run(): Promise<string> {
     async: true,
   },
   ...POSITIVE_FIXTURES_07,
+  ...POSITIVE_FIXTURES_ARITY,
 ];

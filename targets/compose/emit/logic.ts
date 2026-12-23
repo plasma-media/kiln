@@ -576,7 +576,28 @@ export function emitKotlinModule(
     "Array.includes": (e, obj, dot, args) => `kilnArrayIncludes(${obj}, ${args.join(", ")})`,
     "Array.indexOf": (e, obj, dot, args) => `kilnArrayIndexOf(${obj}, ${args.join(", ")})`,
     "Array.lastIndexOf": (e, obj, dot, args) => `kilnArrayLastIndexOf(${obj}, ${args.join(", ")})`,
-    "Array.push": (e, obj, dot, args) => `run { ${obj}.add(${args[0]}); ${obj}.size.toDouble() }`,
+    "Array.push": (e, obj, dot, args, ctx) => {
+      // KILN-19a/4: ноль и больше аргументов, spread в любом месте; аргументы
+      // вычисляются до записи (b.push(...b) не зациклится), возврат — новая длина.
+      if (e.args.length === 0) return `run { ${obj}.size.toDouble() }`;
+      if (e.args.length === 1 && e.args[0].kind !== "spread") {
+        return `run { ${obj}.add(${args[0]}); ${obj}.size.toDouble() }`;
+      }
+      const pre: string[] = [];
+      const writes: string[] = [];
+      for (let i = 0; i < e.args.length; i++) {
+        const a = e.args[i];
+        const t = `__push${++tempCounter}`;
+        if (a.kind === "spread") {
+          pre.push(`val ${t} = ${emitExpr(a.expr, { ...ctx, directAwait: false })}.toMutableList()`);
+          writes.push(`${obj}.addAll(${t})`);
+        } else {
+          pre.push(`val ${t} = ${args[i]}`);
+          writes.push(`${obj}.add(${t})`);
+        }
+      }
+      return `run { ${[...pre, ...writes, `${obj}.size.toDouble()`].join("; ")} }`;
+    },
     "Array.pop": (e, obj, dot) => `${obj}${dot}removeLastOrNull()`,
     "Array.slice": (e, obj, dot, args) => `kilnArraySlice(${obj}${args.length ? ", " + args.join(", ") : ""})`,
     "Array.concat": (e, obj, dot, args) => `kilnArrayConcat(${obj}${args.length ? ", " + args.join(", ") : ""})`,
@@ -1210,9 +1231,28 @@ export function emitKotlinModule(
         }
         const rec = recordById.get(e.recordId);
         if (e.spread) {
-          const base = emitExpr(e.spread, { ...ctx, directAwait: false });
-          const overrides = e.fields.map(f => `${ktIdent(f.name)} = ${emitExpr(f.value, { ...ctx, directAwait: false })}`);
-          return `${base}.copy(${overrides.join(", ")})`;
+          const resultType = e.type.kind === "nullable" ? e.type.inner : e.type;
+          const baseType = e.spread.type.kind === "nullable" ? e.spread.type.inner : e.spread.type;
+          const differentRecord =
+            baseType.kind === "record" && resultType.kind === "record" && baseType.id !== resultType.id;
+          if (!differentRecord) {
+            // Тот же тип записи — прежний путь copy.
+            const base = emitExpr(e.spread, { ...ctx, directAwait: false });
+            const overrides = e.fields.map(f => `${ktIdent(f.name)} = ${emitExpr(f.value, { ...ctx, directAwait: false })}`);
+            return `${base}.copy(${overrides.join(", ")})`;
+          }
+          // KILN-19a/4: тип результата — другая запись; строим конструктор результата
+          // по полям, источник вычисляем один раз (до чтения полей).
+          const srcTmp = `__spread${++tempCounter}`;
+          const src = emitExpr(e.spread, { ...ctx, directAwait: false });
+          const overrideMap = new Map(e.fields.map(f => [f.name, emitExpr(f.value, { ...ctx, directAwait: false })]));
+          const args: string[] = [];
+          for (const f of rec?.fields ?? []) {
+            if (overrideMap.has(f.name)) args.push(`${ktIdent(f.name)} = ${overrideMap.get(f.name)}`);
+            else if (f.optional) args.push(`${ktIdent(f.name)} = null`);
+            else args.push(`${ktIdent(f.name)} = ${srcTmp}.${ktIdent(f.name)}`);
+          }
+          return `run { val ${srcTmp} = ${src}; ${ktIdent(e.recordName)}(${args.join(", ")}) }`;
         }
         const fieldMap = new Map(e.fields.map(f => [f.name, emitExpr(f.value, { ...ctx, directAwait: false })]));
         if (rec) {

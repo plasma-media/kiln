@@ -1283,4 +1283,66 @@ export async function run(): Promise<string> {
 `,
     expected: "orphan-start|orphan-finally",
   },
+  // === KILN-19a/4: push — ноль/много аргументов, spread в любом месте, возврат длины ===
+  {
+    id: "119_push_zero_and_multi",
+    source: `
+export function run(): string {
+  const a: number[] = [1, 2];
+  const l0 = a.push();
+  const l1 = a.push(3, 4);
+  return \`\${l0}|\${l1}|\${a.join(",")}\`;
+}
+`,
+    expected: "2|4|1,2,3,4",
+  },
+  {
+    id: "120_push_spread_anywhere",
+    source: `
+export function run(): string {
+  const mid: number[] = [5, 6];
+  const out: number[] = [1];
+  out.push(0, ...mid, 9);
+  return out.join(",");
+}
+`,
+    expected: "1,0,5,6,9",
+  },
+  {
+    id: "121_push_self_spread",
+    source: `
+export function run(): string {
+  const b: number[] = [1, 2];
+  const len = b.push(...b);
+  return \`\${len}|\${b.join(",")}\`;
+}
+`,
+    expected: "4|1,2,1,2",
+  },
+  // === KILN-19a/4: spread-запись другого типа — конструктор результата, источник один раз ===
+  {
+    id: "122_spread_record_diff_type",
+    source: `
+type Src = { a: number; b: string };
+type Tgt = { a: number; b: string; c: number };
+export function run(): string {
+  const src: Src = { a: 1, b: "x" };
+  const tgt: Tgt = { ...src, c: 7 };
+  return \`\${tgt.a}|\${tgt.b}|\${tgt.c}\`;
+}
+`,
+    expected: "1|x|7",
+  },
+  {
+    id: "123_spread_record_same_type",
+    source: `
+type Box = { id: string; n: number };
+export function run(): string {
+  const base: Box = { id: "k", n: 1 };
+  const copy: Box = { ...base, n: 2 };
+  return \`\${copy.id}|\${copy.n}|\${base.n}\`;
+}
+`,
+    expected: "k|2|1",
+  },
 ];
