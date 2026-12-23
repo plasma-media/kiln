@@ -3,11 +3,11 @@
  * Поддерживает только `Box`, `Text`, `Show`, `For`; остальное объявляет
  * неподдержанным. Файлов `core` не меняет — доказательство контракта.
  */
-import { capabilities, type Capability, type KilnTarget, type SupportStatus, type TargetInput } from "@plasma-media/kiln-core/target";
+import type { KilnTarget, TargetInput } from "@plasma-media/kiln-core/target";
 import { safeIdentifier } from "@plasma-media/kiln-core/ir";
 import type { UiNode } from "@plasma-media/kiln-core/parse";
 
-const supported = new Set<Capability>(["Box", "Text", "Show", "For"]);
+const UNSUPPORTED = { unsupported: "цель outline печатает только Box, Text, Show, For" };
 
 function textOf(node: Extract<UiNode, { kind: "tag" }>): string {
   const parts: string[] = [];
@@ -40,11 +40,17 @@ function render(node: UiNode, depth: number, lines: string[]): void {
 
 export const outline: KilnTarget = {
   id: "outline",
-  capabilities: Object.fromEntries(
-    capabilities.map(capability => [capability,
-      supported.has(capability) ? "implemented" as SupportStatus
-        : { unsupported: "цель outline печатает только Box, Text, Show, For" }]),
-  ) as Record<Capability, SupportStatus>,
+  capabilities: {
+    Box: "implemented", Text: "implemented", Image: UNSUPPORTED, Button: UNSUPPORTED,
+    Input: UNSUPPORTED, Scroll: UNSUPPORTED, Overlay: UNSUPPORTED,
+    Show: "implemented", Switch: UNSUPPORTED, Match: UNSUPPORTED, For: "implemented",
+    Loading: UNSUPPORTED, Errored: UNSUPPORTED,
+    useQuery: UNSUPPORTED, useInfiniteQuery: UNSUPPORTED, useTranslation: UNSUPPORTED,
+    useNavigate: UNSUPPORTED, useGoBack: UNSUPPORTED, useBackHandler: UNSUPPORTED,
+    useRouteParams: UNSUPPORTED, useRouteContext: UNSUPPORTED, logFrame: UNSUPPORTED,
+    routes: UNSUPPORTED, translations: UNSUPPORTED, timers: UNSUPPORTED,
+    virtualList: UNSUPPORTED, focus: UNSUPPORTED,
+  },
   cssSupport: () => "implemented",
   check: () => [],
   emit(input: TargetInput): Map<string, string> {

@@ -1,5 +1,5 @@
 import { basename } from "node:path";
-import { capabilities, type Capability, type KilnTarget, type SupportStatus, type TargetInput } from "@plasma-media/kiln-core/target";
+import type { KilnTarget, TargetInput } from "@plasma-media/kiln-core/target";
 import { countNodes, safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
 import { emitCssWithMap } from "@plasma-media/kiln-core/style";
 import { emitJsModule } from "./emit/logic.ts";
@@ -9,7 +9,17 @@ import { emitDomTranslations } from "./emit/translations.ts";
 
 export const dom: KilnTarget = {
   id: "dom",
-  capabilities: Object.fromEntries(capabilities.map(capability => [capability, "implemented"])) as Record<Capability, SupportStatus>,
+  capabilities: {
+    Box: "implemented", Text: "implemented", Image: "implemented", Button: "implemented",
+    Input: "implemented", Scroll: "implemented", Overlay: "implemented",
+    Show: "implemented", Switch: "implemented", Match: "implemented", For: "implemented",
+    Loading: "implemented", Errored: "implemented",
+    useQuery: "implemented", useInfiniteQuery: "implemented", useTranslation: "implemented",
+    useNavigate: "implemented", useGoBack: "implemented", useBackHandler: "implemented",
+    useRouteParams: "implemented", useRouteContext: "implemented", logFrame: "implemented",
+    routes: "implemented", translations: "implemented", timers: "implemented",
+    virtualList: "implemented", focus: "implemented",
+  },
   cssSupport: () => "implemented",
   check: () => [],
   emit(input) {
