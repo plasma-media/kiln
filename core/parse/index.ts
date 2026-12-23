@@ -671,8 +671,10 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
           const name = tag?.tagName.getText(source) ?? "";
           const canonicalName = symbol ? unalias(symbol).name : name;
           const primitive = primitives.find(candidate => candidate === canonicalName);
+          // Провайдер контекста раскладки не создаёт: для проверок CSS это фрагмент.
+          const provides = Boolean(tag && symbol && hooks.contexts.has(unalias(symbol).id));
           const entry: JsxNode = {
-            kind: tag ? primitive ? "primitive" : "component" : "fragment",
+            kind: tag && !provides ? primitive ? "primitive" : "component" : "fragment",
             name: primitive ?? name,
             span: span(node),
             attributes: tag?.attributes.properties.map(attribute => ast.isJsxAttribute(attribute)

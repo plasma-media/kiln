@@ -320,11 +320,15 @@ export function Errored(props) {
   });
   return <Show when={activePropError()} fallback={
     <Show when={epoch() >= 0} keyed={false}>
-      <SolidErrored fallback={(err, solidReset) => renderFallback(err instanceof Error ? err.message : String(err), () => {
-        setEpoch(n => n + 1);
-        props.onReset?.();
-        solidReset();
-      })}>{props.children}</SolidErrored>
+      <SolidErrored fallback={(caught, solidReset) => {
+        // Solid 2 gives the error as an accessor.
+        const err = typeof caught === "function" ? untrack(caught) : caught;
+        return renderFallback(err instanceof Error ? err.message : String(err), () => {
+          setEpoch(n => n + 1);
+          props.onReset?.();
+          solidReset();
+        });
+      }}>{props.children}</SolidErrored>
     </Show>
   }>{err => {
     const message = untrack(err);

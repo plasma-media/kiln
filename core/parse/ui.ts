@@ -44,15 +44,19 @@ export interface UiClass { module: string; name: string; test?: LogicExpr;
   span?: Span }
 export type UiValue = { kind: "value"; expression: LogicExpr } | { kind: "classes"; entries: UiClass[] }
   | { kind: "node"; node: UiNode };
-export type UiNode =
+/** Провайдер контекста над узлом: `<Ctx value={…}>`. Раскладки он не создаёт. */
+export interface UiProvided { context: LogicExpr; value: LogicExpr }
+export type UiNode = { provided?: UiProvided[] } & (
   | { kind: "fragment"; children: UiNode[]; span: Span }
   | { kind: "value"; expression: LogicExpr; span: Span }
   | { kind: "conditional"; test: LogicExpr; yes: UiNode; no: UiNode; span: Span }
   | { kind: "slot"; name: string; span: Span }
   | { kind: "callback"; parameters: LogicParam[]; setup: LogicStmt[]; body: UiNode; span: Span }
   | { kind: "tag"; name: string; category: "primitive" | "flow" | "component"; componentFile?: string;
-      children: UiNode[]; attributes: Record<string, UiValue>; span: Span };
+      children: UiNode[]; attributes: Record<string, UiValue>; span: Span });
 export interface UiComponent {
+  /** Контексты без значения по умолчанию, нужные компоненту и его хукам: имя и файл объявления. */
+  requires?: { name: string; file: string }[];
   name: string;
   exported: boolean;
   exportName?: string;
@@ -241,6 +245,7 @@ export function lowerUi(
     if (ast.isJsxFragment(node)) return { kind: "fragment", children, span: range };
     const tag = ast.isJsxElement(node) ? node.openingElement : node;
     const resolved = symbol(tag.tagName);
+    if (resolved && project?.contexts.has(resolved.id)) return provider(tag, children, lowering, range);
     const name = resolved?.name ?? original(tag.tagName);
     const declaration = resolved?.declarations[0]?.resolve();
     const declaredFile = declaration?.getSourceFile().fileName;
@@ -305,6 +310,30 @@ export function lowerUi(
       }
     }
     return { kind: "tag", name, category, componentFile, children, attributes: props, span: range };
+  }
+
+  /** `<Ctx value={…}>`: дети остаются на своих местах и помечаются значением контекста. */
+  function provider(tag: ast.JsxOpeningLikeElement, children: UiNode[], lowering: LogicLowering, range: Span): UiNode {
+    let value: LogicExpr | undefined;
+    for (const attr of tag.attributes.properties) {
+      const name = ast.isJsxAttribute(attr) ? original(attr.name) : "...";
+      const init = ast.isJsxAttribute(attr) ? attr.initializer : undefined;
+      if (name === "value" && init && ast.isStringLiteral(init)) {
+        value = { kind: "stringLiteral", value: init.text, type: { kind: "string" }, span: span(init) };
+      } else if (name === "value" && init && ast.isJsxExpression(init) && init.expression) {
+        value = lowering.expression(init.expression);
+      } else report("K127", attr, "A context provider takes `value` and children.");
+    }
+    if (!value) report("K127", tag, "A context provider takes `value` and children.");
+    const context = lowering.expression(tag.tagName as ast.Expression);
+    const mark = (nodes: UiNode[]) => {
+      for (const child of nodes) {
+        if (child.kind === "fragment") mark(child.children);
+        else if (value) child.provided = [{ context, value }, ...(child.provided ?? [])];
+      }
+    };
+    mark(children);
+    return { kind: "fragment", children, span: range };
   }
 
   function checkStaticKeys(tag: ast.JsxOpeningLikeElement,
@@ -545,7 +574,12 @@ export function lowerUi(
       }) : [];
       projections.clear();
       const { setup, body } = functionBody(declaration.body!, lowering);
-      components.push({ name, exported, exportName, props: currentProps, setup, body, span: span(declaration) });
+      const requires = [...project?.required.get(declaration) ?? []].map(id => {
+        const info = project!.contexts.get(id)!;
+        return { name: info.name, file: fileName(info.file) };
+      });
+      components.push({ name, exported, exportName, props: currentProps, setup, body, span: span(declaration),
+        ...(requires.length ? { requires } : {}) });
       if (componentHasTimer) injectKilnTimers(declaration.body!);
       } finally {
         componentDepth--;
@@ -554,7 +588,8 @@ export function lowerUi(
   };
   const hookState: boolean[] = [];
   const hooks = project && {
-    is: (node: ast.Node) => project.hooks.has(node),
+    // Объявление контекста тоже даёт имя безымянному типу его значения.
+    is: (node: ast.Node) => project.hooks.has(node) || [...project.contexts.values()].some(item => item.declaration === node),
     enter: () => {
       componentDepth++;
       hookState.push(componentHasTimer);
@@ -811,7 +846,7 @@ export function kilnTypes(typeFiles: ReadonlySet<string>) {
   const runtimeRecords: Record<string, string> = {
     ElementRef: "KilnElementRef", RouteContextHandle: "KilnUiRouteContext", RouteNavigateFn: "KilnUiNavigator",
     UiQueryResult: "KilnUiQueryResult", UiInfiniteQueryResult: "KilnUiInfiniteQueryResult",
-    UiQueryOptions: "KilnUiQueryOptions", UiInfiniteQueryOptions: "KilnUiInfiniteQueryOptions",
+    UiQueryOptions: "KilnUiQueryOptions", UiInfiniteQueryOptions: "KilnUiInfiniteQueryOptions", Context: "KilnContext",
   };
   return (type: Type, checker: Checker, resolve: (inner: Type) => LogicType): LogicType | undefined => {
     const alias = type.getAliasSymbol() ?? type.getSymbol();

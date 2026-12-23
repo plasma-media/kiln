@@ -24,7 +24,7 @@ const capabilitySet = new Set<string>(capabilities);
 const hookNames = new Set<string>([
   "useQuery", "useInfiniteQuery", "useTranslation", "useNavigate", "useGoBack",
   "useBackHandler", "useRouteParams", "useRouteContext", "logFrame",
-  "usePlatform", "useTvMode", "useWindowClass", "setTvMode",
+  "usePlatform", "useTvMode", "useWindowClass", "setTvMode", "createContext", "useContext", "useQueryClient",
 ]);
 const timerNames = new Set(["setTimeout", "setInterval", "clearTimeout", "clearInterval"]);
 // KILN-19a: в IR таймеры помечены ключами JS-каталога.

@@ -254,11 +254,15 @@ export function Errored(props) {
 				keyed: false,
 				get children() {
 					return _$createComponent(SolidErrored, {
-						fallback: (err, solidReset) => renderFallback(err instanceof Error ? err.message : String(err), () => {
-							setEpoch((n) => n + 1);
-							props.onReset?.();
-							solidReset();
-						}),
+						fallback: (caught, solidReset) => {
+							// Solid 2 gives the error as an accessor.
+							const err = typeof caught === "function" ? untrack(caught) : caught;
+							return renderFallback(err instanceof Error ? err.message : String(err), () => {
+								setEpoch((n) => n + 1);
+								props.onReset?.();
+								solidReset();
+							});
+						},
 						get children() {
 							return props.children;
 						}

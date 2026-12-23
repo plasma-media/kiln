@@ -1314,8 +1314,9 @@ function analyzeSingleModule(
     let owner: ast.Node | undefined = declared.parent;
     while (owner && !hooks.is(owner)) owner = owner.parent;
     if (!owner) return;
-    const name = ast.isFunctionDeclaration(owner) && owner.name ? owner.name.text
-      : ast.isVariableDeclaration(owner.parent) && ast.isIdentifier(owner.parent.name) ? owner.parent.name.text : "hook";
+    const context = ast.isVariableDeclaration(owner) && ast.isIdentifier(owner.name) ? owner.name.text : undefined;
+    const name = context ?? (ast.isFunctionDeclaration(owner) && owner.name ? owner.name.text
+      : ast.isVariableDeclaration(owner.parent) && ast.isIdentifier(owner.parent.name) ? owner.parent.name.text : "hook");
     let index = 0;
     let found = 0;
     const walk = (item: ast.Node): void => {
@@ -1327,7 +1328,7 @@ function analyzeSingleModule(
     };
     walk(owner);
     const generic = Boolean((owner as ast.FunctionDeclaration).typeParameters?.length);
-    return { id: `${name}_Result${found > 1 ? found : ""}`, external: declared.getSourceFile().fileName !== absoluteFile, generic };
+    return { id: `${name}_${context ? "Value" : "Result"}${found > 1 ? found : ""}`, external: declared.getSourceFile().fileName !== absoluteFile, generic };
   }
 
   function registerRecord(
@@ -4459,8 +4460,10 @@ function analyzeSingleModule(
       if (ast.isPropertyAssignment(expr.parent) && ast.isObjectLiteralExpression(expr.parent.parent)) {
         const contextualRecord = checker.getContextualType(expr.parent.parent);
         const recordName = contextualRecord ? getSymbolName(contextualRecord) : undefined;
-        // `UiQueryOptions` of the API is `KilnUiQueryOptions` of the runtime.
-        if (recordName && (KILN_QUERY_RECORDS.has(recordName) || KILN_QUERY_RECORDS.has(`Kiln${recordName}`))) {
+        // Значение `UiQueryOptions` — запись `KilnUiQueryOptions` рантайма; литерал прямо в `useQuery({…})`
+        // разбирается полями, и у рантайма для его колбэков свои перегрузки.
+        const direct = ast.isCallExpression(expr.parent.parent.parent);
+        if (recordName && (KILN_QUERY_RECORDS.has(recordName) || !direct && KILN_QUERY_RECORDS.has(`Kiln${recordName}`))) {
           queryCallback = true;
           const contextual = checker.getContextualType(expr);
           const signature = contextual?.isUnionType()

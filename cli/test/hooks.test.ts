@@ -129,3 +129,33 @@ test("createEffect at the top level of a module is a build error which says why"
   const errors = errorsOf(context, screen(`  return <Box />;`, `createEffect(() => 1, () => {});`));
   assert.ok(errors.some(d => d.code === "KLOG0026" && /never disposes such an effect/.test(d.message)), JSON.stringify(errors));
 });
+
+const theme = `import { createContext } from "@plasma-media/kiln";
+export const Required = createContext<string>();
+export const Optional = createContext<string>("d");
+`;
+const contextScreen = (body: string) => `import { Box, For, useContext } from "@plasma-media/kiln";
+import { Optional, Required } from "../theme";
+export default function Home() {
+  const flag = true;
+${body}
+}
+`;
+const contextCases: [string, string, RegExp][] = [
+  ["a context without a default in a condition", `  if (flag) { const v = useContext(Required); }\n  return <Box />;`, /in a condition/],
+  ["a context without a default in a slot", `  return <For each={["a"]}>{item => { const v = useContext(Required); return <Box id={v + item} />; }}</For>;`, /in a slot of a component/],
+  ["a context not named directly", `  const ctx = Required;\n  const v = useContext(ctx);\n  return <Box />;`, /needs a context named directly/],
+  ["createContext in a component", `  const c = createContext<string>();\n  return <Box />;`, /creates a new context on every call/],
+];
+for (const [name, body, message] of contextCases) {
+  test(`KLOG0026: ${name}`, context => {
+    const source = contextScreen(body).replace("For, useContext", "For, createContext, useContext");
+    const errors = errorsOf(context, source, { "src/theme.ts": theme });
+    assert.ok(errors.some(d => d.code === "KLOG0026" && message.test(d.message)), JSON.stringify(errors.map(d => [d.code, d.message])));
+  });
+}
+
+test("a context with a default may be read in a condition and inside markup", context => {
+  const source = contextScreen(`  if (flag) { const v = useContext(Optional); }\n  return <Box id={useContext(Optional)} />;`);
+  assert.deepEqual(errorsOf(context, source, { "src/theme.ts": theme }), []);
+});

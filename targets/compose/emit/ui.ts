@@ -86,7 +86,7 @@ const COMPOSABLE_ONLY_CALLS = new Set([
   "kilnUi_useTvMode", "kilnUi_useWindowClass",
   "kilnIsFocusVisible", "rememberKilnViewport", "rememberKilnTimers", "rememberKilnFontFamily",
   "rememberKilnFloatTransition", "kilnUiOwner", "kilnUi_createSignal", "kilnUi_createMemo",
-  "kilnUi_createEffect", "kilnUiAsyncHandler", "kilnUi_useContext", "kilnUi_useQueryClient",
+  "kilnUi_createEffect", "kilnUiAsyncHandler", "kilnUi_useContext", "kilnUi_useQueryClient", "kilnUiHasContexts",
 ]);
 
 /** Whether an expression contains a call allowed only in `@Composable`, or a composition local read. */
@@ -1655,7 +1655,21 @@ export function emitComposeUi(
         `scrims = ${expr(w => group.scrims(w))})`, group.anchor.span);
     }
 
+    /** Kotlin of the providers above a node, each around the next. */
+    function provide(node: UiNode, indent: string, emit: (indent: string) => void) {
+      const marks = node.provided ?? [];
+      marks.forEach((mark, i) => line(indent + "    ".repeat(i),
+        `KilnProvide(${writer.expression(mark.context)}, { ${writer.expression(mark.value)} }) {`, node.span));
+      emit(indent + "    ".repeat(marks.length));
+      for (let i = marks.length - 1; i >= 0; i--) line(indent + "    ".repeat(i), "}");
+    }
+
     function emitNode(node: UiNode, indent: string, parentCtx: Ctx, opts: PrimitiveOpts = {}) {
+      if (node.provided) return provide(node, indent, inner => emitProvidedNode(node, inner, parentCtx, opts));
+      emitProvidedNode(node, indent, parentCtx, opts);
+    }
+
+    function emitProvidedNode(node: UiNode, indent: string, parentCtx: Ctx, opts: PrimitiveOpts) {
       for (const group of cover.groups) if (group.anchor === node) declareCover(group, indent);
       // The containers are inline: without a scope of its own, a new mode or window class read by
       // one element would recompose the whole component.
@@ -3413,6 +3427,11 @@ export function emitComposeUi(
         // never see a stale one; the getter calls it where the component needs the value.
         const read = isFunctionProp(prop.type) ? `${stId}.value` : `${stId}.value()`;
         line("    ", `val ${propGetter(prop.name)} = remember(${stId}) { { ${read} } }`);
+      }
+      if (component.requires) {
+        const contexts = component.requires.map(item =>
+          `${item.file.endsWith(".tsx") ? uiPackage(item.file) : kotlinPackageForModule(item.file)}.${ktIdent(item.name)}`);
+        line("    ", `if (!kilnUiHasContexts(${contexts.join(", ")})) return`, component.span);
       }
       mediaKt = new Map();
       declareMedia(mediaConditionsOf(component, styles, compMeta), "    ");

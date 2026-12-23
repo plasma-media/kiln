@@ -21,10 +21,25 @@ mkdirSync(root, { recursive: true });
 writeFileSync(join(root, "index.html"), `<!doctype html><meta charset="utf-8">
 <div id="app"></div><script type="module" src="/main.tsx"></script>`);
 writeFileSync(join(root, "main.tsx"), `import { render } from "@solidjs/web";
+import { createSignal, useContext, Show } from "solid-js";
 import { screens } from "virtual:kiln/screens";
+import { ThemeContext } from "./kiln-web/dom/ui/state/theme.ts";
+
+// The pages of a router are replaced by \`Show keyed\`, as \`RouteOutlet\` does it.
+function Page(props: { path: string }) {
+  return <p id={"page-" + props.path}>{useContext(ThemeContext)}</p>;
+}
+function Host() {
+  const [path, setPath] = createSignal("first");
+  return <ThemeContext value="host">
+    <Show when={path()} keyed>{current => <Page path={current} />}</Show>
+    <button id="next" onClick={() => setPath("next")} />
+    <button id="back" onClick={() => setPath("first")} />
+  </ThemeContext>;
+}
 const [file, name] = (location.hash.slice(1) || "Hooks").split(":");
 const Screen = screens["screens/" + file + ".tsx#" + (name ?? file)] as any;
-render(() => <Screen />, document.getElementById("app")!);
+render(() => file === "Host" ? <Host /> : <Screen />, document.getElementById("app")!);
 `);
 
 const vite = await createServer({
@@ -90,6 +105,41 @@ try {
   await page.waitForSelector("#one", { state: "detached" });
   await click("visit");
   await is("two", "ann 1 2");
+  await open("Context", "#outer");
+  const all = ["outer", "shown", "for-a", "list-x", "overlay"];
+  for (const id of all) await is(id, "light 1");
+  await is("inner", "light 100");
+  await is("both", "dark 1");
+  await click("add-outer");
+  for (const id of all) await is(id, "light 2");
+  await is("inner", "light 100");
+  await is("both", "dark 2");
+  await click("add-inner");
+  await is("inner", "light 101");
+  await click("pair-add");
+  await is("pair", "6");
+  // The value of a live provider is not reactive in Solid.
+  await click("relabel");
+  await is("label-now", "second");
+  await is("named", "first");
+  await click("hide");
+  await is("late", "first");
+
+  await open("Context:Missing", "#error");
+  const missing = () => page.evaluate(() => document.getElementById("error")?.textContent ?? "");
+  assert.match(await missing(), /^Context has no provider above this read and no default value\./);
+  await is("after", "1");
+  assert.equal(await page.$("#orphan"), null);
+  await click("reset");
+  assert.match(await missing(), /^Context has no provider/);
+
+  // A provider of the host, around the pages: navigation does not replace it.
+  await open("Host", "#page-first");
+  await is("page-first", "host");
+  await click("next");
+  await is("page-next", "host");
+  await click("back");
+  await is("page-first", "host");
   assert.deepEqual(errors, []);
   console.log("hooks: ok");
 } finally {

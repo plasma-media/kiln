@@ -97,6 +97,7 @@ const batch1: Record<string, string> = {
   "110-params.tsx": ['import { Box, useRouteParams } from "@plasma-media/kiln";', "export function ParamsScreen() {", "  const params = useRouteParams();", "  return <Box />;", "}", ""].join("\n"),
   "120-context.tsx": ['import { Box, useRouteContext } from "@plasma-media/kiln";', "export function ContextScreen() {", "  const ctx = useRouteContext();", "  return <Box />;", "}", ""].join("\n"),
   "130-focus.tsx": ['import { Box, FocusGroup } from "@plasma-media/kiln";', "export function FocusScreen() {", "  return <FocusGroup><Box /></FocusGroup>;", "}", ""].join("\n"),
+  "150-shared.tsx": ['import { Box, createContext, useContext, useQueryClient } from "@plasma-media/kiln";', 'const Theme = createContext<string>("light");', "export function SharedScreen() {", "  const theme = useContext(Theme);", "  const client = useQueryClient();", '  return <Theme value="dark"><Box id={theme} /></Theme>;', "}", ""].join("\n"),
   "140-platform.tsx": ['import { Box, setTvMode, usePlatform, useTvMode, useWindowClass } from "@plasma-media/kiln";', "export function PlatformScreen() {", "  const platform = usePlatform();", "  const tv = useTvMode();", "  const size = useWindowClass();", "  setTvMode(null);", "  return <Box id={platform === \"web\" || size() === \"compact\" || tv() ? \"a\" : \"b\"} />;", "}", ""].join("\n"),
 };
 
@@ -157,6 +158,9 @@ test("все возможности каталога найдены через a
     assertSite(first.usage, hook, batch1["140-platform.tsx"], `${hook}(`);
   }
   assertSite(first.usage, "focus", batch1["130-focus.tsx"], "<FocusGroup");
+  assertSite(first.usage, "createContext", batch1["150-shared.tsx"], "createContext<");
+  assertSite(first.usage, "useContext", batch1["150-shared.tsx"], "useContext(");
+  assertSite(first.usage, "useQueryClient", batch1["150-shared.tsx"], "useQueryClient(");
   assertSite(first.usage, "routes", routeSource, 'createFileRoute("/")');
   clearScreens(root);
   rmSync(join(root, "src/routes/index.ts"), { force: true });

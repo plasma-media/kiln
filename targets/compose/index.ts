@@ -46,6 +46,7 @@ export const compose: KilnTarget = {
     routes: "implemented", translations: "implemented", timers: "implemented",
     virtualList: "implemented", focus: "implemented",
     usePlatform: "implemented", useTvMode: "implemented", useWindowClass: "implemented", setTvMode: "implemented",
+    createContext: "implemented", useContext: "implemented", useQueryClient: "implemented",
   },
   cssSupport(property: string) {
     return property in cssSupportCatalog

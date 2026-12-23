@@ -70,6 +70,13 @@ export function FocusGroup(props: Common & {
 export type Accessor<T> = () => T;
 export type Setter<T> = (value: T | ((previous: T) => T)) => void;
 export function createSignal<T>(value: T): [Accessor<T>, Setter<T>];
+/** A context of Solid 2.0: the context itself is its provider, `<Ctx value={…}>`. */
+export interface Context<T> {
+  (props: { value: T; children?: Children }): Element;
+  readonly defaultValue: T | undefined;
+}
+export function createContext<T>(defaultValue?: T): Context<T>;
+export function useContext<T>(context: Context<T>): T;
 export function createMemo<T>(compute: () => T): Accessor<T>;
 export function untrack<T>(compute: () => T): T;
 export function flush(): void;
@@ -156,6 +163,8 @@ export interface UiInfiniteQueryResult<T, P> {
   fetchNextPage(): void;
   refetch(): void;
 }
+/** The client which `useQuery` and `useInfiniteQuery` use: one for the application unless the host gives its own. */
+export function useQueryClient(): QueryClient;
 export function useQuery<T>(options: UiQueryOptions<T>): Accessor<UiQueryResult<T>>;
 export function useInfiniteQuery<T, P>(options: UiInfiniteQueryOptions<T, P>): Accessor<UiInfiniteQueryResult<T, P>>;
 

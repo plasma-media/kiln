@@ -2109,7 +2109,9 @@ export function emitKotlinModule(
     const init = coerce(v.init, v.type, emitExpr(v.init, topCtx), topCtx);
     // KILN-19a/6: константы и стрелки верхнего уровня .tsx без export — private, как функции.
     // Временные переменные деструктуризации наружу не видны ни в каком файле.
-    const visibility = !v.exported && (mod.file.endsWith(".tsx") || v.name.startsWith("__kiln_")) ? "private " : "";
+    // Контекст читают и проверяют компоненты других файлов через свои хуки.
+    const context = v.init.kind === "call" && v.init.callee.kind === "ident" && v.init.callee.name === "kilnUi_createContext";
+    const visibility = !context && !v.exported && (mod.file.endsWith(".tsx") || v.name.startsWith("__kiln_")) ? "private " : "";
     pushLine(`${visibility}${kw} ${ktIdent(v.name)}: ${ty} = ${init}`, v.span);
   }
   if (mod.vars.length) pushLine("");

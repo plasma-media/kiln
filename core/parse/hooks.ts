@@ -43,7 +43,7 @@ export interface HookInfo {
 
 export interface HookProblem { file: string; node: ast.Node; message: string }
 
-export interface ContextInfo { name: string; file: string; hasDefault: boolean }
+export interface ContextInfo { name: string; file: string; hasDefault: boolean; declaration: ast.VariableDeclaration }
 
 export interface HookProject {
   /** По узлу функции: хук ли это. */
@@ -124,7 +124,7 @@ export function findHooks(checker: Checker, files: ReadonlyMap<string, ast.Sourc
             if (call === "createContext" && ast.isIdentifier(declaration.name)) {
               const symbol = checker.getSymbolAtLocation(declaration.name);
               if (symbol) project.contexts.set(symbol.id,
-                { name: declaration.name.text, file, hasDefault: init.arguments.length > 0 });
+                { name: declaration.name.text, file, hasDefault: init.arguments.length > 0, declaration });
             }
           }
         }
@@ -230,7 +230,16 @@ export function findHooks(checker: Checker, files: ReadonlyMap<string, ast.Sourc
         } else if (primitive && placedPrimitives.has(primitive) || hook) {
           const name = node.expression.text;
           const what = hook ? `Hook ${name}() (it ${hook.because})` : `${name}()`;
-          const problem = placement(node, primitive, components, project, kilnName);
+          const context = primitive === "useContext" && node.arguments[0] ? resolve(node.arguments[0]) : undefined;
+          const declared = context && project.contexts.get(context.id);
+          if (primitive === "useContext" && !declared) {
+            report(node, "useContext() needs a context named directly: whether it has a provider is checked before the " +
+              "component runs, which is how Android hands a missing one to <Errored>.");
+          }
+          // Контекст со значением по умолчанию не бросает: читать его можно где угодно.
+          const reads = declared?.hasDefault === true;
+          const required = primitive === "useContext" ? !reads : Boolean(hook?.contexts.size);
+          const problem = placement(node, reads ? "usePlatform" : primitive, components, project, kilnName, required);
           if (problem) report(node, `${what} can not be called ${problem}`);
         }
       } else if (ast.isIdentifier(node) && !ast.isImportSpecifier(node.parent) && !ast.isExportSpecifier(node.parent) &&
@@ -268,7 +277,7 @@ const exits = (node: ast.Node): boolean => {
 
 /** Почему здесь нельзя вызвать хук; `undefined` — можно. */
 function placement(call: ast.CallExpression, primitive: string | undefined, components: Map<ast.Node, string>,
-  project: HookProject, kilnName: (node: ast.Node) => string | undefined): string | undefined {
+  project: HookProject, kilnName: (node: ast.Node) => string | undefined, needsProvider: boolean): string | undefined {
   const once = "Solid runs it once per component, Android on every re-render by call order";
   const reading = primitive !== undefined && readingPrimitives.has(primitive);
   // `onCleanup` различает регистрации по месту, поэтому условие и цикл ему не мешают.
@@ -310,7 +319,10 @@ function placement(call: ast.CallExpression, primitive: string | undefined, comp
     }
     if (components.has(parent) || project.hooks.has(parent)) return;
     // Слот компонента (`<For>{item => …}</For>`) выполняется один раз на элемент.
-    if (ast.isJsxExpression(parent.parent) && !ast.isJsxAttribute(parent.parent.parent)) return;
+    if (ast.isJsxExpression(parent.parent) && !ast.isJsxAttribute(parent.parent.parent)) {
+      return needsProvider ? "in a slot of a component: a missing provider is checked before the component runs, " +
+        "and the slot may be under a provider of this component. Call it in a child component." : undefined;
+    }
     // onCleanup внутри createEffect и createMemo принадлежит им, как в Solid.
     const outer = parent.parent;
     if (primitive === "onCleanup" && ast.isCallExpression(outer) && ast.isIdentifier(outer.expression) &&

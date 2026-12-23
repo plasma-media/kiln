@@ -20,6 +20,12 @@ import kiln.generated.m_screens.m_Recompose_2e_tsx.Screen_ViaHook
 import kiln.generated.m_screens.m_Session_2e_tsx.Screen_Session
 import org.junit.Assert.assertEquals
 import org.junit.Before
+import org.junit.Assert.assertTrue
+import kiln.generated.m_screens.m_Context_2e_tsx.Screen_Missing
+import kiln.generated.m_screens.m_Context_2e_tsx.Screen_Context
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.text.BasicText
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -141,5 +147,65 @@ class CompiledHooksTest {
         compose.activityRule.scenario.onActivity { activity -> activity.setContent { Screen_Session() } }
         settle()
         await("two", "ann 2 2")
+    }
+
+    @Test fun theNearestProviderWinsAndReachesEveryContent() {
+        show { Screen_Context() }
+        for (tag in listOf("outer", "shown", "for-a", "list-x", "overlay")) await(tag, "light 1")
+        assertEquals("light 100", text("inner"))
+        assertEquals("dark 1", text("both"))
+        click("add-outer")
+        for (tag in listOf("outer", "shown", "for-a", "list-x", "overlay")) await(tag, "light 2")
+        assertEquals("light 100", text("inner"))
+        assertEquals("dark 2", text("both"))
+        click("add-inner")
+        assertEquals("light 101", text("inner"))
+        click("pair-add")
+        assertEquals("6", text("pair"))
+        // As in Solid, the value of a live provider is the one it appeared with.
+        click("relabel")
+        assertEquals("second", text("label-now"))
+        assertEquals("first", text("named"))
+        click("hide")
+        assertEquals("first", text("late"))
+    }
+
+    @Test fun aMissingProviderGoesToErrored() {
+        show { Screen_Missing() }
+        val message = "Context has no provider above this read and no default value."
+        assertTrue(text("error"), text("error").startsWith(message))
+        assertEquals("1", text("after"))
+        compose.onNodeWithTag("orphan").assertDoesNotExist()
+        click("reset")
+        assertTrue(text("error").startsWith(message))
+    }
+
+    @Test fun withoutABoundaryAMissingProviderIsThrown() {
+        val error = runCatching {
+            show { kiln.generated.logic.m_state.m_theme.useFavorites() }
+        }.exceptionOrNull()
+        assertTrue(generateSequence(error) { it.cause }.any { it is ContextNotFoundError })
+    }
+
+    /** A provider of the host, around the pages of the router: navigation does not replace it. */
+    @Test fun aContextReachesThePagesOfTheRouter() {
+        val routes = listOf("/" to null, "/next" to "/").map { (path, parent) -> RouteSpec(path, parent, emptyList(), emptyMap(), true) }
+        lateinit var router: KilnRouter
+        val theme = kiln.generated.logic.m_state.m_theme.ThemeContext
+        show {
+            router = rememberKilnRouter(routes, Destination("/"))
+            KilnProvide(theme, { "host" }) {
+                KilnNavDisplay(router) { entry ->
+                    BasicText(kilnUi_useContext(theme), Modifier.testTag(entry.destination.to))
+                }
+            }
+        }
+        assertEquals("host", text("/"))
+        compose.runOnUiThread { router.navigate(Destination("/next")) }
+        settle()
+        assertEquals("host", text("/next"))
+        compose.runOnUiThread { router.back() }
+        settle()
+        assertEquals("host", text("/"))
     }
 }
