@@ -1,0 +1,8 @@
+{
+  "name": "@plasma-media/kiln-fixture-item19a-r2-neg3",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@plasma-media/kiln": "workspace:*"
+  }
+}

@@ -241,6 +241,24 @@ importers:
         specifier: workspace:*
         version: link:../../cli
 
+  fixtures/item19a-r2:
+    dependencies:
+      '@plasma-media/kiln':
+        specifier: workspace:*
+        version: link:../../cli
+
+  fixtures/item19a-r2-neg3:
+    dependencies:
+      '@plasma-media/kiln':
+        specifier: workspace:*
+        version: link:../../cli
+
+  fixtures/item19a-r2-neg5:
+    dependencies:
+      '@plasma-media/kiln':
+        specifier: workspace:*
+        version: link:../../cli
+
   fixtures/item5:
     dependencies:
       '@plasma-media/kiln':
