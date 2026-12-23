@@ -191,6 +191,28 @@ export function moduleStyles(mod: UiModule, css: CssIr | undefined): ModuleStyle
   };
 }
 
+const calledSets = new WeakMap<UiModule[], Set<string>>();
+
+/** Components some other component renders as a tag: their caller places them. The rest are screens. */
+function calledComponents(modules: UiModule[]): Set<string> {
+  let found = calledSets.get(modules);
+  if (found) return found;
+  const called = found = new Set<string>();
+  const walk = (node: UiNode): void => {
+    if (node.kind === "fragment") node.children.forEach(walk);
+    else if (node.kind === "conditional") [node.yes, node.no].forEach(walk);
+    else if (node.kind === "callback") walk(node.body);
+    else if (node.kind === "tag") {
+      if (node.category === "component") called.add(`${node.componentFile}::${node.name}`);
+      node.children.forEach(walk);
+      for (const value of Object.values(node.attributes)) if (value.kind === "node") walk(value.node);
+    }
+  };
+  for (const module of modules) for (const component of module.components) walk(component.body);
+  calledSets.set(modules, called);
+  return called;
+}
+
 /** `file:line` of a node, for internal compiler errors. */
 export function whereOf(styles: ModuleStyles, node: UiNode): string {
   const start = node.span?.start ?? 0;
@@ -393,6 +415,26 @@ function absoluteShift(s: ResolvedElementStyle, margins: Margins): string {
   const x = along(3, 1, s.width);
   const y = along(0, 2, s.height);
   return x || y ? `.absoluteOffset(x = ${ktDp(x)}, y = ${ktDp(y)})` : "";
+}
+
+/** The margin of an element no parent places; `auto` sides share what is left of the width. */
+function screenMargin(s: ResolvedElementStyle, dims: { mTopExpr: string; mRightExpr: string; mBottomExpr: string;
+  mLeftExpr: string; margins: Margins }): string {
+  const inward = [dims.mTopExpr, dims.mRightExpr, dims.mBottomExpr, dims.mLeftExpr];
+  const [top, right, bottom, left] = inward;
+  const [outTop, outRight, outBottom, outLeft] = dims.margins.map(value => Math.max(0, -(value ?? 0)));
+  let mod = "";
+  if (inward.some(expr => expr !== "0.0")) {
+    mod += `.absolutePadding(left = (${left}).dp, top = (${top}).dp, right = (${right}).dp, bottom = (${bottom}).dp)`;
+  }
+  if (outTop || outRight || outBottom || outLeft) {
+    mod += `.kilnOutset(${ktDp(outLeft)}, ${ktDp(outTop)}, ${ktDp(outRight)}, ${ktDp(outBottom)})`;
+  }
+  if (s.width !== null && (s.margin[1] === null || s.margin[3] === null)) {
+    const align = s.margin[1] === null && s.margin[3] === null ? "Alignment.CenterHorizontally" : "AbsoluteAlignment.Right";
+    mod += `.fillMaxWidth().wrapContentWidth(${align})`;
+  }
+  return mod;
 }
 
 const maxSize = (s: ResolvedElementStyle, axis: Axis) => axis === "v" ? s.maxHeight : s.maxWidth;
@@ -1143,6 +1185,12 @@ export function emitComposeUi(
         if (opts.mRightExpr !== "0.0") parts.push(`right = (${opts.mRightExpr}).coerceAtLeast(0.0).dp`);
         if (opts.mBottomExpr !== "0.0") parts.push(`bottom = (${opts.mBottomExpr}).coerceAtLeast(0.0).dp`);
         mod += `.absolutePadding(${parts.join(", ")})`;
+      }
+      // A component root has no parent here which could carry a negative margin: it moves outwards itself.
+      if (parentCtx.kind === "root" && s.position !== "absolute") {
+        const out = (side: number, overlap: unknown) => !overlap && (opts.margins[side] ?? 0) < 0 ? -opts.margins[side]! : 0;
+        const [top, right, bottom, left] = [out(0, overlapV), out(1, overlapH), out(2, overlapV), out(3, overlapH)];
+        if (top || right || bottom || left) mod += `.kilnOutset(${ktDp(left)}, ${ktDp(top)}, ${ktDp(right)}, ${ktDp(bottom)})`;
       }
       mod += (overlapH?.chain ?? "") + (overlapV?.chain ?? "");
 
@@ -2263,6 +2311,10 @@ export function emitComposeUi(
             return JSON.stringify([s.width, s.height, s.basis]);
           })).size > 1) {
         boxMod += ".kilnRevealResized()";
+      }
+      // Nobody places a screen: its root carries its own margin, outside the size and the paint.
+      if (isComponentRoot && parentCtx.kind === "root" && !calledComponents(modules).has(`${module.file}::${emitting.name}`)) {
+        boxMod += part((s, l) => s.position === "absolute" ? "" : screenMargin(s, l.dims));
       }
       // Before the size, so that the area is the whole border box and not the margin.
       boxMod += part(s => snapAlignOf(s) === "none" ? "" : `.kilnSnapArea(KilnSnapAlign.${capitalized(snapAlignOf(s))})`);

@@ -608,6 +608,44 @@ export const cases = [
     steps: still,
     probes: [["a", 1, 1]],
   },
+  // KILN-25: stretched between insets which, with the margins, are below zero.
+  {
+    name: "negative-margin-absolute-stretched",
+    css: `${page} .host { position: relative; width: 200px; height: 100px; flex-shrink: 0; margin: 20px 40px }
+      .a { position: absolute; left: -10px; right: -10px; top: 10px; height: 20px }
+      .c { position: absolute; left: 0; right: 0; top: 40px; height: 20px; margin: 0 -10px }
+      .d { position: absolute; top: -10px; bottom: -10px; left: 100px; width: 20px } ${red}`,
+    root: box("page", "page", { children: [box("host", ["host"], { children: [box("a", ["a", "r"]), box("c", ["c", "g"]),
+      box("d", ["d", "b"])] })] }),
+    steps: still,
+    probes: [["a", 1, 1], ["c", 1, 1], ["d", 1, 1]],
+  },
+  // KILN-25: no parent here carries the margin of the root of a component.
+  {
+    name: "negative-margin-root",
+    css: `.root { margin: -10px 0 0 -10px; width: 100px; height: 40px; flex-direction: row }
+      .k { width: 20px; height: 20px; flex-shrink: 0 } ${red}`,
+    root: box("root", ["root", "r"], { children: [box("k", ["k", "g"])] }),
+    steps: still,
+    // Inside the screen: the corner of `k` is beyond its edge.
+    probes: [["k", 15, 15]],
+  },
+  {
+    name: "root-margin",
+    css: `.root { margin: 10px 0 0 30px; width: 100px; height: 40px; flex-direction: row }
+      .k { width: 20px; height: 20px; flex-shrink: 0 } ${red}`,
+    root: box("root", ["root", "r"], { children: [box("k", ["k", "g"])] }),
+    steps: still,
+    probes: [["k", 1, 1]],
+  },
+  {
+    name: "root-margin-auto",
+    css: `.root { margin: 10px auto 0; width: 100px; height: 40px; flex-direction: row }
+      .k { width: 20px; height: 20px; flex-shrink: 0 } ${red}`,
+    root: box("root", ["root", "r"], { children: [box("k", ["k", "g"])] }),
+    steps: still,
+    probes: [["k", 1, 1]],
+  },
   {
     name: "negative-margin-absolute-component",
     css: `.host { position: relative; width: 300px; height: 100px }

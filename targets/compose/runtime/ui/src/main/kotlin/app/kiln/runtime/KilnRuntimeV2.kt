@@ -15,6 +15,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.hoverable
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -452,6 +453,25 @@ fun KilnInput(
     )
 }
 
+/** How far a negative edge reaches beyond the parent. */
+private fun outward(edge: Double?): Dp = max(0.0, -(edge ?: 0.0)).dp
+
+/**
+ * Reaches beyond the constraints by the given amounts, as a negative CSS margin or inset does:
+ * the content is measured larger, placed outwards, and the reported size stays.
+ */
+fun Modifier.kilnOutset(left: Dp, top: Dp, right: Dp, bottom: Dp): Modifier =
+    if (left == 0.dp && top == 0.dp && right == 0.dp && bottom == 0.dp) this else layout { measurable, constraints ->
+        val x = left.roundToPx()
+        val y = top.roundToPx()
+        val width = x + right.roundToPx()
+        val height = y + bottom.roundToPx()
+        val placeable = measurable.measure(constraints.offset(width, height))
+        layout((placeable.width - width).coerceAtLeast(0), (placeable.height - height).coerceAtLeast(0)) {
+            placeable.place(-x, -y)
+        }
+    }
+
 /**
  * Stock `Box`-based positioning helper for CSS `position: absolute` children (dual insets,
  * auto margins, align-self overflow clamping, static position, unbounded overflow).
@@ -591,7 +611,7 @@ fun BoxScope.KilnAbsoluteSlot(
             top = (top ?: 0.0).coerceAtLeast(0.0).dp,
             right = (right ?: 0.0).coerceAtLeast(0.0).dp,
             bottom = (bottom ?: 0.0).coerceAtLeast(0.0).dp,
-        )
+        ).kilnOutset(outward(left), outward(top), outward(right), outward(bottom))
         if (overflowsV || overflowsH || ratioOverflowsV) {
             if (autoMX || autoMY) {
                 val effH = if (overflowsH && autoMX) Alignment.Start else hAlign

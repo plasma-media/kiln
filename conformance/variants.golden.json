@@ -10209,6 +10209,210 @@
     }
    ]
   },
+  "negative-margin-absolute-stretched": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "page": [
+       0,
+       0,
+       320,
+       200
+      ],
+      "host": [
+       40,
+       20,
+       200,
+       100
+      ],
+      "a": [
+       30,
+       30,
+       220,
+       20
+      ],
+      "c": [
+       30,
+       60,
+       220,
+       20
+      ],
+      "d": [
+       140,
+       10,
+       20,
+       120
+      ]
+     },
+     "hidden": [],
+     "points": [
+      [
+       31,
+       31
+      ],
+      [
+       31,
+       61
+      ],
+      [
+       141,
+       11
+      ]
+     ],
+     "pixels": [
+      [
+       255,
+       0,
+       0
+      ],
+      [
+       0,
+       255,
+       0
+      ],
+      [
+       0,
+       0,
+       255
+      ]
+     ],
+     "regions": [],
+     "inks": []
+    }
+   ]
+  },
+  "negative-margin-root": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "root": [
+       -10,
+       -10,
+       100,
+       40
+      ],
+      "k": [
+       -10,
+       -10,
+       20,
+       20
+      ]
+     },
+     "hidden": [],
+     "points": [
+      [
+       5,
+       5
+      ]
+     ],
+     "pixels": [
+      [
+       0,
+       255,
+       0
+      ]
+     ],
+     "regions": [],
+     "inks": []
+    }
+   ]
+  },
+  "root-margin": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "root": [
+       30,
+       10,
+       100,
+       40
+      ],
+      "k": [
+       30,
+       10,
+       20,
+       20
+      ]
+     },
+     "hidden": [],
+     "points": [
+      [
+       31,
+       11
+      ]
+     ],
+     "pixels": [
+      [
+       0,
+       255,
+       0
+      ]
+     ],
+     "regions": [],
+     "inks": []
+    }
+   ]
+  },
+  "root-margin-auto": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "root": [
+       430,
+       10,
+       100,
+       40
+      ],
+      "k": [
+       430,
+       10,
+       20,
+       20
+      ]
+     },
+     "hidden": [],
+     "points": [
+      [
+       431,
+       11
+      ]
+     ],
+     "pixels": [
+      [
+       0,
+       255,
+       0
+      ]
+     ],
+     "regions": [],
+     "inks": []
+    }
+   ]
+  },
   "negative-margin-absolute-component": {
    "originsOnly": [],
    "skipRects": [],
