@@ -34,6 +34,7 @@ function screenStubs(input: TargetInput, outputs: Map<string, string>) {
 
 export const compose: KilnTarget = {
   id: "compose",
+  platforms: ["android"],
   capabilities: {
     Box: "implemented", Text: "implemented", Image: "implemented", Button: "implemented",
     Input: "implemented", Scroll: "implemented", Overlay: "implemented",
@@ -44,6 +45,7 @@ export const compose: KilnTarget = {
     useRouteParams: "implemented", useRouteContext: "implemented", logFrame: "implemented",
     routes: "implemented", translations: "implemented", timers: "implemented",
     virtualList: "implemented", focus: "implemented",
+    usePlatform: "implemented", useTvMode: "implemented", useWindowClass: "implemented", setTvMode: "implemented",
   },
   cssSupport(property: string) {
     return property in cssSupportCatalog

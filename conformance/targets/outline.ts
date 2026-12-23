@@ -40,6 +40,7 @@ function render(node: UiNode, depth: number, lines: string[]): void {
 
 export const outline: KilnTarget = {
   id: "outline",
+  platforms: ["outline"],
   capabilities: {
     Box: "implemented", Text: "implemented", Image: UNSUPPORTED, Button: UNSUPPORTED,
     Input: UNSUPPORTED, Scroll: UNSUPPORTED, Overlay: UNSUPPORTED,
@@ -50,6 +51,7 @@ export const outline: KilnTarget = {
     useRouteParams: UNSUPPORTED, useRouteContext: UNSUPPORTED, logFrame: UNSUPPORTED,
     routes: UNSUPPORTED, translations: UNSUPPORTED, timers: UNSUPPORTED,
     virtualList: UNSUPPORTED, focus: UNSUPPORTED,
+    usePlatform: UNSUPPORTED, useTvMode: UNSUPPORTED, useWindowClass: UNSUPPORTED, setTvMode: UNSUPPORTED,
   },
   cssSupport: () => "implemented",
   check: () => [],

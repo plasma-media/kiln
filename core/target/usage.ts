@@ -1,4 +1,5 @@
 import { capabilities } from "./capabilities.ts";
+import { foldPlatform } from "./platform.ts";
 import type { Capability, KilnTarget, TargetInput } from "./index.ts";
 import type { Diagnostic, UiNode } from "../parse/index.ts";
 import type { Span } from "../ir/index.ts";
@@ -22,6 +23,7 @@ const capabilitySet = new Set<string>(capabilities);
 const hookNames = new Set<string>([
   "useQuery", "useInfiniteQuery", "useTranslation", "useNavigate", "useGoBack",
   "useBackHandler", "useRouteParams", "useRouteContext", "logFrame",
+  "usePlatform", "useTvMode", "useWindowClass", "setTvMode",
 ]);
 const timerNames = new Set(["setTimeout", "setInterval", "clearTimeout", "clearInterval"]);
 // KILN-19a: в IR таймеры помечены ключами JS-каталога.
@@ -206,8 +208,13 @@ export function collectUsage(input: TargetInput): ProjectUsage {
  * На каждую использованную возможность, которую цель объявляет неподдержанной, —
  * диагностика `KTGT0001`; плюс запреты самой цели (`target.check`).
  */
-export function checkTarget(target: KilnTarget, input: TargetInput): Diagnostic[] {
+export function checkTarget(target: KilnTarget, source: TargetInput, platform: string = target.platforms[0]): Diagnostic[] {
+  // Возможности и проверки цели видят только ветки этой платформы.
+  const input = foldPlatform(source, platform);
   const usage = collectUsage(input);
+  // Сами вызовы `usePlatform()` свёртка убирает: возможность берётся из исходного проекта.
+  const platformSite = input.views === source.views ? undefined : collectUsage(source).capabilities.get("usePlatform");
+  if (platformSite) usage.capabilities.set("usePlatform", platformSite);
   const out: Diagnostic[] = [];
   const issue = (what: string, site: UsageSite, text: string) => out.push({
     code: "KTGT0001", level: "error", file: site.file, line: site.line, column: site.column,

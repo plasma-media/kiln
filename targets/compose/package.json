@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./index.ts",
+    "./platforms": { "types": "./platforms.d.ts", "default": "./platforms.d.ts" },
     "./emit/ui": "./emit/ui.ts",
     "./emit/logic": "./emit/logic.ts",
     "./emit/source-map": "./emit/source-map.ts",

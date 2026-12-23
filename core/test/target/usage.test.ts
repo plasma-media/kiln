@@ -98,6 +98,7 @@ const batch1: Record<string, string> = {
   "110-params.tsx": ['import { Box, useRouteParams } from "@plasma-media/kiln";', "export function ParamsScreen() {", "  const params = useRouteParams();", "  return <Box />;", "}", ""].join("\n"),
   "120-context.tsx": ['import { Box, useRouteContext } from "@plasma-media/kiln";', "export function ContextScreen() {", "  const ctx = useRouteContext();", "  return <Box />;", "}", ""].join("\n"),
   "130-focus.tsx": ['import { Box, FocusGroup } from "@plasma-media/kiln";', "export function FocusScreen() {", "  return <FocusGroup><Box /></FocusGroup>;", "}", ""].join("\n"),
+  "140-platform.tsx": ['import { Box, setTvMode, usePlatform, useTvMode, useWindowClass } from "@plasma-media/kiln";', "export function PlatformScreen() {", "  const platform = usePlatform();", "  const tv = useTvMode();", "  const size = useWindowClass();", "  setTvMode(null);", "  return <Box id={platform === \"web\" || size() === \"compact\" || tv() ? \"a\" : \"b\"} />;", "}", ""].join("\n"),
 };
 
 const routeSource = [
@@ -137,7 +138,7 @@ test("зонд ревью: все использования одного экр
   assertSite(usage, "routes", routeSource, 'createFileRoute("/")');
 });
 
-test("все 27 возможностей каталога найдены через analyze с точными позициями", context => {
+test("все возможности каталога найдены через analyze с точными позициями", context => {
   const root = project(context);
   const first = analyzeScreens(context, root, batch1, { "src/routes/index.ts": routeSource }, { translations: undefined });
   assertSite(first.usage, "Input", batch1["010-input.tsx"], "<Input");
@@ -153,6 +154,9 @@ test("все 27 возможностей каталога найдены чер�
   assertSite(first.usage, "useBackHandler", batch1["100-back.tsx"], "useBackHandler(");
   assertSite(first.usage, "useRouteParams", batch1["110-params.tsx"], "useRouteParams(");
   assertSite(first.usage, "useRouteContext", batch1["120-context.tsx"], "useRouteContext(");
+  for (const hook of ["usePlatform", "useTvMode", "useWindowClass", "setTvMode"] as const) {
+    assertSite(first.usage, hook, batch1["140-platform.tsx"], `${hook}(`);
+  }
   assertSite(first.usage, "focus", batch1["130-focus.tsx"], "<FocusGroup");
   assertSite(first.usage, "routes", routeSource, 'createFileRoute("/")');
   clearScreens(root);

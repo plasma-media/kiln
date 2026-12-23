@@ -30,7 +30,7 @@ val compilerSources = files(
     fileTree("../../spec") { include("css/catalog.json", "css/dialect.json", "css/tokens-v2.json", "diagnostics.json") },
     fileTree("../../core") { include("ir/**", "style/**", "logic/**", "parse/**", "target/**", "api/*.d.ts", "package.json") },
     fileTree("../../cli") { include("bin/**", "src/**", "package.json") },
-    fileTree("../../targets") { include("compose/emit/**", "compose/index.ts", "compose/check.ts", "compose/package.json", "web/emit/**", "web/index.ts", "web/package.json") },
+    fileTree("../../targets") { include("compose/emit/**", "compose/index.ts", "compose/check.ts", "compose/platforms.d.ts", "web/platforms.d.ts", "compose/package.json", "web/emit/**", "web/index.ts", "web/package.json") },
 )
 
 kiln {

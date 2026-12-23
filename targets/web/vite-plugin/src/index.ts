@@ -15,6 +15,8 @@ function contains(root: string, file: string) {
 interface KilnOptions {
   config: string;
   out?: string;
+  /** "web" (по умолчанию), "tizen" или "webos": значение `usePlatform()`. */
+  platform?: string;
 }
 
 export function kiln(options: KilnOptions): Plugin {
@@ -31,6 +33,7 @@ export function kiln(options: KilnOptions): Plugin {
   function build() {
     const execution = spawnSync(process.execPath, [
       cliBin, "build", "--config", config, "--target", "dom", "--out", out,
+      ...(options.platform === undefined ? [] : ["--platform", options.platform]),
     ], { encoding: "utf8" });
     if (execution.error || execution.status !== 0) {
       throw new Error(execution.stderr?.trim() || execution.error?.message || `Kiln stopped: ${execution.signal}`);

@@ -81,6 +81,7 @@ const COMPOSABLE_ONLY_CALLS = new Set([
   "rememberQueryClient", "rememberQuery", "rememberInfiniteQuery",
   "kilnUi_useQuery", "kilnUi_useInfiniteQuery", "kilnUi_useNavigate", "kilnUi_useGoBack",
   "kilnUi_useBackHandler", "kilnUi_useRouteParams", "kilnUi_useRouteContext",
+  "kilnUi_useTvMode", "kilnUi_useWindowClass",
   "kilnIsFocusVisible", "rememberKilnViewport", "rememberKilnTimers", "rememberKilnFontFamily",
   "rememberKilnFloatTransition", "kilnUiOwner", "kilnUi_createSignal", "kilnUi_createMemo",
   "kilnUi_createEffect", "kilnUiAsyncHandler",
@@ -105,6 +106,38 @@ function needsComposableEvaluation(expr: LogicExpr): boolean {
   };
   walk(expr);
   return found;
+}
+
+/** Whether evaluating an expression in composition reads one of the accessors; handlers do not. */
+function readsDuringComposition(value: unknown, ids: ReadonlySet<number>): boolean {
+  if (!value || typeof value !== "object") return false;
+  const node = value as Record<string, unknown>;
+  if (node.kind === "arrowFn") return false;
+  if (node.kind === "ident") return ids.has(node.symbolId as number);
+  return Object.values(node).some(item => readsDuringComposition(item, ids));
+}
+
+function windowAccessors(setup: UiComponent["setup"]): Set<number> {
+  const ids = new Set<number>();
+  for (const stmt of setup) {
+    if (stmt.kind !== "varDecl" || stmt.init.kind !== "call" || stmt.init.callee.kind !== "ident") continue;
+    const name = stmt.init.callee.name;
+    // A memo is a `() -> value`: its body reads, so the reader of the memo depends on the window.
+    const memoBody = name === "kilnUi_createMemo" && stmt.init.args[0]?.kind === "arrowFn" ? stmt.init.args[0].body : undefined;
+    if (name === "kilnUi_useTvMode" || name === "kilnUi_useWindowClass" ||
+        memoBody && readsDuringComposition(memoBody, ids)) ids.add(stmt.symbolId);
+  }
+  return ids;
+}
+
+/** The expressions which a primitive or a text evaluates itself; child elements answer for their own. */
+function elementReads(node: UiNode, ids: ReadonlySet<number>): boolean {
+  if (node.kind === "value") return readsDuringComposition(node.expression, ids);
+  if (node.kind !== "tag" || node.category !== "primitive") return false;
+  return Object.values(node.attributes).some(value =>
+    value.kind === "value" ? readsDuringComposition(value.expression, ids)
+      : value.kind === "classes" && value.entries.some(entry => readsDuringComposition(entry.test, ids))) ||
+    node.children.some(child => child.kind === "value" && readsDuringComposition(child.expression, ids));
 }
 
 interface ComponentRootMeta {
@@ -928,6 +961,8 @@ export function emitComposeUi(
   let mediaReduced: string | undefined;
   /** The component being emitted. */
   let emitting = module.components[0];
+  /** KILN-21: accessors of `useTvMode`/`useWindowClass` in it, and the memos over them. */
+  let windowReaders = new Set<number>();
     const spacing: Spacing = new Map();
 
   const render: KotlinFragments["render"] = writer => {
@@ -1489,6 +1524,18 @@ export function emitComposeUi(
      * Emits a UiNode directly as stock Jetpack Compose code (`Unit`), preserving parent layout scope.
      */
     function emitNode(node: UiNode, indent: string, parentCtx: Ctx, opts: PrimitiveOpts = {}) {
+      // The containers are inline: without a scope of its own, a new mode or window class read by
+      // one element would recompose the whole component.
+      if (windowReaders.size && elementReads(node, windowReaders)) {
+        line(indent, "KilnScope {", node.span);
+        emitUnscoped(node, indent + "    ", parentCtx, opts);
+        line(indent, "}");
+        return;
+      }
+      emitUnscoped(node, indent, parentCtx, opts);
+    }
+
+    function emitUnscoped(node: UiNode, indent: string, parentCtx: Ctx, opts: PrimitiveOpts) {
       if (node.kind === "fragment") {
         for (const ch of node.children) emitNode(ch, indent, parentCtx);
         return;
@@ -3250,6 +3297,7 @@ export function emitComposeUi(
       }
       runSetup(component.setup, "    ");
       emitting = component;
+      windowReaders = windowAccessors(component.setup);
       emitNode(component.body, "    ", defaultRootContext(), {
         isComponentRoot: true,
         needsParent: meta.needsParent,
