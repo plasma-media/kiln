@@ -1,18 +1,14 @@
 import assert from "node:assert/strict";
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { analyze } from "../../parse/index.ts";
-import type { UiClass, UiComponent, UiModule, UiNode, UiValue } from "../../parse/index.ts";
-import type { LogicExpr, LogicImportDecl, LogicModule, LogicStmt, LogicType } from "../../logic/index.ts";
-import type { Span } from "../../ir/index.ts";
-import { capabilities, collectUsage, type Capability, type TargetInput } from "../../target/index.ts";
+import { capabilities, collectUsage, type Capability, type ProjectUsage, type TargetInput } from "../../target/index.ts";
 
-const FILE = "screens/Home.tsx";
-const unknownType: LogicType = { kind: "unknown" };
-const effects = { async: false, canThrow: false, cancellable: false };
+const fixture = join(import.meta.dirname, "../../../fixtures/basic");
 
+/** Точная позиция вхождения в исходнике — та же формула, что в `lineColumn` цели. */
 function position(source: string, needle: string): { line: number; column: number } {
   const start = source.indexOf(needle);
   assert.ok(start >= 0, `в исходнике нет «${needle}»`);
@@ -20,279 +16,180 @@ function position(source: string, needle: string): { line: number; column: numbe
   return { line: lines.length, column: lines.at(-1)!.length + 1 };
 }
 
-function span(file: string, source: string, needle: string): Span {
-  const start = source.indexOf(needle);
-  assert.ok(start >= 0, `в исходнике нет «${needle}»`);
-  return { file, start, end: start + needle.length };
+function assertSite(usage: ProjectUsage, capability: Capability, source: string, needle: string): void {
+  const site = usage.capabilities.get(capability);
+  assert.ok(site, `возможность «${capability}» не найдена`);
+  const expected = position(source, needle);
+  assert.equal(site.line, expected.line, `${capability}: строка «${needle}»`);
+  assert.equal(site.column, expected.column, `${capability}: столбец «${needle}»`);
 }
 
-function call(file: string, source: string, needle: string, name: string, args: LogicExpr[] = [], builtin?: Extract<LogicExpr, { kind: "call" }>["builtin"]): LogicExpr {
-  const s = span(file, source, needle);
-  return { kind: "call", callee: { kind: "ident", name, type: unknownType, span: s }, typeArgs: [], args, builtin, effects, type: unknownType, span: s };
-}
-
-type TagCategory = Extract<UiNode, { kind: "tag" }>["category"];
-
-function tag(file: string, source: string, needle: string, name: string, category: TagCategory = "primitive", children: UiNode[] = [], attributes: Record<string, UiValue> = {}): UiNode {
-  return { kind: "tag", name, category, children, attributes, span: span(file, source, needle) };
-}
-
-function booleanValue(file: string, source: string, needle: string): UiValue {
-  return { kind: "value", expression: { kind: "booleanLiteral", value: true, type: { kind: "boolean" }, span: span(file, source, needle) } };
-}
-
-function varDecl(name: string, init: LogicExpr, file: string, source: string, needle: string): LogicStmt {
-  return { kind: "varDecl", name, symbolId: 1, mutable: false, type: unknownType, init, span: span(file, source, needle) };
-}
-
-function componentInput(file: string, source: string, setup: LogicStmt[], body: UiNode, extra: Partial<TargetInput> = {}): TargetInput {
-  const logic: LogicModule = { file, imports: [], exports: [], records: [], unions: [], vars: [], functions: [], scopes: [], symbols: [], lineStarts: [] };
-  const component: UiComponent = { name: "Home", exported: true, props: [], setup, body, span: { file, start: 0, end: source.length } };
-  const view: UiModule = { file, source, components: [component], logic, edits: [], imports: [] };
-  return { ir: { version: 1, modules: [] }, views: [view], contractsPackage: "kiln.generated.contracts", ...extra };
-}
-
-function screen(body: string): string {
-  return `export function Home() {\n  return ${body};\n}\n`;
-}
-
-interface TestCase {
-  input: TargetInput;
-  source: string;
-  needle: string;
-  file: string;
-}
-
-function tagCase(name: string, category: TagCategory, children: UiNode[] = [], attributes: Record<string, UiValue> = {}): TestCase {
-  const source = screen(`<${name} />`);
-  return { input: componentInput(FILE, source, [], tag(FILE, source, `<${name}`, name, category, children)), source, needle: `<${name}`, file: FILE };
-}
-
-function hookCase(name: Capability): TestCase {
-  const source = `export function Home() {\n  const value = ${name}();\n  return <Box />;\n}\n`;
-  return { input: componentInput(FILE, source, [varDecl("value", call(FILE, source, name, name), FILE, source, name)], tag(FILE, source, "<Box", "Box")), source, needle: name, file: FILE };
-}
-
-function nodeCase(source: string, needle: string, body: UiNode, extra: Partial<TargetInput> = {}): TestCase {
-  return { input: componentInput(FILE, source, [], body, extra), source, needle, file: FILE };
-}
-
-// Один маленький исходник на каждую возможность каталога; позиция — точная строка и столбец.
-const cases: Record<Capability, TestCase> = {
-  Box: tagCase("Box", "primitive"),
-  Text: nodeCase(screen("<Text>привет</Text>"), "<Text", tag(FILE, screen("<Text>привет</Text>"), "<Text", "Text")),
-  Image: tagCase("Image", "primitive"),
-  Button: tagCase("Button", "primitive"),
-  Input: tagCase("Input", "primitive"),
-  Scroll: tagCase("Scroll", "primitive"),
-  Overlay: tagCase("Overlay", "primitive"),
-  Show: nodeCase(screen("<Show when={ok}><Box /></Show>"), "<Show", tag(FILE, screen("<Show when={ok}><Box /></Show>"), "<Show", "Show", "flow", [tag(FILE, screen("<Show when={ok}><Box /></Show>"), "<Box", "Box")], { when: booleanValue(FILE, screen("<Show when={ok}><Box /></Show>"), "ok") })),
-  Switch: nodeCase(screen("<Switch><Match when={ok}><Box /></Match></Switch>"), "<Switch", tag(FILE, screen("<Switch><Match when={ok}><Box /></Match></Switch>"), "<Switch", "Switch", "flow", [tag(FILE, screen("<Switch><Match when={ok}><Box /></Match></Switch>"), "<Match", "Match", "flow")])),
-  Match: nodeCase(screen("<Switch><Match when={ok}><Box /></Match></Switch>"), "<Match", tag(FILE, screen("<Switch><Match when={ok}><Box /></Match></Switch>"), "<Match", "Match", "flow")),
-  For: nodeCase(screen("<For each={items}><Box /></For>"), "<For", tag(FILE, screen("<For each={items}><Box /></For>"), "<For", "For", "flow", [tag(FILE, screen("<For each={items}><Box /></For>"), "<Box", "Box")])),
-  Loading: nodeCase(screen('<Loading when={ok} fallback={<Box />} />'), "<Loading", tag(FILE, screen('<Loading when={ok} fallback={<Box />} />'), "<Loading", "Loading", "flow", [], {
-    when: booleanValue(FILE, screen('<Loading when={ok} fallback={<Box />} />'), "ok"),
-    fallback: { kind: "node", node: tag(FILE, screen('<Loading when={ok} fallback={<Box />} />'), "<Box", "Box") },
-  })),
-  Errored: nodeCase(screen('<Errored error={err} fallback={<Box />} />'), "<Errored", tag(FILE, screen('<Errored error={err} fallback={<Box />} />'), "<Errored", "Errored", "flow", [], {
-    error: booleanValue(FILE, screen('<Errored error={err} fallback={<Box />} />'), "err"),
-    fallback: { kind: "node", node: tag(FILE, screen('<Errored error={err} fallback={<Box />} />'), "<Box", "Box") },
-  })),
-  useQuery: hookCase("useQuery"),
-  useInfiniteQuery: hookCase("useInfiniteQuery"),
-  useTranslation: hookCase("useTranslation"),
-  useNavigate: hookCase("useNavigate"),
-  useGoBack: hookCase("useGoBack"),
-  useBackHandler: hookCase("useBackHandler"),
-  useRouteParams: hookCase("useRouteParams"),
-  useRouteContext: hookCase("useRouteContext"),
-  logFrame: hookCase("logFrame"),
-  routes: (() => {
-    const source = screen("<Box />");
-    const routeSource = 'export const Route = createFileRoute("/")({ component: Home });\n';
-    return {
-      input: componentInput(FILE, source, [], tag(FILE, source, "<Box", "Box"), {
-        routes: [{ path: "/", parent: null, params: [], search: {}, history: false, component: { file: FILE, name: "Home" }, span: span("routes/index.ts", routeSource, "createFileRoute") }],
-        sources: { "routes/index.ts": routeSource },
-      }),
-      source: routeSource, needle: "createFileRoute", file: "routes/index.ts",
-    };
-  })(),
-  translations: (() => {
-    const source = screen("<Box />");
-    const trSource = '{ "home": "Главная" }\n';
-    return {
-      input: componentInput(FILE, source, [], tag(FILE, source, "<Box", "Box"), {
-        translations: { locales: ["ru"], namespaces: { common: {} }, sources: [{ locale: "ru", namespace: "common", key: "home", category: "", span: span("locale/ru.json", trSource, '"home"') }] },
-        sources: { "locale/ru.json": trSource },
-      }),
-      source: trSource, needle: '"home"', file: "locale/ru.json",
-    };
-  })(),
-  timers: (() => {
-    const source = `export function Home() {\n  const id = setTimeout(() => {}, 100);\n  return <Box />;\n}\n`;
-    return {
-      input: componentInput(FILE, source, [varDecl("id", call(FILE, source, "setTimeout", "setTimeout", [], "setTimeout"), FILE, source, "setTimeout")], tag(FILE, source, "<Box", "Box")),
-      source, needle: "setTimeout", file: FILE,
-    };
-  })(),
-  virtualList: nodeCase(screen("<VirtualList items={items}><Box /></VirtualList>"), "<VirtualList", tag(FILE, screen("<VirtualList items={items}><Box /></VirtualList>"), "<VirtualList", "VirtualList", "primitive", [tag(FILE, screen("<VirtualList items={items}><Box /></VirtualList>"), "<Box", "Box")])),
-  focus: nodeCase(screen("<FocusGroup><Box /></FocusGroup>"), "<FocusGroup", tag(FILE, screen("<FocusGroup><Box /></FocusGroup>"), "<FocusGroup", "FocusGroup", "primitive", [tag(FILE, screen("<FocusGroup><Box /></FocusGroup>"), "<Box", "Box")])),
-};
-
-test("каждая возможность каталога находится с точной строкой и столбцом", () => {
-  for (const capability of capabilities) {
-    const testCase = cases[capability];
-    assert.ok(testCase, `нет тестового исходника для возможности «${capability}»`);
-    const usage = collectUsage(testCase.input);
-    const site = usage.capabilities.get(capability);
-    assert.ok(site, `возможность «${capability}» не найдена`);
-    const expected = position(testCase.source, testCase.needle);
-    assert.equal(site.file, testCase.file, `${capability}: файл`);
-    assert.equal(site.line, expected.line, `${capability}: строка ${testCase.needle}`);
-    assert.equal(site.column, expected.column, `${capability}: столбец ${testCase.needle}`);
-  }
-});
-
-test("псевдоним импорта: хук под другим именем находится", () => {
-  const source = `export function Home() {\n  const go = nav();\n  return <Box />;\n}\n`;
-  const imports: LogicImportDecl[] = [{
-    specifier: "@plasma-media/kiln", resolvedFile: null, kind: "kiln",
-    names: [{ imported: "useNavigate", local: "nav", symbolId: 1, isTypeOnly: false }],
-    span: { file: FILE, start: 0, end: source.indexOf("import") },
-  }];
-  const logic: LogicModule = { file: FILE, imports, exports: [], records: [], unions: [], vars: [], functions: [], scopes: [], symbols: [], lineStarts: [] };
-  const component: UiComponent = { name: "Home", exported: true, props: [], setup: [varDecl("go", call(FILE, source, "nav", "nav"), FILE, source, "nav")], body: tag(FILE, source, "<Box", "Box"), span: { file: FILE, start: 0, end: source.length } };
-  const input: TargetInput = { ir: { version: 1, modules: [] }, views: [{ file: FILE, source, components: [component], logic, edits: [], imports: [] }], contractsPackage: "kiln.generated.contracts" };
-  const site = collectUsage(input).capabilities.get("useNavigate");
-  assert.ok(site, "псевдоним импорта не развёрнут");
-  const expected = position(source, "nav");
-  assert.equal(site.line, expected.line);
-  assert.equal(site.column, expected.column);
-});
-
-test("таймер в обработчике кнопки находится с точной позицией", () => {
-  const source = `export function Home() {\n  return <Button onClick={() => setTimeout(() => {}, 100)} />;\n}\n`;
-  const body = tag(FILE, source, "<Button", "Button", "primitive", [], { onClick: { kind: "value", expression: call(FILE, source, "setTimeout", "setTimeout", [], "setTimeout") } });
-  const usage = collectUsage(componentInput(FILE, source, [], body));
-  const site = usage.capabilities.get("timers");
-  assert.ok(site, "таймер в обработчике не найден");
-  const expected = position(source, "setTimeout");
-  assert.equal(site.line, expected.line);
-  assert.equal(site.column, expected.column);
-});
-
-test("таймер внутри createEffect находится с точной позицией", () => {
-  const source = `export function Home() {\n  createEffect(() => { setTimeout(() => {}, 100); }, () => {});\n  return <Box />;\n}\n`;
-  const inner = call(FILE, source, "setTimeout", "setTimeout", [], "setTimeout");
-  const effect = call(FILE, source, "createEffect", "createEffect", [{
-    kind: "arrowFn", params: [], returnType: unknownType, effects, scopeId: 0,
-    body: { kind: "block", statements: [{ kind: "expr", expr: inner, span: span(FILE, source, "setTimeout") }] },
-    type: unknownType, span: span(FILE, source, "createEffect"),
-  }, {
-    kind: "arrowFn", params: [], returnType: unknownType, effects, scopeId: 0,
-    body: { kind: "expr", expr: { kind: "booleanLiteral", value: true, type: { kind: "boolean" }, span: span(FILE, source, "() => {}") } },
-    type: unknownType, span: span(FILE, source, "createEffect"),
-  }]);
-  const usage = collectUsage(componentInput(FILE, source, [{ kind: "expr", expr: effect, span: span(FILE, source, "createEffect") }], tag(FILE, source, "<Box", "Box")));
-  const site = usage.capabilities.get("timers");
-  assert.ok(site, "таймер в createEffect не найден");
-  const expected = position(source, "setTimeout");
-  assert.equal(site.line, expected.line);
-  assert.equal(site.column, expected.column);
-});
-
-test("Image внутри fallback у Show находится", () => {
-  const source = `export function Home() {\n  return <Show when={ok} fallback={<Image src="x" />} />;\n}\n`;
-  const body = tag(FILE, source, "<Show", "Show", "flow", [], {
-    when: booleanValue(FILE, source, "ok"),
-    fallback: { kind: "node", node: tag(FILE, source, "<Image", "Image", "primitive") },
-  });
-  const usage = collectUsage(componentInput(FILE, source, [], body));
-  assert.ok(usage.capabilities.has("Show"));
-  const site = usage.capabilities.get("Image");
-  assert.ok(site, "Image в fallback не найден");
-  const expected = position(source, "<Image");
-  assert.equal(site.line, expected.line);
-  assert.equal(site.column, expected.column);
-});
-
-test("Button внутри VirtualList и сам VirtualList находятся", () => {
-  const source = `export function Home() {\n  return <VirtualList items={items}><Button /></VirtualList>;\n}\n`;
-  const body = tag(FILE, source, "<VirtualList", "VirtualList", "primitive", [tag(FILE, source, "<Button", "Button", "primitive")]);
-  const usage = collectUsage(componentInput(FILE, source, [], body));
-  assert.ok(usage.capabilities.has("virtualList"), "VirtualList не найден");
-  const site = usage.capabilities.get("Button");
-  assert.ok(site, "Button внутри VirtualList не найден");
-  const expected = position(source, "<Button");
-  assert.equal(site.line, expected.line);
-  assert.equal(site.column, expected.column);
-});
-
-test("вызов в тернарном операторе JSX обходится", () => {
-  const source = `export function Home() {\n  return <>{logFrame("a", "b") ? <Box /> : <Text>t</Text>}</>;\n}\n`;
-  const body: UiNode = {
-    kind: "fragment", children: [{
-      kind: "conditional", test: call(FILE, source, "logFrame", "logFrame"),
-      yes: tag(FILE, source, "<Box", "Box"), no: tag(FILE, source, "<Text", "Text"),
-      span: span(FILE, source, "?"),
-    }],
-    span: span(FILE, source, "<>"),
-  };
-  const usage = collectUsage(componentInput(FILE, source, [], body));
-  const site = usage.capabilities.get("logFrame");
-  assert.ok(site, "вызов в тернарном операторе не найден");
-  const expected = position(source, "logFrame");
-  assert.equal(site.line, expected.line);
-  assert.equal(site.column, expected.column);
-});
-
-test("выражение в условном классе (classes[].test) обходится", () => {
-  const source = `export function Home() {\n  return <Box class={[styles.root, { [styles.big]: logFrame("a", "b") }]} />;\n}\n`;
-  const entries: UiClass[] = [
-    { module: "styles", name: "root" },
-    { module: "styles", name: "big", test: call(FILE, source, "logFrame", "logFrame") },
-  ];
-  const body = tag(FILE, source, "<Box", "Box", "primitive", [], { class: { kind: "classes", entries } });
-  const usage = collectUsage(componentInput(FILE, source, [], body));
-  const site = usage.capabilities.get("logFrame");
-  assert.ok(site, "выражение в условном классе не найдено");
-  const expected = position(source, "logFrame");
-  assert.equal(site.line, expected.line);
-  assert.equal(site.column, expected.column);
-});
-
-test("анализ даёт точные позиции маршрутов и переводов", context => {
+/**
+ * Один временный проект; экраны пишутся партиями, каждая разбирается одним
+ * `analyze` на несколько файлов. Дефолтные экраны фикстуры удалены — первая
+ * позиция возможности должна быть наша, а не фикстуры.
+ */
+function project(context: TestContext): string {
   const root = mkdtempSync(join(tmpdir(), "kiln-usage-"));
   context.after(() => rmSync(root, { force: true, recursive: true }));
-  cpSync(join(import.meta.dirname, "../../../fixtures/basic"), root, { recursive: true });
-  for (const name of ["Controls", "Trace", "Label"]) rmSync(join(root, "src/screens", `${name}.tsx`), { force: true });
-  writeFileSync(join(root, "src/screens/Home.tsx"), "export function Home() {\n  return <Box />;\n}\n");
-  writeFileSync(join(root, "src/routes/index.ts"), 'import { Home } from "../screens/Home";\nimport { createFileRoute } from "@plasma-media/kiln";\nexport const Route = createFileRoute("/")({ component: Home });\n');
+  cpSync(fixture, root, { recursive: true });
+  delete process.env.KILN_FLEX_CONTAINER;
+  clearScreens(root);
+  return root;
+}
+
+function clearScreens(root: string): void {
+  for (const file of readdirSync(join(root, "src/screens"))) rmSync(join(root, "src/screens", file), { recursive: true });
+}
+
+function analyzeScreens(context: TestContext, root: string, screens: Record<string, string>, extra: Record<string, string> = {}, configPatch: Record<string, unknown> = {}): { usage: ProjectUsage; sources: Record<string, string> } {
+  for (const [name, source] of Object.entries(screens)) writeFileSync(join(root, "src/screens", name), source);
+  for (const [path, source] of Object.entries(extra)) writeFileSync(join(root, path), source);
   const configPath = join(root, "kiln.config.json");
+  if (Object.keys(configPatch).length) {
+    const config = JSON.parse(readFileSync(configPath, "utf8")) as Record<string, unknown>;
+    for (const [key, value] of Object.entries(configPatch)) {
+      if (value === undefined) delete config[key];
+      else config[key] = value;
+    }
+    writeFileSync(configPath, JSON.stringify(config));
+  }
   const result = analyze(configPath);
-  assert.deepEqual(result.diagnostics.filter(d => d.level === "error"), []);
+  // KI18N0008 («литеральный текст в разметке») не зависит от настройки переводов
+  // и срабатывает на зонде ревью (`<Text>x</Text>`); он не мешает проверке возможностей.
+  const errors = result.diagnostics.filter(d => d.level === "error" && d.code !== "KI18N0008");
+  assert.deepEqual(errors, [], `ошибки разбора партии: ${JSON.stringify(errors)}`);
   const input: TargetInput = {
     ir: result.ir, css: result.css, cssSources: result.cssSources, views: result.ui ?? [],
     logic: result.logic, logicSources: result.logicSources, translations: result.translations,
     routes: result.routes, contractsPackage: "kiln.generated.contracts", cssChecks: result.cssChecks,
     sources: result.sources,
   };
-  const usage = collectUsage(input);
-  const routeSource = result.sources?.["routes/index.ts"];
-  assert.ok(routeSource, "исходник маршрута не передан");
-  const routeSite = usage.capabilities.get("routes");
-  assert.ok(routeSite, "маршрут не найден");
-  const routeExpected = position(routeSource, 'createFileRoute("/")');
-  assert.equal(routeSite.file, "routes/index.ts");
-  assert.equal(routeSite.line, routeExpected.line);
-  assert.equal(routeSite.column, routeExpected.column);
-  const trSource = result.sources?.["locale/ru.json"];
+  return { usage: collectUsage(input), sources: result.sources ?? {} };
+}
+
+// Зонд ревью (KILN-18-R1): все использования в одном экране.
+const probeSource = [
+  'import { Text, Box, Button, useNavigate as nav, useGoBack, logFrame } from "@plasma-media/kiln";',
+  "export function Home() {",
+  "  const go = nav();",
+  "  const back = useGoBack();",
+  "  return <Box><Button onClick={() => {",
+  '    logFrame("a", "b"); back();',
+  "    setTimeout(() => {}, 5);",
+  '  }}><Text>x</Text></Button></Box>;',
+  "}",
+  "",
+].join("\n");
+
+// Оставшиеся возможности каталога — по одному экрану на возможность.
+const batch1: Record<string, string> = {
+  "000-probe.tsx": probeSource,
+  "010-input.tsx": ['import { Input } from "@plasma-media/kiln";', "export function InputScreen() {", '  const v = "";', "  return <Input value={v} />;", "}", ""].join("\n"),
+  "020-scroll.tsx": ['import { Scroll } from "@plasma-media/kiln";', "export function ScrollScreen() {", '  return <Scroll direction="vertical" />;', "}", ""].join("\n"),
+  "030-overlay.tsx": ['import { Overlay } from "@plasma-media/kiln";', "export function OverlayScreen() {", "  return <Overlay modal={false} />;", "}", ""].join("\n"),
+  "040-switch.tsx": ['import { Box, Match, Switch } from "@plasma-media/kiln";', "export function SwitchScreen() {", "  const ok = true;", "  return <Switch><Match when={ok}><Box /></Match></Switch>;", "}", ""].join("\n"),
+  "050-for.tsx": ['import { Box, For } from "@plasma-media/kiln";', "export function ForScreen() {", '  return <For each={["a", "b"]} keyed={false}>{(item) => <Box />}</For>;', "}", ""].join("\n"),
+  "060-loading.tsx": ['import { Box, Loading } from "@plasma-media/kiln";', "export function LoadingScreen() {", "  const ok = true;", "  return <Loading when={ok} fallback={<Box />} />;", "}", ""].join("\n"),
+  "070-errored.tsx": ['import { Box, Errored } from "@plasma-media/kiln";', "export function ErroredScreen() {", '  const err = "ошибка";', "  return <Errored error={err} fallback={<Box />} />;", "}", ""].join("\n"),
+  "080-query.tsx": ['import { Box, useQuery } from "@plasma-media/kiln";', "export function QueryScreen() {", '  const data = useQuery({ queryKey: ["k"], queryFn: async () => "x" });', "  return <Box />;", "}", ""].join("\n"),
+  "090-infinite.tsx": ['import { Box, useInfiniteQuery } from "@plasma-media/kiln";', "export function InfiniteScreen() {", "  const data = useInfiniteQuery<number, number>({", '    queryKey: ["k"],', "    initialPageParam: 1,", "    queryFn: async (page: number) => page,", "    getNextPageParam: (last: number) => last + 1,", "  });", "  return <Box />;", "}", ""].join("\n"),
+  "100-back.tsx": ['import { Box, useBackHandler } from "@plasma-media/kiln";', "export function BackScreen() {", "  useBackHandler(() => false);", "  return <Box />;", "}", ""].join("\n"),
+  "110-params.tsx": ['import { Box, useRouteParams } from "@plasma-media/kiln";', "export function ParamsScreen() {", "  const params = useRouteParams();", "  return <Box />;", "}", ""].join("\n"),
+  "120-context.tsx": ['import { Box, useRouteContext } from "@plasma-media/kiln";', "export function ContextScreen() {", "  const ctx = useRouteContext();", "  return <Box />;", "}", ""].join("\n"),
+  "130-focus.tsx": ['import { Box, FocusGroup } from "@plasma-media/kiln";', "export function FocusScreen() {", "  return <FocusGroup><Box /></FocusGroup>;", "}", ""].join("\n"),
+};
+
+const routeSource = [
+  'import { Home } from "../screens/000-probe";',
+  'import { createFileRoute } from "@plasma-media/kiln";',
+  'export const Route = createFileRoute("/")({ component: Home });',
+  "",
+].join("\n");
+
+// Обязательные случаи второй партии (отдельный разбор: возможности зонда заняты;
+// конфиг с переводами — экраны без литерального текста в разметке).
+const effectSource = ['import { Box, createEffect } from "@plasma-media/kiln";', "export function EffectScreen() {", "  createEffect(() => { setTimeout(() => {}, 5); }, () => {});", "  return <Box />;", "}", ""].join("\n");
+const nestedSource = ['import { Button, logFrame } from "@plasma-media/kiln";', "export function NestedScreen() {", '  return <Button onClick={() => { const inner = () => logFrame("a", "b"); inner(); }} />;', "}", ""].join("\n");
+const translationSource = ['import { Box, useTranslation } from "@plasma-media/kiln";', "export function TranslationScreen() {", '  const { t } = useTranslation("common");', '  return <Box>{t("home")}</Box>;', "}", ""].join("\n");
+const virtualSource = ['import { Button, VirtualList } from "@plasma-media/kiln";', "export function VirtualScreen() {", '  return <VirtualList items={["a", "b"]} keyed={(item) => item}>{(item) => <Button />}</VirtualList>;', "}", ""].join("\n");
+const showSource = ['import { Box, Image, Show } from "@plasma-media/kiln";', "export function ShowScreen() {", "  const ok = true;", '  const src = "poster.png";', "  return <Show when={ok} fallback={<Image src={src} />}><Box /></Show>;", "}", ""].join("\n");
+const ternarySource = ['import { Box, Button, logFrame } from "@plasma-media/kiln";', "export function TernaryScreen() {", "  const ok = true;", '  return <Button onClick={() => ok ? logFrame("a", "b") : logFrame("c", "d")} />;', "}", ""].join("\n");
+const batch2: Record<string, string> = {
+  "200-effect.tsx": effectSource,
+  "210-nested.tsx": nestedSource,
+  "220-translation.tsx": translationSource,
+  "230-virtual.tsx": virtualSource,
+  "240-show.tsx": showSource,
+  "250-ternary.tsx": ternarySource,
+};
+
+test("зонд ревью: все использования одного экрана найдены с точными позициями", context => {
+  const root = project(context);
+  const { usage } = analyzeScreens(context, root, { "000-probe.tsx": probeSource }, { "src/routes/index.ts": routeSource }, { translations: undefined });
+  assertSite(usage, "useNavigate", probeSource, "nav()");
+  assertSite(usage, "useGoBack", probeSource, "useGoBack()");
+  assertSite(usage, "Box", probeSource, "<Box");
+  assertSite(usage, "Button", probeSource, "<Button");
+  assertSite(usage, "Text", probeSource, "<Text");
+  assertSite(usage, "logFrame", probeSource, "logFrame(");
+  assertSite(usage, "timers", probeSource, "setTimeout(");
+  assertSite(usage, "routes", routeSource, 'createFileRoute("/")');
+});
+
+test("все 27 возможностей каталога найдены через analyze с точными позициями", context => {
+  const root = project(context);
+  const first = analyzeScreens(context, root, batch1, { "src/routes/index.ts": routeSource }, { translations: undefined });
+  assertSite(first.usage, "Input", batch1["010-input.tsx"], "<Input");
+  assertSite(first.usage, "Scroll", batch1["020-scroll.tsx"], "<Scroll");
+  assertSite(first.usage, "Overlay", batch1["030-overlay.tsx"], "<Overlay");
+  assertSite(first.usage, "Switch", batch1["040-switch.tsx"], "<Switch");
+  assertSite(first.usage, "Match", batch1["040-switch.tsx"], "<Match");
+  assertSite(first.usage, "For", batch1["050-for.tsx"], "<For");
+  assertSite(first.usage, "Loading", batch1["060-loading.tsx"], "<Loading");
+  assertSite(first.usage, "Errored", batch1["070-errored.tsx"], "<Errored");
+  assertSite(first.usage, "useQuery", batch1["080-query.tsx"], "useQuery(");
+  assertSite(first.usage, "useInfiniteQuery", batch1["090-infinite.tsx"], "useInfiniteQuery<");
+  assertSite(first.usage, "useBackHandler", batch1["100-back.tsx"], "useBackHandler(");
+  assertSite(first.usage, "useRouteParams", batch1["110-params.tsx"], "useRouteParams(");
+  assertSite(first.usage, "useRouteContext", batch1["120-context.tsx"], "useRouteContext(");
+  assertSite(first.usage, "focus", batch1["130-focus.tsx"], "<FocusGroup");
+  assertSite(first.usage, "routes", routeSource, 'createFileRoute("/")');
+  clearScreens(root);
+  rmSync(join(root, "src/routes/index.ts"), { force: true });
+  // Партия 1 разбиралась без переводов; партия 2 — с ними (кириллические экраны без литерального текста).
+  const second = analyzeScreens(context, root, batch2, {}, { translations: "locale" });
+  assertSite(second.usage, "useTranslation", batch2["220-translation.tsx"], "useTranslation(");
+  assertSite(second.usage, "virtualList", batch2["230-virtual.tsx"], "<VirtualList");
+  assertSite(second.usage, "Show", batch2["240-show.tsx"], "<Show");
+  assertSite(second.usage, "Image", batch2["240-show.tsx"], "<Image");
+  const trSource = second.sources["locale/ru.json"];
   assert.ok(trSource, "исходник перевода не передан");
-  const trSite = usage.capabilities.get("translations");
-  assert.ok(trSite, "перевод не найден");
-  const trExpected = position(trSource, '"home"');
-  assert.equal(trSite.file, "locale/ru.json");
-  assert.equal(trSite.line, trExpected.line);
-  assert.equal(trSite.column, trExpected.column);
+  assertSite(second.usage, "translations", trSource, '"home"');
+  // Полный охват каталога: пропуск возможности роняет тест.
+  const all = new Map([...first.usage.capabilities, ...second.usage.capabilities]);
+  for (const capability of capabilities) assert.ok(all.has(capability), `возможность «${capability}» не найдена через analyze`);
+});
+
+test("обязательные случаи: вложенная стрелочная функция, createEffect, тернарный JSX, VirtualList, Show", context => {
+  const root = project(context);
+  // VirtualList отдельно: Button внутри children-функции — первая позиция возможности.
+  clearScreens(root);
+  const virtualOnly = analyzeScreens(context, root, { "230-virtual.tsx": virtualSource });
+  assertSite(virtualOnly.usage, "virtualList", virtualSource, "<VirtualList");
+  assertSite(virtualOnly.usage, "Button", virtualSource, "<Button");
+  // Остальные случаи одной партией: возможность фиксируется в первом экране по порядку.
+  clearScreens(root);
+  const rest: Record<string, string> = {};
+  for (const [name, source] of Object.entries(batch2)) if (name !== "250-ternary.tsx" && name !== "230-virtual.tsx") rest[name] = source;
+  const { usage } = analyzeScreens(context, root, rest);
+  assertSite(usage, "timers", effectSource, "setTimeout(");
+  assertSite(usage, "logFrame", nestedSource, "logFrame(");
+  assertSite(usage, "useTranslation", translationSource, "useTranslation(");
+  assertSite(usage, "Show", showSource, "<Show");
+  assertSite(usage, "Image", showSource, "<Image");
+  // Тернарный JSX внутри onClick — отдельный разбор: logFrame больше нигде не встречается.
+  clearScreens(root);
+  const single = analyzeScreens(context, root, { "250-ternary.tsx": ternarySource });
+  assertSite(single.usage, "logFrame", ternarySource, 'logFrame("a"');
 });

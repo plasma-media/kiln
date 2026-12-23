@@ -116,16 +116,16 @@ function walkNode(node: UiNode, source: string | undefined, record: (capability:
     if (capability) record(capability, { ...lineColumn(source, node.span.start), file: node.span.file, span: node.span });
     node.children.forEach(child => walkNode(child, source, record, visit));
     for (const value of Object.values(node.attributes)) {
-      if (value.kind === "value") visit(value.expression);
-      else if (value.kind === "classes") value.entries.forEach(entry => { if (entry.test) visit(entry.test); });
+      if (value.kind === "value") walkExpr(value.expression, visit);
+      else if (value.kind === "classes") value.entries.forEach(entry => { if (entry.test) walkExpr(entry.test, visit); });
       else if (value.kind === "node") walkNode(value.node, source, record, visit);
     }
   } else if (node.kind === "fragment") {
     node.children.forEach(child => walkNode(child, source, record, visit));
   } else if (node.kind === "value") {
-    visit(node.expression);
+    walkExpr(node.expression, visit);
   } else if (node.kind === "conditional") {
-    visit(node.test);
+    walkExpr(node.test, visit);
     walkNode(node.yes, source, record, visit);
     walkNode(node.no, source, record, visit);
   } else if (node.kind === "callback") {

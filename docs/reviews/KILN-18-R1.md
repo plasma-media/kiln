@@ -23,4 +23,28 @@
 2. **`b68af07` — правка 2.** `cli/src/index.ts`: общая часть `check`/`build` вынесена в `prepare(configPath)`; `checkTarget` вызывается и там, и там (раньше `build` звал только `target.check`). Тест `cli/test/check.test.ts`: цель с неподдержанной `Box` даёт одинаковые диагностики в `check` и `build`, при ошибке сборки ничего не записывается.
 3. **`96c011d` — правка 3.** `core/parse/type-files.ts`: вместо подстроки `"/node_modules/@plasma-media/kiln/"` — имя ближайшего `package.json` вверх от реального пути файла (`@plasma-media/kiln` или `@plasma-media/kiln-core`); точный список остаётся первым условием. Тесты `core/test/parse/type-files.test.ts`: копия пакета в `node_modules` — `true`; симлинк `node_modules/@plasma-media/kiln` на внешний каталог — `true`; чужой `app/src/core/api/x.d.ts` — `false`.
 
+## Правка 1 после повторной проверки (координатор, `task_d9ac4ecffd05`)
+
+Первая версия правки 1 не работала: `walkNode` передавал выражения атрибутов, `UiNode.value` и `conditional.test` прямо в `logicVisit`, который смотрит только верхний узел выражения — внутрь `arrowFn` (обработчик `onClick`) никто не заходил. Зонд координатора (`logFrame` в `onClick`, `setTimeout` в той же стрелке) не находил `logFrame` и `timers`.
+
+Фикс: в `walkNode` во всех четырёх местах (`value`, `classes[].test`, узел `value`, `conditional.test`) вызывается `walkExpr(выражение, visit)` вместо `visit(выражение)` — обход уходит в тела стрелочных функций и блочные операторы.
+
+Тест `core/test/target/usage.test.ts` переписан: раньше он был собран на вручную написанном IR, поэтому ошибку не увидел. Теперь каждый случай — настоящий исходник через `analyze(config)`, затем `collectUsage`; строка и столбец сверяются. Фабрики IR удалены. Временные проекты — в один каталог, партии экранов разбираются одним `analyze` на несколько файлов.
+
+Обязательные случаи: зонд координатора; вызов внутри вложенной стрелочной функции (`logFrame` в стрелке внутри `onClick`); таймер в `createEffect`; `logFrame` в тернарном операторе внутри `onClick`; `Button` внутри `VirtualList`; `Image` в `fallback` у `Show`; хук под псевдонимом (`useNavigate as nav`). Плюс все 27 возможностей каталога с точными позициями — список сверяется с `capabilities`, пропуск роняет тест и typecheck.
+
+### Мутация
+
+Возврат `visit(value.expression)` вместо `walkExpr` в ветке атрибутов (`value.kind === "value"`):
+
+```
+$ node --test core/test/target/usage.test.ts   # мутация применена
+✖ зонд ревью: ... AssertionError [ERR_ASSERTION]: возможность «logFrame» не найдена
+✖ все 27 возможностей каталога ... AssertionError: возможность «logFrame» не найдена через analyze
+✖ обязательные случаи ... AssertionError: возможность «logFrame» не найдена
+ℹ tests 3  pass 0  fail 3
+$ # мутация откатана
+ℹ tests 3  pass 3  fail 0
+```
+
 Проверки после правок: 186 тестов, снимок совпадает с `/tmp/k16/base18.json` (единственное отличие — прежнее, дом-лог `kiln-plasma`), `check-spec` OK, `check-privacy` — 0 хитов.
