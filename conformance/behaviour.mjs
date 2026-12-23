@@ -233,6 +233,21 @@ try {
     }
   };
 
+  // An item before the first visible one changes its size: what is on screen keeps its place.
+  cases.anchor = async () => {
+    await show("Row", { items, mode: "auto" });
+    await page.keyboard.press("Shift");
+    await travel(["i10"]);
+    const place = () => page.evaluate(() => document.getElementById("i10").getBoundingClientRect().left);
+    // Without the snap of the browser, which would keep the place by itself.
+    await page.evaluate(() => { document.activeElement.blur(); document.getElementById("c").style.scrollSnapType = "none"; });
+    await page.waitForTimeout(300);
+    const before = await place();
+    await page.evaluate(() => { document.getElementById("i2").style.width = "200px"; });
+    await page.waitForTimeout(300);
+    expect(Math.abs(await place() - before) <= 1, `anchor: ${before} -> ${await place()}`);
+  };
+
   for (const [name, run] of Object.entries(cases)) {
     if (only && name !== only) continue;
     await run();
