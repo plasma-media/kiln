@@ -11910,6 +11910,141 @@
     }
    ]
   },
+  "negative-margin-content-sized": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "row": [
+       0,
+       0,
+       300,
+       100
+      ],
+      "a": [
+       0,
+       0,
+       60,
+       40
+      ],
+      "c": [
+       40,
+       0,
+       100,
+       100
+      ],
+      "f": [
+       40,
+       0,
+       100,
+       40
+      ],
+      "e": [
+       140,
+       0,
+       60,
+       40
+      ]
+     },
+     "hidden": [],
+     "points": [],
+     "pixels": [],
+     "regions": [],
+     "inks": []
+    }
+   ]
+  },
+  "negative-margin-growing": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "row": [
+       0,
+       0,
+       300,
+       100
+      ],
+      "a": [
+       0,
+       0,
+       60,
+       40
+      ],
+      "c": [
+       40,
+       0,
+       200,
+       40
+      ],
+      "e": [
+       240,
+       0,
+       60,
+       40
+      ]
+     },
+     "hidden": [],
+     "points": [],
+     "pixels": [],
+     "regions": [],
+     "inks": []
+    }
+   ]
+  },
+  "negative-margin-shrinking": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "row": [
+       0,
+       0,
+       200,
+       100
+      ],
+      "a": [
+       0,
+       0,
+       73.34,
+       40
+      ],
+      "c": [
+       53.34,
+       0,
+       73.33,
+       40
+      ],
+      "e": [
+       126.67,
+       0,
+       73.33,
+       40
+      ]
+     },
+     "hidden": [],
+     "points": [],
+     "pixels": [],
+     "regions": [],
+     "inks": []
+    }
+   ]
+  },
   "grow-beside-shrinking-items": {
    "originsOnly": [],
    "skipRects": [],

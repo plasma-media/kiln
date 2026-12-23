@@ -698,6 +698,13 @@ export const cases = [
     root: box("row", "row", { children: [text("a", "t"), box("c", "in", { children: [text("p", "s"), text("q", "t")] })] }),
     steps: still, probes: [],
   },
+  // KILN-27: negative margins which were not expressed by the stock containers.
+  overlap("content-sized", ".row { gap: 0 } .c { flex-direction: row; margin-left: -20px } .d { width: 100px; height: 40px; flex-shrink: 0 }",
+    [box("a", ["p", "r"]), box("c", ["c", "g"], { children: [box("f", "d")] }), box("e", ["p", "b"])], []),
+  overlap("growing", ".c { flex: 1; height: 40px; margin-left: -20px }",
+    [box("a", ["p", "r"]), box("c", ["c", "g"]), box("e", ["p", "b"])], []),
+  overlap("shrinking", ".row { width: 200px } .m { flex-shrink: 1 } .c { margin-left: -20px }",
+    [box("a", ["m", "r"]), box("c", ["m", "g", "c"]), box("e", ["m", "b"])], []),
   {
     name: "grow-beside-shrinking-items",
     css: `.row { flex-direction: row; height: 100px } .a { flex: 1; height: 40px } .w { width: 600px; height: 40px } ${red}`,
