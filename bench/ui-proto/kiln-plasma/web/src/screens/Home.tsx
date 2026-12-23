@@ -16,6 +16,7 @@ import {
   untrack,
   useQuery,
   useTranslation,
+  usePlatform,
 } from "@plasma-media/kiln";
 import {
   SKELETON_CARDS,
@@ -34,13 +35,6 @@ import styles from "./Home.module.css";
 
 /** Сколько фокус держится на карточке до раскрытия. */
 const OPEN_DELAY = 1500;
-/**
- * Сколько раскрытая карточка ждёт после ПОСЛЕДНЕЙ смены фокуса, прежде чем сузиться: прокрутка
- * к новой карточке должна закончиться раньше, иначе сужение сдвигает цель на ходу. Прокрутка —
- * `scroll-behavior: smooth`: в Compose 224 мс, в Chromium около 350 мс (скорость задаёт браузер).
- */
-const COLLAPSE_DELAY = 450;
-
 export interface HomeProps {
   baseUrl?: string;
 }
@@ -62,6 +56,11 @@ function PosterCard(props: PosterCardProps) {
   // Проявление постера: сама картинка появляется сразу, переход описывает экран.
   const [loaded, setLoaded] = createSignal(false);
   const [open, setOpen] = createSignal(false);
+  // Сколько раскрытая карточка ждёт после ПОСЛЕДНЕЙ смены фокуса, прежде чем сузиться: прокрутка
+  // к новой карточке должна закончиться раньше, иначе сужение сдвигает цель на ходу. Прокрутка —
+  // `scroll-behavior: smooth`: в Compose 224 мс, в Chromium около 350 мс (скорость задаёт браузер),
+  // отсюда две задержки.
+  const collapseDelay = usePlatform() === "android" ? 300 : 450;
 
   createEffect(() => focused(), (isFocused) => {
     if (!isFocused) return;
@@ -73,7 +72,7 @@ function PosterCard(props: PosterCardProps) {
   // и перезапускает ожидание; возврат фокуса на карточку отменяет закрытие.
   createEffect(() => (open() && !focused() ? props.focusedId : ""), (movedTo) => {
     if (movedTo.length === 0) return;
-    const timer = setTimeout(() => setOpen(false), COLLAPSE_DELAY);
+    const timer = setTimeout(() => setOpen(false), collapseDelay);
     return () => clearTimeout(timer);
   });
 
