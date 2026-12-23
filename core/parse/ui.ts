@@ -69,6 +69,14 @@ const sync = { async: false, canThrow: false, cancellable: false };
 const jsx = (node: ast.Node): node is ast.JsxElement | ast.JsxSelfClosingElement | ast.JsxFragment =>
   ast.isJsxElement(node) || ast.isJsxSelfClosingElement(node) || ast.isJsxFragment(node);
 
+// KILN-19a/2: есть ли в поддереве JSX — для отличения компонента от логического экспорта.
+const hasJsx = (node: ast.Node): boolean => {
+  if (jsx(node)) return true;
+  let found = false;
+  node.forEachChild(child => { if (!found) found = hasJsx(child); });
+  return found;
+};
+
 export function lowerUi(
   program: Program, checker: Checker, input: LogicSourceInput, fileName: (path: string) => string,
   declarations: { name: string; exported: boolean; exportName?: string; declaration: ComponentDecl }[],
@@ -106,6 +114,34 @@ export function lowerUi(
         : undefined;
     if (sym) localComponentSymbols.add(sym.id);
   }
+  // KILN-19a/2: компонент ли символ в другом .tsx-файле (обход исходного файла цели, с кэшем).
+  const componentInFileCache = new Map<string, boolean>();
+  const isComponentInFile = (fileName: string, name: string): boolean => {
+    const key = `${fileName}#${name}`;
+    const cached = componentInFileCache.get(key);
+    if (cached !== undefined) return cached;
+    let result = false;
+    const sf = program.getSourceFile(fileName);
+    if (sf) {
+      for (const stmt of sf.statements) {
+        if (ast.isFunctionDeclaration(stmt) && stmt.name?.text === name) {
+          result = stmt.body !== undefined && hasJsx(stmt.body as unknown as ast.Node);
+          break;
+        }
+        if (ast.isVariableStatement(stmt)) {
+          for (const d of stmt.declarationList.declarations) {
+            if (ast.isIdentifier(d.name) && d.name.text === name && d.initializer && ast.isArrowFunction(d.initializer)) {
+              result = hasJsx(d.initializer.body as unknown as ast.Node);
+              break;
+            }
+          }
+        }
+        if (result) break;
+      }
+    }
+    componentInFileCache.set(key, result);
+    return result;
+  };
   const allowsNullType = (t: Type): boolean => {
     if (t.flags & TypeFlags.Any) return false;
     if (t.flags & TypeFlags.Null) return true;
@@ -529,11 +565,13 @@ export function lowerUi(
       const calleeSym = symbol(node.expression);
       const target = calleeSym?.declarations[0]?.resolve()?.getSourceFile();
       const sameFileComponent = target?.fileName === absoluteFile && calleeSym !== undefined && localComponentSymbols.has(calleeSym.id);
-      // KILN-19a/5: функция верхнего уровня .tsx может вызывать портативный логический экспорт
-      // из другого .tsx (импорт функции); случай «другой .tsx» для неё не блокируем.
-      const crossTsx = target !== undefined && target.fileName.endsWith(".tsx") && target.fileName !== absoluteFile
-        && !lowering.inTopLevelFunction?.();
-      if (target && (sameFileComponent || crossTsx ||
+      // KILN-19a/2: кросс-.tsx вызов — K128 только если цель компонент (вызов компонента как функции).
+      // Портативный логический экспорт (функция/константа верхнего уровня без JSX) разрешён в теле
+      // компонента, обработчике и createMemo; K128 остаётся для компонентов и кода внешнего пакета.
+      const calleeName = ast.isIdentifier(node.expression) ? node.expression.text : undefined;
+      const targetIsComponent = target !== undefined && calleeName !== undefined && isComponentInFile(target.fileName, calleeName);
+      const crossTsxComponent = target !== undefined && target.fileName.endsWith(".tsx") && target.fileName !== absoluteFile && targetIsComponent;
+      if (target && (sameFileComponent || crossTsxComponent ||
           program.isSourceFileFromExternalLibrary(target) && !primitiveDeclaration(target.fileName))) {
         report("K128", node.expression, "Calls across the UI boundary require a portable logic export.");
       }
