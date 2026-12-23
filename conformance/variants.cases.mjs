@@ -139,7 +139,7 @@ export const cases = [
     steps: still,
     probes: [],
   },
-  // Columns which become a `FlexBox`: children without width stretch, or one of them grows.
+  // Columns which become a `KilnFlex`: children without width stretch, or one of them grows.
   ...["start", "center", "end"].map(align => ({
     name: `overflow-stretching-column-in-row-${align}`,
     css: `${bounded} .row { align-items: ${align} } .col { width: auto } .bar { height: 50px; flex-shrink: 0 }
@@ -182,7 +182,7 @@ export const cases = [
     steps: still,
     probes: [["a", 1, 1], ["c", 1, 1]],
   })),
-  // One growing item with a maximum (several are diagnosed, KCSS0014): component, then element.
+  // One growing item with a maximum (several are the flex-limit cases below): component, then element.
   ...[true, false].map(component => ({
     name: `${component ? "component" : "element"}-item-grow-with-max`,
     css: `.row { flex-direction: row; width: 300px; height: 100px } .i { flex: 1; max-width: 90px; flex-direction: column }
@@ -467,7 +467,7 @@ export const cases = [
   overlap("mixed-signs", ".n { margin-left: -20px; margin-right: 10px }", triple(), [["c", 1, 1], ["e", 1, 1]]),
   overlap("gap", ".row { gap: 12px } .n { margin-left: -20px }", triple(), [["c", 1, 1], ["e", 1, 1]]),
   overlap("in-flexbox", ".row { flex-wrap: wrap; align-content: flex-start } .n { margin-left: -20px }", triple(), [["c", 1, 1], ["e", 1, 1]]),
-  // A FlexBox whose content fits: no item shrinks, so the size is still the given one.
+  // A flex container whose content fits: no item shrinks, so the size is still the given one.
   overlap("in-fitting-flexbox", ".row { gap: 10px; justify-content: space-between } .w { width: 100px; height: 40px; margin-left: -20px }",
     [box("a", ["p", "r"]), box("c", ["w", "g"]), box("e", ["p", "b"])], [["c", 1, 1], ["e", 1, 1]]),
   overlap("beside-growing", ".a { flex: 1 } .n { margin-left: -20px }",
@@ -606,7 +606,7 @@ export const cases = [
     steps: still,
     probes: [],
   })),
-  // A flex child needs FlexBox where CSS shares no free space with it: a content-sized column which
+  // A flex child needs a flex container where CSS shares no free space with it: a content-sized column which
   // Compose measures without a bound, and a row which has to shrink the items beside it.
   {
     name: "grow-in-content-sized-column",
