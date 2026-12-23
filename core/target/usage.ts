@@ -1,5 +1,6 @@
 import { capabilities } from "./capabilities.ts";
 import { targetInput } from "./prune.ts";
+import { strictChecks } from "./strict.ts";
 import type { Capability, KilnTarget, TargetInput } from "./index.ts";
 import type { Diagnostic, UiNode } from "../parse/index.ts";
 import type { Span } from "../ir/index.ts";
@@ -229,6 +230,7 @@ export function checkTarget(target: KilnTarget, source: TargetInput, platform: s
     const status = target.cssSupport(property);
     if (typeof status !== "string") issue(property, site, status.unsupported);
   }
+  out.push(...strictChecks(input));
   out.push(...target.check(input));
   return out;
 }

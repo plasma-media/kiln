@@ -191,6 +191,15 @@ export interface ElementState {
 }
 
 /** The CSS rules of one element: its classes and the conditions which can change them. */
+/**
+ * CSS draws positioned elements and stacking contexts above the rest of the flow, in the order of
+ * the document among themselves; only `z-index` of 1 and more goes over them.
+ */
+export const paintsAbove = (s: ResolvedElementStyle) => s.position === "relative" || s.position === "absolute" ||
+  s.zIndex === 0 || s.transform.length > 0 || s.opacity < 1 || s.filters.length > 0 || s.clipPolygon.length > 0 ||
+  Boolean(s.maskImage);
+const raisedZIndex = 0.001;
+
 export class ElementRules {
   readonly axes: VariantAxis[];
   readonly media: MediaCondition[];
@@ -201,6 +210,8 @@ export class ElementRules {
   private readonly tag: string;
   private readonly baseScoped: string[];
   private readonly cache = new Map<string, ElementState>();
+  /** A later sibling would be drawn over this element, though CSS draws it over that sibling. */
+  raised = false;
 
   constructor(
     css: CssIr | undefined,
@@ -264,7 +275,9 @@ export class ElementRules {
       const raw: Record<string, string> = {};
       for (const [name, value] of Object.entries(declarations)) if (name !== maxLinesProperty) raw[name] = value.css;
       const lines = declarations[maxLinesProperty]?.css;
-      found = { declarations, style: resolveDeclarations(raw, this.tag, lines === undefined ? undefined : Number(lines)) };
+      let style = resolveDeclarations(raw, this.tag, lines === undefined ? undefined : Number(lines));
+      if (this.raised && !style.zIndex && paintsAbove(style)) style = { ...style, zIndex: raisedZIndex };
+      found = { declarations, style };
       this.cache.set(key, found);
     }
     return found;

@@ -175,7 +175,6 @@ type Place = typeof places[number];
 /** Properties which change no pixel or are a known gap, with the reason. `*` is every place. */
 const exceptions: Record<string, { places: Place[] | "*"; reason: string }> = {
   outline: { places: "*", reason: "`outline: 0 | none` both remove the outline; Kiln draws none" },
-  "overflow-wrap": { places: "*", reason: "no stock switch: Compose always behaves as `anywhere`, see compose-differences.md (KILN-10c)" },
   "font-family": { places: "*", reason: "the font family comes from LocalKilnFontFamily of the application, not from CSS" },
   "pointer-events": {
     places: "*",

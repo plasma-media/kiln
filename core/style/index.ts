@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { catalog, cssSpecUrls, defaultTheme, diagnostics, dialect, properties } from "./spec.ts";
 import { interpolable, keyword, matches, validBackground } from "./grammar.ts";
 import { display, expand, measurements } from "./normalize.ts";
+import { isInherited } from "./inherit.ts";
 import { cascade, cssIrVersion, motion, presenceState, statePriority, type CssIr, type CssModule,
   type CssValue, type Keyframes, type MediaCondition, type Selector, type StyleRule } from "./model.ts";
 import { position, rangeOf, rules, split, SyntaxErrorAt, tokenize, type Range, type Rule, type Token } from "./syntax.ts";
@@ -10,6 +11,8 @@ export { cssSpecUrls, defaultTheme, position };
 export { cascade, cssIrVersion, exitDurationMs, motion } from "./model.ts";
 export type { CssIr, CssModule, CssValue, Keyframes, MediaCondition } from "./model.ts";
 export { emitCss, emitCssWithMap } from "./emit.ts";
+export { inheritedProperties, isInherited } from "./inherit.ts";
+export { catalog } from "./spec.ts";
 
 type CssCode = Extract<keyof typeof diagnostics, `KCSS${string}`>;
 export interface CssDiagnostic {
@@ -207,6 +210,16 @@ export function compileCss(inputs: CssInput[], theme: Theme = {}): { ir: CssIr; 
         }
         const global = resolved.length === 1 && resolved[0].kind === "ident" &&
           dialect.cascade.globalValues.includes(keyword(resolved[0])!);
+        const word = resolved.length === 1 ? keyword(resolved[0]) : undefined;
+        // What a native target cannot repeat: descendants overriding the ancestor, and a computed value of the parent.
+        if (property === "visibility" && word === "visible") {
+          report("KCSS0024", { property, value: word }, rangeValue);
+          continue;
+        }
+        if (word === "inherit" && !(spec.expandsTo ?? [property]).every(isInherited)) {
+          report("KCSS0025", { property }, rangeValue);
+          continue;
+        }
         if (!global && (!matches(spec.grammar, resolved) || (property === "background" && !validBackground(resolved)))) {
           invalid();
           continue;

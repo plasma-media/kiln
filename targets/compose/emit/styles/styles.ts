@@ -7,6 +7,8 @@ import {
   type Keyframes,
   type MediaCondition,
   exitDurationMs,
+  catalog,
+  isInherited,
 } from "@plasma-media/kiln-core/style";
 
 export interface ParsedLength {
@@ -63,8 +65,14 @@ export interface ParsedBackgroundLayer {
 }
 
 export interface ResolvedTextSpec {
-  hasExplicitColor: boolean;
-  hasExplicitFontSize: boolean;
+  /** `textBits` of the properties the element declares itself; the rest is inherited. */
+  declared: number;
+  fontSizeEm: number | null;
+  /** A unitless `line-height`, inherited as the factor. */
+  lineHeightFactor: number | null;
+  /** `em` of `line-height` or `letter-spacing` while the font size is inherited. */
+  lineHeightEm: number | null;
+  letterSpacingEm: number | null;
   fontSizeSp: number;
   fontWeight: number;
   italic: boolean;
@@ -133,7 +141,6 @@ export interface ResolvedElementStyle {
   visibilityHidden: boolean;
   objectFit: "cover" | "contain";
   text: ResolvedTextSpec;
-  hasInheritedTextProps: boolean;
   /** Kotlin expressions of animated values, by CSS longhand or transform parameter. */
   dyn?: Record<string, string>;
 }
@@ -415,7 +422,8 @@ function parseFilters(raw: string | undefined): { kind: "brightness" | "saturate
     if (open <= 0 || close <= open) continue;
     const name = fn.slice(0, open).trim().toLowerCase();
     const arg = fn.slice(open + 1, close).trim();
-    const amount = arg.endsWith("%") ? (Number.parseFloat(arg.slice(0, -1)) || 100) / 100 : (Number.parseFloat(arg) || 1);
+    const given = arg.endsWith("%") ? Number.parseFloat(arg.slice(0, -1)) / 100 : Number.parseFloat(arg);
+    const amount = Number.isNaN(given) ? 1 : given;
     if (name === "brightness" || name === "saturate") out.push({ kind: name, amount });
   }
   return out;
@@ -436,7 +444,31 @@ function parseClipPolygon(raw: string | undefined): { x: ParsedLength; y: Parsed
   return out;
 }
 
-export function resolveDeclarations(raw: Record<string, string>, tag: string, maxLines?: number): ResolvedElementStyle {
+/** Bits of `ResolvedTextSpec.declared`; the same numbers as `KilnText*` in the runtime. */
+export const textBits = {
+  color: 1, size: 2, weight: 4, italic: 8, lineHeight: 16, letterSpacing: 32, textAlign: 64,
+  tabular: 128, lineBreak: 256, underline: 512,
+} as const;
+
+/**
+ * `initial`, `inherit` and `unset` as values the parser below understands: an inherited property
+ * without a value takes the one of the ancestors.
+ */
+function withoutGlobals(raw: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, value] of Object.entries(raw)) {
+    if (value === "inherit" || (value === "unset" && isInherited(name))) continue;
+    if (value !== "initial" && value !== "unset") out[name] = value;
+    else {
+      const initial = catalog[name]?.initial;
+      if (typeof initial === "string" && value === "initial" && isInherited(name)) out[name] = initial;
+    }
+  }
+  return out;
+}
+
+export function resolveDeclarations(authored: Record<string, string>, tag: string, maxLines?: number): ResolvedElementStyle {
+  const raw = withoutGlobals(authored);
   const isOverlay = tag === "Overlay";
   const display = raw.display ?? "flex";
   const edgeLen = (prefix: string): [ParsedLength, ParsedLength, ParsedLength, ParsedLength] => [
@@ -472,28 +504,34 @@ export function resolveDeclarations(raw: Record<string, string>, tag: string, ma
   const zIndex = zRaw !== undefined && zRaw !== "auto" && Number.isFinite(Number.parseInt(zRaw, 10))
     ? Number.parseInt(zRaw, 10) : null;
 
-  const fontSizeSp = parseNumber(raw["font-size"], 16);
+  const unit = (value: string | undefined) => /(rem|em|px)$/.exec(value?.trim() ?? "")?.[1];
+  const sizeRaw = raw["font-size"]?.trim();
+  // `em` of `font-size` multiplies the inherited size, which is known only when the screen runs.
+  const fontSizeEm = unit(sizeRaw) === "em" ? Number.parseFloat(sizeRaw!) : null;
+  const fontSizeSp = fontSizeEm !== null ? 16 : unit(sizeRaw) === "rem" ? Number.parseFloat(sizeRaw!) * 16
+    : parseNumber(sizeRaw, 16);
   const fontWeight = raw["font-weight"] === "bold" ? 700
     : raw["font-weight"] === "normal" ? 400
       : Number.parseInt(raw["font-weight"] ?? "400", 10) || 400;
-  let lineHeightSp: number | null = null;
-  if (raw["line-height"] && raw["line-height"] !== "normal") {
-    const lhRaw = raw["line-height"].trim();
-    if (lhRaw.endsWith("px")) lineHeightSp = Number.parseFloat(lhRaw.slice(0, -2));
-    else if (lhRaw.endsWith("em")) lineHeightSp = Number.parseFloat(lhRaw.slice(0, -2)) * fontSizeSp;
-    else if (lhRaw.endsWith("rem")) lineHeightSp = Number.parseFloat(lhRaw.slice(0, -3)) * 16;
-    else {
-      const mul = Number.parseFloat(lhRaw);
-      if (Number.isFinite(mul)) lineHeightSp = mul * fontSizeSp;
-    }
-  }
-  let letterSpacingSp = 0;
-  if (raw["letter-spacing"] && raw["letter-spacing"] !== "normal") {
-    const lsRaw = raw["letter-spacing"].trim();
-    if (lsRaw.endsWith("px")) letterSpacingSp = Number.parseFloat(lsRaw.slice(0, -2)) || 0;
-    else if (lsRaw.endsWith("em")) letterSpacingSp = (Number.parseFloat(lsRaw.slice(0, -2)) || 0) * fontSizeSp;
-    else if (lsRaw.endsWith("rem")) letterSpacingSp = (Number.parseFloat(lsRaw.slice(0, -3)) || 0) * 16;
-  }
+  const ownSize = sizeRaw !== undefined && fontSizeEm === null;
+  /** A length relative to the font size: resolved here when the element names its size. */
+  const relative = (value: string | undefined, factorToo: boolean): { sp: number | null; em: number | null } => {
+    const text = value?.trim();
+    if (!text || text === "normal") return { sp: null, em: null };
+    const suffix = unit(text);
+    const number = Number.parseFloat(text);
+    if (!Number.isFinite(number)) return { sp: null, em: null };
+    if (suffix === "px" || (!suffix && !factorToo)) return { sp: number, em: null };
+    if (suffix === "rem") return { sp: number * 16, em: null };
+    return ownSize ? { sp: number * fontSizeSp, em: null } : { sp: null, em: number };
+  };
+  const lineHeight = relative(raw["line-height"], true);
+  const lineHeightText = raw["line-height"]?.trim();
+  // A unitless line height is inherited as the factor, `em` as the computed length.
+  const lineHeightIsFactor = lineHeightText !== undefined && lineHeightText !== "normal" && !unit(lineHeightText);
+  const spacing = relative(raw["letter-spacing"], false);
+  const lineHeightSp = lineHeight.sp;
+  const letterSpacingSp = spacing.sp ?? 0;
   const textAlignMap: Record<string, string> = {
     center: "TextAlign.Center",
     end: "TextAlign.End",
@@ -504,9 +542,23 @@ export function resolveDeclarations(raw: Record<string, string>, tag: string, ma
   const resolvedMaxLines = maxLines ?? (raw["max-lines"] ? Number.parseInt(raw["max-lines"], 10) : null);
   const textColor = parseColor(raw.color);
 
+  const declared = (textColor !== null ? textBits.color : 0) |
+    (sizeRaw !== undefined ? textBits.size : 0) |
+    (raw["font-weight"] !== undefined ? textBits.weight : 0) |
+    (raw["font-style"] !== undefined ? textBits.italic : 0) |
+    (raw["line-height"] !== undefined ? textBits.lineHeight : 0) |
+    (raw["letter-spacing"] !== undefined ? textBits.letterSpacing : 0) |
+    (raw["text-align"] !== undefined ? textBits.textAlign : 0) |
+    (raw["font-variant-numeric"] !== undefined ? textBits.tabular : 0) |
+    (raw["word-break"] !== undefined ? textBits.lineBreak : 0) |
+    (raw["text-decoration"] === "underline" ? textBits.underline : 0);
+
   const text: ResolvedTextSpec = {
-    hasExplicitColor: textColor !== null,
-    hasExplicitFontSize: raw["font-size"] !== undefined,
+    declared,
+    fontSizeEm,
+    lineHeightFactor: lineHeightIsFactor ? Number.parseFloat(lineHeightText!) : null,
+    lineHeightEm: lineHeight.em,
+    letterSpacingEm: spacing.em,
     fontSizeSp,
     fontWeight,
     italic: raw["font-style"] === "italic",
@@ -529,11 +581,6 @@ export function resolveDeclarations(raw: Record<string, string>, tag: string, ma
     clip: raw.overflow === "hidden",
     needsWhitespaceCollapse: raw["white-space"] === "pre-line" || raw["text-transform"] === "uppercase",
   };
-
-  const hasInheritedTextProps = Boolean(
-    raw.color || raw["font-size"] || raw["font-weight"] || raw["font-style"] ||
-    raw["line-height"] || raw["letter-spacing"] || raw["text-transform"] || raw["font-variant-numeric"],
-  );
 
   return {
     raw,
@@ -587,7 +634,6 @@ export function resolveDeclarations(raw: Record<string, string>, tag: string, ma
     visibilityHidden: raw.visibility === "hidden",
     objectFit: raw["object-fit"] === "cover" ? "cover" : "contain",
     text,
-    hasInheritedTextProps,
   };
 }
 
@@ -736,35 +782,6 @@ export function ktComposeShape(r: [ParsedLength, ParsedLength, ParsedLength, Par
     return `RoundedCornerShape(${r.map(x => Math.round(x.percent!)).join(", ")})`;
   }
   return null;
-}
-
-export function ktFlexContainerStyle(s: ResolvedElementStyle): string {
-  const args: string[] = [];
-  if (s.display !== "flex") args.push(`display = ${ktDisplay(s.display)}`);
-  if (s.direction === "column") args.push("direction = FlexDirection.Column");
-  if (s.wrap) args.push("wrap = true");
-  if (s.justifyContent !== "start") args.push(`justifyContent = ${ktAlign(s.justifyContent)}`);
-  if (s.alignItems !== "stretch") args.push(`alignItems = ${ktAlign(s.alignItems)}`);
-  if (s.alignContent !== "stretch") args.push(`alignContent = ${ktAlign(s.alignContent)}`);
-  if (s.rowGap !== 0) args.push(`rowGapDp = ${ktDouble(s.rowGap)}`);
-  if (s.columnGap !== 0) args.push(`columnGapDp = ${ktDouble(s.columnGap)}`);
-  if (!isAllZeroEdges(s.padding)) args.push(`padding = ${ktLengthEdges(s.padding)}`);
-  if (!isAllZeroDouble(s.borderWidths)) args.push(`border = ${ktDoubleEdges(s.borderWidths)}`);
-  if (s.boxSizing === "content-box") args.push("boxSizing = LayoutBoxSizing.ContentBox");
-  if (s.width) args.push(`width = ${ktLength(s.width)}`);
-  if (s.height) args.push(`height = ${ktLength(s.height)}`);
-  if (s.minWidth) args.push(`minWidth = ${ktLength(s.minWidth)}`);
-  if (s.minHeight) args.push(`minHeight = ${ktLength(s.minHeight)}`);
-  if (s.maxWidth) args.push(`maxWidth = ${ktLength(s.maxWidth)}`);
-  if (s.maxHeight) args.push(`maxHeight = ${ktLength(s.maxHeight)}`);
-  if (s.aspectRatio !== null) args.push(`aspectRatio = ${ktDouble(s.aspectRatio)}`);
-  const isPos = s.position === "relative" || s.position === "absolute";
-  if (isPos) args.push("isPositioned = true");
-
-  if (args.length === 0) return "KilnFlexContainerStyle.Default";
-  if (args.length === 1 && args[0] === "direction = FlexDirection.Column") return "KilnFlexContainerStyle.Column";
-  if (args.length === 1 && args[0] === "isPositioned = true") return "KilnFlexContainerStyle.Positioned";
-  return `KilnFlexContainerStyle(${args.join(", ")})`;
 }
 
 export function ktFlexItemData(s: ResolvedElementStyle): string {
@@ -954,6 +971,11 @@ export function ktStockInnerShadowChain(
   return inset.map(s => ktStockShadowCall(s, shapeExpr)).join("");
 }
 
+export function ktLineBreak(t: ResolvedTextSpec): string | null {
+  return t.keepAll ? "LineBreak.Simple.copy(wordBreak = LineBreak.WordBreak.Phrase)"
+    : t.breakAll ? "LineBreak.Simple.copy(strictness = LineBreak.Strictness.Loose)" : null;
+}
+
 export function ktTextStyle(t: ResolvedTextSpec): string {
   const args: string[] = [
     `fontSize = ${t.fontSizeSp}.sp`,
@@ -973,8 +995,8 @@ export function ktTextStyle(t: ResolvedTextSpec): string {
   if (t.textAlignKt) args.push(`textAlign = ${t.textAlignKt}`);
   if (t.underline) args.push("textDecoration = TextDecoration.Underline");
   if (t.tabular) args.push('fontFeatureSettings = "tnum"');
-  if (t.keepAll) args.push("lineBreak = LineBreak.Simple.copy(wordBreak = LineBreak.WordBreak.Phrase)");
-  else if (t.breakAll) args.push("lineBreak = LineBreak.Simple.copy(strictness = LineBreak.Strictness.Loose)");
+  const lineBreak = ktLineBreak(t);
+  if (lineBreak) args.push(`lineBreak = ${lineBreak}`);
   if (t.hyphens === "auto") args.push("hyphens = Hyphens.Auto");
   else if (t.hyphens === "none") args.push("hyphens = Hyphens.None");
   return `TextStyle(${args.join(", ")})`;

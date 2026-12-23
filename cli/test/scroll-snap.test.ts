@@ -26,16 +26,16 @@ function project(context: TestContext) {
   };
 }
 
-test("KCSS0020: container scroll properties elsewhere warn and do not stop the build", context => {
+test("KCSS0020: container scroll properties elsewhere stop the build", context => {
   const run = project(context);
   const css = ".a { scroll-snap-type: x mandatory; }\n.b { scroll-padding: 4px; }\n.c { scroll-snap-align: start; }";
   for (const target of ["compose", "dom"]) {
     const result = run(css, `<Box class={s.a}><Box class={[s.c, { [s.b]: props.rows.length > 0 }]} /></Box>`, target);
     assert.deepEqual(result.diagnostics.filter(d => d.code === "KCSS0020").map(d => [d.level, d.line, d.column, (d as { args?: unknown }).args]), [
-      ["warning", 1, 6, { property: "scroll-snap-type", element: "Box" }],
-      ["warning", 2, 6, { property: "scroll-padding", element: "Box" }],
+      ["error", 1, 6, { property: "scroll-snap-type", element: "Box" }],
+      ["error", 2, 6, { property: "scroll-padding", element: "Box" }],
     ], target);
-    assert.ok(result.manifest, target);
+    assert.equal(result.manifest, undefined, target);
   }
   const fine = run(".a { scroll-snap-type: x mandatory; scroll-padding: 4px; }", "<Scroll class={s.a}><Box /></Scroll>");
   assert.deepEqual(fine.diagnostics.filter(d => d.code === "KCSS0020"), []);
@@ -71,7 +71,7 @@ test("scroll-behavior: auto | smooth, only on what scrolls", context => {
   for (const target of ["compose", "dom"]) {
     const elsewhere = run(".a { scroll-behavior: smooth; }", "<Box class={s.a} />", target);
     assert.deepEqual(elsewhere.diagnostics.filter(d => d.code === "KCSS0020").map(d => [d.level, (d as { args?: unknown }).args]),
-      [["warning", { property: "scroll-behavior", element: "Box" }]], target);
+      [["error", { property: "scroll-behavior", element: "Box" }]], target);
     const wrong = run(".a { scroll-behavior: instant; }", "<Scroll class={s.a}><Box /></Scroll>", target);
     assert.deepEqual(wrong.diagnostics.filter(d => d.code === "KCSS0021").map(d => (d as { args?: unknown }).args),
       [{ property: "scroll-behavior", value: "instant", allowed: "auto | smooth" }], target);

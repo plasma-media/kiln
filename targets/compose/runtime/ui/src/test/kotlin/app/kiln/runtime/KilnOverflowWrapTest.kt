@@ -32,7 +32,7 @@ class KilnOverflowWrapTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
-    fun aWordLongerThanTheLineIsBroken() {
+    fun composeBreaksALongWordAndKilnKeepsItWhole() {
         val words = listOf(
             Triple("cyrillic", "Достопримечательности", 40),
             Triple("url", "https://example.org/catalog/item42", 120),
@@ -41,17 +41,18 @@ class KilnOverflowWrapTest {
         compose.setContent {
             KilnScreenHost {
                 Column {
-                    for ((tag, word, width) in words) {
+                    for ((tag, word, width) in words) for (whole in listOf(false, true)) {
                         BasicText(
                             text = word,
-                            modifier = Modifier.width(width.dp).testTag(tag),
+                            modifier = Modifier.width(width.dp).testTag("$tag$whole")
+                                .then(if (whole) Modifier.kilnWholeWords() else Modifier),
                             style = kilnMergeTextStyle(
                                 TextStyle(
                                     fontSize = 14.sp, fontWeight = FontWeight(400), platformStyle = KilnDefaultPlatformTextStyle,
                                     lineHeight = 20.sp, lineHeightStyle = KilnDefaultLineHeightStyle,
                                 ),
-                                explicitColor = false,
-                                explicitSize = true,
+                                // Size and line height are its own.
+                                declared = 2 or 16,
                             ),
                         )
                     }
@@ -59,6 +60,13 @@ class KilnOverflowWrapTest {
             }
         }
         // Density 1: pixels are dp.
-        assertEquals(listOf(100, 60, 40), words.map { compose.onNodeWithTag(it.first).fetchSemanticsNode().size.height })
+        fun heights(whole: Boolean) = words.map { compose.onNodeWithTag("${it.first}$whole").fetchSemanticsNode().size.height }
+        assertEquals(listOf(100, 60, 40), heights(false))
+        // A word stays whole; a URL and a file name still wrap where Android allows: after `/`, `.` and `_`.
+        assertEquals(listOf(20, 60, 40), heights(true))
+        // The box keeps the width it was given.
+        for ((tag, _, width) in words) {
+            assertEquals(width, compose.onNodeWithTag("${tag}true").fetchSemanticsNode().size.width)
+        }
     }
 }

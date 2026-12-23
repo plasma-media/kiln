@@ -15,6 +15,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.hoverable
+import androidx.compose.ui.unit.constrainWidth
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -107,6 +109,16 @@ import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontSynthesis
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.layout.layout
+import kotlin.math.roundToInt
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.constrainHeight
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 
@@ -119,19 +131,113 @@ val LocalKilnFontFamily = staticCompositionLocalOf<FontFamily?> { null }
 val LocalKilnReducedMotion = compositionLocalOf { false }
 internal val LocalKilnRecompositionObserver = staticCompositionLocalOf<((String) -> Unit)?> { null }
 
+/**
+ * The inherited CSS properties as computed values. Elements which declare one provide it through
+ * [LocalKilnTextStyle]; only the texts which read the local recompose when it changes.
+ */
 @Immutable
 data class KilnInheritedTextStyle(
     val color: Color = Color(0xFFF4F3F8),
     val fontSizeSp: Float = 16f,
     val fontWeight: Int = 400,
     val italic: Boolean = false,
+    /** `line-height` as a length or a factor of the font size; neither is `normal`. */
     val lineHeightSp: Float? = null,
+    val lineHeightFactor: Float? = null,
     val letterSpacingSp: Float = 0f,
+    val textAlign: TextAlign? = null,
     val uppercase: Boolean = false,
     val tabular: Boolean = false,
+    val underline: Boolean = false,
+    val nowrap: Boolean = false,
+    val preLine: Boolean = false,
+    val lineBreak: LineBreak? = null,
+    /** `visibility: hidden` of an ancestor: not painted by it, and not focusable here. */
+    val hidden: Boolean = false,
+    /** `overflow-wrap: anywhere` and `word-break: break-all`: a word may be broken. */
+    val anywhere: Boolean = false,
+    val breakAll: Boolean = false,
 )
 
 val LocalKilnTextStyle = compositionLocalOf { KilnInheritedTextStyle() }
+
+/** The inherited values of an element: those it declares over those of its parent. */
+@Composable
+fun kilnInherit(
+    color: Color? = null,
+    fontSizeSp: Float? = null,
+    fontSizeEm: Float? = null,
+    fontWeight: Int? = null,
+    italic: Boolean? = null,
+    lineHeightSp: Float? = null,
+    lineHeightFactor: Float? = null,
+    lineHeightEm: Float? = null,
+    lineHeightNormal: Boolean? = null,
+    letterSpacingSp: Float? = null,
+    letterSpacingEm: Float? = null,
+    textAlign: TextAlign? = null,
+    tabular: Boolean? = null,
+    lineBreak: LineBreak? = null,
+    underline: Boolean? = null,
+    preLine: Boolean? = null,
+    nowrap: Boolean? = null,
+    uppercase: Boolean? = null,
+    hidden: Boolean? = null,
+    anywhere: Boolean? = null,
+    breakAll: Boolean? = null,
+): KilnInheritedTextStyle {
+    val parent = LocalKilnTextStyle.current
+    val size = fontSizeSp ?: fontSizeEm?.let { it * parent.fontSizeSp } ?: parent.fontSizeSp
+    val ownLine = lineHeightSp != null || lineHeightFactor != null || lineHeightEm != null || lineHeightNormal == true
+    return parent.copy(
+        color = color ?: parent.color,
+        fontSizeSp = size,
+        fontWeight = fontWeight ?: parent.fontWeight,
+        italic = italic ?: parent.italic,
+        lineHeightSp = if (ownLine) lineHeightSp ?: lineHeightEm?.let { it * size } else parent.lineHeightSp,
+        lineHeightFactor = if (ownLine) lineHeightFactor else parent.lineHeightFactor,
+        letterSpacingSp = letterSpacingSp ?: letterSpacingEm?.let { it * size } ?: parent.letterSpacingSp,
+        textAlign = textAlign ?: parent.textAlign,
+        tabular = tabular ?: parent.tabular,
+        lineBreak = lineBreak ?: parent.lineBreak,
+        underline = parent.underline || underline == true,
+        preLine = preLine ?: parent.preLine,
+        nowrap = nowrap ?: parent.nowrap,
+        uppercase = uppercase ?: parent.uppercase,
+        hidden = parent.hidden || hidden == true,
+        anywhere = anywhere ?: parent.anywhere,
+        breakAll = breakAll ?: parent.breakAll,
+    )
+}
+
+/** Ascent plus descent of Inter, as a factor of the font size. */
+private const val InterContentHeight = 1.21f
+
+/**
+ * CSS gives a line box lower than the font exactly `line-height`, with the glyphs sticking out
+ * equally above and below; Compose keeps the first and the last line as high as the font.
+ */
+fun Modifier.kilnLineBox(style: TextStyle): Modifier {
+    val line = style.lineHeight
+    val font = style.fontSize
+    if (!line.isSp || !font.isSp || line.value >= font.value * InterContentHeight) return this
+    return layout { measurable, constraints ->
+        // Unbounded: a parent which took our reported height must not clip the text a second time.
+        val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+        val extra = (font.toPx() * InterContentHeight - line.toPx()).roundToInt()
+        val height = constraints.constrainHeight((placeable.height - extra).coerceAtLeast(0))
+        layout(placeable.width, height) { placeable.place(0, -extra / 2) }
+    }
+}
+
+/** CSS white space processing and `text-transform` with the values a text does not declare. */
+@Composable
+fun kilnText(value: String, preLine: Boolean? = null, uppercase: Boolean? = null): String {
+    val inherited = LocalKilnTextStyle.current
+    val lines = preLine ?: inherited.preLine
+    val upper = uppercase ?: inherited.uppercase
+    return remember(value, lines, upper) { kilnCollapseWhitespace(value, lines, upper) }
+}
 
 @Composable
 fun rememberKilnFontFamily(): FontFamily {
@@ -152,12 +258,23 @@ private val kilnCollapsibleWs = Regex("[ \\t\\r\\n\\u000c]+")
 private val kilnLineBreaks = Regex("\\r\\n?|\\n")
 
 fun kilnCollapseWhitespace(value: String, preLine: Boolean = false, uppercase: Boolean = false): String {
+    if (!preLine && !uppercase && !kilnNeedsCollapse(value)) return value
     val collapsed = if (preLine) {
         value.split(kilnLineBreaks).joinToString("\n") { it.replace(kilnCollapsibleWs, " ").trim(' ') }
     } else {
         value.replace(kilnCollapsibleWs, " ").trim(' ')
     }
     return if (uppercase) collapsed.uppercase() else collapsed
+}
+
+/** Whether `white-space: normal` changes the text: most texts are left as they are, without a regex. */
+private fun kilnNeedsCollapse(value: String): Boolean {
+    var space = true
+    for (c in value) {
+        if (c == '\t' || c == '\r' || c == '\n' || c == '\u000c' || c == ' ' && space) return true
+        space = c == ' '
+    }
+    return space && value.isNotEmpty()
 }
 
 fun kilnTextValue(value: Any?): String = when (value) {
@@ -190,22 +307,65 @@ fun kilnIsFocusVisible(focused: Boolean, id: String? = null): Boolean {
     return !isTarget || host.controller.focusVisible
 }
 
+/** `declared` bits of [kilnMergeTextStyle], as the compiler emits them. */
+private const val TextColor = 1
+private const val TextSize = 2
+private const val TextWeight = 4
+private const val TextItalic = 8
+private const val TextLineHeight = 16
+private const val TextLetterSpacing = 32
+private const val TextAlignBit = 64
+private const val TextTabular = 128
+private const val TextLineBreak = 256
+private const val TextUnderline = 512
+
+/** The style of a text: [base] holds what it declares, everything else is inherited. */
 @Composable
 fun kilnMergeTextStyle(
     base: TextStyle,
-    explicitColor: Boolean = true,
-    explicitSize: Boolean = true,
+    declared: Int = 0,
+    sizeEm: Float? = null,
+    lineHeightEm: Float? = null,
+    letterSpacingEm: Float? = null,
 ): TextStyle {
     val ff = LocalKilnFontFamily.current
-    if (explicitColor && explicitSize) {
-        return if (ff != null) base.copy(fontFamily = ff) else base
-    }
     val inherited = LocalKilnTextStyle.current
-    return base.copy(
-        fontFamily = ff ?: base.fontFamily,
-        color = if (explicitColor) base.color else inherited.color,
-        fontSize = if (explicitSize) base.fontSize else inherited.fontSizeSp.sp,
-    )
+    return remember(base, declared, sizeEm, lineHeightEm, letterSpacingEm, inherited, ff) {
+        fun own(bit: Int) = declared and bit != 0
+        val size = when {
+            sizeEm != null -> (sizeEm * inherited.fontSizeSp).sp
+            own(TextSize) -> base.fontSize
+            else -> inherited.fontSizeSp.sp
+        }
+        val lineHeight = when {
+            lineHeightEm != null -> (lineHeightEm * size.value).sp
+            own(TextLineHeight) -> base.lineHeight
+            inherited.lineHeightSp != null -> inherited.lineHeightSp.sp
+            inherited.lineHeightFactor != null -> (inherited.lineHeightFactor * size.value).sp
+            else -> TextUnit.Unspecified
+        }
+        val italic = !own(TextItalic) && inherited.italic
+        base.copy(
+            fontFamily = ff ?: base.fontFamily,
+            color = if (own(TextColor)) base.color else inherited.color,
+            fontSize = size,
+            fontWeight = if (own(TextWeight)) base.fontWeight else FontWeight(inherited.fontWeight),
+            fontStyle = if (italic) FontStyle.Italic else base.fontStyle,
+            fontSynthesis = if (italic) FontSynthesis.Style else base.fontSynthesis,
+            lineHeight = lineHeight,
+            lineHeightStyle = if (lineHeight != TextUnit.Unspecified) KilnDefaultLineHeightStyle else base.lineHeightStyle,
+            letterSpacing = when {
+                letterSpacingEm != null -> (letterSpacingEm * size.value).sp
+                own(TextLetterSpacing) -> base.letterSpacing
+                inherited.letterSpacingSp != 0f -> inherited.letterSpacingSp.sp
+                else -> base.letterSpacing
+            },
+            textAlign = if (own(TextAlignBit)) base.textAlign else inherited.textAlign ?: base.textAlign,
+            fontFeatureSettings = if (!own(TextTabular) && inherited.tabular) "tnum" else base.fontFeatureSettings,
+            lineBreak = if (own(TextLineBreak)) base.lineBreak else inherited.lineBreak ?: base.lineBreak,
+            textDecoration = if (!own(TextUnderline) && inherited.underline) TextDecoration.Underline else base.textDecoration,
+        )
+    }
 }
 
 @Composable
@@ -219,9 +379,10 @@ fun KilnInput(
     modifier: Modifier = Modifier,
     interactionSource: MutableInteractionSource? = null,
     onFocusChange: ((Boolean) -> Unit)? = null,
+    textStyle: TextStyle = TextStyle.Default,
 ) {
     val leaving = LocalKilnLeaving.current
-    val interactive = !leaving && !disabled
+    val interactive = !leaving && !disabled && !LocalKilnTextStyle.current.hidden
     val latestOnFocusChange by rememberUpdatedState(onFocusChange)
     var mod = if (id != null) modifier.testTag(id) else modifier
     if (onFocusChange != null) mod = mod.onFocusChanged { latestOnFocusChange?.invoke(it.hasFocus) }
@@ -282,6 +443,7 @@ fun KilnInput(
     BasicTextField(
         state = textFieldState,
         modifier = mod,
+        textStyle = textStyle,
         interactionSource = interactionSource,
         enabled = interactive,
         lineLimits = TextFieldLineLimits.SingleLine,
@@ -290,13 +452,55 @@ fun KilnInput(
         decorator = { innerTextField ->
             Box {
                 if (textFieldState.text.isEmpty() && placeholder != null) {
-                    BasicText(placeholder)
+                    // The colour Chromium gives `::placeholder`.
+                    BasicText(placeholder, style = textStyle.copy(color = Color(0xFF757575)))
                 }
                 innerTextField()
             }
         },
     )
 }
+
+/**
+ * `overflow-wrap: normal`: a word longer than the line stays whole and reaches past the box, which
+ * keeps the width the parent gave it. Compose would break the word, so the text is laid out as wide
+ * as its longest word; every other text is measured once, as without this modifier.
+ */
+private val WholeWords = Modifier.layout { measurable, constraints ->
+    // Without a bound nothing wraps, and the query for the minimum width comes here too.
+    val word = if (constraints.hasBoundedWidth) {
+        measurable.minIntrinsicWidth(Constraints.Infinity).coerceAtMost(MaxWordWidth)
+    } else 0
+    val placeable = measurable.measure(
+        if (word <= constraints.maxWidth) constraints else constraints.copy(minWidth = word, maxWidth = word),
+    )
+    layout(constraints.constrainWidth(placeable.width), placeable.height) { placeable.place(0, 0) }
+}
+
+/** The widest text `Constraints` can still hold. */
+private const val MaxWordWidth = 32_000
+
+/** [breaks] is true where CSS may break a word, and where the text ends with an ellipsis. */
+fun Modifier.kilnWholeWords(breaks: Boolean = false): Modifier = if (breaks) this else then(WholeWords)
+
+/** How far a negative edge reaches beyond the parent. */
+private fun outward(edge: Double?): Dp = max(0.0, -(edge ?: 0.0)).dp
+
+/**
+ * Reaches beyond the constraints by the given amounts, as a negative CSS margin or inset does:
+ * the content is measured larger, placed outwards, and the reported size stays.
+ */
+fun Modifier.kilnOutset(left: Dp, top: Dp, right: Dp, bottom: Dp): Modifier =
+    if (left == 0.dp && top == 0.dp && right == 0.dp && bottom == 0.dp) this else layout { measurable, constraints ->
+        val x = left.roundToPx()
+        val y = top.roundToPx()
+        val width = x + right.roundToPx()
+        val height = y + bottom.roundToPx()
+        val placeable = measurable.measure(constraints.offset(width, height))
+        layout((placeable.width - width).coerceAtLeast(0), (placeable.height - height).coerceAtLeast(0)) {
+            placeable.place(-x, -y)
+        }
+    }
 
 /**
  * Stock `Box`-based positioning helper for CSS `position: absolute` children (dual insets,
@@ -437,7 +641,7 @@ fun BoxScope.KilnAbsoluteSlot(
             top = (top ?: 0.0).coerceAtLeast(0.0).dp,
             right = (right ?: 0.0).coerceAtLeast(0.0).dp,
             bottom = (bottom ?: 0.0).coerceAtLeast(0.0).dp,
-        )
+        ).kilnOutset(outward(left), outward(top), outward(right), outward(bottom))
         if (overflowsV || overflowsH || ratioOverflowsV) {
             if (autoMX || autoMY) {
                 val effH = if (overflowsH && autoMX) Alignment.Start else hAlign
@@ -646,6 +850,9 @@ fun Modifier.kilnButton(
     val listRegistry = LocalKilnVirtualListRegistry.current
     val listItemScope = LocalKilnVirtualListItem.current
     val routeEntry = LocalKilnRouteEntry.current
+    // `visibility: hidden`, own or inherited: in CSS the element takes neither focus nor clicks.
+    @Suppress("NAME_SHADOWING")
+    val disabled = disabled || LocalKilnTextStyle.current.hidden
     val interactiveNode = !leaving && !disabled
     val requester = remember { FocusRequester() }
     val handle = remember(requester) { KilnElementRef(requester) }

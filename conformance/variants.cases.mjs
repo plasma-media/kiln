@@ -5,6 +5,8 @@
 // follow the `on` prop, which the steps switch while the screen is running. Motion lasts seconds, so
 // that one 16 ms frame of offset between the targets stays inside the tolerances.
 
+import { answerCases } from "./css-answers.cases.mjs";
+
 const box = (id, classes, extra = {}) => ({ tag: "Box", id, classes: [classes].flat(), ...extra });
 const text = (id, classes, extra = {}) => ({ tag: "Text", id, classes: [classes].flat(), ...extra });
 const button = (id, classes, extra = {}) => ({ tag: "Button", id, classes: [classes].flat(), ...extra });
@@ -37,6 +39,113 @@ const overlap = (name, css, children, probes, extra = {}) => ({
 const triple = (middle = {}) => [box("a", ["p", "r"]), box("c", ["m", "g", "n"], middle), box("e", ["p", "b"])];
 
 export const cases = [
+  // KILN-25: an `absolute` child takes no part in the size of its parent.
+  ...["center", "moved"].map(name => ({
+    name: `absolute-child-size-${name}`,
+    css: `${page} .c { flex-direction: row; position: relative } .k { width: 30px; height: 20px; flex-shrink: 0 }
+      .a { position: absolute; left: 0; top: 0; width: 5px; height: 5px } .after { width: 10px; height: 10px } ${red}`,
+    root: box("page", "page", { children: [box("c", ["c", "r"], { children: [box("k", ["k", "g"]),
+      box("a", ["a", "b"], name === "moved" ? { component: true } : {})] }), box("after", "after")] }),
+    steps: still,
+    probes: [["c", 1, 1], ["c", 10, 10]],
+  })),
+  {
+    name: "row-centers-a-taller-child",
+    css: `.page { width: 320px; height: 300px; flex-direction: column; align-items: start }
+      .row { flex-direction: row; width: 200px; height: 100px; margin-top: 50px; align-items: center }
+      .tall { width: 40px; height: 150px; flex-shrink: 0 } ${red}`,
+    root: box("page", "page", { children: [box("row", "row", { children: [box("t", ["tall", "r"])] })] }),
+    steps: still,
+    probes: [],
+  },
+  {
+    name: "root-without-width",
+    css: `.page { flex-direction: column; align-items: start } .k { width: 30px; height: 20px } ${red}`,
+    root: box("page", ["page", "r"], { children: [box("k", ["k", "g"])] }),
+    steps: widths,
+    probes: [],
+  },
+  // KILN-25: inherited properties go from a container to the texts inside it, also through
+  // components, buttons and lists, and follow class changes.
+  {
+    name: "inherit-container-text", word: "Inherited",
+    css: `${page} .c { flex-direction: column; align-items: start; color: #ff0000; font-size: 24px; font-weight: 700;
+      line-height: 2; letter-spacing: 3px } .hot { color: #00ff00; font-size: 32px }
+      .own { color: #ffff00; font-size: 14px; font-weight: 400 } .back { background-color: #000000 } .in { flex-direction: column; align-items: start }`,
+    root: box("page", ["page", "back"], {
+      children: [box("c", "c", { toggle: ["hot"], children: [text("t1", []),
+        box("in", "in", { component: true, children: [text("t2", [])] }), text("t3", "own")] })],
+    }),
+    steps: toggled,
+    probes: [],
+    ink: [{ id: "t1" }, { id: "t2" }, { id: "t3" }],
+  },
+  {
+    name: "inherit-relative-units", word: "IIIIIIII",
+    css: `${page} .c { flex-direction: column; align-items: start; font-size: 20px; line-height: 1.5; letter-spacing: 0.2em }
+      .d { flex-direction: column; align-items: start; line-height: 2em }
+      .big { font-size: 30px } .em { font-size: 1.5em } .rem { font-size: 1.5rem; line-height: 2rem }
+      .own { line-height: 3; letter-spacing: 0.1em }`,
+    root: box("page", "page", {
+      children: [box("c", "c", { children: [text("a", "big"), text("b", "em"), text("r", "rem"), text("o", "own")] }),
+        box("e", "c", { children: [box("d", "d", { children: [text("f", "big")] })] })],
+    }),
+    steps: still,
+    probes: [],
+  },
+  {
+    name: "inherit-white-space-and-case", word: "ab   cd ef gh ij kl mn",
+    css: `${page} .c { flex-direction: column; width: 90px; white-space: nowrap; text-transform: uppercase }
+      .n { flex-direction: column; width: 90px } .own { white-space: normal; text-transform: none }`,
+    root: box("page", "page", {
+      children: [box("c", "c", { children: [text("a", []), text("b", "own")] }), box("n", "n", { children: [text("p", [])] })],
+    }),
+    steps: still,
+    probes: [],
+  },
+  // A line box lower than the font keeps the authored height; the glyphs stick out of it.
+  {
+    name: "line-height-below-font", word: "Ag",
+    css: `${page} .t { font-size: 32px; line-height: 24px; color: #ff0000 } .u { font-size: 20px; line-height: 1 }`,
+    root: box("page", "page", { children: [text("a", "t"), text("b", "u"), text("c", "t")] }),
+    steps: still,
+    probes: [],
+  },
+  {
+    name: "inherit-text-align", word: "IIII",
+    css: `${page} .c { flex-direction: column; width: 200px; color: #ff0000; text-align: right }
+      .mid { text-align: center } .b { flex-direction: column; width: 200px }`,
+    root: box("page", "page", {
+      children: [box("c", "c", { toggle: ["mid"], children: [text("a", []), button("b", "b", { title: true })] })],
+    }),
+    steps: toggled,
+    probes: [],
+    ink: [{ id: "a", from: 0, to: 0.3 }, { id: "a", from: 0.35, to: 0.65 }, { id: "a", from: 0.7, to: 1 },
+      { id: "b", from: 0, to: 0.3 }],
+  },
+  {
+    name: "inherit-button-and-list", word: "Inherited",
+    css: `${page} .c { flex-direction: column; align-items: start; color: #ff0000; font-size: 24px; font-weight: 700 }
+      .b { flex-direction: column; align-items: start } .l { width: 200px; height: 40px } .i { width: 120px; height: 40px; flex-shrink: 0 }`,
+    root: box("page", "page", {
+      children: [box("c", "c", { children: [button("b", "b", { children: [text("t", [])] }),
+        { tag: "VirtualList", id: "l", classes: ["l"], item: "i", count: 1, itemChildren: [text("u", [])] }] })],
+    }),
+    steps: still,
+    probes: [],
+    ink: [{ id: "t" }, { id: "u" }],
+  },
+  {
+    name: "inherit-visibility",
+    css: `${page} .c { flex-direction: column; align-items: start; color: #ff0000 } .gone { visibility: hidden }
+      .box { width: 40px; height: 40px; margin-top: 8px } ${red}`,
+    root: box("page", "page", {
+      children: [box("c", "c", { toggle: ["gone"], children: [text("t", []), box("x", ["box", "g"])] })],
+    }),
+    steps: toggled,
+    probes: [["x", 5, 5]],
+    ink: [{ id: "t" }],
+  },
   ...["start", "center", "end", "stretch"].flatMap(align => [
     inRow(`overflow-column-in-row-${align}`, `.row { align-items: ${align} }`),
     inRow(`overflow-component-column-in-row-${align}`, `.row { align-items: ${align} }`, { component: true }),
@@ -501,6 +610,44 @@ export const cases = [
     steps: still,
     probes: [["a", 1, 1]],
   },
+  // KILN-25: stretched between insets which, with the margins, are below zero.
+  {
+    name: "negative-margin-absolute-stretched",
+    css: `${page} .host { position: relative; width: 200px; height: 100px; flex-shrink: 0; margin: 20px 40px }
+      .a { position: absolute; left: -10px; right: -10px; top: 10px; height: 20px }
+      .c { position: absolute; left: 0; right: 0; top: 40px; height: 20px; margin: 0 -10px }
+      .d { position: absolute; top: -10px; bottom: -10px; left: 100px; width: 20px } ${red}`,
+    root: box("page", "page", { children: [box("host", ["host"], { children: [box("a", ["a", "r"]), box("c", ["c", "g"]),
+      box("d", ["d", "b"])] })] }),
+    steps: still,
+    probes: [["a", 1, 1], ["c", 1, 1], ["d", 1, 1]],
+  },
+  // KILN-25: no parent here carries the margin of the root of a component.
+  {
+    name: "negative-margin-root",
+    css: `.root { margin: -10px 0 0 -10px; width: 100px; height: 40px; flex-direction: row }
+      .k { width: 20px; height: 20px; flex-shrink: 0 } ${red}`,
+    root: box("root", ["root", "r"], { children: [box("k", ["k", "g"])] }),
+    steps: still,
+    // Inside the screen: the corner of `k` is beyond its edge.
+    probes: [["k", 15, 15]],
+  },
+  {
+    name: "root-margin",
+    css: `.root { margin: 10px 0 0 30px; width: 100px; height: 40px; flex-direction: row }
+      .k { width: 20px; height: 20px; flex-shrink: 0 } ${red}`,
+    root: box("root", ["root", "r"], { children: [box("k", ["k", "g"])] }),
+    steps: still,
+    probes: [["k", 1, 1]],
+  },
+  {
+    name: "root-margin-auto",
+    css: `.root { margin: 10px auto 0; width: 100px; height: 40px; flex-direction: row }
+      .k { width: 20px; height: 20px; flex-shrink: 0 } ${red}`,
+    root: box("root", ["root", "r"], { children: [box("k", ["k", "g"])] }),
+    steps: still,
+    probes: [["k", 1, 1]],
+  },
   {
     name: "negative-margin-absolute-component",
     css: `.host { position: relative; width: 300px; height: 100px }
@@ -508,6 +655,34 @@ export const cases = [
     root: box("host", "host", { children: [box("a", ["q", "r"], { component: true })] }),
     steps: still,
     probes: [["a", 1, 1]],
+  },
+  // KILN-25: `overflow-wrap: normal` keeps a long word whole; it reaches past the box from the start of
+  // the line, whatever the alignment. The box keeps the width its parent gives it.
+  ...["left", "center", "right"].map(align => ({
+    name: `overflow-wrap-normal-${align}`, word: "Достопримечательности",
+    css: `.page { width: 320px; height: 200px; flex-direction: column; align-items: start }
+      .w { width: 240px; flex-direction: column; align-items: start; flex-shrink: 0 }
+      .t { width: 40px; font-size: 14px; line-height: 20px; color: #ff0000; text-align: ${align} }`,
+    root: box("page", "page", { children: [box("w", "w", { children: [text("a", "t")] })] }),
+    steps: still, probes: [], ink: [{ id: "w", from: 0, to: 0.15 }, { id: "w", from: 0.3, to: 1 }],
+  })),
+  ...[["auto", ""], ["min-zero", "min-width: 0"],
+    ["shrink", "width: 40px; min-width: 0"], ["clamp", "width: 60px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2"]]
+    .map(([name, css]) => ({
+      name: `overflow-wrap-normal-item-${name}`, word: "Достопримечательности",
+      css: `.page { width: 320px; height: 200px; flex-direction: column; align-items: start }
+        .row { flex-direction: row; width: 100px; align-items: flex-start; flex-shrink: 0 }
+        .t { font-size: 14px; line-height: 20px; ${css} } .k { width: 40px; height: 20px; flex-shrink: 0 } ${red}`,
+      root: box("page", "page", { children: [box("row", "row", { children: [text("a", "t"), box("c", ["k", "g"])] })] }),
+      steps: still, probes: [],
+    })),
+  {
+    name: "nowrap-reaches-past-its-box", word: "Hello world, hello again and again",
+    css: `.page { width: 320px; height: 200px; flex-direction: column; align-items: start }
+      .w { width: 240px; flex-direction: column; align-items: start; flex-shrink: 0 }
+      .t { width: 40px; font-size: 14px; line-height: 20px; color: #ff0000; white-space: nowrap }`,
+    root: box("page", "page", { children: [box("w", "w", { children: [text("a", "t")] })] }),
+    steps: still, probes: [], ink: [{ id: "w", from: 0.3, to: 1 }],
   },
   // `overflow-wrap: anywhere` is what Compose does with a word longer than its line. `normal` is not
   // available there: docs/dev/compose-differences.md, section 5.
@@ -653,14 +828,13 @@ export const cases = [
         root: box("host", "host", { children: [box("a", ["o", "r"], { children: [box("f", ["big", "b"])] }), box("c", ["i", "k", "g"])] }), steps: still, probes: [] },
     ];
   }),
-  // The broken word of the first one is `overflow-wrap: normal` (compose-differences.md, section 5).
   ...["text", "ellipsis"].map(kind => ({
     name: `flex-clip-long-word-${kind}`, word: "Достопримечательности",
     css: `.row { flex-direction: row; width: 140px; align-items: flex-start; gap: 8px }
       .t { font-size: 14px; line-height: 20px; overflow: hidden; ${kind === "ellipsis" ? "white-space: nowrap; text-overflow: ellipsis" : ""} }
       .k { width: 40px; height: 20px; flex-shrink: 0 } ${red}`,
     root: box("row", "row", { children: [text("a", "t"), box("c", ["k", "g"])] }),
-    steps: still, probes: [], ...(kind === "text" ? { differsBy: 20 } : {}),
+    steps: still, probes: [],
   })),
   ...[
     ["row", "", "", [box("p", ["p", "g"]), box("q", ["q", "b"])]],
@@ -685,7 +859,7 @@ export const cases = [
   })),
   // A component cannot see that its caller aligns it by baseline: compose-differences.md, section 5.
   {
-    name: "flex-baseline-component", differsBy: 15, css: `.row { flex-direction: row; width: 300px; height: 120px; align-items: baseline }
+    name: "flex-baseline-component", css: `.row { flex-direction: row; width: 300px; height: 120px; align-items: baseline }
       .x { width: 40px; height: 50px } .in { flex-direction: row } .p { width: 30px; height: 20px; flex-shrink: 0 }
       .q { width: 30px; height: 35px; flex-shrink: 0 } ${red}`,
     root: box("row", "row", { children: [box("a", ["x", "r"]), box("c", "in", { component: true, children: [box("p", ["p", "g"]), box("q", ["q", "b"])] })] }),
@@ -712,4 +886,5 @@ export const cases = [
     steps: still,
     probes: [],
   },
+  ...answerCases,
 ];

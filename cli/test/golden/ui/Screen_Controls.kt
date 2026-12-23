@@ -46,7 +46,7 @@ import kiln.generated.logic.m_model.m_increment.*
 fun Screen_Controls(label: String, image: String) {
     val __kiln_state_label = rememberUpdatedState(label)
     val __kiln_state_image = rememberUpdatedState(image)
-    KilnScreenHost { Ui_Controls(label = { __kiln_state_label.value }, image = { __kiln_state_image.value }) }
+    KilnScreenHost { Ui_Controls(label = { __kiln_state_label.value }, image = { __kiln_state_image.value }, modifier = Modifier.fillMaxWidth()) }
 }
 @Composable
 internal fun Ui_Controls(label: () -> String, image: () -> String, modifier: Modifier = Modifier) {
@@ -74,43 +74,43 @@ internal fun Ui_Controls(label: () -> String, image: () -> String, modifier: Mod
 
 })
     __kiln_owner_1.leave(__kiln_prev_2)
-    Box(modifier = modifier.kilnFocusGroup()) {
-        KilnFlex(modifier = Modifier.matchParentSize(), style = __kiln_flexStyle_1) {
+    Box(modifier = modifier.kilnFocusGroup(), propagateMinConstraints = true) {
+        KilnFlex(modifier = Modifier, style = __kiln_flexStyle_1) {
             kiln.generated.m_screens.m_Label_2e_tsx.Ui_Label(
                 label = { __kiln_prop_label() },
                 children = {
-                    BasicText(text = kilnTextValue(next()), modifier = Modifier, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+                    BasicText(text = kilnCollapseWhitespace(kilnTextValue(next()), preLine = false, uppercase = false), modifier = Modifier.kilnWholeWords(), style = kilnMergeTextStyle(__kiln_text_2, declared = 0))
                 },
             )
             val __kiln_e_3 = __kiln_prop_label()
             Box(modifier = Modifier.kilnButton(title = __kiln_e_3, onClick = change), contentAlignment = Alignment.TopStart) {
-                BasicText(text = __kiln_e_3, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false), softWrap = false, maxLines = 1)
+                BasicText(text = kilnCollapseWhitespace(__kiln_e_3, preLine = false, uppercase = false), style = kilnMergeTextStyle(__kiln_text_2, declared = 0), softWrap = false, maxLines = 1)
             }
             val __kiln_e_4 = text()
             val __kiln_e_5 = kilnFn_4@{ value: String ->
     setText(value)
     kilnUi_flush()
 }
-            KilnInput(value = __kiln_e_4, onInput = __kiln_e_5, onSubmit = null, placeholder = null, disabled = kilnUiTruthy(false), modifier = Modifier)
+            KilnInput(value = __kiln_e_4, onInput = __kiln_e_5, onSubmit = null, placeholder = null, disabled = kilnUiTruthy(false), modifier = Modifier, textStyle = kilnMergeTextStyle(__kiln_text_2, declared = 0))
             KilnScope {
                 if (kilnUiTruthy((count() == 1.0))) {
                     key(0) {
-                        BasicText(text = kilnTextValue(count()), modifier = Modifier, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+                        BasicText(text = kilnCollapseWhitespace(kilnTextValue(count()), preLine = false, uppercase = false), modifier = Modifier.kilnWholeWords(), style = kilnMergeTextStyle(__kiln_text_2, declared = 0))
                     }
                 } else if (kilnUiTruthy((count() == 2.0))) {
                     key(1) {
-                        BasicText(text = kilnTextValue(next()), modifier = Modifier, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+                        BasicText(text = kilnCollapseWhitespace(kilnTextValue(next()), preLine = false, uppercase = false), modifier = Modifier.kilnWholeWords(), style = kilnMergeTextStyle(__kiln_text_2, declared = 0))
                     }
                 } else {
-                    BasicText(text = kilnTextValue(__kiln_prop_label()), modifier = Modifier, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+                    BasicText(text = kilnCollapseWhitespace(kilnTextValue(__kiln_prop_label()), preLine = false, uppercase = false), modifier = Modifier.kilnWholeWords(), style = kilnMergeTextStyle(__kiln_text_2, declared = 0))
                 }
             }
             KilnScope {
                 val __kiln_e_6 = (count() > 0.0)
                 if (kilnUiTruthy(__kiln_e_6)) {
-                    BasicText(text = kilnTextValue(next()), modifier = Modifier, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+                    BasicText(text = kilnCollapseWhitespace(kilnTextValue(next()), preLine = false, uppercase = false), modifier = Modifier.kilnWholeWords(), style = kilnMergeTextStyle(__kiln_text_2, declared = 0))
                 } else {
-                    BasicText(text = kilnTextValue(__kiln_prop_label()), modifier = Modifier, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+                    BasicText(text = kilnCollapseWhitespace(kilnTextValue(__kiln_prop_label()), preLine = false, uppercase = false), modifier = Modifier.kilnWholeWords(), style = kilnMergeTextStyle(__kiln_text_2, declared = 0))
                 }
             }
             KilnScrollViewport(horizontal = false) {
@@ -121,7 +121,7 @@ internal fun Ui_Controls(label: () -> String, image: () -> String, modifier: Mod
                         KilnFor(items = __kiln_e_7, selector = { __item, __index -> __kiln_e_8(__item) }, fallback = {
                         }) { __item, __index ->
                             val item = __item
-                            BasicText(text = kilnTextValue(item()), modifier = Modifier, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+                            BasicText(text = kilnCollapseWhitespace(kilnTextValue(item()), preLine = false, uppercase = false), modifier = Modifier.kilnWholeWords(), style = kilnMergeTextStyle(__kiln_text_2, declared = 0))
                         }
                     }
                     KilnScope {
@@ -129,7 +129,7 @@ internal fun Ui_Controls(label: () -> String, image: () -> String, modifier: Mod
                         KilnFor(items = __kiln_e_9, selector = { __item, __index -> kilnUiIdentity(__item) }, fallback = {
                         }) { __item, __index ->
                             val item = __item()
-                            BasicText(text = kilnTextValue(item), modifier = Modifier, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+                            BasicText(text = kilnCollapseWhitespace(kilnTextValue(item), preLine = false, uppercase = false), modifier = Modifier.kilnWholeWords(), style = kilnMergeTextStyle(__kiln_text_2, declared = 0))
                         }
                     }
                     KilnScope {
@@ -138,20 +138,22 @@ internal fun Ui_Controls(label: () -> String, image: () -> String, modifier: Mod
                         }) { __item, __index ->
                             val item = __item
                             val index = __index()
-                            BasicText(text = kilnTextValue((item() + index)), modifier = Modifier, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+                            BasicText(text = kilnCollapseWhitespace(kilnTextValue((item() + index)), preLine = false, uppercase = false), modifier = Modifier.kilnWholeWords(), style = kilnMergeTextStyle(__kiln_text_2, declared = 0))
                         }
                     }
                 }
             }
         }
-        KilnScope {
-            val __kiln_e_11 = count()
-            if (kilnUiTruthy(__kiln_e_11)) {
-                key(kilnUiIdentity(__kiln_e_11)) {
-                    KilnFlex(modifier = Modifier.matchParentSize(), style = __kiln_flexStyle_1) {
-                        val __kiln_e_12 = __kiln_prop_image()
-                        val __kiln_e_13 = __kiln_prop_label()
-                        KilnImageContent(src = __kiln_e_12, alt = __kiln_e_13, contentScale = ContentScale.Fit, modifier = Modifier)
+        Box(modifier = Modifier.matchParentSize()) {
+            KilnScope {
+                val __kiln_e_11 = count()
+                if (kilnUiTruthy(__kiln_e_11)) {
+                    key(kilnUiIdentity(__kiln_e_11)) {
+                        KilnFlex(modifier = Modifier.matchParentSize().zIndex(0.001f), style = __kiln_flexStyle_1) {
+                            val __kiln_e_12 = __kiln_prop_image()
+                            val __kiln_e_13 = __kiln_prop_label()
+                            KilnImageContent(src = __kiln_e_12, alt = __kiln_e_13, contentScale = ContentScale.Fit, modifier = Modifier)
+                        }
                     }
                 }
             }

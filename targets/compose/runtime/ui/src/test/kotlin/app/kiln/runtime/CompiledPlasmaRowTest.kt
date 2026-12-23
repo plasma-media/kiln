@@ -163,6 +163,8 @@ class CompiledPlasmaRowTest {
         println("KILN-23 old=${seen.map { it[1] }.take(shrink.coerceAtLeast(0) + 16)}")
         assertArrives("$old->$new", places, start)
         assertTrue("$old shrinks at frame $shrink, $new arrives at $arrival", shrink >= arrival)
+        // Android waits 300 ms, 19 frames, and a transition shows its first step a few frames later.
+        assertTrue("$old shrinks at frame $shrink, later than the 300 ms of Android", shrink <= 25)
         assertEquals("poster shrinks with the card", shrink, shrinksAt(seen.map { it[2] }, 299f))
         assertEquals(122f, seen.last()[1], 0.5f)
         assertEquals(112f, seen.last()[2], 0.5f)
@@ -264,7 +266,7 @@ class CompiledPlasmaRowTest {
         println("KILN-23 three lefts: arrives at ${settled(places)}, shrinks at ${shrinksAt(old, 309f)}")
         assertArrives("three lefts", places, start)
         assertTrue("old shrinks at ${shrinksAt(old, 309f)}, arrives at ${settled(places)}: $old", shrinksAt(old, 309f) >= settled(places))
-        // The last move is at frame 12; 300 ms are 19 frames more.
+        // The last move is at frame 12; the 300 ms of Android are 19 frames more.
         assertTrue("shrinks at ${shrinksAt(old, 309f)}", shrinksAt(old, 309f) >= 30)
     }
 

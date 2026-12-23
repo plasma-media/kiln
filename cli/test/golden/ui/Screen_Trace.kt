@@ -45,7 +45,7 @@ import kiln.generated.logic.m_model.m_pending.*
 @Composable
 fun Screen_Trace(label: String? = null, record: (String, Double) -> Unit) {
     val __kiln_state_label = rememberUpdatedState(label)
-    KilnScreenHost { Ui_Trace(label = { __kiln_state_label.value }, record = record) }
+    KilnScreenHost { Ui_Trace(label = { __kiln_state_label.value }, record = record, modifier = Modifier.fillMaxWidth()) }
 }
 @Composable
 internal fun Ui_Trace(label: () -> String? = { null }, record: (String, Double) -> Unit, modifier: Modifier = Modifier) {
@@ -89,7 +89,7 @@ internal fun Ui_Trace(label: () -> String? = { null }, record: (String, Double) 
         val __kiln_e_5 = {  log("focus", 1.0) }
         val __kiln_e_6 = {  log("blur", 1.0) }
         Box(modifier = Modifier.kilnButton(id = __kiln_e_3, title = __kiln_e_4, onFocus = __kiln_e_5, onBlur = __kiln_e_6, onClick = advance), contentAlignment = Alignment.TopStart) {
-            BasicText(text = __kiln_e_4, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false), softWrap = false, maxLines = 1)
+            BasicText(text = kilnCollapseWhitespace(__kiln_e_4, preLine = false, uppercase = false), style = kilnMergeTextStyle(__kiln_text_2, declared = 0), softWrap = false, maxLines = 1)
         }
         val __kiln_e_7 = "noise"
         val __kiln_e_8 = (__kiln_prop_label() ?: "")
@@ -99,7 +99,7 @@ internal fun Ui_Trace(label: () -> String? = { null }, record: (String, Double) 
     setNoise(1.0)
     kilnUi_flush()
 }), contentAlignment = Alignment.TopStart) {
-            BasicText(text = __kiln_e_8, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false), softWrap = false, maxLines = 1)
+            BasicText(text = kilnCollapseWhitespace(__kiln_e_8, preLine = false, uppercase = false), style = kilnMergeTextStyle(__kiln_text_2, declared = 0), softWrap = false, maxLines = 1)
         }
         val __kiln_e_11 = "effect"
         val __kiln_e_12 = (__kiln_prop_label() ?: "")
@@ -107,7 +107,7 @@ internal fun Ui_Trace(label: () -> String? = { null }, record: (String, Double) 
     setEffect({ old: Double -> (old + 1.0) })
     kilnUi_flush()
 }), contentAlignment = Alignment.TopStart) {
-            BasicText(text = __kiln_e_12, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false), softWrap = false, maxLines = 1)
+            BasicText(text = kilnCollapseWhitespace(__kiln_e_12, preLine = false, uppercase = false), style = kilnMergeTextStyle(__kiln_text_2, declared = 0), softWrap = false, maxLines = 1)
         }
         val __kiln_e_13 = "branch"
         val __kiln_e_14 = (__kiln_prop_label() ?: "")
@@ -115,7 +115,7 @@ internal fun Ui_Trace(label: () -> String? = { null }, record: (String, Double) 
     setBranch({ old: Double -> (old + 1.0) })
     kilnUi_flush()
 }), contentAlignment = Alignment.TopStart) {
-            BasicText(text = __kiln_e_14, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false), softWrap = false, maxLines = 1)
+            BasicText(text = kilnCollapseWhitespace(__kiln_e_14, preLine = false, uppercase = false), style = kilnMergeTextStyle(__kiln_text_2, declared = 0), softWrap = false, maxLines = 1)
         }
         val __kiln_e_15 = "close"
         val __kiln_e_16 = (__kiln_prop_label() ?: "")
@@ -123,7 +123,7 @@ internal fun Ui_Trace(label: () -> String? = { null }, record: (String, Double) 
     setBranch(0.0)
     kilnUi_flush()
 }), contentAlignment = Alignment.TopStart) {
-            BasicText(text = __kiln_e_16, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false), softWrap = false, maxLines = 1)
+            BasicText(text = kilnCollapseWhitespace(__kiln_e_16, preLine = false, uppercase = false), style = kilnMergeTextStyle(__kiln_text_2, declared = 0), softWrap = false, maxLines = 1)
         }
         val __kiln_e_17 = "async"
         val __kiln_e_18 = (__kiln_prop_label() ?: "")
@@ -137,7 +137,7 @@ internal fun Ui_Trace(label: () -> String? = { null }, record: (String, Double) 
     }
 })
         Box(modifier = Modifier.kilnButton(id = __kiln_e_17, title = __kiln_e_18, onClick = __kiln_async_19), contentAlignment = Alignment.TopStart) {
-            BasicText(text = __kiln_e_18, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false), softWrap = false, maxLines = 1)
+            BasicText(text = kilnCollapseWhitespace(__kiln_e_18, preLine = false, uppercase = false), style = kilnMergeTextStyle(__kiln_text_2, declared = 0), softWrap = false, maxLines = 1)
         }
         KilnScope {
             val __kiln_e_20 = branch()
@@ -169,7 +169,7 @@ internal fun Ui_Trace(label: () -> String? = { null }, record: (String, Double) 
 @Composable
 fun Screen_TraceBranch(record: (String, Double) -> Unit, value: Double) {
     val __kiln_state_value = rememberUpdatedState(value)
-    KilnScreenHost { Ui_TraceBranch(record = record, value = { __kiln_state_value.value }) }
+    KilnScreenHost { Ui_TraceBranch(record = record, value = { __kiln_state_value.value }, modifier = Modifier.fillMaxWidth()) }
 }
 @Composable
 internal fun Ui_TraceBranch(record: (String, Double) -> Unit, value: () -> Double, modifier: Modifier = Modifier) {
@@ -183,7 +183,7 @@ internal fun Ui_TraceBranch(record: (String, Double) -> Unit, value: () -> Doubl
     val value: Double = __kiln_prop_value()
     kilnUi_onCleanup({  log("branch", value) })
     __kiln_owner_23.leave(__kiln_prev_24)
-    BasicText(text = kilnTextValue(__kiln_prop_value()), modifier = modifier, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+    BasicText(text = kilnCollapseWhitespace(kilnTextValue(__kiln_prop_value()), preLine = false, uppercase = false), modifier = modifier.kilnWholeWords(), style = kilnMergeTextStyle(__kiln_text_2, declared = 0))
 }
 @Composable
 internal fun Ui_TraceRow(keyValue: () -> Double, record: (String, Double) -> Unit, modifier: Modifier = Modifier) {
@@ -201,7 +201,7 @@ internal fun Ui_TraceRow(keyValue: () -> Double, record: (String, Double) -> Uni
     kilnUi_flush()
     log("row", clicks())
 }), style = __kiln_flexStyle_1) {
-        BasicText(text = kilnTextValue(__kiln_prop_keyValue()), modifier = Modifier, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+        BasicText(text = kilnCollapseWhitespace(kilnTextValue(__kiln_prop_keyValue()), preLine = false, uppercase = false), modifier = Modifier.kilnWholeWords(), style = kilnMergeTextStyle(__kiln_text_2, declared = 0))
     }
 }
 

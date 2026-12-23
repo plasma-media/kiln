@@ -72,6 +72,9 @@ export interface UiModule {
 
 const unknown: LogicType = { kind: "unknown" };
 const sync = { async: false, canThrow: false, cancellable: false };
+const markupPropMessage = (name: string) => `Property ${name} takes markup, and a component receives markup only as children. ` +
+  "Hint: pass it as children, or choose it at the call site with Show or Switch.";
+
 const jsx = (node: ast.Node): node is ast.JsxElement | ast.JsxSelfClosingElement | ast.JsxFragment =>
   ast.isJsxElement(node) || ast.isJsxSelfClosingElement(node) || ast.isJsxFragment(node);
 
@@ -149,6 +152,16 @@ export function lowerUi(
     if (t.flags & TypeFlags.Any) return false;
     if (t.flags & TypeFlags.Null) return true;
     return (t.flags & TypeFlags.Union) !== 0 && checker.typeToString(t).split("|").some(part => part.trim() === "null");
+  };
+  /** Whether a value of the type is markup, or a function which builds it. */
+  const isMarkupType = (type: Type, depth = 0): boolean => {
+    if (depth > 3) return false;
+    if (type.isUnionType()) return type.getTypes().some(member => isMarkupType(member, depth + 1));
+    if (checker.getPropertiesOfType(type).some(member => member.name === "__kilnElement")) return true;
+    return type.getCallSignatures().some(signature => {
+      const result = checker.getReturnTypeOfSignature(signature);
+      return Boolean(result && isMarkupType(result, depth + 1));
+    });
   };
   const projections = new Map<number, Map<string, LogicExpr>>();
   const translationBindings = new Map<number, { varName: string; namespace: string }>();
@@ -263,6 +276,12 @@ export function lowerUi(
       if (key === "children" && category !== "component") {
         if (init && ast.isJsxExpression(init) && init.expression) children.push(tree(init.expression, lowering));
         else if (init && jsx(init)) children.push(tree(init, lowering));
+        continue;
+      }
+      // Only `children` carries markup into a component: any other property would lose it silently.
+      if (category === "component" && key !== "children" && init &&
+          (jsx(init) || ast.isJsxExpression(init) && init.expression && jsx(init.expression))) {
+        report("KLOG0025", attr.name, markupPropMessage(key));
         continue;
       }
       if (!init) props[key] = { kind: "value", expression: { kind: "booleanLiteral", value: true, type: { kind: "boolean" }, span: span(attr) } };
@@ -505,7 +524,13 @@ export function lowerUi(
       currentProps = parameter ? checker.getPropertiesOfType(checker.getTypeAtLocation(parameter)).map(prop => {
         const tsType = checker.getTypeOfSymbolAtLocation(prop, parameter);
         if (allowsNullType(tsType)) nullablePropNames.add(prop.name);
-        const type = prop.name === "children" ? unknown : lowering.typeFor(tsType, parameter);
+        const markup = prop.name !== "children" && isMarkupType(tsType);
+        if (markup) {
+          const declared = prop.declarations[0]?.resolve();
+          report("KLOG0025", declared && declared.getSourceFile() === parameter.getSourceFile() ? declared : parameter,
+            markupPropMessage(prop.name));
+        }
+        const type = prop.name === "children" || markup ? unknown : lowering.typeFor(tsType, parameter);
         return { name: prop.name, type, optional: Boolean(prop.flags & SymbolFlags.Optional) };
       }) : [];
       projections.clear();

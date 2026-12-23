@@ -32,7 +32,7 @@ import java.io.File
 
 /**
  * Verifies [KilnMotionV2] (built on stock Compose Animation: Animatable, TargetBasedAnimation,
- * tween, CubicBezierEasing) against all 14 Chromium motion fixtures in `motion.fixtures.json`,
+ * tween, CubicBezierEasing) against all 18 Chromium motion fixtures in `motion.fixtures.json`,
  * explicitly covering CSS reversing shortening (`rail-reverse`), negative delay
  * (`poster-negative-delay`), and `animation-fill-mode: backwards` with delay
  * (`rail-keyframes-backwards`).
@@ -48,7 +48,7 @@ class MotionV2ParityTest {
         val directory = File(requireNotNull(System.getProperty("kiln.layout.fixtures")))
         val fixtures = JSONArray(directory.resolve("motion.fixtures.json").readText())
         val golden = JSONObject(directory.resolve("chromium.golden.json").readText()).getJSONObject("motion")
-        assertEquals("Expected all 14 Chromium motion fixtures", 14, fixtures.length())
+        assertEquals("Expected all 18 Chromium motion fixtures", 18, fixtures.length())
 
         for (index in 0 until fixtures.length()) {
             val f = fixtures.getJSONObject(index)
@@ -170,7 +170,7 @@ class MotionV2ParityTest {
         if (f.optString("kind") == "keyframes") {
             val raw = f.getJSONObject("frames")
             val frames = raw.keys().asSequence().associate { it.toDouble() to raw.getString(it).removeSuffix("px").toFloat() }
-            val dir = KilnAnimDirection.entries.single { it.name.equals(f.optString("direction", "normal"), true) }
+            val dir = KilnAnimDirection.entries.single { it.name.equals(f.optString("direction", "normal").replace("-", ""), true) }
             val fill = KilnAnimFill.entries.single { it.name.equals(f.optString("fill", "none"), true) }
             val track = KilnKeyframesTrack(
                 keyframes = frames,

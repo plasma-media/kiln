@@ -11,8 +11,10 @@ import {
   ktDp,
     ktFloat,
   ktLenDp,
+  ktLineBreak,
   ktTextStyle,
   parseLength,
+  textBits,
   resolveDeclarations,
   type ParsedLength,
   type ResolvedElementStyle,
@@ -36,7 +38,7 @@ import {
   type ParentLayoutContext,
 } from "./styles/layout.ts";
 import {
-  ElementRules,
+  ElementRules, paintsAbove,
   StyleVariants,
   booleanExpression,
   decisionAxes,
@@ -165,6 +167,18 @@ interface ModuleStyles {
 
 type Tag = Extract<UiNode, { kind: "tag" }>;
 
+/** Primitives which are a block in the DOM, so their `width: auto` takes the whole containing block. */
+const blockPrimitives = new Set(["Box", "Text", "Scroll", "FocusGroup", "VirtualList", "Overlay"]);
+const fillsContainingBlock = (s: ResolvedElementStyle) =>
+  s.width === null && s.display !== "inline-flex" && s.display !== "inline-block" && s.position !== "absolute";
+
+/** Whether the only root element of a component has, in some variant, the width of its container. */
+function screenRootFills(styles: ModuleStyles, component: UiComponent): boolean {
+  const body = component.body;
+  return body.kind === "tag" && body.category === "primitive" && blockPrimitives.has(body.name) &&
+    rulesOf(styles, body).variants(whereOf(styles, body)).any(fillsContainingBlock);
+}
+
 export function moduleStyles(mod: UiModule, css: CssIr | undefined): ModuleStyles {
   const imported = new Set(mod.imports.flatMap(i => i.css ? [i.css] : []));
   const ownSheets = (css?.modules ?? []).filter(sheet => imported.has(sheet.file));
@@ -177,18 +191,95 @@ export function moduleStyles(mod: UiModule, css: CssIr | undefined): ModuleStyle
   };
 }
 
+const calledSets = new WeakMap<UiModule[], Set<string>>();
+
+/** Components some other component renders as a tag: their caller places them. The rest are screens. */
+function calledComponents(modules: UiModule[]): Set<string> {
+  let found = calledSets.get(modules);
+  if (found) return found;
+  const called = found = new Set<string>();
+  const walk = (node: UiNode): void => {
+    if (node.kind === "fragment") node.children.forEach(walk);
+    else if (node.kind === "conditional") [node.yes, node.no].forEach(walk);
+    else if (node.kind === "callback") walk(node.body);
+    else if (node.kind === "tag") {
+      if (node.category === "component") called.add(`${node.componentFile}::${node.name}`);
+      node.children.forEach(walk);
+      for (const value of Object.values(node.attributes)) if (value.kind === "node") walk(value.node);
+    }
+  };
+  for (const module of modules) for (const component of module.components) walk(component.body);
+  calledSets.set(modules, called);
+  return called;
+}
+
 /** `file:line` of a node, for internal compiler errors. */
 export function whereOf(styles: ModuleStyles, node: UiNode): string {
   const start = node.span?.start ?? 0;
   return `${styles.file}:${Math.max(1, styles.lineStarts.filter(line => line <= start).length)}`;
 }
 
+const raisedTags = new WeakSet<Tag>();
+
+/**
+ * Marks the elements which CSS draws above a later sibling and which the order of composition would
+ * draw below it: positioned ones and stacking contexts followed by plain ones.
+ */
+function markRaised(modules: UiModule[], css: CssIr | undefined): void {
+  const sheets = new Map(modules.map(module => [module.file, moduleStyles(module, css)]));
+  const components = new Map<string, { styles: ModuleStyles; body: UiNode }>(modules.flatMap(module =>
+    module.components.map(component => [`${module.file}::${component.name}`,
+      { styles: sheets.get(module.file)!, body: component.body }] as [string, { styles: ModuleStyles; body: UiNode }])));
+  interface Item { tags: Tag[]; above: boolean; plain: boolean }
+  /** The elements a node puts into its parent, in the order of the document. */
+  const items = (node: UiNode, styles: ModuleStyles, visited: Set<string>): Item[] => {
+    if (node.kind === "fragment") return node.children.flatMap(child => items(child, styles, visited));
+    if (node.kind === "conditional") return [node.yes, node.no].flatMap(child => items(child, styles, visited));
+    if (node.kind === "callback") return items(node.body, styles, visited);
+    if (node.kind !== "tag") return [];
+    if (node.category === "flow") {
+      const fallback = node.attributes.fallback;
+      return [...node.children, ...(fallback?.kind === "node" ? [fallback.node] : [])]
+        .flatMap(child => items(child, styles, visited));
+    }
+    if (node.category === "component") {
+      const key = `${node.componentFile}::${node.name}`;
+      const found = components.get(key);
+      return found && !visited.has(key) ? items(found.body, found.styles, new Set([...visited, key])) : [];
+    }
+    const variants = rulesOf(styles, node).variants(whereOf(styles, node));
+    const above = variants.any(s => !s.isHidden && paintsAbove(s) && !s.zIndex);
+    const plain = variants.any(s => !s.isHidden && !paintsAbove(s) && !s.zIndex);
+    return [{ tags: [node], above, plain }];
+  };
+  const walk = (node: UiNode, styles: ModuleStyles): void => {
+    if (node.kind === "fragment") node.children.forEach(child => walk(child, styles));
+    else if (node.kind === "conditional") [node.yes, node.no].forEach(child => walk(child, styles));
+    else if (node.kind === "callback") walk(node.body, styles);
+    else if (node.kind === "tag") {
+      if (node.category !== "flow") {
+        const list = node.children.flatMap(child => items(child, styles, new Set()));
+        let plainLater = false;
+        for (let i = list.length - 1; i >= 0; i--) {
+          if (list[i].above && plainLater) for (const tag of list[i].tags) raisedTags.add(tag);
+          plainLater ||= list[i].plain;
+        }
+      }
+      node.children.forEach(child => walk(child, styles));
+      for (const value of Object.values(node.attributes)) if (value.kind === "node") walk(value.node, styles);
+    }
+  };
+  for (const module of modules) for (const component of module.components) walk(component.body, sheets.get(module.file)!);
+}
+
 export function rulesOf(styles: ModuleStyles, node: Tag): ElementRules {
   const cls = collectClassScoped(node.attributes.class, styles.css);
   // Only imported sheets can match, so the cascade need not look at the rest of the project.
-  return new ElementRules(styles.css && { ...styles.css, modules: styles.ownSheets }, styles.ownSheets, node.name,
+  const rules = new ElementRules(styles.css && { ...styles.css, modules: styles.ownSheets }, styles.ownSheets, node.name,
     `${styles.file}:${node.span?.start}`,
     cls.baseScoped, cls.conditionals, node.attributes.disabled ? [] : ["disabled"]);
+  rules.raised = raisedTags.has(node);
+  return rules;
 }
 
 /** Properties of a component root which the caller turns into modifiers of its own layout scope. */
@@ -227,6 +318,7 @@ const componentMetaMaps = new WeakMap<UiModule[], Map<string, ComponentRootMeta>
 function buildComponentMetaMap(modules: UiModule[], css: CssIr | undefined): Map<string, ComponentRootMeta> {
   const cached = componentMetaMaps.get(modules);
   if (cached) return cached;
+  markRaised(modules, css);
   const map = new Map<string, ComponentRootMeta>();
   for (const mod of modules) {
     const styles = moduleStyles(mod, css);
@@ -268,6 +360,39 @@ function buildComponentMetaMap(modules: UiModule[], css: CssIr | undefined): Map
   componentMetaMaps.set(modules, map);
   return map;
 }
+
+/**
+ * KILN-25: components which some caller puts under `align-items: baseline`. Their root has to
+ * report the CSS baseline, which only a `KilnFlex` does.
+ */
+function baselineComponents(modules: UiModule[], css: CssIr | undefined): Set<string> {
+  let found = baselineSets.get(modules);
+  if (found) return found;
+  baselineSets.set(modules, found = new Set());
+  const within = new Set<string>();
+  for (const mod of modules) {
+    const styles = moduleStyles(mod, css);
+    const visit = (node: UiNode, aligned: boolean): void => {
+      if (node.kind === "fragment") node.children.forEach(child => visit(child, aligned));
+      else if (node.kind === "conditional") { visit(node.yes, aligned); visit(node.no, aligned); }
+      else if (node.kind === "callback") visit(node.body, aligned);
+      else if (node.kind !== "tag") return;
+      else if (node.category === "component") {
+        if (aligned) within.add(`${node.componentFile}::${node.name}`);
+        node.children.forEach(child => visit(child, false));
+      } else {
+        const inner = node.category === "flow" ? aligned
+          : rulesOf(styles, node).variants(whereOf(styles, node)).any(s => s.alignItems === "baseline");
+        node.children.forEach(child => visit(child, inner));
+        for (const value of Object.values(node.attributes)) if (value.kind === "node") visit(value.node, inner);
+      }
+    };
+    for (const component of mod.components) visit(component.body, false);
+  }
+  for (const key of within) found.add(key);
+  return found;
+}
+const baselineSets = new WeakMap<UiModule[], Set<string>>();
 
 type Axis = "v" | "h";
 
@@ -346,6 +471,26 @@ function absoluteShift(s: ResolvedElementStyle, margins: Margins): string {
   const x = along(3, 1, s.width);
   const y = along(0, 2, s.height);
   return x || y ? `.absoluteOffset(x = ${ktDp(x)}, y = ${ktDp(y)})` : "";
+}
+
+/** The margin of an element no parent places; `auto` sides share what is left of the width. */
+function screenMargin(s: ResolvedElementStyle, dims: { mTopExpr: string; mRightExpr: string; mBottomExpr: string;
+  mLeftExpr: string; margins: Margins }): string {
+  const inward = [dims.mTopExpr, dims.mRightExpr, dims.mBottomExpr, dims.mLeftExpr];
+  const [top, right, bottom, left] = inward;
+  const [outTop, outRight, outBottom, outLeft] = dims.margins.map(value => Math.max(0, -(value ?? 0)));
+  let mod = "";
+  if (inward.some(expr => expr !== "0.0")) {
+    mod += `.absolutePadding(left = (${left}).dp, top = (${top}).dp, right = (${right}).dp, bottom = (${bottom}).dp)`;
+  }
+  if (outTop || outRight || outBottom || outLeft) {
+    mod += `.kilnOutset(${ktDp(outLeft)}, ${ktDp(outTop)}, ${ktDp(outRight)}, ${ktDp(outBottom)})`;
+  }
+  if (s.width !== null && (s.margin[1] === null || s.margin[3] === null)) {
+    const align = s.margin[1] === null && s.margin[3] === null ? "Alignment.CenterHorizontally" : "AbsoluteAlignment.Right";
+    mod += `.fillMaxWidth().wrapContentWidth(${align})`;
+  }
+  return mod;
 }
 
 const maxSize = (s: ResolvedElementStyle, axis: Axis) => axis === "v" ? s.maxHeight : s.maxWidth;
@@ -882,6 +1027,16 @@ export function emitComposeUi(
 
   const styles = moduleStyles(module, css);
   const { ownSheets, keyframes } = styles;
+  /** Whether any stylesheet of the project names the property, so an element may inherit a value. */
+  const declaredAnywhere = (property: string) =>
+    Boolean(css?.modules.some(sheet => sheet.rules.some(rule => property in rule.declarations)));
+  const inheritsWhiteSpace = declaredAnywhere("white-space");
+  const inheritsTransform = declaredAnywhere("text-transform");
+  const inheritsTextAlign = declaredAnywhere("text-align");
+  const inheritsOverflowWrap = declaredAnywhere("overflow-wrap");
+  const inheritsWordBreak = declaredAnywhere("word-break");
+  /** A line box lower than the font needs its height corrected. */
+  const hasLineHeight = declaredAnywhere("line-height");
   const compMeta = buildComponentMetaMap(modules, css);
   /** Kotlin booleans of `@media` conditions in the component being emitted, by axis id. */
   let mediaKt = new Map<string, string>();
@@ -1088,6 +1243,12 @@ export function emitComposeUi(
         if (opts.mRightExpr !== "0.0") parts.push(`right = (${opts.mRightExpr}).coerceAtLeast(0.0).dp`);
         if (opts.mBottomExpr !== "0.0") parts.push(`bottom = (${opts.mBottomExpr}).coerceAtLeast(0.0).dp`);
         mod += `.absolutePadding(${parts.join(", ")})`;
+      }
+      // A component root has no parent here which could carry a negative margin: it moves outwards itself.
+      if (parentCtx.kind === "root" && s.position !== "absolute") {
+        const out = (side: number, overlap: unknown) => !overlap && (opts.margins[side] ?? 0) < 0 ? -opts.margins[side]! : 0;
+        const [top, right, bottom, left] = [out(0, overlapV), out(1, overlapH), out(2, overlapV), out(3, overlapH)];
+        if (top || right || bottom || left) mod += `.kilnOutset(${ktDp(left)}, ${ktDp(top)}, ${ktDp(right)}, ${ktDp(bottom)})`;
       }
       mod += (overlapH?.chain ?? "") + (overlapV?.chain ?? "");
 
@@ -1371,6 +1532,88 @@ export function emitComposeUi(
       };
     }
 
+    /** A text without an element of its own: everything about it is inherited. */
+    function lineBox(modifier: string, args: string[], indent: string): [string, string[]] {
+      if (!hasLineHeight) return [modifier, args];
+      const style = next("__kiln_ts_");
+      line(indent, `val ${style} = ${args[0].slice("style = ".length)}`);
+      return [`${modifier}.kilnLineBox(${style})`, [`style = ${style}`, ...args.slice(1)]];
+    }
+
+    /** Kotlin Boolean: whether a word of this text may be broken, so it needs no `kilnWholeWords`. */
+    function breaksWords(s: ResolvedElementStyle | null): string {
+      // A clamped text without `text-overflow` keeps a long word whole, as any other.
+      if (s && (s.raw["text-overflow"] === "ellipsis" || s.text.nowrap)) return "true";
+      const of = (property: string, breaking: string, inherited: boolean, field: string) =>
+        s?.raw[property] !== undefined ? String(s.raw[property] === breaking)
+          : inherited ? `LocalKilnTextStyle.current.${field}` : "false";
+      const parts = [of("overflow-wrap", "anywhere", inheritsOverflowWrap, "anywhere"),
+        of("word-break", "break-all", inheritsWordBreak, "breakAll"),
+        of("white-space", "nowrap", inheritsWhiteSpace, "nowrap")];
+      return parts.includes("true") ? "true" : parts.filter(part => part !== "false").join(" || ") || "false";
+    }
+    const wholeWords = (breaks: string) => breaks === "true" ? "" : `.kilnWholeWords(${breaks === "false" ? "" : breaks})`;
+
+    function looseText(value: string): string {
+      const args = [`text = ${textExpr(value, null)}`,
+        "style = kilnMergeTextStyle(TextStyle(platformStyle = KilnDefaultPlatformTextStyle))",
+        `modifier = Modifier${wholeWords(breaksWords(null))}`];
+      if (inheritsWhiteSpace) args.push("softWrap = !LocalKilnTextStyle.current.nowrap",
+        "maxLines = if (LocalKilnTextStyle.current.nowrap) 1 else Int.MAX_VALUE");
+      return `BasicText(${args.join(", ")})`;
+    }
+
+    /** CSS white space processing and `text-transform`, own or inherited. */
+    function textExpr(raw: string, s: ResolvedElementStyle | null): string {
+      const whiteSpace = s?.raw["white-space"] !== undefined;
+      const transform = s?.raw["text-transform"] !== undefined;
+      const preLine = whiteSpace ? String(s!.text.preLine) : inheritsWhiteSpace ? "null" : "false";
+      const uppercase = transform ? String(s!.text.uppercase) : inheritsTransform ? "null" : "false";
+      if (preLine === "null" || uppercase === "null") return `kilnText(${raw}, preLine = ${preLine}, uppercase = ${uppercase})`;
+      // A literal which CSS leaves as it is needs no work when the screen runs.
+      if (preLine === "false" && uppercase === "false" && /^"(?:[^"\\$\s]+(?: [^"\\$\s]+)*)?"$/.test(raw)) return raw;
+      return `kilnCollapseWhitespace(${raw}, preLine = ${preLine}, uppercase = ${uppercase})`;
+    }
+
+    /** `name = value` of every inherited property the element declares for its descendants. */
+    function inheritArgs(variants: StyleVariants, tag: string): string[] {
+      const out: string[] = [];
+      const add = (name: string, value: (s: ResolvedElementStyle) => string | null) => {
+        if (variants.all().some(s => value(s) !== null)) out.push(`${name} = ${variants.expr(s => value(s) ?? "null")}`);
+      };
+      const on = (bit: number, value: (s: ResolvedElementStyle) => string | null) =>
+        (s: ResolvedElementStyle) => s.text.declared & bit ? value(s) : null;
+      const float = (value: number | null) => value === null ? null : ktFloat(value);
+      const named = (property: string, value: (s: ResolvedElementStyle) => string) =>
+        (s: ResolvedElementStyle) => s.raw[property] === undefined ? null : value(s);
+      add("color", on(textBits.color, s => s.dyn?.color ?? s.text.colorKt));
+      add("fontSizeSp", on(textBits.size, s => s.text.fontSizeEm === null ? s.dyn?.["font-size"] ?? ktFloat(s.text.fontSizeSp) : null));
+      add("fontSizeEm", on(textBits.size, s => float(s.text.fontSizeEm)));
+      add("fontWeight", on(textBits.weight, s => String(s.text.fontWeight)));
+      add("italic", on(textBits.italic, s => String(s.text.italic)));
+      add("lineHeightSp", on(textBits.lineHeight, s => s.text.lineHeightFactor === null
+        ? s.dyn?.["line-height"] ?? float(s.text.lineHeightSp) : null));
+      add("lineHeightFactor", on(textBits.lineHeight, s => float(s.text.lineHeightFactor)));
+      add("lineHeightEm", on(textBits.lineHeight, s => s.text.lineHeightFactor === null ? float(s.text.lineHeightEm) : null));
+      add("lineHeightNormal", on(textBits.lineHeight, s => s.raw["line-height"] === "normal" ? "true" : null));
+      add("letterSpacingSp", on(textBits.letterSpacing, s => s.text.letterSpacingEm === null
+        ? s.dyn?.["letter-spacing"] ?? ktFloat(s.text.letterSpacingSp) : null));
+      add("letterSpacingEm", on(textBits.letterSpacing, s => float(s.text.letterSpacingEm)));
+      add("textAlign", on(textBits.textAlign, s => s.text.textAlignKt));
+      // The Kiln reset of the web starts a button at the left again.
+      if (tag === "Button" && inheritsTextAlign && !out.some(arg => arg.startsWith("textAlign"))) out.push("textAlign = TextAlign.Start");
+      add("tabular", on(textBits.tabular, s => String(s.text.tabular)));
+      add("lineBreak", on(textBits.lineBreak, s => ktLineBreak(s.text) ?? "LineBreak.Simple"));
+      add("underline", on(textBits.underline, () => "true"));
+      add("preLine", named("white-space", s => String(s.text.preLine)));
+      add("nowrap", named("white-space", s => String(s.text.nowrap)));
+      add("uppercase", named("text-transform", s => String(s.text.uppercase)));
+      add("hidden", named("visibility", s => String(s.visibilityHidden)));
+      add("anywhere", named("overflow-wrap", s => String(s.raw["overflow-wrap"] === "anywhere")));
+      add("breakAll", named("word-break", s => String(s.text.breakAll)));
+      return out;
+    }
+
     function emitTextValueExpr(children: UiNode[], indent: string): string {
       const flat = flattenChildren(children);
       if (flat.length === 0) return '""';
@@ -1425,7 +1668,7 @@ export function emitComposeUi(
       if (node.kind === "value") {
         const expr = evalExpr(node.expression, indent);
         const textVal = `kilnTextValue(${expr})`;
-        line(indent, `if (${textVal}.isNotEmpty()) BasicText(text = ${textVal}, style = kilnMergeTextStyle(TextStyle(platformStyle = KilnDefaultPlatformTextStyle), explicitColor = false, explicitSize = false))`, node.span);
+        line(indent, `if (${textVal}.isNotEmpty()) ${looseText(textVal)}`, node.span);
         return;
       }
       if (node.kind === "callback") {
@@ -1692,7 +1935,7 @@ export function emitComposeUi(
         if (attr?.kind === "node") emitNode(attr.node, pad, parentCtx);
         else if (attr?.kind === "value") {
           const e = evalExpr(attr.expression, pad);
-          line(pad, `BasicText(text = kilnTextValue(${e}), style = kilnMergeTextStyle(TextStyle(platformStyle = KilnDefaultPlatformTextStyle), explicitColor = false, explicitSize = false))`);
+          line(pad, looseText(`kilnTextValue(${e})`));
         }
       };
       const emitBody = (children: UiNode[], values: string[], pad: string) => {
@@ -2105,7 +2348,8 @@ export function emitComposeUi(
 
       const titled = node.name === "Button" && node.children.length === 0 && node.attributes.title?.kind === "value";
       const plan = isVirtualList || titled || ["Text", "Image", "Input"].includes(node.name)
-        ? null : planContainer(node, variants, root, layoutOf);
+        ? null : planContainer(node, variants, root, layoutOf,
+          isComponentRoot && baselineComponents(modules, css).has(`${module.file}::${emitting.name}`));
       const closed = { outer: "", inner: "", open: { v: false, h: false } };
       const wrapsOf = (s: ResolvedElementStyle, world: World) =>
         plan ? contentWraps(node, s, layoutOf(s, world), plan, opts, forced) : closed;
@@ -2143,9 +2387,19 @@ export function emitComposeUi(
           })).size > 1) {
         boxMod += ".kilnRevealResized()";
       }
+      // Nobody places a screen: its root carries its own margin, outside the size and the paint.
+      if (isComponentRoot && parentCtx.kind === "root" && !calledComponents(modules).has(`${module.file}::${emitting.name}`)) {
+        boxMod += part((s, l) => s.position === "absolute" ? "" : screenMargin(s, l.dims));
+      }
       // Before the size, so that the area is the whole border box and not the margin.
       boxMod += part(s => snapAlignOf(s) === "none" ? "" : `.kilnSnapArea(KilnSnapAlign.${capitalized(snapAlignOf(s))})`);
       const role = isComponentRoot && parentCtx.kind === "root" ? "root" : "element";
+      // The screen wrapper fills the width for a root without one; a variant with its own width opts out.
+      if (isComponentRoot && parentCtx.kind === "root" && blockPrimitives.has(node.name) &&
+          variants.any(fillsContainingBlock)) {
+        boxMod += part(s => fillsContainingBlock(s) || s.width === null ? ""
+          : ".wrapContentWidth(AbsoluteAlignment.Left)");
+      }
       boxMod += part((s, l) => widthGroup(node.name, s, l, { root, densityExpr, opts, role }));
       boxMod += part((s, l) => heightGroup(s, l, { root, densityExpr, opts, role }));
       boxMod += part(minMaxGroup);
@@ -2161,7 +2415,7 @@ export function emitComposeUi(
       };
       const coverRole = cover.roles.get(node);
       if (coverRole?.kind === "scrim") boxMod += `.kilnBakedScrim(${coverNames.get(coverRole.group)})`;
-      for (let group = 0; group < 7; group++) {
+      for (let group = 0; group < 6; group++) {
         // A plain fill under a picture which covers it is not drawn.
         boxMod += group === 2 && coverRole?.kind === "wrapper"
           ? part(s => !s.backgrounds.length && !s.dyn?.["background-color"] && s.backgroundColor?.alpha
@@ -2275,8 +2529,23 @@ export function emitComposeUi(
       const padSuffix = isVirtualList ? "" : part(padGroup);
       const paddedMod = `${boxMod}${padSuffix}`;
 
-      // Wrapper for RTL direction
+      // Inherited properties reach the texts inside through a composition local, also across
+      // components, slots and lists; a new value recomposes only those which read it.
       let bodyIndent = indent;
+      const inheritedArgs = node.name === "Text" || node.name === "Input" ? [] : inheritArgs(variants, node.name);
+      // An animated value is read in a scope of its own: a frame of a transition composes the
+      // provider and the texts which take the value, not this component.
+      const inheritedScope = inheritedArgs.some(arg => /\.value\b/.test(arg));
+      if (inheritedScope) {
+        line(bodyIndent, "KilnScope {");
+        bodyIndent += "    ";
+      }
+      if (inheritedArgs.length) {
+        line(bodyIndent, `CompositionLocalProvider(LocalKilnTextStyle provides kilnInherit(${inheritedArgs.join(", ")})) {`);
+        bodyIndent += "    ";
+      }
+
+      // Wrapper for RTL direction
       const directional = variants.any(s => s.layoutDirection !== null);
       if (directional) {
         const direction = variants.expr(s => s.layoutDirection === null ? "LocalLayoutDirection.current"
@@ -2289,8 +2558,10 @@ export function emitComposeUi(
       /** Arguments of one text style: constants are hoisted, animated values are copied over them. */
       const textArgs = () => {
         const constant = arg(s => hoist("text", ktTextStyle(s.text)));
-        let style = `kilnMergeTextStyle(${constant}, explicitColor = ${arg(s => String(s.text.hasExplicitColor))}, ` +
-          `explicitSize = ${arg(s => String(s.text.hasExplicitFontSize))})`;
+        const relative = [["sizeEm", "fontSizeEm"], ["lineHeightEm", "lineHeightEm"], ["letterSpacingEm", "letterSpacingEm"]] as const;
+        let style = `kilnMergeTextStyle(${[constant, `declared = ${arg(s => String(s.text.declared))}`,
+          ...relative.flatMap(([name, field]) => variants.all().every(s => s.text[field] === null) ? []
+            : [`${name} = ${arg(s => s.text[field] === null ? "null" : ktFloat(s.text[field]!))}`])].join(", ")})`;
         const overrides = [["font-size", "fontSize"], ["line-height", "lineHeight"], ["letter-spacing", "letterSpacing"]]
           .flatMap(([property, field]) => variants.styleAt(0).dyn?.[property]
             ? [`${field} = (${variants.styleAt(0).dyn![property]}).sp`] : []);
@@ -2309,17 +2580,19 @@ export function emitComposeUi(
         emitVirtualList(node, variants, bodyIndent, boxMod, (s, w) => layoutOf(s, w).ctx);
       } else if (node.name === "Text") {
         const rawText = emitTextValueExpr(node.children, bodyIndent);
-        const textVal = arg(s => s.text.needsWhitespaceCollapse
-          ? `kilnCollapseWhitespace(${rawText}, preLine = ${s.text.preLine}, uppercase = ${s.text.uppercase})`
-          : rawText);
+        const textVal = arg(s => textExpr(rawText, s));
+        const ownSpace = (s: ResolvedElementStyle) => !inheritsWhiteSpace || s.raw["white-space"] !== undefined;
+        const [modifier, styled] = lineBox(paddedMod, textArgs(), bodyIndent);
+        const breaks = variants.all().every(s => breaksWords(s) === "true") ? "true" : arg(breaksWords);
         const args: string[] = [
           `text = ${textVal}`,
-          `modifier = ${paddedMod}`,
-          ...textArgs(),
-          ...optional("softWrap", s => s.text.nowrap ? "false" : null, "true"),
-          ...optional("maxLines", s => s.text.nowrap ? "1" : s.text.maxLines === null ? null : String(s.text.maxLines), "Int.MAX_VALUE"),
-          ...optional("overflow", s => s.text.ellipsis ? "TextOverflow.Ellipsis" : s.text.clip ? "TextOverflow.Clip" : null,
-            "TextOverflow.Visible"),
+          `modifier = ${modifier}${wholeWords(breaks)}`,
+          ...styled,
+          ...optional("softWrap", s => !ownSpace(s) ? "!LocalKilnTextStyle.current.nowrap" : s.text.nowrap ? "false" : null, "true"),
+          ...optional("maxLines", s => ownSpace(s) && s.text.nowrap ? "1" : s.text.maxLines !== null ? String(s.text.maxLines)
+            : ownSpace(s) ? null : "if (LocalKilnTextStyle.current.nowrap) 1 else Int.MAX_VALUE", "Int.MAX_VALUE"),
+          ...optional("overflow", s => s.text.ellipsis ? "TextOverflow.Ellipsis" : s.text.clip ? "TextOverflow.Clip"
+            : s.text.nowrap && !s.overflowHidden ? "TextOverflow.Visible" : null, "TextOverflow.Visible"),
         ];
         line(bodyIndent, `BasicText(${args.join(", ")})`, node.span);
       } else if (node.name === "Image") {
@@ -2356,6 +2629,7 @@ export function emitComposeUi(
           `modifier = ${paddedMod}`,
           ...(prepared.interaction ? [`interactionSource = ${prepared.interaction}`] : []),
           ...(prepared.focused ? [`onFocusChange = { ${prepared.focused} = it }`] : []),
+          textArgs()[0].replace("style =", "textStyle ="),
         ];
         line(bodyIndent, `KilnInput(${args.join(", ")})`, node.span);
       } else if (node.name === "Button" && node.children.length === 0 && titleExprVal) {
@@ -2369,8 +2643,10 @@ export function emitComposeUi(
         });
         const singleLine = (s: ResolvedElementStyle) => s.text.nowrap || (s.text.maxLines === null && !s.text.preLine);
         const btArgs = [
-          `text = ${titleExprVal}`,
+          `text = ${arg(s => textExpr(titleExprVal, s))}`,
           ...textArgs(),
+          ...(variants.all().every(s => singleLine(s) || breaksWords(s) === "true") ? []
+            : [`modifier = Modifier${wholeWords(arg(s => singleLine(s) ? "true" : breaksWords(s)))}`]),
           ...optional("softWrap", s => singleLine(s) ? "false" : null, "true"),
           ...optional("maxLines", s => singleLine(s) ? "1" : null, "Int.MAX_VALUE"),
           ...overflowArg(s => s.text.ellipsis ? "TextOverflow.Ellipsis" : s.overflowHidden ? "TextOverflow.Clip" : null),
@@ -2390,6 +2666,8 @@ export function emitComposeUi(
         bodyIndent = bodyIndent.slice(0, -4);
         line(bodyIndent, "}");
       }
+      if (inheritedArgs.length) line(indent, "}");
+      if (inheritedScope) line(indent, "}");
       emitMainAutoSpacerWhen(indent, parentCtx, variants, (s, w) => layoutOf(s, w).scope.mainAutoAfter);
       if (shown !== "true") line(indent.slice(0, -4), "}");
     }
@@ -2409,6 +2687,8 @@ export function emitComposeUi(
       variants: StyleVariants,
       root: boolean,
       layoutOf: (s: ResolvedElementStyle, world: World) => Layout,
+      /** A component root whose caller aligns it by baseline. */
+      alignedByCaller: boolean,
     ): ContainerPlan {
       const { flowSummaries, hasAbsolute, childUsesPercent } = summarizeFlowChildren(node.children, styles, compMeta);
       // Rule C: BoxWithConstraints ONLY when direct children use %/calc whose basis isn't already known statically
@@ -2450,7 +2730,8 @@ export function emitComposeUi(
         variants.worlds.some((world, i) => {
           const s = variants.styleAt(i);
           const { ctx } = layoutOf(s, world);
-          return ctx.kind === "flex" &&
+          // A component root learns about the alignment from `alignedByCaller`: it has no parent here.
+          return alignedByCaller || ctx.kind === "flex" &&
             (Boolean(ctx.baselineSource) || (s.alignSelf === "auto" ? ctx.alignItems : s.alignSelf) === "baseline");
         });
       const forced = negative ? "negative-margin"
@@ -2721,6 +3002,10 @@ export function emitComposeUi(
           };
         };
 
+        /** Whether an absolute child is drawn below its siblings. */
+        const below = (child: UiNode): boolean => child.kind === "tag" && child.category === "primitive" &&
+          rulesOf(styles, child).variants(whereOf(styles, child)).any(v => v.zIndex !== null && v.zIndex < 0);
+
         const movers = new Map<UiNode, NonNullable<ReturnType<typeof declareMoving>>>();
         const emitFlowContainer = (fIndent: string, fMod: string) => {
           // With an auto margin in every variant `justify-content` has no free space to distribute.
@@ -2781,22 +3066,28 @@ export function emitComposeUi(
           for (const ch of flatChildren) emitNode(ch, innerIndent + "    ", absCtx);
           line(innerIndent, "}");
         } else {
-          // Mixed flow + absolute children: outer Box for border-box & absolutes, inner flow container
-          line(innerIndent, `Box(modifier = ${boxMod}${scrollSuffix}) {`, node.span);
+          // Mixed flow + absolute children: outer Box for border-box & absolutes, inner flow container.
+          // A containing block whose size is not given takes it from the flow alone: the absolute
+          // children sit in a layer of that size, which takes no part in measuring it.
+          const sized = variants.worlds.every((world, i) => {
+            const { dims } = layoutOf(variants.styleAt(i), world);
+            return dims.resolvedWExpr !== null && dims.resolvedHExpr !== null;
+          });
+          // A negative `z-index` has to be drawn under the flow, which the layer would prevent.
+          const layered = !sized && flowSummaries.length > 0 && !absNodes.some(below);
+          line(innerIndent, `Box(modifier = ${boxMod}${scrollSuffix}${layered ? ", propagateMinConstraints = true" : ""}) {`, node.span);
           const inner = innerIndent + "    ";
           for (const ch of moving) {
             const mover = declareMoving(ch, inner);
             if (mover) movers.set(ch, mover);
           }
-          // A flow layer of a container which sizes to content must keep its own size.
-          const sized = !moving.length || variants.worlds.every((world, i) => {
-            const { dims } = layoutOf(variants.styleAt(i), world);
-            return dims.resolvedWExpr !== null && dims.resolvedHExpr !== null;
-          });
-          emitFlowContainer(inner, `${sized ? "Modifier.matchParentSize()" : "Modifier"}${lifted}${padSuffix}`);
+          emitFlowContainer(inner, `${layered || !sized && moving.length ? "Modifier" : "Modifier.matchParentSize()"}${lifted}${padSuffix}`);
           const absCtx = childCtx("absolute", false);
-          for (const ch of absNodes) emitNode(ch, inner, absCtx);
-          for (const mover of movers.values()) mover.absolute(inner);
+          if (layered) line(inner, "Box(modifier = Modifier.matchParentSize()) {");
+          const absIndent = layered ? inner + "    " : inner;
+          for (const ch of absNodes) emitNode(ch, absIndent, absCtx);
+          for (const mover of movers.values()) mover.absolute(absIndent);
+          if (layered) line(inner, "}");
           line(innerIndent, "}");
         }
       };
@@ -3029,7 +3320,7 @@ export function emitComposeUi(
         if (fbAttr.kind === "node") emitNode(fbAttr.node, pad + "        ", defaultRootContext());
         else if (fbAttr.kind === "value") {
           const e = evalExpr(fbAttr.expression, pad + "        ");
-          line(pad + "        ", `BasicText(text = kilnTextValue(${e}))`);
+          line(pad + "        ", looseText(`kilnTextValue(${e})`));
         }
         line(pad + "    ", "},");
       }
@@ -3093,6 +3384,8 @@ export function emitComposeUi(
             passArgs.push(`${pId} = { ${stId}.value }`);
           }
         }
+        const rootWidth = screenRootFills(styles, component);
+        if (rootWidth) passArgs.push("modifier = Modifier.fillMaxWidth()");
         line("    ", `KilnScreenHost { Ui_${name}(${passArgs.join(", ")}) }`);
         line("", "}");
       }
