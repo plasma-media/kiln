@@ -23,9 +23,7 @@ const extraCases = extraDoc.fixtures;
 
 // Cases intentionally disallowed by approved diagnostics (verified separately below)
 const expectedErrors = new Map([
-  ["grow-refreeze-at-max", "KCSS0014"],
   ["absolute-skips-static-ancestor", "KCSS0002"],
-  ["nested-baseline", "KCSS0016"],
   ["absolute-escapes-intervening-clip", "KCSS0002"],
   ["negative-stack-behind-root", "KCSS0017"],
 ]);
@@ -175,7 +173,7 @@ const allCases = [
   ...extraCases.map(c => ({ ...c, group: c.name.startsWith("real-") ? "real6" : "sym4" })),
 ];
 
-// 1. Verify the 5 expected error cases are rejected with exact diagnostic codes
+// 1. Verify the expected error cases are rejected with exact diagnostic codes
 const diagnosticResults = [];
 for (const c of allCases) {
   const expectedCode = expectedErrors.get(c.name);

@@ -569,8 +569,7 @@ export const cases = [
     steps: still,
     probes: [],
   },
-  // The third kind: negative margins on text lines and rows. They are not applied yet, so these cases
-  // record the difference (docs/dev/compose-differences.md, section 5).
+  // The third kind: negative margins on text lines and rows, which only `KilnFlex` expresses.
   {
     name: "negative-margin-tight-lines",
     css: `.col { flex-direction: column; width: 320px }
@@ -580,7 +579,6 @@ export const cases = [
     root: box("col", "col", { children: [text("a", "h"), text("c", "s"), box("e", ["z", "b"])] }),
     steps: still,
     probes: [],
-    differsBy: 8,
   },
   {
     name: "negative-margin-centred-text",
@@ -589,7 +587,6 @@ export const cases = [
     root: box("col", "col", { children: [box("a", "row", { children: [text("c", "t")] }), box("e", ["z", "b"])] }),
     steps: still,
     probes: [],
-    differsBy: 8,
   },
   {
     name: "negative-margin-stretch-auto-width-block",
@@ -619,6 +616,87 @@ export const cases = [
       box("a", ["g"], { children: [box("f", ["d", "r"])] }), box("c", ["s", "b"])] })] }),
     steps: still,
     probes: [["f", 1, 1], ["c", 1, 1]],
+  },
+  // KILN-27: what the retired KCSS0014, KCSS0015 and KCSS0016 forbade for the stock `FlexBox`.
+  ...["row", "column"].flatMap(direction => {
+    const [main, cross, other] = direction === "row" ? ["width", "height", "column"] : ["height", "width", "row"];
+    const host = `.host { flex-direction: ${direction}; ${main}: 240px; ${cross}: 100px; align-items: flex-start }
+      .i { ${cross}: 40px } .f { flex: 1 } .s { ${main}: 120px; ${cross}: 40px; flex-shrink: 0 } ${red}`;
+    const abc = (a, c, e) => box("host", "host", { children: [box("a", ["i", "r", ...a]), box("c", ["i", "g", ...c]), box("e", ["i", "b", ...e])] });
+    const fixed = (name, css, root) => ({ name: `${name}-${direction}`, css: `${host} ${css}`, root, steps: still, probes: [] });
+    return [
+      fixed("flex-limit-max", `.m { max-${main}: 40px }`, abc(["f", "m"], ["f"], ["f"])),
+      fixed("flex-limit-max-cascade", `.m { max-${main}: 30px } .n { max-${main}: 60px }`, abc(["f", "m"], ["f", "n"], ["f"])),
+      fixed("flex-limit-max-percent", `.m { max-${main}: 10% } .n { max-${main}: 50% }`, abc(["f", "m"], ["f", "n"], ["f"])),
+      fixed("flex-limit-min-basis", `.g { flex: 1 1 20px } .m { min-${main}: 150px }`, abc(["g", "m"], ["g"], ["g"])),
+      fixed("flex-limit-min-shrink", `.w { flex: 1 1 200px } .m { min-${main}: 160px }`, abc(["w", "m"], ["w"], ["w"])),
+      fixed("flex-limit-both", `.m { min-${main}: 130px } .n { max-${main}: 20px } .g { flex: 1 1 30px }`, abc(["g", "m"], ["g", "n"], ["g"])),
+      fixed("flex-limit-weighted", `.a { flex: 3 1 0px; max-${main}: 50px } .c { flex: 1 1 0px } .e { flex: 2 1 10px }`, abc(["a"], ["c"], ["e"])),
+      { name: `flex-limit-wrap-${direction}`, css: `${host} .host { flex-wrap: wrap; align-content: flex-start } .g { flex: 1 1 100px } .m { max-${main}: 70px }`,
+        root: abc(["g", "m"], ["g"], ["g"]), steps: still, probes: [] },
+      { name: `flex-limit-nested-${direction}`, css: `${host} .in { display: flex; flex-direction: ${direction}; flex: 1; ${cross}: 60px } .m { max-${main}: 25px }`,
+        root: box("host", "host", { children: [box("a", ["in", "r"], { children: [box("f", ["i", "f", "m", "g"]), box("h", ["i", "f", "b"])] }),
+          box("c", ["s", "g"])] }), steps: still, probes: [] },
+      { name: `flex-limit-by-class-${direction}`, css: `${host} .m { max-${main}: 30px }`,
+        root: box("host", "host", { children: [box("a", ["i", "f", "r"], { toggle: ["m"] }), box("c", ["i", "f", "g"])] }), steps: toggled, probes: [] },
+      // `overflow: hidden` removes the automatic minimum of a shrinking item.
+      ...[["auto", ""], ["basis", "flex-basis: 200px;"], ["max", `max-${main}: 210px;`], ["min", `min-${main}: 150px;`]].map(([name, css]) =>
+        fixed(`flex-clip-${name}`, `.o { overflow: hidden; ${css} } .big { ${main}: 200px; ${cross}: 20px; flex-shrink: 0 } .k { ${main}: 80px; flex-shrink: 0 }`,
+          box("host", "host", { children: [box("a", ["o", "r"], { children: [box("f", ["big", "b"])] }), box("c", ["i", "k", "g"])] }))),
+      fixed("flex-clip-two", `.o { overflow: hidden } .big { ${main}: 200px; ${cross}: 20px; flex-shrink: 0 } .big2 { ${main}: 100px; ${cross}: 20px; flex-shrink: 0 }`,
+        box("host", "host", { children: [box("a", ["o", "r"], { children: [box("f", ["big", "b"])] }),
+          box("c", ["o", "g"], { children: [box("h", ["big2", "r"])] })] })),
+      fixed("flex-clip-nested", `.o { overflow: hidden; display: flex; flex-direction: ${direction} } .big { ${main}: 200px; ${cross}: 20px; flex-shrink: 0 } .k { ${main}: 80px; flex-shrink: 0 }`,
+        box("host", "host", { children: [box("a", ["o", "r"], { children: [box("f", ["o", "g"], { children: [box("h", ["big", "b"])] })] }),
+          box("c", ["i", "k", "g"])] })),
+      { name: `flex-clip-wrap-${direction}`, css: `${host} .host { flex-wrap: wrap; align-content: flex-start } .o { overflow: hidden } .big { ${main}: 400px; ${cross}: 20px; flex-shrink: 0 } .k { ${main}: 80px }`,
+        root: box("host", "host", { children: [box("a", ["o", "r"], { children: [box("f", ["big", "b"])] }), box("c", ["i", "k", "g"])] }), steps: still, probes: [] },
+    ];
+  }),
+  // The broken word of the first one is `overflow-wrap: normal` (compose-differences.md, section 5).
+  ...["text", "ellipsis"].map(kind => ({
+    name: `flex-clip-long-word-${kind}`, word: "Достопримечательности",
+    css: `.row { flex-direction: row; width: 140px; align-items: flex-start; gap: 8px }
+      .t { font-size: 14px; line-height: 20px; overflow: hidden; ${kind === "ellipsis" ? "white-space: nowrap; text-overflow: ellipsis" : ""} }
+      .k { width: 40px; height: 20px; flex-shrink: 0 } ${red}`,
+    root: box("row", "row", { children: [text("a", "t"), box("c", ["k", "g"])] }),
+    steps: still, probes: [], ...(kind === "text" ? { differsBy: 20 } : {}),
+  })),
+  ...[
+    ["row", "", "", [box("p", ["p", "g"]), box("q", ["q", "b"])]],
+    ["padded", "", ".in { padding: 7px 0 0; margin-top: 3px }", [box("p", ["p", "g"])]],
+    ["column", "", ".in { flex-direction: column }", [box("p", ["p", "g"]), box("q", ["q", "b"])]],
+    ["align-self", ".row { align-items: flex-start } .x, .in { align-self: baseline }", "", [box("p", ["p", "g"])]],
+    ["wrap", ".row { flex-wrap: wrap; align-content: flex-start }", "", [box("p", ["p", "g"]), box("q", ["q", "b"])]],
+    ["deep", "", ".d { flex-direction: column } .e { flex-direction: row; margin-top: 4px }",
+      [box("d", "d", { children: [box("m", "e", { children: [box("p", ["p", "g"])] }), box("q", ["q", "b"])] })]],
+    ["baseline-inside", "", ".in { align-items: baseline }", [box("p", ["p", "g"]), box("q", ["q", "b"])]],
+    ["absolute-inside", "", ".in { position: relative; width: 30px; height: 30px } .z { position: absolute; left: 0; top: 0; width: 5px; height: 5px }",
+      [box("z", ["z", "b"]), box("p", ["p", "g"])]],
+    ["clip-inside", "", ".in { overflow: hidden }", [box("p", ["p", "g"])]],
+    ["justify-inside", "", ".in { flex-direction: column; height: 60px; justify-content: flex-end }", [box("p", ["p", "g"])]],
+  ].map(([name, host, inner, children]) => ({
+    name: `flex-baseline-${name}`,
+    css: `.row { flex-direction: row; width: 300px; height: 120px; align-items: baseline } .x { width: 40px; height: 50px }
+      .in { flex-direction: row } .p { width: 30px; height: 20px; flex-shrink: 0 } .q { width: 30px; height: 35px; flex-shrink: 0 }
+      ${host} ${inner} ${red}`,
+    root: box("row", "row", { children: [box("a", ["x", "r"]), box("c", "in", { children })] }),
+    steps: still, probes: [],
+  })),
+  // A component cannot see that its caller aligns it by baseline: compose-differences.md, section 5.
+  {
+    name: "flex-baseline-component", differsBy: 15, css: `.row { flex-direction: row; width: 300px; height: 120px; align-items: baseline }
+      .x { width: 40px; height: 50px } .in { flex-direction: row } .p { width: 30px; height: 20px; flex-shrink: 0 }
+      .q { width: 30px; height: 35px; flex-shrink: 0 } ${red}`,
+    root: box("row", "row", { children: [box("a", ["x", "r"]), box("c", "in", { component: true, children: [box("p", ["p", "g"]), box("q", ["q", "b"])] })] }),
+    steps: still, probes: [],
+  },
+  {
+    name: "flex-baseline-text", word: "Ag",
+    css: `.row { flex-direction: row; width: 300px; height: 120px; align-items: baseline } .t { font-size: 28px; line-height: 40px }
+      .s { font-size: 12px; line-height: 16px } .in { flex-direction: column; padding-top: 5px } ${red}`,
+    root: box("row", "row", { children: [text("a", "t"), box("c", "in", { children: [text("p", "s"), text("q", "t")] })] }),
+    steps: still, probes: [],
   },
   {
     name: "grow-beside-shrinking-items",

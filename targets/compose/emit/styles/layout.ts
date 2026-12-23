@@ -56,6 +56,8 @@ export interface ParentLayoutContext {
   parentPad: [number, number, number, number];
   /** True for the single growing child with max-main in a Rule A Row/Column. */
   singleFlexMax: boolean;
+  /** The first item of a container which reports its CSS baseline: its baseline is that one. */
+  baselineSource?: boolean;
   /** The children statically fit the main size, so none of them shrinks. */
   mainFits?: boolean;
 }

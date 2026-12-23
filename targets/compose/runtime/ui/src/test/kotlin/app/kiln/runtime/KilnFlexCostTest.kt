@@ -1,10 +1,6 @@
 package app.kiln.runtime
 
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.FlexAlignItems
-import androidx.compose.foundation.layout.FlexBox
-import androidx.compose.foundation.layout.FlexBoxConfig
-import androidx.compose.foundation.layout.FlexDirection as ComposeFlexDirection
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -31,9 +27,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * KILN-12: what the leaves are asked under nested flex containers, `FlexBox` against `KilnFlex`,
- * with default CSS values (`align-items: stretch`, `flex: 0 1 auto`). Containers alternate
- * row/column; `branches` is the number of children of each container, counts are summed over leaves.
+ * What the leaves are asked under nested `KilnFlex` containers with default CSS values
+ * (`align-items: stretch`, `flex: 0 1 auto`). Containers alternate row/column; `branches` is the
+ * number of children of each container, counts are summed over leaves. The limits are the measured
+ * numbers (KILN-12): the stock `FlexBox` asked 1216 questions where one child per container gets 11.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w960dp-h540dp-mdpi")
@@ -70,12 +67,6 @@ class KilnFlexCostTest {
         private fun Constraints.constrainHeight(value: Int) = value.coerceIn(minHeight, maxHeight)
     }
 
-    private val row = FlexBoxConfig { alignItems(FlexAlignItems.Stretch) }
-    private val column = FlexBoxConfig {
-        direction(ComposeFlexDirection.Column)
-        alignItems(FlexAlignItems.Stretch)
-    }
-
     @Composable
     private fun Tree(case: Case, level: Int) {
         val modifier = if (level == 0) Modifier.width(200.dp) else Modifier
@@ -85,11 +76,10 @@ class KilnFlexCostTest {
             }
         }
         val vertical = level % 2 == 1
-        if (case.kiln) KilnFlex(modifier, KilnFlexStyle(column = vertical)) { inner() }
-        else FlexBox(modifier, config = if (vertical) column else row) { inner() }
+        KilnFlex(modifier, KilnFlexStyle(column = vertical)) { inner() }
     }
 
-    private data class Case(val kiln: Boolean, val depth: Int, val content: Int, val branches: Int)
+    private data class Case(val depth: Int, val content: Int, val branches: Int)
 
     @Test
     fun leafQueriesAtDepth1_3_5() {
@@ -98,27 +88,34 @@ class KilnFlexCostTest {
             shown?.let { case -> key(case) { Tree(case, 0) } }
         }
         // Content 150 fits the 200 dp width in a chain; 300 has to shrink.
-        for ((branches, content) in listOf(1 to 150, 1 to 300, 2 to 90, 2 to 300)) {
-            for (depth in listOf(1, 3, 5)) {
-                val (stock, own) = listOf(false, true).map { kiln ->
-                    compose.runOnIdle {
-                        measures = 0
-                        minIntrinsics = 0
-                        maxIntrinsics = 0
-                        shown = Case(kiln, depth, content, branches)
-                    }
-                    compose.waitForIdle()
-                    println(
-                        "FLEX-COST branches=$branches content=$content depth=$depth " +
-                            "${if (kiln) "KilnFlex" else "FlexBox "} measure=$measures " +
-                            "minIntrinsic=$minIntrinsics maxIntrinsic=$maxIntrinsics",
-                    )
-                    measures to minIntrinsics + maxIntrinsics
+        // Intrinsic questions at depth 1, 3 and 5.
+        val limits = mapOf(
+            (1 to 150) to listOf(2, 6, 11),
+            (1 to 300) to listOf(3, 10, 19),
+            (2 to 90) to listOf(4, 80, 608),
+            (2 to 300) to listOf(6, 80, 608),
+        )
+        for ((tree, limit) in limits) {
+            val (branches, content) = tree
+            for ((index, depth) in listOf(1, 3, 5).withIndex()) {
+                compose.runOnIdle {
+                    measures = 0
+                    minIntrinsics = 0
+                    maxIntrinsics = 0
+                    shown = Case(depth, content, branches)
                 }
+                compose.waitForIdle()
+                println(
+                    "FLEX-COST branches=$branches content=$content depth=$depth measure=$measures " +
+                        "minIntrinsic=$minIntrinsics maxIntrinsic=$maxIntrinsics",
+                )
                 var leaves = 1
                 repeat(depth) { leaves *= branches }
-                assertEquals("KilnFlex measures a leaf once", leaves, own.first)
-                assertTrue("KilnFlex asks no more than FlexBox: $own / $stock", own.second <= stock.second)
+                assertEquals("KilnFlex measures a leaf once", leaves, measures)
+                assertTrue(
+                    "$tree depth $depth asks ${minIntrinsics + maxIntrinsics}, limit ${limit[index]}",
+                    minIntrinsics + maxIntrinsics <= limit[index],
+                )
             }
         }
     }

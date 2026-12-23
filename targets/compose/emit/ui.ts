@@ -2467,7 +2467,8 @@ export function emitComposeUi(
         variants.worlds.some((world, i) => {
           const s = variants.styleAt(i);
           const { ctx } = layoutOf(s, world);
-          return ctx.kind === "flex" && (s.alignSelf === "auto" ? ctx.alignItems : s.alignSelf) === "baseline";
+          return ctx.kind === "flex" &&
+            (Boolean(ctx.baselineSource) || (s.alignSelf === "auto" ? ctx.alignItems : s.alignSelf) === "baseline");
         });
       const forced = negative ? "negative-margin"
         : reportsBaseline && decision.kind !== "flex" ? "nested-baseline" : null;
@@ -2503,6 +2504,8 @@ export function emitComposeUi(
         const stretched = opts[axis === "v" ? "absStretchH" : "absStretchW"] !== undefined ||
           forcedByParent(s, ctx, axis);
         const automatic = contentSized(s, axis);
+        // A clipping item may shrink below its content: the size its parent gives holds.
+        const clipped = ctx.kind === "flex" && (axis === "v") !== ctx.isRow && s.overflowHidden && s.shrink > 0;
         const bounded = !composeOpen && visible && along &&
           !subtreeNeedsBound(node, axis, module, emitting, modules, css);
         const justify = s.justifyContent === "start" || s.justifyContent === "flex-start" ? "start"
@@ -2517,17 +2520,17 @@ export function emitComposeUi(
           // The caller knows whether it forces the size; its alignment comes with its modifier.
           before = `.then(if (${forced(axis)}) Modifier else Modifier${unboundedContent(axis, "start")})`;
           if (fixedItems) after = `.then(if (${forced(axis)}) Modifier${unboundedContent(axis, justify)} else Modifier)`;
-        } else if (bounded && automatic && !stretched) {
+        } else if (bounded && automatic && !stretched && !clipped) {
           if (!fitsParent(s, layout, plan, axis)) before = unboundedContent(axis, givenAlign(s, ctx, axis));
         } else if (bounded && fixedItems) {
           // A size given by `flex` or by a definite stretch; other sizes are unknown to CSS as well.
-          const definite = sized || s.grow > 0 || s.basis !== null ||
+          const definite = sized || clipped || s.grow > 0 || s.basis !== null ||
             (axis === "v" ? ctx.basisHExpr : ctx.basisWExpr) !== null;
           // Content which is known to fit its own box needs nothing.
           const own = axis === "v" ? dims.ownStaticH : dims.ownStaticW;
           const content = staticContentMain([s], plan.flowSummaries, own, dims.ownStaticW);
           const fits = own !== null && content !== null && content <= own + 1e-6;
-          if (!fits && definite && (plan.decision.reason === "A:flex-none-no-shrink" || (automatic && stretched))) {
+          if (!fits && definite && (plan.decision.reason === "A:flex-none-no-shrink" || (automatic && (stretched || clipped)))) {
             after = unboundedContent(axis, justify);
           }
         }
@@ -2603,7 +2606,7 @@ export function emitComposeUi(
         const flowNodes = flatChildren.filter(c => !absolute(c) || inFlow(c));
         const absNodes = flatChildren.filter(c => absolute(c) && !inFlow(c));
 
-        const childCtx = (kind: ContainerKind | "absolute", singleFlexMax: boolean): Ctx => {
+        const childCtx = (kind: ContainerKind | "absolute", singleFlexMax: boolean, baselineSource = false): Ctx => {
           const at = (s: ResolvedElementStyle, world: World): ParentLayoutContext => {
             const { dims, ctx } = layoutOf(s, world);
             const childBasisWExpr = dims.ownBasisWExpr ?? bwcW;
@@ -2629,6 +2632,7 @@ export function emitComposeUi(
               parentPad: [0, 1, 2, 3].map(i => resolveStaticLength(s.padding[i], ctx.staticW) ?? 0) as
                 [number, number, number, number],
               singleFlexMax,
+              baselineSource,
               mainFits: content !== null && content <= main! + 1e-6,
             };
           };
@@ -2777,7 +2781,8 @@ export function emitComposeUi(
             });
             line(fIndent, `KilnFlex(modifier = ${fMod}, style = ${style}) {`, node.span);
             const ctx = childCtx("flex", false);
-            children(() => ctx);
+            const first = plan.reportsBaseline ? childCtx("flex", false, true) : ctx;
+            children(index => index === 0 ? first : ctx);
             line(fIndent, "}");
           }
         };
@@ -2821,8 +2826,11 @@ export function emitComposeUi(
           const pad = at + "    ";
           line(pad, `val ${bwcW} = if (constraints.hasBoundedWidth) maxWidth.value.toDouble() else null`);
           line(pad, `val ${bwcH} = if (constraints.hasFixedHeight) maxHeight.value.toDouble() else null`);
-          const fill = chainPart(variants, (s, world) =>
-            layoutOf(s, world).dims.resolvedHExpr || injectedOpts.absStretchH ? ".fillMaxHeight()" : "");
+          const fill = chainPart(variants, (s, world) => {
+              const { dims, ctx } = layoutOf(s, world);
+              const grows = ctx.kind === "column" && s.grow > 0;
+              return dims.resolvedHExpr || injectedOpts.absStretchH || grows ? ".fillMaxHeight()" : "";
+            });
           emitContainerBody(pad, `Modifier.fillMaxWidth()${fill}`, bwcW, bwcH);
           line(at, "}");
         } else {
