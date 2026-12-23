@@ -118,6 +118,14 @@ if (errors.length) {
 }
 cpSync(join(work, "out/compose"), join(outDir, "compose"), { recursive: true });
 
+// One function per group: a single list of every case would be one ever-growing class initializer.
+const groups = [];
+for (let from = 0; from < cases.length; from += 40) groups.push(cases.slice(from, from + 40).map((testCase, at) => {
+  const i = from + at;
+  return `    CompiledVariantCase(${JSON.stringify(testCase.name)}) { on -> ` +
+    `kiln.generated.m_screens.m_${sources[i].name}_2e_tsx.Screen_${sources[i].name}(` +
+    `on = on, word = ${JSON.stringify(testCase.word ?? "IIII")}, items = mutableListOf("i0", "i1", "i2")) },`;
+}));
 const registry = [
   "package app.kiln.runtime",
   "",
@@ -125,12 +133,11 @@ const registry = [
   "",
   "internal class CompiledVariantCase(val name: String, val render: @Composable (on: Boolean) -> Unit)",
   "",
-  "internal val compiledVariantCases: List<CompiledVariantCase> = listOf(",
-  ...cases.map((testCase, i) => `    CompiledVariantCase(${JSON.stringify(testCase.name)}) { on -> ` +
-    `kiln.generated.m_screens.m_${sources[i].name}_2e_tsx.Screen_${sources[i].name}(` +
-    `on = on, word = ${JSON.stringify(testCase.word ?? "IIII")}, items = mutableListOf("i0", "i1", "i2")) },`),
-  ")",
+  "internal val compiledVariantCases: List<CompiledVariantCase> =",
+  `    ${groups.map((_, i) => `compiledVariantCases${i}()`).join(" +\n        ")}`,
   "",
+  ...groups.flatMap((group, i) => [`private fun compiledVariantCases${i}(): List<CompiledVariantCase> = listOf(`,
+    ...group, ")", ""]),
   "internal val compiledStateCase = CompiledVariantCase(\"state-kept\") { on ->",
   "    kiln.generated.m_screens.m_VariantStateKept_2e_tsx.Screen_VariantStateKept(" +
     "on = on, word = \"\", items = mutableListOf())",

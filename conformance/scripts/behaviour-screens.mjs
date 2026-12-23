@@ -85,6 +85,13 @@ export function Effects(props: { onLoaded: (value: string) => void }) {
   return <Box id="root"><Button id="more" onClick={() => setCount(count() + 1)} /></Box>;
 }
 `,
+  // KILN-25: an animated colour which the texts inherit is read below the component.
+  Tint: `import { Box, Text } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+export function Tint(props: { on: boolean; label: string }) {
+  return <Box id="root" class={[s.root, s.tint, { [s.tinted]: props.on }]}><Text>{props.label}</Text></Box>;
+}
+`,
 };
 
 /** The props of every screen as Compose passes them from the state of the test. */
@@ -96,6 +103,7 @@ export const composeArguments = {
   Motion: "shown = state.shown",
   Effects: "onLoaded = { state.seen.add(it) }",
   Leaving: "shown = state.shown, label = state.label, onLoaded = { state.seen.add(it) }",
+  Tint: "on = state.shown, label = state.label.orEmpty()",
 };
 
 export const css = `
@@ -113,6 +121,8 @@ export const css = `
 @media (prefers-reduced-motion: reduce) { .still { transition: none; } }
 .leaver { width: 200px; height: 40px; flex-shrink: 0; transition: width 200ms linear; }
 .leaver:leaving { width: 0px; }
+.tint { color: #ff0000; transition: color 200ms linear; }
+.tinted { color: #00ff00; }
 .runs { width: 10px; height: 10px; animation: grow 200ms linear 100ms both; }
 @keyframes grow { from { width: 10px; } to { width: 210px; } }
 `;

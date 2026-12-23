@@ -67,6 +67,7 @@ KILN-27: оба обхода ниже больше не нужны и удале
 | `overflow-wrap: normal` | Починено `kilnWholeWords` (`overflow-wrap-normal-*`, `flex-clip-long-word-text`); остаток ниже |
 | `@keyframes` с разными списками `transform` | Ошибка `KCSS0018` |
 | Наследование цвета и шрифта | Починено (`inherit-*`) |
+| `scroll-padding`, `scroll-snap-type`, `scroll-behavior` на `Box` | Ошибка `KCSS0020` |
 
 Остаётся после KILN-25 (пара Chromium/Robolectric или проба, в таблице каталога это не «совпадает»):
 
@@ -79,7 +80,6 @@ KILN-27: оба обхода ниже больше не нужны и удале
 | Размытие `box-shadow` | Гауссиан σ = blur / 2 | `BlurMaskFilter` | До 17/255 у `inset`, 12/255 снаружи, `blur` 10 px |
 | `border-style: dashed` | Штрихи расставляет браузер | Штрихи расставляет Compose | Геометрия совпадает |
 | `position`, `transform`, `opacity` внутри обёртки без них | Рисуются поверх соседей обёртки | Только поверх своих соседей | — |
-| `scroll-padding`, `scroll-snap` на `Box` (`KCSS0020`) | `overflow: hidden` прокручивается программно | Не действует | Предупреждение оставлено |
 
 | Случай | CSS в вебе | Kiln в Compose | Замер |
 | --- | --- | --- | --- |

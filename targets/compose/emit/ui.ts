@@ -2533,6 +2533,13 @@ export function emitComposeUi(
       // components, slots and lists; a new value recomposes only those which read it.
       let bodyIndent = indent;
       const inheritedArgs = node.name === "Text" || node.name === "Input" ? [] : inheritArgs(variants, node.name);
+      // An animated value is read in a scope of its own: a frame of a transition composes the
+      // provider and the texts which take the value, not this component.
+      const inheritedScope = inheritedArgs.some(arg => /\.value\b/.test(arg));
+      if (inheritedScope) {
+        line(bodyIndent, "KilnScope {");
+        bodyIndent += "    ";
+      }
       if (inheritedArgs.length) {
         line(bodyIndent, `CompositionLocalProvider(LocalKilnTextStyle provides kilnInherit(${inheritedArgs.join(", ")})) {`);
         bodyIndent += "    ";
@@ -2660,6 +2667,7 @@ export function emitComposeUi(
         line(bodyIndent, "}");
       }
       if (inheritedArgs.length) line(indent, "}");
+      if (inheritedScope) line(indent, "}");
       emitMainAutoSpacerWhen(indent, parentCtx, variants, (s, w) => layoutOf(s, w).scope.mainAutoAfter);
       if (shown !== "true") line(indent.slice(0, -4), "}");
     }

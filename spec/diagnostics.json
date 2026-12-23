@@ -287,18 +287,18 @@
       }
     },
     "KCSS0020": {
-      "level": "warning",
+      "level": "error",
       "message": {
-        "ru": "Свойство {property} ничего не делает на {element}: оно действует только на VirtualList и Scroll.",
-        "en": "Property {property} has no effect on {element}: it applies only to VirtualList and Scroll."
+        "ru": "Свойство {property} ничего не делает на {element}: оно действует только на VirtualList и Scroll. Перенесите его на прокручиваемый элемент или уберите.",
+        "en": "Property {property} has no effect on {element}: it applies only to VirtualList and Scroll. Move it to the scrolling element or remove it."
       },
       "example": {
         "args": {
           "property": "scroll-snap-type",
           "element": "Box"
         },
-        "ru": "Свойство scroll-snap-type ничего не делает на Box: оно действует только на VirtualList и Scroll.",
-        "en": "Property scroll-snap-type has no effect on Box: it applies only to VirtualList and Scroll."
+        "ru": "Свойство scroll-snap-type ничего не делает на Box: оно действует только на VirtualList и Scroll. Перенесите его на прокручиваемый элемент или уберите.",
+        "en": "Property scroll-snap-type has no effect on Box: it applies only to VirtualList and Scroll. Move it to the scrolling element or remove it."
       }
     },
     "KCSS0021": {

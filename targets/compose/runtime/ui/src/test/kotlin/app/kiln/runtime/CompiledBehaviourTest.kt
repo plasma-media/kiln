@@ -23,6 +23,8 @@ import kotlin.math.abs
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextLayoutResult
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -183,6 +185,37 @@ class CompiledBehaviourTest {
         assertTrue("gone before its time", exists("leaver"))
         pass(200)
         assertTrue("gone", !exists("leaver") && exists("fallback"))
+    }
+
+    /** KILN-25: a frame of a colour transition does not compose the component which declares it. */
+    @Test fun inheritedColorTransitionLeavesTheComponent() {
+        var on by mutableStateOf(false)
+        // The body of the component calls its accessor once each time it is composed.
+        var compositions = 0
+        compose.setContent {
+            KilnScreenHost {
+                kiln.generated.behaviour.m_screens.m_Tint_2e_tsx.Ui_Tint(on = { compositions++; on }, label = { "Tinted" })
+            }
+        }
+        fun color(): Color {
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText("Tinted").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            return layouts.single().layoutInput.style.color
+        }
+        compose.waitForIdle()
+        assertEquals(Color(0xFFFF0000), color())
+        compose.mainClock.autoAdvance = false
+        val before = compositions
+        compose.runOnUiThread { on = true }
+        val colors = mutableSetOf<Color>()
+        repeat(24) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            colors += color()
+        }
+        assertEquals(Color(0xFF00FF00), color())
+        assertTrue("the text takes the colour of each frame: $colors", colors.size > 5)
+        assertEquals("the component is composed for the change only", 1, compositions - before)
     }
 
     /** `createEffect` runs again for a new value of what it reads: a signal or a memo. */
