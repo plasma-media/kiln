@@ -219,6 +219,21 @@ export function check(options: { config: string }): { diagnostics: Diagnostic[] 
   return { diagnostics: merged };
 }
 
+function hashedInputs(directory: string, files: readonly string[]): Record<string, string> {
+  return Object.fromEntries(files.map(file => [
+    relativePath(directory, file), createHash("sha256").update(readFileSync(file)).digest("hex"),
+  ]));
+}
+
+/**
+ * `kiln inputs --config`: что читает сборка, и при ошибках разбора тоже. Файлы из внешних
+ * папок известны только после разбора импортов — Gradle и Vite спрашивают их здесь (KILN-31).
+ */
+export function inputs(options: { config: string }): Record<string, string> {
+  const { inputFiles } = analyze(options.config, [...apiTypeUrls, ...cliTypeUrls]);
+  return inputFiles.length ? hashedInputs(dirname(resolve(options.config)), inputFiles) : {};
+}
+
 export function build(options: BuildOptions): { diagnostics: Diagnostic[]; manifest?: Manifest } {
   const prepared = prepare(options.config);
   if (prepared.failed) return { diagnostics: prepared.diagnostics };
@@ -248,9 +263,7 @@ export function build(options: BuildOptions): { diagnostics: Diagnostic[]; manif
     cliVersion: cliPackage.version,
     irVersion: prepared.ir.version,
     target: options.target,
-    inputs: Object.fromEntries(prepared.inputFiles.map(file => [
-      relativePath(prepared.config.directory, file), createHash("sha256").update(readFileSync(file)).digest("hex"),
-    ])),
+    inputs: hashedInputs(prepared.config.directory, prepared.inputFiles),
     ...(prepared.css ? { cssIr: "css-ir.json" } : {}),
     compilerInputs: Object.fromEntries([...(prepared.css ? cssSpecUrls : []), ...apiTypeUrls, ...cliTypeUrls].map(url => [
       relativePath(checkout, fileURLToPath(url)), createHash("sha256").update(readFileSync(url)).digest("hex"),

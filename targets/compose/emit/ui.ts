@@ -1,3 +1,4 @@
+import { outputName } from "@plasma-media/kiln-core/ir";
 import type { CssIr, CssModule, Keyframes, MediaCondition } from "@plasma-media/kiln-core/style";
 import { emitKotlinModule, kotlinPackageForModule, ktIdent, type KotlinFragments } from "./logic.ts";
 import type { LogicExpr, LogicType } from "@plasma-media/kiln-core/logic";
@@ -50,7 +51,7 @@ import { applyMotion } from "./styles/motion.ts";
 import { planPaintCover, type CoverGroup, type CoverPlan } from "./paint-cover.ts";
 
 export const uiPackage = (file: string) =>
-  "kiln.generated." + file.split("/").map(segment => "m_" + safeIdentifier(segment)).join(".");
+  "kiln.generated." + outputName(file).split("/").map(segment => "m_" + safeIdentifier(segment)).join(".");
 
 const sideNames = ["top", "right", "bottom", "left"];
 /** Border width of one side as a Kotlin `Double`, constant or animated. */

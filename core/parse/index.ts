@@ -4,12 +4,13 @@ import { fileURLToPath } from "node:url";
 import { API, DiagnosticCategory, SymbolFlags, TypeFlags, type Type as TsType, type Diagnostic as TsDiagnostic, type Symbol as TsSymbol } from "tsrs/sync";
 import * as ast from "tsrs/ast";
 import { serverFS } from "tsrs/fs";
-import { compareText, irVersion, primitives } from "../ir/index.ts";
+import { compareText, irVersion, outputName, primitives } from "../ir/index.ts";
 import type { Component, JsxNode, Module, ProjectIr, Span } from "../ir/index.ts";
 import { cascade, compileCss, cssDiagnostic, defaultTheme, motion, readTheme } from "../style/index.ts";
 import type { CssDiagnostic, CssInput, CssIr, CssModule, MediaCondition } from "../style/index.ts";
 import { analyzeLogicProject, type LogicDiagnostic, type LogicProjectIr, type LogicSourceInput } from "../logic/index.ts";
 import { contains, filesBelow, readConfig, relativePath } from "./config.ts";
+import { canonicalPaths, isPackageFile, resolvePathAlias } from "./project-files.ts";
 import { apiTypeUrls, isKilnTypeFile } from "./type-files.ts";
 
 import { compileRoutes, type RouteCode, type RouteDefinition } from "./routes.ts";
@@ -223,7 +224,7 @@ const DEPRECATED_KILN_IMPORTS = new Set([
 ]);
 
 export interface Diagnostic {
-  code: "KFR0001" | "KFR0002" | "KFR0003" | "KFR0004" | "KFR0005" | "KFR0006" | "KTGT0001" | CssDiagnostic["code"] | TranslationCode | RouteCode | LogicDiagnostic["code"] | UiDiagnosticCode;
+  code: "KFR0001" | "KFR0002" | "KFR0003" | "KFR0004" | "KFR0005" | "KFR0006" | "KFR0007" | "KTGT0001" | CssDiagnostic["code"] | TranslationCode | RouteCode | LogicDiagnostic["code"] | UiDiagnosticCode;
   level: "error" | "warning";
   file: string;
   line: number;
@@ -308,7 +309,8 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
   }
   if (routeRoot) for (const file of filesBelow(routeRoot)) inputs.add(file);
   if (translations) for (const file of filesBelow(translations)) inputs.add(file);
-  const fileName = (file: string) => relativePath(sourceRoot, file);
+  const canonical = canonicalPaths(sourceRoot);
+  const fileName = (file: string) => relativePath(sourceRoot, canonical(file));
   const cssInputs = new Map<string, CssInput>();
   const cssReferences: {
     module: string; name: string; attribute: JsxNode["attributes"][number]; span: Span; source: string;
@@ -388,15 +390,78 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
 
       const applicationFiles = new Map([...program.getSourceFileNames()].sort(compareText).flatMap(file => {
         const source = program.getSourceFile(file);
-        return source && !program.isSourceFileFromExternalLibrary(source) && !program.isSourceFileDefaultLibrary(source)
+        // Пакет workspace TypeScript тоже считает внешней библиотекой; по реальному пути это исходники.
+        return source && !program.isSourceFileDefaultLibrary(source) && (!program.isSourceFileFromExternalLibrary(source) ||
+          !isPackageFile(file) && !/\.d(?:\.[\w-]+)?\.[cm]?ts$/.test(file) && !isKilnTypeFile(file, typeFiles))
           ? [[String(file), source] as const] : [];
       }));
       function matchesType(type: TsType, kind: "string" | "number" | "boolean") {
         const target = kind === "string" ? checker.getStringType() : kind === "number" ? checker.getNumberType() : checker.getBooleanType();
         return !(type.flags & (TypeFlags.Any | TypeFlags.Never)) && checker.isTypeAssignableTo(type, target);
       }
+      // KILN-31: один файл — один модуль, под каким бы путём программа его ни открыла.
+      const instances = new Map<string, string>();
+      for (const file of applicationFiles.keys()) {
+        const name = canonical(file);
+        if (!instances.has(name) || file === name) instances.set(name, file);
+      }
+      const instanceOf = (file: string) => instances.get(canonical(file)) ?? file;
+      const inSourceRoot = (file: string) => contains(sourceRoot, canonical(file));
+      const isProjectCode = (file: string) => applicationFiles.has(file) && /\.tsx?$/.test(file) &&
+        !/\.d(?:\.[\w-]+)?\.[cm]?ts$/.test(file) && !isKilnTypeFile(file, typeFiles) && !isPackageFile(file);
+
+      /** Импорты и переэкспорты файла, от которых в выводе что-то должно остаться. */
+      function valueReferences(source: ast.SourceFile) {
+        const found: { specifier: ast.StringLiteral; names: ast.Identifier[] | undefined }[] = [];
+        source.forEachChild(node => {
+          if (ast.isImportDeclaration(node) && ast.isStringLiteral(node.moduleSpecifier)) {
+            const clause = node.importClause;
+            if (clause?.phaseModifier === ast.SyntaxKind.TypeKeyword) return;
+            const bindings = clause?.namedBindings;
+            const names = clause && [
+              ...(clause.name ? [clause.name] : []),
+              ...(bindings && ast.isNamedImports(bindings)
+                ? bindings.elements.filter(element => !element.isTypeOnly).map(element => element.name)
+                : bindings ? [bindings.name] : []),
+            ];
+            if (names && !names.length && bindings && ast.isNamedImports(bindings)) return;
+            found.push({ specifier: node.moduleSpecifier, names });
+          } else if (ast.isExportDeclaration(node) && node.moduleSpecifier && ast.isStringLiteral(node.moduleSpecifier)) {
+            if (node.isTypeOnly) return;
+            const clause = node.exportClause;
+            const names = clause && ast.isNamedExports(clause)
+              ? clause.elements.filter(element => !element.isTypeOnly).map(element => element.name as ast.Identifier)
+              : undefined;
+            if (names && !names.length) return;
+            found.push({ specifier: node.moduleSpecifier, names });
+          }
+        });
+        return found;
+      }
+      const importedFile = (specifier: ast.StringLiteral, from: string) => {
+        const resolved = program.getResolvedModuleFromModuleSpecifier(specifier, from);
+        return resolved && instanceOf(resolved.resolvedFileName);
+      };
+
+      // Всё под `sourceRoot` плюс то, что код проекта импортирует по значению из других папок.
+      // Внешняя папка не обходится и корней не даёт.
+      const compiled = new Set([...instances.values()].filter(file => inSourceRoot(file) && !isPackageFile(file)));
+      const roots = [...compiled].filter(file => file.endsWith(".tsx") || Boolean(routeRoot && contains(routeRoot, file)))
+        .concat((config.logic ?? []).filter(file => applicationFiles.has(file)).map(instanceOf));
+      const visited = new Set(roots);
+      for (const file of roots) {
+        for (const { specifier } of valueReferences(applicationFiles.get(file)!)) {
+          const target = importedFile(specifier, file);
+          if (!target || visited.has(target) || !isProjectCode(target)) continue;
+          visited.add(target);
+          compiled.add(target);
+          roots.push(target);
+        }
+      }
+      const compiledFiles = [...compiled].sort((a, b) => compareText(fileName(a), fileName(b)));
+
       if (routeRoot) {
-        result.routes = compileRoutes(routeRoot, sourceRoot, applicationFiles, node => {
+        result.routes = compileRoutes(routeRoot, sourceRoot, fileName, file => compiled.has(instanceOf(file)), applicationFiles, node => {
           const symbol = checker.getSymbolAtLocation(node);
           const resolved = symbol && (symbol.flags & SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol);
           return resolved && { name: resolved.name, declaration: resolved.declarations[0]?.resolve() };
@@ -414,11 +479,13 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
       // KILN-19a/1: .tsx-файлы с компонентами (в т.ч. с амбиентными адаптерами, без представления).
       // Компонент-лесс .tsx, импортируемый экраном, понижается как логический модуль.
       const componentAbsFiles = new Set<string>();
-      for (const [file, source] of applicationFiles) {
+      for (const file of applicationFiles.keys()) {
         if (!isKilnTypeFile(file, typeFiles)) inputs.add(file);
         collect(program.getSyntacticDiagnostics(file));
         collect(program.getSemanticDiagnostics(file));
-        if (!contains(sourceRoot, file)) continue;
+      }
+      for (const file of compiledFiles) {
+        const source = applicationFiles.get(file)!;
         const module: Module = { file: fileName(file), imports: [], cssModules: [], components: [] };
         result.ir.modules.push(module);
         const span = (node: ast.Node): Span => ({
@@ -637,8 +704,10 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
             const specifier = node.moduleSpecifier;
             if (!specifier || !ast.isStringLiteral(specifier)) return;
             const reference = specifier.text;
-            if (reference.startsWith(".") && reference.endsWith(".module.css")) {
-              const css = resolve(dirname(file), reference);
+            const alias = !reference.startsWith(".") && reference.endsWith(".module.css")
+              ? resolvePathAlias(program.getCompilerOptions(), reference) : undefined;
+            if (reference.endsWith(".module.css") && (reference.startsWith(".") || alias && !isPackageFile(alias))) {
+              const css = canonical(alias ?? resolve(dirname(file), reference));
               if (statSync(css, { throwIfNoEntry: false })?.isFile()) {
                 inputs.add(css);
                 const name = fileName(css);
@@ -714,11 +783,10 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
       const logicQueue: string[] = [];
       const logicSelected = new Set<string>();
       const isLogicCandidate = (absFile: string) =>
-        contains(sourceRoot, absFile) &&
+        compiled.has(absFile) &&
         (/\.ts$/.test(absFile) || /\.tsx$/.test(absFile)) &&
         !absFile.endsWith(".d.ts") &&
         !(routeRoot && contains(routeRoot, absFile)) &&
-        applicationFiles.has(absFile) &&
         // KILN-19a/1: .tsx-файл с компонентами не дублируется в логику;
         // компонент-лесс .tsx, импортируемый экраном, понижается как логический модуль.
         (!absFile.endsWith(".tsx") || !componentAbsFiles.has(absFile));
@@ -731,47 +799,78 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
       };
 
       for (const explicit of config.logic ?? []) {
-        if (applicationFiles.has(explicit)) enqueueLogic(explicit);
+        if (applicationFiles.has(explicit)) enqueueLogic(instanceOf(explicit));
       }
 
-      const collectValueImports = (fromFile: string, source: ast.SourceFile) => {
-        source.forEachChild(node => {
-          if (ast.isImportDeclaration(node) && node.moduleSpecifier && ast.isStringLiteral(node.moduleSpecifier)) {
-            const clause = node.importClause;
-            if (clause?.phaseModifier === ast.SyntaxKind.TypeKeyword) return;
-            if (clause && !clause.name && clause.namedBindings && ast.isNamedImports(clause.namedBindings)) {
-              const hasValueSpecifier = clause.namedBindings.elements.some(el => !el.isTypeOnly);
-              if (!hasValueSpecifier) return;
-            }
-            const resolved = program.getResolvedModuleFromModuleSpecifier(node.moduleSpecifier, fromFile);
-            if (resolved) enqueueLogic(resolved.resolvedFileName);
-          } else if (ast.isExportDeclaration(node) && node.moduleSpecifier && ast.isStringLiteral(node.moduleSpecifier)) {
-            if (node.isTypeOnly) return;
-            if (node.exportClause && ast.isNamedExports(node.exportClause)) {
-              const hasValueSpecifier = node.exportClause.elements.some(el => !el.isTypeOnly);
-              if (!hasValueSpecifier) return;
-            }
-            const resolved = program.getResolvedModuleFromModuleSpecifier(node.moduleSpecifier, fromFile);
-            if (resolved) enqueueLogic(resolved.resolvedFileName);
-          }
-        });
+      const collectValueImports = (fromFile: string) => {
+        for (const { specifier } of valueReferences(applicationFiles.get(fromFile)!)) {
+          const target = importedFile(specifier, fromFile);
+          if (target) enqueueLogic(target);
+        }
       };
 
-      for (const [file, source] of applicationFiles) {
-        const isScreenOrRoute =
-          (contains(sourceRoot, file) && file.endsWith(".tsx")) ||
-          Boolean(routeRoot && contains(routeRoot, file));
-        if (isScreenOrRoute) collectValueImports(file, source);
+      for (const file of compiledFiles) {
+        if (file.endsWith(".tsx") || Boolean(routeRoot && contains(routeRoot, file))) collectValueImports(file);
       }
-      while (logicQueue.length > 0) {
-        const nextFile = logicQueue.shift()!;
-        const sf = applicationFiles.get(nextFile);
-        if (sf) collectValueImports(nextFile, sf);
+      while (logicQueue.length > 0) collectValueImports(logicQueue.shift()!);
+
+      // Один модуль вывода на файл: имена внешней папки не должны лечь на чужие.
+      const outputKeys = new Map<string, string>();
+      for (const file of compiledFiles) {
+        const name = fileName(file);
+        const key = outputName(name).replace(/\.tsx?$/, "").replace(/[^A-Za-z0-9_/]/g, "_").toLowerCase();
+        const other = outputKeys.get(key);
+        if (other !== undefined && (name.startsWith("../") || other.startsWith("../"))) {
+          diagnostics.push({ code: "KFR0007", level: "error", file: name, line: 1, column: 1,
+            message: `Modules ${other} and ${name} get the same output name; rename one of them.` });
+        }
+        outputKeys.set(key, name);
+      }
+
+      // Страховка: импорт по значению без файла в выводе — ошибка, а не тихо потерянный код.
+      const failedLines = new Set(diagnostics.filter(item => item.level === "error").map(item => `${item.file}:${item.line}`));
+      const isValue = (node: ast.Node) => {
+        let symbol = checker.getSymbolAtLocation(node);
+        if (symbol && symbol.flags & SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
+        return !symbol || Boolean(symbol.flags & SymbolFlags.Value);
+      };
+      // Только то, что попадает в вывод: `.ts`, до которого не доходит ни один импорт, не выводится.
+      for (const file of compiledFiles.filter(file => visited.has(file))) {
+        const source = applicationFiles.get(file)!;
+        for (const { specifier, names } of valueReferences(source)) {
+          const reference = specifier.text;
+          if (reference === "@plasma-media/kiln" || DEPRECATED_KILN_IMPORTS.has(reference)) continue;
+          // Относительный и псевдонимный `*.module.css` разобраны выше.
+          if (reference.endsWith(".module.css") && (reference.startsWith(".") ||
+              resolvePathAlias(program.getCompilerOptions(), reference))) {
+            const css = resolvePathAlias(program.getCompilerOptions(), reference);
+            if (!css || !isPackageFile(css)) continue;
+          }
+          const resolved = program.getResolvedModuleFromModuleSpecifier(specifier, file);
+          const target = resolved && instanceOf(resolved.resolvedFileName);
+          if (target && (compiled.has(target) && isProjectCode(target) || isKilnTypeFile(target, typeFiles))) continue;
+          if (names && !names.some(isValue)) continue;
+          if (!names && target && /\.d(?:\.[\w-]+)?\.[cm]?ts$/.test(target)) {
+            const symbol = checker.getSymbolAtLocation(specifier);
+            if (symbol && !checker.getExportsOfModule(symbol).some(item => item.flags & SymbolFlags.Value)) continue;
+          }
+          const reason = !target ? "it does not resolve to a source file"
+            : isPackageFile(target) ? "it belongs to a package in node_modules"
+            : /\.d(?:\.[\w-]+)?\.[cm]?ts$/.test(target) ? "it resolves to a declaration file without an implementation"
+            : !/\.tsx?$/.test(target) ? "only .ts, .tsx and *.module.css files are compiled"
+            : "the file is not part of the TypeScript project";
+          const where = { file: fileName(file), start: specifier.getStart(source), end: specifier.getEnd() };
+          const { line, character } = source.getLineAndCharacterOfPosition(where.start);
+          if (failedLines.has(`${where.file}:${line + 1}`)) continue;
+          diagnostics.push({ code: "KFR0007", level: "error", file: where.file, line: line + 1, column: character + 1,
+            message: `Import of ${reference} has no file in the output: ${reason}. Use "import type" if only types are needed.`,
+            span: where });
+        }
       }
 
       if (logicSelected.size > 0) {
         const logicInputs: LogicSourceInput[] = [...logicSelected]
-          .sort(compareText)
+          .sort((a, b) => compareText(fileName(a), fileName(b)))
           .map(absFile => ({
             file: fileName(absFile),
             absoluteFile: absFile,

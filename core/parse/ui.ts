@@ -9,6 +9,7 @@ import { sourceRewrites } from "../logic/analyzer.ts";
 import { exitDurationMs, type CssIr } from "../style/model.ts";
 import type { Diagnostic } from "./index.ts";
 import { isKilnTypeFile } from "./type-files.ts";
+import { isPackageFile } from "./project-files.ts";
 
 export const primitiveTags = {
   Box: "div", Text: "span", Image: "img", Button: "button", Input: "input",
@@ -571,7 +572,7 @@ export function lowerUi(
       const crossTsxComponent = target !== undefined && target.fileName.endsWith(".tsx") && target.fileName !== absoluteFile &&
         refersToComponent(node.expression);
       if (target && (sameFileComponent || crossTsxComponent ||
-          program.isSourceFileFromExternalLibrary(target) && !primitiveDeclaration(target.fileName))) {
+          program.isSourceFileFromExternalLibrary(target) && isPackageFile(target.fileName) && !primitiveDeclaration(target.fileName))) {
         report("K128", node.expression, "Calls across the UI boundary require a portable logic export.");
       }
     }

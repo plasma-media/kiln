@@ -22,11 +22,18 @@ class KilnPlugin : Plugin<Project> {
             val android = project.extensions.getByType(ApplicationAndroidComponentsExtension::class.java)
             android.onVariants { variant ->
                 val suffix = variant.name.replaceFirstChar { it.uppercaseChar() }
+                val list = project.tasks.register("listKiln${suffix}Inputs", KilnInputsTask::class.java) { task ->
+                    task.config.set(kiln.config)
+                    task.cli.set(kiln.cli)
+                    task.nodeExecutable.set(kiln.nodeExecutable)
+                    task.inputList.set(project.layout.buildDirectory.file("intermediates/kiln/${variant.name}.inputs"))
+                }
                 val generate = project.tasks.register("compileKiln$suffix", KilnTask::class.java) { task ->
                     task.config.set(kiln.config)
                     task.cli.set(kiln.cli)
                     task.nodeExecutable.set(kiln.nodeExecutable)
                     task.compilerInputs.from(kiln.compilerInputs)
+                    task.inputList.set(list.flatMap { it.inputList })
                     task.projectInputs.from(kiln.config.map { config ->
                         project.fileTree(config.asFile.parentFile) { tree ->
                             tree.exclude("**/node_modules/**", "**/build/**", "**/dist/**", "**/.git/**")

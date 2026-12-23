@@ -43,6 +43,11 @@ abstract class KilnTask : DefaultTask() {
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val projectInputs: ConfigurableFileCollection
 
+    /** Relative paths and hashes from [KilnInputsTask], including files outside the project folder. */
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val inputList: RegularFileProperty
+
     @get:OutputDirectory
     abstract val generatedDirectory: DirectoryProperty
 

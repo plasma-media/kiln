@@ -1,9 +1,9 @@
 import { basename } from "node:path";
 import type { KilnTarget, TargetInput } from "@plasma-media/kiln-core/target";
 import catalogData from "../../spec/css/catalog.json" with { type: "json" };
-import { countNodes, safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
+import { countNodes, isExternalModule, outputName, safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
 import { emitCssWithMap } from "@plasma-media/kiln-core/style";
-import { emitJsModule } from "./emit/logic.ts";
+import { copiedSourceEdits, emitJsModule } from "./emit/logic.ts";
 import { domUiPath, emitDomUi } from "./emit/ui.ts";
 import { emitDomRoutes } from "./emit/routes.ts";
 import { emitDomTranslations } from "./emit/translations.ts";
@@ -47,8 +47,12 @@ export const dom: KilnTarget = {
     }
     const entries: string[] = [];
     for (const view of input.views) emitDomUi(view, input.css, outputs, input.platform);
+    // KILN-31: внешний компонент — не самостоятельный экран; в `screens` он попадает,
+    // только если на него ссылается маршрут.
+    const routed = new Set((input.routes ?? []).map(route => `${route.component.file}#${route.component.name}`));
     for (const module of input.ir.modules) {
       for (const component of module.components) {
+        if (isExternalModule(module.file) && !routed.has(`${module.file}#${component.name}`)) continue;
         const compiled = input.views.find(view => view.file === module.file)?.components.find(item => item.name === component.name);
         if (compiled) {
           const binding = `screen${entries.length}`;
@@ -57,7 +61,7 @@ export const dom: KilnTarget = {
           continue;
         }
         const name = `Screen_${safeIdentifier(component.name)}`;
-        const namespace = module.file.split("/").map(segment => "m_" + safeIdentifier(segment));
+        const namespace = outputName(module.file).split("/").map(segment => "m_" + safeIdentifier(segment));
         const text = JSON.stringify(`${component.name} (${countNodes(component.roots)} IR nodes)`);
         const file = `dom/${namespace.join("/")}/${name}.tsx`;
         outputs.set(file, `export default function ${name}() {\n  return <span>{${text}}</span>;\n}\n`);
@@ -74,7 +78,8 @@ export const dom: KilnTarget = {
       if (mod.file.endsWith(".tsx")) {
         // Файл, уже напечатанный парсером UI (с правками исходника), не перетираем.
         let source = input.logicSources?.[mod.file];
-        for (const edit of [...mod.sourceEdits ?? []].sort((a, b) => b.start - a.start)) {
+        const edits = [...mod.sourceEdits ?? [], ...copiedSourceEdits(mod, source ?? "")];
+        for (const edit of edits.sort((a, b) => b.start - a.start)) {
           source = source?.slice(0, edit.start) + edit.text + source?.slice(edit.end);
         }
         if (source !== undefined) outputs.set(domUiPath(mod.file), source);

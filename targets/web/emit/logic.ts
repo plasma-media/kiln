@@ -1,3 +1,5 @@
+import { posix } from "node:path";
+import { outputName } from "@plasma-media/kiln-core/ir";
 import type {
   LogicExpr,
   LogicFunctionDecl,
@@ -15,7 +17,44 @@ export interface JsEmitResult {
 }
 
 export function jsFileNameForModule(file: string): string {
-  return file.replace(/\.(?:[cm]?ts|tsx)$/, ".mjs");
+  return outputName(file).replace(/\.(?:[cm]?ts|tsx)$/, ".mjs");
+}
+
+/** Импорты и переэкспорты копии исходника `.tsx` без компонентов: те же переходы между выходами. */
+export function copiedSourceEdits(mod: LogicModule, source: string): { start: number; end: number; text: string }[] {
+  const from = `dom/ui/${outputName(mod.file)}`;
+  const references = [
+    ...mod.imports.filter(item => item.kind === "local"),
+    ...mod.exports.filter(item => item.specifier),
+  ];
+  return references.flatMap(({ specifier, resolvedFile, span }) => {
+    if (!specifier || !resolvedFile) return [];
+    const target = resolvedFile.endsWith(".tsx") ? `dom/ui/${outputName(resolvedFile)}`
+      : `dom/logic/${jsFileNameForModule(resolvedFile)}`;
+    const authored = posix.join(posix.dirname(from), specifier);
+    if (specifier.startsWith(".") && (authored === target || `${authored}.tsx` === target)) return [];
+    const statement = source.slice(span.start, span.end);
+    const quote = Math.max(statement.lastIndexOf(`"${specifier}"`), statement.lastIndexOf(`'${specifier}'`));
+    if (quote < 0) return [];
+    let path = posix.relative(posix.dirname(from), target);
+    if (!path.startsWith(".")) path = `./${path}`;
+    return [{ start: span.start + quote, end: span.start + quote + specifier.length + 2, text: JSON.stringify(path) }];
+  });
+}
+
+/**
+ * Что писать в `from` вместо `specifier`. Авторский текст остаётся, когда он и в выводе ведёт
+ * к нужному файлу; псевдоним `paths` и переход в другую папку заменяются путём между выходами.
+ */
+export function moduleSpecifier(from: string, specifier: string, target: string | null): string {
+  const spec = specifier.replace(/\.(?:[cm]?ts|tsx)$/, ".mjs");
+  const authored = spec.endsWith(".mjs") ? spec : `${spec}.mjs`;
+  if (!target) return authored;
+  const source = `dom/logic/${jsFileNameForModule(from)}`;
+  const file = target.endsWith(".tsx") ? `dom/ui/${outputName(target)}` : `dom/logic/${jsFileNameForModule(target)}`;
+  if (specifier.startsWith(".") && posix.join(posix.dirname(source), authored) === file) return authored;
+  const path = posix.relative(posix.dirname(source), file);
+  return path.startsWith(".") ? path : `./${path}`;
 }
 
 export function emitJsModule(
@@ -804,8 +843,7 @@ export function emitJsModule(
       .map(n => (n.local === n.exported ? n.exported : `${n.local} as ${n.exported}`))
       .join(", ");
     if (exp.specifier) {
-      const spec = exp.specifier.replace(/\.(?:[cm]?ts|tsx)$/, ".mjs");
-      const targetSpec = spec.endsWith(".mjs") ? spec : `${spec}.mjs`;
+      const targetSpec = moduleSpecifier(mod.file, exp.specifier, exp.resolvedFile);
       pushLine(`export { ${specs} } from ${JSON.stringify(targetSpec)};`, exp.span);
     } else {
       pushLine(`export { ${specs} };`, exp.span);
@@ -852,8 +890,7 @@ export function emitJsModule(
     if (imp.kind === "local") {
       const valueNames = imp.names.filter(n => !n.isTypeOnly);
       if (valueNames.length === 0) continue;
-      const spec = imp.specifier.replace(/\.(?:[cm]?ts|tsx)$/, ".mjs");
-      const targetSpec = spec.endsWith(".mjs") ? spec : `${spec}.mjs`;
+      const targetSpec = moduleSpecifier(mod.file, imp.specifier, imp.resolvedFile);
       const specs = valueNames.map(n => (n.imported === n.local ? n.local : `${n.imported} as ${n.local}`)).join(", ");
       headerLines.push(`import { ${specs} } from ${JSON.stringify(targetSpec)};`);
     }
