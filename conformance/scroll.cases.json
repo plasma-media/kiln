@@ -1,0 +1,50 @@
+{
+  "comment": "Expected scroll positions, computed by hand from the KILN-20 rules. Area: viewport 500 minus scroll-padding; 8 items of 120; a long case makes the focused item 700. 'from' is the position before focus, the result is clamped to the content.",
+  "viewport": 500,
+  "count": 8,
+  "itemSize": 120,
+  "longSize": 700,
+  "paddings": { "none": [0, 0], "pad": [100, 40] },
+  "columns": ["name", "padding", "long", "index", "from", "none", "start", "center", "end"],
+  "cases": [
+    ["first", "none", false, 0, 460, 0, 0, 0, 0],
+    ["middle forward", "none", false, 3, 0, 0, 360, 170, 0],
+    ["middle back", "none", false, 3, 460, 360, 360, 170, 0],
+    ["last", "none", false, 7, 0, 460, 460, 460, 460],
+    ["first", "pad", false, 0, 460, 0, 0, 0, 0],
+    ["middle forward", "pad", false, 3, 0, 20, 260, 140, 20],
+    ["middle back", "pad", false, 3, 460, 260, 260, 140, 20],
+    ["last", "pad", false, 7, 0, 460, 460, 460, 460],
+    ["first", "none", true, 0, 1040, 0, 0, 100, 200],
+    ["middle forward", "none", true, 3, 0, 360, 360, 460, 560],
+    ["middle back", "none", true, 3, 1040, 360, 360, 460, 560],
+    ["last", "none", true, 7, 0, 840, 840, 940, 1040],
+    ["first", "pad", true, 0, 1040, 0, 0, 70, 240],
+    ["middle forward", "pad", true, 3, 0, 260, 260, 430, 600],
+    ["middle back", "pad", true, 3, 1040, 260, 260, 430, 600],
+    ["last", "pad", true, 7, 0, 740, 740, 910, 1040]
+  ],
+  "rowsInColumn": {
+    "comment": "A row with x mandatory inside a column with y mandatory, both align start, no padding. Column 500, 8 row blocks of 120 (end of scroll 460); rows as above. Keys move one after another; x and y are the place of the focused item in the column.",
+    "columns": ["name", "row", "item", "x", "y"],
+    "steps": [
+      ["start", 0, 0, 0, 0],
+      ["down", 1, 0, 0, 0],
+      ["down again", 2, 0, 0, 0],
+      ["up", 1, 0, 0, 0],
+      ["right after down", 1, 1, 0, 0],
+      ["right again", 1, 2, 0, 0],
+      ["down from a scrolled row", 2, 0, 0, 0],
+      ["down", 3, 0, 0, 0],
+      ["down to a row which cannot reach the start", 4, 0, 0, 20],
+      ["down at the end", 5, 0, 0, 140],
+      ["down at the end again", 6, 0, 0, 260],
+      ["last row", 7, 0, 0, 380],
+      ["right in the last row", 7, 1, 0, 380],
+      ["up at the end", 6, 0, 0, 260],
+      ["up", 5, 0, 0, 140],
+      ["up", 4, 0, 0, 20],
+      ["up away from the end", 3, 0, 0, 0]
+    ]
+  }
+}

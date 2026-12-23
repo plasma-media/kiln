@@ -23,7 +23,8 @@ const catalogKeys = Object.keys(catalog.properties).concat(
 );
 assert.deepEqual(Object.keys(support).sort(), [...catalogKeys].sort(), "ключи css-support расходятся с каталогом");
 
-type Template = "box" | "text" | "image";
+/** `list` styles a scrolling element, `item` a direct child of a snapping one. */
+type Template = "box" | "text" | "image" | "list" | "item";
 
 interface Sample {
   values: [string, string];
@@ -156,6 +157,17 @@ const samples: Record<string, Sample> = {
   "z-index": { values: ["1", "2"] },
 };
 
+const list = (values: [string, string]): Sample => ({ values, template: "list", target: "scroll-snap-type: x mandatory" });
+Object.assign(samples, {
+  "scroll-snap-type": { values: ["none", "x mandatory"], template: "list" },
+  "scroll-snap-align": { values: ["start", "end"], template: "item" },
+  "scroll-padding": list(["4px", "8px"]),
+  "scroll-padding-top": { values: ["4px", "8px"], template: "list" },
+  "scroll-padding-right": list(["4px", "8px"]),
+  "scroll-padding-bottom": list(["4px", "8px"]),
+  "scroll-padding-left": list(["4px", "8px"]),
+});
+
 const places = ["base", "media", "class", "focus-visible"] as const;
 type Place = typeof places[number];
 
@@ -201,11 +213,13 @@ function css(property: string, sample: Sample, value: string, place: Place): str
 function screen(name: string, template: Template = "box"): string {
   const classes = "class={[s.t, { [s.c]: on() }]}";
   // Literal strings in markup are rejected by the i18n rule, so the content comes from a prop.
-  const element = template === "text" ? `<Text id="t" ${classes}>{props.words}</Text>`
+  const element = template === "list" ? `<Scroll direction="horizontal" ${classes}><Box class={s.k} /></Scroll>`
+    : template === "item" ? `<Scroll direction="horizontal" class={s.p}><Box ${classes} /></Scroll>`
+    : template === "text" ? `<Text id="t" ${classes}>{props.words}</Text>`
     : template === "image" ? `<Image src={props.words} alt={props.words} ${classes} />`
       : `<Button id="t" ${classes} onClick={() => setOn(true)}><Box class={s.k} /><Box class={s.k2} /></Button>`;
-  const names = template === "box" ? "Box, Button" : template === "text" ? "Box, Text" : "Box, Image";
-  return `import { ${names}, createSignal } from "@plasma-media/kiln";
+  const names = template === "list" || template === "item" ? "Box, Scroll, createSignal" : template === "box" ? "Box, Button" : template === "text" ? "Box, Text" : "Box, Image";
+  return `import { ${names}${names.includes("createSignal") ? "" : ", createSignal"} } from "@plasma-media/kiln";
 import s from "./${name}.module.css";
 export function ${name}(props: { words: string }) {
   const [on, setOn] = createSignal(false);

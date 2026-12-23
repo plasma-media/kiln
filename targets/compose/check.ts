@@ -3,6 +3,8 @@ import type { Diagnostic } from "@plasma-media/kiln-core/parse";
 import type { JsxNode } from "@plasma-media/kiln-core/ir";
 import { incompatibleTransitions } from "@plasma-media/kiln-core/parse";
 import { cascade, cssDiagnostic } from "@plasma-media/kiln-core/style";
+import { checkScrollSnap } from "./emit/snap-check.ts";
+import { withMaxLines } from "./emit/styles/variants.ts";
 
 /**
  * Запреты, верные только для Compose: то, что `KilnFlex` раскладывает иначе, чем стоковый `FlexBox`.
@@ -12,6 +14,9 @@ export function checkCompose(input: TargetInput): Diagnostic[] {
   const diagnostics: Diagnostic[] = [];
   const checks = input.cssChecks;
   if (!checks) return diagnostics;
+
+  // KCSS0019: выравнивание элементов списка должно быть известно при сборке.
+  diagnostics.push(...checkScrollSnap(input.views, withMaxLines(input.css)!, checks.sources));
 
   // KCSS0018: элементы с `transition: transform`, у которых два достижимых стиля.
   for (const { module, first, second } of incompatibleTransitions(input.views, checks.ir)) {

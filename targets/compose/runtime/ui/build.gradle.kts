@@ -53,6 +53,7 @@ tasks.withType<Test>().configureEach {
     inputs.file(fixtureDir.file("focus/paint.json"))
     inputs.file(fixtureDir.file("ui-trace.json"))
     inputs.file(fixtureDir.file("variants.golden.json"))
+    inputs.file(fixtureDir.file("scroll.cases.json"))
     providers.systemProperty("kiln.variants.case").orNull?.let { systemProperty("kiln.variants.case", it) }
     inputs.dir(layout.projectDirectory.dir("../../../../docs/evidence/kiln-08b"))
     systemProperty("kiln.layout.fixtures", fixtureDir.asFile.absolutePath)
@@ -173,6 +174,16 @@ val generateCompiledVariantsTestSources = tasks.register<GenerateContracts>("gen
         compiledVariantsOutput.get().asFile)
 }
 
+val compiledScrollOutput = layout.buildDirectory.dir("generated/compiled-scroll-tests")
+val generateCompiledScrollTestSources = tasks.register<GenerateContracts>("generateCompiledScrollTestSources") {
+    inputs.file(layout.projectDirectory.file("../../../../conformance/scripts/generate-compiled-scroll.mjs"))
+    inputs.file(layout.projectDirectory.file("../../../../conformance/scripts/scroll-screens.mjs"))
+    inputs.files(compilerSources)
+    destination.set(compiledScrollOutput)
+    commandLine("node", layout.projectDirectory.file("../../../../conformance/scripts/generate-compiled-scroll.mjs").asFile,
+        compiledScrollOutput.get().asFile)
+}
+
 val homeFixture = layout.projectDirectory.dir("../../../../bench/ui-proto/kiln-home")
 val homeOutput = layout.buildDirectory.dir("generated/home-tests")
 val generateHomeTestSources = tasks.register<GenerateContracts>("generateHomeTestSources") {
@@ -203,5 +214,6 @@ androidComponents.onVariants { variant ->
         kt.addGeneratedSourceDirectory(generateCompiledParityTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateHomeTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledVariantsTestSources, GenerateContracts::destination)
+        kt.addGeneratedSourceDirectory(generateCompiledScrollTestSources, GenerateContracts::destination)
     }
 }

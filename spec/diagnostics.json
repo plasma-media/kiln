@@ -310,6 +310,51 @@
         "en": "A transition cannot interpolate transform: the function lists of 'rotate(90deg)' and 'translate(40px, 0)' are incompatible. Write the same functions in the same order in both states, e.g. translate(0, 0) rotate(90deg) and translate(40px, 0) rotate(0deg)."
       }
     },
+    "KCSS0019": {
+      "level": "error",
+      "message": {
+        "ru": "Compose не может заранее определить scroll-snap-align для контейнера: {reason}. Задайте одно значение scroll-snap-align корневому элементу шаблона VirtualList (или всем прямым детям Scroll) постоянным классом.",
+        "en": "Compose cannot determine scroll-snap-align of the container statically: {reason}. Give the root element of the VirtualList template (or every direct child of Scroll) one scroll-snap-align value through a static class."
+      },
+      "example": {
+        "args": {
+          "reason": "different values"
+        },
+        "ru": "Compose не может заранее определить scroll-snap-align для контейнера: different values. Задайте одно значение scroll-snap-align корневому элементу шаблона VirtualList (или всем прямым детям Scroll) постоянным классом.",
+        "en": "Compose cannot determine scroll-snap-align of the container statically: different values. Give the root element of the VirtualList template (or every direct child of Scroll) one scroll-snap-align value through a static class."
+      }
+    },
+    "KCSS0020": {
+      "level": "warning",
+      "message": {
+        "ru": "Свойство {property} ничего не делает на {element}: оно действует только на VirtualList и Scroll.",
+        "en": "Property {property} has no effect on {element}: it applies only to VirtualList and Scroll."
+      },
+      "example": {
+        "args": {
+          "property": "scroll-snap-type",
+          "element": "Box"
+        },
+        "ru": "Свойство scroll-snap-type ничего не делает на Box: оно действует только на VirtualList и Scroll.",
+        "en": "Property scroll-snap-type has no effect on Box: it applies only to VirtualList and Scroll."
+      }
+    },
+    "KCSS0021": {
+      "level": "error",
+      "message": {
+        "ru": "Значение {value} недопустимо для {property}. Допустимо только: {allowed}.",
+        "en": "Value {value} is invalid for {property}. Allowed only: {allowed}."
+      },
+      "example": {
+        "args": {
+          "value": "x proximity",
+          "property": "scroll-snap-type",
+          "allowed": "none | x mandatory | y mandatory"
+        },
+        "ru": "Значение x proximity недопустимо для scroll-snap-type. Допустимо только: none | x mandatory | y mandatory.",
+        "en": "Value x proximity is invalid for scroll-snap-type. Allowed only: none | x mandatory | y mandatory."
+      }
+    },
     "KFOC0001": {
       "level": "error",
       "message": {

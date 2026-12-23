@@ -22,7 +22,7 @@ var _tmpl$7 = /* @__PURE__ */ _$template(`<div data-kiln-spacer=after>`);
 import "./ui-defaults.css";
 import { Errored as SolidErrored, For as SolidFor, Show, createEffect, createMemo, createSignal, omit, onCleanup, untrack } from "solid-js";
 import { Dynamic } from "@solidjs/web";
-import { VirtualListEngine, createKilnInfiniteQuerySubscription, createKilnQuerySubscription, getDomNestedFocus, getKilnActiveRouter, recordDomNestedFocus, registerDomVirtualList } from "@plasma-media/kiln-runtime-web";
+import { VirtualListEngine, createKilnInfiniteQuerySubscription, createKilnQuerySubscription, getDomNestedFocus, getKilnActiveRouter, installKilnScroll, recordDomNestedFocus, registerDomVirtualList } from "@plasma-media/kiln-runtime-web";
 export function Box(props) {
 	var _el$ = _tmpl$();
 	_$spread(_el$, [{ "data-kiln-ui": "box" }, props], false);
@@ -115,9 +115,14 @@ export function Input(props) {
 export function Scroll(props) {
 	var _el$5 = _tmpl$();
 	_$spread(_el$5, [
-		{ "data-kiln-ui": "" },
+		{
+			"data-kiln-ui": "",
+			get "data-kiln-scroll"() {
+				return props.direction === "horizontal" ? "x" : "y";
+			}
+		},
 		() => {
-			return omit(props, "direction");
+			return omit(props, "direction", "ref");
 		},
 		{ get style() {
 			return {
@@ -126,6 +131,13 @@ export function Scroll(props) {
 			};
 		} }
 	], false);
+	_$ref(() => {
+		return (element) => {
+			// Not element.ownerDocument: a cloned template still belongs to the inert document here.
+			installKilnScroll(document);
+			untrack(() => props.ref?.(element));
+		};
+	}, _el$5);
 	return _el$5;
 }
 export function Overlay(props) {
@@ -302,7 +314,8 @@ export function VirtualList(props) {
 	};
 	const tryFocusElement = (el) => {
 		if (!el || typeof el.focus !== "function") return false;
-		el.focus();
+		// The page must not scroll: the Kiln containers place the element (scroll-snap.ts).
+		el.focus({ preventScroll: true });
 		return document.activeElement === el || el.contains(document.activeElement);
 	};
 	const focusExactKey = (key) => {
@@ -384,6 +397,7 @@ export function VirtualList(props) {
 		detachContainer?.();
 		unregisterList?.();
 		container = el;
+		installKilnScroll(document);
 		const listId = untrack(() => props.id);
 		if (listId) {
 			unregisterList = registerDomVirtualList(listId, {
@@ -464,6 +478,7 @@ export function VirtualList(props) {
 	};
 	const slot = untrack(() => props.children);
 	var _el$8 = _tmpl$5();
+	_$setAttribute(_el$8, "data-kiln-scroll", horizontal ? "x" : "y");
 	_$setStyleProperty(_el$8, "overflow-x", horizontal ? "auto" : "hidden");
 	_$setStyleProperty(_el$8, "overflow-y", horizontal ? "hidden" : "auto");
 	_$setStyleProperty(_el$8, "flex-direction", horizontal ? "row" : "column");

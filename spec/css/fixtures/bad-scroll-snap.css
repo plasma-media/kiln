@@ -1,0 +1,10 @@
+.a { scroll-snap-type: x proximity; }
+.b { scroll-snap-type: block mandatory; }
+.c { scroll-snap-type: inline mandatory; }
+.d { scroll-snap-type: both mandatory; }
+.e { scroll-snap-type: x; }
+.f { scroll-snap-align: start center; }
+.g { scroll-snap-align: block; }
+.h { scroll-padding: 10%; }
+.i { scroll-padding-left: -1px; }
+.j { scroll-padding: 1px 2px 3px 4px 5px; }

@@ -11,6 +11,7 @@ import {
     ktFloat,
   ktLenDp,
   ktTextStyle,
+  parseLength,
   resolveDeclarations,
   type ParsedLength,
   type ResolvedElementStyle,
@@ -131,7 +132,7 @@ interface ModuleStyles {
 
 type Tag = Extract<UiNode, { kind: "tag" }>;
 
-function moduleStyles(mod: UiModule, css: CssIr | undefined): ModuleStyles {
+export function moduleStyles(mod: UiModule, css: CssIr | undefined): ModuleStyles {
   const imported = new Set(mod.imports.flatMap(i => i.css ? [i.css] : []));
   const ownSheets = (css?.modules ?? []).filter(sheet => imported.has(sheet.file));
   return {
@@ -144,12 +145,12 @@ function moduleStyles(mod: UiModule, css: CssIr | undefined): ModuleStyles {
 }
 
 /** `file:line` of a node, for internal compiler errors. */
-function whereOf(styles: ModuleStyles, node: UiNode): string {
+export function whereOf(styles: ModuleStyles, node: UiNode): string {
   const start = node.span?.start ?? 0;
   return `${styles.file}:${Math.max(1, styles.lineStarts.filter(line => line <= start).length)}`;
 }
 
-function rulesOf(styles: ModuleStyles, node: Tag): ElementRules {
+export function rulesOf(styles: ModuleStyles, node: Tag): ElementRules {
   const cls = collectClassScoped(node.attributes.class, styles.css);
   // Only imported sheets can match, so the cascade need not look at the rest of the project.
   return new ElementRules(styles.css && { ...styles.css, modules: styles.ownSheets }, styles.ownSheets, node.name,
@@ -594,7 +595,7 @@ function mediaConditionsOf(
   return [...found.values()];
 }
 
-function flattenChildren(nodes: UiNode[]): UiNode[] {
+export function flattenChildren(nodes: UiNode[]): UiNode[] {
   const out: UiNode[] = [];
   for (const n of nodes) {
     if (n.kind === "fragment") out.push(...flattenChildren(n.children));
@@ -602,6 +603,14 @@ function flattenChildren(nodes: UiNode[]): UiNode[] {
   }
   return out;
 }
+
+/** `scroll-snap-align` of a resolved style; `none` when unset. */
+export const snapAlignOf = (s: ResolvedElementStyle): "none" | "start" | "center" | "end" => {
+  const value = s.raw["scroll-snap-align"];
+  return value === "start" || value === "center" || value === "end" ? value : "none";
+};
+
+const capitalized = (value: string) => value[0].toUpperCase() + value.slice(1);
 
 interface Positions { absolute: boolean; flow: boolean; hidden: boolean }
 
@@ -614,13 +623,13 @@ function positionsOfStyles(styles: ResolvedElementStyle[]): Positions {
   };
 }
 
-function callbackBody(children: UiNode[]): UiNode[] {
+export function callbackBody(children: UiNode[]): UiNode[] {
   return children.length === 1 && children[0].kind === "callback"
     ? flattenChildren([children[0].body])
     : flattenChildren(children);
 }
 
-function fallbackNodes(node: Tag): UiNode[] {
+export function fallbackNodes(node: Tag): UiNode[] {
   const fallback = node.attributes.fallback;
   if (fallback?.kind !== "node") return [];
   return flattenChildren([fallback.node.kind === "callback" ? fallback.node.body : fallback.node]);
@@ -2227,6 +2236,16 @@ export function emitComposeUi(
       if (opts.ownsZIndex) boxMod += part(s => s.zIndex !== null ? `.zIndex(${ktFloat(s.zIndex)})` : "");
       boxMod += chainPart(variants, (s, world) => wrapsOf(s, world).outer);
       boxMod += part(clampGroup);
+      // A focused element which grows has to be brought into view again.
+      if ((node.name === "Button" || node.name === "Input") &&
+          new Set(variants.worlds.map((_, i) => {
+            const s = variants.styleAt(i);
+            return JSON.stringify([s.width, s.height, s.basis]);
+          })).size > 1) {
+        boxMod += ".kilnRevealResized()";
+      }
+      // Before the size, so that the area is the whole border box and not the margin.
+      boxMod += part(s => snapAlignOf(s) === "none" ? "" : `.kilnSnapArea(KilnSnapAlign.${capitalized(snapAlignOf(s))})`);
       const role = isComponentRoot && parentCtx.kind === "root" ? "root" : "element";
       boxMod += part((s, l) => widthGroup(node.name, s, l, { needsBox, root, densityExpr, opts, role }));
       boxMod += part((s, l) => heightGroup(s, l, { needsBox, root, densityExpr, opts, role }));
@@ -2638,6 +2657,15 @@ export function emitComposeUi(
         ? (scrollHoriz ? ".horizontalScroll(rememberScrollState())" : ".verticalScroll(rememberScrollState())")
         : "";
 
+      // Every `Scroll` has its own rule, with or without the CSS properties.
+      const viewport = (body: (at: string) => void) => {
+        if (!isScroll) return body(indent);
+        const args = [`horizontal = ${scrollHoriz}`, ...scrollSnapArgs(variants, "snapType", "scrollPadding")];
+        line(indent, `KilnScrollViewport(${args.join(", ")}) {`, node.span);
+        body(indent + "    ");
+        line(indent, "}");
+      };
+
       const emitContainerBody = (innerIndent: string, cMod: string, bwcW: string | null, bwcH: string | null) => {
         const flatChildren = flattenChildren(node.children);
         const positions = new Map(flatChildren.map(c => [c, positionsOf(c, styles, compMeta)]));
@@ -2866,20 +2894,22 @@ export function emitComposeUi(
         }
       };
 
-      if (needsBwc) {
-        const bwcW = next("__kiln_bwcW_");
-        const bwcH = next("__kiln_bwcH_");
-        line(indent, `BoxWithConstraints(modifier = ${paddedMod}) {`, node.span);
-        const pad = indent + "    ";
-        line(pad, `val ${bwcW} = if (constraints.hasBoundedWidth) maxWidth.value.toDouble() else null`);
-        line(pad, `val ${bwcH} = if (constraints.hasFixedHeight) maxHeight.value.toDouble() else null`);
-        const fill = chainPart(variants, (s, world) =>
-          layoutOf(s, world).dims.resolvedHExpr || injectedOpts.absStretchH ? ".fillMaxHeight()" : "");
-        emitContainerBody(pad, `Modifier.fillMaxWidth()${fill}`, bwcW, bwcH);
-        line(indent, "}");
-      } else {
-        emitContainerBody(indent, paddedMod, null, null);
-      }
+      viewport(at => {
+        if (needsBwc) {
+          const bwcW = next("__kiln_bwcW_");
+          const bwcH = next("__kiln_bwcH_");
+          line(at, `BoxWithConstraints(modifier = ${paddedMod}) {`, node.span);
+          const pad = at + "    ";
+          line(pad, `val ${bwcW} = if (constraints.hasBoundedWidth) maxWidth.value.toDouble() else null`);
+          line(pad, `val ${bwcH} = if (constraints.hasFixedHeight) maxHeight.value.toDouble() else null`);
+          const fill = chainPart(variants, (s, world) =>
+            layoutOf(s, world).dims.resolvedHExpr || injectedOpts.absStretchH ? ".fillMaxHeight()" : "");
+          emitContainerBody(pad, `Modifier.fillMaxWidth()${fill}`, bwcW, bwcH);
+          line(at, "}");
+        } else {
+          emitContainerBody(at, paddedMod, null, null);
+        }
+      });
     }
 
     function clampGroup(_: ResolvedElementStyle, { dims, ctx, scope }: Layout): string {
@@ -3039,6 +3069,24 @@ export function emitComposeUi(
       line(indent, `KilnFocusGroupHost(${args.join(", ")})`, node.span);
     }
 
+    /** Arguments for `scroll-snap-type` and `scroll-padding` of a scrolling element; none when unset. */
+    function scrollSnapArgs(variants: StyleVariants, typeName: string, paddingName: string): string[] {
+      const type = (s: ResolvedElementStyle) => {
+        const value = s.raw["scroll-snap-type"];
+        return value === "x mandatory" || value === "y mandatory" ? `"${value}"` : null;
+      };
+      const padding = (s: ResolvedElementStyle) => {
+        const side = (name: string) => parseLength(s.raw[`scroll-padding-${name}`])?.dp ?? 0;
+        const [left, top, right, bottom] = [side("left"), side("top"), side("right"), side("bottom")];
+        if (!left && !top && !right && !bottom) return null;
+        return hoist("scrollPad", `PaddingValues.Absolute(left = ${ktDp(left)}, top = ${ktDp(top)}, right = ${ktDp(right)}, bottom = ${ktDp(bottom)})`);
+      };
+      const optional = (name: string, value: (s: ResolvedElementStyle) => string | null, fallback: string) =>
+        variants.worlds.every((_, i) => value(variants.styleAt(i)) === null)
+          ? [] : [`${name} = ${variants.expr(s => value(s) ?? fallback)}`];
+      return [...optional(typeName, type, "null"), ...optional(paddingName, padding, "PaddingValues(0.dp)")];
+    }
+
     /** `KilnVirtualList` call: the element's size and paint are in `modifier`. */
     function emitVirtualList(
       node: Tag,
@@ -3084,6 +3132,7 @@ export function emitComposeUi(
       if (modifier !== "Modifier") args.push(`modifier = ${modifier}`);
       args.push(...optional("contentPadding", padding, "PaddingValues(0.dp)"));
       args.push(...optional("itemSpacing", spacing, "0.dp"));
+      args.push(...scrollSnapArgs(variants, "scrollSnapType", "scrollPadding"));
 
       const fbAttr = node.attributes.fallback;
       line(pad, "KilnVirtualList(", node.span);

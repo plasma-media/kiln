@@ -1,0 +1,67 @@
+import assert from "node:assert/strict";
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test, { type TestContext } from "node:test";
+import { fileURLToPath } from "node:url";
+import { build } from "../src/index.ts";
+
+const fixture = fileURLToPath(new URL("../../fixtures/basic/", import.meta.url));
+
+function project(context: TestContext) {
+  const root = mkdtempSync(join(tmpdir(), "kiln-scroll-snap-"));
+  context.after(() => rmSync(root, { force: true, recursive: true }));
+  cpSync(fixture, root, { recursive: true });
+  return (css: string, body: string, target = "compose") => {
+    writeFileSync(join(root, "src/screens/Home.module.css"), css);
+    writeFileSync(join(root, "src/screens/Home.tsx"), [
+      `import { Box, Scroll, VirtualList } from "@plasma-media/kiln";`,
+      `import s from "./Home.module.css";`,
+      `export function Home(props: { rows: string[] }) {`,
+      `  return ${body};`,
+      `}`,
+      "",
+    ].join("\n"));
+    return build({ config: join(root, "kiln.config.json"), target, out: join(root, `out-${target}`) });
+  };
+}
+
+test("KCSS0020: container scroll properties elsewhere warn and do not stop the build", context => {
+  const run = project(context);
+  const css = ".a { scroll-snap-type: x mandatory; }\n.b { scroll-padding: 4px; }\n.c { scroll-snap-align: start; }";
+  for (const target of ["compose", "dom"]) {
+    const result = run(css, `<Box class={s.a}><Box class={[s.c, { [s.b]: props.rows.length > 0 }]} /></Box>`, target);
+    assert.deepEqual(result.diagnostics.filter(d => d.code === "KCSS0020").map(d => [d.level, d.line, d.column, (d as { args?: unknown }).args]), [
+      ["warning", 1, 6, { property: "scroll-snap-type", element: "Box" }],
+      ["warning", 2, 6, { property: "scroll-padding", element: "Box" }],
+    ], target);
+    assert.ok(result.manifest, target);
+  }
+  const fine = run(".a { scroll-snap-type: x mandatory; scroll-padding: 4px; }", "<Scroll class={s.a}><Box /></Scroll>");
+  assert.deepEqual(fine.diagnostics.filter(d => d.code === "KCSS0020"), []);
+});
+
+const snap = ".c { scroll-snap-type: x mandatory; }\n.s { scroll-snap-align: start; }\n.e { scroll-snap-align: end; }\n.p { width: 10px; }";
+
+test("KCSS0019: an alignment which Compose cannot know statically", context => {
+  const run = project(context);
+  const list = (item: string) =>
+    `<VirtualList id="l" class={s.c} direction="horizontal" items={props.rows} keyed={(r: string) => r}>{(row) => ${item}}</VirtualList>`;
+  const check = (body: string, css = snap) => {
+    const result = run(css, body);
+    return result.diagnostics.filter(d => d.code === "KCSS0019").map(d => [d.line, d.column, (d as { args?: any }).args.reason]);
+  };
+  assert.deepEqual(check(`<Scroll class={s.c}><Box class={s.s} /><Box class={s.e} /></Scroll>`), [[2, 6, "start ≠ end"]]);
+  assert.deepEqual(check(`<Scroll class={s.c}><Box class={s.s} /><Box class={s.p} /></Scroll>`), [[2, 6, "start ≠ none"]]);
+  assert.deepEqual(check(list(`<Box class={[s.p, { [s.s]: row() === "a" }]} />`)), [[2, 6, "class/:state"]]);
+  assert.deepEqual(check(list(`<Box class={s.p}><Box class={s.s} /></Box>`)), [[2, 6, "<Box> inside an item"]]);
+  assert.deepEqual(check(list(`<Box class={s.s} />`)), []);
+  assert.deepEqual(check(`<Scroll class={s.c}><Box class={s.s} /><Box class={s.s} /></Scroll>`), []);
+  // The same dependency on the screen size in every item is known.
+  assert.deepEqual(check(`<Scroll class={s.c}><Box class={s.s} /><Box class={s.s} /></Scroll>`,
+    `${snap}\n@media (min-width: 600px) { .s { scroll-snap-align: center; } }`), []);
+  // Without snapping the items may differ.
+  assert.deepEqual(check(`<Scroll><Box class={s.s} /><Box class={s.e} /></Scroll>`), []);
+  assert.equal(run(snap, `<Scroll class={s.c}><Box class={s.s} /><Box class={s.e} /></Scroll>`, "dom")
+    .diagnostics.filter(d => d.code === "KCSS0019").length, 0);
+});

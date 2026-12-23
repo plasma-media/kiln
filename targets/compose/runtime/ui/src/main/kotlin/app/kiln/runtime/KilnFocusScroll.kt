@@ -2,12 +2,40 @@ package app.kiln.runtime
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.gestures.snapping.SnapPosition
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusEventModifierNode
+import androidx.compose.ui.focus.FocusState
+import androidx.compose.ui.node.LayoutAwareModifierNode
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.toRect
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.node.requireLayoutCoordinates
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.relocation.BringIntoViewModifierNode
+import androidx.compose.ui.relocation.bringIntoView
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 /** Materializes the logical index. The owner acknowledges its tagged placement separately. */
@@ -25,11 +53,204 @@ fun rememberKilnFocusMaterializer(listFor: (String) -> LazyListState?): (FocusRe
     }
 }
 
-/** Pivot used by the screen's LocalBringIntoViewSpec provider. */
+/** `scroll-snap-align` of a list item (or of a direct child of `Scroll`). */
+enum class KilnSnapAlign { None, Start, Center, End }
+
+/**
+ * Distance to scroll so that the focused element reaches its place. [offset] is the leading edge of
+ * the element in the viewport, the area is the viewport without `scroll-padding`.
+ * `None` scrolls as little as possible; a longer element than the area is aligned by its start.
+ */
+fun kilnScrollDistance(
+    offset: Float,
+    size: Float,
+    containerSize: Float,
+    paddingStart: Float = 0f,
+    paddingEnd: Float = 0f,
+    align: KilnSnapAlign = KilnSnapAlign.None,
+    canScrollForward: Boolean = true,
+): Float {
+    val start = paddingStart
+    val end = containerSize - paddingEnd
+    val distance = when (align) {
+        KilnSnapAlign.Start -> offset - start
+        KilnSnapAlign.Center -> offset + size / 2f - (start + end) / 2f
+        KilnSnapAlign.End -> offset + size - end
+        KilnSnapAlign.None -> when {
+            size > end - start + 0.5f -> offset - start
+            offset < start -> offset - start
+            offset + size > end -> offset + size - end
+            else -> 0f
+        }
+    }
+    if (abs(distance) <= 0.5f) return 0f
+    // At the end of a list a visible element does not chase a place which cannot be reached, for
+    // example while its neighbour collapses.
+    if (!canScrollForward && distance > 0f && offset >= start && offset + size <= end) return 0f
+    return distance
+}
+
+/** The one scroll rule of a Kiln container; values are read at the time of each request. */
 @OptIn(ExperimentalFoundationApi::class)
-class KilnFocusPivot(private val leadingPixels: Float) : BringIntoViewSpec {
-    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
-        val distance = offset - leadingPixels.coerceIn(0f, (containerSize - size).coerceAtLeast(0f))
-        return if (abs(distance) <= 0.5f) 0f else distance
+class KilnFocusPivot(
+    private val leadingPixels: Float = 0f,
+    private val trailingPixels: Float = 0f,
+    private val align: () -> KilnSnapAlign = { KilnSnapAlign.None },
+    private val canScrollForward: () -> Boolean = { true },
+) : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+        kilnScrollDistance(offset, size, containerSize, leadingPixels, trailingPixels, align(), canScrollForward())
+}
+
+/** What the items of one container and the container tell each other about snapping. */
+internal class KilnSnapHost {
+    /** `scroll-snap-type` is mandatory along the direction of the container. */
+    var snapping = false
+
+    /** `scroll-snap-align` of the items; the compiler guarantees one value per container. */
+    var align by mutableStateOf(KilnSnapAlign.None)
+
+    val effectiveAlign: KilnSnapAlign get() = if (snapping) align else KilnSnapAlign.None
+}
+
+internal val LocalKilnSnapHost = compositionLocalOf<KilnSnapHost?> { null }
+
+/**
+ * Marks an element with `scroll-snap-align`: while its container snaps, focus anywhere inside brings
+ * the whole element to its place. Otherwise the request of the focused child passes unchanged.
+ */
+fun Modifier.kilnSnapArea(align: KilnSnapAlign): Modifier = this.then(KilnSnapAreaElement(align))
+
+private data class KilnSnapAreaElement(val align: KilnSnapAlign) : ModifierNodeElement<KilnSnapAreaNode>() {
+    override fun create() = KilnSnapAreaNode(align)
+    override fun update(node: KilnSnapAreaNode) {
+        node.align = align
+        node.publish()
+    }
+}
+
+private class KilnSnapAreaNode(var align: KilnSnapAlign) :
+    Modifier.Node(), BringIntoViewModifierNode, CompositionLocalConsumerModifierNode {
+    private var host: KilnSnapHost? = null
+
+    override fun onAttach() {
+        host = currentValueOf(LocalKilnSnapHost)
+        publish()
+    }
+
+    fun publish() {
+        host?.align = align
+    }
+
+    override suspend fun bringIntoView(childCoordinates: LayoutCoordinates, boundsProvider: () -> Rect?) {
+        val whole = host?.snapping == true && align != KilnSnapAlign.None
+        bringIntoView {
+            if (!isAttached) return@bringIntoView null
+            val own = requireLayoutCoordinates()
+            if (whole) {
+                own.size.toSize().toRect()
+            } else {
+                val child = childCoordinates.takeIf { it.isAttached } ?: return@bringIntoView null
+                boundsProvider()?.let { it.translate(own.localBoundingBoxOf(child, clipBounds = false).topLeft) }
+            }
+        }
+    }
+}
+
+/**
+ * For a focusable element whose size changes: Compose brings it into view once, when it gets focus,
+ * so an element which grows afterwards (`width` with a `transition`) asks again while focused.
+ */
+fun Modifier.kilnRevealResized(): Modifier = this.then(KilnRevealResizedElement)
+
+private data object KilnRevealResizedElement : ModifierNodeElement<KilnRevealResizedNode>() {
+    override fun create() = KilnRevealResizedNode()
+    override fun update(node: KilnRevealResizedNode) = Unit
+}
+
+private class KilnRevealResizedNode : Modifier.Node(), FocusEventModifierNode, LayoutAwareModifierNode {
+    private var focused = false
+
+    override fun onFocusEvent(focusState: FocusState) {
+        focused = focusState.hasFocus
+    }
+
+    override fun onRemeasured(size: IntSize) {
+        if (focused) coroutineScope.launch { bringIntoView() }
+    }
+}
+
+/** `scroll-padding` along one axis, in pixels: start and end. */
+internal fun Density.kilnScrollPadding(padding: PaddingValues, horizontal: Boolean): Pair<Float, Float> =
+    if (horizontal) {
+        padding.calculateLeftPadding(LayoutDirection.Ltr).toPx() to padding.calculateRightPadding(LayoutDirection.Ltr).toPx()
+    } else {
+        padding.calculateTopPadding().toPx() to padding.calculateBottomPadding().toPx()
+    }
+
+/** `snapType` is the computed `scroll-snap-type`; it snaps only along the container direction. */
+internal fun kilnSnaps(snapType: String?, horizontal: Boolean): Boolean =
+    snapType == if (horizontal) "x mandatory" else "y mandatory"
+
+/**
+ * Gives one scrolling container its own rule, so that neither an outer container nor the system
+ * (which on TV keeps focus at 30 %) applies to it.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun KilnScrollContainer(
+    horizontal: Boolean,
+    snapType: String?,
+    scrollPadding: PaddingValues,
+    canScrollForward: () -> Boolean,
+    content: @Composable (KilnSnapHost) -> Unit,
+) {
+    val host = remember { KilnSnapHost() }
+    host.snapping = kilnSnaps(snapType, horizontal)
+    val density = LocalDensity.current
+    val latestCanScrollForward = rememberUpdatedState(canScrollForward)
+    val spec = remember(host, density, scrollPadding, horizontal) {
+        val (start, end) = with(density) { kilnScrollPadding(scrollPadding, horizontal) }
+        KilnFocusPivot(start, end, { host.effectiveAlign }, { latestCanScrollForward.value() })
+    }
+    CompositionLocalProvider(LocalBringIntoViewSpec provides spec, LocalKilnSnapHost provides host) {
+        content(host)
+    }
+}
+
+/** Wraps the generated `Scroll`, whose scroll state lives inside its modifier. */
+@Composable
+fun KilnScrollViewport(
+    horizontal: Boolean,
+    snapType: String? = null,
+    scrollPadding: PaddingValues = PaddingValues(0.dp),
+    content: @Composable () -> Unit,
+) {
+    KilnScrollContainer(horizontal, snapType, scrollPadding, { true }) { content() }
+}
+
+/** After a touch the nearest item settles where focus would put it. */
+internal class KilnSnapPosition(
+    private val paddingStart: Float,
+    private val paddingEnd: Float,
+    private val align: () -> KilnSnapAlign,
+) : SnapPosition {
+    override fun position(
+        layoutSize: Int,
+        itemSize: Int,
+        beforeContentPadding: Int,
+        afterContentPadding: Int,
+        itemIndex: Int,
+        itemCount: Int,
+    ): Int {
+        // The result is relative to the content, which starts after `beforeContentPadding`.
+        val start = paddingStart
+        val end = layoutSize - paddingEnd
+        val place = when (align()) {
+            KilnSnapAlign.Center -> (start + end - itemSize) / 2f
+            KilnSnapAlign.End -> end - itemSize
+            else -> start
+        }
+        return place.roundToInt() - beforeContentPadding
     }
 }

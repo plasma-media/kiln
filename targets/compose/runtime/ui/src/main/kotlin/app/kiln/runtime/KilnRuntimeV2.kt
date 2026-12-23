@@ -34,6 +34,10 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.gestures.ScrollableDefaults
+import androidx.compose.foundation.gestures.snapping.SnapLayoutInfoProvider
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -851,6 +855,8 @@ fun <T> KilnVirtualList(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(0.dp),
     itemSpacing: Dp = 0.dp,
+    scrollSnapType: String? = null,
+    scrollPadding: PaddingValues = PaddingValues(0.dp),
     fallback: @Composable () -> Unit = {},
     content: @Composable (() -> T, () -> Double) -> Unit,
 ) {
@@ -943,43 +949,58 @@ fun <T> KilnVirtualList(
 
     val listModifier = if (id != null) modifier.testTag(id) else modifier
     val horizontal = direction == "horizontal"
-    if (horizontal) {
-        LazyRow(
-            state = listState,
-            modifier = listModifier,
-            contentPadding = contentPadding,
-            horizontalArrangement = Arrangement.spacedBy(itemSpacing),
-            cacheWindow = cacheWindow,
-        ) {
-            itemsIndexed(
-                items = list,
-                key = { index, _ -> keys[index] },
-                contentType = { _, item -> contentType?.invoke(item) ?: "default" },
-            ) { index, item ->
-                KilnVirtualListItemWrapper(id, keys[index], parentItemScope, { activeFocusKeyRef[0] = it }) {
-                    val currentItem = rememberUpdatedState(item)
-                    val currentIndex = rememberUpdatedState(index.toDouble())
-                    content({ currentItem.value }, { currentIndex.value })
+    KilnScrollContainer(horizontal, scrollSnapType, scrollPadding, { listState.canScrollForward }) { host ->
+        // Without mandatory snap the list keeps the default fling.
+        val fling = if (host.snapping && host.align != KilnSnapAlign.None) {
+            val density = LocalDensity.current
+            val position = remember(host, density, scrollPadding, horizontal) {
+                val (start, end) = with(density) { kilnScrollPadding(scrollPadding, horizontal) }
+                KilnSnapPosition(start, end) { host.align }
+            }
+            rememberSnapFlingBehavior(remember(listState, position) { SnapLayoutInfoProvider(listState, position) })
+        } else {
+            ScrollableDefaults.flingBehavior()
+        }
+        if (horizontal) {
+            LazyRow(
+                state = listState,
+                modifier = listModifier,
+                contentPadding = contentPadding,
+                horizontalArrangement = Arrangement.spacedBy(itemSpacing),
+                cacheWindow = cacheWindow,
+                flingBehavior = fling,
+            ) {
+                itemsIndexed(
+                    items = list,
+                    key = { index, _ -> keys[index] },
+                    contentType = { _, item -> contentType?.invoke(item) ?: "default" },
+                ) { index, item ->
+                    KilnVirtualListItemWrapper(id, keys[index], parentItemScope, { activeFocusKeyRef[0] = it }) {
+                        val currentItem = rememberUpdatedState(item)
+                        val currentIndex = rememberUpdatedState(index.toDouble())
+                        content({ currentItem.value }, { currentIndex.value })
+                    }
                 }
             }
-        }
-    } else {
-        LazyColumn(
-            state = listState,
-            modifier = listModifier,
-            contentPadding = contentPadding,
-            verticalArrangement = Arrangement.spacedBy(itemSpacing),
-            cacheWindow = cacheWindow,
-        ) {
-            itemsIndexed(
-                items = list,
-                key = { index, _ -> keys[index] },
-                contentType = { _, item -> contentType?.invoke(item) ?: "default" },
-            ) { index, item ->
-                KilnVirtualListItemWrapper(id, keys[index], parentItemScope, { activeFocusKeyRef[0] = it }) {
-                    val currentItem = rememberUpdatedState(item)
-                    val currentIndex = rememberUpdatedState(index.toDouble())
-                    content({ currentItem.value }, { currentIndex.value })
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = listModifier,
+                contentPadding = contentPadding,
+                verticalArrangement = Arrangement.spacedBy(itemSpacing),
+                cacheWindow = cacheWindow,
+                flingBehavior = fling,
+            ) {
+                itemsIndexed(
+                    items = list,
+                    key = { index, _ -> keys[index] },
+                    contentType = { _, item -> contentType?.invoke(item) ?: "default" },
+                ) { index, item ->
+                    KilnVirtualListItemWrapper(id, keys[index], parentItemScope, { activeFocusKeyRef[0] = it }) {
+                        val currentItem = rememberUpdatedState(item)
+                        val currentIndex = rememberUpdatedState(index.toDouble())
+                        content({ currentItem.value }, { currentIndex.value })
+                    }
                 }
             }
         }

@@ -1,0 +1,143 @@
+{
+  "version": 1,
+  "css": "bad-scroll-snap.css",
+  "diagnostics": [
+    {
+      "code": "KCSS0021",
+      "position": {
+        "line": 1,
+        "column": 24
+      },
+      "args": {
+        "property": "scroll-snap-type",
+        "value": "x proximity",
+        "allowed": "none | x mandatory | y mandatory"
+      },
+      "ru": "Значение x proximity недопустимо для scroll-snap-type. Допустимо только: none | x mandatory | y mandatory.",
+      "en": "Value x proximity is invalid for scroll-snap-type. Allowed only: none | x mandatory | y mandatory."
+    },
+    {
+      "code": "KCSS0021",
+      "position": {
+        "line": 2,
+        "column": 24
+      },
+      "args": {
+        "property": "scroll-snap-type",
+        "value": "block mandatory",
+        "allowed": "none | x mandatory | y mandatory"
+      },
+      "ru": "Значение block mandatory недопустимо для scroll-snap-type. Допустимо только: none | x mandatory | y mandatory.",
+      "en": "Value block mandatory is invalid for scroll-snap-type. Allowed only: none | x mandatory | y mandatory."
+    },
+    {
+      "code": "KCSS0021",
+      "position": {
+        "line": 3,
+        "column": 24
+      },
+      "args": {
+        "property": "scroll-snap-type",
+        "value": "inline mandatory",
+        "allowed": "none | x mandatory | y mandatory"
+      },
+      "ru": "Значение inline mandatory недопустимо для scroll-snap-type. Допустимо только: none | x mandatory | y mandatory.",
+      "en": "Value inline mandatory is invalid for scroll-snap-type. Allowed only: none | x mandatory | y mandatory."
+    },
+    {
+      "code": "KCSS0021",
+      "position": {
+        "line": 4,
+        "column": 24
+      },
+      "args": {
+        "property": "scroll-snap-type",
+        "value": "both mandatory",
+        "allowed": "none | x mandatory | y mandatory"
+      },
+      "ru": "Значение both mandatory недопустимо для scroll-snap-type. Допустимо только: none | x mandatory | y mandatory.",
+      "en": "Value both mandatory is invalid for scroll-snap-type. Allowed only: none | x mandatory | y mandatory."
+    },
+    {
+      "code": "KCSS0021",
+      "position": {
+        "line": 5,
+        "column": 24
+      },
+      "args": {
+        "property": "scroll-snap-type",
+        "value": "x",
+        "allowed": "none | x mandatory | y mandatory"
+      },
+      "ru": "Значение x недопустимо для scroll-snap-type. Допустимо только: none | x mandatory | y mandatory.",
+      "en": "Value x is invalid for scroll-snap-type. Allowed only: none | x mandatory | y mandatory."
+    },
+    {
+      "code": "KCSS0021",
+      "position": {
+        "line": 6,
+        "column": 25
+      },
+      "args": {
+        "property": "scroll-snap-align",
+        "value": "start center",
+        "allowed": "none | start | center | end"
+      },
+      "ru": "Значение start center недопустимо для scroll-snap-align. Допустимо только: none | start | center | end.",
+      "en": "Value start center is invalid for scroll-snap-align. Allowed only: none | start | center | end."
+    },
+    {
+      "code": "KCSS0021",
+      "position": {
+        "line": 7,
+        "column": 25
+      },
+      "args": {
+        "property": "scroll-snap-align",
+        "value": "block",
+        "allowed": "none | start | center | end"
+      },
+      "ru": "Значение block недопустимо для scroll-snap-align. Допустимо только: none | start | center | end.",
+      "en": "Value block is invalid for scroll-snap-align. Allowed only: none | start | center | end."
+    },
+    {
+      "code": "KCSS0003",
+      "position": {
+        "line": 8,
+        "column": 22
+      },
+      "args": {
+        "property": "scroll-padding",
+        "unit": "%"
+      },
+      "ru": "Единица % недопустима для scroll-padding.",
+      "en": "Unit % is invalid for scroll-padding."
+    },
+    {
+      "code": "KCSS0002",
+      "position": {
+        "line": 9,
+        "column": 27
+      },
+      "args": {
+        "property": "scroll-padding-left",
+        "value": "-1px"
+      },
+      "ru": "Значение -1px недопустимо для scroll-padding-left.",
+      "en": "Value -1px is invalid for scroll-padding-left."
+    },
+    {
+      "code": "KCSS0002",
+      "position": {
+        "line": 10,
+        "column": 22
+      },
+      "args": {
+        "property": "scroll-padding",
+        "value": "1px 2px 3px 4px 5px"
+      },
+      "ru": "Значение 1px 2px 3px 4px 5px недопустимо для scroll-padding.",
+      "en": "Value 1px 2px 3px 4px 5px is invalid for scroll-padding."
+    }
+  ]
+}
