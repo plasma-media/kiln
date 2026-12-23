@@ -5,7 +5,7 @@
   "packageManager": "pnpm@12.5.1",
   "engines": { "node": "26.15.0", "pnpm": "12.5.1" },
   "scripts": {
-    "test": "node --test core/test/*/*.test.ts cli/test/*.test.ts conformance/boundaries.test.ts conformance/logic/*.test.ts conformance/compose/*.test.ts targets/compose/test/*.test.ts targets/web/*/test/*.test.ts",
+    "test": "node --test core/test/*/*.test.ts cli/test/*.test.ts conformance/boundaries.test.ts conformance/logic/*.test.ts conformance/compose/*.test.ts conformance/targets/*.test.ts targets/compose/test/*.test.ts targets/web/*/test/*.test.ts",
     "typecheck": "tsrs -p tsconfig.json"
   },
   "devDependencies": {
