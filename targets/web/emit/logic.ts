@@ -6,7 +6,7 @@ import type {
 } from "@plasma-media/kiln-core/logic";
 
 type MethodCallNode = Extract<LogicExpr, { kind: "methodCall" }>;
-import { buildSourceMapV3, offsetToLineCol, type JsCallId, type JsMethodId, type LineMapping, type SourceMapV3 } from "@plasma-media/kiln-core/logic";
+import { buildSourceMapV3, isPureExpr, offsetToLineCol, type JsCallId, type JsMethodId, type LineMapping, type SourceMapV3 } from "@plasma-media/kiln-core/logic";
 
 export interface JsEmitResult {
   fileName: string;
@@ -301,6 +301,17 @@ export function emitJsModule(
     return s.replaceAll("\\", "\\\\").replaceAll("`", "\\`").replaceAll("${", "\\${");
   }
 
+  /** `a[i] op= v` и `a[i]++` у Int: цель стоит в выводе дважды, поэтому массив и индекс — в параметрах. */
+  function throughIndex(target: LogicExpr, value: string, body: (place: string, old: string, value: string) => string): string {
+    if (target.kind !== "index" || (isPureExpr(target.object) && isPureExpr(target.index))) {
+      const place = emitTarget(target);
+      return body(place, place, value);
+    }
+    // Значения стоят аргументами, а не внутри стрелки: в них может быть `await`.
+    const read = `...((__list, __at) => [__list, __at, __list[__at]])(${emitExpr(target.object)}, ${emitExpr(target.index)})`;
+    return `((__list, __at, __old, __value) => ${body("__list[__at]", "__old", "__value")})(${read}${value ? `, ${value}` : ""})`;
+  }
+
   /** Цель записи: у `d[k]` нет `?? null`, иначе JS не разбирается. */
   function emitTarget(e: LogicExpr): string {
     return e.kind === "index" ? `${emitExpr(e.object)}[${emitExpr(e.index)}]` : emitExpr(e);
@@ -349,21 +360,21 @@ export function emitJsModule(
       case "conditional":
         return `(${emitExpr(e.condition)} ? ${emitExpr(e.whenTrue)} : ${emitExpr(e.whenFalse)})`;
       case "assign": {
-        const tgt = emitTarget(e.target);
         const val = emitExpr(e.value);
         if (e.isIntOp && e.op !== "=") {
           const fn = e.op === "+=" ? "intAdd" : e.op === "-=" ? "intSub" : e.op === "*=" ? "intMul" : e.op === "/=" ? "intDiv" : "intMod";
-          return `(${tgt} = ${helper(fn)}(${tgt}, ${val}))`;
+          return throughIndex(e.target, val, (place, old, value) => `(${place} = ${helper(fn)}(${old}, ${value}))`);
         }
-        return `(${tgt} ${e.op} ${val})`;
+        return `(${emitTarget(e.target)} ${e.op} ${val})`;
       }
       case "update": {
-        const opd = emitTarget(e.operand);
         if (e.isIntOp) {
           const fn = e.op === "++" ? "intAdd" : "intSub";
-          if (e.prefix) return `(${opd} = ${helper(fn)}(${opd}, ${helper("int")}(1)))`;
-          return `((__prev) => (${opd} = ${helper(fn)}(${opd}, ${helper("int")}(1)), __prev))(${opd})`;
+          return throughIndex(e.operand, "", (place, old) => e.prefix
+            ? `(${place} = ${helper(fn)}(${old}, ${helper("int")}(1)))`
+            : `((__prev) => (${place} = ${helper(fn)}(${old === place ? place : "__prev"}, ${helper("int")}(1)), __prev))(${old})`);
         }
+        const opd = emitTarget(e.operand);
         return e.prefix ? `(${e.op}${opd})` : `(${opd}${e.op})`;
       }
       case "await":

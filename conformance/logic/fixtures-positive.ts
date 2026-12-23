@@ -7,6 +7,7 @@ import { POSITIVE_FIXTURES_19A_INDEX } from "./fixtures-positive-19a-index.ts";
 import { POSITIVE_FIXTURES_19A_CALLBACK } from "./fixtures-positive-19a-callback.ts";
 import { POSITIVE_FIXTURES_19A_MATRIX } from "./fixtures-positive-19a-matrix.ts";
 import { POSITIVE_FIXTURES_19B } from "./fixtures-positive-19b.ts";
+import { RECEIVER_FIXTURES_19B } from "./fixtures-positive-19b-receivers.ts";
 import { POSITIVE_FIXTURES_19A_SLOTS } from "./fixtures-positive-19a-slots.ts";
 
 export interface PositiveFixture {
@@ -1734,4 +1735,5 @@ export async function run(): Promise<string> {
   ...POSITIVE_FIXTURES_19A_MATRIX,
   ...POSITIVE_FIXTURES_19A_SLOTS,
   ...POSITIVE_FIXTURES_19B,
+  ...RECEIVER_FIXTURES_19B,
 ];

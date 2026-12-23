@@ -73,6 +73,19 @@ export interface CloneShapes {
   unions: Record<string, { variants: LogicType[] }>;
 }
 
+/** Повторное вычисление не видно: нет вызовов и присваиваний, порядок с соседями не важен. */
+export function isPureExpr(e: LogicExpr): boolean {
+  switch (e.kind) {
+    case "numberLiteral": case "stringLiteral": case "booleanLiteral": case "nullLiteral": case "ident": case "arrowFn":
+      return true;
+    case "member": return isPureExpr(e.object);
+    case "unary": return isPureExpr(e.operand);
+    case "binary": return isPureExpr(e.left) && isPureExpr(e.right);
+    case "spread": return isPureExpr(e.expr);
+    default: return false;
+  }
+}
+
 export type ObjectPart = { kind: "field"; name: string; value: LogicExpr } | { kind: "spread"; value: LogicExpr };
 
 export type LogicType =

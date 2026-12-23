@@ -930,7 +930,7 @@ fun <T> kilnArrayJoin(list: List<T>, separator: String = ","): String =
 
 fun <K, V> kilnMapGet(map: Map<K, V>, key: K?): V? = if (key == null) null else map[kilnNormalizeKey(key)]
 
-fun <K, V> kilnMapSet(map: MutableMap<K, V>, key: K, value: V): MutableMap<K, V> {
+fun <K, V, M : MutableMap<K, V>> kilnMapSet(map: M, key: K, value: V): M {
     map[kilnNormalizeKey(key)] = value
     return map
 }
@@ -944,7 +944,7 @@ fun <K, V> kilnMapDelete(map: MutableMap<K, V>, key: K): Boolean {
     return had
 }
 
-fun <T> kilnSetAdd(set: MutableSet<T>, value: T): MutableSet<T> {
+fun <T, S : MutableSet<T>> kilnSetAdd(set: S, value: T): S {
     set.add(kilnNormalizeKey(value))
     return set
 }

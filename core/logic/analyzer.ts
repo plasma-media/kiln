@@ -3472,6 +3472,12 @@ function analyzeSingleModule(
               return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
             }
             const args = expr.arguments.map(a => lowerExpr(a));
+            const subject = args[0] ? unwrapNullable(args[0].type).kind : "unknown";
+            // У массива и строки JS отдаёт индексы, у Map и Set — пусто; вторая цель этого не повторяет.
+            if (builtin !== "Object.fromEntries" && subject !== "record" && subject !== "dict") {
+              report("KLOG0023", expr, `Built-in Object.${methodName}() accepts a record or a dictionary; got ${subject}.`);
+              return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+            }
             let retType = resolveType(checker.getTypeAtLocation(expr), expr);
             if (builtin === "Object.fromEntries" && retType.kind === "record" && retType.fields.length === 0) {
               // Infer dict value type from entries argument
