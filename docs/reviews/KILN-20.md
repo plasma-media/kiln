@@ -59,7 +59,7 @@
 
 ## 2. Прогоны
 
-`K=<worktree> bash /mnt/sdc1/Projects/kiln/.orchestration/checks.sh` — дошёл до `ALLDONE`, все строки `exit=0`:
+`K=<worktree> bash .orchestration/checks.sh` — дошёл до `ALLDONE`, все строки `exit=0`:
 
 | Проверка | Секунды | Проверка | Секунды |
 | --- | --- | --- | --- |
