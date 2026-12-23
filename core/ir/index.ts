@@ -37,6 +37,27 @@ export const removedPrimitives: Readonly<Record<string, string>> = {
   Overlay: "<dialog> for a modal one, otherwise <div> with position: absolute",
 };
 
+/** What to write instead of an attribute which the elements do not have. */
+export const attributeHints: Record<string, string> = {
+  title: "Hint: a label is aria-label; visible text is a child.",
+  heading: "Hint: write <h1>…<h6>.",
+  direction: "Hint: write overflow-x: auto or overflow-y: auto in the class.",
+  modal: "Hint: a modal layer is <dialog> inside <Show>.",
+  open: "Hint: a <dialog> is open while it is rendered; wrap it in <Show>.",
+  style: "Hint: styles are CSS module classes.",
+  onclick: "Hint: onClick, on <button>.",
+  onClick: "Hint: only <button> takes onClick.",
+};
+
+/** Specifiers of former packages: `KFR0006`. */
+export const deprecatedImports: ReadonlySet<string> = new Set([
+  "@plasma-media/kiln-primitives",
+  "@plasma-media/kiln-primitives/prelude",
+  "@kiln/logic",
+  "@plasma-media/kiln-runtime-web",
+  "@plasma-media/kiln-runtime-web/logic",
+]);
+
 export interface Span {
   file: string;
   start: number;

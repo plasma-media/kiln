@@ -3,7 +3,7 @@
 > **Цель:** описать вход TSX, сгенерированные интерфейсы Compose и DOM и способ их проверки.
 > **Статус:** действует
 > **Обновлено:** 2026-12-24 · **Решения:** 2026-12-19, 2026-12-20, 2026-12-21, 2026-12-23
-> **Связанные:** [архитектура](../architecture.md), [сборка](build.md), [CSS](css.md), [логика](logic.md)
+> **Связанные:** [архитектура](../architecture.md), [сборка](build.md), [линтеры](lint.md), [CSS](css.md), [логика](logic.md)
 
 Элементы экрана — теги HTML в нижнем регистре, они не импортируются.
 `VirtualList`, `FocusGroup`, управляющие компоненты и реактивные функции — из
@@ -46,7 +46,7 @@ React рядом не мешают, и редактор подчёркивает
 
 Атрибуты всех тегов: `id`, `class`, `aria-label`, `ref`, `children`, `onFocus`,
 `onBlur`. Сверх них: у `img` — `src`, `alt`, `onLoad`, `onError`; у `button` —
-`disabled`, `onClick`; у `input` — `value`, `placeholder`, `type`, `disabled`,
+`disabled`, `onClick`; у `input` — `value`, `placeholder`, `disabled`,
 `onInput` (получает строку), `onSubmit`. Подпись без видимого текста —
 `aria-label`, видимый текст кнопки — её содержимое. Незнакомый тег или
 атрибут — `K126` с подсказкой.

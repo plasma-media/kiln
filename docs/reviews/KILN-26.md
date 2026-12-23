@@ -101,3 +101,76 @@ ALLDONE
 - Правило про `button`/`img`/`input` без `width` строгое: кнопка корнем компонента в блоке — ошибка, нужен `display: flex` у родителя.
 - Русский текст `KCSS0026`/`KCSS0027` содержит английскую причину.
 - Библиотеке вне папки приложения (`fixtures/external/lib`) при сборке прямо из репозитория не видны ни `@plasma-media/kiln`, ни `jsx-runtime`: пакет должен резолвиться из её папки, как и раньше.
+
+# Часть Б: проверка в редакторе
+
+## Приёмка
+
+| Пункт | Свидетельство |
+| --- | --- |
+| Б1, `oxlint` | `cli/lint/oxlint.mjs`: только встроенные правила (`react/forbid-elements`, `react/forbid-dom-props`, `react/no-unknown-property`, `no-restricted-imports`, `no-restricted-globals`). Теги, атрибуты по тегам, старые имена и пакеты — из `core/ir/index.ts`; из глобальных имён хоста вычитается каталог JS-встроенных. Правила React про время выполнения выключены |
+| Б1, `oxfmt` | `cli/lint/oxfmt.mjs`; репозиторий не переформатирован |
+| Б2 | `cli/lint/stylelint.mjs`: свойства, слова значений, единицы, селекторы, at-правила и `@media` из каталога CSS, диалекта и `cssSupport` целей; `kilnStylelint({ targets })`. Сообщения несут `KCSS…` |
+| Б3 | `conformance/targets/lint.test.ts`, 9 тестов: экраны `bench`, `fixtures`, `conformance` без ошибок обоих линтеров; каждый тег, каждый атрибут на каждом теге, старые имена, глобальные имена, каждое значение каталога CSS, запрещённые конструкции CSS. Обратные расхождения закреплены списком и описаны в `docs/dev/lint.md` |
+| Б4 | Экспорты `@plasma-media/kiln/oxlint`, `/oxfmt`, `/stylelint` с типами, инструменты — необязательные `peerDependencies`; подключение, редакторы и лицензии — `docs/dev/lint.md` |
+
+Списки двух миров (элементы HTML/SVG и глобальные имена браузера и Node) записаны в
+`oxlint.mjs` руками: из них вычитаются каталоги, в самом компиляторе такого перечня нет.
+
+Тест смотрит `.tsx` и `*.module.css` (без отрицательных фикстур и `web-app`); `.ts`
+логики прогнаны разово, замечаний наших правил нет. Остаются предупреждения самого
+`oxlint` о неиспользуемых и неприсвоенных переменных.
+
+## Мутации
+
+| Мутация | Падает в `lint.test.ts` |
+| --- | --- |
+| `oxlint` не запрещает атрибуты чужого тега | `attributes: …` |
+| `oxlint` не запрещает теги | `tags: …` |
+| `oxlint` запрещает встроенный `Date` | `globals: …` |
+| Stylelint теряет свойство каталога | `CSS: every value …`, `CSS: what the settings forbid …` |
+| Stylelint пропускает комбинаторы | `CSS: what the settings forbid …` |
+
+## Прогоны
+
+```
+install exit=0 1s
+typecheck exit=0 0s
+plasma exit=0 40s
+rt-logic exit=0 54s
+nodetest exit=0 57s
+h-golden exit=0 5s
+rt-compose exit=0 83s
+h-variants exit=0 77s
+h-focus exit=0 1s
+gplugin exit=0 4s
+h-contracts exit=0 2s
+androidapp exit=0 29s
+kilnhome exit=0 9s
+testdiff exit=0 30s
+h-ui exit=0 131s
+h-scenario exit=0 3s
+webapp exit=0 0s
+why-ts exit=0 0s
+why-lcss exit=0 0s
+spec exit=0 0s
+privacy exit=0 1s
+ALLDONE
+```
+
+Полный прогон выше снят до добавления теста по всем экранам; после него `pnpm test` — 321/321. Команды из `docs/dev/lint.md` выполнены в пробной папке приложения:
+все три инструмента читают настройки из пакета и находят подложенные нарушения.
+
+## Лицензии и версии
+
+`oxlint` 1.99.0, `oxfmt` 0.84.0, `stylelint` 18.2.0 — MIT. Транзитивные зависимости
+пакета `cli` на момент установки: MIT, MIT-0, ISC, BSD-3-Clause, 0BSD, PSF-2.0
+(`argparse`), CC0-1.0 (`mdn-data`); все только для разработки.
+
+## Не проверено и риски
+
+- VS Code и JetBrains руками не открывались.
+- `oxfmt` форматирует и CSS; на существующих экранах формат не выравнивался, поэтому
+  `--check` по ним покажет различия.
+- Подсказки у отклонённых свойств берутся из каталога и написаны по-русски внутри
+  английского сообщения.

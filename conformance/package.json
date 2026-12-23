@@ -23,10 +23,13 @@
     "test:diff": "KILN_DIFF_JVM=1 node --test logic/differential.test.ts"
   },
   "devDependencies": {
+    "@plasma-media/kiln": "workspace:*",
     "@plasma-media/kiln-runtime-web": "workspace:*",
     "@plasma-media/kiln-target-compose": "workspace:*",
     "@plasma-media/kiln-target-web": "workspace:*",
+    "oxfmt": "0.84.0",
+    "oxlint": "1.99.0",
     "playwright": "1.58.2",
-    "@plasma-media/kiln": "workspace:*"
+    "stylelint": "18.2.0"
   }
 }

@@ -7,6 +7,7 @@
     "./ir": "./ir/index.ts",
     "./style": "./style/index.ts",
     "./logic": "./logic/index.ts",
+    "./logic/catalog": "./logic/js-catalog.ts",
     "./parse": "./parse/index.ts",
     "./target": "./target/index.ts",
     "./api": { "types": "./api/index.d.ts" },

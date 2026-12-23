@@ -7,6 +7,7 @@
 | [decisions.md](decisions.md) | Решения владельца по Kiln |
 | [architecture.md](architecture.md) | Архитектура Kiln v2 по решениям владельца от 2026-12-21, на согласовании |
 | [Сборка Kiln](dev/build.md) | Workspace, CLI, подключение Gradle и Vite |
+| [Проверка в редакторе](dev/lint.md) | oxlint, oxfmt, Stylelint: подключение и что видит только сборка |
 | [Платформа, режим ТВ и класс окна](dev/platform.md) | `usePlatform`, `useTvMode`, `useWindowClass`, `setTvMode`, `--platform` |
 | [Каталог JS-встроенных функций](dev/js-catalog.md) | Граница KLOG0023: что понижается одинаково на обеих целях, что отклоняется |
 | [Расхождения CSS и Compose](dev/compose-differences.md) | Спорные места: что решили, почему, когда пересмотреть |

@@ -1,6 +1,6 @@
 import { SymbolFlags, TypeFlags, type Checker, type Program, type Type, type TypeReference } from "tsrs/sync";
 import * as ast from "tsrs/ast";
-import { htmlAttributes, htmlTags, primitives, removedPrimitives, safeIdentifier, tagAttributes, type Span } from "../ir/index.ts";
+import { attributeHints, htmlAttributes, htmlTags, primitives, removedPrimitives, safeIdentifier, tagAttributes, type Span } from "../ir/index.ts";
 import {
   lowerLogicFragments, type LogicDiagnostic, type LogicExpr, type LogicLowering,
   type LogicModule, type LogicParam, type LogicSourceInput, type LogicStmt, type LogicType,
@@ -27,17 +27,6 @@ const attributes: Record<string, readonly string[]> = {
   FocusGroup: ["kind", "targets", "left", "right", "up", "down", "entry", "initialFocus", "listId", "outerListId", "outerKey"],
   Show: ["when", "keyed", "fallback"], Switch: ["fallback"], Match: ["when"], For: ["each", "keyed", "fallback"],
   Loading: ["when", "keepPrevious", "fallback"], Errored: ["error", "onReset", "fallback"],
-};
-/** What to write instead of an attribute which the elements do not have. */
-const attributeHints: Record<string, string> = {
-  title: "Hint: a label is aria-label; visible text is a child.",
-  heading: "Hint: write <h1>…<h6>.",
-  direction: "Hint: write overflow-x: auto or overflow-y: auto in the class.",
-  modal: "Hint: a modal layer is <dialog> inside <Show>.",
-  open: "Hint: a <dialog> is open while it is rendered; wrap it in <Show>.",
-  style: "Hint: styles are CSS module classes.",
-  onclick: "Hint: onClick, on <button>.",
-  onClick: "Hint: only <button> takes onClick.",
 };
 
 export type UiDiagnosticCode = "K126" | "K127" | "K128" | "K201";

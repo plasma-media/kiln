@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { API, DiagnosticCategory, SymbolFlags, TypeFlags, type Type as TsType, type Diagnostic as TsDiagnostic, type Symbol as TsSymbol } from "tsrs/sync";
 import * as ast from "tsrs/ast";
 import { serverFS } from "tsrs/fs";
-import { compareText, htmlTags, irVersion, outputName, primitives, removedPrimitives } from "../ir/index.ts";
+import { compareText, deprecatedImports, htmlTags, irVersion, outputName, primitives, removedPrimitives } from "../ir/index.ts";
 import { resolveElements } from "./elements.ts";
 import type { Component, JsxNode, Module, ProjectIr, Span } from "../ir/index.ts";
 import { cascade, compileCss, cssDiagnostic, defaultTheme, motion, readTheme } from "../style/index.ts";
@@ -249,14 +249,6 @@ export function incompatibleTransitions(views: UiModule[], css: CssIr) {
   });
   return found;
 }
-
-const DEPRECATED_KILN_IMPORTS = new Set([
-  "@plasma-media/kiln-primitives",
-  "@plasma-media/kiln-primitives/prelude",
-  "@kiln/logic",
-  "@plasma-media/kiln-runtime-web",
-  "@plasma-media/kiln-runtime-web/logic",
-]);
 
 export interface Diagnostic {
   code: "KFR0001" | "KFR0002" | "KFR0003" | "KFR0004" | "KFR0005" | "KFR0006" | "KFR0007" | "KFR0008" | "KTGT0001" | CssDiagnostic["code"] | TranslationCode | RouteCode | LogicDiagnostic["code"] | UiDiagnosticCode;
@@ -784,7 +776,7 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
               }
               return;
             }
-            if (DEPRECATED_KILN_IMPORTS.has(reference)) {
+            if (deprecatedImports.has(reference)) {
               const { line, character } = source.getLineAndCharacterOfPosition(specifier.getStart(source));
               diagnostics.push({
                 code: "KFR0006", level: "error", file: module.file, line: line + 1, column: character + 1,
@@ -808,7 +800,7 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
             }
             const resolved = program.getResolvedModuleFromModuleSpecifier(specifier, file);
             module.imports.push({ specifier: reference, file: resolved &&
-              reference !== "@plasma-media/kiln" && !DEPRECATED_KILN_IMPORTS.has(reference) ? fileName(resolved.resolvedFileName) : null });
+              reference !== "@plasma-media/kiln" && !deprecatedImports.has(reference) ? fileName(resolved.resolvedFileName) : null });
           } else if (ast.isFunctionDeclaration(node)) {
             addComponent(node.name, node, node.modifiers?.some(m => m.kind === ast.SyntaxKind.DefaultKeyword));
           } else if (ast.isExportAssignment(node) && !node.isExportEquals) {
@@ -911,7 +903,7 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
         const source = applicationFiles.get(file)!;
         for (const { specifier, names } of valueReferences(source)) {
           const reference = specifier.text;
-          if (reference === "@plasma-media/kiln" || DEPRECATED_KILN_IMPORTS.has(reference)) continue;
+          if (reference === "@plasma-media/kiln" || deprecatedImports.has(reference)) continue;
           // Относительный и псевдонимный `*.module.css` разобраны выше.
           if (cssPath(reference, file) !== undefined) continue;
           const resolved = program.getResolvedModuleFromModuleSpecifier(specifier, file);
