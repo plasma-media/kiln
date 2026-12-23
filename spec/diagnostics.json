@@ -1000,6 +1000,18 @@
         "en": "Function posterCard returns JSX but has a lowercase name: it is not a component. Make it a component — use an uppercase first letter."
       }
     },
+    "KLOG0025": {
+      "level": "error",
+      "message": {
+        "ru": "Свойство {name} получает разметку, а компонент принимает её только как children. Передайте её как children или выберите на месте вызова через Show или Switch.",
+        "en": "Property {name} takes markup, and a component receives markup only as children. Pass it as children, or choose it at the call site with Show or Switch."
+      },
+      "example": {
+        "args": { "name": "tv" },
+        "ru": "Свойство tv получает разметку, а компонент принимает её только как children. Передайте её как children или выберите на месте вызова через Show или Switch.",
+        "en": "Property tv takes markup, and a component receives markup only as children. Pass it as children, or choose it at the call site with Show or Switch."
+      }
+    },
     "KTGT0001": {
       "level": "error",
       "message": {

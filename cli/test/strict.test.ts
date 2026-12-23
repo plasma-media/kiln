@@ -16,7 +16,7 @@ function project(context: TestContext) {
   return (css: string, body: string, code: string, extra = "") => {
     writeFileSync(join(root, "src/screens/Home.module.css"), css.includes(".b ") ? css : `${css} .b { opacity: 1 }`);
     writeFileSync(join(root, "src/screens/Home.tsx"), [
-      `import { Box, Button, For, Show, Text } from "@plasma-media/kiln";`,
+      `import { Box, Button, For, Show, Text, type Children, type Element } from "@plasma-media/kiln";`,
       `import s from "./Home.module.css";`,
       extra,
       `export function Home(props: { on: boolean; rows: string[] }) {`,
@@ -87,4 +87,18 @@ test("KCSS0024 and KCSS0025: values Compose cannot repeat", context => {
     "KCSS0024"), [{ property: "pointer-events", value: "none" }]);
   assert.deepEqual(run(".a { width: inherit }", toggled, "KCSS0025"), [{ property: "width" }]);
   assert.deepEqual(run(".a { color: inherit; visibility: hidden }", toggled, "KCSS0025"), []);
+});
+
+test("KLOG0025: markup passed to a component in a property other than children", context => {
+  const run = project(context);
+  const card = (type: string) => `function Page(props: { ${type} }) { return <Box />; }`;
+  const found = (extra: string, body: string) => run(".a { opacity: 1 }", body, "KLOG0025", extra)
+    .map(message => /^Property (\w+) /.exec(String(message))?.[1]).sort();
+  // Both the declaration and the place of the call.
+  assert.deepEqual(found(card("tv: Element; touch?: Element"), `<Page tv={<Box />} />`), ["touch", "tv", "tv"]);
+  assert.deepEqual(found(card("tv: Children"), `<Page tv="a" />`), ["tv"]);
+  assert.deepEqual(found(card("row: (item: string) => Element"), `<Box />`), ["row"]);
+  assert.deepEqual(found(card("slot: unknown"), `<Page slot={<Box />} />`), ["slot"]);
+  // `children` and the built-in `fallback` keep working.
+  assert.deepEqual(found(card("children?: Children"), `<Page><Show when={props.on} fallback={<Box />}><Box /></Show></Page>`), []);
 });
