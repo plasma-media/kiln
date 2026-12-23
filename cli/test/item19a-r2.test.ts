@@ -21,7 +21,10 @@ test("KILN-19a/R2-1: компонент-лесс .tsx попадает в выв
   const helpersKt = readFileSync(join(compose.root, "out/compose/m_screens/m_Helpers_2e_tsx/HelpersLogic.kt"), "utf8");
   assert.match(helpersKt, /^package kiln\.generated\.m_screens\.m_Helpers_2e_tsx$/m);
   assert.match(helpersKt, /val BASE: Double = 7\.0/);
+  // R2-6: константа верхнего уровня .tsx без export — private.
+  assert.match(helpersKt, /private val LIMIT: Double = 7\.0/);
   assert.match(helpersKt, /fun twice\(n: Double\): Double/);
+  assert.match(helpersKt, /fun scaled\(n: Double\): Double/);
   assert.match(helpersKt, /val pick: \(Double\) -> Double/);
   assert.match(helpersKt, /fun flag\(\): Boolean/);
   const mainKt = readFileSync(join(compose.root, "out/compose/m_screens/m_Main_2e_tsx/Screen_Main.kt"), "utf8");
