@@ -36,6 +36,7 @@ function record(value: ast.Expression | undefined) {
 
 export function compileRoutes(
   routeRoot: string, sourceRoot: string,
+  fileName: (file: string) => string, isCompiled: (file: string) => boolean,
   files: ReadonlyMap<string, ast.SourceFile>,
   symbolAt: (node: ast.Node) => { name: string; declaration?: ast.Node } | undefined,
   matchesType: (node: ast.Node, kind: SearchKind) => boolean,
@@ -88,7 +89,7 @@ export function compileRoutes(
         const history = options?.get("history");
         const search = options?.has("search") ? record(options.get("search")) : new Map<string, ast.Expression>();
         if (!options || [...options.keys()].some(key => !["component", "search", "history"].includes(key)) ||
-            !componentFile || !contains(sourceRoot, componentFile) || !search ||
+            !componentFile || !isCompiled(componentFile) || !search ||
             (history && history.kind !== ast.SyntaxKind.TrueKeyword && history.kind !== ast.SyntaxKind.FalseKeyword)) {
           invalid("Expected a source component, a search schema and a boolean history option.", initializer);
           continue;
@@ -103,7 +104,7 @@ export function compileRoutes(
         }
         patterns.add(pattern);
         routes.set(path, { path, parent: null, params, search: fields, history: history?.kind !== ast.SyntaxKind.FalseKeyword,
-          component: { file: relativePath(sourceRoot, componentFile), name: componentSymbol!.name },
+          component: { file: fileName(componentFile), name: componentSymbol!.name },
           span: { file: relativePath(sourceRoot, file), start: initializer.getStart(source), end: initializer.getEnd() } });
       }
     });
@@ -122,7 +123,7 @@ export function compileRoutes(
   }
 
   for (const [file, source] of files) {
-    if (!contains(sourceRoot, file)) continue;
+    if (!isCompiled(file)) continue;
     function visit(node: ast.Node) {
       const call = ast.isCallExpression(node) && ["navigate", "href"].includes(symbolAt(node.expression)?.name ?? "");
       const element = ast.isJsxSelfClosingElement(node) || ast.isJsxOpeningElement(node);

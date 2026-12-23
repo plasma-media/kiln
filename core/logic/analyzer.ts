@@ -40,6 +40,7 @@ import {
   type TypeParam,
 } from "./ir.ts";
 import { JS_CATALOG, OWNER_NORMALIZATION, hintFor, type JsBuiltinId, type JsBuiltinSpec } from "./js-catalog.ts";
+import { isPackageFile } from "../parse/project-files.ts";
 
 const ALLOWED_KILN_IMPORTS = new Set([
   "@plasma-media/kiln",
@@ -2786,7 +2787,7 @@ function analyzeSingleModule(
           report("KFR0006", stmt.moduleSpecifier, `Import from ${specifier} is deprecated; use "@plasma-media/kiln".`);
           return;
         }
-        if (!ALLOWED_KILN_IMPORTS.has(specifier) && ((!specifier.startsWith(".") && !(resolved && !resolved.isExternalLibraryImport)) || isNodeModules || (!stmt.isTypeOnly && isDts))) {
+        if (!ALLOWED_KILN_IMPORTS.has(specifier) && ((!specifier.startsWith(".") && !(resolved && !isPackageFile(resolvedPath))) || isNodeModules || (!stmt.isTypeOnly && isDts))) {
           report("KLOG0011", stmt.moduleSpecifier, `Importing external npm package ${specifier} is not supported in the Kiln logic profile.`);
           return;
         }
@@ -4631,7 +4632,7 @@ function analyzeSingleModule(
         const resolved = program.getResolvedModuleFromModuleSpecifier(spec, absoluteFile);
         const resolvedPath = resolved?.resolvedFileName ?? "";
         const isNodeModules = resolvedPath.includes("/node_modules/") || resolvedPath.includes("\\node_modules\\");
-        if (resolved && !resolved.isExternalLibraryImport && !isNodeModules && /\.tsx$/.test(resolvedPath)) {
+        if (resolved && !isPackageFile(resolvedPath) && !isNodeModules && /\.tsx$/.test(resolvedPath)) {
           const names: LogicImportDecl["names"] = [];
           for (const el of clause.namedBindings.elements) {
             const isTypeOnly = Boolean(clause.phaseModifier === ast.SyntaxKind.TypeKeyword || el.isTypeOnly);
@@ -4674,7 +4675,7 @@ function analyzeSingleModule(
       const resolvedPath = resolved?.resolvedFileName ?? "";
       const isNodeModules = resolvedPath.includes("/node_modules/") || resolvedPath.includes("\\node_modules\\");
       const isDts = /\.d\.[cm]?ts$/.test(resolvedPath);
-      const isProjectInternal = Boolean(resolved && !resolved.isExternalLibraryImport && !isNodeModules);
+      const isProjectInternal = Boolean(resolved && !isPackageFile(resolvedPath) && !isNodeModules);
 
       if (DEPRECATED_KILN_IMPORTS.has(specifier)) {
         report("KFR0006", spec, `Import from ${specifier} is deprecated; use "@plasma-media/kiln".`);

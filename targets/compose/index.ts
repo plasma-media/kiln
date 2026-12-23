@@ -1,6 +1,6 @@
 import type { KilnTarget, TargetInput } from "@plasma-media/kiln-core/target";
 import cssSupportCatalog from "./css-support.json" with { type: "json" };
-import { countNodes, safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
+import { countNodes, outputName, safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
 import { emitComposeUi, uiPackage } from "./emit/ui.ts";
 import { emitKotlinModule, kotlinPackageForModule } from "./emit/logic.ts";
 import { checkCompose } from "./check.ts";
@@ -14,7 +14,7 @@ function screenStubs(input: TargetInput, outputs: Map<string, string>) {
       const compiled = input.views.find(view => view.file === module.file)?.components.find(item => item.name === component.name);
       if (compiled) continue;
       const name = `Screen_${safeIdentifier(component.name)}`;
-      const namespace = module.file.split("/").map(segment => "m_" + safeIdentifier(segment));
+      const namespace = outputName(module.file).split("/").map(segment => "m_" + safeIdentifier(segment));
       const text = JSON.stringify(`${component.name} (${countNodes(component.roots)} IR nodes)`);
       outputs.set(`compose/${namespace.join("/")}/${name}.kt`, [
         `package kiln.generated.${namespace.join(".")}`,

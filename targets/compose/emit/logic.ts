@@ -1,3 +1,4 @@
+import { outputName } from "@plasma-media/kiln-core/ir";
 import type { Span } from "@plasma-media/kiln-core/ir";
 import type {
   ObjectPart,
@@ -35,7 +36,7 @@ function ktSafeSuffix(name: string): string {
 }
 
 export function kotlinPackageForModule(file: string, basePackage = "kiln.generated.logic"): string {
-  const noExt = file.replace(/\.(?:[cm]?ts|tsx)$/, "");
+  const noExt = outputName(file).replace(/\.(?:[cm]?ts|tsx)$/, "");
   const segments = noExt
     .split("/")
     .filter(Boolean)

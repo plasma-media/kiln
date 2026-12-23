@@ -64,3 +64,5 @@ export function serialize(value: unknown): string {
     return item;
   }, 2) + "\n";
 }
+
+export { isExternalModule, outputName } from "./output-name.ts";

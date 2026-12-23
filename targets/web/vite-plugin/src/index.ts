@@ -36,12 +36,23 @@ export function kiln(options: KilnOptions): Plugin {
       ...(options.platform === undefined ? [] : ["--platform", options.platform]),
     ], { encoding: "utf8" });
     if (execution.error || execution.status !== 0) {
+      watchListed();
       throw new Error(execution.stderr?.trim() || execution.error?.message || `Kiln stopped: ${execution.signal}`);
     }
     if (execution.stderr.trim()) vite.logger.warn(execution.stderr.trim());
     const manifest = JSON.parse(readFileSync(resolve(out, "manifest.json"), "utf8")) as Manifest;
     inputs = new Set(Object.keys(manifest.inputs).map(file => resolve(dirname(config), file)));
     for (const file of Object.keys(manifest.compilerInputs ?? {})) inputs.add(resolve(repoRoot, file));
+    server?.watcher.add([...inputs]);
+  }
+
+  // Неудачная сборка не пишет manifest, а файл с ошибкой может лежать вне папки проекта:
+  // без слежения за ним исправление не пересоберёт (KILN-31).
+  function watchListed() {
+    const listed = spawnSync(process.execPath, [cliBin, "inputs", "--config", config], { encoding: "utf8" });
+    for (const line of listed.stdout?.split("\n") ?? []) {
+      if (line) inputs.add(resolve(dirname(config), line.slice(line.indexOf(" ") + 1)));
+    }
     server?.watcher.add([...inputs]);
   }
 

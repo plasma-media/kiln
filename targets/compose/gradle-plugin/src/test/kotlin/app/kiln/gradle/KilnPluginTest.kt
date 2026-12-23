@@ -65,6 +65,33 @@ class KilnPluginTest {
         } finally { temp.deleteRecursively() }
     }
 
+    // A file outside the project folder is an input of the up-to-date check and of the cache key.
+    @Test fun externalSourcesAreInputs() {
+        val temp = Files.createTempDirectory("kiln-external-").toFile()
+        try {
+            val dir = project(temp, "first", File(temp, "cache"))
+            File(root, "fixtures/external").copyRecursively(File(temp, "external"))
+            // A copy, never a symbolic link: deleteRecursively follows links into the repository.
+            File(root, "fixtures/basic/node_modules/@plasma-media/kiln")
+                .copyRecursively(File(temp, "external/node_modules/@plasma-media/kiln"))
+            val build = File(dir, "build.gradle.kts")
+            build.writeText(build.readText().replace("basic/kiln.config.json", "../external/app/kiln.config.json"))
+            val source = File(temp, "external/lib/suffix.ts")
+            val original = source.readText()
+            fun outcome() = run(dir, cache = true).task(":compileKilnDebug")!!.outcome
+            assertEquals(TaskOutcome.SUCCESS, outcome())
+            assertEquals(TaskOutcome.UP_TO_DATE, outcome())
+            source.writeText(original.replace("SUFFIX", "CHANGED"))
+            assertEquals(TaskOutcome.SUCCESS, outcome())
+            val generated = File(dir, "build/generated/kiln/debug/compose/kiln/generated/logic/m_kilnext/m_up2/m_lib/m_suffix/SuffixLogic.kt")
+            assertTrue("CHANGED" in generated.readText())
+            source.writeText(original)
+            File(dir, "build").deleteRecursively()
+            assertEquals(TaskOutcome.FROM_CACHE, outcome())
+            assertTrue("SUFFIX" in generated.readText())
+        } finally { temp.deleteRecursively() }
+    }
+
     @Test fun cacheIsRelocatable() {
         val temp = Files.createTempDirectory("kiln-cache-").toFile()
         try {

@@ -3,7 +3,6 @@
  * каждый верхний оператор и на что он ссылается. Ссылки берутся из символов TypeScript,
  * поэтому локальные имена, затеняющие верхние, в граф не попадают.
  */
-import { dirname, resolve } from "node:path";
 import type { Checker, Program, Symbol as TsSymbol } from "tsrs/sync";
 import * as ast from "tsrs/ast";
 
@@ -58,6 +57,9 @@ type Binding = { kind: "local"; name: string } | { kind: "import"; file: string 
 export function buildGraph(
   program: Program, checker: Checker, files: ReadonlyMap<string, ast.SourceFile>,
   fileName: (path: string) => string,
+  /** Те же правила, что у разбора: один путь на файл и `*.module.css` через `paths` (KILN-31). */
+  resolveImport: (specifier: ast.StringLiteral, from: string) => string | undefined,
+  resolveCss: (specifier: string, from: string) => string | undefined,
 ): ProjectGraph {
   const graph: ProjectGraph = {};
   for (const [absolute, source] of files) {
@@ -68,8 +70,8 @@ export function buildGraph(
     const units: GraphUnit[] = [];
     const span = (node: ast.Node) => ({ start: node.getStart(source), end: node.getEnd() });
     const resolved = (specifier: ast.StringLiteral) => {
-      const target = program.getResolvedModuleFromModuleSpecifier(specifier, absolute);
-      return target && files.has(target.resolvedFileName) ? fileName(target.resolvedFileName) : null;
+      const target = resolveImport(specifier, absolute);
+      return target && files.has(target) ? fileName(target) : null;
     };
     const bind = (name: ast.Node, binding: Binding) => {
       const symbol = checker.getSymbolAtLocation(name);
@@ -92,8 +94,8 @@ export function buildGraph(
       if (ast.isImportDeclaration(statement) && ast.isStringLiteral(statement.moduleSpecifier)) {
         const specifier = statement.moduleSpecifier.text;
         const clause = statement.importClause;
-        const css = specifier.startsWith(".") && specifier.endsWith(".module.css")
-          ? fileName(resolve(dirname(absolute), specifier)) : undefined;
+        const sheet = resolveCss(specifier, absolute);
+        const css = sheet === undefined ? undefined : fileName(sheet);
         const kiln = specifier === "@plasma-media/kiln";
         const entry: GraphImport = { ...span(statement), specifier, names: [], ...(css ? { css } : {}),
           target: css || kiln ? null : resolved(statement.moduleSpecifier) };

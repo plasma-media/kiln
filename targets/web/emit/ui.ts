@@ -2,11 +2,11 @@ import { basename, dirname, posix } from "node:path";
 import { flowTags, primitiveTags, reactiveNames, showExitDurationMs, uiHookNames, type UiEdit, type UiModule, type UiNode } from "@plasma-media/kiln-core/parse";
 import type { CssIr } from "@plasma-media/kiln-core/style";
 import { buildSourceMapV3, type LineMapping } from "@plasma-media/kiln-core/logic";
-import { serialize } from "@plasma-media/kiln-core/ir";
+import { isExternalModule, outputName, serialize } from "@plasma-media/kiln-core/ir";
 import { jsFileNameForModule } from "./logic.ts";
 
 const primitives = Object.keys(primitiveTags);
-export const domUiPath = (source: string) => `dom/ui/${source}`;
+export const domUiPath = (source: string) => `dom/ui/${outputName(source)}`;
 function relativeImport(from: string, to: string) {
   const path = posix.relative(dirname(from), to);
   return path.startsWith(".") ? path : `./${path}`;
@@ -64,7 +64,7 @@ export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map
   ].filter(Boolean);
   const { code, mappings, lines } = mappedEdits(module.source, edits, imports.length ? imports.join("\n") + "\n" : "");
   // Keep source path relative to the emitted map's directory so Rollup/Vite doesn't duplicate directory segments (F9).
-  const map = buildSourceMapV3(basename(file), [basename(module.file)], mappings, lines, [module.source]);
+  const map = buildSourceMapV3(basename(file), [isExternalModule(module.file) ? module.file : basename(module.file)], mappings, lines, [module.source]);
   outputs.set(file, code + `\n//# sourceMappingURL=${basename(file)}.map\n`);
   outputs.set(`${file}.map`, serialize(map));
   const usesUiHooks = module.imports.some(entry => entry.specifier === "@plasma-media/kiln" &&
