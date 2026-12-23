@@ -298,7 +298,9 @@ export function emitJsModule(
   };
 
   function escapeTemplateQuasi(s: string): string {
-    return s.replaceAll("\\", "\\\\").replaceAll("`", "\\`").replaceAll("${", "\\${");
+    return s.replaceAll("\\", "\\\\").replaceAll("`", "\\`").replaceAll("${", "\\${")
+      // Сырой CR внутри шаблона JS читает как LF, а одиночный суррогат не переживает запись в UTF-8.
+      .replaceAll("\r", "\\r").replace(/\p{Surrogate}/gu, c => "\\u" + c.charCodeAt(0).toString(16));
   }
 
   /** `a[i] op= v` и `a[i]++` у Int: цель стоит в выводе дважды, поэтому массив и индекс — в параметрах. */

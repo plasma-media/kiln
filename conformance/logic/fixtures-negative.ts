@@ -165,4 +165,6 @@ export const NEGATIVE_FIXTURES: NegativeFixture[] = [
   { id: "19b_tuple_for_of", source: `export function f(t: [number, number]) {\n  for (const x of t) return x;\n  return 0;\n}`, code: "KLOG0014", line: 2, column: 19 },
   { id: "19b_tuple_write", source: `export function f(t: [number, number]) {\n  t[0] = 1;\n  return t[0];\n}`, code: "KLOG0015", line: 2, column: 3 },
   { id: "19b_tuple_index", source: `export function f(t: [number, number], i: number) {\n  return t[i];\n}`, code: "KLOG0014", line: 2, column: 10 },
+  { id: "19b_surrogate_type", source: `export function f(x: "\\uD800" | "a") {\n  return x;\n}`, code: "KLOG0014", line: 1, column: 22 },
+  { id: "19b_surrogate_field", source: `export function f() {\n  const o = { "\\uD800": 1 };\n  return o;\n}`, code: "KLOG0014", line: 2, column: 25 },
 ];

@@ -489,6 +489,11 @@ export function emitKotlinModule(
       else if (ch === "\r") out += "\\r";
       else if (ch === "\t") out += "\\t";
       else if (options.fragments && (ch === "\u0001" || ch === "\u0002")) out += ch === "\u0001" ? "\\u0001" : "\\u0002";
+      // Одиночный суррогат не переживает запись файла в UTF-8; пара остаётся как есть.
+      else if (ch >= "\ud800" && ch <= "\udfff") {
+        const pair = s.codePointAt(i)!;
+        if (pair > 0xffff) { out += ch + s[++i]; } else out += "\\u" + ch.charCodeAt(0).toString(16);
+      }
       else out += ch;
     }
     return out + '"';

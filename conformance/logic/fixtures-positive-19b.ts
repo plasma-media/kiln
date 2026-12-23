@@ -478,4 +478,15 @@ const show = (r: Root): string => {
     JSON.stringify(pair), JSON.stringify(pairs), JSON.stringify(four), String(pair), ` + "`${triple}`" + `, String(pairs),
   ].join(";");`,
     '3;4;3;a;7;3;10;0;2;3;[1,"x"];[[1,2]];[1,2,3,4];1,x;3,2,1;1,2'),
+  body("lone_surrogate", `  const high: string = "\\uD800";
+  const braced = "a\\u{DC00}b";
+  const tpl = ` + "`x\\uDBFF${high}\\u{D801}\\r`" + `;
+  const bare = ` + "`\\uDFFF`" + `;
+  const d: Record<string, number> = { "\\uD800": 1 };
+  d["\\uDC00"] = 2;
+  const codes = (s: string) => Array.from({ length: s.length }, (_, i) => String(s.charCodeAt(i))).join(".");
+  let hit = "no";
+  switch (high) { case "\\uDC00": hit = "low"; break; case "\\uD800": hit = "high"; break; }
+  return [codes(high), codes(braced), codes(tpl), codes(bare), codes("\\uD83D\\uDE00\\uFFFD\\uD800"), JSON.stringify(high), JSON.stringify(d), String(d["\\uD800"] ?? 0), hit, String(high === "\\uFFFD")].join(";");`,
+    "55296;97.56320.98;120.56319.55296.55297.13;57343;55357.56832.65533.55296;\"\\ud800\";{\"\\ud800\":1,\"\\udc00\":2};1;high;false"),
 ];

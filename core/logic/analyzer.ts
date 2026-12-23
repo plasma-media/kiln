@@ -11,6 +11,7 @@ import {
 } from "tsrs/sync";
 import * as ast from "tsrs/ast";
 import { compareText, type Span } from "../ir/index.ts";
+import { hasLoneSurrogate, literalText } from "../parse/literal-text.ts";
 import {
   logicIrVersion,
   type AssignOp,
@@ -811,6 +812,9 @@ function analyzeSingleModule(
         origins.push(source);
       };
       const addField = (name: string, initializer: ast.Expression): void => {
+        if (recordId !== "__dict__" && hasLoneSurrogate(name)) {
+          report("KLOG0014", initializer, "Construct unpaired surrogate in a field name is not supported. Hint: use a Record<string, …> dictionary.");
+        }
         const value = lowerExpr(initializer);
         const prop = contextual && KILN_QUERY_RECORDS.has(recordId) ? contextual.getProperty(name) : undefined;
         const expected = prop ? resolveType(checker.getTypeOfSymbolAtLocation(prop, initializer), initializer) : undefined;
@@ -820,7 +824,7 @@ function analyzeSingleModule(
         if (ast.isSpreadAssignment(prop)) {
           addSpread(prop.expression);
         } else if (ast.isPropertyAssignment(prop) && (ast.isIdentifier(prop.name) || ast.isStringLiteral(prop.name))) {
-          addField(prop.name.text, prop.initializer);
+          addField(literalText(prop.name, source), prop.initializer);
         } else if (ast.isShorthandPropertyAssignment(prop) && ast.isIdentifier(prop.name)) {
           addField(prop.name.text, prop.name);
         }
@@ -1890,7 +1894,7 @@ function analyzeSingleModule(
         const propName = ast.isIdentifier(propNameNode)
           ? propNameNode.text
           : ast.isStringLiteral(propNameNode)
-            ? propNameNode.text
+            ? literalText(propNameNode, source)
             : null;
         if (!propName) {
           report("KLOG0014", el, "Construct computed property in destructuring is not supported.");
@@ -2163,7 +2167,7 @@ function analyzeSingleModule(
     const unionDecl = unionById.get(unionId);
     if (!unionDecl) return null;
     let litVal: string | number | boolean | undefined;
-    if (ast.isStringLiteral(litNode) || ast.isNoSubstitutionTemplateLiteral(litNode)) litVal = litNode.text;
+    if (ast.isStringLiteral(litNode) || ast.isNoSubstitutionTemplateLiteral(litNode)) litVal = literalText(litNode, source);
     else if (ast.isNumericLiteral(litNode)) litVal = Number(litNode.text);
     else if (litNode.kind === ast.SyntaxKind.TrueKeyword) litVal = true;
     else if (litNode.kind === ast.SyntaxKind.FalseKeyword) litVal = false;
@@ -3020,7 +3024,7 @@ function analyzeSingleModule(
     }
 
     if (ast.isStringLiteral(expr) || ast.isNoSubstitutionTemplateLiteral(expr)) {
-      return { kind: "stringLiteral", value: expr.text, type: { kind: "string" }, span: spanOf(expr) };
+      return { kind: "stringLiteral", value: literalText(expr, source), type: { kind: "string" }, span: spanOf(expr) };
     }
 
     if (expr.kind === ast.SyntaxKind.TrueKeyword) {
@@ -3140,11 +3144,11 @@ function analyzeSingleModule(
     }
 
     if (ast.isTemplateExpression(expr)) {
-      const quasis = [expr.head.text];
+      const quasis = [literalText(expr.head, source)];
       const expressions: LogicExpr[] = [];
       for (const sp of expr.templateSpans) {
         expressions.push(lowerExpr(sp.expression));
-        quasis.push(sp.literal.text);
+        quasis.push(literalText(sp.literal, source));
       }
       return { kind: "template", quasis, expressions, type: { kind: "string" }, span: spanOf(expr) };
     }
@@ -4606,6 +4610,18 @@ function analyzeSingleModule(
     popScope();
     return finish();
   }
+
+  // Типы и имена полей приходят из проверки TypeScript с U+FFFD на месте одиночного суррогата,
+  // и по исходному тексту их уже не восстановить.
+  const checkSurrogateTypes = (node: ast.Node): void => {
+    const literal = ast.isLiteralTypeNode(node) ? node.literal
+      : ast.isPropertySignatureDeclaration(node) ? node.name : undefined;
+    if (literal && ast.isStringLiteral(literal) && hasLoneSurrogate(literalText(literal, source))) {
+      report("KLOG0014", literal, "Construct unpaired surrogate in a type or a field name is not supported. Hint: keep such a value in a plain string.");
+    }
+    node.forEachChild(checkSurrogateTypes);
+  };
+  source.forEachChild(checkSurrogateTypes);
 
   // Pass 1: Imports & type aliases / interfaces & top-level function symbol pre-registration
   for (const stmt of source.statements) {

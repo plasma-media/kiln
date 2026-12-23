@@ -1535,7 +1535,11 @@ fun kilnJsonExpectLiteralBool(v: KilnJsonValue, expected: Boolean, path: String)
 
 fun kilnJsonQuoteString(s: String): String = buildString(s.length + 2) {
     append('"')
-    for (c in s) {
+    for ((i, c) in s.withIndex()) {
+        // Одиночный суррогат JS пишет экранированным, пару — как есть.
+        val lone = (c.isHighSurrogate() && s.getOrNull(i + 1)?.isLowSurrogate() != true) ||
+            (c.isLowSurrogate() && s.getOrNull(i - 1)?.isHighSurrogate() != true)
+        if (lone) { append("\\u%04x".format(Locale.ROOT, c.code)); continue }
         when (c) {
             '"' -> append("\\\"")
             '\\' -> append("\\\\")
