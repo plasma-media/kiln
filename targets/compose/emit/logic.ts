@@ -2235,7 +2235,8 @@ export function emitKotlinModule(
     const retType = emitType(fn.returnType, true);
     // KILN-19a/5: функции верхнего уровня .tsx без export — private (рядом с экраном).
     const visibility = mod.file.endsWith(".tsx") && !fn.exported ? "private " : "";
-    if (fn.composable) pushLine("@Composable");
+    // Хук без результата был бы пропускаемым composable со своей областью пересборки, а не частью компонента.
+    if (fn.composable) pushLine(fn.returnType.kind === "void" ? "@Composable\n@NonRestartableComposable" : "@Composable");
     pushLine(`${visibility}${suspendKw}fun ${tpSpace}${ktIdent(fn.name)}(${params}): ${retType} {`, fn.span);
     for (const line of paramPrologue) pushLine(`    ${line}`);
     if (fn.timers) pushLine("    val __kiln_timers = rememberKilnTimers()");
