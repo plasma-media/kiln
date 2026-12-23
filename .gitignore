@@ -1,6 +1,8 @@
 node_modules/
 dist/
 target/
+!core/target/
+!core/test/target/
 **/build/
 .gradle/
 .kotlin/

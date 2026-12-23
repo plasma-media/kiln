@@ -1,0 +1,39 @@
+import type { ProjectIr } from "../ir/index.ts";
+import type { CssIr } from "../style/index.ts";
+import type { LogicProjectIr } from "../logic/index.ts";
+import type { Diagnostic, RouteDefinition, TranslationCatalog, UiModule } from "../parse/index.ts";
+import { capabilities, type Capability } from "./capabilities.ts";
+
+export { capabilities };
+export type { Capability };
+
+/** Чего нет в цели и чем это заменить. */
+export type SupportStatus = "implemented" | { unsupported: string };
+
+export interface TargetInput {
+  ir: ProjectIr;
+  css?: CssIr;
+  cssSources?: Record<string, string>;
+  views: UiModule[];
+  logic?: LogicProjectIr;
+  logicSources?: Record<string, string>;
+  translations?: TranslationCatalog;
+  routes?: RouteDefinition[];
+  contractsPackage: string;
+}
+
+export interface KilnTarget {
+  id: string;
+  /**
+   * Статус на каждую возможность. `Record<Capability, …>` намеренно полный:
+   * добавили возможность в ядро — typecheck падает у каждой цели, пока она не объявит статус.
+   */
+  capabilities: Record<Capability, SupportStatus>;
+  cssSupport(property: string): SupportStatus;
+  /** Запреты, верные только для этой цели. */
+  check(input: TargetInput): Diagnostic[];
+  /** Все файлы цели: путь → содержимое. */
+  emit(input: TargetInput): Map<string, string>;
+}
+
+export * from "./usage.ts";

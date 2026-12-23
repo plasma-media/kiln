@@ -17,6 +17,9 @@ import { readTranslations, type TranslationCatalog, type TranslationCode } from 
 import { lowerUi, type ComponentDecl, type UiDiagnosticCode, type UiModule, type UiNode } from "./ui.ts";
 export { contains, readConfig, relativePath };
 export * from "./ui.ts";
+export type { RouteCode, RouteDefinition, SearchKind } from "./routes.ts";
+export type { TranslationCatalog, TranslationCode } from "./translations.ts";
+export type { Span } from "../ir/index.ts";
 export const primitiveTypeUrls = ["../api/index.d.ts", "../api/prelude.d.ts", "../api/css.d.ts", "../package.json", "../../cli/package.json", "../../cli/types.d.ts", "../../cli/prelude.d.ts"].map(
   file => new URL(file, import.meta.url),
 );
@@ -222,7 +225,7 @@ const DEPRECATED_KILN_IMPORTS = new Set([
 ]);
 
 export interface Diagnostic {
-  code: "KFR0001" | "KFR0002" | "KFR0003" | "KFR0004" | "KFR0005" | "KFR0006" | CssDiagnostic["code"] | TranslationCode | RouteCode | LogicDiagnostic["code"] | UiDiagnosticCode;
+  code: "KFR0001" | "KFR0002" | "KFR0003" | "KFR0004" | "KFR0005" | "KFR0006" | "KTGT0001" | CssDiagnostic["code"] | TranslationCode | RouteCode | LogicDiagnostic["code"] | UiDiagnosticCode;
   level: "error" | "warning";
   file: string;
   line: number;
