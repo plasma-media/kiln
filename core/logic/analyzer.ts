@@ -639,9 +639,15 @@ function analyzeSingleModule(
         rejected = true;
         return failed;
       }
+      const before = diagnostics.length;
       const lowered = lowerExpr(a);
       if (!scalar(lowered.type)) {
-        report("KLOG0023", a, `Built-in ${name}() accepts string, number, boolean and null; got ${lowered.type.kind}. Hint: JSON.stringify(x).`);
+        // Литерал под параметром `any[]` ещё и жалуется на `any`: это та же ошибка, второй раз.
+        const noted = diagnostics.splice(before).filter(d => d.code !== "KLOG0006");
+        diagnostics.push(...noted);
+        const tsKind = checker.isArrayType(tsType) || checker.isTupleType(tsType) ? "array" : "object";
+        const got = lowered.type.kind === "unknown" ? tsKind : lowered.type.kind;
+        report("KLOG0023", a, `Built-in ${name}() accepts string, number, boolean and null; got ${got}. Hint: JSON.stringify(x).`);
         rejected = true;
       }
       return lowered;

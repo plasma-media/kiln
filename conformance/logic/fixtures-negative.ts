@@ -2,6 +2,7 @@ export interface NegativeFixture {
   id: string;
   source: string;
   extraFiles?: Record<string, string>;
+  only?: boolean;
   code: string;
   line: number;
   column: number;
@@ -167,4 +168,6 @@ export const NEGATIVE_FIXTURES: NegativeFixture[] = [
   { id: "19b_tuple_index", source: `export function f(t: [number, number], i: number) {\n  return t[i];\n}`, code: "KLOG0014", line: 2, column: 10 },
   { id: "19b_surrogate_type", source: `export function f(x: "\\uD800" | "a") {\n  return x;\n}`, code: "KLOG0014", line: 1, column: 22 },
   { id: "19b_surrogate_field", source: `export function f() {\n  const o = { "\\uD800": 1 };\n  return o;\n}`, code: "KLOG0014", line: 2, column: 25 },
+  { id: "19b_console_object", source: `export function f() {\n  console.log({ x: 1 });\n}`, code: "KLOG0023", line: 2, column: 15, only: true },
+  { id: "19b_console_array", source: `export function f() {\n  console.log([{ x: 1 }]);\n}`, code: "KLOG0023", line: 2, column: 15, only: true },
 ];

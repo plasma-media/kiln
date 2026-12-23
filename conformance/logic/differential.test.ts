@@ -43,6 +43,7 @@ describe("logic compiler negative profile fixtures", () => {
         match,
         `Negative fixture ${fx.id}: expected ${fx.code} at ${fx.line}:${fx.column}, got ${JSON.stringify(res.diagnostics)}`,
       );
+      if (fx.only) assert.equal(res.diagnostics.length, 1, `Negative fixture ${fx.id}: ${JSON.stringify(res.diagnostics)}`);
     }
   });
 });
