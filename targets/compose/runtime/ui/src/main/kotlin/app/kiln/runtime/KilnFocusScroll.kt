@@ -16,6 +16,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusEventModifierNode
+import androidx.compose.ui.focus.FocusState
+import androidx.compose.ui.node.LayoutAwareModifierNode
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -150,6 +154,29 @@ private class KilnSnapAreaNode(var align: KilnSnapAlign) :
                 boundsProvider()?.let { it.translate(own.localBoundingBoxOf(child, clipBounds = false).topLeft) }
             }
         }
+    }
+}
+
+/**
+ * For a focusable element whose size changes: Compose brings it into view once, when it gets focus,
+ * so an element which grows afterwards (`width` with a `transition`) asks again while focused.
+ */
+fun Modifier.kilnRevealResized(): Modifier = this.then(KilnRevealResizedElement)
+
+private data object KilnRevealResizedElement : ModifierNodeElement<KilnRevealResizedNode>() {
+    override fun create() = KilnRevealResizedNode()
+    override fun update(node: KilnRevealResizedNode) = Unit
+}
+
+private class KilnRevealResizedNode : Modifier.Node(), FocusEventModifierNode, LayoutAwareModifierNode {
+    private var focused = false
+
+    override fun onFocusEvent(focusState: FocusState) {
+        focused = focusState.hasFocus
+    }
+
+    override fun onRemeasured(size: IntSize) {
+        if (focused) coroutineScope.launch { bringIntoView() }
     }
 }
 

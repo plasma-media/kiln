@@ -2224,6 +2224,14 @@ export function emitComposeUi(
       if (opts.ownsZIndex) boxMod += part(s => s.zIndex !== null ? `.zIndex(${ktFloat(s.zIndex)})` : "");
       boxMod += chainPart(variants, (s, world) => wrapsOf(s, world).outer);
       boxMod += part(clampGroup);
+      // A focused element which grows has to be brought into view again.
+      if ((node.name === "Button" || node.name === "Input") &&
+          new Set(variants.worlds.map((_, i) => {
+            const s = variants.styleAt(i);
+            return JSON.stringify([s.width, s.height, s.basis]);
+          })).size > 1) {
+        boxMod += ".kilnRevealResized()";
+      }
       // Before the size, so that the area is the whole border box and not the margin.
       boxMod += part(s => snapAlignOf(s) === "none" ? "" : `.kilnSnapArea(KilnSnapAlign.${capitalized(snapAlignOf(s))})`);
       const role = isComponentRoot && parentCtx.kind === "root" ? "root" : "element";

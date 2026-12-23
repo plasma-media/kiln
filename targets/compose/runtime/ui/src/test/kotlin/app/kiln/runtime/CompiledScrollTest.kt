@@ -175,6 +175,10 @@ class CompiledScrollTest {
         for (align in listOf("none", "start")) {
             show("grow-$align")
             val x = { tag: String -> position(tag).x - position("c").x }
+            // Visible when it gets focus, then grown over the end: from 360 with 300 it shows at 200.
+            focus("i3")
+            assertEquals("$align fresh", if (align == "start") 0f else 200f, x("i3"), 1f)
+            show("grow-$align")
             focus("i1")
             focus("i2")
             // 300 wide after both transitions: at the start, or with its end at 500.
