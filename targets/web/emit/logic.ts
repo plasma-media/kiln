@@ -269,6 +269,8 @@ export function emitJsModule(
     "String.padStart": genericMethod,
     "String.padEnd": genericMethod,
     "String.repeat": genericMethod,
+    "String.charAt": genericMethod,
+    "String.charCodeAt": genericMethod,
     "AbortController.abort": genericMethod,
   };
 
@@ -282,6 +284,7 @@ export function emitJsModule(
    */
   const JS_CALL_HANDLED: Record<JsCallId, true> = {
     "global.parseInt": true, "global.parseFloat": true, "global.String": true, "global.Number": true,
+    "global.encodeURIComponent": true, "global.decodeURIComponent": true, "String.fromCharCode": true,
     "Math.random": true, "Math.sin": true, "Math.cos": true,
     "global.setTimeout": true, "global.setInterval": true, "global.clearTimeout": true, "global.clearInterval": true,
     "Promise.all": true, "Promise.race": true, "Promise.allSettled": true,
@@ -421,6 +424,9 @@ export function emitJsModule(
               case "Math.max": return `Math.max(${args.join(", ")})`;
               case "global.String": return `String(${args[0]})`;
               case "global.Number": return `Number(${args[0]})`;
+              case "global.encodeURIComponent": return `${helper("kilnEncodeURIComponent")}(${args[0]})`;
+              case "global.decodeURIComponent": return `${helper("kilnDecodeURIComponent")}(${args[0]})`;
+              case "String.fromCharCode": return `String.fromCharCode(${args.join(", ")})`;
               case "Math.random": return `Math.random()`;
               case "Math.sin": return `Math.sin(${args[0]})`;
               case "Math.cos": return `Math.cos(${args[0]})`;

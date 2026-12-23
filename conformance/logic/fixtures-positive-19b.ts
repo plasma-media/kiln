@@ -165,4 +165,30 @@ export async function run(): Promise<string> {
   return [String(some), String(afterSome), String(every), String(afterEvery), String(found ?? -1), String(calls), String(last ?? -1),
     String(at), String(lastAt), seen.join(","), fm.join(","), String(none.every((x, i) => i > 0)), String(none.find((x, i) => i === 0) ?? -1)].join("|");`,
     "true|2|false|5|7|8|6|2|2|5:0,7:2,8:3|5,0,6,1,7,2,8,3|true|-1"),
+  body("char_at", `  const s = "a😀я";
+  const i = int(1);
+  const at = [0, -1, NaN, Infinity, -Infinity, 1e9, 1.9, -0.5, 3, 4];
+  return at.map((n) => s.charAt(n).length.toString() + ":" + String(s.charCodeAt(n))).join(",") + "|" + "|" + String(s.charCodeAt(i)) + "|" + "".charAt(0) + String("".charCodeAt(0));`,
+    "1:97,0:NaN,1:97,0:NaN,0:NaN,0:NaN,1:55357,1:97,1:1103,0:NaN||55357|NaN", 'import { int } from "@plasma-media/kiln";\n'),
+  body("from_char_code", `  const codes = [0, -1, NaN, Infinity, 1e9, 65.9, 65601];
+  const i = int(66);
+  const ints = [int(67), int(68)];
+  const text = codes.map((c) => String(String.fromCharCode(c).charCodeAt(0)));
+  return String.fromCharCode() + "|" + text.join(",") + "|" + String.fromCharCode(65601, i, ...codes.slice(5), ...ints) + "|" + String.fromCharCode(0xd83d, 0xde00);`,
+    "|0,65535,0,0,51712,65,65|ABAACD|😀", 'import { int } from "@plasma-media/kiln";\n'),
+  body("uri_encode", `  const items = ["", "a b", "привет", "😀", "%2F", "A-Za-z0-9 -_.!~*'()", ";/?:@&=+$,#", "\\u0000\\u007f\\u0080\\u07ff\\u0800\\uffff"];
+  const bad = [String.fromCharCode(0xd800), String.fromCharCode(97, 0xdc00), String.fromCharCode(0xd800, 120), String.fromCharCode(0xdc00, 0xd800)];
+  const fail = (s: string): string => {
+    try { return encodeURIComponent(s); } catch (e) { return errorMessage(e); }
+  };
+  return items.map((s) => encodeURIComponent(s)).join(" ") + "|" + bad.map(fail).join(",");`,
+    " a%20b %D0%BF%D1%80%D0%B8%D0%B2%D0%B5%D1%82 %F0%9F%98%80 %252F A-Za-z0-9%20-_.!~*'() %3B%2F%3F%3A%40%26%3D%2B%24%2C%23 %00%7F%C2%80%DF%BF%E0%A0%80%EF%BF%BF|" +
+      Array(4).fill("URIError: URI malformed").join(","), 'import { errorMessage } from "@plasma-media/kiln";\n'),
+  body("uri_decode", `  const items = ["", "a+b%20c", "%d0%bf%D1%80", "%F0%9F%98%80", "%2F%3f%23", "%252F", "я%41", "%F4%8F%BF%BF"];
+  const bad = ["%", "%1", "%G1", "%1G", "%C0%80", "%C1%BF", "%ED%A0%80", "%E0%80%80", "%F4%90%80%80", "%80", "%FF", "%D0", "%D0%41", "%D0x", "%E2%82", "%F5%80%80%80"];
+  const fail = (s: string): string => {
+    try { return decodeURIComponent(s); } catch (e) { return errorMessage(e); }
+  };
+  return items.map((s) => decodeURIComponent(s)).join(" ") + "|" + String(bad.every((s) => fail(s) === "URIError: URI malformed")) + "|" + String(decodeURIComponent(encodeURIComponent("Ёж 😀 %")) === "Ёж 😀 %");`,
+    " a+b c пр 😀 /?# %2F яA \u{10FFFF}|true|true", 'import { errorMessage } from "@plasma-media/kiln";\n'),
 ];

@@ -26,6 +26,9 @@ export const JS_CATALOG = {
   "global.parseFloat": { kind: "global", minArgs: 1, maxArgs: 1 },
   "global.String": { kind: "global", minArgs: 1, maxArgs: 1 },
   "global.Number": { kind: "global", minArgs: 1, maxArgs: 1 },
+  "global.encodeURIComponent": { kind: "global", minArgs: 1, maxArgs: 1 },
+  "global.decodeURIComponent": { kind: "global", minArgs: 1, maxArgs: 1 },
+  "String.fromCharCode": { kind: "static", minArgs: 0, maxArgs: Infinity },
   "global.setTimeout": { kind: "global", minArgs: 1, maxArgs: 2 },
   "global.setInterval": { kind: "global", minArgs: 1, maxArgs: 2 },
   "global.clearTimeout": { kind: "global", minArgs: 1, maxArgs: 1 },
@@ -146,6 +149,9 @@ export const JS_CATALOG = {
   "String.at": { kind: "method", minArgs: 1, maxArgs: 1 },
   "String.repeat": { kind: "method", minArgs: 1, maxArgs: 1 },
   "String.localeCompare": { kind: "method", minArgs: 1, maxArgs: 1 },
+
+  "String.charAt": { kind: "method", minArgs: 1, maxArgs: 1 },
+  "String.charCodeAt": { kind: "method", minArgs: 1, maxArgs: 1 },
 
   // Методы Map/Set.
   "Map.get": { kind: "method", minArgs: 1, maxArgs: 1 },

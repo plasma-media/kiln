@@ -242,6 +242,24 @@ export function kilnArrayFrom<T>(length: number, map: (value: undefined, index: 
   return Array.from({ length }, map as (value: unknown, index: number) => T);
 }
 
+/** `encodeURIComponent` / `decodeURIComponent` с тем же текстом ошибки, что на второй цели. */
+function kilnUri(run: () => string): string {
+  try {
+    return run();
+  } catch (error) {
+    if (error instanceof URIError) throw new Error("URIError: URI malformed");
+    throw error;
+  }
+}
+
+export function kilnEncodeURIComponent(value: string): string {
+  return kilnUri(() => encodeURIComponent(value));
+}
+
+export function kilnDecodeURIComponent(value: string): string {
+  return kilnUri(() => decodeURIComponent(value));
+}
+
 export function kilnArraySort<T>(arr: T[], cmp: (a: T, b: T) => number): T[] {
   return arr.sort((a, b) => {
     const r = cmp(a, b);

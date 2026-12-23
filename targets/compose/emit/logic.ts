@@ -656,6 +656,8 @@ export function emitKotlinModule(
     "String.padEnd": (e, obj, dot, args) => `kilnStringPadEnd(${obj}, ${args.join(", ")})`,
     "String.at": (e, obj, dot, args) => `kilnStringAt(${obj}, ${args[0]})`,
     "String.repeat": (e, obj, dot, args) => `kilnStringRepeat(${obj}, ${args[0]})`,
+    "String.charAt": (e, obj, dot, args) => `kilnStringCharAt(${[obj, ...numberArgs(e, args)].join(", ")})`,
+    "String.charCodeAt": (e, obj, dot, args) => `kilnStringCharCodeAt(${[obj, ...numberArgs(e, args)].join(", ")})`,
     "String.localeCompare": (e, obj, dot, args) => `kilnLocaleCompare(${obj}, ${args[0]})`,
     "AbortController.abort": (e, obj, dot, args) => `${obj}${dot}abort(${args.join(", ")})`,
     "AbortSignal.throwIfAborted": (e, obj, dot) => `${obj}${dot}throwIfAborted()`,
@@ -668,6 +670,7 @@ export function emitKotlinModule(
    */
   const JS_CALL_HANDLED: Record<JsCallId, true> = {
     "global.parseInt": true, "global.parseFloat": true, "global.String": true, "global.Number": true,
+    "global.encodeURIComponent": true, "global.decodeURIComponent": true, "String.fromCharCode": true,
     "Math.random": true, "Math.sin": true, "Math.cos": true,
     "global.setTimeout": true, "global.setInterval": true, "global.clearTimeout": true, "global.clearInterval": true,
     "Promise.all": true, "Promise.race": true, "Promise.allSettled": true,
@@ -1200,6 +1203,14 @@ export function emitKotlinModule(
               case "Math.max": return `kilnMathMax(${args.join(", ")})`;
               case "global.String": return `kilnToString(${args[0]})`;
               case "global.Number": return `kilnNumber(${args[0]})`;
+              case "global.encodeURIComponent": return `kilnEncodeURIComponent(${args[0]})`;
+              case "global.decodeURIComponent": return `kilnDecodeURIComponent(${args[0]})`;
+              case "String.fromCharCode":
+                return `kilnStringFromCharCode(${e.args.map((a, i) => a.kind === "spread"
+                  ? (a.expr.type.kind === "array" && a.expr.type.element.kind === "int"
+                    ? `*(${emitExpr(a.expr, { ...ctx, directAwait: false })}).map { it.toDouble() }.toDoubleArray()`
+                    : args[i])
+                  : asNumber(a, args[i])).join(", ")})`;
               case "Math.random": return `kilnMathRandom()`;
               case "Math.sin": return `kilnMathSin(${asNumber(e.args[0], args[0])})`;
               case "Math.cos": return `kilnMathCos(${asNumber(e.args[0], args[0])})`;

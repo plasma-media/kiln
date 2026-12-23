@@ -1081,6 +1081,96 @@ fun kilnStringRepeat(s: String, count: Double): String {
     return s.repeat(count.toInt())
 }
 
+/** Индекс единицы UTF-16 как в JS; -1 — вне строки. */
+private fun kilnCharIndex(s: String, index: Double): Int {
+    val t = if (index.isNaN()) 0.0 else truncate(index)
+    return if (t >= 0.0 && t < s.length) t.toInt() else -1
+}
+
+fun kilnStringCharAt(s: String, index: Double = 0.0): String {
+    val i = kilnCharIndex(s, index)
+    return if (i < 0) "" else s[i].toString()
+}
+
+fun kilnStringCharCodeAt(s: String, index: Double = 0.0): Double {
+    val i = kilnCharIndex(s, index)
+    return if (i < 0) Double.NaN else s[i].code.toDouble()
+}
+
+/** `String.fromCharCode`: каждое число приводится к 16 битам (ToUint16). */
+fun kilnStringFromCharCode(vararg codes: Double): String =
+    String(CharArray(codes.size) { (kilnToUint32(codes[it]) and 0xFFFFL).toInt().toChar() })
+
+private fun kilnUriError(): Nothing = throw KilnThrownException(KilnError("URIError: URI malformed"))
+
+private const val KILN_URI_UNRESERVED = "-_.!~*'()"
+private const val KILN_HEX = "0123456789ABCDEF"
+
+/** `URLEncoder` не подходит: пробел там `+` и другой набор незакодированных знаков. */
+fun kilnEncodeURIComponent(value: String): String = buildString {
+    var i = 0
+    while (i < value.length) {
+        val ch = value[i]
+        if (ch in 'A'..'Z' || ch in 'a'..'z' || ch in '0'..'9' || ch in KILN_URI_UNRESERVED) {
+            append(ch)
+            i++
+            continue
+        }
+        if (ch.isLowSurrogate() || (ch.isHighSurrogate() && (i + 1 >= value.length || !value[i + 1].isLowSurrogate()))) kilnUriError()
+        val end = i + if (ch.isHighSurrogate()) 2 else 1
+        for (byte in value.substring(i, end).toByteArray(Charsets.UTF_8)) {
+            val v = byte.toInt() and 0xFF
+            append('%').append(KILN_HEX[v shr 4]).append(KILN_HEX[v and 15])
+        }
+        i = end
+    }
+}
+
+private fun kilnUriByte(s: String, at: Int): Int {
+    if (at + 2 >= s.length || s[at] != '%') kilnUriError()
+    fun hex(c: Char): Int = when (c) {
+        in '0'..'9' -> c - '0'
+        in 'a'..'f' -> c - 'a' + 10
+        in 'A'..'F' -> c - 'A' + 10
+        else -> kilnUriError()
+    }
+    return hex(s[at + 1]) * 16 + hex(s[at + 2])
+}
+
+/** `+` остаётся плюсом; неверный, избыточный или суррогатный UTF-8 — URIError. */
+fun kilnDecodeURIComponent(value: String): String = buildString {
+    var i = 0
+    while (i < value.length) {
+        if (value[i] != '%') {
+            append(value[i])
+            i++
+            continue
+        }
+        val first = kilnUriByte(value, i)
+        i += 3
+        if (first < 0x80) {
+            append(first.toChar())
+            continue
+        }
+        val extra = when (first) {
+            in 0xC2..0xDF -> 1
+            in 0xE0..0xEF -> 2
+            in 0xF0..0xF4 -> 3
+            else -> kilnUriError()
+        }
+        var code = first and (0x3F shr extra)
+        repeat(extra) {
+            val next = kilnUriByte(value, i)
+            if (next and 0xC0 != 0x80) kilnUriError()
+            code = (code shl 6) or (next and 0x3F)
+            i += 3
+        }
+        val minimum = when (extra) { 1 -> 0x80; 2 -> 0x800; else -> 0x10000 }
+        if (code < minimum || code > 0x10FFFF || code in 0xD800..0xDFFF) kilnUriError()
+        appendCodePoint(code)
+    }
+}
+
 fun kilnStringToLowerCase(s: String): String = s.lowercase(Locale.ROOT)
 fun kilnStringToUpperCase(s: String): String = s.uppercase(Locale.ROOT)
 

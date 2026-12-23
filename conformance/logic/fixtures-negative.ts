@@ -131,4 +131,6 @@ export const NEGATIVE_FIXTURES: NegativeFixture[] = [
   { id: "19b_from_no_callback", source: `export function f() {\n  return Array.from({ length: 2 });\n}`, code: "KLOG0023", line: 2, column: 10 },
   { id: "19b_flat_depth", source: `export function f(a: number[][]) {\n  return a.flat(2);\n}`, code: "KLOG0023", line: 2, column: 10 },
   { id: "19b_splice_spread_start", source: `export function f(a: number[], b: [number, number]) {\n  return a.splice(...b);\n}`, code: "KLOG0023", line: 2, column: 10 },
+  { id: "19b_encode_number", source: `export function f() {\n  return encodeURIComponent(1);\n}`, code: "KLOG0023", line: 2, column: 10 },
+  { id: "19b_string_from_code_point", source: `export function f() {\n  return String.fromCodePoint(1);\n}`, code: "KLOG0023", line: 2, column: 10 },
 ];

@@ -2873,6 +2873,29 @@ function analyzeSingleModule(
             span: spanOf(expr),
           };
         }
+        // Global encodeURIComponent / decodeURIComponent: только строка.
+        if (isGlobalSymbol(tsSym, "encodeURIComponent") || isGlobalSymbol(tsSym, "decodeURIComponent")) {
+          const name = expr.expression.text as "encodeURIComponent" | "decodeURIComponent";
+          const builtin = `global.${name}` as const;
+          if (checkBuiltinArity(builtin, name, expr.arguments.length, expr)) {
+            return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+          }
+          const args = expr.arguments.map(a => lowerExpr(a));
+          if (!isStringType(args[0].type)) {
+            report("KLOG0023", expr, `Built-in ${name}() is not supported for type ${args[0].type.kind}. Hint: ${name}(String(x)).`);
+            return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+          }
+          return {
+            kind: "call",
+            callee: { kind: "ident", name, type: { kind: "unknown" }, span: spanOf(expr.expression) },
+            typeArgs: [],
+            args,
+            builtin,
+            effects: { async: false, canThrow: true, cancellable: false },
+            type: { kind: "string" },
+            span: spanOf(expr),
+          };
+        }
         // Kiln runtime builtin call
         const symId = tsSym ? tsSymbolToLogicSymbol.get(tsSym.id) : undefined;
         const kilnKey = symId !== undefined ? kilnImportedNames.get(symId) : undefined;
@@ -3118,6 +3141,23 @@ function analyzeSingleModule(
             };
           }
           report("KLOG0015", expr, `Operation Object.${methodName}() is not supported for type Object.`);
+          return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+        }
+        if (nsName === "String" && isGlobalSymbol(nsSym, "String")) {
+          if (methodName === "fromCharCode") {
+            const args = expr.arguments.map(a => lowerExpr(a));
+            return {
+              kind: "call",
+              callee: { kind: "ident", name: "String.fromCharCode", type: { kind: "unknown" }, span: spanOf(expr.expression) },
+              typeArgs: [],
+              args,
+              builtin: "String.fromCharCode",
+              effects: { async: false, canThrow: false, cancellable: false },
+              type: { kind: "string" },
+              span: spanOf(expr),
+            };
+          }
+          reportBuiltinMiss(`String.${methodName}`, expr);
           return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
         }
         if (nsName === "Number" && isGlobalSymbol(nsSym, "Number")) {
