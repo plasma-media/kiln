@@ -25,8 +25,8 @@ import kotlin.math.roundToInt
 
 /**
  * CSS flex container for the in-flow children of one element. The size, padding, border, paint and
- * absolute children of the element are modifiers and a wrapping `Box` which the compiler emits, as
- * for the stock `FlexBox`. Every child is measured exactly once; what has to be known before that
+ * absolute children of the element are modifiers and a wrapping `Box` which the compiler emits.
+ * Every child is measured exactly once; what has to be known before that
  * comes from intrinsics. All lengths are dp. Baseline alignment is the exception: once a parent has
  * read a baseline, Compose measures it again whenever that child moves.
  */

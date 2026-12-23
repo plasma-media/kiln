@@ -31,10 +31,6 @@ abstract class KilnTask : DefaultTask() {
     @get:Input
     abstract val nodeExecutable: Property<String>
 
-    /** `KILN_FLEX_CONTAINER` of the build: the compiler reads it, so it decides the outputs. */
-    @get:Input
-    abstract val flexContainer: Property<String>
-
     /** Value of `usePlatform()`; part of the cache key. */
     @get:Input
     val platform: String = "android"
@@ -65,7 +61,6 @@ abstract class KilnTask : DefaultTask() {
                 "--platform", platform,
                 "--out", generatedDirectory.get().asFile.absolutePath,
             )
-            spec.environment("KILN_FLEX_CONTAINER", flexContainer.get())
             spec.errorOutput = stderr
             spec.isIgnoreExitValue = true
         }

@@ -2,7 +2,6 @@ package app.kiln.runtime
 
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.layout.FlexDirection as ComposeFlexDirection
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -26,14 +25,14 @@ import org.robolectric.annotation.Config
 class ReviewKiln10R1ProbeTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private val cfg = FlexBoxConfig { direction(ComposeFlexDirection.Row); alignItems(FlexAlignItems.Center) }
+    private val cfg = KilnFlexStyle(alignItems = LayoutAlignment.Center)
     private val sq = Modifier.width((50.0).dp).height((50.0).dp)
 
     @Test
     fun autoHeightColumnInFixedHeightParent() {
         compose.setContent {
-            FlexBox(modifier = Modifier.width((300.0).dp).height((100.0).dp), config = cfg) {
-                Column(modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Center) }.wrapContentHeight(Alignment.CenterVertically, unbounded = true).testTag("col"), verticalArrangement = Arrangement.Top) {
+            KilnFlex(modifier = Modifier.width((300.0).dp).height((100.0).dp), style = cfg) {
+                Column(modifier = Modifier.kilnFlexItem(KilnFlexItem(alignSelf = LayoutAlignment.Center)).wrapContentHeight(Alignment.CenterVertically, unbounded = true).testTag("col"), verticalArrangement = Arrangement.Top) {
                     Box(modifier = sq.testTag("s1"))
                     Box(modifier = sq.testTag("s2"))
                     Box(modifier = sq.testTag("s3"))

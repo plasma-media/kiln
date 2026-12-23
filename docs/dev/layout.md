@@ -2,8 +2,18 @@
 
 > **Цель:** описать вход Kotlin-рантайма раскладки и проверку его геометрии.
 > **Статус:** действует
-> **Обновлено:** 2026-12-21 · **Решения:** 2026-12-19, 2026-12-21
+> **Обновлено:** 2026-12-23 (KILN-27) · **Решения:** 2026-12-19, 2026-12-21, 2026-12-22
 > **Связанные:** [CSS IR](css.md), [каталог](../../spec/css/catalog.json), [диалект](../../spec/css/dialect.json), [фикстуры](../../conformance/fixtures.json)
+
+## Сейчас: `KilnFlex`
+
+Единственный flex-контейнер сгенерированного кода — `KilnFlex(modifier, KilnFlexStyle) { … }`, свойства
+ребёнка передаёт `Modifier.kilnFlexItem(KilnFlexItem)` ([код](../../targets/compose/runtime/ui/src/main/kotlin/app/kiln/runtime/KilnFlex.kt)).
+`Row`/`Column`/`Box` компилятор берёт там, где результат доказуемо равен CSS
+([эмиттер](compose-emitter-v2.md)). Размер, отступы, краска и `absolute`-дети — модификаторы и
+оборачивающий `Box`. Геометрию проверяют `CompiledLayoutParityTest` и `CompiledVariantsParityTest`,
+цену вложенности — `KilnFlexCostTest`. Разделы «Kotlin API» и «Стенд» ниже описывают прежний рантайм
+`KilnLayout`/`LayoutNode`, удалённый в KILN-10.
 
 ## Kotlin API
 

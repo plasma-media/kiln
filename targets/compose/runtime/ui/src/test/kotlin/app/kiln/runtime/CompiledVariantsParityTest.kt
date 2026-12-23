@@ -289,10 +289,8 @@ class CompiledVariantsParityTest {
                     frames(64)
                 }
             }
-            // A recorded difference belongs to `FlexBox`: under the KILN-12 switch it may disappear.
-            val closed = System.getProperty("kiln.flex.container", "flexbox") != "flexbox" && caseWorst <= 4.0
             if (differsBy > 0.0) println("VARIANTS PARITY recorded ${case.name}: $differsBy dp, measured $caseWorst dp")
-            if (differsBy > 0.0 && !closed && abs(caseWorst - differsBy) > 0.5) {
+            if (differsBy > 0.0 && abs(caseWorst - differsBy) > 0.5) {
                 failures += "${case.name}: recorded difference is $differsBy dp, measured $caseWorst dp"
             }
         }

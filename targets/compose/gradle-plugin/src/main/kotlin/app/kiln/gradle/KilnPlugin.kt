@@ -26,9 +26,6 @@ class KilnPlugin : Plugin<Project> {
                     task.config.set(kiln.config)
                     task.cli.set(kiln.cli)
                     task.nodeExecutable.set(kiln.nodeExecutable)
-                    task.flexContainer.set(
-                        project.providers.environmentVariable("KILN_FLEX_CONTAINER").orElse("flexbox"),
-                    )
                     task.compilerInputs.from(kiln.compilerInputs)
                     task.projectInputs.from(kiln.config.map { config ->
                         project.fileTree(config.asFile.parentFile) { tree ->

@@ -118,17 +118,13 @@ class CompiledLayoutParityTest {
             c.optJSONArray("probes")?.let { probesByName[c.getString("name")] = it }
         }
 
-        // `KilnFlex` (KILN-12 switch) has no KCSS0014/0016: those two cases are measured instead.
-        val kiln = System.getProperty("kiln.flex.container", "flexbox") != "flexbox"
         // Verify all diagnostic-rejected cases were verified by the real compiler
         assertEquals(
-            listOfNotNull(
-                ("grow-refreeze-at-max" to "KCSS0014").takeUnless { kiln },
+            mapOf(
                 "absolute-skips-static-ancestor" to "KCSS0002",
-                ("nested-baseline" to "KCSS0016").takeUnless { kiln },
                 "absolute-escapes-intervening-clip" to "KCSS0002",
                 "negative-stack-behind-root" to "KCSS0017",
-            ).toMap(),
+            ),
             CompiledParityRegistry.verifiedDiagnostics,
         )
 
@@ -207,7 +203,7 @@ class CompiledLayoutParityTest {
                     layout59Total++
                     if (pass1) layout59Pass1++
                     if (pass4) layout59Pass4++
-                    if (!pass4 && (kiln || case.name != "automatic-min-hidden")) {
+                    if (!pass4) {
                         unexpectedFailures += "${case.name}: err=${String.format("%.2f", maxErr)} $worstDetail $probeDetail"
                     }
                 }
@@ -224,7 +220,7 @@ class CompiledLayoutParityTest {
         }
         println("=== EMITTED SUMMARY: layout59=$layout59Pass4/57 valid (<=1dp: $layout59Pass1), real6=$real6Pass/6, sym4=$sym4Pass/4 ===")
 
-        assertTrue("Expected >= 52/57 valid layout cases passing on emitted code, got $layout59Pass4", layout59Pass4 >= 52)
+        assertTrue("Expected >= 56/57 valid layout cases passing on emitted code, got $layout59Pass4", layout59Pass4 >= 56)
         assertEquals("All 6 real screen cases must pass <= 4 dp on emitted code", 6, real6Pass)
         assertEquals("All 4 symbolic compiler cases must pass <= 4 dp on emitted code", 4, sym4Pass)
         assertTrue("Unexpected emitted-code parity failures:\n${unexpectedFailures.joinToString("\n")}", unexpectedFailures.isEmpty())

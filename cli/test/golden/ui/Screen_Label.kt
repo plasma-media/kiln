@@ -10,7 +10,6 @@ import androidx.compose.runtime.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.layout.FlexDirection as ComposeFlexDirection
 import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.animation.core.*
@@ -19,7 +18,6 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -52,11 +50,11 @@ fun Screen_Label(label: String, children: @Composable () -> Unit = {}) {
 internal fun Ui_Label(label: () -> String, children: @Composable () -> Unit = {}, modifier: Modifier = Modifier) {
     val __kiln_state_label = rememberUpdatedState(label)
     val __kiln_prop_label = remember(__kiln_state_label) { { __kiln_state_label.value() } }
-    FlexBox(modifier = modifier, config = __kiln_flexCfg_1) {
-        BasicText(text = kilnTextValue(__kiln_prop_label()), modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+    KilnFlex(modifier = modifier, style = __kiln_flexStyle_1) {
+        BasicText(text = kilnTextValue(__kiln_prop_label()), modifier = Modifier, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
         children()
     }
 }
 
-private val __kiln_flexCfg_1 = FlexBoxConfig { direction(ComposeFlexDirection.Row); alignItems(FlexAlignItems.Stretch) }
+private val __kiln_flexStyle_1 = KilnFlexStyle()
 private val __kiln_text_2 = TextStyle(fontSize = 16.sp, fontWeight = FontWeight(400), platformStyle = KilnDefaultPlatformTextStyle)

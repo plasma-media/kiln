@@ -86,22 +86,6 @@ abstract class GenerateContracts : Exec() {
     abstract val destination: DirectoryProperty
 }
 
-// KILN-12 comparison switch, read by the compiler: it decides which sources are generated.
-val kilnFlexContainer = providers.environmentVariable("KILN_FLEX_CONTAINER").orElse("flexbox")
-tasks.withType<GenerateContracts>().configureEach {
-    inputs.property("kilnFlexContainer", kilnFlexContainer)
-    environment("KILN_FLEX_CONTAINER", kilnFlexContainer.get())
-}
-tasks.withType<Test>().configureEach {
-    val mode = kilnFlexContainer.get()
-    inputs.property("kilnFlexContainer", mode)
-    systemProperty("kiln.flex.container", mode)
-    // Results of the two containers are kept apart.
-    if (mode != "flexbox") {
-        reports.junitXml.outputLocation.set(layout.buildDirectory.dir("test-results-$mode/$name"))
-        reports.html.outputLocation.set(layout.buildDirectory.dir("reports/tests-$mode/$name"))
-    }
-}
 val generateContractTestSources = tasks.register<GenerateContracts>("generateContractTestSources") {
     inputs.dir(contracts)
     inputs.files(compilerSources)

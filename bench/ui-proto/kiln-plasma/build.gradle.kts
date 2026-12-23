@@ -4,20 +4,17 @@ plugins {
     id("app.kiln.android")
 }
 
-// Раскладка flex: "flexbox" (Google FlexBox) или своя Kiln. Переменную читает и компилятор Kiln.
-val flexContainer = providers.environmentVariable("KILN_FLEX_CONTAINER").orElse("flexbox").get()
-
 android {
     namespace = "app.plasmatv.proto.kilnplasma"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
 
     defaultConfig {
-        applicationId = if (flexContainer == "flexbox") "app.plasmatv.proto.kilnplasma.flexbox" else "app.plasmatv.proto.kilnplasma.kilnflex"
+        applicationId = "app.plasmatv.proto.kilnplasma"
         minSdk = 28
         targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
-        manifestPlaceholders["appLabel"] = if (flexContainer == "flexbox") "Kiln FlexBox" else "Kiln KilnFlex"
+        manifestPlaceholders["appLabel"] = "Kiln"
         ndk {
             abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86")
         }

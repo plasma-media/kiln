@@ -33,7 +33,6 @@ function project(context: TestContext): string {
   const root = mkdtempSync(join(tmpdir(), "kiln-usage-"));
   context.after(() => rmSync(root, { force: true, recursive: true }));
   cpSync(fixture, root, { recursive: true });
-  delete process.env.KILN_FLEX_CONTAINER;
   clearScreens(root);
   return root;
 }
