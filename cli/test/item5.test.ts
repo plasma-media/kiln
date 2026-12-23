@@ -26,20 +26,11 @@ test("KILN-19a/5: верхние функции и константы .tsx по�
     "кросс-.tsx импорт doubleValue должен попасть в logic.imports");
 });
 
-test("KILN-19a/5: запрещённые конструкции в функциях верхнего уровня дают KLOG0023 с точной позицией", () => {
+test("KILN-19a/5: амбиентная функция в функции верхнего уровня — KLOG0023; хуки Kiln делают её своим хуком (KILN-32)", () => {
   const result = analyze(join(fixtures, "item5-negative/kiln.config.json"));
   const got = result.diagnostics.map(d => `${d.code}@${d.file}:${d.line}:${d.column}`).sort();
-  const want = [
-    "KLOG0023@screens/Bad.tsx:4:3",
-    "KLOG0023@screens/Bad.tsx:9:14",
-    "KLOG0023@screens/Bad.tsx:14:3",
-    "KLOG0023@screens/Bad.tsx:19:3",
-    "KLOG0023@screens/Bad.tsx:24:3",
-    "KLOG0023@screens/Bad.tsx:29:3",
-    "KLOG0023@screens/Bad.tsx:34:3",
-    "KLOG0023@screens/Bad.tsx:39:3",
-  ].sort();
-  assert.deepEqual(got, want);
+  // Тело хука проверяется профилем логики: `Promise.resolve` в нём — по-прежнему KLOG0015.
+  assert.deepEqual(got, ["KLOG0015@screens/Bad.tsx:14:46", "KLOG0023@screens/Bad.tsx:39:3"]);
 });
 
 test("KILN-19a/5: функция с JSX и именем со строчной буквы — KLOG0024 без каскада", context => {

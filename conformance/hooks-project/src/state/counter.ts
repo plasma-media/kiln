@@ -1,0 +1,57 @@
+import { createEffect, createMemo, createSignal, onCleanup, useInfiniteQuery, useQuery } from "@plasma-media/kiln";
+import type { Accessor, UiInfiniteQueryOptions, UiInfiniteQueryResult, UiQueryOptions, UiQueryResult } from "@plasma-media/kiln";
+import { note } from "./log";
+
+export function useCounter(start: number) {
+  const [count, setCount] = createSignal(start);
+  return { count, add: () => setCount(value => value + 1) };
+}
+
+export function useDoubled(start: number) {
+  const counter = useCounter(start);
+  const doubled = createMemo(() => counter.count() * 2);
+  return { count: counter.count, add: counter.add, doubled };
+}
+
+export function useLatest<T>(initial: T): [Accessor<T>, (next: T) => void] {
+  const [value, setValue] = createSignal(initial);
+  return [value, (next: T) => setValue(() => next)];
+}
+
+export const useOwned = (name: string) => {
+  const [ticks, setTicks] = createSignal(0);
+  createEffect(() => ticks(), value => note(name + " effect " + String(value)));
+  const id = setInterval(() => setTicks(value => value + 1), 100);
+  onCleanup(() => {
+    clearInterval(id);
+    note(name + " cleanup");
+  });
+  return ticks;
+};
+
+export function titleOptions(id: number): UiQueryOptions<string> {
+  return {
+    queryKey: ["title", id],
+    queryFn: async () => {
+      note("load " + String(id));
+      return "title " + String(id);
+    },
+  };
+}
+
+export function useTitle(id: number): Accessor<UiQueryResult<string>> {
+  return useQuery(titleOptions(id));
+}
+
+export function pageOptions(first: number): UiInfiniteQueryOptions<string, number> {
+  return {
+    queryKey: ["pages", first],
+    initialPageParam: first,
+    queryFn: async page => "page " + String(page),
+    getNextPageParam: (last, pages, page) => pages.length < 2 ? page + 1 : null,
+  };
+}
+
+export function usePages(): Accessor<UiInfiniteQueryResult<string, number>> {
+  return useInfiniteQuery(pageOptions(1));
+}

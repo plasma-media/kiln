@@ -117,6 +117,14 @@ internal fun kilnUiNotifyDep(dep: Any) {
     }
 }
 
+/** A function given to a setter is an updater, as in Solid: `set(v => v + 1)` and `set(() => v)`. */
+@Suppress("UNCHECKED_CAST")
+private fun <T> updated(previous: T, value: Any?): T = when (value) {
+    is Function1<*, *> -> (value as (T) -> T)(previous)
+    is Function0<*> -> (value as () -> T)()
+    else -> value as T
+}
+
 @Composable
 fun <T> kilnUi_createSignal(initial: T): Pair<() -> T, (Any?) -> Unit> {
     val state = remember {
@@ -134,8 +142,7 @@ fun <T> kilnUi_createSignal(initial: T): Pair<() -> T, (Any?) -> Unit> {
             val schedule = batch.queue.isEmpty() && !batch.flushing
             batch.queue.addLast {
                 val previous = state.value
-                @Suppress("UNCHECKED_CAST")
-                val next = if (value is Function1<*, *>) (value as (T) -> T)(previous) else value as T
+                val next = updated(previous, value)
                 state.value = next
                 if (!same(previous, next)) state else null
             }

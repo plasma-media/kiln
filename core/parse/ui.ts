@@ -1,4 +1,4 @@
-import { SymbolFlags, TypeFlags, type Checker, type Program, type Type } from "tsrs/sync";
+import { SymbolFlags, TypeFlags, type Checker, type Program, type Type, type TypeReference } from "tsrs/sync";
 import * as ast from "tsrs/ast";
 import { primitives, safeIdentifier, type Span } from "../ir/index.ts";
 import {
@@ -10,16 +10,18 @@ import { exitDurationMs, type CssIr } from "../style/model.ts";
 import type { Diagnostic } from "./index.ts";
 import { isKilnTypeFile } from "./type-files.ts";
 import { isPackageFile } from "./project-files.ts";
+import type { HookProject } from "./hooks.ts";
 
 export const primitiveTags = {
   Box: "div", Text: "span", Image: "img", Button: "button", Input: "input",
   Scroll: "div", VirtualList: "div", Overlay: "div", FocusGroup: "div",
 } as const;
 export const flowTags = ["Show", "Switch", "Match", "For", "Loading", "Errored"] as const;
-export const reactiveNames = ["createSignal", "createMemo", "untrack", "flush", "createEffect", "onCleanup", "omit", "merge"];
+export const reactiveNames = ["createSignal", "createMemo", "untrack", "flush", "createEffect", "onCleanup", "omit", "merge",
+  "createContext", "useContext"];
 export const uiHookNames = [
   "useQuery", "useInfiniteQuery", "useTranslation",
-  "useNavigate", "useGoBack", "useBackHandler", "useRouteParams", "useRouteContext", "logFrame",
+  "useNavigate", "useGoBack", "useBackHandler", "useRouteParams", "useRouteContext", "logFrame", "useQueryClient",
   "usePlatform", "useTvMode", "useWindowClass", "setTvMode",
 ];
 const commonAttrs = ["id", "title", "class", "ref", "onFocus", "onBlur", "children"];
@@ -111,9 +113,12 @@ export function lowerUi(
   diagnostics: Diagnostic[],
   typeFiles: ReadonlySet<string>,
   contractsPackage = "kiln.generated.contracts",
+  project?: HookProject,
 ): UiModule | undefined {
-  if (!declarations.length) return;
   const { file, source, absoluteFile } = input;
+  /** Модуль без компонентов: только свои хуки и значения уровня модуля. */
+  const logicOnly = !declarations.length;
+  if (logicOnly && !project?.files.has(absoluteFile)) return;
   const span = (node: ast.Node): Span => ({ file, start: node.getStart(source), end: node.getEnd() });
   const original = (node: ast.Node) => node.getText(source);
   function report(code: UiDiagnosticCode | LogicDiagnostic["code"], node: ast.Node, message: string) {
@@ -324,75 +329,80 @@ export function lowerUi(
       return { setup: [], body: { kind: "fragment", children: [], span: span(block) } satisfies UiNode };
     }
     return {
-      setup: block.statements.slice(0, -1).flatMap((stmt): LogicStmt[] => {
-        if (ast.isVariableStatement(stmt) && stmt.declarationList.declarations.length === 1) {
-          const declaration = stmt.declarationList.declarations[0];
-          const init = declaration.initializer;
-          if (init && ast.isCallExpression(init) && ast.isIdentifier(declaration.name)) {
-            const hook = symbol(init.expression);
-            const name = hook?.name;
-            if ((name === "omit" || name === "merge") && primitiveDeclaration(hook?.declarations[0]?.resolve()?.getSourceFile().fileName)) {
-              const result = projectProps(init, name, lowering);
-              const binding = checker.getSymbolAtLocation(declaration.name);
-              if (result && binding) projections.set(binding.id, result);
-              return [];
-            }
-            if (name === "useNavigate" && primitiveDeclaration(hook?.declarations[0]?.resolve()?.getSourceFile().fileName)) {
-              const binding = checker.getSymbolAtLocation(declaration.name);
-              if (binding) navigateBindings.add(binding.id);
-            }
-          }
-          if (init && ast.isCallExpression(init)) {
-            const hook = symbol(init.expression);
-            if (hook?.name === "useTranslation" && primitiveDeclaration(hook.declarations[0]?.resolve()?.getSourceFile().fileName)) {
-              const nsArg = init.arguments[0];
-              if (nsArg && ast.isStringLiteral(nsArg)) {
-                const ns = nsArg.text;
-                const varName = `__kiln_tr_${safeIdentifier(ns)}`;
-                let trSymbolId = -1;
-                if (ast.isObjectBindingPattern(declaration.name)) {
-                  for (const el of declaration.name.elements) {
-                    const elName = el.name;
-                    if (elName && (el.propertyName ?? elName).getText(source) === "t" && ast.isIdentifier(elName)) {
-                      const id = checker.getSymbolAtLocation(elName)?.id;
-                      if (id !== undefined) {
-                        trSymbolId = id;
-                        translationBindings.set(id, { varName, namespace: ns });
-                      }
-                    }
-                  }
-                } else if (ast.isIdentifier(declaration.name)) {
-                  const id = checker.getSymbolAtLocation(declaration.name)?.id;
+      setup: block.statements.slice(0, -1).flatMap(stmt => setupStatement(stmt, lowering) ??
+        [lowering.statement(stmt)].filter((item): item is LogicStmt => item !== null)),
+      body: tree(last.expression, lowering),
+    };
+  }
+
+  /** Оператор установки компонента или хука с особым разбором; остальные понижаются как обычные. */
+  function setupStatement(stmt: ast.Statement, lowering: LogicLowering): LogicStmt[] | undefined {
+    if (ast.isVariableStatement(stmt) && stmt.declarationList.declarations.length === 1) {
+      const declaration = stmt.declarationList.declarations[0];
+      const init = declaration.initializer;
+      if (init && ast.isCallExpression(init) && ast.isIdentifier(declaration.name)) {
+        const hook = symbol(init.expression);
+        const name = hook?.name;
+        if ((name === "omit" || name === "merge") && primitiveDeclaration(hook?.declarations[0]?.resolve()?.getSourceFile().fileName)) {
+          const result = projectProps(init, name, lowering);
+          const binding = checker.getSymbolAtLocation(declaration.name);
+          if (result && binding) projections.set(binding.id, result);
+          return [];
+        }
+        if (name === "useNavigate" && primitiveDeclaration(hook?.declarations[0]?.resolve()?.getSourceFile().fileName)) {
+          const binding = checker.getSymbolAtLocation(declaration.name);
+          if (binding) navigateBindings.add(binding.id);
+        }
+      }
+      if (init && ast.isCallExpression(init)) {
+        const hook = symbol(init.expression);
+        if (hook?.name === "useTranslation" && primitiveDeclaration(hook.declarations[0]?.resolve()?.getSourceFile().fileName)) {
+          const nsArg = init.arguments[0];
+          if (nsArg && ast.isStringLiteral(nsArg)) {
+            const ns = nsArg.text;
+            const varName = `__kiln_tr_${safeIdentifier(ns)}`;
+            let trSymbolId = -1;
+            if (ast.isObjectBindingPattern(declaration.name)) {
+              for (const el of declaration.name.elements) {
+                const elName = el.name;
+                if (elName && (el.propertyName ?? elName).getText(source) === "t" && ast.isIdentifier(elName)) {
+                  const id = checker.getSymbolAtLocation(elName)?.id;
                   if (id !== undefined) {
                     trSymbolId = id;
                     translationBindings.set(id, { varName, namespace: ns });
                   }
                 }
-                const range = span(stmt);
-                const nsType: LogicType = { kind: "record", id: `Namespace_${safeIdentifier(ns)}`, name: `Namespace_${safeIdentifier(ns)}`, typeArgs: [], fields: [] };
-                const keyIdent: LogicExpr = { kind: "ident", name: `Key_${safeIdentifier(ns)}`, type: unknown, span: span(nsArg) };
-                return [{
-                  kind: "varDecl",
-                  name: varName,
-                  symbolId: trSymbolId,
-                  mutable: false,
-                  type: nsType,
-                  init: call("useTranslation", [keyIdent], nsType, span(init)),
-                  span: range,
-                }];
+              }
+            } else if (ast.isIdentifier(declaration.name)) {
+              const id = checker.getSymbolAtLocation(declaration.name)?.id;
+              if (id !== undefined) {
+                trSymbolId = id;
+                translationBindings.set(id, { varName, namespace: ns });
               }
             }
+            const range = span(stmt);
+            const nsType: LogicType = { kind: "record", id: `Namespace_${safeIdentifier(ns)}`, name: `Namespace_${safeIdentifier(ns)}`, typeArgs: [], fields: [] };
+            const keyIdent: LogicExpr = { kind: "ident", name: `Key_${safeIdentifier(ns)}`, type: unknown, span: span(nsArg) };
+            return [{
+              kind: "varDecl",
+              name: varName,
+              symbolId: trSymbolId,
+              mutable: false,
+              type: nsType,
+              init: call("useTranslation", [keyIdent], nsType, span(init)),
+              span: range,
+            }];
           }
         }
-        const lowered = lowering.statement(stmt);
-        if (lowered?.kind === "varDecl" && lowered.init.kind === "call" && lowered.init.callee.kind === "ident" &&
-            (lowered.init.callee.name === "kilnUi_useQuery" || lowered.init.callee.name === "kilnUi_useInfiniteQuery")) {
-          return [{ ...lowered, type: lowered.init.type }];
-        }
-        return lowered ? [lowered] : [];
-      }),
-      body: tree(last.expression, lowering),
-    };
+      }
+    }
+    if (!ast.isVariableStatement(stmt)) return;
+    const lowered = lowering.statement(stmt);
+    if (lowered?.kind === "varDecl" && lowered.init.kind === "call" && lowered.init.callee.kind === "ident" &&
+        (lowered.init.callee.name === "kilnUi_useQuery" || lowered.init.callee.name === "kilnUi_useInfiniteQuery")) {
+      return [{ ...lowered, type: lowered.init.type }];
+    }
+    return lowered ? [lowered] : [];
   }
 
   function projectProps(init: ast.CallExpression, mode: "omit" | "merge", lowering: LogicLowering) {
@@ -510,7 +520,7 @@ export function lowerUi(
     return found;
   }
 
-  const logic = lowerLogicFragments(program, checker, input, fileName, logicDiagnostics, lowering => {
+  const lowerViews = (lowering: LogicLowering) => {
     for (const { name, exported, exportName, declaration } of declarations) lowering.scope(() => {
       componentDepth++;
       componentHasTimer = false;
@@ -541,7 +551,29 @@ export function lowerUi(
         componentDepth--;
       }
     });
-  }, (node, lowering) => {
+  };
+  const hookState: boolean[] = [];
+  const hooks = project && {
+    is: (node: ast.Node) => project.hooks.has(node),
+    enter: () => {
+      componentDepth++;
+      hookState.push(componentHasTimer);
+      componentHasTimer = false;
+      propBinding = undefined;
+      currentProps = [];
+      projections.clear();
+    },
+    leave: (node: ast.Node) => {
+      const timers = componentHasTimer;
+      if (timers) injectKilnTimers((node as ComponentDecl).body!);
+      componentDepth--;
+      componentHasTimer = hookState.pop()!;
+      const info = project.hooks.get(node)!;
+      return { timers, cleanup: info.cleanup, window: info.window };
+    },
+    statement: setupStatement,
+  };
+  const overrideExpression = (node: ast.Expression, lowering: LogicLowering): LogicExpr | undefined => {
     if (componentDepth > 0 && ast.isCallExpression(node) && ast.isIdentifier(node.expression)) {
       const timer = globalTimerName(node.expression);
       if (timer) {
@@ -713,10 +745,22 @@ export function lowerUi(
             getField("staleTime"), getField("gcTime"), getField("enabled"), getField("retry"), getField("retryDelay"),
           ], retType, range);
         }
+        // `useQuery(options())`: настройки приходят значением `UiQueryOptions<T>`.
+        if ((name === "useQuery" || name === "useInfiniteQuery") && node.arguments[0]) {
+          const args = checker.getTypeArgumentsForResolvedSignature(checker.getResolvedSignature(node))
+            .map(item => lowering.typeFor(item, node));
+          const record = name === "useQuery" ? "KilnUiQueryResult" : "KilnUiInfiniteQueryResult";
+          return call(`kilnUi_${name}`, [lowering.expression(node.arguments[0])], {
+            kind: "function", typeParams: [], params: [], async: false,
+            returnType: { kind: "record", id: record, name: record, typeArgs: args, fields: [] },
+          }, range);
+        }
         if (name === "useNavigate") {
           return call("kilnUi_useNavigate", [], { kind: "record", id: "KilnUiNavigator", name: "KilnUiNavigator", typeArgs: [], fields: [] }, range);
         }
-        return call(`kilnUi_${name}`, node.arguments.map(lowering.expression), lowering.type(node), range);
+        // Вне установки компонента остаётся только значение уровня модуля (остальное — KLOG0026).
+        const prefix = componentDepth === 0 && (name === "createSignal" || name === "createMemo") ? "kilnModule_" : "kilnUi_";
+        return call(prefix + name, node.arguments.map(lowering.expression), lowering.type(node), range);
       }
     }
     if (ast.isCallExpression(node) && ast.isPropertyAccessExpression(node.expression) && node.expression.name.text === "t") {
@@ -743,32 +787,48 @@ export function lowerUi(
         }
       }
     }
-  }, type => {
-    const alias = type.getAliasSymbol() ?? type.getSymbol();
-    const fromPrims = alias && primitiveDeclaration(alias.declarations[0]?.resolve()?.getSourceFile().fileName);
-    if (fromPrims && alias.name === "ElementRef") {
-      return { kind: "record", id: "KilnElementRef", name: "KilnElementRef", typeArgs: [], fields: [] };
-    }
-    if (fromPrims && alias.name === "RouteContextHandle") {
-      return { kind: "record", id: "KilnUiRouteContext", name: "KilnUiRouteContext", typeArgs: [], fields: [] };
-    }
-    if (fromPrims && alias.name === "RouteNavigateFn") {
-      return { kind: "record", id: "KilnUiNavigator", name: "KilnUiNavigator", typeArgs: [], fields: [] };
-    }
-    if (fromPrims && alias.name === "Translator") {
-      return unknown;
-    }
-    if (fromPrims && alias.name === "RouteDestinationInput") {
-      return unknown;
-    }
-    if (fromPrims && alias.name === "Setter") {
-      return { kind: "function", typeParams: [], params: [{ name: "value", type: unknown, optional: false }],
-        returnType: { kind: "void" }, async: false };
-    }
-  }, localComponentSymbols, (path: string) => isKilnTypeFile(path, typeFiles));
+  };
+  const logic = lowerLogicFragments(program, checker, input, fileName, logicDiagnostics,
+    logicOnly ? undefined : lowerViews,
+    // В модуле без компонентов обычные функции понижаются как логика: замены действуют только в хуках.
+    (node, lowering) => logicOnly && componentDepth === 0 && !isModuleState(node) ? undefined : overrideExpression(node, lowering),
+    kilnTypes(typeFiles), localComponentSymbols, (path: string) => isKilnTypeFile(path, typeFiles), hooks);
+  if (logicOnly) logic.reactive = true;
   diagnostics.push(...logicDiagnostics);
   edits.push(...sourceRewrites(source));
   return { file, source: source.getFullText(), components, logic, edits, imports };
+
+  function isModuleState(node: ast.Expression) {
+    if (!ast.isCallExpression(node) || !ast.isIdentifier(node.expression)) return false;
+    const sym = symbol(node.expression);
+    return Boolean(sym && ["createSignal", "createMemo", "createContext"].includes(sym.name) &&
+      primitiveDeclaration(sym.declarations[0]?.resolve()?.getSourceFile().fileName));
+  }
+}
+
+/** Типы API, у которых в выводе своё имя; действуют и в обычных модулях логики. */
+export function kilnTypes(typeFiles: ReadonlySet<string>) {
+  const runtimeRecords: Record<string, string> = {
+    ElementRef: "KilnElementRef", RouteContextHandle: "KilnUiRouteContext", RouteNavigateFn: "KilnUiNavigator",
+    UiQueryResult: "KilnUiQueryResult", UiInfiniteQueryResult: "KilnUiInfiniteQueryResult",
+    UiQueryOptions: "KilnUiQueryOptions", UiInfiniteQueryOptions: "KilnUiInfiniteQueryOptions",
+  };
+  return (type: Type, checker: Checker, resolve: (inner: Type) => LogicType): LogicType | undefined => {
+    const alias = type.getAliasSymbol() ?? type.getSymbol();
+    const fromPrims = alias && isKilnTypeFile(alias.declarations[0]?.resolve()?.getSourceFile().fileName ?? "", typeFiles);
+    if (!fromPrims) return;
+    if (Object.hasOwn(runtimeRecords, alias.name)) {
+      const args = type.getAliasSymbol() ? type.getAliasTypeArguments()
+        : type.isTypeReference() ? checker.getTypeArguments(type as TypeReference) : [];
+      const name = runtimeRecords[alias.name];
+      return { kind: "record", id: name, name, typeArgs: args.map(resolve), fields: [] };
+    }
+    if (alias.name === "Translator" || alias.name === "RouteDestinationInput") return unknown;
+    if (alias.name === "Setter") {
+      return { kind: "function", typeParams: [], params: [{ name: "value", type: unknown, optional: false }],
+        returnType: { kind: "void" }, async: false };
+    }
+  };
 }
 
 function call(name: string, args: LogicExpr[], type: LogicType, span: Span): LogicExpr {

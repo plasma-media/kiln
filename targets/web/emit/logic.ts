@@ -21,7 +21,11 @@ export function jsFileNameForModule(file: string): string {
 }
 
 /** Импорты и переэкспорты копии исходника `.tsx` без компонентов: те же переходы между выходами. */
-export function copiedSourceEdits(mod: LogicModule, source: string): { start: number; end: number; text: string }[] {
+/** Куда веб кладёт модуль, скопированный из исходника: `.tsx` и модули с хуками (KILN-32). */
+const copied = (file: string, reactive?: ReadonlySet<string>) => file.endsWith(".tsx") || Boolean(reactive?.has(file));
+
+export function copiedSourceEdits(mod: LogicModule, source: string, reactive?: ReadonlySet<string>):
+    { start: number; end: number; text: string }[] {
   // Правки свёртки уже могли переписать оператор целиком: тогда путь меняется в их тексте.
   const edits = (mod.sourceEdits ?? []).map(edit => ({ ...edit }));
   const from = `dom/ui/${outputName(mod.file)}`;
@@ -31,7 +35,7 @@ export function copiedSourceEdits(mod: LogicModule, source: string): { start: nu
   ];
   for (const { specifier, resolvedFile, span } of references) {
     if (!specifier || !resolvedFile) continue;
-    const target = resolvedFile.endsWith(".tsx") ? `dom/ui/${outputName(resolvedFile)}`
+    const target = copied(resolvedFile, reactive) ? `dom/ui/${outputName(resolvedFile)}`
       : `dom/logic/${jsFileNameForModule(resolvedFile)}`;
     const authored = posix.join(posix.dirname(from), specifier);
     if (specifier.startsWith(".") && (authored === target || `${authored}.tsx` === target)) continue;
@@ -53,12 +57,12 @@ export function copiedSourceEdits(mod: LogicModule, source: string): { start: nu
  * Что писать в `from` вместо `specifier`. Авторский текст остаётся, когда он и в выводе ведёт
  * к нужному файлу; псевдоним `paths` и переход в другую папку заменяются путём между выходами.
  */
-export function moduleSpecifier(from: string, specifier: string, target: string | null): string {
+export function moduleSpecifier(from: string, specifier: string, target: string | null, reactive?: ReadonlySet<string>): string {
   const spec = specifier.replace(/\.(?:[cm]?ts|tsx)$/, ".mjs");
   const authored = spec.endsWith(".mjs") ? spec : `${spec}.mjs`;
   if (!target) return authored;
   const source = `dom/logic/${jsFileNameForModule(from)}`;
-  const file = target.endsWith(".tsx") ? `dom/ui/${outputName(target)}` : `dom/logic/${jsFileNameForModule(target)}`;
+  const file = copied(target, reactive) ? `dom/ui/${outputName(target)}` : `dom/logic/${jsFileNameForModule(target)}`;
   if (specifier.startsWith(".") && posix.join(posix.dirname(source), authored) === file) return authored;
   const path = posix.relative(posix.dirname(source), file);
   return path.startsWith(".") ? path : `./${path}`;
@@ -71,6 +75,7 @@ export function emitJsModule(
     fileName?: string;
     sourcePath?: string;
     sourceContent?: string;
+    reactive?: ReadonlySet<string>;
   } = {},
 ): JsEmitResult {
   const runtimeImport = options.runtimeImport ?? "@plasma-media/kiln-runtime-web";
@@ -850,7 +855,7 @@ export function emitJsModule(
       .map(n => (n.local === n.exported ? n.exported : `${n.local} as ${n.exported}`))
       .join(", ");
     if (exp.specifier) {
-      const targetSpec = moduleSpecifier(mod.file, exp.specifier, exp.resolvedFile);
+      const targetSpec = moduleSpecifier(mod.file, exp.specifier, exp.resolvedFile, options.reactive);
       pushLine(`export { ${specs} } from ${JSON.stringify(targetSpec)};`, exp.span);
     } else {
       pushLine(`export { ${specs} };`, exp.span);
@@ -897,7 +902,7 @@ export function emitJsModule(
     if (imp.kind === "local") {
       const valueNames = imp.names.filter(n => !n.isTypeOnly);
       if (valueNames.length === 0) continue;
-      const targetSpec = moduleSpecifier(mod.file, imp.specifier, imp.resolvedFile);
+      const targetSpec = moduleSpecifier(mod.file, imp.specifier, imp.resolvedFile, options.reactive);
       const specs = valueNames.map(n => (n.imported === n.local ? n.local : `${n.imported} as ${n.local}`)).join(", ");
       headerLines.push(`import { ${specs} } from ${JSON.stringify(targetSpec)};`);
     }

@@ -1012,6 +1012,18 @@
         "en": "Property tv takes markup, and a component receives markup only as children. Pass it as children, or choose it at the call site with Show or Switch."
       }
     },
+    "KLOG0026": {
+      "level": "error",
+      "message": {
+        "ru": "{what} нельзя вызвать {place}",
+        "en": "{what} can not be called {place}"
+      },
+      "example": {
+        "args": { "what": "useCounter()", "place": "in a loop." },
+        "ru": "useCounter() нельзя вызвать in a loop.",
+        "en": "useCounter() can not be called in a loop."
+      }
+    },
     "KTGT0001": {
       "level": "error",
       "message": {

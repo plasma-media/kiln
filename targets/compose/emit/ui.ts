@@ -1,7 +1,7 @@
 import { outputName } from "@plasma-media/kiln-core/ir";
 import type { CssIr, CssModule, Keyframes, MediaCondition } from "@plasma-media/kiln-core/style";
 import { emitKotlinModule, kotlinFileNameForModule, kotlinPackageForModule, ktIdent, type KotlinFragments } from "./logic.ts";
-import type { LogicExpr, LogicType } from "@plasma-media/kiln-core/logic";
+import type { LogicExpr, LogicModule, LogicType } from "@plasma-media/kiln-core/logic";
 import { safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
 import { showExitDurationMs, type UiComponent, type UiModule, type UiNode, type UiValue } from "@plasma-media/kiln-core/parse";
 import {
@@ -86,7 +86,7 @@ const COMPOSABLE_ONLY_CALLS = new Set([
   "kilnUi_useTvMode", "kilnUi_useWindowClass",
   "kilnIsFocusVisible", "rememberKilnViewport", "rememberKilnTimers", "rememberKilnFontFamily",
   "rememberKilnFloatTransition", "kilnUiOwner", "kilnUi_createSignal", "kilnUi_createMemo",
-  "kilnUi_createEffect", "kilnUiAsyncHandler",
+  "kilnUi_createEffect", "kilnUiAsyncHandler", "kilnUi_useContext", "kilnUi_useQueryClient",
 ]);
 
 /** Whether an expression contains a call allowed only in `@Composable`, or a composition local read. */
@@ -119,14 +119,14 @@ function readsDuringComposition(value: unknown, ids: ReadonlySet<number>): boole
   return Object.values(node).some(item => readsDuringComposition(item, ids));
 }
 
-function windowAccessors(setup: UiComponent["setup"]): Set<number> {
+function windowAccessors(setup: UiComponent["setup"], hooks: ReadonlySet<string>): Set<number> {
   const ids = new Set<number>();
   for (const stmt of setup) {
     if (stmt.kind !== "varDecl" || stmt.init.kind !== "call" || stmt.init.callee.kind !== "ident") continue;
     const name = stmt.init.callee.name;
     // A memo is a `() -> value`: its body reads, so the reader of the memo depends on the window.
     const memoBody = name === "kilnUi_createMemo" && stmt.init.args[0]?.kind === "arrowFn" ? stmt.init.args[0].body : undefined;
-    if (name === "kilnUi_useTvMode" || name === "kilnUi_useWindowClass" ||
+    if (name === "kilnUi_useTvMode" || name === "kilnUi_useWindowClass" || hooks.has(name) ||
         memoBody && readsDuringComposition(memoBody, ids)) ids.add(stmt.symbolId);
   }
   return ids;
@@ -953,10 +953,15 @@ export function emitComposeUi(
   module: UiModule,
   modules: UiModule[],
   authoredCss: CssIr | undefined,
-  logicFiles: Set<string>,
+  logicModules: LogicModule[],
   outputs: Map<string, string>,
   contractsPackage = "kiln.generated.contracts",
 ) {
+  const logicFiles = new Set(logicModules.map(item => item.file));
+  // KILN-32: свойства своих хуков, влияющие на установку вызывающего компонента.
+  const hooks = [...logicModules, ...modules.map(item => item.logic)].flatMap(item => item.functions.filter(fn => fn.composable));
+  const cleanupHooks = new Set(hooks.filter(fn => fn.cleanup).map(fn => fn.name));
+  const windowHooks = new Set(hooks.filter(fn => fn.window).map(fn => fn.name));
   const css = withMaxLines(authoredCss);
   const first = module.components.find(component => component.exported) ?? module.components[0];
   // Без компонентов остаётся то, что нужно другим экранам: вывод этой платформы убрал свои.
@@ -1025,6 +1030,11 @@ export function emitComposeUi(
     }
   }
 
+  // Имя хука у вызывающего может быть псевдонимом импорта.
+  const aliases = module.imports.flatMap(entry => entry.names);
+  const withAliases = (names: Set<string>) => new Set([...names, ...aliases.filter(item => names.has(item.imported)).map(item => item.local)]);
+  const cleanupNames = withAliases(cleanupHooks);
+  const windowNames = withAliases(windowHooks);
   const styles = moduleStyles(module, css);
   const { ownSheets, keyframes } = styles;
   /** Whether any stylesheet of the project names the property, so an element may inherit a value. */
@@ -1068,7 +1078,9 @@ export function emitComposeUi(
     };
 
     function hasOnCleanup(stmts: UiComponent["setup"]): boolean {
-      return JSON.stringify(stmts).includes('"kilnUi_onCleanup"');
+      const text = JSON.stringify(stmts);
+      // Имя с локальным псевдонимом импорта тоже считается: лишний владелец ничего не меняет.
+      return text.includes('"kilnUi_onCleanup"') || [...cleanupNames].some(name => text.includes(`"name":${JSON.stringify(name)}`));
     }
 
     // Direct streaming emitter to `writer` (preserves 100% exact source maps for logic statements & spans!)
@@ -3409,7 +3421,7 @@ export function emitComposeUi(
       }
       runSetup(component.setup, "    ");
       emitting = component;
-      windowReaders = windowAccessors(component.setup);
+      windowReaders = windowAccessors(component.setup, windowNames);
       cover = planPaintCover(component.body, { rules: node => rulesOf(styles, node), keyframes });
       coverNames = new Map();
       emitNode(component.body, "    ", defaultRootContext(), {

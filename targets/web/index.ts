@@ -47,7 +47,8 @@ export const dom: KilnTarget = {
       imports.push('import "./styles.css";');
     }
     const entries: string[] = [];
-    for (const view of input.views) emitDomUi(view, input.css, outputs, input.platform);
+    const reactive = new Set((input.logic?.modules ?? []).filter(mod => mod.reactive).map(mod => mod.file));
+    for (const view of input.views) emitDomUi(view, input.css, outputs, input.platform, reactive);
     // KILN-31: внешний компонент — не самостоятельный экран; в `screens` он попадает,
     // только если на него ссылается маршрут.
     const routed = new Set((input.routes ?? []).map(route => `${route.component.file}#${route.component.name}`));
@@ -74,19 +75,21 @@ export const dom: KilnTarget = {
     if (outputs.has("dom/ui-defaults.css")) imports.unshift('import "./dom/ui-defaults.css";');
     outputs.set("index.tsx", [...imports, "", "export const screens = {", ...entries, "};", ""].join("\n"));
     for (const mod of input.logic?.modules ?? []) {
+      // Модуль с хуками уже напечатан из исходника вместе с интерфейсом.
+      if (mod.reactive) continue;
       // KILN-19a/1: компонент-лесс .tsx, импортируемый экраном, эмитится как исходный код
       // в dom/ui/<file> — там, где кросс-.tsx импорт в Main.tsx ожидает его (domUiPath).
       if (mod.file.endsWith(".tsx")) {
         // Файл, уже напечатанный парсером UI (с правками исходника), не перетираем.
         let source = input.logicSources?.[mod.file];
-        const edits = copiedSourceEdits(mod, source ?? "");
+        const edits = copiedSourceEdits(mod, source ?? "", reactive);
         for (const edit of edits.sort((a, b) => b.start - a.start)) {
           source = source?.slice(0, edit.start) + edit.text + source?.slice(edit.end);
         }
         if (source !== undefined) outputs.set(domUiPath(mod.file), source);
         continue;
       }
-      const js = emitJsModule(mod, { sourcePath: mod.file, sourceContent: input.logicSources?.[mod.file] });
+      const js = emitJsModule(mod, { sourcePath: mod.file, sourceContent: input.logicSources?.[mod.file], reactive });
       const outPath = `dom/logic/${js.fileName}`;
       outputs.set(outPath, js.code + `//# sourceMappingURL=${basename(js.fileName)}.map\n`);
       outputs.set(`${outPath}.map`, serialize(js.sourceMap));

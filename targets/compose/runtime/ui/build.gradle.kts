@@ -118,6 +118,17 @@ val generateEffectReturnTestSources = tasks.register<GenerateContracts>("generat
 }
 
 // KILN-17: lazy component props — a screen where only the focused card reads the signal.
+// KILN-32: custom hooks, module state, context and the shared query cache; Chromium runs the same project in conformance/hooks.mjs.
+val hooksFixture = layout.projectDirectory.dir("../../../../conformance/hooks-project")
+val hooksOutput = layout.buildDirectory.dir("generated/hooks-tests")
+val generateHooksTestSources = tasks.register<GenerateContracts>("generateHooksTestSources") {
+    inputs.files(fileTree(hooksFixture) { exclude("node_modules/**") })
+    inputs.files(compilerSources)
+    destination.set(hooksOutput)
+    commandLine("node", contractCompiler.file("bin/kiln.mjs").asFile, "build",
+        "--config", hooksFixture.file("kiln.config.json").asFile, "--target", "compose", "--out", hooksOutput.get().asFile)
+}
+
 val propLazyFixture = layout.projectDirectory.dir("../../../../fixtures/prop-lazy")
 val propLazyOutput = layout.buildDirectory.dir("generated/prop-lazy-tests")
 val generatePropLazyTestSources = tasks.register<GenerateContracts>("generatePropLazyTestSources") {
@@ -255,6 +266,7 @@ androidComponents.onVariants { variant ->
         kt.addGeneratedSourceDirectory(generateEffectReturnTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateScenarioTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generatePropLazyTestSources, GenerateContracts::destination)
+        kt.addGeneratedSourceDirectory(generateHooksTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledParityTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateHomeTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generatePlasmaTestSources, GenerateContracts::destination)

@@ -8,7 +8,7 @@ import { compareText, irVersion, outputName, primitives } from "../ir/index.ts";
 import type { Component, JsxNode, Module, ProjectIr, Span } from "../ir/index.ts";
 import { cascade, compileCss, cssDiagnostic, defaultTheme, motion, readTheme } from "../style/index.ts";
 import type { CssDiagnostic, CssInput, CssIr, CssModule, MediaCondition } from "../style/index.ts";
-import { analyzeLogicProject, type LogicDiagnostic, type LogicProjectIr, type LogicSourceInput } from "../logic/index.ts";
+import { analyzeLogicProject, type LogicDiagnostic, type LogicModule, type LogicProjectIr, type LogicSourceInput } from "../logic/index.ts";
 import { contains, filesBelow, readConfig, relativePath } from "./config.ts";
 import { canonicalPaths, isPackageFile, resolvePathAlias } from "./project-files.ts";
 import { apiTypeUrls, isKilnTypeFile } from "./type-files.ts";
@@ -17,7 +17,8 @@ import { compileRoutes, type RouteCode, type RouteDefinition } from "./routes.ts
 import { buildGraph, type ProjectGraph } from "./graph.ts";
 import { readTranslations, type TranslationCatalog, type TranslationCode } from "./translations.ts";
 
-import { lowerUi, type ComponentDecl, type UiDiagnosticCode, type UiModule, type UiNode } from "./ui.ts";
+import { findHooks } from "./hooks.ts";
+import { kilnTypes, lowerUi, type ComponentDecl, type UiDiagnosticCode, type UiModule, type UiNode } from "./ui.ts";
 export { contains, readConfig, relativePath };
 export * from "./ui.ts";
 export type { GraphFile, GraphImport, GraphRef, GraphUnit, ProjectGraph } from "./graph.ts";
@@ -526,6 +527,15 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
         collect(program.getSyntacticDiagnostics(file));
         collect(program.getSemanticDiagnostics(file));
       }
+      // KILN-32: свои хуки и значения уровня модуля — до разбора модулей: им нужен весь проект.
+      const hooks = findHooks(checker, new Map(compiledFiles.map(file => [file, applicationFiles.get(file)!])), typeFiles);
+      for (const problem of hooks.problems) {
+        const source = applicationFiles.get(problem.file)!;
+        const where = { file: fileName(problem.file), start: problem.node.getStart(source), end: problem.node.getEnd() };
+        const { line, character } = source.getLineAndCharacterOfPosition(where.start);
+        diagnostics.push({ code: "KLOG0026", level: "error", file: where.file, line: line + 1, column: character + 1,
+          message: problem.message, span: where });
+      }
       for (const file of compiledFiles) {
         const source = applicationFiles.get(file)!;
         const module: Module = { file: fileName(file), imports: [], cssModules: [], components: [] };
@@ -810,8 +820,8 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
           if (terms.every(ast.isPropertyAccessExpression)) staticClasses.set(attribute, terms.length);
         }
         if (file.endsWith(".tsx") && !file.endsWith(".d.ts")) {
-          const view = lowerUi(program, checker, { file: module.file, absoluteFile: file, source },
-            fileName, uiDeclarations, cssBindings, diagnostics, typeFiles, config.contractsPackage);
+          const view = uiDeclarations.length ? lowerUi(program, checker, { file: module.file, absoluteFile: file, source },
+            fileName, uiDeclarations, cssBindings, diagnostics, typeFiles, config.contractsPackage, hooks) : undefined;
           if (view) (result.ui ??= []).push(view);
         }
         // KILN-19a/1: файл с компонентами не кандидат в логические модули (даже без представления).
@@ -920,7 +930,15 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
             absoluteFile: absFile,
             source: applicationFiles.get(absFile)!,
           }));
-        const logicResult = analyzeLogicProject(program, checker, logicInputs, fileName);
+        const lowered = new Map<string, LogicModule>();
+        for (const absFile of logicSelected) {
+          if (!hooks.files.has(absFile)) continue;
+          const view = lowerUi(program, checker, { file: fileName(absFile), absoluteFile: absFile, source: applicationFiles.get(absFile)! },
+            fileName, [], new Map(), diagnostics, typeFiles, config.contractsPackage, hooks)!;
+          (result.ui ??= []).push(view);
+          lowered.set(view.file, view.logic);
+        }
+        const logicResult = analyzeLogicProject(program, checker, logicInputs, fileName, lowered, kilnTypes(typeFiles));
         diagnostics.push(...logicResult.diagnostics);
         result.logic = logicResult.ir;
         result.logicSources = Object.fromEntries(

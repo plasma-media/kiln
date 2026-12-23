@@ -1,0 +1,105 @@
+// KILN-32: свои хуки, значения уровня модуля, контекст — где их вызов разрешён и что печатается.
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import test, { type TestContext } from "node:test";
+import { fileURLToPath } from "node:url";
+import { build, check } from "../src/index.ts";
+
+const repo = fileURLToPath(new URL("../../", import.meta.url));
+
+function project(context: TestContext, files: Record<string, string>) {
+  const root = mkdtempSync(join(tmpdir(), "kiln-hooks-"));
+  context.after(() => rmSync(root, { force: true, recursive: true }));
+  mkdirSync(join(root, "node_modules/@plasma-media"), { recursive: true });
+  symlinkSync(join(repo, "cli"), join(root, "node_modules/@plasma-media/kiln"), "dir");
+  const all = {
+    "kiln.config.json": JSON.stringify({ sourceRoot: "src", tsconfig: "tsconfig.json" }),
+    "tsconfig.json": readFileSync(join(repo, "conformance/hooks-project/tsconfig.json"), "utf8"),
+    ...files,
+  };
+  for (const [name, text] of Object.entries(all)) {
+    mkdirSync(dirname(join(root, name)), { recursive: true });
+    writeFileSync(join(root, name), text);
+  }
+  return { root, config: join(root, "kiln.config.json"), out: join(root, "out") };
+}
+
+const hooks = `import { createEffect, createSignal, useQuery } from "@plasma-media/kiln";
+export function useCounter() {
+  const [count, setCount] = createSignal(0);
+  return { count, add: () => setCount(count() + 1) };
+}
+`;
+const screen = (body: string, top = "") => `import { Box, Show, createEffect, createSignal, useQuery } from "@plasma-media/kiln";
+import { useCounter } from "../hooks";
+${top}
+export default function Home() {
+  const [flag, setFlag] = createSignal(false);
+${body}
+}
+`;
+
+const errorsOf = (context: TestContext, source: string, extra: Record<string, string> = {}) => {
+  const { config } = project(context, { "src/hooks.ts": hooks, "src/screens/Home.tsx": source, ...extra });
+  return check({ config }).diagnostics.filter(d => d.level === "error");
+};
+
+const forbidden: [string, string, RegExp, string?][] = [
+  ["a handler", `  return <Button onClick={() => { useCounter(); }} />;`, /in a callback or an event handler/],
+  ["a memo", `  return <Box id={createSignal(1)[0]() > 0 ? "a" : "b"} />;`, /inside JSX/],
+  ["a condition", `  if (flag()) { useCounter(); }\n  return <Box />;`, /in a condition/],
+  ["a ternary", `  const c = flag() ? useCounter() : null;\n  return <Box />;`, /in a condition/],
+  ["the right of &&", `  const c = flag() && useCounter().count() > 0;\n  return <Box />;`, /in a condition/],
+  ["a loop", `  for (let i = 0; i < 2; i++) { useCounter(); }\n  return <Box />;`, /in a loop/],
+  ["after an early return", `  if (flag()) return <Box />;\n  const c = useCounter();\n  return <Box />;`, /after an early return/],
+  ["try", `  try { useCounter(); } catch (e) {}\n  return <Box />;`, /inside try/],
+  ["an effect", `  createEffect(() => useCounter(), () => {});\n  return <Box />;`, /in a callback/],
+  ["an async function", `  return <Box />;`, /in an async function/, `async function late() { useCounter(); }`],
+  ["a query handler of the screen", `  return <Button onClick={() => { useQuery({ queryKey: ["a"], queryFn: async () => 1 }); }} />;`, /in a callback/],
+  ["a value", `  const run = [useCounter];\n  return <Box />;`, /can only be called/],
+  ["the module", `  return <Box />;`, /at the top level of a module/, `const early = useCounter();`],
+];
+
+for (const [name, body, message, top] of forbidden) {
+  test(`KLOG0026: a hook call in ${name} is a build error with the reason`, context => {
+    const errors = errorsOf(context, screen(body, top));
+    const found = errors.filter(d => d.code === "KLOG0026");
+    assert.ok(found.length >= 1 && found.some(d => message.test(d.message)), JSON.stringify(errors.map(d => [d.code, d.line, d.message])));
+  });
+}
+
+test("a hook calls hooks, reading hooks stay where they were, onCleanup may be conditional", context => {
+  const errors = errorsOf(context, `import { Box, Show, onCleanup, useTvMode } from "@plasma-media/kiln";
+import { useBoth } from "../both";
+export default function Home() {
+  const both = useBoth(true);
+  return <Box id={useTvMode()() ? "tv" : "other"}><Show when={both.count() > 0}><Box /></Show></Box>;
+}
+`, { "src/both.ts": `import { onCleanup } from "@plasma-media/kiln";
+import { useCounter } from "./hooks";
+export const useBoth = (keep: boolean) => {
+  const counter = useCounter();
+  if (keep) onCleanup(() => {});
+  return counter;
+};
+` });
+  assert.deepEqual(errors, []);
+});
+
+test("the reason names the chain: a function is a hook because of what it calls", context => {
+  const errors = errorsOf(context, screen(`  return <Button onClick={() => { wrapper(); }} />;`,
+    `function wrapper() { return useCounter(); }`));
+  assert.match(errors[0].message, /Hook wrapper\(\) \(it calls the hook useCounter\(\)\) can not be called in a callback/);
+});
+
+test("on the web a hook module is its own source, imported by the path of the output", context => {
+  const { config, out } = project(context, {
+    "src/hooks.ts": hooks,
+    "src/screens/Home.tsx": screen(`  const counter = useCounter();\n  return <Box id={String(counter.count())} />;`),
+  });
+  assert.deepEqual(build({ config, target: "dom", out }).diagnostics.filter(d => d.level === "error"), []);
+  assert.match(readFileSync(join(out, "dom/ui/hooks.ts"), "utf8"), /from "solid-js"/);
+  assert.match(readFileSync(join(out, "dom/ui/screens/Home.tsx"), "utf8"), /from "\.\.\/hooks\.ts"/);
+});

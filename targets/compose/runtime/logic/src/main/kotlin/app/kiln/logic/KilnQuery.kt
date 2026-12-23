@@ -49,6 +49,29 @@ data class KilnInfiniteOptions<T, P>(
     val retryDelay: Double? = null,
 )
 
+/** Настройки `useQuery` значением: `UiQueryOptions<T>` API. Их строит и обычная функция логики. */
+data class KilnUiQueryOptions<T>(
+    val queryKey: List<Any?>,
+    val queryFn: suspend () -> T,
+    val staleTime: Double? = null,
+    val gcTime: Double? = null,
+    val enabled: Boolean? = null,
+    val retry: Double? = null,
+    val retryDelay: Double? = null,
+)
+
+data class KilnUiInfiniteQueryOptions<T, P>(
+    val queryKey: List<Any?>,
+    val initialPageParam: P,
+    val queryFn: suspend (P) -> T,
+    val getNextPageParam: (T, MutableList<T>, P, MutableList<P>) -> P?,
+    val staleTime: Double? = null,
+    val gcTime: Double? = null,
+    val enabled: Boolean? = null,
+    val retry: Double? = null,
+    val retryDelay: Double? = null,
+)
+
 data class KilnInfiniteData<T, P>(val pages: MutableList<T>, val pageParams: MutableList<P>)
 
 data class KilnQueryFilter(val queryKey: List<Any?>? = null, val exact: Boolean? = null)

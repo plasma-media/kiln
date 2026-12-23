@@ -36,6 +36,7 @@ export type LogicDiagnosticCode =
   | "KLOG0023"
   | "KLOG0024"
   | "KLOG0025"
+  | "KLOG0026"
   | "KFR0006";
 
 export interface LogicDiagnostic {
@@ -192,6 +193,14 @@ export interface LogicFunctionDecl {
   scopeId: number;
   body: LogicStmt[];
   span: Span;
+  /** KILN-32: свой хук — часть установки вызывающего компонента, без своей области перерисовки. */
+  composable?: boolean;
+  /** Хук ставит таймеры: они принадлежат вызвавшему компоненту. */
+  timers?: boolean;
+  /** Хук сам или через другие хуки вызывает `onCleanup`: вызвавшему компоненту нужен владелец. */
+  cleanup?: boolean;
+  /** Хук читает режим ТВ или класс окна. */
+  window?: boolean;
 }
 
 export interface LogicTopVarDecl {
@@ -438,6 +447,8 @@ export interface LogicModule {
   lineStarts: number[];
   /** Правки исходника компонент-лесс `.tsx`, который веб копирует как есть. */
   sourceEdits?: { start: number; end: number; text: string }[];
+  /** Модуль с хуками или значениями уровня модуля: веб печатает его из исходника в `dom/ui`. */
+  reactive?: boolean;
 }
 
 export interface LogicProjectIr {

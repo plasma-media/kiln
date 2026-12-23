@@ -117,7 +117,7 @@ export function Errored(props: {
 // === UI Queries, Translations, Routes, Diagnostics ===
 
 export interface UiQueryOptions<T> {
-  queryKey: readonly (string | number | boolean | null)[];
+  queryKey: readonly KilnQueryKeyPart[];
   queryFn: () => Promise<T>;
   staleTime?: number;
   gcTime?: number;
@@ -134,7 +134,7 @@ export interface UiQueryResult<T> {
   refetch(): void;
 }
 export interface UiInfiniteQueryOptions<T, P> {
-  queryKey: readonly (string | number | boolean | null)[];
+  queryKey: readonly KilnQueryKeyPart[];
   initialPageParam: P;
   queryFn: (pageParam: P) => Promise<T>;
   getNextPageParam: (lastPage: T, allPages: readonly T[], lastPageParam: P, allPageParams: readonly P[]) => P | null;
