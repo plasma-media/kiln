@@ -134,6 +134,12 @@ fun kilnIntToNumber(a: Int): Double = a.toDouble()
 
 fun kilnFormatNumber(n: Double): String = DoubleFormatter.toString(n)
 
+/** `a[i]`, где отсутствие проверяется: как в JS, элемента нет и при дробном индексе. */
+fun <T> kilnArrayGetOrNull(list: List<T>, index: Number): T? {
+    val at = index.toDouble()
+    return if (at >= 0 && at < list.size && at == kotlin.math.floor(at)) list[at.toInt()] else null
+}
+
 fun kilnConsoleLog(vararg parts: String) = println(parts.joinToString(" "))
 
 fun kilnConsoleError(vararg parts: String) = System.err.println(parts.joinToString(" "))

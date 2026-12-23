@@ -365,6 +365,8 @@ export type LogicExpr =
       object: LogicExpr;
       index: LogicExpr;
       optional: boolean;
+      /** Отсутствие элемента проверяется: читать без исключения. `condition` — само значение стоит условием. */
+      safe?: "value" | "condition";
       type: LogicType;
       span: Span;
     }

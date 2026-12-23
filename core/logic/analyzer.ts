@@ -881,6 +881,52 @@ function analyzeSingleModule(
     return lowerObjectParts(target, sources, call);
   }
 
+  /** Проверяет ли окружающий код, что элемента по индексу может не быть. */
+  function checkedIndexRead(read: ast.ElementAccessExpression, type: LogicType): "value" | "condition" | undefined {
+    let node: ast.Node = read;
+    while (ast.isParenthesizedExpression(node.parent) || ast.isNonNullExpression(node.parent) || ast.isAsExpression(node.parent)) node = node.parent;
+    const parent = node.parent;
+    const absent = (t: ast.Node): boolean =>
+      t.kind === ast.SyntaxKind.NullKeyword || (ast.isIdentifier(t) && t.text === "undefined");
+    if (ast.isBinaryExpression(parent)) {
+      const op = parent.operatorToken.kind;
+      const left = parent.left === node;
+      if (left && op >= ast.SyntaxKind.FirstAssignment && op <= ast.SyntaxKind.LastAssignment) return undefined;
+      if (left && op === ast.SyntaxKind.QuestionQuestionToken) return "value";
+      if ([ast.SyntaxKind.EqualsEqualsEqualsToken, ast.SyntaxKind.ExclamationEqualsEqualsToken,
+        ast.SyntaxKind.EqualsEqualsToken, ast.SyntaxKind.ExclamationEqualsToken].includes(op) &&
+        absent(left ? parent.right : parent.left)) return "value";
+    }
+    if ((ast.isPropertyAccessExpression(parent) || ast.isElementAccessExpression(parent) || ast.isCallExpression(parent)) &&
+        parent.expression === node && parent.questionDotToken) return "value";
+    const condition =
+      (ast.isIfStatement(parent) && parent.expression === node) ||
+      (ast.isWhileStatement(parent) && parent.expression === node) ||
+      (ast.isDoStatement(parent) && parent.expression === node) ||
+      (ast.isForStatement(parent) && parent.condition === node) ||
+      (ast.isConditionalExpression(parent) && parent.condition === node) ||
+      (ast.isPrefixUnaryExpression(parent) && parent.operator === ast.SyntaxKind.ExclamationToken) ||
+      (ast.isBinaryExpression(parent) && (parent.operatorToken.kind === ast.SyntaxKind.AmpersandAmpersandToken ||
+        parent.operatorToken.kind === ast.SyntaxKind.BarBarToken));
+    if (condition) return type.kind === "boolean" ? "condition" : "value";
+    if (type.kind === "nullable" || type.kind === "null") return "value";
+    // Объявленный тип с `undefined`: аннотация переменной или результата функции.
+    let declared: ast.TypeNode | undefined;
+    if (ast.isVariableDeclaration(parent) && parent.initializer === node) declared = parent.type;
+    if (ast.isReturnStatement(parent) || (ast.isArrowFunction(parent) && parent.body === node)) {
+      let fn: ast.Node | undefined = parent;
+      while (fn && !(ast.isArrowFunction(fn) || ast.isFunctionDeclaration(fn) || ast.isFunctionExpression(fn))) fn = fn.parent;
+      declared = (fn as ast.ArrowFunction | undefined)?.type;
+    }
+    if (!declared) return undefined;
+    const maybe = (t: ast.TypeNode): boolean => {
+      if (ast.isUnionTypeNode(t)) return t.types.some(maybe);
+      if (ast.isTypeReferenceNode(t) && ast.isIdentifier(t.typeName) && t.typeName.text === "Promise") return t.typeArguments?.some(maybe) ?? false;
+      return t.kind === ast.SyntaxKind.UndefinedKeyword || (ast.isLiteralTypeNode(t) && t.literal.kind === ast.SyntaxKind.NullKeyword);
+    };
+    return maybe(declared) ? "value" : undefined;
+  }
+
   function asyncFunctionArg(arg: ast.Expression): boolean {
     if ((ast.isArrowFunction(arg) || ast.isFunctionExpression(arg)) &&
         arg.modifiers?.some(m => m.kind === ast.SyntaxKind.AsyncKeyword)) return true;
@@ -3865,7 +3911,8 @@ function analyzeSingleModule(
       }
       const index = lowerExpr(arg);
       const type = resolveType(checker.getTypeAtLocation(expr), expr);
-      return { kind: "index", object, index, optional, type, span: spanOf(expr) };
+      const safe = checkedIndexRead(expr, type);
+      return { kind: "index", object, index, optional, ...(safe ? { safe } : {}), type, span: spanOf(expr) };
     }
 
     if (ast.isObjectLiteralExpression(expr)) return lowerObjectParts(expr, [], expr);

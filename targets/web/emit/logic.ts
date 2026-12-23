@@ -551,7 +551,7 @@ export function emitJsModule(
         const obj = emitExpr(e.object);
         const idx = emitExpr(e.index);
         const objBase = e.object.type.kind === "nullable" ? e.object.type.inner : e.object.type;
-        if (e.optional || objBase.kind === "dict") return `(${obj}${e.optional ? "?." : ""}[${idx}] ?? null)`;
+        if (e.optional || e.safe || objBase.kind === "dict") return `(${obj}${e.optional ? "?." : ""}[${idx}] ?? null)`;
         return `${obj}[${idx}]`;
       }
       case "objectLiteral": {

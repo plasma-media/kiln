@@ -1563,6 +1563,13 @@ export function emitKotlinModule(
         }
         const idx = emitExpr(e.index, { ...ctx, directAwait: false });
         const idxInt = e.index.type.kind === "int" ? idx : `(${idx}).toInt()`;
+        if (objBase.kind === "array" && (e.safe || e.optional)) {
+          // Дробный, отрицательный и NaN индекс — «нет элемента», а не округление.
+          const read = e.optional || e.object.type.kind === "nullable"
+            ? `${obj}?.let { __items -> kilnArrayGetOrNull(__items, ${idx}) }`
+            : `kilnArrayGetOrNull(${obj}, ${idx})`;
+          return e.safe === "condition" ? `(${read} == true)` : read;
+        }
         if (e.optional) return `${obj}?.getOrNull(${idxInt})`;
         return `${obj}[${idxInt}]`;
       }

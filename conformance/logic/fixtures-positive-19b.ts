@@ -278,4 +278,36 @@ const show = (r: Root): string => {
   const show = (d: Record<string, number>): string => Object.entries(d).map((e) => e[0] + "=" + String(e[1])).join(" ");
   return calls + "|" + show(a) + "|" + show(b) + "|" + show(c);`,
     "abc|first=0 a=1 k=3 b=1 last=9|z=1 c=1 k=3 first=0 a=1 b=1 last=9|first=5 a=1 k=3 b=1 last=9"),
+  ...([
+    ["number", "number", "[4, 5]", "4", "String(v)"],
+    ["string", "string", "[\"a\", \"b\"]", "\"none\"", "v"],
+    ["record", "R", "[{ n: 1 }, { n: 2 }]", "{ n: -9 }", "String(v.n)"],
+  ] as const).map(([name, type, items, other, show]) => body(`index_${name}`, `  const a: ${type}[] = ${items};
+  const at = (i: number): string => {
+    const v = a[i] ?? ${other};
+    let found = "n";
+    if (a[i] !== undefined) found = "y";
+    const same = a[i] === undefined ? "u" : "d";
+    const typed: ${type} | undefined = a[i];
+    const back = (): ${type} | undefined => { return a[i]; };
+    return [${show}, found, same, String(typed === undefined), String(back() === undefined)].join(":");
+  };
+  return [at(0), at(-1), at(a.length), at(0.5), at(NaN), at(1e9)].join(" ");`,
+    ((hit: string, miss: string) => [hit, ...Array(5).fill(`${miss}:n:u:true:true`)].join(" "))(
+      { number: "4", string: "a", record: "1" }[name] + ":y:d:false:false", { number: "4", string: "none", record: "-9" }[name]),
+    "type R = { n: number };\n")),
+  body("index_condition", `  const flags = [true, false];
+  const list = [{ n: 1 }];
+  const holes: (number | null)[] = [null, 2];
+  const lists: number[][] = [[1]];
+  const out: string[] = [];
+  for (const i of [0, 1, 2, -1, 0.5]) {
+    if (flags[i]) out.push("t");
+    out.push(!flags[i] ? "f" : "t");
+    out.push(flags[i] || i > 1 ? "o" : "-");
+    out.push(String(list[i]?.n ?? 0));
+    out.push(String(holes[i] ?? -5));
+    out.push(String(lists[i]?.[i] ?? -7));
+  }
+  return out.join("");`, "tto1-51f-02-7fo0-5-7f-0-5-7f-0-5-7"),
 ];
