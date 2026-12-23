@@ -34,6 +34,12 @@ node cli/bin/kiln.mjs build --config fixtures/basic/kiln.config.json --target co
 node cli/bin/kiln.mjs build --config fixtures/basic/kiln.config.json --target dom --out build/kiln/dom
 ```
 
+`kiln check --config <файл>` проверяет проект без записи: ядро выполняется один раз, затем `checkTarget` для каждой цели. Цели берутся из необязательного поля `targets` в `kiln.config.json` (список имён без дубликатов); по умолчанию — все цели реестра CLI. Диагностика содержит id цели, код возврата как у `build`: 1 при ошибках анализа или проверок цели.
+
+```sh
+node cli/bin/kiln.mjs check --config fixtures/basic/kiln.config.json
+```
+
 Каждый каталог вывода содержит `ir.json` и `manifest.json`. При импорте CSS-модулей обе цели получают `css-ir.json`, цель `dom` также получает CSS и карту исходников. [Формат CSS IR и темы](css.md). В manifest записываются версии форматов и CLI, цель, SHA-256 входов по путям относительно конфига и список выходов. Диапазоны IR используют полуоткрытые смещения UTF-16, пути указаны от `sourceRoot`. CLI печатает ошибки в формате `файл:строка:колонка: severity код: сообщение`, строка и колонка считаются с единицы. Компилятор формирует Kotlin в `compose/`, Solid TSX в `dom/` и точку входа веба `index.tsx`. Веб-плагин передаёт карты UI в Vite, Gradle добавляет позиции TSX к ошибкам сгенерированного Kotlin. [Диалект интерфейсов и карты](ui.md).
 
 Выделите отдельный каталог для каждого target. При следующей сборке CLI заменяет файлы из предыдущего manifest и сохраняет остальные файлы. Ошибка анализа или записи оставляет последнюю опубликованную сборку. CLI переносит подготовленный каталог под блокировкой и возвращает предыдущий каталог при ошибке переноса. Сторонний читатель может застать короткий интервал между двумя переименованиями. После принудительного завершения процесса проверьте соседний каталог `.<имя>.kiln-lock`. Если в нём остался `previous/`, он содержит предыдущий вывод.
@@ -44,7 +50,7 @@ node cli/bin/kiln.mjs build --config fixtures/basic/kiln.config.json --target do
 | --- | --- |
 | [parse](../../core/parse/index.ts) | Проект tsrs, статические импорты и re-export, типы props, JSX и диагностика |
 | [ir](../../core/ir/index.ts) | Версионированный формат и стабильная JSON-сериализация |
-| [cli](../../cli/src/index.ts) | Команда `kiln build`, manifest, эмиттеры UI и публикация |
+| [cli](../../cli/src/index.ts) | Команды `kiln build` и `kiln check`, manifest, публикация; цели — в `targets/` |
 | [gradle-plugin](../../targets/compose/gradle-plugin/build.gradle.kts) | `compileKiln<Variant>`, входы Gradle и регистрация Kotlin через AGP |
 | [vite-plugin](../../targets/web/vite-plugin/src/index.ts) | Prebuild, `virtual:kiln/screens` и пересборка в dev |
 | [compose runtime](../../targets/compose/runtime/ui/build.gradle.kts), [web runtime](../../targets/web/runtime/src/index.ts) | Привязки UI и экспорт версии рантайма |

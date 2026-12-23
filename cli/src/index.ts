@@ -8,6 +8,7 @@ import { analyze, apiTypeUrls, contains, finalizeDiagnostics, readConfig, relati
 import { compareText, serialize } from "@plasma-media/kiln-core/ir";
 import { cssSpecUrls } from "@plasma-media/kiln-core/style";
 import type { KilnTarget, TargetInput } from "@plasma-media/kiln-core/target";
+import { checkTarget } from "@plasma-media/kiln-core/target";
 import { compose } from "@plasma-media/kiln-target-compose";
 import { dom } from "@plasma-media/kiln-target-web";
 import cliPackage from "../package.json" with { type: "json" };
@@ -110,6 +111,31 @@ export function publish(out: string, outputs: ReadonlyMap<string, string>): void
     // A failed rollback leaves the previous tree available for recovery.
     if (!existsSync(join(lock, "previous"))) rmSync(lock, { recursive: true, force: true });
   }
+}
+
+/**
+ * `kiln check --config`: ядро один раз, затем `checkTarget` для каждой цели проекта.
+ * Ничего не пишет. Цели — поле `targets` конфига, по умолчанию все из реестра.
+ */
+export function check(options: { config: string }): { diagnostics: Diagnostic[] } {
+  const { ir, diagnostics, css, cssSources, translations, routes, logic, logicSources, ui, cssChecks } =
+    analyze(options.config, [...apiTypeUrls, ...cliTypeUrls]);
+  if (diagnostics.some(diagnostic => diagnostic.level === "error")) return { diagnostics };
+  const config = readConfig(options.config);
+  const names = config.targets ?? Object.keys(targets);
+  const input: TargetInput = {
+    ir, css, cssSources, views: ui ?? [], logic, logicSources, translations, routes,
+    contractsPackage: config.contractsPackage, cssChecks,
+  };
+  const merged = finalizeDiagnostics([
+    ...diagnostics,
+    ...names.flatMap(name => {
+      const target = targets[name];
+      if (!target) throw new Error(`Unknown target "${name}" in kiln.config.json.`);
+      return checkTarget(target, input);
+    }),
+  ]);
+  return { diagnostics: merged };
 }
 
 export function build(options: BuildOptions): { diagnostics: Diagnostic[]; manifest?: Manifest } {
