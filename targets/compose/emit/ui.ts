@@ -38,7 +38,7 @@ import {
   type ParentLayoutContext,
 } from "./styles/layout.ts";
 import {
-  ElementRules,
+  ElementRules, paintsAbove,
   StyleVariants,
   booleanExpression,
   decisionAxes,
@@ -219,12 +219,67 @@ export function whereOf(styles: ModuleStyles, node: UiNode): string {
   return `${styles.file}:${Math.max(1, styles.lineStarts.filter(line => line <= start).length)}`;
 }
 
+const raisedTags = new WeakSet<Tag>();
+
+/**
+ * Marks the elements which CSS draws above a later sibling and which the order of composition would
+ * draw below it: positioned ones and stacking contexts followed by plain ones.
+ */
+function markRaised(modules: UiModule[], css: CssIr | undefined): void {
+  const sheets = new Map(modules.map(module => [module.file, moduleStyles(module, css)]));
+  const components = new Map<string, { styles: ModuleStyles; body: UiNode }>(modules.flatMap(module =>
+    module.components.map(component => [`${module.file}::${component.name}`,
+      { styles: sheets.get(module.file)!, body: component.body }] as [string, { styles: ModuleStyles; body: UiNode }])));
+  interface Item { tags: Tag[]; above: boolean; plain: boolean }
+  /** The elements a node puts into its parent, in the order of the document. */
+  const items = (node: UiNode, styles: ModuleStyles, visited: Set<string>): Item[] => {
+    if (node.kind === "fragment") return node.children.flatMap(child => items(child, styles, visited));
+    if (node.kind === "conditional") return [node.yes, node.no].flatMap(child => items(child, styles, visited));
+    if (node.kind === "callback") return items(node.body, styles, visited);
+    if (node.kind !== "tag") return [];
+    if (node.category === "flow") {
+      const fallback = node.attributes.fallback;
+      return [...node.children, ...(fallback?.kind === "node" ? [fallback.node] : [])]
+        .flatMap(child => items(child, styles, visited));
+    }
+    if (node.category === "component") {
+      const key = `${node.componentFile}::${node.name}`;
+      const found = components.get(key);
+      return found && !visited.has(key) ? items(found.body, found.styles, new Set([...visited, key])) : [];
+    }
+    const variants = rulesOf(styles, node).variants(whereOf(styles, node));
+    const above = variants.any(s => !s.isHidden && paintsAbove(s) && !s.zIndex);
+    const plain = variants.any(s => !s.isHidden && !paintsAbove(s) && !s.zIndex);
+    return [{ tags: [node], above, plain }];
+  };
+  const walk = (node: UiNode, styles: ModuleStyles): void => {
+    if (node.kind === "fragment") node.children.forEach(child => walk(child, styles));
+    else if (node.kind === "conditional") [node.yes, node.no].forEach(child => walk(child, styles));
+    else if (node.kind === "callback") walk(node.body, styles);
+    else if (node.kind === "tag") {
+      if (node.category !== "flow") {
+        const list = node.children.flatMap(child => items(child, styles, new Set()));
+        let plainLater = false;
+        for (let i = list.length - 1; i >= 0; i--) {
+          if (list[i].above && plainLater) for (const tag of list[i].tags) raisedTags.add(tag);
+          plainLater ||= list[i].plain;
+        }
+      }
+      node.children.forEach(child => walk(child, styles));
+      for (const value of Object.values(node.attributes)) if (value.kind === "node") walk(value.node, styles);
+    }
+  };
+  for (const module of modules) for (const component of module.components) walk(component.body, sheets.get(module.file)!);
+}
+
 export function rulesOf(styles: ModuleStyles, node: Tag): ElementRules {
   const cls = collectClassScoped(node.attributes.class, styles.css);
   // Only imported sheets can match, so the cascade need not look at the rest of the project.
-  return new ElementRules(styles.css && { ...styles.css, modules: styles.ownSheets }, styles.ownSheets, node.name,
+  const rules = new ElementRules(styles.css && { ...styles.css, modules: styles.ownSheets }, styles.ownSheets, node.name,
     `${styles.file}:${node.span?.start}`,
     cls.baseScoped, cls.conditionals, node.attributes.disabled ? [] : ["disabled"]);
+  rules.raised = raisedTags.has(node);
+  return rules;
 }
 
 /** Properties of a component root which the caller turns into modifiers of its own layout scope. */
@@ -263,6 +318,7 @@ const componentMetaMaps = new WeakMap<UiModule[], Map<string, ComponentRootMeta>
 function buildComponentMetaMap(modules: UiModule[], css: CssIr | undefined): Map<string, ComponentRootMeta> {
   const cached = componentMetaMaps.get(modules);
   if (cached) return cached;
+  markRaised(modules, css);
   const map = new Map<string, ComponentRootMeta>();
   for (const mod of modules) {
     const styles = moduleStyles(mod, css);
@@ -2340,7 +2396,7 @@ export function emitComposeUi(
       };
       const coverRole = cover.roles.get(node);
       if (coverRole?.kind === "scrim") boxMod += `.kilnBakedScrim(${coverNames.get(coverRole.group)})`;
-      for (let group = 0; group < 7; group++) {
+      for (let group = 0; group < 6; group++) {
         // A plain fill under a picture which covers it is not drawn.
         boxMod += group === 2 && coverRole?.kind === "wrapper"
           ? part(s => !s.backgrounds.length && !s.dyn?.["background-color"] && s.backgroundColor?.alpha

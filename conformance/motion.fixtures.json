@@ -12,5 +12,9 @@
   {"name":"rail-reduced-motion","property":"width","from":"72px","to":"240px","duration":220,"delay":40,"reduced":true,"times":[0,55,110,165,220]},
   {"name":"hero-keyframes","kind":"keyframes","property":"opacity","from":"0.6","frames":{"0":"0","0.5":"0.6","1":"1"},"duration":200,"fill":"both","times":[0,50,100,150,200]},
   {"name":"poster-keyframes-alternate","kind":"keyframes","property":"width","from":"112px","frames":{"1":"299px"},"duration":200,"iterations":2,"direction":"alternate","fill":"both","times":[0,50,100,150,200,250,300,350,400]},
-  {"name":"rail-keyframes-backwards","kind":"keyframes","property":"width","from":"72px","frames":{"0":"200px","1":"240px"},"duration":200,"delay":40,"fill":"backwards","times":[0,40,90,140,190,240]}
+  {"name":"rail-keyframes-backwards","kind":"keyframes","property":"width","from":"72px","frames":{"0":"200px","1":"240px"},"duration":200,"delay":40,"fill":"backwards","times":[0,40,90,140,190,240]},
+  {"name":"keyframes-reverse","kind":"keyframes","property":"width","from":"72px","frames":{"0":"100px","1":"200px"},"duration":200,"direction":"reverse","fill":"none","times":[0,50,150,250]},
+  {"name":"keyframes-alternate-reverse","kind":"keyframes","property":"width","from":"72px","frames":{"0":"100px","1":"200px"},"duration":200,"iterations":2,"direction":"alternate-reverse","fill":"both","times":[0,50,150,250,350,450]},
+  {"name":"keyframes-forwards","kind":"keyframes","property":"width","from":"72px","frames":{"0":"100px","1":"200px"},"duration":200,"direction":"normal","fill":"forwards","delay":40,"times":[0,40,140,300]},
+  {"name":"keyframes-ease","kind":"keyframes","property":"width","from":"72px","frames":{"0":"100px","1":"200px"},"duration":200,"easing":"ease","fill":"none","times":[0,50,100,150,250]}
 ]

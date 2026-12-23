@@ -149,7 +149,7 @@ internal fun Ui_Controls(label: () -> String, image: () -> String, modifier: Mod
                 val __kiln_e_11 = count()
                 if (kilnUiTruthy(__kiln_e_11)) {
                     key(kilnUiIdentity(__kiln_e_11)) {
-                        KilnFlex(modifier = Modifier.matchParentSize(), style = __kiln_flexStyle_1) {
+                        KilnFlex(modifier = Modifier.matchParentSize().zIndex(0.001f), style = __kiln_flexStyle_1) {
                             val __kiln_e_12 = __kiln_prop_image()
                             val __kiln_e_13 = __kiln_prop_label()
                             KilnImageContent(src = __kiln_e_12, alt = __kiln_e_13, contentScale = ContentScale.Fit, modifier = Modifier)

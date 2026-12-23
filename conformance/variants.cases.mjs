@@ -5,6 +5,8 @@
 // follow the `on` prop, which the steps switch while the screen is running. Motion lasts seconds, so
 // that one 16 ms frame of offset between the targets stays inside the tolerances.
 
+import { answerCases } from "./css-answers.cases.mjs";
+
 const box = (id, classes, extra = {}) => ({ tag: "Box", id, classes: [classes].flat(), ...extra });
 const text = (id, classes, extra = {}) => ({ tag: "Text", id, classes: [classes].flat(), ...extra });
 const button = (id, classes, extra = {}) => ({ tag: "Button", id, classes: [classes].flat(), ...extra });
@@ -857,4 +859,5 @@ export const cases = [
     steps: still,
     probes: [],
   },
+  ...answerCases,
 ];

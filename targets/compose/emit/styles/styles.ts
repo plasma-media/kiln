@@ -422,7 +422,8 @@ function parseFilters(raw: string | undefined): { kind: "brightness" | "saturate
     if (open <= 0 || close <= open) continue;
     const name = fn.slice(0, open).trim().toLowerCase();
     const arg = fn.slice(open + 1, close).trim();
-    const amount = arg.endsWith("%") ? (Number.parseFloat(arg.slice(0, -1)) || 100) / 100 : (Number.parseFloat(arg) || 1);
+    const given = arg.endsWith("%") ? Number.parseFloat(arg.slice(0, -1)) / 100 : Number.parseFloat(arg);
+    const amount = Number.isNaN(given) ? 1 : given;
     if (name === "brightness" || name === "saturate") out.push({ kind: name, amount });
   }
   return out;
