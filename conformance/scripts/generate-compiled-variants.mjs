@@ -40,8 +40,8 @@ function source(testCase) {
   const place = node => {
     if (node.component) {
       const component = `Part${components.length}`;
-      components.push(`function ${component}(props: { on: boolean }) {\n  return ${element(node)};\n}`);
-      return `<${component} on={props.on} />`;
+      components.push(`function ${component}(props: { on: boolean; word: string }) {\n  return ${element(node)};\n}`);
+      return `<${component} on={props.on} word={props.word} />`;
     }
     return node.leaveWhenOn ? `<Show when={!props.on}>${element(node)}</Show>` : element(node);
   };

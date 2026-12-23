@@ -8,6 +8,1013 @@
   "#00ff00"
  ],
  "cases": {
+  "inherit-container-text": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "page": [
+       0,
+       0,
+       320,
+       200
+      ],
+      "c": [
+       0,
+       0,
+       133,
+       124
+      ],
+      "t1": [
+       0,
+       0,
+       133,
+       48
+      ],
+      "in": [
+       0,
+       48,
+       133,
+       48
+      ],
+      "t2": [
+       0,
+       48,
+       133,
+       48
+      ],
+      "t3": [
+       0,
+       96,
+       85,
+       28
+      ]
+     },
+     "hidden": [],
+     "points": [],
+     "pixels": [],
+     "regions": [
+      [
+       0,
+       0,
+       133,
+       48
+      ],
+      [
+       0,
+       48,
+       133,
+       48
+      ],
+      [
+       0,
+       96,
+       85,
+       28
+      ]
+     ],
+     "inks": [
+      [
+       false,
+       false,
+       false,
+       true,
+       false
+      ],
+      [
+       false,
+       false,
+       false,
+       true,
+       false
+      ],
+      [
+       false,
+       true,
+       false,
+       false,
+       false
+      ]
+     ]
+    },
+    {
+     "step": {
+      "width": 960,
+      "on": true
+     },
+     "rects": {
+      "page": [
+       0,
+       0,
+       320,
+       200
+      ],
+      "c": [
+       0,
+       0,
+       168,
+       156
+      ],
+      "t1": [
+       0,
+       0,
+       168,
+       64
+      ],
+      "in": [
+       0,
+       64,
+       168,
+       64
+      ],
+      "t2": [
+       0,
+       64,
+       168,
+       64
+      ],
+      "t3": [
+       0,
+       128,
+       85,
+       28
+      ]
+     },
+     "hidden": [],
+     "points": [],
+     "pixels": [],
+     "regions": [
+      [
+       0,
+       0,
+       168,
+       64
+      ],
+      [
+       0,
+       64,
+       168,
+       64
+      ],
+      [
+       0,
+       128,
+       85,
+       28
+      ]
+     ],
+     "inks": [
+      [
+       false,
+       false,
+       false,
+       false,
+       true
+      ],
+      [
+       false,
+       false,
+       false,
+       false,
+       true
+      ],
+      [
+       false,
+       true,
+       false,
+       false,
+       false
+      ]
+     ]
+    },
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "page": [
+       0,
+       0,
+       320,
+       200
+      ],
+      "c": [
+       0,
+       0,
+       133,
+       124
+      ],
+      "t1": [
+       0,
+       0,
+       133,
+       48
+      ],
+      "in": [
+       0,
+       48,
+       133,
+       48
+      ],
+      "t2": [
+       0,
+       48,
+       133,
+       48
+      ],
+      "t3": [
+       0,
+       96,
+       85,
+       28
+      ]
+     },
+     "hidden": [],
+     "points": [],
+     "pixels": [],
+     "regions": [
+      [
+       0,
+       0,
+       133,
+       48
+      ],
+      [
+       0,
+       48,
+       133,
+       48
+      ],
+      [
+       0,
+       96,
+       85,
+       28
+      ]
+     ],
+     "inks": [
+      [
+       false,
+       false,
+       false,
+       true,
+       false
+      ],
+      [
+       false,
+       false,
+       false,
+       true,
+       false
+      ],
+      [
+       false,
+       true,
+       false,
+       false,
+       false
+      ]
+     ]
+    }
+   ]
+  },
+  "inherit-relative-units": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "page": [
+       0,
+       0,
+       320,
+       200
+      ],
+      "c": [
+       0,
+       0,
+       96,
+       182
+      ],
+      "a": [
+       0,
+       0,
+       96,
+       45
+      ],
+      "b": [
+       0,
+       45,
+       96,
+       45
+      ],
+      "r": [
+       0,
+       90,
+       80,
+       32
+      ],
+      "o": [
+       0,
+       122,
+       56,
+       60
+      ],
+      "e": [
+       0,
+       182,
+       96,
+       40
+      ],
+      "d": [
+       0,
+       182,
+       96,
+       40
+      ],
+      "f": [
+       0,
+       182,
+       96,
+       40
+      ]
+     },
+     "hidden": [],
+     "points": [],
+     "pixels": [],
+     "regions": [],
+     "inks": []
+    }
+   ]
+  },
+  "inherit-white-space-and-case": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "page": [
+       0,
+       0,
+       320,
+       200
+      ],
+      "c": [
+       0,
+       0,
+       90,
+       60
+      ],
+      "a": [
+       0,
+       0,
+       90,
+       20
+      ],
+      "b": [
+       0,
+       20,
+       90,
+       40
+      ],
+      "n": [
+       0,
+       60,
+       90,
+       40
+      ],
+      "p": [
+       0,
+       60,
+       90,
+       40
+      ]
+     },
+     "hidden": [],
+     "points": [],
+     "pixels": [],
+     "regions": [],
+     "inks": []
+    }
+   ]
+  },
+  "line-height-below-font": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "page": [
+       0,
+       0,
+       320,
+       200
+      ],
+      "a": [
+       0,
+       0,
+       42,
+       24
+      ],
+      "b": [
+       0,
+       24,
+       26,
+       20
+      ],
+      "c": [
+       0,
+       44,
+       42,
+       24
+      ]
+     },
+     "hidden": [],
+     "points": [],
+     "pixels": [],
+     "regions": [],
+     "inks": []
+    }
+   ]
+  },
+  "inherit-text-align": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "page": [
+       0,
+       0,
+       320,
+       200
+      ],
+      "c": [
+       0,
+       0,
+       200,
+       40
+      ],
+      "a": [
+       0,
+       0,
+       200,
+       20
+      ],
+      "b": [
+       0,
+       20,
+       200,
+       20
+      ]
+     },
+     "hidden": [],
+     "points": [],
+     "pixels": [],
+     "regions": [
+      [
+       0,
+       0,
+       60,
+       20
+      ],
+      [
+       70,
+       0,
+       60,
+       20
+      ],
+      [
+       140,
+       0,
+       60,
+       20
+      ],
+      [
+       0,
+       20,
+       60,
+       20
+      ]
+     ],
+     "inks": [
+      [
+       true,
+       false,
+       false,
+       false,
+       false
+      ],
+      [
+       true,
+       false,
+       false,
+       false,
+       false
+      ],
+      [
+       true,
+       false,
+       false,
+       true,
+       false
+      ],
+      [
+       true,
+       false,
+       false,
+       true,
+       false
+      ]
+     ]
+    },
+    {
+     "step": {
+      "width": 960,
+      "on": true
+     },
+     "rects": {
+      "page": [
+       0,
+       0,
+       320,
+       200
+      ],
+      "c": [
+       0,
+       0,
+       200,
+       40
+      ],
+      "a": [
+       0,
+       0,
+       200,
+       20
+      ],
+      "b": [
+       0,
+       20,
+       200,
+       20
+      ]
+     },
+     "hidden": [],
+     "points": [],
+     "pixels": [],
+     "regions": [
+      [
+       0,
+       0,
+       60,
+       20
+      ],
+      [
+       70,
+       0,
+       60,
+       20
+      ],
+      [
+       140,
+       0,
+       60,
+       20
+      ],
+      [
+       0,
+       20,
+       60,
+       20
+      ]
+     ],
+     "inks": [
+      [
+       true,
+       false,
+       false,
+       false,
+       false
+      ],
+      [
+       true,
+       false,
+       false,
+       true,
+       false
+      ],
+      [
+       true,
+       false,
+       false,
+       false,
+       false
+      ],
+      [
+       true,
+       false,
+       false,
+       true,
+       false
+      ]
+     ]
+    },
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "page": [
+       0,
+       0,
+       320,
+       200
+      ],
+      "c": [
+       0,
+       0,
+       200,
+       40
+      ],
+      "a": [
+       0,
+       0,
+       200,
+       20
+      ],
+      "b": [
+       0,
+       20,
+       200,
+       20
+      ]
+     },
+     "hidden": [],
+     "points": [],
+     "pixels": [],
+     "regions": [
+      [
+       0,
+       0,
+       60,
+       20
+      ],
+      [
+       70,
+       0,
+       60,
+       20
+      ],
+      [
+       140,
+       0,
+       60,
+       20
+      ],
+      [
+       0,
+       20,
+       60,
+       20
+      ]
+     ],
+     "inks": [
+      [
+       true,
+       false,
+       false,
+       false,
+       false
+      ],
+      [
+       true,
+       false,
+       false,
+       false,
+       false
+      ],
+      [
+       true,
+       false,
+       false,
+       true,
+       false
+      ],
+      [
+       true,
+       false,
+       false,
+       true,
+       false
+      ]
+     ]
+    }
+   ]
+  },
+  "inherit-button-and-list": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "page": [
+       0,
+       0,
+       320,
+       200
+      ],
+      "c": [
+       0,
+       0,
+       200,
+       69
+      ],
+      "b": [
+       0,
+       0,
+       106,
+       29
+      ],
+      "t": [
+       0,
+       0,
+       106,
+       29
+      ],
+      "l": [
+       0,
+       29,
+       200,
+       40
+      ],
+      "i0": [
+       0,
+       29,
+       120,
+       40
+      ],
+      "u": [
+       0,
+       29,
+       106,
+       40
+      ]
+     },
+     "hidden": [],
+     "points": [],
+     "pixels": [],
+     "regions": [
+      [
+       0,
+       0,
+       106,
+       29
+      ],
+      [
+       0,
+       29,
+       106,
+       40
+      ]
+     ],
+     "inks": [
+      [
+       true,
+       false,
+       false,
+       true,
+       false
+      ],
+      [
+       true,
+       false,
+       false,
+       true,
+       false
+      ]
+     ]
+    }
+   ]
+  },
+  "inherit-visibility": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "page": [
+       0,
+       0,
+       320,
+       200
+      ],
+      "c": [
+       0,
+       0,
+       40,
+       68
+      ],
+      "t": [
+       0,
+       0,
+       16,
+       20
+      ],
+      "x": [
+       0,
+       28,
+       40,
+       40
+      ]
+     },
+     "hidden": [],
+     "points": [
+      [
+       5,
+       33
+      ]
+     ],
+     "pixels": [
+      [
+       0,
+       255,
+       0
+      ]
+     ],
+     "regions": [
+      [
+       0,
+       0,
+       16,
+       20
+      ]
+     ],
+     "inks": [
+      [
+       true,
+       false,
+       false,
+       true,
+       false
+      ]
+     ]
+    },
+    {
+     "step": {
+      "width": 960,
+      "on": true
+     },
+     "rects": {
+      "page": [
+       0,
+       0,
+       320,
+       200
+      ],
+      "c": [
+       0,
+       0,
+       40,
+       68
+      ],
+      "t": [
+       0,
+       0,
+       16,
+       20
+      ],
+      "x": [
+       0,
+       28,
+       40,
+       40
+      ]
+     },
+     "hidden": [],
+     "points": [
+      [
+       5,
+       33
+      ]
+     ],
+     "pixels": [
+      [
+       255,
+       255,
+       255
+      ]
+     ],
+     "regions": [
+      [
+       0,
+       0,
+       16,
+       20
+      ]
+     ],
+     "inks": [
+      [
+       true,
+       false,
+       false,
+       false,
+       false
+      ]
+     ]
+    },
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "page": [
+       0,
+       0,
+       320,
+       200
+      ],
+      "c": [
+       0,
+       0,
+       40,
+       68
+      ],
+      "t": [
+       0,
+       0,
+       16,
+       20
+      ],
+      "x": [
+       0,
+       28,
+       40,
+       40
+      ]
+     },
+     "hidden": [],
+     "points": [
+      [
+       5,
+       33
+      ]
+     ],
+     "pixels": [
+      [
+       0,
+       255,
+       0
+      ]
+     ],
+     "regions": [
+      [
+       0,
+       0,
+       16,
+       20
+      ]
+     ],
+     "inks": [
+      [
+       true,
+       false,
+       false,
+       true,
+       false
+      ]
+     ]
+    }
+   ]
+  },
   "overflow-column-in-row-start": {
    "originsOnly": [],
    "skipRects": [],

@@ -11,8 +11,10 @@ import {
   ktDp,
     ktFloat,
   ktLenDp,
+  ktLineBreak,
   ktTextStyle,
   parseLength,
+  textBits,
   resolveDeclarations,
   type ParsedLength,
   type ResolvedElementStyle,
@@ -882,6 +884,14 @@ export function emitComposeUi(
 
   const styles = moduleStyles(module, css);
   const { ownSheets, keyframes } = styles;
+  /** Whether any stylesheet of the project names the property, so an element may inherit a value. */
+  const declaredAnywhere = (property: string) =>
+    Boolean(css?.modules.some(sheet => sheet.rules.some(rule => property in rule.declarations)));
+  const inheritsWhiteSpace = declaredAnywhere("white-space");
+  const inheritsTransform = declaredAnywhere("text-transform");
+  const inheritsTextAlign = declaredAnywhere("text-align");
+  /** A line box lower than the font needs its height corrected. */
+  const hasLineHeight = declaredAnywhere("line-height");
   const compMeta = buildComponentMetaMap(modules, css);
   /** Kotlin booleans of `@media` conditions in the component being emitted, by axis id. */
   let mediaKt = new Map<string, string>();
@@ -1371,6 +1381,71 @@ export function emitComposeUi(
       };
     }
 
+    /** A text without an element of its own: everything about it is inherited. */
+    function lineBox(modifier: string, args: string[], indent: string): [string, string[]] {
+      if (!hasLineHeight) return [modifier, args];
+      const style = next("__kiln_ts_");
+      line(indent, `val ${style} = ${args[0].slice("style = ".length)}`);
+      return [`${modifier}.kilnLineBox(${style})`, [`style = ${style}`, ...args.slice(1)]];
+    }
+
+    function looseText(value: string): string {
+      const args = [`text = ${textExpr(value, null)}`,
+        "style = kilnMergeTextStyle(TextStyle(platformStyle = KilnDefaultPlatformTextStyle))"];
+      if (inheritsWhiteSpace) args.push("softWrap = !LocalKilnTextStyle.current.nowrap",
+        "maxLines = if (LocalKilnTextStyle.current.nowrap) 1 else Int.MAX_VALUE");
+      return `BasicText(${args.join(", ")})`;
+    }
+
+    /** CSS white space processing and `text-transform`, own or inherited. */
+    function textExpr(raw: string, s: ResolvedElementStyle | null): string {
+      const whiteSpace = s?.raw["white-space"] !== undefined;
+      const transform = s?.raw["text-transform"] !== undefined;
+      const preLine = whiteSpace ? String(s!.text.preLine) : inheritsWhiteSpace ? "null" : "false";
+      const uppercase = transform ? String(s!.text.uppercase) : inheritsTransform ? "null" : "false";
+      if (preLine === "null" || uppercase === "null") return `kilnText(${raw}, preLine = ${preLine}, uppercase = ${uppercase})`;
+      // A literal which CSS leaves as it is needs no work when the screen runs.
+      if (preLine === "false" && uppercase === "false" && /^"(?:[^"\\$\s]+(?: [^"\\$\s]+)*)?"$/.test(raw)) return raw;
+      return `kilnCollapseWhitespace(${raw}, preLine = ${preLine}, uppercase = ${uppercase})`;
+    }
+
+    /** `name = value` of every inherited property the element declares for its descendants. */
+    function inheritArgs(variants: StyleVariants, tag: string): string[] {
+      const out: string[] = [];
+      const add = (name: string, value: (s: ResolvedElementStyle) => string | null) => {
+        if (variants.all().some(s => value(s) !== null)) out.push(`${name} = ${variants.expr(s => value(s) ?? "null")}`);
+      };
+      const on = (bit: number, value: (s: ResolvedElementStyle) => string | null) =>
+        (s: ResolvedElementStyle) => s.text.declared & bit ? value(s) : null;
+      const float = (value: number | null) => value === null ? null : ktFloat(value);
+      const named = (property: string, value: (s: ResolvedElementStyle) => string) =>
+        (s: ResolvedElementStyle) => s.raw[property] === undefined ? null : value(s);
+      add("color", on(textBits.color, s => s.dyn?.color ?? s.text.colorKt));
+      add("fontSizeSp", on(textBits.size, s => s.text.fontSizeEm === null ? s.dyn?.["font-size"] ?? ktFloat(s.text.fontSizeSp) : null));
+      add("fontSizeEm", on(textBits.size, s => float(s.text.fontSizeEm)));
+      add("fontWeight", on(textBits.weight, s => String(s.text.fontWeight)));
+      add("italic", on(textBits.italic, s => String(s.text.italic)));
+      add("lineHeightSp", on(textBits.lineHeight, s => s.text.lineHeightFactor === null
+        ? s.dyn?.["line-height"] ?? float(s.text.lineHeightSp) : null));
+      add("lineHeightFactor", on(textBits.lineHeight, s => float(s.text.lineHeightFactor)));
+      add("lineHeightEm", on(textBits.lineHeight, s => s.text.lineHeightFactor === null ? float(s.text.lineHeightEm) : null));
+      add("lineHeightNormal", on(textBits.lineHeight, s => s.raw["line-height"] === "normal" ? "true" : null));
+      add("letterSpacingSp", on(textBits.letterSpacing, s => s.text.letterSpacingEm === null
+        ? s.dyn?.["letter-spacing"] ?? ktFloat(s.text.letterSpacingSp) : null));
+      add("letterSpacingEm", on(textBits.letterSpacing, s => float(s.text.letterSpacingEm)));
+      add("textAlign", on(textBits.textAlign, s => s.text.textAlignKt));
+      // The Kiln reset of the web starts a button at the left again.
+      if (tag === "Button" && inheritsTextAlign && !out.some(arg => arg.startsWith("textAlign"))) out.push("textAlign = TextAlign.Start");
+      add("tabular", on(textBits.tabular, s => String(s.text.tabular)));
+      add("lineBreak", on(textBits.lineBreak, s => ktLineBreak(s.text) ?? "LineBreak.Simple"));
+      add("underline", on(textBits.underline, () => "true"));
+      add("preLine", named("white-space", s => String(s.text.preLine)));
+      add("nowrap", named("white-space", s => String(s.text.nowrap)));
+      add("uppercase", named("text-transform", s => String(s.text.uppercase)));
+      add("hidden", named("visibility", s => String(s.visibilityHidden)));
+      return out;
+    }
+
     function emitTextValueExpr(children: UiNode[], indent: string): string {
       const flat = flattenChildren(children);
       if (flat.length === 0) return '""';
@@ -1425,7 +1500,7 @@ export function emitComposeUi(
       if (node.kind === "value") {
         const expr = evalExpr(node.expression, indent);
         const textVal = `kilnTextValue(${expr})`;
-        line(indent, `if (${textVal}.isNotEmpty()) BasicText(text = ${textVal}, style = kilnMergeTextStyle(TextStyle(platformStyle = KilnDefaultPlatformTextStyle), explicitColor = false, explicitSize = false))`, node.span);
+        line(indent, `if (${textVal}.isNotEmpty()) ${looseText(textVal)}`, node.span);
         return;
       }
       if (node.kind === "callback") {
@@ -1692,7 +1767,7 @@ export function emitComposeUi(
         if (attr?.kind === "node") emitNode(attr.node, pad, parentCtx);
         else if (attr?.kind === "value") {
           const e = evalExpr(attr.expression, pad);
-          line(pad, `BasicText(text = kilnTextValue(${e}), style = kilnMergeTextStyle(TextStyle(platformStyle = KilnDefaultPlatformTextStyle), explicitColor = false, explicitSize = false))`);
+          line(pad, looseText(`kilnTextValue(${e})`));
         }
       };
       const emitBody = (children: UiNode[], values: string[], pad: string) => {
@@ -2275,8 +2350,16 @@ export function emitComposeUi(
       const padSuffix = isVirtualList ? "" : part(padGroup);
       const paddedMod = `${boxMod}${padSuffix}`;
 
-      // Wrapper for RTL direction
+      // Inherited properties reach the texts inside through a composition local, also across
+      // components, slots and lists; a new value recomposes only those which read it.
       let bodyIndent = indent;
+      const inheritedArgs = node.name === "Text" || node.name === "Input" ? [] : inheritArgs(variants, node.name);
+      if (inheritedArgs.length) {
+        line(bodyIndent, `CompositionLocalProvider(LocalKilnTextStyle provides kilnInherit(${inheritedArgs.join(", ")})) {`);
+        bodyIndent += "    ";
+      }
+
+      // Wrapper for RTL direction
       const directional = variants.any(s => s.layoutDirection !== null);
       if (directional) {
         const direction = variants.expr(s => s.layoutDirection === null ? "LocalLayoutDirection.current"
@@ -2289,8 +2372,10 @@ export function emitComposeUi(
       /** Arguments of one text style: constants are hoisted, animated values are copied over them. */
       const textArgs = () => {
         const constant = arg(s => hoist("text", ktTextStyle(s.text)));
-        let style = `kilnMergeTextStyle(${constant}, explicitColor = ${arg(s => String(s.text.hasExplicitColor))}, ` +
-          `explicitSize = ${arg(s => String(s.text.hasExplicitFontSize))})`;
+        const relative = [["sizeEm", "fontSizeEm"], ["lineHeightEm", "lineHeightEm"], ["letterSpacingEm", "letterSpacingEm"]] as const;
+        let style = `kilnMergeTextStyle(${[constant, `declared = ${arg(s => String(s.text.declared))}`,
+          ...relative.flatMap(([name, field]) => variants.all().every(s => s.text[field] === null) ? []
+            : [`${name} = ${arg(s => s.text[field] === null ? "null" : ktFloat(s.text[field]!))}`])].join(", ")})`;
         const overrides = [["font-size", "fontSize"], ["line-height", "lineHeight"], ["letter-spacing", "letterSpacing"]]
           .flatMap(([property, field]) => variants.styleAt(0).dyn?.[property]
             ? [`${field} = (${variants.styleAt(0).dyn![property]}).sp`] : []);
@@ -2309,15 +2394,16 @@ export function emitComposeUi(
         emitVirtualList(node, variants, bodyIndent, boxMod, (s, w) => layoutOf(s, w).ctx);
       } else if (node.name === "Text") {
         const rawText = emitTextValueExpr(node.children, bodyIndent);
-        const textVal = arg(s => s.text.needsWhitespaceCollapse
-          ? `kilnCollapseWhitespace(${rawText}, preLine = ${s.text.preLine}, uppercase = ${s.text.uppercase})`
-          : rawText);
+        const textVal = arg(s => textExpr(rawText, s));
+        const ownSpace = (s: ResolvedElementStyle) => !inheritsWhiteSpace || s.raw["white-space"] !== undefined;
+        const [modifier, styled] = lineBox(paddedMod, textArgs(), bodyIndent);
         const args: string[] = [
           `text = ${textVal}`,
-          `modifier = ${paddedMod}`,
-          ...textArgs(),
-          ...optional("softWrap", s => s.text.nowrap ? "false" : null, "true"),
-          ...optional("maxLines", s => s.text.nowrap ? "1" : s.text.maxLines === null ? null : String(s.text.maxLines), "Int.MAX_VALUE"),
+          `modifier = ${modifier}`,
+          ...styled,
+          ...optional("softWrap", s => !ownSpace(s) ? "!LocalKilnTextStyle.current.nowrap" : s.text.nowrap ? "false" : null, "true"),
+          ...optional("maxLines", s => ownSpace(s) && s.text.nowrap ? "1" : s.text.maxLines !== null ? String(s.text.maxLines)
+            : ownSpace(s) ? null : "if (LocalKilnTextStyle.current.nowrap) 1 else Int.MAX_VALUE", "Int.MAX_VALUE"),
           ...optional("overflow", s => s.text.ellipsis ? "TextOverflow.Ellipsis" : s.text.clip ? "TextOverflow.Clip" : null,
             "TextOverflow.Visible"),
         ];
@@ -2356,6 +2442,7 @@ export function emitComposeUi(
           `modifier = ${paddedMod}`,
           ...(prepared.interaction ? [`interactionSource = ${prepared.interaction}`] : []),
           ...(prepared.focused ? [`onFocusChange = { ${prepared.focused} = it }`] : []),
+          textArgs()[0].replace("style =", "textStyle ="),
         ];
         line(bodyIndent, `KilnInput(${args.join(", ")})`, node.span);
       } else if (node.name === "Button" && node.children.length === 0 && titleExprVal) {
@@ -2369,7 +2456,7 @@ export function emitComposeUi(
         });
         const singleLine = (s: ResolvedElementStyle) => s.text.nowrap || (s.text.maxLines === null && !s.text.preLine);
         const btArgs = [
-          `text = ${titleExprVal}`,
+          `text = ${arg(s => textExpr(titleExprVal, s))}`,
           ...textArgs(),
           ...optional("softWrap", s => singleLine(s) ? "false" : null, "true"),
           ...optional("maxLines", s => singleLine(s) ? "1" : null, "Int.MAX_VALUE"),
@@ -2390,6 +2477,7 @@ export function emitComposeUi(
         bodyIndent = bodyIndent.slice(0, -4);
         line(bodyIndent, "}");
       }
+      if (inheritedArgs.length) line(indent, "}");
       emitMainAutoSpacerWhen(indent, parentCtx, variants, (s, w) => layoutOf(s, w).scope.mainAutoAfter);
       if (shown !== "true") line(indent.slice(0, -4), "}");
     }
@@ -3029,7 +3117,7 @@ export function emitComposeUi(
         if (fbAttr.kind === "node") emitNode(fbAttr.node, pad + "        ", defaultRootContext());
         else if (fbAttr.kind === "value") {
           const e = evalExpr(fbAttr.expression, pad + "        ");
-          line(pad + "        ", `BasicText(text = kilnTextValue(${e}))`);
+          line(pad + "        ", looseText(`kilnTextValue(${e})`));
         }
         line(pad + "    ", "},");
       }

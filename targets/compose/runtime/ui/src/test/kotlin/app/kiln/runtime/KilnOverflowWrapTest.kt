@@ -50,8 +50,8 @@ class KilnOverflowWrapTest {
                                     fontSize = 14.sp, fontWeight = FontWeight(400), platformStyle = KilnDefaultPlatformTextStyle,
                                     lineHeight = 20.sp, lineHeightStyle = KilnDefaultLineHeightStyle,
                                 ),
-                                explicitColor = false,
-                                explicitSize = true,
+                                // Size and line height are its own.
+                                declared = 2 or 16,
                             ),
                         )
                     }

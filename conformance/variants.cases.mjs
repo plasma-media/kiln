@@ -37,6 +37,87 @@ const overlap = (name, css, children, probes, extra = {}) => ({
 const triple = (middle = {}) => [box("a", ["p", "r"]), box("c", ["m", "g", "n"], middle), box("e", ["p", "b"])];
 
 export const cases = [
+  // KILN-25: inherited properties go from a container to the texts inside it, also through
+  // components, buttons and lists, and follow class changes.
+  {
+    name: "inherit-container-text", word: "Inherited",
+    css: `${page} .c { flex-direction: column; align-items: start; color: #ff0000; font-size: 24px; font-weight: 700;
+      line-height: 2; letter-spacing: 3px } .hot { color: #00ff00; font-size: 32px }
+      .own { color: #ffff00; font-size: 14px; font-weight: 400 } .back { background-color: #000000 } .in { flex-direction: column; align-items: start }`,
+    root: box("page", ["page", "back"], {
+      children: [box("c", "c", { toggle: ["hot"], children: [text("t1", []),
+        box("in", "in", { component: true, children: [text("t2", [])] }), text("t3", "own")] })],
+    }),
+    steps: toggled,
+    probes: [],
+    ink: [{ id: "t1" }, { id: "t2" }, { id: "t3" }],
+  },
+  {
+    name: "inherit-relative-units", word: "IIIIIIII",
+    css: `${page} .c { flex-direction: column; align-items: start; font-size: 20px; line-height: 1.5; letter-spacing: 0.2em }
+      .d { flex-direction: column; align-items: start; line-height: 2em }
+      .big { font-size: 30px } .em { font-size: 1.5em } .rem { font-size: 1.5rem; line-height: 2rem }
+      .own { line-height: 3; letter-spacing: 0.1em }`,
+    root: box("page", "page", {
+      children: [box("c", "c", { children: [text("a", "big"), text("b", "em"), text("r", "rem"), text("o", "own")] }),
+        box("e", "c", { children: [box("d", "d", { children: [text("f", "big")] })] })],
+    }),
+    steps: still,
+    probes: [],
+  },
+  {
+    name: "inherit-white-space-and-case", word: "ab   cd ef gh ij kl mn",
+    css: `${page} .c { flex-direction: column; width: 90px; white-space: nowrap; text-transform: uppercase }
+      .n { flex-direction: column; width: 90px } .own { white-space: normal; text-transform: none }`,
+    root: box("page", "page", {
+      children: [box("c", "c", { children: [text("a", []), text("b", "own")] }), box("n", "n", { children: [text("p", [])] })],
+    }),
+    steps: still,
+    probes: [],
+  },
+  // A line box lower than the font keeps the authored height; the glyphs stick out of it.
+  {
+    name: "line-height-below-font", word: "Ag",
+    css: `${page} .t { font-size: 32px; line-height: 24px; color: #ff0000 } .u { font-size: 20px; line-height: 1 }`,
+    root: box("page", "page", { children: [text("a", "t"), text("b", "u"), text("c", "t")] }),
+    steps: still,
+    probes: [],
+  },
+  {
+    name: "inherit-text-align", word: "IIII",
+    css: `${page} .c { flex-direction: column; width: 200px; color: #ff0000; text-align: right }
+      .mid { text-align: center } .b { flex-direction: column; width: 200px }`,
+    root: box("page", "page", {
+      children: [box("c", "c", { toggle: ["mid"], children: [text("a", []), button("b", "b", { title: true })] })],
+    }),
+    steps: toggled,
+    probes: [],
+    ink: [{ id: "a", from: 0, to: 0.3 }, { id: "a", from: 0.35, to: 0.65 }, { id: "a", from: 0.7, to: 1 },
+      { id: "b", from: 0, to: 0.3 }],
+  },
+  {
+    name: "inherit-button-and-list", word: "Inherited",
+    css: `${page} .c { flex-direction: column; align-items: start; color: #ff0000; font-size: 24px; font-weight: 700 }
+      .b { flex-direction: column; align-items: start } .l { width: 200px; height: 40px } .i { width: 120px; height: 40px; flex-shrink: 0 }`,
+    root: box("page", "page", {
+      children: [box("c", "c", { children: [button("b", "b", { children: [text("t", [])] }),
+        { tag: "VirtualList", id: "l", classes: ["l"], item: "i", count: 1, itemChildren: [text("u", [])] }] })],
+    }),
+    steps: still,
+    probes: [],
+    ink: [{ id: "t" }, { id: "u" }],
+  },
+  {
+    name: "inherit-visibility",
+    css: `${page} .c { flex-direction: column; align-items: start; color: #ff0000 } .gone { visibility: hidden }
+      .box { width: 40px; height: 40px; margin-top: 8px } ${red}`,
+    root: box("page", "page", {
+      children: [box("c", "c", { toggle: ["gone"], children: [text("t", []), box("x", ["box", "g"])] })],
+    }),
+    steps: toggled,
+    probes: [["x", 5, 5]],
+    ink: [{ id: "t" }],
+  },
   ...["start", "center", "end", "stretch"].flatMap(align => [
     inRow(`overflow-column-in-row-${align}`, `.row { align-items: ${align} }`),
     inRow(`overflow-component-column-in-row-${align}`, `.row { align-items: ${align} }`, { component: true }),
