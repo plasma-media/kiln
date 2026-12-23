@@ -2007,8 +2007,16 @@ function analyzeSingleModule(
       if (tsSym && fragments?.isKilnFile) {
         const declFile = tsSym.declarations[0]?.resolve()?.getSourceFile().fileName ?? "";
         if (/\.d\.[cm]?ts$/.test(declFile) && !fragments.isKilnFile(declFile)) {
-          report("KLOG0023", expr, `Ambient function ${expr.expression.text}() from a non-Kiln type file is not supported; use useNavigate() in a component.`);
-          return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+          // KILN-19a/5б: lib.*.d.ts и @types (node_modules) — встроенные JS-функции, не амбиентные
+          // проекта. Не давать им амбиентное сообщение с useNavigate; пусть обрабатывает путь
+          // встроенных (понижается по каталогу или KLOG0023 «Built-in ...»).
+          const isNodeModules = declFile.includes("/node_modules/") || declFile.includes("\\node_modules\\");
+          if (!isNodeModules) {
+            const name = expr.expression.text;
+            const hint = name === "navigate" ? "; use useNavigate() in a component." : ".";
+            report("KLOG0023", expr, `Ambient function ${name}() from a project type file is not supported${hint}`);
+            return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+          }
         }
       }
     }
@@ -3559,16 +3567,30 @@ function analyzeSingleModule(
         const isLet = Boolean(list.flags & ast.NodeFlags.Let);
         if (!isConst && !isLet) continue;
         for (const d of list.declarations) {
-          if (!ast.isIdentifier(d.name) || !d.initializer) continue;
-          const tsSym = checker.getSymbolAtLocation(d.name);
-          if (tsSym && skip?.has(tsSym.id)) continue;
+          if (!d.initializer) continue;
+          const isDestructuring = !ast.isIdentifier(d.name);
+          if (!isDestructuring) {
+            const tsSymPre = checker.getSymbolAtLocation(d.name);
+            if (tsSymPre && skip?.has(tsSymPre.id)) continue;
+          }
+          // KILN-19a/3: инициализатор понижаем даже при деструктуризации (`const [g] = createSignal(2)`),
+          // чтобы запретные хуки дали KLOG0023 с позицией, а не молча прошли.
           const init = lowerExpr(d.initializer);
+          if (isDestructuring) continue;
+          const tsSym = checker.getSymbolAtLocation(d.name);
           const tsType = d.type ? checker.getTypeFromTypeNode(d.type) : checker.getTypeAtLocation(d.name);
           let type = resolveType(tsType, d.type ?? d);
           if (!d.type && init.type.kind === "array" && type.kind === "tuple") type = init.type;
           const symbolId = declareSymbol(d.name.text, isConst ? "const" : "let", !isConst, type, d, tsSym);
           vars.push({ name: d.name.text, symbolId, exported: Boolean(stmt.modifiers?.some(m => m.kind === ast.SyntaxKind.ExportKeyword)), mutable: !isConst, type, init, span: spanOf(d) });
         }
+        continue;
+      }
+      // KILN-19a/3: голое выражение верхнего уровня .tsx (например, createEffect(...) оператором) —
+      // понижаем, чтобы запретный хук дал KLOG0023 с позицией, а не молча прошёл.
+      if (ast.isExpressionStatement(stmt) && ast.isCallExpression(stmt.expression)) {
+        lowerExpr(stmt.expression);
+        continue;
       }
     }
     topLevelFnDepth = 0;
