@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,7 +9,7 @@ import { analyze, apiTypeUrls } from "@plasma-media/kiln-core/parse";
 import { checkTarget } from "@plasma-media/kiln-core/target";
 import { compose } from "@plasma-media/kiln-target-compose";
 import { dom } from "@plasma-media/kiln-target-web";
-import { check } from "../src/index.ts";
+import { build, check } from "../src/index.ts";
 
 const fixture = fileURLToPath(new URL("../../fixtures/basic/", import.meta.url));
 const cli = fileURLToPath(new URL("../bin/kiln.mjs", import.meta.url));
@@ -98,4 +98,30 @@ test("kiln check для kiln-plasma печатает KCSS0015 (проверка 
   };
   assert.ok(checkTarget(compose, input).some(d => d.code === "KCSS0015"), "compose даёт KCSS0015");
   assert.ok(!checkTarget(dom, input).some(d => d.code === "KCSS0015"), "dom не даёт KCSS0015");
+});
+// KILN-18-R1 правка 2: build вызывает checkTarget — KTGT0001 одинаков в check и build,
+// при ошибке сборки ничего не записывается.
+test("KILN-18-R1 правка 2: KTGT0001 одинаков в check и build, build ничего не пишет", context => {
+  const root = mkdtempSync(join(tmpdir(), "kiln-ktgt-"));
+  context.after(() => rmSync(root, { force: true, recursive: true }));
+  cpSync(fixture, root, { recursive: true });
+  delete process.env.KILN_FLEX_CONTAINER;
+  const configPath = join(root, "kiln.config.json");
+  const config = JSON.parse(readFileSync(configPath, "utf8")) as Record<string, unknown>;
+  config.targets = ["compose"];
+  writeFileSync(configPath, JSON.stringify(config));
+  const original = compose.capabilities.Box;
+  compose.capabilities.Box = { unsupported: "тест правки 2" };
+  try {
+    const checked = check({ config: configPath });
+    assert.ok(checked.diagnostics.some(d => d.code === "KTGT0001" && d.message.includes("Box is not supported")),
+      "check печатает KTGT0001 на неподдержанную возможность");
+    const out = join(root, "out");
+    const built = build({ config: configPath, target: "compose", out });
+    assert.deepEqual(built.diagnostics, checked.diagnostics, "диагностики check и build одинаковы");
+    assert.equal(built.manifest, undefined, "сборка завершилась ошибкой");
+    assert.equal(existsSync(out), false, "при ошибке сборки ничего не записывается");
+  } finally {
+    compose.capabilities.Box = original;
+  }
 });
