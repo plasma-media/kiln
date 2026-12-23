@@ -1264,7 +1264,17 @@ export function emitKotlinModule(
         if (e.receiverKind !== "record" && e.receiverKind !== "dict") {
           throw new Error(`KILN-19a: метод ${e.method} встроенного приёмника (${e.receiverKind}) не описан`);
         }
-        return `${obj}${dot}${ktIdent(e.method)}(${args.join(", ")})`;
+        // Метод записи — поле-функция: аргументы приводятся к типам его параметров.
+        const owner = unwrap(e.object.type);
+        const field = owner.kind === "record"
+          ? (recordById.get(owner.id)?.fields ?? owner.fields).find(f => f.name === e.method)
+          : undefined;
+        const method = field ? unwrap(field.type) : undefined;
+        const passed = e.args.map((a, i) => {
+          const expected = method?.kind === "function" ? method.params[i]?.type : undefined;
+          return expected ? coerce(a, expected, args[i], ctx) : args[i];
+        });
+        return `${obj}${dot}${ktIdent(e.method)}(${passed.join(", ")})`;
       }
       case "member": {
         const obj = emitExpr(e.object, { ...ctx, directAwait: false });

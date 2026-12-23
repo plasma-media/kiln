@@ -12,12 +12,14 @@ export function run(): string {
   const ref = top1;
   const list: ((a: number, b: number) => number)[] = [top1, (a: number) => a * 10];
   const box: { fn: (a: number, b: number) => number } = { fn: (a: number) => a - 1 };
+  const holder = { apply: (f: (a: number, b: number) => number) => f(4, 5) };
+  const viaField = holder.apply(top1);
   let slot: (a: number, b: number) => number = (a: number, b: number) => a + b;
   const first = slot(1, 2);
   slot = top1;
-  return [two(1, 9), ref(2), apply(top1), apply((a: number) => a), give()(5, 0), list[0](1, 2), list[1](3, 4), box.fn(7, 0), first, slot(8, 0)].join(",");
+  return [two(1, 9), ref(2), apply(top1), apply((a: number) => a), give()(5, 0), list[0](1, 2), list[1](3, 4), box.fn(7, 0), first, slot(8, 0), viaField].join(",");
 }`,
-    expected: "2,3,3,2,6,2,30,6,3,9",
+    expected: "2,3,3,2,6,2,30,6,3,9,5",
   },
   {
     id: "19a_fn_once",
