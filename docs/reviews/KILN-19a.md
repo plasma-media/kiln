@@ -65,6 +65,30 @@
 
 Все дифференциальные фикстуры пунктов 1–3 проверены на **Node и JVM** (`test:diff`, `KILN_DIFF_JVM=1`): расхождений нет.
 
+## Доработки раунда 2 (`msg_4b002a1df349`)
+
+Шесть дефектов из повторного ревью пункта 5, каждый — отдельный коммит:
+
+| # | Дефект | Коммит | Фикстура/тест |
+|---|---|---|---|
+| 1 | `.tsx` без компонентов не попадал в вывод; кросс-.tsx импорт вёл в несуществующий пакет | `908e6f5` | `fixtures/item19a-r2` (обе цели + Kotlin) |
+| 2 | K128 срабатывал на любой кросс-.tsx вызов, в т.ч. на портативный логический экспорт | `7efd10e` | `cli/test/ui.test.ts` (K128 для компонента сохранён) |
+| 3 | Верхний `createSignal`/`createMemo`/`createEffect` в `.tsx` пропускался тихо | `3a00285` | `fixtures/item19a-r2-neg3` (KLOG0023@3:34) |
+| 4 | Колбэк-идентификатор без параметров (`a.map(g)`) не компилировался в Kotlin | `d822b2b` | `fixtures/item19a-r2` (обёртка `{ flag() }`) |
+| 5 | `parseFloat` в `.tsx` давал «Ambient function … useNavigate()» | `3a00285` | `fixtures/item19a-r2-neg5` (parseFloat чисто, isNaN@8:15) |
+| 6 | Верхние константы/стрелки `.tsx` без `export` не были `private` | `d822b2b`, `44654ca` | `fixtures/item19a-r2` (`private val LIMIT`) |
+
+- **Пункт 1:** компонент-лесс `.tsx`, импортируемый экраном, понижается как логический модуль (`isLogicCandidate` принимает `.tsx` вне `componentAbsFiles`; файл с компонентами — в т.ч. с амбиентными адаптерами без представления — не дублируется). Compose: определения в пакет экрана (`uiPackage`), `emitComposeUi` эмитит `.tsx`-импорт через `uiPackage`, `emitKotlinModule` пропускает их (`skipImportFiles`) без дубля; импорт проверяется на обеих формах использования — из функции верхнего уровня и только из JSX. DOM: исходный код в `dom/ui/<file>` — там, где импорт `Main.tsx` его ожидает (`domUiPath`).
+- **Пункт 2:** K128 только если цель — компонент (обход исходного файла цели `program.getSourceFile` + `hasJsx`, кэш на `файл#имя`; узлы `symbol.declarations` в tsrs 7.1 — лёгкие хендлы без `body`/`getSourceFile`). Портативный логический экспорт (функция/константа верхнего уровня без JSX) в теле компонента, обработчике и `createMemo` разрешён; K128 остаётся для вызова компонента как функции и кода внешнего пакета.
+- **Пункт 3:** деструктуризация верхнего уровня (`.tsx`) понижает инициализатор (ловит запрещённый хук) и пропускает push переменной; голое выражение-вызов (`createEffect(...)` оператором) понижается на верхнем уровне. KLOG0023 с точной позицией, без тихого пропуска.
+- **Пункт 4:** идентификатор-колбэк без параметров (`a.map(g)`, `g=()=>1`) понижается в обёртку `{ g() }` — цель не компилируется, если метод ждёт функцию с параметром. Применено к `map`/`filter`/`find`/`findLast`/`findIndex`/`findLastIndex`/`some`/`every`/`forEach`; `reduce` с 1 параметром получает аккумулятор (`__acc`).
+- **Пункт 5:** амбиентная проверка пропускает объявления из `node_modules` (`lib.*.d.ts`, `@types`) — это встроенные JS-функции, не амбиентные. `parseFloat`/`parseInt` в `.tsx` понижаются как встроенные (как в `.ts`), без «Ambient function … useNavigate()». Подсказка `useNavigate` — только для `navigate`.
+- **Пункт 6:** `private` для `.tsx`-констант и стрелок верхнего уровня без `export` (как функции).
+
+**Компиляция Kotlin пункта 1:** `fixtures/item19a-r2` проверена временным переключением `fixtures/android-app` на неё (`compileDebugKotlin` → BUILD SUCCESSFUL, дважды: до и после добавления `LIMIT`/`scaled`); `android-app` возвращён в исходное состояние.
+
+**Мутация пункта 1:** убран вывод компонент-лесс `.tsx` (`isLogicCandidate` снова отклоняет `.tsx`) → упал `cli/test/item19a-r2.test.ts` R2-1 (нет `HelpersLogic.kt` и `dom/ui/screens/Helpers.tsx`). Восстановлено, в коммиты не попало.
+
 ## Снимок
 
 Финальный снимок (`after19b.json`, 446 записей, 0 ошибок сборки) отличается от `/tmp/k16/base19.json` ровно на 8 записях — все `fixtures/contracts`, экран `Screen_Search`:
@@ -86,13 +110,14 @@
 | `push` только с первым аргументом | compose | `test:diff` на JVM (расхождение с Node) |
 | `push` только с первым аргументом | web | `test:diff` на Node |
 | Убрать понижение функций верхнего уровня `.tsx` | compose | `cli/test/item5.test.ts` (структура + сборка) |
+| Убрать вывод компонент-лесс `.tsx` (раунд 2, пункт 1) | обе | `cli/test/item19a-r2.test.ts` R2-1 |
 
 Каждая мутация роняет тест; все восстановлены, в коммиты не попали.
 
 ## Проверки
 
-- `pnpm test` — 191/191 зелёные (186 базовых + 5 тестов доработок); `pnpm typecheck` — exit 0.
-- `pnpm install --frozen-lockfile` — exit 0 (фикстуры `item5`/`item5-negative` добавлены в воркспейс `fixtures/*`, лок-файл согласован).
+- `pnpm test` — 195/195 зелёные (186 базовых + 5 тестов доработок раунда 1 + 4 теста раунда 2); `pnpm typecheck` — exit 0.
+- `pnpm install --frozen-lockfile` — exit 0 (фикстуры `item5`/`item5-negative`/`item19a-r2*` добавлены в воркспейс `fixtures/*`, лок-файл согласован).
 - `K=<worktree> bash <корень-репозитория>/.orchestration/checks.sh` — все строки `sum` равны 0 (21 строка: install, typecheck, nodetest 191, golden, variants, focus, contracts, ui, scenario, webapp, rt-logic, rt-compose, gplugin, androidapp, kilnhome, plasma-flexbox, testdiff, why-ts, why-lcss, spec, privacy).
 - `python3 tools/check-privacy.py` — запущен последним по готовому отчёту.
 
