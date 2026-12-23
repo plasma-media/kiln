@@ -1,11 +1,19 @@
 import { basename } from "node:path";
 import type { KilnTarget, TargetInput } from "@plasma-media/kiln-core/target";
+import catalogData from "../../spec/css/catalog.json" with { type: "json" };
 import { countNodes, safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
 import { emitCssWithMap } from "@plasma-media/kiln-core/style";
 import { emitJsModule } from "./emit/logic.ts";
 import { domUiPath, emitDomUi } from "./emit/ui.ts";
 import { emitDomRoutes } from "./emit/routes.ts";
 import { emitDomTranslations } from "./emit/translations.ts";
+
+/** Ключи каталога CSS: свойство есть — цель его поддерживает. */
+const catalogKeys = new Set<string>([
+  ...Object.keys(catalogData.properties),
+  ...Object.keys(catalogData.internalLonghands),
+  ...Object.keys(catalogData.vendorRules),
+]);
 
 export const dom: KilnTarget = {
   id: "dom",
@@ -20,7 +28,11 @@ export const dom: KilnTarget = {
     routes: "implemented", translations: "implemented", timers: "implemented",
     virtualList: "implemented", focus: "implemented",
   },
-  cssSupport: () => "implemented",
+  cssSupport(property: string) {
+    return catalogKeys.has(property)
+      ? "implemented"
+      : { unsupported: `свойство «${property}» не в каталоге CSS` };
+  },
   check: () => [],
   emit(input) {
     const outputs = new Map<string, string>();

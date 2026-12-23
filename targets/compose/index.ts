@@ -1,4 +1,5 @@
 import type { KilnTarget, TargetInput } from "@plasma-media/kiln-core/target";
+import cssSupportCatalog from "./css-support.json" with { type: "json" };
 import { countNodes, safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
 import { emitComposeUi, uiPackage } from "./emit/ui.ts";
 import { emitKotlinModule } from "./emit/logic.ts";
@@ -44,7 +45,11 @@ export const compose: KilnTarget = {
     routes: "implemented", translations: "implemented", timers: "implemented",
     virtualList: "implemented", focus: "implemented",
   },
-  cssSupport: () => "implemented",
+  cssSupport(property: string) {
+    return property in cssSupportCatalog
+      ? "implemented"
+      : { unsupported: `свойство «${property}» не поддержано целью compose` };
+  },
   check: (input) => checkCompose(input),
   emit(input) {
     const outputs = new Map<string, string>();
