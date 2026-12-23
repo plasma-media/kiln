@@ -1,5 +1,5 @@
 import { readFileSync, statSync } from "node:fs";
-import { basename, dirname, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { API, DiagnosticCategory, SymbolFlags, TypeFlags, type Type as TsType, type Diagnostic as TsDiagnostic, type Symbol as TsSymbol } from "tsrs/sync";
 import * as ast from "tsrs/ast";
@@ -245,6 +245,8 @@ export interface FrontendResult {
   ui?: UiModule[];
   /** Помощники для проверок цели: замыкания над интерналами разбора, без копирования логики. */
   cssChecks?: CssCheckContext;
+  /** Тексты файлов маршрутов и переводов, ключ — путь из их span (точные позиции возможностей проекта). */
+  sources?: Record<string, string>;
 }
 
 export interface CssCheckContext {
@@ -872,6 +874,16 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
       primitiveChildren: directPrimitiveChildren,
     };
   }
+  // Тексты файлов маршрутов и переводов: точные строки/столбцы для возможностей проекта.
+  // Ключи совпадают с путями из span, чтобы collectUsage мог найти текст без знания корня проекта.
+  const projectSources: Record<string, string> = {};
+  const readProjectSource = (absolute: string, key: string) => {
+    if (key in projectSources) return;
+    try { projectSources[key] = readFileSync(absolute, "utf8"); } catch { /* файл недоступен — позиция останется 1:1 */ }
+  };
+  for (const route of result.routes ?? []) readProjectSource(join(config.sourceRoot, route.span.file), route.span.file);
+  for (const source of result.translations?.sources ?? []) readProjectSource(join(config.directory, source.span.file), source.span.file);
+  if (Object.keys(projectSources).length) result.sources = projectSources;
   result.inputFiles = [...inputs].sort(compareText);
   result.diagnostics = finalizeDiagnostics(diagnostics);
   return result;

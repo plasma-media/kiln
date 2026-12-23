@@ -118,14 +118,14 @@ export function publish(out: string, outputs: ReadonlyMap<string, string>): void
  * Ничего не пишет. Цели — поле `targets` конфига, по умолчанию все из реестра.
  */
 export function check(options: { config: string }): { diagnostics: Diagnostic[] } {
-  const { ir, diagnostics, css, cssSources, translations, routes, logic, logicSources, ui, cssChecks } =
+  const { ir, diagnostics, css, cssSources, translations, routes, logic, logicSources, ui, cssChecks, sources } =
     analyze(options.config, [...apiTypeUrls, ...cliTypeUrls]);
   if (diagnostics.some(diagnostic => diagnostic.level === "error")) return { diagnostics };
   const config = readConfig(options.config);
   const names = config.targets ?? Object.keys(targets);
   const input: TargetInput = {
     ir, css, cssSources, views: ui ?? [], logic, logicSources, translations, routes,
-    contractsPackage: config.contractsPackage, cssChecks,
+    contractsPackage: config.contractsPackage, cssChecks, sources,
   };
   const merged = finalizeDiagnostics([
     ...diagnostics,
@@ -139,7 +139,7 @@ export function check(options: { config: string }): { diagnostics: Diagnostic[] 
 }
 
 export function build(options: BuildOptions): { diagnostics: Diagnostic[]; manifest?: Manifest } {
-  const { ir, diagnostics, inputFiles, css, cssSources, translations, routes, logic, logicSources, ui, cssChecks } =
+  const { ir, diagnostics, inputFiles, css, cssSources, translations, routes, logic, logicSources, ui, cssChecks, sources } =
     analyze(options.config, [...apiTypeUrls, ...cliTypeUrls]);
   if (diagnostics.some(diagnostic => diagnostic.level === "error")) return { diagnostics };
   const config = readConfig(options.config);
@@ -152,7 +152,7 @@ export function build(options: BuildOptions): { diagnostics: Diagnostic[]; manif
   const target = targets[options.target];
   const input: TargetInput = {
     ir, css, cssSources, views: ui ?? [], logic, logicSources, translations, routes,
-    contractsPackage: config.contractsPackage, cssChecks,
+    contractsPackage: config.contractsPackage, cssChecks, sources,
   };
   const merged = finalizeDiagnostics([...diagnostics, ...target.check(input)]);
   if (merged.some(diagnostic => diagnostic.level === "error")) return { diagnostics: merged };

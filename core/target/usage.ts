@@ -2,7 +2,7 @@ import { capabilities } from "./capabilities.ts";
 import type { Capability, KilnTarget, TargetInput } from "./index.ts";
 import type { Diagnostic, UiNode } from "../parse/index.ts";
 import type { Span } from "../ir/index.ts";
-import type { LogicExpr, LogicProjectIr, LogicStmt } from "../logic/index.ts";
+import type { LogicExpr, LogicImportDecl, LogicProjectIr, LogicStmt } from "../logic/index.ts";
 
 export interface UsageSite {
   file: string;
@@ -61,6 +61,9 @@ function walkExpr(expr: LogicExpr, visit: (expr: LogicExpr) => void): void {
     case "newMap": if (expr.entries) walkExpr(expr.entries, visit); break;
     case "newSet": if (expr.values) walkExpr(expr.values, visit); break;
     case "newError": walkExpr(expr.message, visit); break;
+    case "numberLiteral": case "stringLiteral": case "booleanLiteral": case "nullLiteral":
+    case "ident": case "newAbortController": break;
+    default: assertNever(expr);
   }
 }
 
@@ -96,30 +99,59 @@ function walkStmt(stmt: LogicStmt, visit: (expr: LogicExpr) => void): void {
       stmt.finallyBlock?.forEach(statement => walkStmt(statement, visit));
       break;
     case "throw": walkExpr(stmt.value, visit); break;
+    case "break": case "continue": break;
+    default: assertNever(stmt);
   }
 }
 
-function walkNode(node: UiNode, source: string | undefined, record: (capability: Capability, site: UsageSite) => void): void {
+/** Полнота обхода: новый вид выражения или оператора роняет typecheck, а не молча пропускается. */
+function assertNever(value: never): never {
+  throw new Error(`Неизвестный вид: ${JSON.stringify(value)}`);
+}
+
+function walkNode(node: UiNode, source: string | undefined, record: (capability: Capability, site: UsageSite) => void, visit: (expr: LogicExpr) => void): void {
   if (node.kind === "tag") {
     const capability = primitiveCapability[node.name] ??
       (capabilitySet.has(node.name) ? node.name as Capability : undefined);
     if (capability) record(capability, { ...lineColumn(source, node.span.start), file: node.span.file, span: node.span });
-    node.children.forEach(child => walkNode(child, source, record));
+    node.children.forEach(child => walkNode(child, source, record, visit));
     for (const value of Object.values(node.attributes)) {
-      if (value.kind === "node") walkNode(value.node, source, record);
+      if (value.kind === "value") visit(value.expression);
+      else if (value.kind === "classes") value.entries.forEach(entry => { if (entry.test) visit(entry.test); });
+      else if (value.kind === "node") walkNode(value.node, source, record, visit);
     }
-  } else if (node.kind === "fragment") node.children.forEach(child => walkNode(child, source, record));
-  else if (node.kind === "conditional") { walkNode(node.yes, source, record); walkNode(node.no, source, record); }
-  else if (node.kind === "callback") walkNode(node.body, source, record);
+  } else if (node.kind === "fragment") {
+    node.children.forEach(child => walkNode(child, source, record, visit));
+  } else if (node.kind === "value") {
+    visit(node.expression);
+  } else if (node.kind === "conditional") {
+    visit(node.test);
+    walkNode(node.yes, source, record, visit);
+    walkNode(node.no, source, record, visit);
+  } else if (node.kind === "callback") {
+    node.setup.forEach(stmt => walkStmt(stmt, visit));
+    walkNode(node.body, source, record, visit);
+  }
 }
 
-function logicVisit(expr: LogicExpr, file: string, source: string | undefined, record: (capability: Capability, site: UsageSite) => void): void {
+/** Псевдонимы импорта: локальное имя → имя из API Kiln (`import { useNavigate as nav }`). */
+function aliasMap(imports: readonly LogicImportDecl[]): Map<string, string> {
+  const aliases = new Map<string, string>();
+  for (const decl of imports) {
+    for (const name of decl.names) if (name.local !== name.imported) aliases.set(name.local, name.imported);
+  }
+  return aliases;
+}
+
+function logicVisit(expr: LogicExpr, file: string, source: string | undefined, record: (capability: Capability, site: UsageSite) => void, aliases: ReadonlyMap<string, string>): void {
   if (expr.kind !== "call") return;
   const callee = expr.callee.kind === "ident" ? expr.callee.name : undefined;
-  const name = callee?.startsWith("kilnUi_") ? callee.slice("kilnUi_".length) : callee;
+  const name = callee === undefined ? undefined
+    : callee.startsWith("kilnUi_") ? callee.slice("kilnUi_".length)
+    : aliases.get(callee) ?? callee;
   const site = { ...lineColumn(source, expr.span.start), file, span: expr.span };
   if (name && hookNames.has(name)) record(name as Capability, site);
-  if ((expr.builtin && timerNames.has(expr.builtin)) || (callee && timerNames.has(callee))) record("timers", site);
+  if ((expr.builtin && timerNames.has(expr.builtin)) || (name && timerNames.has(name))) record("timers", site);
 }
 
 /** Какие возможности и CSS-свойства использует проект и где первое место использования. */
@@ -129,26 +161,30 @@ export function collectUsage(input: TargetInput): ProjectUsage {
     if (!usage.capabilities.has(capability)) usage.capabilities.set(capability, site);
   };
   for (const view of input.views) {
-    for (const component of view.components) walkNode(component.body, view.source, record);
-    view.logic.functions.forEach(fn => fn.body.forEach(stmt => walkStmt(stmt, expr => logicVisit(expr, view.file, view.source, record))));
-    view.logic.vars.forEach(decl => walkExpr(decl.init, expr => logicVisit(expr, view.file, view.source, record)));
-    if (view.edits.some(edit => edit.text.includes("__kiln_timers"))) {
-      record("timers", { file: view.file, line: 1, column: 1 });
+    const aliases = aliasMap(view.logic.imports);
+    const visit = (expr: LogicExpr) => logicVisit(expr, view.file, view.source, record, aliases);
+    for (const component of view.components) {
+      component.setup.forEach(stmt => walkStmt(stmt, visit));
+      walkNode(component.body, view.source, record, visit);
     }
+    view.logic.functions.forEach(fn => fn.body.forEach(stmt => walkStmt(stmt, visit)));
+    view.logic.vars.forEach(decl => walkExpr(decl.init, visit));
   }
   for (const module of input.logic?.modules ?? []) {
     const source = input.logicSources?.[module.file];
-    module.functions.forEach(fn => fn.body.forEach(stmt => walkStmt(stmt, expr => logicVisit(expr, module.file, source, record))));
-    module.vars.forEach(decl => walkExpr(decl.init, expr => logicVisit(expr, module.file, source, record)));
+    const aliases = aliasMap(module.imports);
+    const visit = (expr: LogicExpr) => logicVisit(expr, module.file, source, record, aliases);
+    module.functions.forEach(fn => fn.body.forEach(stmt => walkStmt(stmt, visit)));
+    module.vars.forEach(decl => walkExpr(decl.init, visit));
   }
   if (input.routes?.length) {
     const route = input.routes[0];
-    record("routes", { file: route.span.file, line: 1, column: 1, span: route.span });
+    record("routes", { file: route.span.file, ...lineColumn(input.sources?.[route.span.file], route.span.start), span: route.span });
   }
   if (input.translations && Object.keys(input.translations.namespaces).length) {
     const source = input.translations.sources[0];
     record("translations", source
-      ? { file: source.span.file, line: 1, column: 1, span: source.span }
+      ? { file: source.span.file, ...lineColumn(input.sources?.[source.span.file], source.span.start), span: source.span }
       : { file: "", line: 1, column: 1 });
   }
   for (const module of input.css?.modules ?? []) {

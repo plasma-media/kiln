@@ -23,6 +23,8 @@ export interface TargetInput {
   contractsPackage: string;
   /** Помощники ядра для CSS-проверок цели; есть только после разбора с CSS. */
   cssChecks?: CssCheckContext;
+  /** Тексты файлов маршрутов и переводов (ключ — путь из их span): точные позиции возможностей проекта. */
+  sources?: Record<string, string>;
 }
 
 export interface KilnTarget {
