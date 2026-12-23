@@ -462,12 +462,32 @@ function analyzeSingleModule(
   function checkBuiltinCallback(id: JsBuiltinId, displayName: string, firstArg: ast.Node | undefined, node: ast.Node): boolean {
     const spec: JsBuiltinSpec = JS_CATALOG[id];
     if (spec.callbackParams === undefined || !firstArg) return false;
-    if (!ast.isArrowFunction(firstArg) && !ast.isFunctionExpression(firstArg)) return false;
-    if (firstArg.parameters.length > spec.callbackParams) {
-      report("KLOG0023", node, `Built-in ${displayName}() callback accepts at most ${spec.callbackParams} parameters; got ${firstArg.parameters.length}.`);
+    let paramCount: number | undefined;
+    if (ast.isArrowFunction(firstArg) || ast.isFunctionExpression(firstArg)) {
+      paramCount = firstArg.parameters.length;
+    } else if (ast.isIdentifier(firstArg)) {
+      // KILN-19a: колбэк по ссылке — число параметров берём из типа аргумента, не из литерала.
+      const ty = checker.getTypeAtLocation(firstArg);
+      const sig = checker.getSignaturesOfType(ty, 0)[0];
+      if (sig) paramCount = sig.parameters.length;
+    }
+    if (paramCount !== undefined && paramCount > spec.callbackParams) {
+      report("KLOG0023", node, `Built-in ${displayName}() callback accepts at most ${spec.callbackParams} parameters; got ${paramCount}.`);
       return true;
     }
     return false;
+  }
+
+  // KILN-19a: число параметров колбэка-ссылки из типа аргумента (для формы вывода цели).
+  function callbackParamCountOf(firstArg: ast.Node | undefined): number | undefined {
+    if (!firstArg) return undefined;
+    if (ast.isArrowFunction(firstArg) || ast.isFunctionExpression(firstArg)) return firstArg.parameters.length;
+    if (ast.isIdentifier(firstArg)) {
+      const ty = checker.getTypeAtLocation(firstArg);
+      const sig = checker.getSignaturesOfType(ty, 0)[0];
+      if (sig) return sig.parameters.length;
+    }
+    return undefined;
   }
 
   /** Граница для вызова метода встроенного приёмника; true — ошибка сообщена. */
@@ -2917,6 +2937,7 @@ function analyzeSingleModule(
             builtin: catalogId(`${arrOwner}.${method}`) ?? undefined,
             receiverKind: "array",
             args,
+            callbackParamCount: callbackParamCountOf(expr.arguments[0]),
             effects: { async: false, canThrow: true, cancellable: false },
             type: retType,
             span: spanOf(expr),

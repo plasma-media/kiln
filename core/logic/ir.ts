@@ -332,6 +332,8 @@ export type LogicExpr =
       builtin?: JsBuiltinId;
       receiverKind: "array" | "map" | "set" | "string" | "abortController" | "abortSignal" | "record" | "dict";
       args: LogicExpr[];
+      /** KILN-19a: число параметров колбэка-ссылки (из типа аргумента) — для формы вывода цели. */
+      callbackParamCount?: number;
       effects: CallEffects;
       type: LogicType;
       span: Span;

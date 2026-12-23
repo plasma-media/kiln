@@ -120,4 +120,8 @@ export const NEGATIVE_FIXTURES: NegativeFixture[] = [
   { id: "128_destr_push", source: `export function f(a: number[]) {\n  const { push } = a;\n  return a.length;\n}`, code: "KLOG0023", line: 2, column: 11 },
   { id: "129_index_to_spliced", source: `export function f(a: number[]) {\n  return a["toSpliced"](0, 1);\n}`, code: "KLOG0023", line: 2, column: 10 },
   { id: "130_index_stack_read", source: `export function f(e: Error) {\n  return e["stack"];\n}`, code: "KLOG0023", line: 2, column: 10 },
+  // KILN-19a пункт 3: колбэк по ссылке (идентификатор) с числом параметров больше callbackParams.
+  { id: "131_map_ident_three_params", source: `export function f(xs: number[]) {\n  const g = (a: number, b: number, c: number) => a;\n  return xs.map(g).length;\n}`, code: "KLOG0023", line: 3, column: 10 },
+  { id: "132_find_ident_two_params", source: `export function f(xs: number[]) {\n  const g = (x: number, i: number) => x > i;\n  return xs.find(g);\n}`, code: "KLOG0023", line: 3, column: 10 },
+  { id: "133_sort_ident_three_params", source: `export function f(xs: number[]) {\n  const g = (x: number, y: number, i: number) => x - y;\n  return xs.sort(g);\n}`, code: "KLOG0023", line: 3, column: 10 },
 ];

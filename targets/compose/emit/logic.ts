@@ -543,6 +543,11 @@ export function emitKotlinModule(
         const body = emitArrowBodyInline(fnArg, ctx);
         return `${obj}${dot}mapIndexed { __idx, ${p0} -> val ${p1} = __idx.toDouble(); ${body} }${dot}toMutableList()`;
       }
+      // KILN-19a: колбэк по ссылке с двумя параметрами — mapIndexed, как у стрелки.
+      if (fnArg?.kind === "ident" && e.callbackParamCount === 2) {
+        const g = emitExpr(fnArg, ctx);
+        return `${obj}${dot}mapIndexed { __idx, __kiln_cb -> ${g}(__kiln_cb, __idx.toDouble()) }${dot}toMutableList()`;
+      }
       return `${obj}${dot}map(${args[0]})${dot}toMutableList()`;
     },
     "Array.filter": (e, obj, dot, args, ctx) => {
@@ -552,6 +557,11 @@ export function emitKotlinModule(
         const p1 = ktIdent(fnArg.params[1].name);
         const body = emitArrowBodyInline(fnArg, ctx);
         return `${obj}${dot}filterIndexed { __idx, ${p0} -> val ${p1} = __idx.toDouble(); ${body} }${dot}toMutableList()`;
+      }
+      // KILN-19a: колбэк по ссылке с двумя параметрами — filterIndexed, как у стрелки.
+      if (fnArg?.kind === "ident" && e.callbackParamCount === 2) {
+        const g = emitExpr(fnArg, ctx);
+        return `${obj}${dot}filterIndexed { __idx, __kiln_cb -> ${g}(__kiln_cb, __idx.toDouble()) }${dot}toMutableList()`;
       }
       return `${obj}${dot}filter(${args[0]})${dot}toMutableList()`;
     },
@@ -563,6 +573,17 @@ export function emitKotlinModule(
         const p2 = ktIdent(fnArg.params[2].name);
         const body = emitArrowBodyInline(fnArg, ctx);
         return `${obj}${dot}foldIndexed(${args[1]}) { __idx, ${p0}, ${p1} -> val ${p2} = __idx.toDouble(); ${body} }`;
+      }
+      // KILN-19a: колбэк по ссылке — форма из типа аргумента, как у стрелки.
+      if (fnArg?.kind === "ident") {
+        const g = emitExpr(fnArg, ctx);
+        if (e.callbackParamCount === 3) {
+          return `${obj}${dot}foldIndexed(${args[1]}) { __idx, __acc, __el -> ${g}(__acc, __el, __idx.toDouble()) }`;
+        }
+        if (e.callbackParamCount === 1) {
+          // JS reduce с однопараметрическим колбэком получает аккумулятор первым аргументом.
+          return `${obj}${dot}fold(${args[1]}) { __acc, __el -> ${g}(__acc) }`;
+        }
       }
       return `${obj}${dot}fold(${args[1]}, ${args[0]})`;
     },
@@ -1069,6 +1090,11 @@ export function emitKotlinModule(
                 const body = emitArrowBodyInline(fnArg, ctx);
                 return `${obj}${dot}mapIndexed { __idx, ${p0} -> val ${p1} = __idx.toDouble(); ${body} }${dot}toMutableList()`;
               }
+              // KILN-19a: колбэк по ссылке с двумя параметрами — mapIndexed, как у стрелки.
+              if (fnArg?.kind === "ident" && e.callbackParamCount === 2) {
+                const g = emitExpr(fnArg, ctx);
+                return `${obj}${dot}mapIndexed { __idx, __kiln_cb -> ${g}(__kiln_cb, __idx.toDouble()) }${dot}toMutableList()`;
+              }
               return `${obj}${dot}map(${args[0]})${dot}toMutableList()`;
             }
             case "filter": {
@@ -1078,6 +1104,11 @@ export function emitKotlinModule(
                 const p1 = ktIdent(fnArg.params[1].name);
                 const body = emitArrowBodyInline(fnArg, ctx);
                 return `${obj}${dot}filterIndexed { __idx, ${p0} -> val ${p1} = __idx.toDouble(); ${body} }${dot}toMutableList()`;
+              }
+              // KILN-19a: колбэк по ссылке с двумя параметрами — filterIndexed, как у стрелки.
+              if (fnArg?.kind === "ident" && e.callbackParamCount === 2) {
+                const g = emitExpr(fnArg, ctx);
+                return `${obj}${dot}filterIndexed { __idx, __kiln_cb -> ${g}(__kiln_cb, __idx.toDouble()) }${dot}toMutableList()`;
               }
               return `${obj}${dot}filter(${args[0]})${dot}toMutableList()`;
             }
