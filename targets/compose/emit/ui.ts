@@ -49,6 +49,7 @@ import {
   type World,
 } from "./styles/variants.ts";
 import { applyMotion } from "./styles/motion.ts";
+import { planPaintCover, type CoverGroup, type CoverPlan } from "./paint-cover.ts";
 
 export const uiPackage = (file: string) =>
   "kiln.generated." + file.split("/").map(segment => "m_" + safeIdentifier(segment)).join(".");
@@ -963,6 +964,9 @@ export function emitComposeUi(
   let emitting = module.components[0];
   /** KILN-21: accessors of `useTvMode`/`useWindowClass` in it, and the memos over them. */
   let windowReaders = new Set<number>();
+  /** KILN-22: covered and baked elements of the component being emitted, and their Kotlin groups. */
+  let cover: CoverPlan = { groups: [], roles: new Map(), rejected: [] };
+  let coverNames = new Map<CoverGroup, string>();
     const spacing: Spacing = new Map();
 
   const render: KotlinFragments["render"] = writer => {
@@ -1010,6 +1014,21 @@ export function emitComposeUi(
     const readAttr = (node: Extract<UiNode, { kind: "tag" }>, name: string, fallback: string, indent: string): string => {
       const prop = node.attributes[name];
       return prop?.kind === "value" ? evalExpr(prop.expression, indent) : fallback;
+    };
+
+    // Параметры обработчиков UI (core/api/index.d.ts) — под них подгоняется функция с меньшим числом параметров.
+    const HANDLERS: Record<string, LogicType[]> = {
+      onClick: [], onFocus: [], onBlur: [], onLoad: [], onError: [], onReset: [], onReachEnd: [],
+      onInput: [{ kind: "string" }], onSubmit: [{ kind: "string" }],
+      onAnchorChange: [{ kind: "string" }, { kind: "number" }],
+      onVisibleKeys: [{ kind: "array", element: { kind: "string" } }],
+    };
+    const readHandler = (node: Extract<UiNode, { kind: "tag" }>, name: string, indent: string): string => {
+      const prop = node.attributes[name];
+      if (prop?.kind !== "value") return "null";
+      const local = next("__kiln_e_");
+      line(indent, `val ${local} = ${writer.handler(prop.expression, HANDLERS[name])}`, prop.expression.span);
+      return local;
     };
 
     /**
@@ -1508,7 +1527,19 @@ export function emitComposeUi(
     /**
      * Emits a UiNode directly as stock Jetpack Compose code (`Unit`), preserving parent layout scope.
      */
+    function declareCover(group: CoverGroup, indent: string) {
+      const name = next("__kiln_pg_");
+      coverNames.set(group, name);
+      for (const axis of group.axes) axis.kt = mediaKt.get(axis.id)!;
+      const over = new StyleVariants(group.axes, () => resolveDeclarations({}, "Box"), "picture");
+      const expr = (project: (world: World) => string) => over.expr((_, world) => project(world));
+      line(indent, `val ${name} = rememberKilnPaintGroup(layers = ${group.layers}, ` +
+        `width = ${expr(w => group.size(w).width)}, height = ${expr(w => group.size(w).height)}, ` +
+        `scrims = ${expr(w => group.scrims(w))})`, group.anchor.span);
+    }
+
     function emitNode(node: UiNode, indent: string, parentCtx: Ctx, opts: PrimitiveOpts = {}) {
+      for (const group of cover.groups) if (group.anchor === node) declareCover(group, indent);
       // The containers are inline: without a scope of its own, a new mode or window class read by
       // one element would recompose the whole component.
       if (windowReaders.size && elementReads(node, windowReaders)) {
@@ -1778,7 +1809,9 @@ export function emitComposeUi(
         // allowed only in `@Composable` is computed before the call.
         const propType = targetComp?.props.find(prop => prop.name === name)?.type ?? attr.expression.type;
         if (isFunctionProp(propType)) {
-          args.push(`${ktIdent(name)} = ${writer.expression(attr.expression)}`);
+          const slotType = propType.kind === "nullable" ? propType.inner : propType;
+          const unit = slotType.kind === "function" && slotType.returnType.kind === "void" && !slotType.async;
+          args.push(`${ktIdent(name)} = ${unit ? writer.handler(attr.expression, slotType.params.map(p => p.type), true) : writer.expression(attr.expression)}`);
         } else if (needsComposableEvaluation(attr.expression)) {
           args.push(`${ktIdent(name)} = { ${evalExpr(attr.expression, indent)} }`);
         } else {
@@ -1899,7 +1932,7 @@ export function emitComposeUi(
         line(pad, "})");
       } else if (node.name === "Errored") {
         const errorProp = readAttr(node, "error", "null", pad);
-        const onReset = readAttr(node, "onReset", "null", pad);
+        const onReset = readHandler(node, "onReset", pad);
         const fbAttr = node.attributes.fallback;
         line(pad, `KilnErrored(error = ${errorProp}, onReset = ${onReset}, fallback = { __err, __reset ->`);
         if (fbAttr?.kind === "node" && fbAttr.node.kind === "callback") {
@@ -2307,12 +2340,24 @@ export function emitComposeUi(
         if (!found) paint.set(s, found = ktPaintGroups(s, { isImage: node.name === "Image", includeClip: !isVirtualList }));
         return found;
       };
-      for (let group = 0; group < 7; group++) boxMod += part(s => paintOf(s)[group]);
+      const coverRole = cover.roles.get(node);
+      if (coverRole?.kind === "scrim") boxMod += `.kilnBakedScrim(${coverNames.get(coverRole.group)})`;
+      for (let group = 0; group < 7; group++) {
+        // A plain fill under a picture which covers it is not drawn.
+        boxMod += group === 2 && coverRole?.kind === "wrapper"
+          ? part(s => !s.backgrounds.length && !s.dyn?.["background-color"] && s.backgroundColor?.alpha
+            ? `.kilnCoveredFill(${coverNames.get(coverRole.group)}, ${s.backgroundColor.kt})` : paintOf(s)[group])
+          : part(s => paintOf(s)[group]);
+      }
 
       // Interaction and semantics keep state: they never depend on the variant.
       if (node.name !== "Button" && node.name !== "Input" && prepared.interaction) {
         if (rules.axis("hover")) boxMod += `.hoverable(${prepared.interaction})`;
         if (rules.axis("active")) boxMod += `.kilnPressSource(${prepared.interaction})`;
+      }
+
+      if (coverRole?.kind === "solid") {
+        line(indent, `KilnPaintSolid(${coverNames.get(coverRole.group)}, layer = ${coverRole.layer})`);
       }
 
       // Attributes: id (testTag), title (evaluated ONCE with exact source span!), heading, FocusGroup, Overlay, Button
@@ -2323,13 +2368,17 @@ export function emitComposeUi(
       if (node.name === "Button") {
         const disabledExpr = prepared.disabled ?? readAttr(node, "disabled", "false", indent);
         const refExpr = readAttr(node, "ref", "null", indent);
-        const onFocusExpr = readAttr(node, "onFocus", "null", indent);
-        const onBlurExpr = readAttr(node, "onBlur", "null", indent);
+        const onFocusExpr = readHandler(node, "onFocus", indent);
+        const onBlurExpr = readHandler(node, "onBlur", indent);
         let onClickExpr = "null";
         const clickAttr = node.attributes.onClick;
         if (clickAttr?.kind === "value") {
           const expr = clickAttr.expression;
-          if (expr.type.kind === "function" && expr.type.async) {
+          if (expr.kind === "conditional" && expr.type.kind === "function" && expr.type.async) {
+            const cb = next("__kiln_async_");
+            line(indent, `val ${cb} = kilnUiAsyncHandler({ signal -> ${writer.asyncBranches(expr)} })`, expr.span);
+            onClickExpr = cb;
+          } else if (expr.type.kind === "function" && expr.type.async) {
             const cb = next("__kiln_async_");
             const fnExpr = writer.expression(expr);
             const handler = expr.kind === "arrowFn" ? fnExpr : `{ signal -> ${fnExpr}(${expr.type.params.length ? "signal" : ""}) }`;
@@ -2337,7 +2386,7 @@ export function emitComposeUi(
             line(indent, `val ${cb} = kilnUiAsyncHandler(${body})`, expr.span);
             onClickExpr = cb;
           } else {
-            onClickExpr = writer.expression(expr);
+            onClickExpr = writer.handler(expr, [], true);
           }
         }
         const btnArgs: string[] = [];
@@ -2461,8 +2510,8 @@ export function emitComposeUi(
       } else if (node.name === "Image") {
         const srcExpr = readAttr(node, "src", '""', bodyIndent);
         const altExpr = readAttr(node, "alt", "null", bodyIndent);
-        const onLoadExpr = readAttr(node, "onLoad", "null", bodyIndent);
-        const onErrorExpr = readAttr(node, "onError", "null", bodyIndent);
+        const onLoadExpr = readHandler(node, "onLoad", bodyIndent);
+        const onErrorExpr = readHandler(node, "onError", bodyIndent);
         const args = [
           `src = ${srcExpr}`,
           `alt = ${altExpr}`,
@@ -2471,13 +2520,17 @@ export function emitComposeUi(
         ];
         if (onLoadExpr !== "null") args.push(`onLoad = ${onLoadExpr}`);
         if (onErrorExpr !== "null") args.push(`onError = ${onErrorExpr}`);
-        line(bodyIndent, `KilnImageContent(${args.join(", ")})`, node.span);
+        if (coverRole?.kind === "image") {
+          args.splice(2, 1, `group = ${coverNames.get(coverRole.group)}`, `layer = ${coverRole.layer}`,
+            `alpha = { ${arg(s => s.visibilityHidden ? "0f" : s.dyn?.opacity ?? ktFloat(s.opacity))} }`);
+          line(bodyIndent, `KilnPictureImage(${args.join(", ")})`, node.span);
+        } else line(bodyIndent, `KilnImageContent(${args.join(", ")})`, node.span);
       } else if (node.name === "Input") {
         const valExpr = readAttr(node, "value", "null", bodyIndent);
         const phExpr = readAttr(node, "placeholder", "null", bodyIndent);
         const disExpr = prepared.disabled ?? `kilnUiTruthy(${readAttr(node, "disabled", "false", bodyIndent)})`;
-        const onInputExpr = readAttr(node, "onInput", "null", bodyIndent);
-        const onSubmitExpr = readAttr(node, "onSubmit", "null", bodyIndent);
+        const onInputExpr = readHandler(node, "onInput", bodyIndent);
+        const onSubmitExpr = readHandler(node, "onSubmit", bodyIndent);
         const args = [
           `value = ${valExpr}`,
           `onInput = ${onInputExpr}`,
@@ -3174,7 +3227,7 @@ export function emitComposeUi(
         `keyed = ${keyedExpr}`,
       ];
       for (const k of ["contentType", "direction", "itemSize", "estimatedItemSize", "overscan", "prefetch", "anchorKey", "onAnchorChange", "onReachEnd", "onVisibleKeys", "id"]) {
-        if (node.attributes[k]) args.push(`${k} = ${readAttr(node, k, "null", pad)}`);
+        if (node.attributes[k]) args.push(`${k} = ${HANDLERS[k] ? readHandler(node, k, pad) : readAttr(node, k, "null", pad)}`);
       }
       if (modifier !== "Modifier") args.push(`modifier = ${modifier}`);
       args.push(...optional("contentPadding", padding, "PaddingValues(0.dp)"));
@@ -3277,6 +3330,8 @@ export function emitComposeUi(
       runSetup(component.setup, "    ");
       emitting = component;
       windowReaders = windowAccessors(component.setup);
+      cover = planPaintCover(component.body, { rules: node => rulesOf(styles, node), keyframes });
+      coverNames = new Map();
       emitNode(component.body, "    ", defaultRootContext(), {
         isComponentRoot: true,
         needsParent: meta.needsParent,

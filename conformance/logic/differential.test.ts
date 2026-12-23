@@ -6,6 +6,7 @@ import { SourceMap } from "node:module";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { tmpdir } from "node:os";
+import { format } from "node:util";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { setClock, resetClock, isKilnAbortError, registerKilnCommand } from "@plasma-media/kiln-runtime-web";
@@ -42,6 +43,7 @@ describe("logic compiler negative profile fixtures", () => {
         match,
         `Negative fixture ${fx.id}: expected ${fx.code} at ${fx.line}:${fx.column}, got ${JSON.stringify(res.diagnostics)}`,
       );
+      if (fx.only) assert.equal(res.diagnostics.length, 1, `Negative fixture ${fx.id}: ${JSON.stringify(res.diagnostics)}`);
     }
   });
 });
@@ -93,6 +95,12 @@ describe("logic compiler differential suite", () => {
           const modUrl = pathToFileURL(join(jsOut, `${fx.id}.mjs`)).href;
           const mod = (await import(modUrl)) as { run: (base?: string) => string | Promise<string> };
           let actual: string;
+          const printed = { out: "", err: "" };
+          const { log, error } = console;
+          if (fx.console) {
+            console.log = (...args: unknown[]) => { printed.out += format(...args) + "\n"; };
+            console.error = (...args: unknown[]) => { printed.err += format(...args) + "\n"; };
+          }
           try {
             actual = await mod.run(fx.http ? baseUrl : undefined);
           } catch (err) {
@@ -101,7 +109,10 @@ describe("logic compiler differential suite", () => {
             } else {
               throw err;
             }
+          } finally {
+            Object.assign(console, { log, error });
           }
+          if (fx.console) actual += `|out:${printed.out}|err:${printed.err}`;
           nodeResults[fx.id] = actual;
           assert.equal(actual, fx.expected, `Node fixture ${fx.id} mismatch`);
         }

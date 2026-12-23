@@ -31,6 +31,17 @@ const api = createHttpServer((req, res) => {
 await new Promise(resolve => api.listen(0, "127.0.0.1", resolve));
 const apiPort = api.address().port;
 
+/**
+ * A cold Vite server bundles the dependencies and compiles the whole module graph, Kiln included,
+ * on the first request; on a busy machine that takes far longer than any step of the scenario. Only
+ * the first load of a page gets this budget, the steps after it keep the short timeout.
+ */
+const coldStartMs = 120_000;
+async function open(page, url, ready) {
+  await page.goto(url, { timeout: coldStartMs });
+  await page.waitForSelector(ready, { timeout: coldStartMs });
+}
+
 const evidenceDir = fileURLToPath(new URL("../docs/evidence/kiln-08b/", import.meta.url));
 mkdirSync(evidenceDir, { recursive: true });
 const scenarioRects = {};
@@ -53,8 +64,7 @@ try {
     if (text.includes("STRICT_READ_UNTRACKED")) strictWarnings.push(text);
   });
 
-  await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}/?api=http://127.0.0.1:${apiPort}`);
-  await page.waitForSelector("#catalog-title");
+  await open(page, `http://127.0.0.1:${vite.httpServer.address().port}/?api=http://127.0.0.1:${apiPort}`, "#catalog-title");
   await page.evaluate(() => document.fonts.ready);
   const loadedFonts = await page.evaluate(() => [...document.fonts].filter(f => f.status === "loaded").map(f => `${f.family}:${f.weight}`));
   assert.ok(loadedFonts.some(f => f.includes("Inter") && f.endsWith(":400")), `Inter 400 not loaded: ${loadedFonts}`);
@@ -165,7 +175,7 @@ try {
     } });
   });
   try {
-    await cancelPage.goto(`${origin}/?api=${reviewApi}`);
+    await open(cancelPage, `${origin}/?api=${reviewApi}`, "#catalog-title");
     await cancelPage.waitForFunction(() => window.__kilnFetchSignals.some(r => r.page === "2"));
     await cancelPage.locator("#m1").focus();
     await cancelPage.locator("#m1").click();
@@ -196,8 +206,7 @@ try {
       const text = msg.text();
       if (text.includes("STRICT_READ_UNTRACKED")) strictWarnings.push(text);
     });
-    await homePage.goto(`http://127.0.0.1:${homeVite.httpServer.address().port}/`);
-    await homePage.waitForSelector("#poster");
+    await open(homePage, `http://127.0.0.1:${homeVite.httpServer.address().port}/`, "#poster");
     await homePage.evaluate(() => document.fonts.ready);
     await homePage.waitForFunction(() => {
       const rect = document.getElementById("poster")?.getBoundingClientRect();

@@ -57,4 +57,6 @@ tasks.withType<Test>().configureEach {
         systemProperty("kiln.number.parity.count", it)
     }
     testLogging.showStandardStreams = true
+    // Текст расхождения должен остаться в логе: XML-отчёт затирается следующим прогоном.
+    testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
 }

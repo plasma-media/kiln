@@ -47,7 +47,8 @@ class CompiledPlatformTest {
         compose.waitForIdle()
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(64))
         assertEquals(
-            listOf("h-if-yes", "h-ternary-yes", "h-and-yes", "h-or-yes", "h-switch-no", "h-return-yes").map { "mk-$it" }.sorted(),
+            listOf("h-if-yes", "h-ternary-yes", "h-and-yes", "h-or-yes", "h-switch-no", "h-return-yes",
+                "h-spread-yes", "h-source-yes", "h-assign-yes").map { "mk-$it" }.sorted(),
             ShadowLog.getLogs().filter { it.tag == "kiln" }.map { it.msg }.sorted(),
         )
         // The handler's `if (flags.isAndroid) setOn(true)` took effect.

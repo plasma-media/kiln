@@ -25,6 +25,14 @@ export const JS_CATALOG = {
   "global.parseInt": { kind: "global", minArgs: 1, maxArgs: 2 },
   "global.parseFloat": { kind: "global", minArgs: 1, maxArgs: 1 },
   "global.String": { kind: "global", minArgs: 1, maxArgs: 1 },
+  "global.Number": { kind: "global", minArgs: 1, maxArgs: 1 },
+  "global.encodeURIComponent": { kind: "global", minArgs: 1, maxArgs: 1 },
+  "global.decodeURIComponent": { kind: "global", minArgs: 1, maxArgs: 1 },
+  "String.fromCharCode": { kind: "static", minArgs: 0, maxArgs: Infinity },
+  "global.structuredClone": { kind: "global", minArgs: 1, maxArgs: 1 },
+  "console.log": { kind: "static", minArgs: 0, maxArgs: Infinity },
+  "console.error": { kind: "static", minArgs: 0, maxArgs: Infinity },
+  "Date.now": { kind: "static", minArgs: 0, maxArgs: 0 },
   "global.setTimeout": { kind: "global", minArgs: 1, maxArgs: 2 },
   "global.setInterval": { kind: "global", minArgs: 1, maxArgs: 2 },
   "global.clearTimeout": { kind: "global", minArgs: 1, maxArgs: 1 },
@@ -34,10 +42,12 @@ export const JS_CATALOG = {
   "Promise.all": { kind: "static", minArgs: 1, maxArgs: 1 },
   "Promise.race": { kind: "static", minArgs: 1, maxArgs: 1 },
   "Promise.allSettled": { kind: "static", minArgs: 1, maxArgs: 1 },
-  // Array.from(x, fn): сегодня колбэк не понижается — граница сужена до одного аргумента.
-  "Array.from": { kind: "static", minArgs: 1, maxArgs: 1 },
+  // Array.from(x) — копия; с колбэком — только Array.from({ length: n }, (_, i) => …).
+  "Array.from": { kind: "static", minArgs: 1, maxArgs: 2, callbackParams: 2 },
   // JSON.stringify(value, ...): сегодня используются только первые аргументы.
   "JSON.stringify": { kind: "static", minArgs: 1, maxArgs: 1 },
+  // Object.assign({ … }, a, b) — то же, что { …, ...a, ...b }.
+  "Object.assign": { kind: "static", minArgs: 1, maxArgs: Infinity },
   "Object.keys": { kind: "static", minArgs: 1, maxArgs: 1 },
   "Object.values": { kind: "static", minArgs: 1, maxArgs: 1 },
   "Object.entries": { kind: "static", minArgs: 1, maxArgs: 1 },
@@ -61,6 +71,10 @@ export const JS_CATALOG = {
   "Math.min": { kind: "static", minArgs: 0, maxArgs: Infinity },
   "Math.max": { kind: "static", minArgs: 0, maxArgs: Infinity },
 
+  "Math.random": { kind: "static", minArgs: 0, maxArgs: 0 },
+  "Math.sin": { kind: "static", minArgs: 1, maxArgs: 1 },
+  "Math.cos": { kind: "static", minArgs: 1, maxArgs: 1 },
+
   // Свойства-чтения (значения, не вызовы).
   "Math.PI": { kind: "property", minArgs: 0, maxArgs: 0 },
   "Math.E": { kind: "property", minArgs: 0, maxArgs: 0 },
@@ -81,8 +95,19 @@ export const JS_CATALOG = {
   // Сегодня понижается общим member-путём и работает одинаково (KilnAbortController.signal).
   "AbortController.signal": { kind: "property", minArgs: 0, maxArgs: 0 },
 
+  // Методы чисел. toString без основания системы счисления.
+  "Number.toFixed": { kind: "method", minArgs: 0, maxArgs: 1 },
+  "Number.toString": { kind: "method", minArgs: 0, maxArgs: 0 },
+
   // Методы массивов.
   "Array.push": { kind: "method", minArgs: 0, maxArgs: Infinity },
+  "Array.splice": { kind: "method", minArgs: 1, maxArgs: Infinity },
+  "Array.shift": { kind: "method", minArgs: 0, maxArgs: 0 },
+  "Array.unshift": { kind: "method", minArgs: 0, maxArgs: Infinity },
+  "Array.reverse": { kind: "method", minArgs: 0, maxArgs: 0 },
+  // Только глубина 1: flat() и flat(1).
+  "Array.flat": { kind: "method", minArgs: 0, maxArgs: 1 },
+  "Array.fill": { kind: "method", minArgs: 1, maxArgs: 3 },
   "Array.pop": { kind: "method", minArgs: 0, maxArgs: 0 },
   "Array.slice": { kind: "method", minArgs: 0, maxArgs: 2 },
   "Array.concat": { kind: "method", minArgs: 0, maxArgs: Infinity },
@@ -96,18 +121,18 @@ export const JS_CATALOG = {
   "Array.filter": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 2 },
   // reduce(fn, initialValue) — ровно два аргумента; третьего у reduce нет.
   "Array.reduce": { kind: "method", minArgs: 2, maxArgs: 2, callbackParams: 3 },
-  "Array.find": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 1 },
-  "Array.findLast": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 1 },
-  "Array.findIndex": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 1 },
-  "Array.findLastIndex": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 1 },
+  "Array.find": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 2 },
+  "Array.findLast": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 2 },
+  "Array.findIndex": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 2 },
+  "Array.findLastIndex": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 2 },
   "Array.at": { kind: "method", minArgs: 1, maxArgs: 1 },
   "Array.sort": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 2 },
   "Array.toSorted": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 2 },
   "Array.toReversed": { kind: "method", minArgs: 0, maxArgs: 0 },
-  "Array.some": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 1 },
-  "Array.every": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 1 },
-  "Array.forEach": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 1 },
-  "Array.flatMap": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 1 },
+  "Array.some": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 2 },
+  "Array.every": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 2 },
+  "Array.forEach": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 2 },
+  "Array.flatMap": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 2 },
 
   // Методы строк.
   "String.trim": { kind: "method", minArgs: 0, maxArgs: 0 },
@@ -130,6 +155,9 @@ export const JS_CATALOG = {
   "String.at": { kind: "method", minArgs: 1, maxArgs: 1 },
   "String.repeat": { kind: "method", minArgs: 1, maxArgs: 1 },
   "String.localeCompare": { kind: "method", minArgs: 1, maxArgs: 1 },
+
+  "String.charAt": { kind: "method", minArgs: 1, maxArgs: 1 },
+  "String.charCodeAt": { kind: "method", minArgs: 1, maxArgs: 1 },
 
   // Методы Map/Set.
   "Map.get": { kind: "method", minArgs: 1, maxArgs: 1 },

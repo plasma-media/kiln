@@ -5,6 +5,7 @@ import {
   lowerLogicFragments, type LogicDiagnostic, type LogicExpr, type LogicLowering,
   type LogicModule, type LogicParam, type LogicSourceInput, type LogicStmt, type LogicType,
 } from "../logic/index.ts";
+import { sourceRewrites } from "../logic/analyzer.ts";
 import type { Diagnostic } from "./index.ts";
 import { isKilnTypeFile } from "./type-files.ts";
 
@@ -267,7 +268,7 @@ export function lowerUi(
     const keys = new Set<string | number>();
     for (const { value: item, spread } of each.elements) {
       if (spread) continue;
-      const key = field && item.kind === "objectLiteral" ? item.fields.find(entry => entry.name === field)?.value : item;
+      const key = field && item.kind === "objectLiteral" ? item.parts.findLast(entry => entry.kind === "field" && entry.name === field)?.value : item;
       if (key?.kind !== "stringLiteral" && key?.kind !== "numberLiteral") continue;
       if (keys.has(key.value)) report("K201", tag, "Duplicate static list key.");
       keys.add(key.value);
@@ -719,6 +720,7 @@ export function lowerUi(
     }
   }, localComponentSymbols, (path: string) => isKilnTypeFile(path, typeFiles));
   diagnostics.push(...logicDiagnostics);
+  edits.push(...sourceRewrites(source));
   return { file, source: source.getFullText(), components, logic, edits, imports };
 }
 

@@ -236,6 +236,23 @@ val generatePlasmaTestSources = tasks.register<GenerateContracts>("generatePlasm
     }
 }
 
+// KILN-22: the screen with covered pictures and baked scrims, in a package of its own.
+val paintFixture = layout.projectDirectory.dir("../../../../fixtures/paint-cover")
+val paintCoverOutput = layout.buildDirectory.dir("generated/paint-cover-tests")
+val generatePaintCoverTestSources = tasks.register<GenerateContracts>("generatePaintCoverTestSources") {
+    inputs.files(fileTree(paintFixture) { exclude("node_modules/**") })
+    inputs.files(compilerSources)
+    destination.set(paintCoverOutput)
+    commandLine("node", contractCompiler.file("bin/kiln.mjs").asFile, "build",
+        "--config", paintFixture.file("kiln.config.json").asFile, "--target", "compose",
+        "--out", paintCoverOutput.get().asFile)
+    doLast {
+        paintCoverOutput.get().asFile.walkTopDown().filter { it.isFile && it.extension == "kt" }.forEach { f ->
+            f.writeText(f.readText().replace("kiln.generated.", "kiln.generated.paint."))
+        }
+    }
+}
+
 androidComponents.onVariants { variant ->
     variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]?.sources?.kotlin?.let { kt ->
         kt.addGeneratedSourceDirectory(generateContractTestSources, GenerateContracts::destination)
@@ -249,5 +266,6 @@ androidComponents.onVariants { variant ->
         kt.addGeneratedSourceDirectory(generateCompiledVariantsTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledScrollTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledPlatformTestSources, GenerateContracts::destination)
+        kt.addGeneratedSourceDirectory(generatePaintCoverTestSources, GenerateContracts::destination)
     }
 }

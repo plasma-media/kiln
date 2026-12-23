@@ -6,7 +6,7 @@ import type {
 } from "@plasma-media/kiln-core/logic";
 
 type MethodCallNode = Extract<LogicExpr, { kind: "methodCall" }>;
-import { buildSourceMapV3, offsetToLineCol, type JsCallId, type JsMethodId, type LineMapping, type SourceMapV3 } from "@plasma-media/kiln-core/logic";
+import { buildSourceMapV3, isPureExpr, offsetToLineCol, type JsCallId, type JsMethodId, type LineMapping, type SourceMapV3 } from "@plasma-media/kiln-core/logic";
 
 export interface JsEmitResult {
   fileName: string;
@@ -175,9 +175,8 @@ export function emitJsModule(
     fnArg.kind === "arrowFn"
       ? fnArg.effects.async && !fnArg.params.some(p => p.rest)
       : fnArg.type.kind === "function" && (fnArg.type.async || fnArg.type.returnType.kind === "promise");
-  const asyncCallbackMethod: MethodEmit = (e, obj, dot, args) => {
-    const fnArg = e.args[0];
-    if (!fnArg || !isAsyncCallback(fnArg)) return genericMethod(e, obj, dot, args);
+  /** Обёртка асинхронного колбэка: сигнал идёт сразу после собственных параметров функции. */
+  const launchWrapper = (fnArg: LogicExpr, code: string): string => {
     const paramCount =
       fnArg.kind === "arrowFn"
         ? fnArg.params.length
@@ -186,25 +185,27 @@ export function emitJsModule(
           : 1;
     const ks = `__ks_${++tempCounter}`;
     const parentSig = inAsyncFn ? "__kiln_signal" : "null";
-    const cbParams =
-      paramCount === 0
-        ? ""
-        : paramCount === 1
-          ? "__el"
-          : paramCount === 2
-            ? "__el, __idx"
-            : "__el, __idx, __arr";
-    const passArgs =
-      paramCount === 0
-        ? ks
-        : paramCount === 1
-          ? `__el, ${ks}`
-          : paramCount === 2
-            ? `__el, __idx, ${ks}`
-            : `__el, __idx, __arr, ${ks}`;
-    return `${obj}${dot}${e.method}((${cbParams}) => ${helper("kilnLaunch")}(${parentSig}, (${ks}) => (${args[0]})(${passArgs})))`;
+    const names = ["__el", "__idx", "__arr"].slice(0, paramCount);
+    return `(${names.join(", ")}) => ${helper("kilnLaunch")}(${parentSig}, (${ks}) => (${code})(${[...names, ks].join(", ")}))`;
+  };
+  // У ветвей условного выражения своё число параметров — обёртка у каждой ветви своя.
+  const launchConditional = (fnArg: Extract<LogicExpr, { kind: "conditional" }>): string => {
+    const branch = (value: LogicExpr): string => {
+      if (value.kind === "conditional") return launchConditional(value);
+      if (value.kind === "arrowFn" || value.kind === "ident") return `(${launchWrapper(value, emitExpr(value))})`;
+      return `((__cb) => ${launchWrapper(value, "__cb")})(${emitExpr(value)})`;
+    };
+    return `(${emitExpr(fnArg.condition)} ? ${branch(fnArg.whenTrue)} : ${branch(fnArg.whenFalse)})`;
+  };
+  const asyncCallbackMethod: MethodEmit = (e, obj, dot, args) => {
+    const fnArg = e.args[0];
+    if (!fnArg || !isAsyncCallback(fnArg)) return genericMethod(e, obj, dot, args);
+    return `${obj}${dot}${e.method}(${launchWrapper(fnArg, args[0])})`;
   };
   const JS_METHOD_TABLE: Record<JsMethodId, MethodEmit> = {
+    "Number.toFixed": (e, obj, dot, args) => `${helper("kilnToFixed")}(${[obj, ...args].join(", ")})`,
+    // Скобки: `12.toString()` не разбирается.
+    "Number.toString": (e, obj, dot) => `(${obj})${dot}toString()`,
     "Array.map": asyncCallbackMethod,
     "Array.flatMap": asyncCallbackMethod,
     "Array.sort": (e, obj, dot, args) => `${helper("kilnArraySort")}(${obj}, ${args[0]})`,
@@ -218,6 +219,12 @@ export function emitJsModule(
     "String.at": (e, obj, dot, args) => `(${obj}${dot}at(${args[0]}) ?? null)`,
     "String.localeCompare": (e, obj, dot, args) => `${helper("kilnLocaleCompare")}(${obj}, ${args[0]})`,
     "AbortSignal.throwIfAborted": (e, obj, dot) => `${helper("kilnThrowIfAborted")}(${obj})`,
+    "Array.shift": (e, obj, dot) => `(${obj}${dot}shift() ?? null)`,
+    "Array.splice": genericMethod,
+    "Array.unshift": genericMethod,
+    "Array.reverse": genericMethod,
+    "Array.flat": genericMethod,
+    "Array.fill": genericMethod,
     "Array.push": genericMethod,
     "Array.slice": genericMethod,
     "Array.concat": genericMethod,
@@ -262,11 +269,13 @@ export function emitJsModule(
     "String.padStart": genericMethod,
     "String.padEnd": genericMethod,
     "String.repeat": genericMethod,
+    "String.charAt": genericMethod,
+    "String.charCodeAt": genericMethod,
     "AbortController.abort": genericMethod,
   };
 
   const OPTIONAL_UNSAFE = new Set<JsMethodId>([
-    "Array.sort", "Array.toSorted", "Map.entries", "String.localeCompare", "AbortSignal.throwIfAborted",
+    "Number.toFixed", "Array.sort", "Array.toSorted", "Map.entries", "String.localeCompare", "AbortSignal.throwIfAborted",
   ]);
 
   /**
@@ -274,12 +283,14 @@ export function emitJsModule(
    * Добавление имени в каталог уронит typecheck, пока цель его не опишет.
    */
   const JS_CALL_HANDLED: Record<JsCallId, true> = {
-    "global.parseInt": true, "global.parseFloat": true, "global.String": true,
+    "global.parseInt": true, "global.parseFloat": true, "global.String": true, "global.Number": true,
+    "global.encodeURIComponent": true, "global.decodeURIComponent": true, "String.fromCharCode": true, "global.structuredClone": true, "console.log": true, "console.error": true, "Date.now": true,
+    "Math.random": true, "Math.sin": true, "Math.cos": true,
     "global.setTimeout": true, "global.setInterval": true, "global.clearTimeout": true, "global.clearInterval": true,
     "Promise.all": true, "Promise.race": true, "Promise.allSettled": true,
     "Array.from": true,
     "JSON.stringify": true,
-    "Object.keys": true, "Object.values": true, "Object.entries": true, "Object.fromEntries": true,
+    "Object.assign": true, "Object.keys": true, "Object.values": true, "Object.entries": true, "Object.fromEntries": true,
     "Number.parseInt": true, "Number.parseFloat": true, "Number.isNaN": true, "Number.isFinite": true, "Number.isInteger": true,
     "Math.floor": true, "Math.ceil": true, "Math.round": true, "Math.abs": true, "Math.trunc": true, "Math.sign": true,
     "Math.sqrt": true, "Math.log": true, "Math.exp": true, "Math.clz32": true, "Math.pow": true, "Math.min": true, "Math.max": true,
@@ -287,7 +298,26 @@ export function emitJsModule(
   };
 
   function escapeTemplateQuasi(s: string): string {
-    return s.replaceAll("\\", "\\\\").replaceAll("`", "\\`").replaceAll("${", "\\${");
+    return s.replaceAll("\\", "\\\\").replaceAll("`", "\\`").replaceAll("${", "\\${")
+      // Сырой CR внутри шаблона JS читает как LF, а одиночный суррогат не переживает запись в UTF-8.
+      .replaceAll("\r", "\\r").replace(/\p{Surrogate}/gu, c => "\\u" + c.charCodeAt(0).toString(16));
+  }
+
+  /** `a[i] op= v` и `a[i]++` у Int: цель стоит в выводе дважды, поэтому массив и индекс — в параметрах. */
+  function throughIndex(target: LogicExpr, value: string, body: (place: string, old: string, value: string) => string): string {
+    if (target.kind !== "index" || (isPureExpr(target.object) && isPureExpr(target.index))) {
+      const place = emitTarget(target);
+      return body(place, place, value);
+    }
+    // Значения стоят аргументами, а не внутри стрелки: в них может быть `await`.
+    const absent = target.object.type.kind === "dict" ? helper("kilnNonNull") : "";
+    const read = `...((__list, __at) => [__list, __at, ${absent}(__list[__at])])(${emitExpr(target.object)}, ${emitExpr(target.index)})`;
+    return `((__list, __at, __old, __value) => ${body("__list[__at]", "__old", "__value")})(${read}${value ? `, ${value}` : ""})`;
+  }
+
+  /** Цель записи: у `d[k]` нет `?? null`, иначе JS не разбирается. */
+  function emitTarget(e: LogicExpr): string {
+    return e.kind === "index" ? `${emitExpr(e.object)}[${emitExpr(e.index)}]` : emitExpr(e);
   }
 
   function emitExpr(e: LogicExpr, directAwait = false): string {
@@ -333,21 +363,21 @@ export function emitJsModule(
       case "conditional":
         return `(${emitExpr(e.condition)} ? ${emitExpr(e.whenTrue)} : ${emitExpr(e.whenFalse)})`;
       case "assign": {
-        const tgt = emitExpr(e.target);
         const val = emitExpr(e.value);
         if (e.isIntOp && e.op !== "=") {
           const fn = e.op === "+=" ? "intAdd" : e.op === "-=" ? "intSub" : e.op === "*=" ? "intMul" : e.op === "/=" ? "intDiv" : "intMod";
-          return `(${tgt} = ${helper(fn)}(${tgt}, ${val}))`;
+          return throughIndex(e.target, val, (place, old, value) => `(${place} = ${helper(fn)}(${old}, ${value}))`);
         }
-        return `(${tgt} ${e.op} ${val})`;
+        return `(${emitTarget(e.target)} ${e.op} ${val})`;
       }
       case "update": {
-        const opd = emitExpr(e.operand);
         if (e.isIntOp) {
           const fn = e.op === "++" ? "intAdd" : "intSub";
-          if (e.prefix) return `(${opd} = ${helper(fn)}(${opd}, ${helper("int")}(1)))`;
-          return `((__prev) => (${opd} = ${helper(fn)}(${opd}, ${helper("int")}(1)), __prev))(${opd})`;
+          return throughIndex(e.operand, "", (place, old) => e.prefix
+            ? `(${place} = ${helper(fn)}(${old}, ${helper("int")}(1)))`
+            : `((__prev) => (${place} = ${helper(fn)}(${old === place ? place : "__prev"}, ${helper("int")}(1)), __prev))(${old})`);
         }
+        const opd = emitTarget(e.operand);
         return e.prefix ? `(${e.op}${opd})` : `(${opd}${e.op})`;
       }
       case "await":
@@ -373,6 +403,8 @@ export function emitJsModule(
               case "global.clearTimeout":
               case "global.clearInterval":
                 return `clearTimeout(${args.join(", ")})`;
+              case "nonNull":
+                return `${helper("kilnNonNull")}(${args[0]})`;
               case "int":
               case "intAdd":
               case "intSub":
@@ -387,7 +419,10 @@ export function emitJsModule(
               case "withScopeAbort":
               case "errorMessage":
                 return `${helper(e.builtin)}(${args.join(", ")})`;
-              case "Array.from": return `Array.from(${args.join(", ")})`;
+              case "Array.from":
+                return args.length > 1
+                  ? `${helper("kilnArrayFrom")}(${args[0]}, ${args[1]})`
+                  : `Array.from(${args[0]})`;
               case "Number.isNaN": return `Number.isNaN(${args[0]})`;
               case "Number.isFinite": return `Number.isFinite(${args[0]})`;
               case "Number.isInteger": return `Number.isInteger(${args[0]})`;
@@ -409,6 +444,19 @@ export function emitJsModule(
               case "Math.min": return `Math.min(${args.join(", ")})`;
               case "Math.max": return `Math.max(${args.join(", ")})`;
               case "global.String": return `String(${args[0]})`;
+              case "global.structuredClone": return `structuredClone(${args[0]})`;
+              case "Date.now": return `${helper("now")}()`;
+              case "console.log":
+              case "console.error":
+                // Одной строкой: `%s` в первом аргументе не подставляется, как и в Compose.
+                return `${e.builtin}([${args.map(a => `String(${a})`).join(", ")}].join(" "))`;
+              case "global.Number": return `Number(${args[0]})`;
+              case "global.encodeURIComponent": return `${helper("kilnEncodeURIComponent")}(${args[0]})`;
+              case "global.decodeURIComponent": return `${helper("kilnDecodeURIComponent")}(${args[0]})`;
+              case "String.fromCharCode": return `String.fromCharCode(${args.join(", ")})`;
+              case "Math.random": return `Math.random()`;
+              case "Math.sin": return `Math.sin(${args[0]})`;
+              case "Math.cos": return `Math.cos(${args[0]})`;
               case "Object.keys": return `Object.keys(${args[0]})`;
               case "Object.values": return `Object.values(${args[0]})`;
               case "Object.entries": return `Object.entries(${args[0]})`;
@@ -488,6 +536,10 @@ export function emitJsModule(
             // его надо один раз.
             const fnArg = e.args[0];
             if ((e.builtin === "Array.map" || e.builtin === "Array.flatMap") &&
+                fnArg.kind === "conditional" && isAsyncCallback(fnArg)) {
+              return `${obj}${dot}${e.method}(${launchConditional(fnArg)})`;
+            }
+            if ((e.builtin === "Array.map" || e.builtin === "Array.flatMap") &&
                 fnArg.kind !== "arrowFn" && fnArg.kind !== "ident" && isAsyncCallback(fnArg)) {
               return `((__obj, __cb) => ${emit(e, "__obj", dot, ["__cb"])})(${obj}, ${args[0]})`;
             }
@@ -515,15 +567,13 @@ export function emitJsModule(
         const obj = emitExpr(e.object);
         const idx = emitExpr(e.index);
         const objBase = e.object.type.kind === "nullable" ? e.object.type.inner : e.object.type;
-        if (e.optional || objBase.kind === "dict") return `(${obj}${e.optional ? "?." : ""}[${idx}] ?? null)`;
+        if (e.optional || e.safe || objBase.kind === "dict") return `(${obj}${e.optional ? "?." : ""}[${idx}] ?? null)`;
         return `${obj}[${idx}]`;
       }
       case "objectLiteral": {
-        const parts: string[] = [];
-        if (e.spread) parts.push(`...${emitExpr(e.spread)}`);
-        for (const f of e.fields) {
-          parts.push(`${JSON.stringify(f.name)}: ${emitExpr(f.value)}`);
-        }
+        const parts = e.parts.map(p => p.kind === "spread"
+          ? `...${emitExpr(p.value)}`
+          : `${JSON.stringify(p.name)}: ${emitExpr(p.value)}`);
         const value = `({ ${parts.join(", ")} })`;
         const option = e.recordId === "KilnQueryOptions" ? "kilnQueryOptions"
           : e.recordId === "KilnInfiniteOptions" ? "kilnInfiniteQueryOptions"
