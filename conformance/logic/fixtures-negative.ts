@@ -122,9 +122,13 @@ export const NEGATIVE_FIXTURES: NegativeFixture[] = [
   { id: "130_index_stack_read", source: `export function f(e: Error) {\n  return e["stack"];\n}`, code: "KLOG0023", line: 2, column: 10 },
   // KILN-19a пункт 3: колбэк по ссылке (идентификатор) с числом параметров больше callbackParams.
   { id: "131_map_ident_three_params", source: `export function f(xs: number[]) {\n  const g = (a: number, b: number, c: number) => a;\n  return xs.map(g).length;\n}`, code: "KLOG0023", line: 3, column: 10 },
-  { id: "132_find_ident_two_params", source: `export function f(xs: number[]) {\n  const g = (x: number, i: number) => x > i;\n  return xs.find(g);\n}`, code: "KLOG0023", line: 3, column: 10 },
+  { id: "132_find_ident_three_params", source: `export function f(xs: number[]) {\n  const g = (x: number, i: number, all: number[]) => x > i;\n  return xs.find(g);\n}`, code: "KLOG0023", line: 3, column: 10 },
   { id: "133_sort_ident_three_params", source: `export function f(xs: number[]) {\n  const g = (x: number, y: number, i: number) => x - y;\n  return xs.sort(g);\n}`, code: "KLOG0023", line: 3, column: 10 },
   { id: "19b_to_string_radix", source: `export function f() {\n  return (12).toString(16);\n}`, code: "KLOG0023", line: 2, column: 10 },
   { id: "19b_number_nullable", source: `export function f(x: string | null) {\n  return Number(x);\n}`, code: "KLOG0023", line: 2, column: 10 },
   { id: "19b_number_array", source: `export function f() {\n  return Number([1]);\n}`, code: "KLOG0023", line: 2, column: 10 },
+  { id: "19b_from_reads_first", source: `export function f() {\n  return Array.from({ length: 2 }, (v, i) => String(v));\n}`, code: "KLOG0023", line: 2, column: 10 },
+  { id: "19b_from_no_callback", source: `export function f() {\n  return Array.from({ length: 2 });\n}`, code: "KLOG0023", line: 2, column: 10 },
+  { id: "19b_flat_depth", source: `export function f(a: number[][]) {\n  return a.flat(2);\n}`, code: "KLOG0023", line: 2, column: 10 },
+  { id: "19b_splice_spread_start", source: `export function f(a: number[], b: [number, number]) {\n  return a.splice(...b);\n}`, code: "KLOG0023", line: 2, column: 10 },
 ];

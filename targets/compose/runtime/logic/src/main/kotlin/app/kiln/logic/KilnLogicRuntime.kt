@@ -820,6 +820,92 @@ fun <T> kilnArraySort(list: MutableList<T>, cmp: (T, T) -> Double): MutableList<
     return list
 }
 
+/** Индекс массива как в JS: NaN → 0, дробь усекается, отрицательный — от конца, выход обрезается. */
+private fun kilnRelativeIndex(value: Double, size: Int): Int {
+    val t = if (value.isNaN()) 0.0 else truncate(value)
+    return (if (t < 0.0) maxOf(size + t, 0.0) else minOf(t, size.toDouble())).toInt()
+}
+
+/** `items` — уже новый список: чтение того же массива в аргументах происходит до записи. */
+fun <T> kilnArraySplice(list: MutableList<T>, start: Double?, count: Double?, items: List<T>): MutableList<T> {
+    val from = kilnRelativeIndex(start ?: 0.0, list.size)
+    val wanted = if (count == null || count.isNaN()) 0.0 else truncate(count)
+    val removing = wanted.coerceIn(0.0, (list.size - from).toDouble()).toInt()
+    val range = list.subList(from, from + removing)
+    val removed = range.toMutableList()
+    range.clear()
+    list.addAll(from, items)
+    return removed
+}
+
+fun <T> kilnArrayUnshift(list: MutableList<T>, items: List<T>): Double {
+    list.addAll(0, items)
+    return list.size.toDouble()
+}
+
+fun <T> kilnArrayReverse(list: MutableList<T>): MutableList<T> {
+    list.reverse()
+    return list
+}
+
+fun <T> kilnArrayFill(list: MutableList<T>, value: T, start: Double? = null, end: Double? = null): MutableList<T> {
+    val from = kilnRelativeIndex(start ?: 0.0, list.size)
+    val to = if (end == null) list.size else kilnRelativeIndex(end, list.size)
+    for (i in from until to) list[i] = value
+    return list
+}
+
+/** Длина `Array.from({ length }, …)`: NaN и отрицательная → 0. Список растёт по мере вызовов. */
+inline fun <T> kilnArrayFrom(length: Double, map: (Int) -> T): MutableList<T> {
+    val t = if (length.isNaN() || length < 0.0) 0.0 else truncate(length)
+    if (t > 4294967295.0) throw KilnThrownException(KilnError("RangeError: Invalid array length"))
+    val result = ArrayList<T>()
+    var i = 0
+    val size = t.toLong()
+    while (i < size) {
+        result.add(map(i))
+        i++
+    }
+    return result
+}
+
+// Обход с индексом, как в JS: длина берётся на входе, ранний выход без лишних вызовов.
+inline fun <T> kilnArrayFindIndex(list: List<T>, test: (Int, T) -> Boolean): Int {
+    val size = list.size
+    var i = 0
+    while (i < size && i < list.size) {
+        if (test(i, list[i])) return i
+        i++
+    }
+    return -1
+}
+
+inline fun <T> kilnArrayFindLastIndex(list: List<T>, test: (Int, T) -> Boolean): Int {
+    var i = list.size - 1
+    while (i >= 0) {
+        if (i < list.size && test(i, list[i])) return i
+        i--
+    }
+    return -1
+}
+
+inline fun <T> kilnArrayFind(list: List<T>, test: (Int, T) -> Boolean): T? {
+    var found: T? = null
+    kilnArrayFindIndex(list) { i, item -> test(i, item).also { if (it) found = item } }
+    return found
+}
+
+inline fun <T> kilnArrayFindLast(list: List<T>, test: (Int, T) -> Boolean): T? {
+    var found: T? = null
+    kilnArrayFindLastIndex(list) { i, item -> test(i, item).also { if (it) found = item } }
+    return found
+}
+
+inline fun <T> kilnArraySome(list: List<T>, test: (Int, T) -> Boolean): Boolean = kilnArrayFindIndex(list, test) >= 0
+
+inline fun <T> kilnArrayEvery(list: List<T>, test: (Int, T) -> Boolean): Boolean =
+    kilnArrayFindIndex(list) { i, item -> !test(i, item) } < 0
+
 fun <T> kilnArraySlice(list: List<T>, start: Double? = null, end: Double? = null): MutableList<T> {
     val len = list.size
     val sRaw = start?.toInt() ?: 0

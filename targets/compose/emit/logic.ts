@@ -25,7 +25,8 @@ export function ktIdent(name: string): string {
     name.includes("$") || name.includes("__d")
       ? name.replace(/__d|\$/g, m => (m === "$" ? "__d1" : "__d0"))
       : name;
-  return KT_KEYWORDS.has(mangled) || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(mangled) ? `\`${mangled}\`` : mangled;
+  // `_`, `__` … в Kotlin зарезервированы и пишутся только в кавычках.
+  return KT_KEYWORDS.has(mangled) || /^_+$/.test(mangled) || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(mangled) ? `\`${mangled}\`` : mangled;
 }
 
 function ktSafeSuffix(name: string): string {
@@ -561,22 +562,16 @@ export function emitKotlinModule(
       return withCallback(obj, dot, callbackLambda(fn, params, passed, ctx, { returns: e.type }),
         (receiver, lambda) => `${receiver}${indexed ? "foldIndexed" : "fold"}(${initial}, ${lambda})`);
     },
-    "Array.find": (e, obj, dot, args, ctx) =>
-      withCallback(obj, dot, unaryCallback(e, args, ctx), (receiver, lambda) => `${receiver}firstOrNull(${lambda})`),
-    "Array.findLast": (e, obj, dot, args, ctx) =>
-      withCallback(obj, dot, unaryCallback(e, args, ctx), (receiver, lambda) => `${receiver}lastOrNull(${lambda})`),
-    "Array.findIndex": (e, obj, dot, args, ctx) =>
-      withCallback(obj, dot, unaryCallback(e, args, ctx), (receiver, lambda) => `${receiver}indexOfFirst(${lambda}).toDouble()`),
-    "Array.findLastIndex": (e, obj, dot, args, ctx) =>
-      withCallback(obj, dot, unaryCallback(e, args, ctx), (receiver, lambda) => `${receiver}indexOfLast(${lambda}).toDouble()`),
+    "Array.find": (e, obj, dot, args, ctx) => emitVisit(e, obj, dot, args, ctx, "firstOrNull", "kilnArrayFind"),
+    "Array.findLast": (e, obj, dot, args, ctx) => emitVisit(e, obj, dot, args, ctx, "lastOrNull", "kilnArrayFindLast"),
+    "Array.findIndex": (e, obj, dot, args, ctx) => emitVisit(e, obj, dot, args, ctx, "indexOfFirst", "kilnArrayFindIndex") + ".toDouble()",
+    "Array.findLastIndex": (e, obj, dot, args, ctx) => emitVisit(e, obj, dot, args, ctx, "indexOfLast", "kilnArrayFindLastIndex") + ".toDouble()",
     "Array.at": (e, obj, dot, args) => `kilnArrayAt(${obj}, ${args[0]})`,
     "Array.sort": (e, obj, dot, args, ctx) => `kilnArraySort(${obj}, ${comparator(e, args, ctx)})`,
     "Array.toSorted": (e, obj, dot, args, ctx) => `kilnArrayToSorted(${obj}, ${comparator(e, args, ctx)})`,
     "Array.toReversed": (e, obj, dot) => `${obj}${dot}asReversed()${dot}toMutableList()`,
-    "Array.some": (e, obj, dot, args, ctx) =>
-      withCallback(obj, dot, unaryCallback(e, args, ctx), (receiver, lambda) => `${receiver}any(${lambda})`),
-    "Array.every": (e, obj, dot, args, ctx) =>
-      withCallback(obj, dot, unaryCallback(e, args, ctx), (receiver, lambda) => `${receiver}all(${lambda})`),
+    "Array.some": (e, obj, dot, args, ctx) => emitVisit(e, obj, dot, args, ctx, "any", "kilnArraySome"),
+    "Array.every": (e, obj, dot, args, ctx) => emitVisit(e, obj, dot, args, ctx, "all", "kilnArrayEvery"),
     "Array.includes": (e, obj, dot, args) => `kilnArrayIncludes(${obj}, ${args.join(", ")})`,
     "Array.indexOf": (e, obj, dot, args) => `kilnArrayIndexOf(${obj}, ${args.join(", ")})`,
     "Array.lastIndexOf": (e, obj, dot, args) => `kilnArrayLastIndexOf(${obj}, ${args.join(", ")})`,
@@ -603,11 +598,32 @@ export function emitKotlinModule(
       return `run { ${[...pre, ...writes, `${obj}.size.toDouble()`].join("; ")} }`;
     },
     "Array.pop": (e, obj, dot) => `${obj}${dot}removeLastOrNull()`,
+    "Array.shift": (e, obj, dot) => `${obj}${dot}removeFirstOrNull()`,
+    "Array.splice": (e, obj, dot, args, ctx) => {
+      const count = e.args.length > 1 ? asNumber(e.args[1], args[1]) : "Double.POSITIVE_INFINITY";
+      return `kilnArraySplice(${obj}, ${asNumber(e.args[0], args[0])}, ${count}, ${itemList(e, e.args.slice(2), ctx)})`;
+    },
+    "Array.unshift": (e, obj, dot, args, ctx) => `kilnArrayUnshift(${obj}, ${itemList(e, e.args, ctx)})`,
+    "Array.reverse": (e, obj) => `kilnArrayReverse(${obj})`,
+    "Array.fill": (e, obj, dot, args, ctx) => {
+      const value = coerce(e.args[0], elementType(e), args[0], ctx);
+      return `kilnArrayFill(${[obj, value, ...numberArgs(e, args).slice(1)].join(", ")})`;
+    },
+    "Array.flat": (e, obj, dot) => {
+      const elem = elementType(e);
+      const inner = unwrap(elem);
+      const parts = (it: string): string | undefined => inner.kind === "tuple" && inner.elements.length <= 3
+        ? `listOf(${["first", "second", "third"].slice(0, inner.elements.length).map(p => `${it}.${p}`).join(", ")})`
+        : inner.kind === "array" || inner.kind === "tuple" ? it : undefined;
+      const spread = parts("it");
+      if (spread === undefined) return `${obj}${dot}toMutableList()`;
+      if (elem.kind !== "nullable") return `${obj}${dot}flatMap { ${spread} }${dot}toMutableList()`;
+      return `${obj}${dot}flatMap { __item -> __item?.let { ${spread} } ?: listOf(null) }${dot}toMutableList()`;
+    },
     "Array.slice": (e, obj, dot, args) => `kilnArraySlice(${obj}${args.length ? ", " + args.join(", ") : ""})`,
     "Array.concat": (e, obj, dot, args) => `kilnArrayConcat(${obj}${args.length ? ", " + args.join(", ") : ""})`,
     "Array.join": (e, obj, dot, args) => `kilnArrayJoin(${obj}${args.length ? ", " + args[0] : ""})`,
-    "Array.forEach": (e, obj, dot, args, ctx) =>
-      withCallback(obj, dot, unaryCallback(e, args, ctx), (receiver, lambda) => `${receiver}forEach(${lambda})`),
+    "Array.forEach": (e, obj, dot, args, ctx) => emitVisit(e, obj, dot, args, ctx, "forEach", "forEachIndexed"),
     "Map.get": (e, obj, dot, args) => `kilnMapGet(${obj}, ${args[0]})`,
     "Map.set": (e, obj, dot, args) => `kilnMapSet(${obj}, ${args[0]}, ${args[1]})`,
     "Map.has": (e, obj, dot, args) => `kilnMapHas(${obj}, ${args[0]})`,
@@ -910,6 +926,48 @@ export function emitKotlinModule(
     return callbackLambda(fn, [`__el: ${emitType(elem)}`], [{ code: "__el", type: elem }], ctx);
   }
 
+  /** find*, some, every, forEach: с индексом — помощник рантайма (у `forEach` — `forEachIndexed`). */
+  function emitVisit(
+    e: MethodCallNode, obj: string, dot: string, args: string[], ctx: EmitCtx, plain: string, indexed: string,
+  ): string {
+    const fn = e.args[0];
+    if (fnArity(fn) < 2) {
+      return withCallback(obj, dot, unaryCallback(e, args, ctx), (receiver, lambda) => `${receiver}${plain}(${lambda})`);
+    }
+    const elem = elementType(e);
+    let callback: Callback;
+    if (fn.kind === "arrowFn" && isFullArrow(fn, [elem, NUMBER])) {
+      const [p0, p1] = fn.params.map(p => ktIdent(p.name));
+      callback = { prelude: "", lambda: `{ __idx, ${p0} -> val ${p1} = __idx.toDouble(); ${emitArrowBodyInline(fn, ctx)} }` };
+    } else {
+      callback = callbackLambda(fn, ["__idx: Int", `__el: ${emitType(elem)}`], [{ code: "__el", type: elem }, INDEX_ARG], ctx);
+    }
+    return withCallback(obj, dot, callback, (receiver, lambda) =>
+      indexed === "forEachIndexed" ? `${receiver}${indexed}(${lambda})` : `${indexed}(${receiver.replace(/\??\.$/, "")}, ${lambda})`);
+  }
+
+  /** `Array.from({ length }, fn)`: первый аргумент колбэка — всегда отсутствие значения. */
+  function emitArrayFrom(e: Extract<LogicExpr, { kind: "call" }>, args: string[], ctx: EmitCtx): string {
+    const fn = e.args[1];
+    const length = asNumber(e.args[0], args[0]);
+    if (fn.kind === "arrowFn" && (fn.params.length < 2 || !needsIntWidening(NUMBER, fn.params[1].type))) {
+      const index = fn.params[1] ? `val ${ktIdent(fn.params[1].name)} = __idx.toDouble(); ` : "";
+      return `kilnArrayFrom(${length}) { __idx -> ${index}${emitArrowBodyInline(fn, ctx)} }`;
+    }
+    const callback = callbackLambda(fn, ["__idx: Int"], [{ code: "null", type: { kind: "null" } }, INDEX_ARG], ctx);
+    return asValue({ prelude: callback.prelude, lambda: `kilnArrayFrom(${length}) ${callback.lambda}` });
+  }
+
+  /** Аргументы-элементы (со spread) одним новым списком: он готов до записи в массив. */
+  function itemList(e: MethodCallNode, items: LogicExpr[], ctx: EmitCtx): string {
+    const elem = elementType(e);
+    if (items.length === 0) return `emptyList<${emitType(elem)}>()`;
+    const adds = items.map(item => item.kind === "spread"
+      ? `addAll(${emitExpr(item.expr, { ...ctx, directAwait: false })})`
+      : `add(${coerce(item, elem, emitExpr(item, { ...ctx, directAwait: false }), ctx)})`);
+    return `mutableListOf<${emitType(elem)}>().apply { ${adds.join("; ")} }`;
+  }
+
   function comparator(e: MethodCallNode, args: string[], ctx: EmitCtx): string {
     const fn = e.args[0];
     const elem = elementType(e);
@@ -1119,7 +1177,7 @@ export function emitKotlinModule(
               case "withAbort": return `kilnWithAbort(${args.join(", ")})`;
               case "withScopeAbort": return `kilnWithScopeAbort(${args.join(", ")})`;
               case "errorMessage": return `kilnErrorMessage(${args.join(", ")})`;
-              case "Array.from": return `(${args[0]}).toMutableList()`;
+              case "Array.from": return e.args.length > 1 ? emitArrayFrom(e, args, ctx) : `(${args[0]}).toMutableList()`;
               case "Number.isNaN": return `kilnNumberIsNaN(${args[0]})`;
               case "Number.isFinite": return `kilnNumberIsFinite(${args[0]})`;
               case "Number.isInteger": return `kilnNumberIsInteger(${args[0]})`;

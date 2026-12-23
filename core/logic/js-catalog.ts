@@ -35,8 +35,8 @@ export const JS_CATALOG = {
   "Promise.all": { kind: "static", minArgs: 1, maxArgs: 1 },
   "Promise.race": { kind: "static", minArgs: 1, maxArgs: 1 },
   "Promise.allSettled": { kind: "static", minArgs: 1, maxArgs: 1 },
-  // Array.from(x, fn): сегодня колбэк не понижается — граница сужена до одного аргумента.
-  "Array.from": { kind: "static", minArgs: 1, maxArgs: 1 },
+  // Array.from(x) — копия; с колбэком — только Array.from({ length: n }, (_, i) => …).
+  "Array.from": { kind: "static", minArgs: 1, maxArgs: 2, callbackParams: 2 },
   // JSON.stringify(value, ...): сегодня используются только первые аргументы.
   "JSON.stringify": { kind: "static", minArgs: 1, maxArgs: 1 },
   "Object.keys": { kind: "static", minArgs: 1, maxArgs: 1 },
@@ -92,6 +92,13 @@ export const JS_CATALOG = {
 
   // Методы массивов.
   "Array.push": { kind: "method", minArgs: 0, maxArgs: Infinity },
+  "Array.splice": { kind: "method", minArgs: 1, maxArgs: Infinity },
+  "Array.shift": { kind: "method", minArgs: 0, maxArgs: 0 },
+  "Array.unshift": { kind: "method", minArgs: 0, maxArgs: Infinity },
+  "Array.reverse": { kind: "method", minArgs: 0, maxArgs: 0 },
+  // Только глубина 1: flat() и flat(1).
+  "Array.flat": { kind: "method", minArgs: 0, maxArgs: 1 },
+  "Array.fill": { kind: "method", minArgs: 1, maxArgs: 3 },
   "Array.pop": { kind: "method", minArgs: 0, maxArgs: 0 },
   "Array.slice": { kind: "method", minArgs: 0, maxArgs: 2 },
   "Array.concat": { kind: "method", minArgs: 0, maxArgs: Infinity },
@@ -105,18 +112,18 @@ export const JS_CATALOG = {
   "Array.filter": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 2 },
   // reduce(fn, initialValue) — ровно два аргумента; третьего у reduce нет.
   "Array.reduce": { kind: "method", minArgs: 2, maxArgs: 2, callbackParams: 3 },
-  "Array.find": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 1 },
-  "Array.findLast": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 1 },
-  "Array.findIndex": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 1 },
-  "Array.findLastIndex": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 1 },
+  "Array.find": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 2 },
+  "Array.findLast": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 2 },
+  "Array.findIndex": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 2 },
+  "Array.findLastIndex": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 2 },
   "Array.at": { kind: "method", minArgs: 1, maxArgs: 1 },
   "Array.sort": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 2 },
   "Array.toSorted": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 2 },
   "Array.toReversed": { kind: "method", minArgs: 0, maxArgs: 0 },
-  "Array.some": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 1 },
-  "Array.every": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 1 },
-  "Array.forEach": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 1 },
-  "Array.flatMap": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 1 },
+  "Array.some": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 2 },
+  "Array.every": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 2 },
+  "Array.forEach": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 2 },
+  "Array.flatMap": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 2 },
 
   // Методы строк.
   "String.trim": { kind: "method", minArgs: 0, maxArgs: 0 },

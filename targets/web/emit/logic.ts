@@ -219,6 +219,12 @@ export function emitJsModule(
     "String.at": (e, obj, dot, args) => `(${obj}${dot}at(${args[0]}) ?? null)`,
     "String.localeCompare": (e, obj, dot, args) => `${helper("kilnLocaleCompare")}(${obj}, ${args[0]})`,
     "AbortSignal.throwIfAborted": (e, obj, dot) => `${helper("kilnThrowIfAborted")}(${obj})`,
+    "Array.shift": (e, obj, dot) => `(${obj}${dot}shift() ?? null)`,
+    "Array.splice": genericMethod,
+    "Array.unshift": genericMethod,
+    "Array.reverse": genericMethod,
+    "Array.flat": genericMethod,
+    "Array.fill": genericMethod,
     "Array.push": genericMethod,
     "Array.slice": genericMethod,
     "Array.concat": genericMethod,
@@ -389,7 +395,10 @@ export function emitJsModule(
               case "withScopeAbort":
               case "errorMessage":
                 return `${helper(e.builtin)}(${args.join(", ")})`;
-              case "Array.from": return `Array.from(${args.join(", ")})`;
+              case "Array.from":
+                return args.length > 1
+                  ? `${helper("kilnArrayFrom")}(${args[0]}, ${args[1]})`
+                  : `Array.from(${args[0]})`;
               case "Number.isNaN": return `Number.isNaN(${args[0]})`;
               case "Number.isFinite": return `Number.isFinite(${args[0]})`;
               case "Number.isInteger": return `Number.isInteger(${args[0]})`;

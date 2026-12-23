@@ -101,7 +101,7 @@ test("KILN-19a/R3: формы колбэка, которые цель не вы�
     ["rest", "const g = (...x: number[]) => x.length; return [1].map(g);"],
     ["поле с тремя параметрами", "const o = { fn: (x: number, i: number, all: number[]) => x }; return [1].map(o.fn);"],
     ["ветвь с тремя параметрами", "const g = (x: number) => x; return [1].map(v > 0 ? g : (x: number, i: number, all: number[]) => x);"],
-    ["скобки", "const g = (x: number, i: number) => x > i; return [1].some((g)) ? [1] : [];"],
+    ["скобки", "const g = (x: number, i: number, all: number[]) => x > i; return [1].some((g)) ? [1] : [];"],
     ["async predicate", "return [1].filter(async (x: number) => x > 0);"],
     ["предикат не boolean", "return [1].filter((x: number) => x);"],
   ];

@@ -71,4 +71,98 @@ export async function run(): Promise<string> {
   return String(xs.map((x, i) => near(Math.sin(x), sin[i])).join()) + "|" + String(xs.map((x, i) => near(Math.cos(x), cos[i])).join()) + "|" +
     [Math.sin(NaN), Math.cos(NaN), Math.sin(Infinity), Math.cos(-Infinity)].join(",") + "|" + String(1 / Math.sin(-0)) + "|" + String(Math.cos(-0));`,
     "true,true,true,true,true,true|true,true,true,true,true,true|NaN,NaN,NaN,NaN|-Infinity|1"),
+  body("splice", `  const show = (a: number[], r: number[]): string => a.join(",") + "/" + r.join(",");
+  const cases: string[] = [];
+  const starts = [0, -1, NaN, Infinity, -Infinity, 1e9, 1.9, -1.9, 2, -10];
+  for (const s of starts) {
+    const a = [1, 2, 3, 4];
+    cases.push(show(a, a.splice(s)));
+    const b = [1, 2, 3, 4];
+    cases.push(show(b, b.splice(1, s, 9)));
+  }
+  return cases.join(";");`,
+    "/1,2,3,4;1,9,2,3,4/;1,2,3/4;1,9,2,3,4/;/1,2,3,4;1,9,2,3,4/;1,2,3,4/;1,9/2,3,4;/1,2,3,4;1,9,2,3,4/;1,2,3,4/;1,9/2,3,4;1/2,3,4;1,9,3,4/2;1,2,3/4;1,9,2,3,4/;1,2/3,4;1,9,4/2,3;/1,2,3,4;1,9,2,3,4/"),
+  body("splice_items", `  const a = [1, 2];
+  a.splice(0, 0, ...a);
+  const first = a.join(",");
+  a.splice(-1, 1, ...a, 7, ...a);
+  const b = ["x"];
+  b.splice(b.length, 0, b[0] + "y", ...b);
+  const c = [1, 2, 3];
+  let n = 0;
+  const next = (): number => { n++; return n; };
+  c.splice(next(), next(), next(), next());
+  return first + "|" + a.join(",") + "|" + b.join(",") + "|" + c.join(",") + "|" + String(n);`,
+    "1,2,1,2|1,2,1,1,2,1,2,7,1,2,1,2|x,xy,x|1,3,4|4"),
+  body("shift_unshift", `  const a = [2];
+  const first = a.shift() ?? -1;
+  const none = a.shift() ?? -1;
+  const n = a.unshift(3, 4);
+  const m = a.unshift(...a);
+  const k = a.unshift();
+  const i = int(5);
+  a.unshift(i);
+  return [String(first), String(none), String(n), String(m), String(k), a.join(",")].join("|");`,
+    "2|-1|2|4|4|5,3,4,3,4", 'import { int } from "@plasma-media/kiln";\n'),
+  body("reverse_flat", `  const a = [1, 2, 3];
+  const b = a.reverse();
+  b.push(9);
+  const nested: number[][] = [[1, 2], [], [3]];
+  const flat = nested.flat();
+  flat.push(4);
+  const pairs: [number, number][] = [[1, 2], [3, 4]];
+  const plain = [5, 6];
+  const copy = plain.flat(1);
+  copy.push(7);
+  return a.join(",") + "|" + flat.join(",") + "|" + String(nested.length) + "|" + pairs.flat().join(",") + "|" + plain.join(",") + "|" + copy.join(",");`,
+    "3,2,1,9|1,2,3,4|3|1,2,3,4|5,6|5,6,7"),
+  body("fill", `  const show = (s: number, e: number): string => {
+    const a = [1, 2, 3, 4];
+    return a.fill(0, s, e).join("");
+  };
+  const values = [0, -1, NaN, Infinity, -Infinity, 1e9, 1.9];
+  const a = [1, 2];
+  const same = a.fill(5);
+  same.push(6);
+  const b = [1, 2, 3];
+  b.fill(8, 1);
+  return values.map((v) => show(v, 4) + "," + show(0, v)).join(";") + "|" + a.join(",") + "|" + b.join(",");`,
+    "0000,1234;1230,0004;0000,1234;1234,0000;0000,1234;1234,0000;1000,0234|5,5,6|1,8,8"),
+  body("array_from", `  const lengths = [0, -1, NaN, 2.9, -Infinity];
+  const made = lengths.map((n) => Array.from({ length: n }, (_, i) => i * 2).join(","));
+  let calls = 0;
+  const count = (): number => { calls++; return calls; };
+  const tick = Array.from({ length: 3 }, () => count());
+  const blocks = Array.from({ length: 4 }, (_, i) => {
+    if (i > 1) return "big";
+    return "small";
+  });
+  const caught = (n: number): string => {
+    try {
+      Array.from({ length: n }, (_, i): number => { throw new Error("first " + String(i)); });
+      return "no";
+    } catch (e) { return errorMessage(e); }
+  };
+  return made.join(";") + "|" + tick.join(",") + "|" + blocks.join(",") + "|" + caught(1e9) + "|" + caught(Infinity) + "|" + caught(1.5);`,
+    ";;;0,2;|1,2,3|small,small,big,big|first 0|RangeError: Invalid array length|first 0", 'import { errorMessage } from "@plasma-media/kiln";\n'),
+  body("index_callbacks", `  const a = [5, 6, 7, 8];
+  const seen: string[] = [];
+  let calls = 0;
+  const some = a.some((x, i) => { calls++; return x > 5 && i > 0; });
+  const afterSome = calls;
+  const every = a.every((x, i) => { calls++; return i < 2; });
+  const afterEvery = calls;
+  const found = a.find((x, i) => { calls++; if (i === 2) return true; return false; });
+  const last = a.findLast((x, i) => i < 2);
+  const at = a.findIndex((x, i) => i + x === 9);
+  const lastAt = a.findLastIndex((x, i) => i % 2 === 0);
+  a.forEach((x, i) => {
+    if (i === 1) return;
+    seen.push(String(x) + ":" + String(i));
+  });
+  const fm = a.flatMap((x, i) => [x, i]);
+  const none: number[] = [];
+  return [String(some), String(afterSome), String(every), String(afterEvery), String(found ?? -1), String(calls), String(last ?? -1),
+    String(at), String(lastAt), seen.join(","), fm.join(","), String(none.every((x, i) => i > 0)), String(none.find((x, i) => i === 0) ?? -1)].join("|");`,
+    "true|2|false|5|7|8|6|2|2|5:0,7:2,8:3|5,0,6,1,7,2,8,3|true|-1"),
 ];

@@ -530,6 +530,28 @@ function analyzeSingleModule(
     };
   }
 
+  /** Первый параметр колбэка `Array.from({ length }, …)` — всегда `undefined`; читать его нельзя. */
+  function readsFirstParameter(node: ast.Node): boolean {
+    while (ast.isParenthesizedExpression(node)) node = node.expression;
+    if (ast.isConditionalExpression(node)) return readsFirstParameter(node.whenTrue) || readsFirstParameter(node.whenFalse);
+    if (!ast.isArrowFunction(node) && !ast.isFunctionExpression(node)) return false;
+    const first = node.parameters[0];
+    if (!first) return false;
+    if (!ast.isIdentifier(first.name)) return true;
+    const symbol = checker.getSymbolAtLocation(first.name);
+    let found = false;
+    const walk = (n: ast.Node): void => {
+      if (found) return;
+      if (ast.isIdentifier(n)) {
+        const used = ast.isShorthandPropertyAssignment(n.parent) ? checker.getShorthandAssignmentValueSymbol(n.parent) : checker.getSymbolAtLocation(n);
+        if (used && used.id === symbol?.id) found = true;
+      }
+      n.forEachChild(walk);
+    };
+    walk(node.body);
+    return found;
+  }
+
   const PREDICATE_METHODS = new Set<JsBuiltinId>([
     "Array.filter", "Array.find", "Array.findLast", "Array.findIndex", "Array.findLastIndex", "Array.some", "Array.every",
   ]);
@@ -2997,7 +3019,26 @@ function analyzeSingleModule(
             if (arrayFromId && checkBuiltinArity(arrayFromId, "Array.from", expr.arguments.length, expr)) {
               return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
             }
-            const args = expr.arguments.map(a => lowerExpr(a));
+            const [source, mapper] = expr.arguments;
+            const length = source && ast.isObjectLiteralExpression(source) && source.properties.length === 1
+              ? source.properties[0] : undefined;
+            const lengthValue = length && ast.isPropertyAssignment(length) && length.name.getText() === "length" ? length.initializer
+              : length && ast.isShorthandPropertyAssignment(length) && length.name.getText() === "length" ? length.name
+              : undefined;
+            const reportFrom = (message: string): LogicExpr => {
+              report("KLOG0023", expr, message);
+              return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+            };
+            const shape = "Hint: Array.from({ length: n }, (_, i) => …).";
+            if (lengthValue && !mapper) return reportFrom(`Built-in Array.from({ length }) needs a callback. ${shape}`);
+            if (mapper) {
+              if (!lengthValue) return reportFrom(`Built-in Array.from() takes a callback only with { length }. ${shape}`);
+              const callback = callbackShape(mapper);
+              if (callback.rest || callback.params > 2) return reportFrom("Built-in Array.from() callback accepts at most 2 parameters without rest.");
+              if (callback.async) return reportFrom("Built-in Array.from() callback cannot be async; use a for…of loop with await.");
+              if (readsFirstParameter(mapper)) return reportFrom(`Built-in Array.from() callback cannot read its first parameter. ${shape}`);
+            }
+            const args = mapper ? [lowerExpr(lengthValue as ast.Expression), lowerExpr(mapper)] : expr.arguments.map(a => lowerExpr(a));
             const retType = resolveType(checker.getTypeAtLocation(expr), expr);
             return {
               kind: "call",
@@ -3241,6 +3282,15 @@ function analyzeSingleModule(
             siteReported = true;
           }
           const arrOwner = memberSym && isDefaultLibSymbol(memberSym) ? builtinOwnerOfMember(memberSym) ?? "Array" : "Array";
+          if (method === "flat" && expr.arguments[0] !== undefined &&
+              !(ast.isNumericLiteral(expr.arguments[0]) && Number(expr.arguments[0].text) === 1)) {
+            report("KLOG0023", expr, "Built-in Array.flat() supports depth 1 only. Hint: a.flat() or a.flat(1).");
+            siteReported = true;
+          }
+          if (method === "splice" && expr.arguments.slice(0, 2).some(a => ast.isSpreadElement(a))) {
+            report("KLOG0023", expr, "Built-in Array.splice() takes start and count as separate arguments; spread is supported in items only.");
+            siteReported = true;
+          }
           if (!siteReported && checkMethodBuiltin(arrOwner, method, expr, expr.arguments.length, expr.arguments[0])) {
             return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
           }

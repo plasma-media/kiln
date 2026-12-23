@@ -236,6 +236,12 @@ export function kilnToFixed(value: number, digits = 0): string {
   }
 }
 
+/** `Array.from({ length }, fn)`: слишком большая длина — тот же текст ошибки, что на второй цели. */
+export function kilnArrayFrom<T>(length: number, map: (value: undefined, index: number) => T): T[] {
+  if (Math.trunc(length) > 4294967295) throw new Error("RangeError: Invalid array length");
+  return Array.from({ length }, map as (value: unknown, index: number) => T);
+}
+
 export function kilnArraySort<T>(arr: T[], cmp: (a: T, b: T) => number): T[] {
   return arr.sort((a, b) => {
     const r = cmp(a, b);
