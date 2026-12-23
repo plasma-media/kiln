@@ -186,9 +186,12 @@
   padding: 7px 43px 7px 107px;
   column-gap: 2px;
   mask-image: linear-gradient(90deg, transparent 72px, #000000 100px);
+  scroll-snap-type: x mandatory;
+  scroll-padding-left: 107px;
 }
 
 .card {
+  scroll-snap-align: start;
   position: relative;
   width: 122px;
   height: 178px;
