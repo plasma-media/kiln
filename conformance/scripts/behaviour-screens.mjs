@@ -14,11 +14,56 @@ export function Pictures(props: { src: string; shown: boolean; onLoaded: (src: s
   </Box>;
 }
 `,
+  // Item 2: `scroll-behavior`. The cards grow on focus, so a transition ends while the row moves.
+  Row: `import { Button, VirtualList } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+export function Row(props: { items: string[]; mode: string }) {
+  return <VirtualList id="c" direction="horizontal" class={[s.row, { [s.smooth]: props.mode === "smooth", [s.media]: props.mode === "media" }]}
+    items={props.items} keyed={(x: string) => x} estimatedItemSize={100} overscan={12} prefetch={12}>{(x) => <Button id={x()} class={s.card} />}</VirtualList>;
+}
+`,
+  Strip: `import { Button, For, Scroll } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+export function Strip(props: { items: string[]; mode: string }) {
+  return <Scroll id="c" direction="horizontal" class={[s.row, { [s.smooth]: props.mode === "smooth", [s.media]: props.mode === "media" }]}>
+    <For each={props.items} keyed={(x: string) => x}>{(x) => <Button id={x()} class={s.card} />}</For></Scroll>;
+}
+`,
+  // Rows in a column, both smooth: focus given back by Back still moves at once.
+  Rows: `import { Box, Button, VirtualList } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+export function Rows(props: { rows: string[]; items: string[] }) {
+  return <VirtualList id="outer" direction="vertical" class={[s.column, s.smooth]} items={props.rows}
+    keyed={(r: string) => r} estimatedItemSize={120} overscan={8} prefetch={8}>{(r) =>
+    <Box class={s.block}>
+      <VirtualList id={r()} direction="horizontal" class={[s.row, s.smooth]} items={props.items}
+        keyed={(x: string) => x} estimatedItemSize={120} overscan={12} prefetch={12}>{(x) =>
+        <Button id={r() + x()} class={s.card} />
+      }</VirtualList>
+    </Box>
+  }</VirtualList>;
+}
+`,
+};
+
+/** The props of every screen as Compose passes them from the state of the test. */
+export const composeArguments = {
+  Pictures: "src = state.src, shown = state.shown, onLoaded = { state.seen.add(it) }",
+  Row: "items = state.items, mode = state.mode",
+  Strip: "items = state.items, mode = state.mode",
+  Rows: "rows = state.rows, items = state.items",
 };
 
 export const css = `
 .root { width: 500px; height: 300px; }
 .picture { width: 100px; height: 60px; }
+.row { display: flex; width: 500px; height: 100px; scroll-snap-type: x mandatory; }
+.column { width: 500px; height: 300px; flex-direction: column; scroll-snap-type: y mandatory; }
+.block { width: 500px; height: 120px; flex-shrink: 0; scroll-snap-align: start; }
+.card { width: 120px; height: 100px; flex-shrink: 0; scroll-snap-align: start; transition: width 100ms linear; }
+.card:focus { width: 160px; }
+.smooth { scroll-behavior: smooth; }
+@media (min-width: 700px) { .media { scroll-behavior: smooth; } }
 `;
 
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));

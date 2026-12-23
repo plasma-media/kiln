@@ -2,7 +2,7 @@
 // run in Compose (CompiledBehaviourTest).
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { chromium } from "playwright";
@@ -26,6 +26,9 @@ writeFileSync(join(root, "index.html"), `<!doctype html><meta charset="utf-8">
 writeFileSync(join(root, "main.tsx"), `import { render } from "@solidjs/web";
 import { createStore, flush } from "solid-js";
 import { screens } from "virtual:kiln/screens";
+import { getDomVirtualList, restoreDomVirtualRowBack } from "@plasma-media/kiln-runtime-web";
+(window as any).list = getDomVirtualList;
+(window as any).restore = restoreDomVirtualRowBack;
 let dispose = () => {};
 (window as any).show = (name: string, initial: object) => {
   dispose();
@@ -88,6 +91,79 @@ try {
     await page.waitForTimeout(300);
     const loads = await seen();
     expect(loads.join() === "/fixture/a.svg,/fixture/b.svg,/fixture/b.svg", `pictures: onLoad ${loads}`);
+  };
+
+  const table = JSON.parse(readFileSync(new URL("scroll.cases.json", import.meta.url), "utf8")).behavior;
+  const items = Array.from({ length: table.count }, (_, i) => "i" + i);
+  // Every programmatic scroll of the page, to see that a smooth one is asked for once.
+  await page.evaluate(() => {
+    const own = Element.prototype.scrollTo;
+    window.scrolls = [];
+    Element.prototype.scrollTo = function (...args) {
+      window.scrolls.push(args[0].behavior);
+      return own.apply(this, args);
+    };
+  });
+  // Focus as the keys give it, then the position on every frame.
+  const travel = (ids, count = 60, gap = 80) => page.evaluate(async ([ids, count, gap]) => {
+    const box = document.getElementById("c");
+    window.scrolls.length = 0;
+    const seen = [];
+    const read = () => seen.push(box.scrollLeft);
+    const frame = () => new Promise(done => requestAnimationFrame(done));
+    for (const [at, id] of ids.entries()) {
+      if (at) for (const end = performance.now() + gap; performance.now() < end; read()) await frame();
+      document.getElementById(id).focus({ preventScroll: true });
+      read();
+    }
+    for (let i = 0; i < count; i++) { await frame(); read(); }
+    return { seen, scrolls: window.scrolls.slice() };
+  }, [ids, count, gap]);
+  const monotonic = seen => seen.every((x, i) => i === 0 || x >= seen[i - 1] - 1);
+  const behaviour = async (name, mode, smooth) => {
+    await show(name, { items, mode });
+    await page.keyboard.press("Shift");
+    const { seen, scrolls } = await travel(["i4"]);
+    const goal = table.goals.i4;
+    const label = `${name} ${mode}`;
+    expect(Math.abs(seen.at(-1) - goal) <= 1, `${label}: ends at ${seen.at(-1)}`);
+    expect(monotonic(seen), `${label}: ${seen}`);
+    if (smooth) {
+      expect(seen[0] < goal / 2 && seen[2] < goal, `${label}: does not animate ${seen.slice(0, 6)}`);
+      expect(scrolls.join() === "smooth", `${label}: scrolls ${scrolls}`);
+    } else {
+      expect(Math.abs(seen[0] - goal) <= 1, `${label}: not at once ${seen.slice(0, 6)}`);
+      expect(!scrolls.includes("smooth"), `${label}: scrolls ${scrolls}`);
+    }
+  };
+  cases.scroll = async () => {
+    for (const name of ["Row", "Strip"]) {
+      await behaviour(name, "auto", false);
+      await behaviour(name, "smooth", true);
+      await behaviour(name, "media", true);
+      await page.setViewportSize({ width: 600, height: 540 });
+      await behaviour(name, "media", false);
+      await page.setViewportSize({ width: 960, height: 540 });
+    }
+    await show("Row", { items, mode: "smooth" });
+    await page.keyboard.press("Shift");
+    const quick = await travel(["i2", "i4"]);
+    expect(Math.abs(quick.seen.at(-1) - table.goals.i4) <= 1 && monotonic(quick.seen), `quick presses: ${quick.seen}`);
+  };
+  // Focus given back after Back arrives at once, though both lists are smooth.
+  cases.restore = async () => {
+    const rows = Array.from({ length: 8 }, (_, i) => "r" + i);
+    await show("Rows", { rows, items });
+    await page.keyboard.press("Shift");
+    const result = await page.evaluate(async () => {
+      window.scrolls.length = 0;
+      const restored = await window.restore("outer", "r4", "r4", "i6");
+      const box = document.getElementById("outer").getBoundingClientRect();
+      const card = document.getElementById("r4i6").getBoundingClientRect();
+      return { restored, x: card.left - box.left, y: card.top - box.top, scrolls: window.scrolls.slice() };
+    });
+    expect(result.restored.itemRestored && Math.abs(result.x) <= 1 && Math.abs(result.y) <= 1 &&
+      !result.scrolls.includes("smooth"), `restore: ${JSON.stringify(result)}`);
   };
 
   for (const [name, run] of Object.entries(cases)) {

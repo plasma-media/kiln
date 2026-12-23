@@ -1,4 +1,5 @@
 import type { FocusController } from "./focus.ts";
+import { kilnInstantly } from "./scroll-snap.ts";
 import { clearDomNestedFocus, getDomNestedFocus, restoreDomVirtualRowBack } from "./virtual-list.ts";
 
 export type SearchValue = string | number | boolean;
@@ -118,8 +119,11 @@ export function restoreRouteFocus(
   if (nested) {
     void restoreDomVirtualRowBack(nested.outerListId, nested.rowKey, nested.innerListId, nested.itemKey);
   }
-  if (entry.context.scrollAnchor !== undefined) restoreScroll(entry.context.scrollAnchor);
-  focus.switchRoute(entry.id, entry.context.focusKey ?? initialFocus);
+  // What Back gives back does not move: these scrolls are instant.
+  kilnInstantly(() => {
+    if (entry.context.scrollAnchor !== undefined) restoreScroll(entry.context.scrollAnchor);
+    focus.switchRoute(entry.id, entry.context.focusKey ?? initialFocus);
+  });
 }
 
 interface RouterOptions {

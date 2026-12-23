@@ -185,6 +185,16 @@ val generateCompiledScrollTestSources = tasks.register<GenerateContracts>("gener
         compiledScrollOutput.get().asFile)
 }
 
+val compiledBehaviourOutput = layout.buildDirectory.dir("generated/compiled-behaviour-tests")
+val generateCompiledBehaviourTestSources = tasks.register<GenerateContracts>("generateCompiledBehaviourTestSources") {
+    inputs.file(layout.projectDirectory.file("../../../../conformance/scripts/generate-compiled-behaviour.mjs"))
+    inputs.file(layout.projectDirectory.file("../../../../conformance/scripts/behaviour-screens.mjs"))
+    inputs.files(compilerSources)
+    destination.set(compiledBehaviourOutput)
+    commandLine("node", layout.projectDirectory.file("../../../../conformance/scripts/generate-compiled-behaviour.mjs").asFile,
+        compiledBehaviourOutput.get().asFile)
+}
+
 val compiledPlatformOutput = layout.buildDirectory.dir("generated/compiled-platform-tests")
 val generateCompiledPlatformTestSources = tasks.register<GenerateContracts>("generateCompiledPlatformTestSources") {
     inputs.file(layout.projectDirectory.file("../../../../conformance/scripts/generate-compiled-platform.mjs"))
@@ -265,6 +275,7 @@ androidComponents.onVariants { variant ->
         kt.addGeneratedSourceDirectory(generatePlasmaTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledVariantsTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledScrollTestSources, GenerateContracts::destination)
+        kt.addGeneratedSourceDirectory(generateCompiledBehaviourTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledPlatformTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generatePaintCoverTestSources, GenerateContracts::destination)
     }

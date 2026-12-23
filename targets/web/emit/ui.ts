@@ -128,6 +128,7 @@ import {
   getDomNestedFocus,
   getKilnActiveRouter,
   installKilnScroll,
+  kilnInstantly,
   recordDomNestedFocus,
   registerDomVirtualList,
 } from "@plasma-media/kiln-runtime-web";
@@ -280,14 +281,22 @@ export function VirtualList(props) {
     itemObservers.clear();
   });
   const bump = () => setVersion(v => v + 1);
+  // Instant whatever \`scroll-behavior\` says: these writes keep a place, they are not a movement.
   const applyScrollOffset = offset => {
     if (!container) return;
-    if (horizontal) container.scrollLeft = offset;
-    else container.scrollTop = offset;
+    container.scrollTo({ [horizontal ? "left" : "top"]: offset, behavior: "instant" });
   };
   const scheduleScrollOffset = offset => {
     pendingScrollOffset = offset;
   };
+  // The list writes only what it changed itself: a position read back would cut a smooth scroll.
+  const keepingPlace = change => {
+    const before = engine.snapshot().scrollOffset;
+    change();
+    const after = engine.snapshot().scrollOffset;
+    if (after !== before) scheduleScrollOffset(after);
+  };
+  let pendingShift = 0;
   const tryFocusElement = el => {
     if (!el || typeof el.focus !== "function") return false;
     // The page must not scroll: the Kiln containers place the element (scroll-snap.ts).
@@ -337,12 +346,11 @@ export function VirtualList(props) {
     queueMicrotask(() => {
       if (!container?.isConnected) return;
       if (document.activeElement && container.contains(document.activeElement)) return;
-      focusItemOrNeighbor(String(targetFocus));
+      kilnInstantly(() => focusItemOrNeighbor(String(targetFocus)));
     });
   };
   createEffect(() => props.items, items => {
-    engine.setItems(items ?? []);
-    scheduleScrollOffset(engine.snapshot().scrollOffset);
+    keepingPlace(() => engine.setItems(items ?? []));
     bump();
     tryRestoreFocus();
   });
@@ -359,6 +367,11 @@ export function VirtualList(props) {
           const target = pendingScrollOffset;
           pendingScrollOffset = null;
           queueMicrotask(() => applyScrollOffset(target));
+        }
+        if (pendingShift !== 0) {
+          const shift = pendingShift;
+          pendingShift = 0;
+          queueMicrotask(() => container && applyScrollOffset((horizontal ? container.scrollLeft : container.scrollTop) + shift));
         }
         if (current.anchorKey !== null) props.onAnchorChange?.(current.anchorKey, current.anchorOffset);
         props.onVisibleKeys?.(current.mountedKeys);
@@ -397,14 +410,13 @@ export function VirtualList(props) {
       const size = horizontal ? el.clientWidth : el.clientHeight;
       if (size > 0) {
         const font = getComputedStyle(el).fontSize || "16px";
-        engine.setViewport(size, \`\${el.clientWidth}x\${el.clientHeight}@\${font}\`);
-        const anchor = untrack(() => props.anchorKey);
-        if (anchor !== undefined) {
-          const offset = engine.scrollToKey(String(anchor));
-          if (offset !== null) scheduleScrollOffset(offset);
-        } else {
-          scheduleScrollOffset(engine.snapshot().scrollOffset);
-        }
+        keepingPlace(() => {
+          engine.setViewport(size, \`\${el.clientWidth}x\${el.clientHeight}@\${font}\`);
+          const anchor = untrack(() => props.anchorKey);
+          if (anchor !== undefined) engine.scrollToKey(String(anchor));
+        });
+        const at = engine.snapshot().scrollOffset;
+        if (at !== 0 && (horizontal ? el.scrollLeft : el.scrollTop) === 0) scheduleScrollOffset(at);
         bump();
         tryRestoreFocus();
       }
@@ -460,6 +472,8 @@ export function VirtualList(props) {
       "overflow-y": horizontal ? "hidden" : "auto",
       "display": "flex",
       "flex-direction": horizontal ? "row" : "column",
+      // The list itself keeps the place of its anchor.
+      "overflow-anchor": "none",
     }}>
     <Show when={!snap().duplicateKey && snap().items.length > 0} fallback={props.fallback}>
       <div data-kiln-spacer="before" style={horizontal
@@ -493,7 +507,7 @@ export function VirtualList(props) {
               const rect = node.getBoundingClientRect();
               const measured = horizontal ? rect.width : rect.height;
               if (engine.measure(key, measured)) {
-                scheduleScrollOffset(engine.snapshot().scrollOffset);
+                pendingShift += engine.anchorShift();
                 bump();
               }
             }) : null;

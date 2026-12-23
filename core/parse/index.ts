@@ -851,7 +851,7 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
       if (!classes?.length) continue;
       for (const { file, rule } of matching(classes)) {
         for (const [property, value] of Object.entries(rule.declarations)) {
-          if (property !== "scroll-snap-type" && !property.startsWith("scroll-padding-")) continue;
+          if (property !== "scroll-snap-type" && property !== "scroll-behavior" && !property.startsWith("scroll-padding-")) continue;
           diagnostics.push(cssDiagnostic("KCSS0020", {
             property: property.startsWith("scroll-padding-") ? "scroll-padding" : property, element: node.name,
           }, file, cssInputs.get(file)!.source, value.span));

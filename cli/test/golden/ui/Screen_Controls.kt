@@ -117,7 +117,7 @@ internal fun Ui_Controls(label: () -> String, image: () -> String, modifier: Mod
                 }
             }
             KilnScrollViewport(horizontal = false) {
-                FlexBox(modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }.verticalScroll(rememberScrollState()), config = __kiln_flexCfg_1) {
+                FlexBox(modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }.kilnScroll(horizontal = false), config = __kiln_flexCfg_1) {
                     KilnScope {
                         val __kiln_e_7 = mutableListOf<Double>(1.0, 2.0)
                         val __kiln_e_8 = { item: Double -> item }

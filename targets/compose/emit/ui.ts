@@ -2754,7 +2754,7 @@ export function emitComposeUi(
         node.attributes.direction.expression.kind === "stringLiteral" &&
         node.attributes.direction.expression.value === "horizontal";
       const scrollSuffix = isScroll
-        ? (scrollHoriz ? ".horizontalScroll(rememberScrollState())" : ".verticalScroll(rememberScrollState())")
+        ? `.kilnScroll(horizontal = ${scrollHoriz})`
         : "";
 
       // Every `Scroll` has its own rule, with or without the CSS properties.
@@ -3169,7 +3169,7 @@ export function emitComposeUi(
       line(indent, `KilnFocusGroupHost(${args.join(", ")})`, node.span);
     }
 
-    /** Arguments for `scroll-snap-type` and `scroll-padding` of a scrolling element; none when unset. */
+    /** Arguments for `scroll-snap-type`, `scroll-padding` and `scroll-behavior` of a scrolling element; none when unset. */
     function scrollSnapArgs(variants: StyleVariants, typeName: string, paddingName: string): string[] {
       const type = (s: ResolvedElementStyle) => {
         const value = s.raw["scroll-snap-type"];
@@ -3184,7 +3184,9 @@ export function emitComposeUi(
       const optional = (name: string, value: (s: ResolvedElementStyle) => string | null, fallback: string) =>
         variants.worlds.every((_, i) => value(variants.styleAt(i)) === null)
           ? [] : [`${name} = ${variants.expr(s => value(s) ?? fallback)}`];
-      return [...optional(typeName, type, "null"), ...optional(paddingName, padding, "PaddingValues(0.dp)")];
+      const smooth = (s: ResolvedElementStyle) => s.raw["scroll-behavior"] === "smooth" ? "true" : null;
+      return [...optional(typeName, type, "null"), ...optional(paddingName, padding, "PaddingValues(0.dp)"),
+        ...optional("smoothScroll", smooth, "false")];
     }
 
     /** `KilnVirtualList` call: the element's size and paint are in `modifier`. */

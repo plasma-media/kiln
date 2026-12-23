@@ -93,20 +93,20 @@ class KilnVirtualListRegistry {
             inner.keys().firstOrNull() ?: return false
         }
         val wantedTargetId = if (itemIndex >= 0) targetId else resolvedKey
-        focus?.request(wantedTargetId)
+        kilnInstantly { focus?.request(wantedTargetId) }
         val requester = withTimeoutOrNull(1000L) {
             snapshotFlow { focusRequesters[wantedTargetId] ?: focusRequesters[resolvedKey] }
                 .filterNotNull()
                 .first()
         }
-        if (requester != null && runCatching { requester.requestFocus() }.isSuccess) {
+        if (requester != null && kilnInstantly { runCatching { requester.requestFocus() } }.isSuccess) {
             return true
         }
         for (candidate in inner.keys()) {
             if (candidate == resolvedKey) continue
             val fallbackReq = focusRequesters[candidate] ?: continue
-            if (runCatching { fallbackReq.requestFocus() }.isSuccess) {
-                focus?.request(candidate)
+            if (kilnInstantly { runCatching { fallbackReq.requestFocus() } }.isSuccess) {
+                kilnInstantly { focus?.request(candidate) }
                 return true
             }
         }

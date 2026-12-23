@@ -1228,6 +1228,17 @@
       "cost": "normal",
       "source": "catalog:row-gap"
     },
+    "scroll-behavior": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "auto | smooth",
+      "units": [],
+      "initial": "auto",
+      "inherits": false,
+      "animation": "discrete",
+      "cost": "normal",
+      "source": "catalog:scroll-behavior"
+    },
     "scroll-padding": {
       "tier": 1,
       "kind": "shorthand",

@@ -65,3 +65,17 @@ test("KCSS0019: an alignment which Compose cannot know statically", context => {
   assert.equal(run(snap, `<Scroll class={s.c}><Box class={s.s} /><Box class={s.e} /></Scroll>`, "dom")
     .diagnostics.filter(d => d.code === "KCSS0019").length, 0);
 });
+
+test("scroll-behavior: auto | smooth, only on what scrolls", context => {
+  const run = project(context);
+  for (const target of ["compose", "dom"]) {
+    const elsewhere = run(".a { scroll-behavior: smooth; }", "<Box class={s.a} />", target);
+    assert.deepEqual(elsewhere.diagnostics.filter(d => d.code === "KCSS0020").map(d => [d.level, (d as { args?: unknown }).args]),
+      [["warning", { property: "scroll-behavior", element: "Box" }]], target);
+    const wrong = run(".a { scroll-behavior: instant; }", "<Scroll class={s.a}><Box /></Scroll>", target);
+    assert.deepEqual(wrong.diagnostics.filter(d => d.code === "KCSS0021").map(d => (d as { args?: unknown }).args),
+      [{ property: "scroll-behavior", value: "instant", allowed: "auto | smooth" }], target);
+    const fine = run("@media (min-width: 600px) { .a { scroll-behavior: smooth; } }", "<Scroll class={s.a}><Box /></Scroll>", target);
+    assert.deepEqual(fine.diagnostics.filter(d => d.code.startsWith("KCSS002")), [], target);
+  }
+});
