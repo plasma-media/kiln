@@ -2891,10 +2891,14 @@ function analyzeSingleModule(
               ? baseType.kind
               : null;
         if (receiverKind !== null) {
+          // KILN-19a граница: приёмники — встроенные типы (string/map/set/abort*), их методы
+          // проверяем по каталогу. Владелец-фолбэк по receiverKind — даже когда символ члена
+          // не разрешился платформой (либы/платформа), иначе граница молча пропускается.
+          const rkDefault = receiverKind === "string" ? "String" : receiverKind === "map" ? "Map" : receiverKind === "set" ? "Set" : receiverKind === "abortController" ? "AbortController" : "AbortSignal";
           const rkOwner = memberSym && isDefaultLibSymbol(memberSym)
-            ? builtinOwnerOfMember(memberSym) ?? (receiverKind === "string" ? "String" : receiverKind === "map" ? "Map" : receiverKind === "set" ? "Set" : receiverKind === "abortController" ? "AbortController" : "AbortSignal")
-            : null;
-          if (rkOwner !== null && checkMethodBuiltin(rkOwner, method, expr, expr.arguments.length, expr.arguments[0])) {
+            ? builtinOwnerOfMember(memberSym) ?? rkDefault
+            : rkDefault;
+          if (checkMethodBuiltin(rkOwner, method, expr, expr.arguments.length, expr.arguments[0])) {
             return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
           }
           const canThrow = receiverKind === "abortSignal" && method === "throwIfAborted";
