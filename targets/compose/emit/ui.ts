@@ -1,6 +1,6 @@
 import type { CssIr, CssModule, Keyframes, MediaCondition } from "@plasma-media/kiln-core/style";
 import { emitKotlinModule, kotlinPackageForModule, ktIdent, type KotlinFragments } from "./logic.ts";
-import type { LogicExpr } from "@plasma-media/kiln-core/logic";
+import type { LogicExpr, LogicType } from "@plasma-media/kiln-core/logic";
 import { serialize } from "@plasma-media/kiln-core/ir";
 import type { UiComponent, UiModule, UiNode, UiValue } from "@plasma-media/kiln-core/parse";
 import {
@@ -69,6 +69,47 @@ const weightKt = (s: ResolvedElementStyle) =>
 
 const ktStr = (value: string) => JSON.stringify(value).replaceAll("$", "\\$");
 const propGetter = (name: string) => ktIdent(`__kiln_prop_${name}`);
+
+/** KILN-17: a property passed on as a value when its type is a function (an event handler). */
+function isFunctionProp(type: LogicType): boolean {
+  let current = type;
+  while (current.kind === "nullable") current = current.inner;
+  return current.kind === "function";
+}
+
+/**
+ * KILN-17: runtime functions which compose only inside a `@Composable` scope, and composition
+ * locals: reading them inside a deferred property lambda would run outside composition.
+ */
+const COMPOSABLE_ONLY_CALLS = new Set([
+  "rememberQueryClient", "rememberQuery", "rememberInfiniteQuery",
+  "kilnUi_useQuery", "kilnUi_useInfiniteQuery", "kilnUi_useNavigate", "kilnUi_useGoBack",
+  "kilnUi_useBackHandler", "kilnUi_useRouteParams", "kilnUi_useRouteContext",
+  "kilnIsFocusVisible", "rememberKilnViewport", "rememberKilnTimers", "rememberKilnFontFamily",
+  "rememberKilnFloatTransition", "kilnUiOwner", "kilnUi_createSignal", "kilnUi_createMemo",
+  "kilnUi_createEffect", "kilnUiAsyncHandler",
+]);
+
+/** Whether an expression contains a call allowed only in `@Composable`, or a composition local read. */
+function needsComposableEvaluation(expr: LogicExpr): boolean {
+  let found = false;
+  const walk = (value: unknown): void => {
+    if (found || !value || typeof value !== "object") return;
+    if (Array.isArray(value)) { value.forEach(walk); return; }
+    const node = value as Record<string, unknown>;
+    if (node.kind === "call") {
+      const callee = node.callee as Record<string, unknown> | undefined;
+      if (callee?.kind === "ident" && typeof callee.name === "string" && COMPOSABLE_ONLY_CALLS.has(callee.name)) {
+        found = true;
+        return;
+      }
+    }
+    if (node.kind === "ident" && typeof node.name === "string" && node.name.startsWith("Local")) found = true;
+    Object.values(node).forEach(walk);
+  };
+  walk(expr);
+  return found;
+}
 
 interface ComponentRootMeta {
   component: UiComponent;
@@ -1668,8 +1709,17 @@ export function emitComposeUi(
     ) {
       const args: string[] = [];
       for (const [name, attr] of Object.entries(node.attributes)) {
-        if (attr.kind === "value") {
+        if (attr.kind !== "value") continue;
+        // KILN-17: the expression moves into a read function, so the caller's scope does not
+        // subscribe to it; only the component readers do. Handlers stay values, and a call
+        // allowed only in `@Composable` is computed before the call.
+        const propType = targetComp?.props.find(prop => prop.name === name)?.type ?? attr.expression.type;
+        if (isFunctionProp(propType)) {
           args.push(`${ktIdent(name)} = ${writer.expression(attr.expression)}`);
+        } else if (needsComposableEvaluation(attr.expression)) {
+          args.push(`${ktIdent(name)} = { ${evalExpr(attr.expression, indent)} }`);
+        } else {
+          args.push(`${ktIdent(name)} = { ${writer.expression(attr.expression)} }`);
         }
       }
       args.push(...layoutArgs);
@@ -3066,6 +3116,12 @@ export function emitComposeUi(
         const ps = component.props.map(prop => {
           if (prop.name === "children") return "children: @Composable () -> Unit = {}";
           const type = writer.type(prop.type);
+          // KILN-17: `Ui_X` takes properties as read functions, so the signal is read in the
+          // component's own scope and only the readers recompose. Handlers stay values.
+          if (includeModifier && !isFunctionProp(prop.type)) {
+            const ret = prop.optional && !type.endsWith("?") ? `${type}?` : type;
+            return `${ktIdent(prop.name)}: () -> ${ret}${prop.optional ? " = { null }" : ""}`;
+          }
           const nullable = prop.optional && !type.endsWith("?") ? (type.includes("->") ? `(${type})?` : type + "?") : type;
           return `${ktIdent(prop.name)}: ${nullable}${prop.optional ? " = null" : ""}`;
         });
@@ -3082,7 +3138,18 @@ export function emitComposeUi(
       if (component.exported) {
         line("", "@Composable");
         line("", `fun Screen_${name}(${paramList(false)}) {`);
-        const passArgs = component.props.map(prop => `${ktIdent(prop.name)} = ${ktIdent(prop.name)}`);
+        // KILN-17: public parameters stay values; `Ui_X` receives read functions over them.
+        const passArgs: string[] = [];
+        for (const prop of component.props) {
+          const pId = ktIdent(prop.name);
+          if (prop.name === "children" || isFunctionProp(prop.type)) {
+            passArgs.push(`${pId} = ${pId}`);
+          } else {
+            const stId = `__kiln_state_${identifier(prop.name)}`;
+            line("    ", `val ${stId} = rememberUpdatedState(${pId})`);
+            passArgs.push(`${pId} = { ${stId}.value }`);
+          }
+        }
         line("    ", `KilnScreenHost { Ui_${name}(${passArgs.join(", ")}) }`);
         line("", "}");
       }
@@ -3094,7 +3161,10 @@ export function emitComposeUi(
         const pId = ktIdent(prop.name);
         const stId = `__kiln_state_${identifier(prop.name)}`;
         line("    ", `val ${stId} = rememberUpdatedState(${pId})`);
-        line("    ", `val ${propGetter(prop.name)} = remember(${stId}) { { ${stId}.value } }`);
+        // KILN-17: `rememberUpdatedState` keeps the latest read function, so memo and effect
+        // never see a stale one; the getter calls it where the component needs the value.
+        const read = isFunctionProp(prop.type) ? `${stId}.value` : `${stId}.value()`;
+        line("    ", `val ${propGetter(prop.name)} = remember(${stId}) { { ${read} } }`);
       }
       mediaKt = new Map();
       declareMedia(mediaConditionsOf(component, styles, compMeta), "    ");

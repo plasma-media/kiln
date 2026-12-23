@@ -45,14 +45,16 @@ import androidx.compose.ui.unit.sp
 
 @Composable
 fun Screen_Home(label: String, count: Double? = null) {
-    KilnScreenHost { Ui_Home(label = label, count = count) }
+    val __kiln_state_label = rememberUpdatedState(label)
+    val __kiln_state_count = rememberUpdatedState(count)
+    KilnScreenHost { Ui_Home(label = { __kiln_state_label.value }, count = { __kiln_state_count.value }) }
 }
 @Composable
-internal fun Ui_Home(label: String, count: Double? = null, modifier: Modifier = Modifier, __kilnParent: ((Int) -> Modifier)? = null) {
+internal fun Ui_Home(label: () -> String, count: () -> Double? = { null }, modifier: Modifier = Modifier, __kilnParent: ((Int) -> Modifier)? = null) {
     val __kiln_state_label = rememberUpdatedState(label)
-    val __kiln_prop_label = remember(__kiln_state_label) { { __kiln_state_label.value } }
+    val __kiln_prop_label = remember(__kiln_state_label) { { __kiln_state_label.value() } }
     val __kiln_state_count = rememberUpdatedState(count)
-    val __kiln_prop_count = remember(__kiln_state_count) { { __kiln_state_count.value } }
+    val __kiln_prop_count = remember(__kiln_state_count) { { __kiln_state_count.value() } }
     val __kiln_vp_2 = rememberKilnViewport()
     val __kiln_m_1 by remember(__kiln_vp_2) { derivedStateOf { __kiln_vp_2.width >= 600.0 } }
     val __kiln_red_4 = LocalKilnReducedMotion.current

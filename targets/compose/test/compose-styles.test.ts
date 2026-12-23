@@ -6,6 +6,7 @@ import {
   ktComposeShape,
   ktEasing,
   ktShadowShape,
+  ktAxialGradientStrip,
   ktStockBackgroundBrush,
   ktStockDropShadowChain,
   ktStockInnerShadowChain,
@@ -15,6 +16,7 @@ import {
   resolveDeclarations,
 } from "../emit/styles/styles.ts";
 import { ElementRules } from "../emit/styles/variants.ts";
+import { ktPaintGroups } from "../emit/styles/layout.ts";
 
 test("compose-styles parses lengths, calc, and colors accurately", () => {
   assert.deepEqual(parseLength("16px"), { dp: 16, percent: null });
@@ -79,6 +81,92 @@ test("compose-styles lowers axial linear-gradient to stock Compose Brush and kee
     "background-image": "linear-gradient(135deg, #000000 0%, #ffffff 100%)",
   }, "Box");
   assert.equal(ktStockBackgroundBrush(angled.backgrounds), null);
+});
+
+test("compose-styles clamps line-clamp text with ellipsis overflow", () => {
+  // KILN-17 item 4: `-webkit-line-clamp` arrives as the maxLines argument and ends with an ellipsis.
+  const clamped = resolveDeclarations({ display: "flex" }, "Text", 3);
+  assert.equal(clamped.text.maxLines, 3);
+  assert.equal(clamped.text.ellipsis, true);
+  // Plain `overflow: hidden` stays clipped without ellipsis.
+  const plain = resolveDeclarations({ overflow: "hidden" }, "Text");
+  assert.equal(plain.text.ellipsis, false);
+  assert.equal(plain.text.clip, true);
+  // Explicit text-overflow keeps its own behaviour.
+  assert.equal(resolveDeclarations({ "text-overflow": "ellipsis" }, "Text").text.ellipsis, true);
+  assert.equal(resolveDeclarations({}, "Text").text.ellipsis, false);
+});
+
+test("compose-styles draws clean axial gradients as stretched bitmap strips", () => {
+  const axial = resolveDeclarations({
+    "background-image": "linear-gradient(180deg, transparent 0%, rgba(10, 10, 15, 0.9) 100%)",
+  }, "Box");
+  const joined = ktPaintGroups(axial, {}).join("");
+  assert.match(joined, /\.kilnAxialGradient\(listOf\(0f to Color\.Transparent, 1f to Color\(0xE60A0A0F\)\), horizontal = false, reverse = false\)/);
+  assert.doesNotMatch(joined, /Brush\.verticalGradient/);
+
+  // Direction flags: 90 deg runs horizontally, 0 deg runs against the strip axis.
+  assert.match(ktPaintGroups(resolveDeclarations({ "background-image": "linear-gradient(90deg, #000000 0%, #ffffff 100%)" }, "Box"), {}).join(""),
+    /horizontal = true, reverse = false/);
+  assert.match(ktPaintGroups(resolveDeclarations({ "background-image": "linear-gradient(270deg, #000000 0%, #ffffff 100%)" }, "Box"), {}).join(""),
+    /horizontal = true, reverse = true/);
+
+  // Rounded corners keep the stock brush (shape-clipped background).
+  const rounded = resolveDeclarations({
+    "background-image": "linear-gradient(180deg, #000000 0%, #ffffff 100%)",
+    "border-top-left-radius": "8px", "border-top-right-radius": "8px",
+    "border-bottom-right-radius": "8px", "border-bottom-left-radius": "8px",
+  }, "Box");
+  assert.doesNotMatch(ktPaintGroups(rounded, {}).join(""), /kilnAxialGradient/);
+  assert.match(ktPaintGroups(rounded, {}).join(""), /Brush\.verticalGradient/);
+
+  // Duplicate stop fractions keep the stock brush (hard step).
+  const duplicated = resolveDeclarations({
+    "background-image": "linear-gradient(180deg, #000000 0%, #ffffff 0%, #ffffff 100%)",
+  }, "Box");
+  assert.doesNotMatch(ktPaintGroups(duplicated, {}).join(""), /kilnAxialGradient/);
+
+  // Angled gradients stay on the kilnBackgroundLayers path.
+  const angled = resolveDeclarations({ "background-image": "linear-gradient(135deg, #000000 0%, #ffffff 100%)" }, "Box");
+  assert.doesNotMatch(ktPaintGroups(angled, {}).join(""), /kilnAxialGradient/);
+  assert.match(ktPaintGroups(angled, {}).join(""), /kilnBackgroundLayers/);
+});
+
+test("compose-styles keeps 0deg distinct from 180deg (KILN-17-FIX parser fix)", () => {
+  const zero = resolveDeclarations({ "background-image": "linear-gradient(0deg, #000000 0%, #ffffff 100%)" }, "Box");
+  const toTop = resolveDeclarations({ "background-image": "linear-gradient(to top, #000000 0%, #ffffff 100%)" }, "Box");
+  // `0deg` and `to top` give identical output (both angle 0, gradient runs upward).
+  assert.deepEqual(zero.backgrounds, toTop.backgrounds);
+  assert.equal(ktPaintGroups(zero, {}).join(""), ktPaintGroups(toTop, {}).join(""));
+  // For kilnAxialGradient this means reverse = true (CSS 0 deg runs against the strip axis).
+  const strip = ktAxialGradientStrip(zero.backgrounds);
+  assert.equal(strip?.reverse, true);
+  assert.equal(strip?.horizontal, false);
+  // The stock brush path inverts the stops so the first stop lands at the bottom.
+  assert.equal(
+    ktStockBackgroundBrush(zero.backgrounds),
+    "Brush.verticalGradient(0f to Color(0xFFFFFFFF), 1f to Color(0xFF000000))",
+  );
+  // Unparseable angles still fall back to 180 as before.
+  const junk = resolveDeclarations({ "background-image": "linear-gradient(abcdeg, #000000 0%, #ffffff 100%)" }, "Box");
+  assert.equal(junk.backgrounds[0]?.angle, 180);
+});
+
+test("compose-styles composites clean Image alpha layers with ModulateAlpha", () => {
+  const clean = resolveDeclarations({ opacity: "0.5" }, "Image");
+  const groups = ktPaintGroups(clean, { isImage: true });
+  assert.match(groups[0], /^\.graphicsLayer \{ compositingStrategy = CompositingStrategy\.ModulateAlpha; alpha = 0\.5f \}$/);
+
+  // A non-image keeps the default strategy.
+  assert.doesNotMatch(ktPaintGroups(clean, {})[0], /ModulateAlpha/);
+  // Any other paint group (shadow, background, border, clip, effects) disables it.
+  const shadowed = resolveDeclarations({ opacity: "0.5", "box-shadow": "0 0 8px rgba(0, 0, 0, 0.5)" }, "Image");
+  assert.doesNotMatch(ktPaintGroups(shadowed, { isImage: true })[0], /ModulateAlpha/);
+  const rounded = resolveDeclarations({ opacity: "0.5", "border-top-left-radius": "8px" }, "Image");
+  assert.doesNotMatch(ktPaintGroups(rounded, { isImage: true })[0], /ModulateAlpha/);
+  // A transform-only layer without alpha keeps the default too.
+  const scaled = resolveDeclarations({ transform: "scale(1.2)" }, "Image");
+  assert.doesNotMatch(ktPaintGroups(scaled, { isImage: true })[0], /ModulateAlpha/);
 });
 
 test("compose-styles emits BasicText TextStyle with KilnDefaultLineHeightStyle, Hyphens, and LineBreak", () => {

@@ -263,7 +263,10 @@ function parseLinearGradient(raw: string): ParsedLinearGradient | null {
   let startIdx = 0;
   const first = (args[0] ?? "").trim();
   if (first.endsWith("deg")) {
-    angle = Number.parseFloat(first.slice(0, -3)) || 180;
+    // KILN-17-FIX: `0deg` is a valid angle; `|| 180` would turn it into 180. Fall back to 180
+    // only when the value is unparseable (NaN), as before.
+    const parsed = Number.parseFloat(first.slice(0, -3));
+    angle = Number.isFinite(parsed) ? parsed : 180;
     startIdx = 1;
   } else if (first.startsWith("to ")) {
     const dirMap: Record<string, number> = {
@@ -519,7 +522,9 @@ export function resolveDeclarations(raw: Record<string, string>, tag: string, ma
     preLine: raw["white-space"] === "pre-line",
     nowrap: raw["white-space"] === "nowrap",
     maxLines: resolvedMaxLines,
-    ellipsis: raw["text-overflow"] === "ellipsis",
+    // KILN-17 item 4: `-webkit-line-clamp` text ends with an ellipsis like the browser does;
+    // plain `overflow: hidden` stays clipped.
+    ellipsis: raw["text-overflow"] === "ellipsis" || resolvedMaxLines !== null,
     clip: raw.overflow === "hidden",
     needsWhitespaceCollapse: raw["white-space"] === "pre-line" || raw["text-transform"] === "uppercase",
   };
@@ -839,6 +844,58 @@ export function ktStockBackgroundBrush(layers: ParsedBackgroundLayer[]): string 
   const stopArgs = pairs.map(p => `${p.f}f to ${p.color}`).join(", ");
   const fn = (angle === 90 || angle === 270) ? "Brush.horizontalGradient" : "Brush.verticalGradient";
   return `${fn}(${stopArgs})`;
+}
+
+export interface AxialGradientStrip {
+  /** Gradient runs left-to-right (true) or top-to-bottom (false). */
+  horizontal: boolean;
+  /** Gradient runs against the strip direction (CSS 0/270 deg): the runtime flips the shader axis. */
+  reverse: boolean;
+  /** `0f to Color(...), 1f to Color(...)`, fractions increasing along the gradient direction. */
+  stopArgs: string;
+  /** Two stops share a fraction: the strip keeps the default brush path (hard step). */
+  duplicate: boolean;
+}
+
+/**
+ * KILN-17 item 3: resolves the same single axial linear-gradient layer as [ktStockBackgroundBrush]
+ * into a bitmap-strip description. The runtime renders a 1×height (or width×1) strip at the exact
+ * element size and stretches it, matching the shader pixel for pixel; rounded corners and duplicate
+ * stop fractions stay on the brush path.
+ */
+export function ktAxialGradientStrip(layers: ParsedBackgroundLayer[]): AxialGradientStrip | null {
+  if (layers.length !== 1) return null;
+  const layer = layers[0];
+  if (layer.kind !== "linear" || layer.width !== null || layer.height !== null) return null;
+  if (!isZeroLen(layer.posX) || !isZeroLen(layer.posY)) return null;
+  const angle = ((layer.angle ?? 180) % 360 + 360) % 360;
+  if (angle !== 0 && angle !== 90 && angle !== 180 && angle !== 270) return null;
+  if (layer.stops.some(s => s.position !== null && (s.position.dp !== 0 || s.position.percent === null))) return null;
+
+  const n = layer.stops.length;
+  const resolvedFracs = layer.stops.map((s, i) => {
+    if (s.position !== null && s.position.percent !== null) return s.position.percent / 100;
+    if (i === 0) return 0;
+    if (i === n - 1) return 1;
+    return null;
+  });
+  let prev = 0;
+  for (let i = 1; i < n; i++) {
+    if (resolvedFracs[i] !== null) {
+      const from = resolvedFracs[prev]!;
+      const to = resolvedFracs[i]!;
+      for (let j = prev + 1; j < i; j++) {
+        resolvedFracs[j] = from + (to - from) * (j - prev) / (i - prev);
+      }
+      prev = i;
+    }
+  }
+  return {
+    horizontal: angle === 90 || angle === 270,
+    reverse: angle === 0 || angle === 270,
+    stopArgs: resolvedFracs.map((f, i) => `${Number(f!.toFixed(6))}f to ${layer.stops[i].color}`).join(", "),
+    duplicate: new Set(resolvedFracs).size !== resolvedFracs.length,
+  };
 }
 
 export function ktBackgroundLayersExpr(layers: ParsedBackgroundLayer[]): string {

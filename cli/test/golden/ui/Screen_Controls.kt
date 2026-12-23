@@ -46,14 +46,16 @@ import kiln.generated.logic.m_model.m_increment.*
 
 @Composable
 fun Screen_Controls(label: String, image: String) {
-    KilnScreenHost { Ui_Controls(label = label, image = image) }
+    val __kiln_state_label = rememberUpdatedState(label)
+    val __kiln_state_image = rememberUpdatedState(image)
+    KilnScreenHost { Ui_Controls(label = { __kiln_state_label.value }, image = { __kiln_state_image.value }) }
 }
 @Composable
-internal fun Ui_Controls(label: String, image: String, modifier: Modifier = Modifier) {
+internal fun Ui_Controls(label: () -> String, image: () -> String, modifier: Modifier = Modifier) {
     val __kiln_state_label = rememberUpdatedState(label)
-    val __kiln_prop_label = remember(__kiln_state_label) { { __kiln_state_label.value } }
+    val __kiln_prop_label = remember(__kiln_state_label) { { __kiln_state_label.value() } }
     val __kiln_state_image = rememberUpdatedState(image)
-    val __kiln_prop_image = remember(__kiln_state_image) { { __kiln_state_image.value } }
+    val __kiln_prop_image = remember(__kiln_state_image) { { __kiln_state_image.value() } }
     val __kiln_owner_1 = kilnUiOwner()
     val __kiln_prev_2 = __kiln_owner_1.enter()
     val __kiln_destr_1: Pair<() -> Double, (Any?) -> Unit> = kilnUi_createSignal(0.0)
@@ -77,7 +79,7 @@ internal fun Ui_Controls(label: String, image: String, modifier: Modifier = Modi
     Box(modifier = modifier.kilnFocusGroup()) {
         FlexBox(modifier = Modifier.matchParentSize(), config = __kiln_flexCfg_1) {
             kiln.generated.m_screens.m_Label_2e_tsx.Ui_Label(
-                label = __kiln_prop_label(),
+                label = { __kiln_prop_label() },
                 modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) },
                 children = {
                     BasicText(text = kilnTextValue(next()), modifier = Modifier, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))

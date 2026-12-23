@@ -100,12 +100,47 @@ test("symbolic Rule A/B/C emits same component cleanly under both Row and FlexBo
   const res = build({ config, target: "compose", out });
   assert.deepEqual(res.diagnostics, []);
   const kt = readFileSync(join(out, "compose/m_screens/m_Home_2e_tsx/Screen_Home.kt"), "utf8");
-  assert.match(kt, /internal fun Ui_Chip\(text: String, modifier: Modifier = Modifier\)/);
+  // KILN-17: `Ui_Chip` takes `text` as a read function, and the caller passes the expression
+  // inside `{ … }` instead of reading it in its own scope.
+  assert.match(kt, /internal fun Ui_Chip\(text: \(\) -> String, modifier: Modifier = Modifier\)/);
+  assert.match(kt, /Ui_Chip\([\s\S]*text = \{ __kiln_prop_label\(\) \}/);
   assert.match(kt, /Row\(/);
   assert.match(kt, /FlexBox\(/);
   // FlexBox caller passes FlexBoxScope .flex { ... } into Chip's modifier param
   assert.match(kt, /Ui_Chip\([\s\S]*modifier = Modifier\.flex \{/);
   assert.doesNotMatch(kt, /LayoutNode|KilnLayout|KilnUiRule|kilnUiNode|FlexLayout|SubcomposeLayout|KilnShadowCache|KilnFlex/);
+});
+
+test("KILN-17-4: -webkit-line-clamp text emits maxLines with TextOverflow.Ellipsis", context => {
+  const { inputs, config, out } = prepare(context);
+  writeFileSync(join(inputs, "src/screens/Home.module.css"), [
+    ".page { width: 320px; flex-direction: column; }",
+    ".clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }",
+  ].join("\n"));
+  writeFileSync(join(inputs, "src/screens/Home.tsx"), [
+    'import { Box, Text } from "@plasma-media/kiln";',
+    'import styles from "./Home.module.css";',
+    "export function Home(props: { label: string }) {",
+    "  return <Box class={styles.page}><Text class={styles.clamped}>{props.label}</Text></Box>;",
+    "}",
+  ].join("\n"));
+  const res = build({ config, target: "compose", out });
+  assert.deepEqual(res.diagnostics, []);
+  const kt = readFileSync(join(out, "compose/m_screens/m_Home_2e_tsx/Screen_Home.kt"), "utf8");
+  assert.match(kt, /maxLines = 3/);
+  assert.match(kt, /TextOverflow\.Ellipsis/);
+
+  // Plain `overflow: hidden` stays clipped without ellipsis.
+  writeFileSync(join(inputs, "src/screens/Home.module.css"), [
+    ".page { width: 320px; flex-direction: column; }",
+    ".clamped { overflow: hidden; }",
+  ].join("\n"));
+  const res2 = build({ config, target: "compose", out: join(inputs, "out-plain") });
+  assert.deepEqual(res2.diagnostics, []);
+  const kt2 = readFileSync(join(inputs, "out-plain/compose/m_screens/m_Home_2e_tsx/Screen_Home.kt"), "utf8");
+  assert.match(kt2, /TextOverflow\.Clip/);
+  assert.doesNotMatch(kt2, /TextOverflow\.Ellipsis/);
+  assert.doesNotMatch(kt2, /maxLines = /);
 });
 
 test("compiled #24 baseline with margin-bottom lowers via stock FlexBox alignSelf subtraction", context => {

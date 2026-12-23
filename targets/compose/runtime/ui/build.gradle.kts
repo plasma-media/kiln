@@ -59,6 +59,7 @@ tasks.withType<Test>().configureEach {
     systemProperty("kiln.evidence.dir", layout.projectDirectory.dir("../../../../docs/evidence/kiln-08b").asFile.absolutePath)
     systemProperty("kiln.generated.home.dir", layout.buildDirectory.dir("generated/home-tests").get().asFile.absolutePath)
     systemProperty("kiln.generated.ui.dir", layout.buildDirectory.dir("generated/ui-tests").get().asFile.absolutePath)
+    systemProperty("kiln.generated.prop-lazy.dir", layout.buildDirectory.dir("generated/prop-lazy-tests").get().asFile.absolutePath)
     providers.gradleProperty("layoutTolerance").orNull?.let { systemProperty("kiln.layout.tolerance", it) }
     providers.systemProperty("kiln.roborazzi.record").orNull?.let { systemProperty("kiln.roborazzi.record", it) }
     testLogging.showStandardStreams = true
@@ -130,6 +131,18 @@ val generateEffectReturnTestSources = tasks.register<GenerateContracts>("generat
         "--config", effectReturnFixture.file("kiln.config.json").asFile, "--target", "compose", "--out", effectReturnOutput.get().asFile)
 }
 
+// KILN-17: lazy component props — a screen where only the focused card reads the signal.
+val propLazyFixture = layout.projectDirectory.dir("../../../../fixtures/prop-lazy")
+val propLazyOutput = layout.buildDirectory.dir("generated/prop-lazy-tests")
+val generatePropLazyTestSources = tasks.register<GenerateContracts>("generatePropLazyTestSources") {
+    inputs.files(fileTree(propLazyFixture) { exclude("node_modules/**") })
+    inputs.files(compilerSources)
+    destination.set(propLazyOutput)
+    commandLine("node", contractCompiler.file("bin/kiln.mjs").asFile, "build",
+        "--config", propLazyFixture.file("kiln.config.json").asFile, "--target", "compose",
+        "--out", propLazyOutput.get().asFile)
+}
+
 val scenarioOutput = layout.buildDirectory.dir("generated/scenario-tests")
 val generateScenarioTestSources = tasks.register<GenerateContracts>("generateScenarioTestSources") {
     inputs.files(fileTree(uiFixture) { exclude("node_modules/**") })
@@ -186,6 +199,7 @@ androidComponents.onVariants { variant ->
         kt.addGeneratedSourceDirectory(generateUiTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateEffectReturnTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateScenarioTestSources, GenerateContracts::destination)
+        kt.addGeneratedSourceDirectory(generatePropLazyTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledParityTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateHomeTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledVariantsTestSources, GenerateContracts::destination)

@@ -1,6 +1,7 @@
 import {
   isAllZeroDouble,
   isAllZeroEdges,
+  ktAxialGradientStrip,
   ktBackgroundLayersExpr,
   ktComposeShape,
   ktCorners,
@@ -752,9 +753,17 @@ export function ktPaintGroups(
       : `.background(${s.backgroundColor.kt})`;
   }
   if (s.backgrounds.length > 0) {
-    const stockBrush = ktStockBackgroundBrush(s.backgrounds);
-    background += !stockBrush ? `.kilnBackgroundLayers(${ktBackgroundLayersExpr(s.backgrounds)}, ${ktCorners(s.radii)})`
-      : hasRadius ? `.background(${stockBrush}, ${shapeExpr})` : `.background(${stockBrush})`;
+    // KILN-17 item 3: an axial gradient without rounded corners or duplicate stop fractions is
+    // drawn as a stretched bitmap strip (rendered once, pixel-exact) instead of a per-frame
+    // shader fill. Rounded corners and duplicate fractions keep the stock brush path.
+    const axial = ktAxialGradientStrip(s.backgrounds);
+    if (axial && !hasRadius && !axial.duplicate) {
+      background += `.kilnAxialGradient(listOf(${axial.stopArgs}), horizontal = ${axial.horizontal}, reverse = ${axial.reverse})`;
+    } else {
+      const stockBrush = ktStockBackgroundBrush(s.backgrounds);
+      background += !stockBrush ? `.kilnBackgroundLayers(${ktBackgroundLayersExpr(s.backgrounds)}, ${ktCorners(s.radii)})`
+        : hasRadius ? `.background(${stockBrush}, ${shapeExpr})` : `.background(${stockBrush})`;
+    }
   }
 
   const clip = opts.includeClip !== false && (s.overflowHidden || (opts.isImage && hasRadius))
@@ -774,7 +783,7 @@ export function ktPaintGroups(
   }
   if (s.maskImage) effects += `.kilnMaskImage(${ktLinearGradient(s.maskImage)})`;
 
-  return [
+  const groups = [
     ktGraphicsLayers(s),
     ktStockDropShadowChain(s.shadows, s.radii),
     background,
@@ -783,6 +792,18 @@ export function ktPaintGroups(
     ktBorderModifier(s),
     effects,
   ];
+
+  // KILN-17 item 2: a clean Image whose only paint is an alpha-bearing graphicsLayer composites
+  // with modulated alpha — an opacity animation modulates the layer at composite time instead of
+  // re-rendering the image every frame. Any other paint group (shadow, background, border, clip,
+  // polygon/filter/mask) keeps the default strategy.
+  if (opts.isImage && groups[0].startsWith(".graphicsLayer { ") && groups.slice(1).every(group => group === "")) {
+    const alpha = s.visibilityHidden ? null : s.dyn?.opacity ?? (s.opacity !== 1 ? ktFloat(s.opacity) : null);
+    if (alpha !== null) {
+      groups[0] = groups[0].replace(".graphicsLayer { ", ".graphicsLayer { compositingStrategy = CompositingStrategy.ModulateAlpha; ");
+    }
+  }
+  return groups;
 }
 
 /**
