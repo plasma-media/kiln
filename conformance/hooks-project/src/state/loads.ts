@@ -11,3 +11,7 @@ export async function nested(id: string): Promise<Wrapped> {
   return { item: { id, title: "nested" }, all: [{ id, title: "one" }] };
 }
 export const chosen = async (first: boolean): Promise<Loaded | null> => first ? { id: "a", title: "chosen" } : null;
+
+export async function twice(id: string, extra?: string): Promise<string> {
+  return id + " " + (extra ?? "none");
+}

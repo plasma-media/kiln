@@ -25,3 +25,19 @@ export async function save(): Promise<void> {
 export function kick(): void {
   save();
 }
+
+// A plain module calls these with the optional parameter left out: the hidden signal must not take it.
+export async function labelled(id: string, extra?: string): Promise<string> {
+  await delay(1);
+  return id + " " + (extra ?? "none");
+}
+
+export async function defaulted(id: string, extra = "default"): Promise<string> {
+  await delay(1);
+  return id + " " + extra;
+}
+
+export async function all(...ids: string[]): Promise<string> {
+  await delay(1);
+  return ids.join(" ");
+}

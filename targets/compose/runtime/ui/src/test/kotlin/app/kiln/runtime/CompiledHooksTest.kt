@@ -307,6 +307,8 @@ class CompiledHooksTest {
         await("pages", "plain page 7")
         click("fetch")
         await("read", "plain 9")
+        click("hidden")
+        await("read", "a none,b default,c d,e none")
         click("load")
         await("read", "plain 1,declared 2,maybe 3,none,nested,one,chosen")
     }

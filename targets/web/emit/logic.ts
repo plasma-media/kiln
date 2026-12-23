@@ -554,10 +554,14 @@ export function emitJsModule(
           }
           if (sigExpr && e.type.kind === "promise") {
             const calleeInfo = e.callee.kind === "ident" ? fnInfoByName.get(e.callee.name) : undefined;
-            if (!calleeInfo?.hasRest && !e.args.some(a => a.kind === "spread")) {
+            if (!calleeInfo?.hasRest && e.omitted !== "rest" && !e.args.some(a => a.kind === "spread")) {
               const padded = [...args];
               if (calleeInfo) {
                 while (padded.length < calleeInfo.paramCount) padded.push("null");
+              } else {
+                // Чужая функция: пропущенные параметры — `undefined`, чтобы сработали и умолчания
+                // исходника, который веб копирует как есть.
+                for (let i = 0; i < (e.omitted ?? 0); i++) padded.push("undefined");
               }
               padded.push(sigExpr);
               return `${emitExpr(e.callee)}(${padded.join(", ")})`;

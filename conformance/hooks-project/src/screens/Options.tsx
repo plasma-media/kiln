@@ -1,4 +1,5 @@
 import { Button, Text, createSignal, useInfiniteQuery, useQuery, useQueryClient } from "@plasma-media/kiln";
+import { hidden } from "../state/caller";
 import { chosen, declared, maybe, nested, plain } from "../state/loads";
 import { pageOptions, plainOptions, plainPages, titleOptions } from "../state/counter";
 
@@ -26,6 +27,7 @@ export default function Options() {
       const f = await chosen(true);
       setRead([a.title, b.title, c?.title ?? "none", d?.title ?? "none", e.item.title, e.all[0].title, f?.title ?? "none"].join(","));
     }} />
+    <Button id="hidden" onClick={async () => { const value = await hidden(); setRead(value); }} />
     <Button id="fetch" onClick={async () => { const value = await client.fetchQuery(plainOptions(9)); setRead(value); }} />
   </Box>;
 }

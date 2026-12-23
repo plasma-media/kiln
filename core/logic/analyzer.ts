@@ -4285,11 +4285,13 @@ function analyzeSingleModule(
       const retType = resolveType(checker.getTypeAtLocation(expr), expr);
       const isAsync = retType.kind === "promise";
       const cancellable = args.some(a => unwrapNullable(a.type).kind === "abortSignal");
+      const omitted = !isAsync ? 0 : sig.hasRestParameter ? "rest" as const : Math.max(0, sig.getParameters().length - args.length);
       return {
         kind: "call",
         callee,
         typeArgs: inferredTypeArgs,
         args,
+        ...(omitted ? { omitted } : {}),
         effects: { async: isAsync, canThrow: true, cancellable },
         type: retType,
         span: spanOf(expr),

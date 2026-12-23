@@ -364,6 +364,11 @@ export type LogicExpr =
       effects: CallEffects;
       type: LogicType;
       span: Span;
+      /**
+       * Async-вызов: сколько параметров вызываемого не переданы, или у него есть rest. Нужно цели,
+       * которая передаёт сигнал отмены следующим аргументом: он не должен занять параметр автора.
+       */
+      omitted?: number | "rest";
     }
   | {
       kind: "methodCall";
