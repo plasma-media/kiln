@@ -1,0 +1,74 @@
+# KILN-19b: новые функции каталога JS
+
+> **Цель:** отчёт исполнителя по пунктам задания KILN-19b.
+> **Статус:** на приёмке
+> **Обновлено:** 2026-12-23
+> **Связанные:** [каталог функций](../dev/js-catalog.md), [решения](../decisions.md)
+
+## По пунктам задания
+
+| Пункт | Состояние | Где проверено |
+| --- | --- | --- |
+| Остаток раунда 3 (первый коммит) | сделано | `fixtures/item19b`, `cli/test/item19b.test.ts`, фикстуры `19b_*` |
+| 1. Числа | сделано | `19b_to_fixed*`, `19b_to_string`, `19b_number_*`, `19b_random`, `19b_sin_cos` |
+| 2. Массивы | сделано | `19b_splice*`, `19b_shift_unshift`, `19b_reverse_flat`, `19b_fill`, `19b_array_from`, `19b_index_callbacks`, матрица 19a |
+| 3. Строки | сделано | `19b_char_at`, `19b_from_char_code`, `19b_uri_*` |
+| 4. `console`, `Date.now`, `structuredClone` | сделано | `19b_console`, `19b_date_now`, `19b_structured_clone*`, негативные `19b_clone_*` |
+| 5. Несколько spread и `Object.assign` | сделано | `19b_spread_*`, негативные `19b_assign_*`, `19b_spread_optional_nullable` |
+| Чтение по индексу за границей | сделано для проверяемых чтений; проверка через переменную — не сделана, нужен анализ потока | `19b_index_*` |
+| `docs/dev/js-catalog.md`, этот отчёт | сделано | разделы 7 и 8 каталога |
+
+## Решения исполнителя, которые стоит проверить
+
+- `charAt()` и `charCodeAt()` без аргумента: ошибка TypeScript, фикстуры на этот случай нет (в задании `i?`).
+- `console.log`: веб для `.ts` соединяет аргументы сам, чтобы `%s` не подставлялся. `undefined` в аргументах — ошибка с подсказкой `x ?? null`; spread — ошибка.
+- `Date.now()` в `.tsx`: веб берёт исходник, поэтому вызов заменяется правкой на часы Kiln.
+- «Проверяемое» чтение по индексу — список форм в разделе 7 каталога. Контекстный тип аргумента не учитывается: необязательный параметр с умолчанием получил бы `Double?` и перестал бы компилироваться.
+- IR: у `objectLiteral` поле `parts` вместо `spread` и `fields`; у `structuredClone` — `cloneShapes`; у `index` — `safe`.
+
+## Изменённые существующие проверки
+
+Конструкции стали разрешены заданием:
+
+- негативные: `58_object_assign_unsupported` → `58_object_assign_target`; `106_number_to_string` теперь `toString(2)`; `119_console_log` → `119_console_warn`; `125_math_random` → `125_math_tan`; `132_find_ident_two_params` → `132_find_ident_three_params`;
+- `cli/test/item19a-r3.test.ts`: у случая «скобки» три параметра колбэка.
+
+## Исправлено попутно (ошибки были до задачи)
+
+- `delay` и `now()` в коде компонентов Compose оставались неразрешёнными именами.
+- Запись `d[k] = v` в словарь: веб выдавал неразбираемый JS, Compose — некомпилируемый Kotlin.
+
+## Найдено и не исправлено (было до задачи)
+
+- `new Map([[k, v]])` в Compose молча даёт пустой словарь. Самое опасное из списка.
+- Литерал с одиночным суррогатом (`"\ud800"`) приходит из `tsrs` как U+FFFD.
+- Запись поля `record.n = 2` не компилируется в Kotlin (поля `val`).
+- Сужение объединения по пути (`r.shape.items` после проверки `r.shape.kind`) не компилируется в Kotlin.
+- Кортеж из четырёх разнотипных элементов не компилируется в Kotlin.
+- `d[k] += 1` по словарю не компилируется в Kotlin.
+- Текст ошибки `repeat()` в Kotlin не совпадает с текстом V8.
+
+## Проверки
+
+- Полный набор: `K=<worktree> bash <main>/.orchestration/checks.sh` — все строки `exit=0`. Первый прогон дал `rt-logic exit=1` с оборванным логом (две строки от демона Gradle); отдельный запуск и повтор полного набора прошли, причина не установлена.
+- Снимок: `node .orchestration/snapshot.mjs . <out>.json`, 446 записей, ошибок сборки 0. Отличия от `/tmp/k16/base19b.json`:
+  - `logic-ir.json` у `kiln-home`, `kiln-plasma`, `kiln-flex` — новая форма `objectLiteral` (`parts`) и пометка `safe`;
+  - `FixtureLogic.kt` и `fixture.mjs` у `kiln-home` и `kiln-plasma` — `rows[0].items[0]` в функции с результатом `… | null` читается без исключения.
+- Android-модуль фикстур: `./gradlew -p fixtures/android-app compileDebugKotlin` — успешно.
+
+### Мутации
+
+Каждая вносилась по одной, `pnpm --dir conformance run test:diff` падал, исходник восстановлен.
+
+| Мутация | Где | Что упало |
+| --- | --- | --- |
+| `HALF_EVEN` в `toFixed` | Kotlin | `19b_to_fixed` |
+| `toDouble` без проверки формы | Kotlin | `19b_number_string` |
+| `splice` без обрезки | Kotlin | `19b_splice`, `IndexOutOfBoundsException` |
+| `encodeURIComponent` через `URLEncoder` | Kotlin | `19b_uri_encode`, `19b_uri_decode` |
+| spread в обратном порядке | анализатор | `19_rec_spread` |
+| `structuredClone` без копии вложенного массива | эмиттер Compose | `19b_structured_clone` |
+| индекс без пометки `safe` | анализатор | `19b_index_number` |
+| дробный индекс округляется | Kotlin | `19b_index_*` |
+
+Аппаратной проверки не было: задание её не требует.
