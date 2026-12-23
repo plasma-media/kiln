@@ -45,9 +45,9 @@ test("KILN-19a/R2-4: колбэк-идентификатор без параме
   const { root } = buildFixture("item19a-r2", "compose", context);
   const mainKt = readFileSync(join(root, "out/compose/m_screens/m_Main_2e_tsx/Screen_Main.kt"), "utf8");
   // 0-параметровый идентификатор в filter → обёртка { flag() }.
-  assert.match(mainKt, /\.filter \{ flag\(\) \}/);
-  // 1-параметровый стрелочный идентификатор в map — без обёртки, как есть.
-  assert.match(mainKt, /\.map\(pick\)/);
+  assert.match(mainKt, /\.filter\(\{ __el: Double -> flag\(\) \}\)/);
+  // ссылка с тем же числом параметров идёт через тот же механизм.
+  assert.match(mainKt, /\.map\(\{ __el: Double -> pick\(__el\) \}\)/);
   // кросс-.tsx вызов в createMemo и в обработчике onClick (пункт 2).
   assert.match(mainKt, /kilnUi_createMemo\(\{  \(twice\(2\.0\) \+ BASE\) \}\)/);
   assert.match(mainKt, /onClick = \{  twice\(3\.0\) \}/);

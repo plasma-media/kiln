@@ -303,7 +303,9 @@ export type LogicExpr =
   | { kind: "stringLiteral"; value: string; type: LogicType; span: Span }
   | { kind: "booleanLiteral"; value: boolean; type: LogicType; span: Span }
   | { kind: "nullLiteral"; type: LogicType; span: Span }
-  | { kind: "ident"; name: string; symbolId?: number; narrowedRecordId?: string; type: LogicType; span: Span }
+  | { kind: "ident"; name: string; symbolId?: number; narrowedRecordId?: string; type: LogicType; span: Span;
+      /** Ссылка на `function` верхнего уровня: в значении цели нужна ссылка на функцию. */
+      topFunction?: boolean }
   | { kind: "binary"; op: BinaryOp; left: LogicExpr; right: LogicExpr; isIntOp: boolean; isStringConcat: boolean; type: LogicType; span: Span }
   | { kind: "unary"; op: UnaryOp; operand: LogicExpr; isIntOp: boolean; type: LogicType; span: Span }
   | { kind: "logical"; op: LogicalOp; left: LogicExpr; right: LogicExpr; type: LogicType; span: Span }
@@ -332,8 +334,6 @@ export type LogicExpr =
       builtin?: JsBuiltinId;
       receiverKind: "array" | "map" | "set" | "string" | "abortController" | "abortSignal" | "record" | "dict";
       args: LogicExpr[];
-      /** KILN-19a: число параметров колбэка-ссылки (из типа аргумента) — для формы вывода цели. */
-      callbackParamCount?: number;
       effects: CallEffects;
       type: LogicType;
       span: Span;

@@ -171,12 +171,13 @@ export function emitJsModule(
    */
   type MethodEmit = (e: MethodCallNode, obj: string, dot: string, args: string[]) => string;
   const genericMethod: MethodEmit = (e, obj, dot, args) => `${obj}${dot}${e.method}(${args.join(", ")})`;
+  const isAsyncCallback = (fnArg: LogicExpr): boolean =>
+    fnArg.kind === "arrowFn"
+      ? fnArg.effects.async && !fnArg.params.some(p => p.rest)
+      : fnArg.type.kind === "function" && (fnArg.type.async || fnArg.type.returnType.kind === "promise");
   const asyncCallbackMethod: MethodEmit = (e, obj, dot, args) => {
     const fnArg = e.args[0];
-    const isAsyncCallback =
-      (fnArg?.kind === "arrowFn" && fnArg.effects.async && !fnArg.params.some(p => p.rest)) ||
-      (fnArg && fnArg.kind !== "arrowFn" && fnArg.type.kind === "function" && (fnArg.type.async || fnArg.type.returnType.kind === "promise"));
-    if (!isAsyncCallback) return genericMethod(e, obj, dot, args);
+    if (!fnArg || !isAsyncCallback(fnArg)) return genericMethod(e, obj, dot, args);
     const paramCount =
       fnArg.kind === "arrowFn"
         ? fnArg.params.length
@@ -478,69 +479,17 @@ export function emitJsModule(
         // KILN-19a: встроенные приёмники — только через таблицу; молчаливый запасной путь запрещён.
         if (e.builtin !== undefined) {
           if (Object.hasOwn(JS_METHOD_TABLE, e.builtin)) {
-            return JS_METHOD_TABLE[e.builtin as JsMethodId](e, obj, dot, args);
+            const emit = JS_METHOD_TABLE[e.builtin as JsMethodId];
+            // Асинхронный колбэк-выражение вызывается из обёртки на каждом элементе, а вычислить
+            // его надо один раз.
+            const fnArg = e.args[0];
+            if ((e.builtin === "Array.map" || e.builtin === "Array.flatMap") &&
+                fnArg.kind !== "arrowFn" && fnArg.kind !== "ident" && isAsyncCallback(fnArg)) {
+              return `((__obj, __cb) => ${emit(e, "__obj", dot, ["__cb"])})(${obj}, ${args[0]})`;
+            }
+            return emit(e, obj, dot, args);
           }
           throw new Error(`KILN-19a: встроенный ${e.builtin} не описан в таблице методов цели web`);
-        }
-        if (e.receiverKind === "array" && (e.method === "map" || e.method === "flatMap")) {
-          const fnArg = e.args[0];
-          const isAsyncCallback =
-            (fnArg?.kind === "arrowFn" && fnArg.effects.async && !fnArg.params.some(p => p.rest)) ||
-            (fnArg && fnArg.kind !== "arrowFn" && fnArg.type.kind === "function" && (fnArg.type.async || fnArg.type.returnType.kind === "promise"));
-          if (isAsyncCallback) {
-            const paramCount =
-              fnArg.kind === "arrowFn"
-                ? fnArg.params.length
-                : fnArg.type.kind === "function"
-                  ? fnArg.type.params.length
-                  : 1;
-            const ks = `__ks_${++tempCounter}`;
-            const parentSig = inAsyncFn ? "__kiln_signal" : "null";
-            const cbParams =
-              paramCount === 0
-                ? ""
-                : paramCount === 1
-                  ? "__el"
-                  : paramCount === 2
-                    ? "__el, __idx"
-                    : "__el, __idx, __arr";
-            const passArgs =
-              paramCount === 0
-                ? ks
-                : paramCount === 1
-                  ? `__el, ${ks}`
-                  : paramCount === 2
-                    ? `__el, __idx, ${ks}`
-                    : `__el, __idx, __arr, ${ks}`;
-            return `${obj}${dot}${e.method}((${cbParams}) => ${helper("kilnLaunch")}(${parentSig}, (${ks}) => (${args[0]})(${passArgs})))`;
-          }
-        }
-        if (e.receiverKind === "array" && e.method === "sort") {
-          return `${helper("kilnArraySort")}(${obj}, ${args[0]})`;
-        }
-        if (e.receiverKind === "array" && e.method === "toSorted") {
-          return `${helper("kilnArrayToSorted")}(${obj}, ${args[0]})`;
-        }
-        if (e.receiverKind === "array" && (e.method === "find" || e.method === "findLast" || e.method === "at")) {
-          return `(${obj}${dot}${e.method}(${args.join(", ")}) ?? null)`;
-        }
-        if (e.receiverKind === "array" && e.method === "pop") {
-          return `(${obj}${dot}pop() ?? null)`;
-        }
-        if (e.receiverKind === "map" && e.method === "get") {
-          return `(${obj}${dot}get(${args[0]}) ?? null)`;
-        }
-        if (e.receiverKind === "map" && e.method === "entries") {
-          return `Array.from(${obj}${dot}entries())`;
-        }
-        if (e.receiverKind === "string" && e.method === "at") {
-          return `(${obj}${dot}at(${args[0]}) ?? null)`;
-        }
-        if (e.receiverKind === "string" && e.method === "localeCompare") {
-          return `${helper("kilnLocaleCompare")}(${obj}, ${args[0]})`;
-        }
-        if (e.receiverKind === "abortSignal" && e.method === "throwIfAborted") {
-          return `${helper("kilnThrowIfAborted")}(${obj})`;
         }
         // KILN-19a: финальная строка для встроенных получателей — ошибка вместо молчаливого вывода.
         if (e.receiverKind !== "record" && e.receiverKind !== "dict") {
