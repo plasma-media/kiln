@@ -949,6 +949,23 @@ fun <T, S : MutableSet<T>> kilnSetAdd(set: S, value: T): S {
     return set
 }
 
+/** `new Map(pairs)`: повторный ключ остаётся на месте и получает новое значение. */
+fun <K, V> kilnMapOf(pairs: Iterable<Pair<K, V>>): LinkedHashMap<K, V> =
+    LinkedHashMap<K, V>().also { map -> for ((key, value) in pairs) map[kilnNormalizeKey(key)] = value }
+
+fun <T> kilnSetOf(values: Iterable<T>): LinkedHashSet<T> =
+    values.mapTo(LinkedHashSet()) { kilnNormalizeKey(it) }
+
+/** `new Set(text)`: элементы — кодовые точки, а не единицы UTF-16. */
+fun kilnSetOfString(text: String): LinkedHashSet<String> = LinkedHashSet<String>().also { set ->
+    var at = 0
+    while (at < text.length) {
+        val size = Character.charCount(text.codePointAt(at))
+        set.add(text.substring(at, at + size))
+        at += size
+    }
+}
+
 fun <T> kilnSetHas(set: Set<T>, value: T): Boolean = set.contains(kilnNormalizeKey(value))
 
 fun <T> kilnSetDelete(set: MutableSet<T>, value: T): Boolean = set.remove(kilnNormalizeKey(value))

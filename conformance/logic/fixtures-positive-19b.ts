@@ -376,4 +376,31 @@ const show = (r: Root): string => {
     }
   };
   return show(0) + show(1) + show(2) + tag(0) + tag(1) + tag(2);`, "1w-1w-", "type Shape = { kind: \"box\"; items: number[] } | { kind: \"none\"; why: string };\n"),
+  body("new_map", `  const show = (m: Map<string, number>): string => Array.from(m.entries()).map((e) => e[0] + "=" + String(e[1])).join(" ");
+  const pairs: [string, number][] = [["b", 2], ["a", 1], ["b", 3]];
+  const literal = new Map<string, number>([["y", 1], ["x", 2], ["y", 3]]);
+  const fromVar = new Map<string, number>(pairs);
+  const copy = new Map<string, number>(literal);
+  copy.set("z", 9);
+  const entries = new Map<string, number>(copy.entries());
+  const record: Record<string, number> = { q: 4 };
+  const fromObject = new Map<string, number>(Object.entries(record));
+  const empty = new Map<string, number>([]);
+  const zero = new Map<number, string>([[0, "a"], [-0, "b"]]);
+  const pick = (on: boolean): Map<string, number> | null => on ? literal : null;
+  const maybe = new Map<string, number>(pick(false));
+  const inferred = new Map([["k", "v"]]);
+  return [show(literal), show(fromVar), show(copy), show(entries), show(fromObject), String(empty.size), String(zero.size), zero.get(0) ?? "-", String(maybe.size), inferred.get("k") ?? "-"].join("|");`,
+    "y=3 x=2|b=3 a=1|y=3 x=2 z=9|y=3 x=2 z=9|q=4|0|1|b|0|v"),
+  body("new_set", `  const list = [2, 1, 2, -0, 0];
+  const a = new Set<number>(list);
+  const b = new Set<number>(a);
+  b.add(5);
+  const chars = new Set<string>("a😀a");
+  const m = new Map<string, number>([["k", 1]]);
+  const pairs = new Set(m);
+  const keys = new Set<string>(m.keys());
+  const none = new Set<number>([]);
+  return [Array.from(a).join(","), Array.from(b).join(","), Array.from(chars).join(","), String(chars.size), String(pairs.size), Array.from(keys).join(""), String(none.size)].join("|");`,
+    "2,1,0|2,1,0,5|a,😀|2|1|k|0"),
 ];

@@ -1090,6 +1090,17 @@ function analyzeSingleModule(
     return unchecked ? nonNull(read, type, spanOf(expr)) : read;
   }
 
+  /** Из чего обе цели строят коллекцию одинаково: пары или Map для Map; список, Set, Map, строка для Set. */
+  function checkCollectionSource(target: "Map" | "Set", source: LogicExpr, node: ast.Node): void {
+    const type = unwrapNullable(source.type);
+    const fits = type.kind === "null" || type.kind === "map" || (target === "Map"
+      ? type.kind === "array" && (type.element.kind === "never" || (type.element.kind === "tuple" && type.element.elements.length === 2))
+      : type.kind === "array" || type.kind === "set" || isStringType(type));
+    if (!fits) {
+      report("KLOG0023", node, `Built-in new ${target}() is not supported for a source of type ${type.kind}. Hint: ${target === "Map" ? "pass an array of [key, value] pairs or a Map" : "pass an array, a Set or a string"}.`);
+    }
+  }
+
   function asyncFunctionArg(arg: ast.Expression): boolean {
     if ((ast.isArrowFunction(arg) || ast.isFunctionExpression(arg)) &&
         arg.modifiers?.some(m => m.kind === ast.SyntaxKind.AsyncKeyword)) return true;
@@ -3238,12 +3249,14 @@ function analyzeSingleModule(
         const keyType = resType.kind === "map" ? resType.key : { kind: "string" as const };
         const valueType = resType.kind === "map" ? resType.value : { kind: "unknown" as const };
         const entries = expr.arguments?.[0] ? lowerExpr(expr.arguments[0]) : undefined;
+        if (entries) checkCollectionSource("Map", entries, expr);
         return { kind: "newMap", ...(entries ? { entries } : {}), keyType, valueType, type: resType, span: spanOf(expr) };
       }
       if (targetName === "Set") {
         const resType = resolveType(checker.getTypeAtLocation(expr), expr);
         const elementType = resType.kind === "set" ? resType.element : { kind: "string" as const };
         const values = expr.arguments?.[0] ? lowerExpr(expr.arguments[0]) : undefined;
+        if (values) checkCollectionSource("Set", values, expr);
         return { kind: "newSet", ...(values ? { values } : {}), elementType, type: resType, span: spanOf(expr) };
       }
       if (targetName === "AbortController") {

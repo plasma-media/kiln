@@ -145,4 +145,5 @@ export const NEGATIVE_FIXTURES: NegativeFixture[] = [
   { id: "19b_assign_optional_nullable", source: `type A = { y: string | null };\ntype B = { y?: string | null };\nexport function f(a: A, b: B): A {\n  return Object.assign({}, a, b);\n}`, code: "KLOG0014", line: 4, column: 31 },
   { id: "19b_object_keys_array", source: `export function f(a: number[]) {\n  return Object.keys(a);\n}`, code: "KLOG0023", line: 2, column: 10 },
   { id: "19b_maybe_compound", source: `export function f(a: number[]) {\n  let v = a[0];\n  v += 1;\n  return v ?? 0;\n}`, code: "KLOG0015", line: 3, column: 3 },
+  { id: "19b_set_from_tuple", source: `export function f(t: [number, number]) {\n  return new Set(t);\n}`, code: "KLOG0023", line: 2, column: 10 },
 ];

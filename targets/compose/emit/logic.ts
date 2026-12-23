@@ -1134,6 +1134,24 @@ export function emitKotlinModule(
     return `run { val ${list} = ${object}; val ${at} = ${position}; ${body(`${list}[${at}]`)} }`;
   }
 
+  /** `new Map(x)` и `new Set(x)`: порядок и повторы — как у записи по одному элементу. */
+  function emitCollection(target: "Map" | "Set", typeArgs: string, source: LogicExpr | undefined, ctx: EmitCtx): string {
+    const empty = `LinkedHashMap<${typeArgs}>()`.replace("LinkedHashMap", `LinkedHash${target}`);
+    if (!source) return empty;
+    const type = unwrap(source.type);
+    if (type.kind === "null") return empty;
+    const code = emitExpr(source, { ...ctx, directAwait: false });
+    const convert = (value: string): string => {
+      if (target === "Map") return type.kind === "map" ? `LinkedHashMap<${typeArgs}>(${value})` : `kilnMapOf<${typeArgs}>(${value})`;
+      if (type.kind === "map") return `kilnSetOf<${typeArgs}>(${value}.entries.map { Pair(it.key, it.value) })`;
+      if (type.kind === "string" || type.kind === "literal" || type.kind === "literalUnion") return `kilnSetOfString(${value})`;
+      return `kilnSetOf<${typeArgs}>(${value})`;
+    };
+    if (source.type.kind !== "nullable") return convert(code);
+    const item = `__from${++tempCounter}`;
+    return `(${code}?.let { ${item} -> ${convert(item)} } ?: ${empty})`;
+  }
+
   function emitExpr(e: LogicExpr, ctx: EmitCtx): string {
     const code = emitExprCode(e, ctx);
     return options.fragments ? marked(code, e.span) : code;
@@ -1741,18 +1759,10 @@ export function emitKotlinModule(
         }, "    ");
         return `${label}@{ ${header}\n${bodyLines}\n}`;
       }
-      case "newMap": {
-        const k = emitType(e.keyType);
-        const v = emitType(e.valueType);
-        return `LinkedHashMap<${k}, ${v}>()`;
-      }
-      case "newSet": {
-        const el = emitType(e.elementType);
-        if (e.values) {
-          return `LinkedHashSet<${el}>(${emitExpr(e.values, { ...ctx, directAwait: false })})`;
-        }
-        return `LinkedHashSet<${el}>()`;
-      }
+      case "newMap":
+        return emitCollection("Map", `${emitType(e.keyType)}, ${emitType(e.valueType)}`, e.entries, ctx);
+      case "newSet":
+        return emitCollection("Set", emitType(e.elementType), e.values, ctx);
       case "newAbortController":
         return "KilnAbortController()";
       case "newError":
