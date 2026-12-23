@@ -167,6 +167,18 @@ interface ModuleStyles {
 
 type Tag = Extract<UiNode, { kind: "tag" }>;
 
+/** Primitives which are a block in the DOM, so their `width: auto` takes the whole containing block. */
+const blockPrimitives = new Set(["Box", "Text", "Scroll", "FocusGroup", "VirtualList", "Overlay"]);
+const fillsContainingBlock = (s: ResolvedElementStyle) =>
+  s.width === null && s.display !== "inline-flex" && s.display !== "inline-block" && s.position !== "absolute";
+
+/** Whether the only root element of a component has, in some variant, the width of its container. */
+function screenRootFills(styles: ModuleStyles, component: UiComponent): boolean {
+  const body = component.body;
+  return body.kind === "tag" && body.category === "primitive" && blockPrimitives.has(body.name) &&
+    rulesOf(styles, body).variants(whereOf(styles, body)).any(fillsContainingBlock);
+}
+
 export function moduleStyles(mod: UiModule, css: CssIr | undefined): ModuleStyles {
   const imported = new Set(mod.imports.flatMap(i => i.css ? [i.css] : []));
   const ownSheets = (css?.modules ?? []).filter(sheet => imported.has(sheet.file));
@@ -270,6 +282,39 @@ function buildComponentMetaMap(modules: UiModule[], css: CssIr | undefined): Map
   componentMetaMaps.set(modules, map);
   return map;
 }
+
+/**
+ * KILN-25: components which some caller puts under `align-items: baseline`. Their root has to
+ * report the CSS baseline, which only a `KilnFlex` does.
+ */
+function baselineComponents(modules: UiModule[], css: CssIr | undefined): Set<string> {
+  let found = baselineSets.get(modules);
+  if (found) return found;
+  baselineSets.set(modules, found = new Set());
+  const within = new Set<string>();
+  for (const mod of modules) {
+    const styles = moduleStyles(mod, css);
+    const visit = (node: UiNode, aligned: boolean): void => {
+      if (node.kind === "fragment") node.children.forEach(child => visit(child, aligned));
+      else if (node.kind === "conditional") { visit(node.yes, aligned); visit(node.no, aligned); }
+      else if (node.kind === "callback") visit(node.body, aligned);
+      else if (node.kind !== "tag") return;
+      else if (node.category === "component") {
+        if (aligned) within.add(`${node.componentFile}::${node.name}`);
+        node.children.forEach(child => visit(child, false));
+      } else {
+        const inner = node.category === "flow" ? aligned
+          : rulesOf(styles, node).variants(whereOf(styles, node)).any(s => s.alignItems === "baseline");
+        node.children.forEach(child => visit(child, inner));
+        for (const value of Object.values(node.attributes)) if (value.kind === "node") visit(value.node, inner);
+      }
+    };
+    for (const component of mod.components) visit(component.body, false);
+  }
+  for (const key of within) found.add(key);
+  return found;
+}
+const baselineSets = new WeakMap<UiModule[], Set<string>>();
 
 type Axis = "v" | "h";
 
@@ -2180,7 +2225,8 @@ export function emitComposeUi(
 
       const titled = node.name === "Button" && node.children.length === 0 && node.attributes.title?.kind === "value";
       const plan = isVirtualList || titled || ["Text", "Image", "Input"].includes(node.name)
-        ? null : planContainer(node, variants, root, layoutOf);
+        ? null : planContainer(node, variants, root, layoutOf,
+          isComponentRoot && baselineComponents(modules, css).has(`${module.file}::${emitting.name}`));
       const closed = { outer: "", inner: "", open: { v: false, h: false } };
       const wrapsOf = (s: ResolvedElementStyle, world: World) =>
         plan ? contentWraps(node, s, layoutOf(s, world), plan, opts, forced) : closed;
@@ -2221,6 +2267,12 @@ export function emitComposeUi(
       // Before the size, so that the area is the whole border box and not the margin.
       boxMod += part(s => snapAlignOf(s) === "none" ? "" : `.kilnSnapArea(KilnSnapAlign.${capitalized(snapAlignOf(s))})`);
       const role = isComponentRoot && parentCtx.kind === "root" ? "root" : "element";
+      // The screen wrapper fills the width for a root without one; a variant with its own width opts out.
+      if (isComponentRoot && parentCtx.kind === "root" && blockPrimitives.has(node.name) &&
+          variants.any(fillsContainingBlock)) {
+        boxMod += part(s => fillsContainingBlock(s) || s.width === null ? ""
+          : ".wrapContentWidth(AbsoluteAlignment.Left)");
+      }
       boxMod += part((s, l) => widthGroup(node.name, s, l, { root, densityExpr, opts, role }));
       boxMod += part((s, l) => heightGroup(s, l, { root, densityExpr, opts, role }));
       boxMod += part(minMaxGroup);
@@ -2497,6 +2549,8 @@ export function emitComposeUi(
       variants: StyleVariants,
       root: boolean,
       layoutOf: (s: ResolvedElementStyle, world: World) => Layout,
+      /** A component root whose caller aligns it by baseline. */
+      alignedByCaller: boolean,
     ): ContainerPlan {
       const { flowSummaries, hasAbsolute, childUsesPercent } = summarizeFlowChildren(node.children, styles, compMeta);
       // Rule C: BoxWithConstraints ONLY when direct children use %/calc whose basis isn't already known statically
@@ -2538,7 +2592,8 @@ export function emitComposeUi(
         variants.worlds.some((world, i) => {
           const s = variants.styleAt(i);
           const { ctx } = layoutOf(s, world);
-          return ctx.kind === "flex" &&
+          // A component root learns about the alignment from `alignedByCaller`: it has no parent here.
+          return alignedByCaller || ctx.kind === "flex" &&
             (Boolean(ctx.baselineSource) || (s.alignSelf === "auto" ? ctx.alignItems : s.alignSelf) === "baseline");
         });
       const forced = negative ? "negative-margin"
@@ -2809,6 +2864,10 @@ export function emitComposeUi(
           };
         };
 
+        /** Whether an absolute child is drawn below its siblings. */
+        const below = (child: UiNode): boolean => child.kind === "tag" && child.category === "primitive" &&
+          rulesOf(styles, child).variants(whereOf(styles, child)).any(v => v.zIndex !== null && v.zIndex < 0);
+
         const movers = new Map<UiNode, NonNullable<ReturnType<typeof declareMoving>>>();
         const emitFlowContainer = (fIndent: string, fMod: string) => {
           // With an auto margin in every variant `justify-content` has no free space to distribute.
@@ -2869,22 +2928,28 @@ export function emitComposeUi(
           for (const ch of flatChildren) emitNode(ch, innerIndent + "    ", absCtx);
           line(innerIndent, "}");
         } else {
-          // Mixed flow + absolute children: outer Box for border-box & absolutes, inner flow container
-          line(innerIndent, `Box(modifier = ${boxMod}${scrollSuffix}) {`, node.span);
+          // Mixed flow + absolute children: outer Box for border-box & absolutes, inner flow container.
+          // A containing block whose size is not given takes it from the flow alone: the absolute
+          // children sit in a layer of that size, which takes no part in measuring it.
+          const sized = variants.worlds.every((world, i) => {
+            const { dims } = layoutOf(variants.styleAt(i), world);
+            return dims.resolvedWExpr !== null && dims.resolvedHExpr !== null;
+          });
+          // A negative `z-index` has to be drawn under the flow, which the layer would prevent.
+          const layered = !sized && flowSummaries.length > 0 && !absNodes.some(below);
+          line(innerIndent, `Box(modifier = ${boxMod}${scrollSuffix}${layered ? ", propagateMinConstraints = true" : ""}) {`, node.span);
           const inner = innerIndent + "    ";
           for (const ch of moving) {
             const mover = declareMoving(ch, inner);
             if (mover) movers.set(ch, mover);
           }
-          // A flow layer of a container which sizes to content must keep its own size.
-          const sized = !moving.length || variants.worlds.every((world, i) => {
-            const { dims } = layoutOf(variants.styleAt(i), world);
-            return dims.resolvedWExpr !== null && dims.resolvedHExpr !== null;
-          });
-          emitFlowContainer(inner, `${sized ? "Modifier.matchParentSize()" : "Modifier"}${lifted}${padSuffix}`);
+          emitFlowContainer(inner, `${layered || !sized && moving.length ? "Modifier" : "Modifier.matchParentSize()"}${lifted}${padSuffix}`);
           const absCtx = childCtx("absolute", false);
-          for (const ch of absNodes) emitNode(ch, inner, absCtx);
-          for (const mover of movers.values()) mover.absolute(inner);
+          if (layered) line(inner, "Box(modifier = Modifier.matchParentSize()) {");
+          const absIndent = layered ? inner + "    " : inner;
+          for (const ch of absNodes) emitNode(ch, absIndent, absCtx);
+          for (const mover of movers.values()) mover.absolute(absIndent);
+          if (layered) line(inner, "}");
           line(innerIndent, "}");
         }
       };
@@ -3181,6 +3246,8 @@ export function emitComposeUi(
             passArgs.push(`${pId} = { ${stId}.value }`);
           }
         }
+        const rootWidth = screenRootFills(styles, component);
+        if (rootWidth) passArgs.push("modifier = Modifier.fillMaxWidth()");
         line("    ", `KilnScreenHost { Ui_${name}(${passArgs.join(", ")}) }`);
         line("", "}");
       }

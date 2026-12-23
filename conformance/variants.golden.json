@@ -8,6 +8,332 @@
   "#00ff00"
  ],
  "cases": {
+  "absolute-child-size-center": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "page": [
+       0,
+       0,
+       320,
+       200
+      ],
+      "c": [
+       0,
+       0,
+       30,
+       20
+      ],
+      "k": [
+       0,
+       0,
+       30,
+       20
+      ],
+      "a": [
+       0,
+       0,
+       5,
+       5
+      ],
+      "after": [
+       0,
+       20,
+       10,
+       10
+      ]
+     },
+     "hidden": [],
+     "points": [
+      [
+       1,
+       1
+      ],
+      [
+       10,
+       10
+      ]
+     ],
+     "pixels": [
+      [
+       0,
+       0,
+       255
+      ],
+      [
+       0,
+       255,
+       0
+      ]
+     ],
+     "regions": [],
+     "inks": []
+    }
+   ]
+  },
+  "absolute-child-size-moved": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "page": [
+       0,
+       0,
+       320,
+       200
+      ],
+      "c": [
+       0,
+       0,
+       30,
+       20
+      ],
+      "k": [
+       0,
+       0,
+       30,
+       20
+      ],
+      "a": [
+       0,
+       0,
+       5,
+       5
+      ],
+      "after": [
+       0,
+       20,
+       10,
+       10
+      ]
+     },
+     "hidden": [],
+     "points": [
+      [
+       1,
+       1
+      ],
+      [
+       10,
+       10
+      ]
+     ],
+     "pixels": [
+      [
+       0,
+       0,
+       255
+      ],
+      [
+       0,
+       255,
+       0
+      ]
+     ],
+     "regions": [],
+     "inks": []
+    }
+   ]
+  },
+  "row-centers-a-taller-child": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "page": [
+       0,
+       0,
+       320,
+       300
+      ],
+      "row": [
+       0,
+       50,
+       200,
+       100
+      ],
+      "t": [
+       0,
+       25,
+       40,
+       150
+      ]
+     },
+     "hidden": [],
+     "points": [],
+     "pixels": [],
+     "regions": [],
+     "inks": []
+    }
+   ]
+  },
+  "root-without-width": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 360
+     },
+     "rects": {
+      "page": [
+       0,
+       0,
+       360,
+       20
+      ],
+      "k": [
+       0,
+       0,
+       30,
+       20
+      ]
+     },
+     "hidden": [],
+     "points": [],
+     "pixels": [],
+     "regions": [],
+     "inks": []
+    },
+    {
+     "step": {
+      "width": 411
+     },
+     "rects": {
+      "page": [
+       0,
+       0,
+       411,
+       20
+      ],
+      "k": [
+       0,
+       0,
+       30,
+       20
+      ]
+     },
+     "hidden": [],
+     "points": [],
+     "pixels": [],
+     "regions": [],
+     "inks": []
+    },
+    {
+     "step": {
+      "width": 599.5
+     },
+     "rects": {
+      "page": [
+       0,
+       0,
+       600,
+       20
+      ],
+      "k": [
+       0,
+       0,
+       30,
+       20
+      ]
+     },
+     "hidden": [],
+     "points": [],
+     "pixels": [],
+     "regions": [],
+     "inks": []
+    },
+    {
+     "step": {
+      "width": 600
+     },
+     "rects": {
+      "page": [
+       0,
+       0,
+       600,
+       20
+      ],
+      "k": [
+       0,
+       0,
+       30,
+       20
+      ]
+     },
+     "hidden": [],
+     "points": [],
+     "pixels": [],
+     "regions": [],
+     "inks": []
+    },
+    {
+     "step": {
+      "width": 700
+     },
+     "rects": {
+      "page": [
+       0,
+       0,
+       700,
+       20
+      ],
+      "k": [
+       0,
+       0,
+       30,
+       20
+      ]
+     },
+     "hidden": [],
+     "points": [],
+     "pixels": [],
+     "regions": [],
+     "inks": []
+    },
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "page": [
+       0,
+       0,
+       960,
+       20
+      ],
+      "k": [
+       0,
+       0,
+       30,
+       20
+      ]
+     },
+     "hidden": [],
+     "points": [],
+     "pixels": [],
+     "regions": [],
+     "inks": []
+    }
+   ]
+  },
   "inherit-container-text": {
    "originsOnly": [],
    "skipRects": [],
@@ -12822,7 +13148,6 @@
    "originsOnly": [],
    "skipRects": [],
    "onMount": false,
-   "differsBy": 15,
    "steps": [
     {
      "step": {

@@ -299,6 +299,16 @@ export function pickStockContainer(
     // 1. flex-wrap: wrap -> KilnFlex
     if (s.wrap) return { kind: "flex", reason: "wrap", singleFlexMaxIndex: null };
 
+    // 1b. A child taller (wider) than the line it is aligned in: stock containers clamp it, CSS lets it out.
+    const cross = isRow ? s.height : s.width;
+    if (cross && cross.percent === null && !cross.dyn && flowChildren.some(ch => ch.variants.some(cv => {
+      const size = isRow ? cv.height : cv.width;
+      const min = isRow ? cv.minHeight : cv.minWidth;
+      return [size, min].some(length => length !== null && length.percent === null && length.dp > cross.dp);
+    }))) {
+      return { kind: "flex", reason: "cross-overflow", singleFlexMaxIndex: null };
+    }
+
     // 2. gap > 0 + space-between/around/evenly -> KilnFlex
     if (mainGap > 0 && (s.justifyContent === "space-between" || s.justifyContent === "space-around" || s.justifyContent === "space-evenly")) {
       return { kind: "flex", reason: "gap+space-justify", singleFlexMaxIndex: null };

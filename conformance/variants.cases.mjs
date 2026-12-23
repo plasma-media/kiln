@@ -37,6 +37,32 @@ const overlap = (name, css, children, probes, extra = {}) => ({
 const triple = (middle = {}) => [box("a", ["p", "r"]), box("c", ["m", "g", "n"], middle), box("e", ["p", "b"])];
 
 export const cases = [
+  // KILN-25: an `absolute` child takes no part in the size of its parent.
+  ...["center", "moved"].map(name => ({
+    name: `absolute-child-size-${name}`,
+    css: `${page} .c { flex-direction: row; position: relative } .k { width: 30px; height: 20px; flex-shrink: 0 }
+      .a { position: absolute; left: 0; top: 0; width: 5px; height: 5px } .after { width: 10px; height: 10px } ${red}`,
+    root: box("page", "page", { children: [box("c", ["c", "r"], { children: [box("k", ["k", "g"]),
+      box("a", ["a", "b"], name === "moved" ? { component: true } : {})] }), box("after", "after")] }),
+    steps: still,
+    probes: [["c", 1, 1], ["c", 10, 10]],
+  })),
+  {
+    name: "row-centers-a-taller-child",
+    css: `.page { width: 320px; height: 300px; flex-direction: column; align-items: start }
+      .row { flex-direction: row; width: 200px; height: 100px; margin-top: 50px; align-items: center }
+      .tall { width: 40px; height: 150px; flex-shrink: 0 } ${red}`,
+    root: box("page", "page", { children: [box("row", "row", { children: [box("t", ["tall", "r"])] })] }),
+    steps: still,
+    probes: [],
+  },
+  {
+    name: "root-without-width",
+    css: `.page { flex-direction: column; align-items: start } .k { width: 30px; height: 20px } ${red}`,
+    root: box("page", ["page", "r"], { children: [box("k", ["k", "g"])] }),
+    steps: widths,
+    probes: [],
+  },
   // KILN-25: inherited properties go from a container to the texts inside it, also through
   // components, buttons and lists, and follow class changes.
   {
@@ -766,7 +792,7 @@ export const cases = [
   })),
   // A component cannot see that its caller aligns it by baseline: compose-differences.md, section 5.
   {
-    name: "flex-baseline-component", differsBy: 15, css: `.row { flex-direction: row; width: 300px; height: 120px; align-items: baseline }
+    name: "flex-baseline-component", css: `.row { flex-direction: row; width: 300px; height: 120px; align-items: baseline }
       .x { width: 40px; height: 50px } .in { flex-direction: row } .p { width: 30px; height: 20px; flex-shrink: 0 }
       .q { width: 30px; height: 35px; flex-shrink: 0 } ${red}`,
     root: box("row", "row", { children: [box("a", ["x", "r"]), box("c", "in", { component: true, children: [box("p", ["p", "g"]), box("q", ["q", "b"])] })] }),
