@@ -1,23 +1,44 @@
-import { realpathSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 /**
  * Ядро знает только свои файлы типов; пути cli передаёт параметром в `analyze`.
- * Проверка «файл принадлежит Kiln» — сравнение реального пути (после симлинков)
- * с точным списком, а не подстрока пути (KILN-18-5).
- *
- * Точный список не покрывает проекты, где типы `@plasma-media/kiln` резолвятся
- * из собственного `node_modules` (фикстуры, TestKit-каталоги): там файл лежит по
- * пути `<…>/node_modules/@plasma-media/kiln/…`, и это расположение пакета — единственное
- * общее правило, которое осталось от прежних разных подстрочных проверок. Чужой
- * `app/src/core/api/x.d.ts` под этот путь не попадает и в точный список не входит.
+ * Проверка «файл принадлежит Kiln» — точный список реальных путей (после симлинков),
+ * а для проектов, где типы резолвятся из собственного `node_modules` (фикстуры,
+ * TestKit-каталоги), — имя ближайшего `package.json` вверх от реального пути файла:
+ * `@plasma-media/kiln` или `@plasma-media/kiln-core`. Подстрока пути больше не
+ * используется: чужой `app/src/core/api/x.d.ts` под путь пакета не попадает
+ * (KILN-18-5, KILN-18-R1 правка 3).
  */
 export const apiTypeUrls = ["../api/index.d.ts", "../api/prelude.d.ts", "../api/css.d.ts", "../package.json"].map(
   file => new URL(file, import.meta.url),
 );
 
-const KILN_PACKAGE_MARKER = "/node_modules/@plasma-media/kiln/";
+const KILN_PACKAGES = new Set(["@plasma-media/kiln", "@plasma-media/kiln-core"]);
 
 const realpathCache = new Map<string, string | null>();
+const packageCache = new Map<string, boolean>();
+
+/** Имя ближайшего package.json вверх от реального пути: файл принадлежит пакету Kiln. */
+function nearestPackageIsKiln(real: string): boolean {
+  const cached = packageCache.get(real);
+  if (cached !== undefined) return cached;
+  let dir = dirname(real);
+  let result = false;
+  for (;;) {
+    try {
+      const manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as { name?: unknown };
+      result = typeof manifest.name === "string" && KILN_PACKAGES.has(manifest.name);
+      break;
+    } catch {
+      const parent = dirname(dir);
+      if (parent === dir) break;
+      dir = parent;
+    }
+  }
+  packageCache.set(real, result);
+  return result;
+}
 
 export function isKilnTypeFile(file: string, typeFiles: ReadonlySet<string>): boolean {
   let real = realpathCache.get(file);
@@ -29,5 +50,5 @@ export function isKilnTypeFile(file: string, typeFiles: ReadonlySet<string>): bo
     }
     realpathCache.set(file, real);
   }
-  return real !== null && (typeFiles.has(real) || real.includes(KILN_PACKAGE_MARKER));
+  return real !== null && (typeFiles.has(real) || nearestPackageIsKiln(real));
 }
