@@ -50,9 +50,8 @@ import kotlin.math.truncate
 class KilnThrownException(val value: Any?) : RuntimeException(kilnErrorMessage(value))
 
 /** Profile representation of JS `new Error(message)`. */
-data class KilnError(val message: String) {
-    val name: String = "Error"
-    override fun toString(): String = "Error: $message"
+data class KilnError(val message: String, val name: String = "Error") {
+    override fun toString(): String = "$name: $message"
 }
 
 /** CancellationException raised when a KilnAbortSignal aborts. */
@@ -1109,9 +1108,15 @@ fun kilnStringAt(s: String, index: Double): String? {
 }
 
 fun kilnStringRepeat(s: String, count: Double): String {
-    if (count.isNaN() || count == 0.0) return ""
-    if (count < 0.0 || count.isInfinite()) throw KilnThrownException(KilnError("RangeError: Invalid count value"))
-    return s.repeat(count.toInt())
+    // Как в JS: счётчик сначала усекается (-0.5 — это ноль), в тексте ошибки — исходное число.
+    val whole = if (count.isNaN()) 0.0 else truncate(count)
+    if (whole < 0.0 || whole.isInfinite()) {
+        throw KilnThrownException(KilnError("Invalid count value: ${kilnFormatNumber(count)}", "RangeError"))
+    }
+    if (s.isEmpty() || whole == 0.0) return ""
+    // Предел длины строки V8.
+    if (whole * s.length > 536_870_888.0) throw KilnThrownException(KilnError("Invalid string length", "RangeError"))
+    return s.repeat(whole.toInt())
 }
 
 /** Индекс единицы UTF-16 как в JS; -1 — вне строки. */

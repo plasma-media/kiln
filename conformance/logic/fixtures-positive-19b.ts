@@ -489,4 +489,13 @@ const show = (r: Root): string => {
   switch (high) { case "\\uDC00": hit = "low"; break; case "\\uD800": hit = "high"; break; }
   return [codes(high), codes(braced), codes(tpl), codes(bare), codes("\\uD83D\\uDE00\\uFFFD\\uD800"), JSON.stringify(high), JSON.stringify(d), String(d["\\uD800"] ?? 0), hit, String(high === "\\uFFFD")].join(";");`,
     "55296;97.56320.98;120.56319.55296.55297.13;57343;55357.56832.65533.55296;\"\\ud800\";{\"\\ud800\":1,\"\\udc00\":2};1;high;false"),
+  body("repeat_errors", `  const counts = [-1, -1.5, Infinity, -Infinity, -0.5, NaN, 2.9, 1e10, -1e21];
+  const out = counts.map((n) => {
+    try { return "[" + "a".repeat(n) + "]"; } catch (e) { return errorMessage(e); }
+  });
+  out.push("[" + "".repeat(1e10) + "]");
+  try { "a".repeat(-2); } catch (e) { out.push(String(e)); }
+  return out.join(";");`,
+    "Invalid count value: -1;Invalid count value: -1.5;Invalid count value: Infinity;Invalid count value: -Infinity;[];[];[aa];Invalid string length;Invalid count value: -1e+21;[];RangeError: Invalid count value: -2",
+    'import { errorMessage } from "@plasma-media/kiln";\n'),
 ];
