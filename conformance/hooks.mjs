@@ -70,6 +70,26 @@ try {
   await page.waitForFunction(() => ["a", "b"].every(name => Number(document.getElementById(`${name}-ticks`)?.textContent) >= 3));
   await click("toggle");
   await page.waitForSelector("#a-ticks", { state: "detached" });
+  await open("Session", "#one");
+  await is("background", "done");
+  await is("one", "guest 1 0");
+  await is("two", "guest 1 0");
+  await is("summary", "guest 1/1");
+  await click("visit");
+  await is("one", "guest 2 1");
+  await is("two", "guest 2 1");
+  await is("summary", "guest 2/2");
+  await click("set");
+  await is("one", "guest 10 1");
+  await click("rename");
+  await is("one", "ann 11 1");
+  await is("summary", "ann 11/11");
+  await click("reset");
+  await is("two", "ann 0 1");
+  await click("hide");
+  await page.waitForSelector("#one", { state: "detached" });
+  await click("visit");
+  await is("two", "ann 1 2");
   assert.deepEqual(errors, []);
   console.log("hooks: ok");
 } finally {

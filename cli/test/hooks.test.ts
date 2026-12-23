@@ -1,6 +1,6 @@
 // KILN-32: свои хуки, значения уровня модуля, контекст — где их вызов разрешён и что печатается.
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, symlinkSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -102,4 +102,30 @@ test("on the web a hook module is its own source, imported by the path of the ou
   assert.deepEqual(build({ config, target: "dom", out }).diagnostics.filter(d => d.level === "error"), []);
   assert.match(readFileSync(join(out, "dom/ui/hooks.ts"), "utf8"), /from "solid-js"/);
   assert.match(readFileSync(join(out, "dom/ui/screens/Home.tsx"), "utf8"), /from "\.\.\/hooks\.ts"/);
+});
+
+test("KILN-30: a signal of a module of another platform does not keep the module", context => {
+  const { config, out } = project(context, {
+    "src/tv.ts": `import { createMemo, createSignal } from "@plasma-media/kiln";
+const [name, setName] = createSignal("tv-only-state");
+export const label = createMemo(() => name());
+`,
+    "src/screens/Home.tsx": `import { Box, usePlatform } from "@plasma-media/kiln";
+import { label } from "../tv";
+export default function Home() {
+  return <Box id={usePlatform() === "tizen" ? label() : "web"} />;
+}
+`,
+  });
+  assert.deepEqual(build({ config, target: "dom", platform: "tizen", out }).diagnostics.filter(d => d.level === "error"), []);
+  assert.match(readFileSync(join(out, "dom/ui/tv.ts"), "utf8"), /tv-only-state/);
+  rmSync(out, { recursive: true });
+  assert.deepEqual(build({ config, target: "dom", platform: "web", out }).diagnostics.filter(d => d.level === "error"), []);
+  assert.equal(existsSync(join(out, "dom/ui/tv.ts")), false);
+  assert.doesNotMatch(readFileSync(join(out, "dom/ui/screens/Home.tsx"), "utf8"), /\.\.\/tv/);
+});
+
+test("createEffect at the top level of a module is a build error which says why", context => {
+  const errors = errorsOf(context, screen(`  return <Box />;`, `createEffect(() => 1, () => {});`));
+  assert.ok(errors.some(d => d.code === "KLOG0026" && /never disposes such an effect/.test(d.message)), JSON.stringify(errors));
 });

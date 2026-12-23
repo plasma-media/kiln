@@ -2,6 +2,7 @@ package app.kiln.runtime
 
 import android.os.Looper
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -16,6 +17,7 @@ import kiln.generated.logic.m_state.m_log.lines
 import kiln.generated.m_screens.m_Hooks_2e_tsx.Screen_Hooks
 import kiln.generated.m_screens.m_Recompose_2e_tsx.Screen_Inline
 import kiln.generated.m_screens.m_Recompose_2e_tsx.Screen_ViaHook
+import kiln.generated.m_screens.m_Session_2e_tsx.Screen_Session
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
@@ -107,5 +109,37 @@ class CompiledHooksTest {
         val inline = counts { Screen_Inline() }
         val hook = counts { Screen_ViaHook() }
         assertEquals(inline, hook)
+    }
+
+    @Test fun moduleStateIsOneForTheApplication() {
+        show { Screen_Session() }
+        // The query function wrote from a background thread; readers and effects saw it.
+        await("background", "done")
+        await("one", "guest 1 0")
+        assertEquals("guest 1 0", text("two"))
+        assertEquals("guest 1/1", text("summary"))
+        click("visit")
+        assertEquals("guest 2 1", text("one"))
+        assertEquals("guest 2 1", text("two"))
+        assertEquals("guest 2/2", text("summary"))
+        click("set")
+        assertEquals("guest 10 1", text("one"))
+        click("rename")
+        await("one", "ann 11 1")
+        assertEquals("ann 11/11", text("summary"))
+        click("reset")
+        assertEquals("ann 0 1", text("two"))
+        assertEquals(listOf("one sees 0", "one sees 1", "one sees 2", "one sees 10", "one sees 11", "one sees 0"),
+            lines.filter { it.startsWith("one sees") })
+        click("hide")
+        val seen = lines.count { it.startsWith("one sees") }
+        click("visit")
+        assertEquals("the effect of a removed component is gone", seen, lines.count { it.startsWith("one sees") })
+        // A new activity: the state of the module is still there.
+        show {}
+        compose.activityRule.scenario.recreate()
+        compose.activityRule.scenario.onActivity { activity -> activity.setContent { Screen_Session() } }
+        settle()
+        await("two", "ann 2 2")
     }
 }
