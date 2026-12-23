@@ -317,6 +317,62 @@
         "en": "Value x proximity is invalid for scroll-snap-type. Allowed only: none | x mandatory | y mandatory."
       }
     },
+    "KCSS0022": {
+      "level": "error",
+      "message": {
+        "ru": "Браузер анимирует {property}, а Compose переключит сразу: в одном из состояний значение «{value}». Задайте {property} числом или цветом во всех состояниях элемента или уберите анимацию этого свойства.",
+        "en": "A browser animates {property} while Compose would switch at once: one of the states has '{value}'. Give {property} a number or a colour in every state of the element, or stop animating it."
+      },
+      "example": {
+        "args": {
+          "property": "width",
+          "value": "auto"
+        },
+        "ru": "Браузер анимирует width, а Compose переключит сразу: в одном из состояний значение «auto». Задайте width числом или цветом во всех состояниях элемента или уберите анимацию этого свойства.",
+        "en": "A browser animates width while Compose would switch at once: one of the states has 'auto'. Give width a number or a colour in every state of the element, or stop animating it."
+      }
+    },
+    "KCSS0023": {
+      "level": "error",
+      "message": {
+        "ru": "position меняется у элемента, который Compose не может вынуть из потока. Сделайте элемент прямым ребёнком контейнера (для компонента и Show условие — только @media) или переключайте два элемента через Show.",
+        "en": "position changes on an element which Compose cannot take out of the flow. Make it a direct child of a container (for a component or Show the condition must be @media only), or switch two elements with Show."
+      },
+      "example": {
+        "args": {},
+        "ru": "position меняется у элемента, который Compose не может вынуть из потока. Сделайте элемент прямым ребёнком контейнера (для компонента и Show условие — только @media) или переключайте два элемента через Show.",
+        "en": "position changes on an element which Compose cannot take out of the flow. Make it a direct child of a container (for a component or Show the condition must be @media only), or switch two elements with Show."
+      }
+    },
+    "KCSS0024": {
+      "level": "error",
+      "message": {
+        "ru": "{property}: {value} не поддерживается. Уберите объявление: видимым элемент делает отсутствие visibility: hidden, а нажатия отключает disabled.",
+        "en": "{property}: {value} is not supported. Remove the declaration: an element is visible when nothing sets visibility: hidden, and clicks are switched off with disabled."
+      },
+      "example": {
+        "args": {
+          "property": "pointer-events",
+          "value": "none"
+        },
+        "ru": "pointer-events: none не поддерживается. Уберите объявление: видимым элемент делает отсутствие visibility: hidden, а нажатия отключает disabled.",
+        "en": "pointer-events: none is not supported. Remove the declaration: an element is visible when nothing sets visibility: hidden, and clicks are switched off with disabled."
+      }
+    },
+    "KCSS0025": {
+      "level": "error",
+      "message": {
+        "ru": "{property}: inherit не поддерживается: свойство не наследуется. Напишите значение явно.",
+        "en": "{property}: inherit is not supported: the property is not inherited. Write the value itself."
+      },
+      "example": {
+        "args": {
+          "property": "width"
+        },
+        "ru": "width: inherit не поддерживается: свойство не наследуется. Напишите значение явно.",
+        "en": "width: inherit is not supported: the property is not inherited. Write the value itself."
+      }
+    },
     "KFOC0001": {
       "level": "error",
       "message": {

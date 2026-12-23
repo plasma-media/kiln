@@ -141,13 +141,52 @@ function transformFunctions(css: string | undefined): TransformKind[] {
   return out;
 }
 
-/**
- * KCSS0018: elements with a `transition` of `transform` which have two reachable styles whose
- * function lists cannot be interpolated. Returns the classes and the two declarations of each.
- */
-export function incompatibleTransitions(views: UiModule[], css: CssIr) {
-  const found: { module: string; first: string; second: { css: string; span: { start: number; end: number } } }[] = [];
-  const seen = new Set<object>();
+export type UiTag = Extract<UiNode, { kind: "tag" }>;
+
+/** One reachable style of an element. */
+export interface ElementWorld {
+  world: ConditionWorld;
+  declarations: CssModule["rules"][number]["declarations"];
+}
+
+/** Every style an element with classes can have, and the rules which make them. */
+export function elementStyles(node: UiTag, css: CssIr, sheets: CssModule[]) {
+  const attribute = node.attributes.class;
+  if (attribute?.kind !== "classes") return;
+  const entries = attribute.entries.flatMap(entry => {
+    const scoped = css.modules.find(sheet => sheet.file === entry.module)?.classes[entry.name];
+    return scoped ? [{ scoped, conditional: Boolean(entry.test) }] : [];
+  });
+  const classes = new Set(entries.map(entry => entry.scoped));
+  const own = sheets.flatMap(sheet => sheet.rules.flatMap(rule =>
+    rule.selectors.some(selector => classes.has(selector.scoped)) ? [{ file: sheet.file, rule }] : []));
+  const states = new Set(own.flatMap(({ rule }) =>
+    rule.selectors.filter(selector => classes.has(selector.scoped)).map(selector => selector.state)));
+  const media = new Map(own.flatMap(({ rule }) => rule.media.map(entry => [mediaKey(entry), entry] as const)));
+  const axes: ConditionAxis[] = [
+    ...stateOrder.filter(state => states.has(state) && (state !== "disabled" || node.attributes.disabled))
+      .map(state => ({ id: `s:${state}`, kind: "state" as const, state })),
+    ...entries.flatMap((entry, i) => entry.conditional ? [{ id: `c:${i}`, kind: "class" as const }] : []),
+    ...[...media].map(([key, entry]) => ({ id: `m:${key}`, kind: "media" as const, media: entry })),
+  ];
+  // More axes than the emitter allows are its own error.
+  if (axes.length > 12) return;
+  const starting = own.some(({ rule }) => rule.phase === "starting") ? [false, true] : [false];
+  const worlds: ElementWorld[] = [];
+  for (const world of reachableWorlds(axes)) {
+    const active = entries.filter((entry, i) => !entry.conditional || world.bits.has(`c:${i}`));
+    const present = [...states].filter(state => world.bits.has(`s:${state}`));
+    for (const phase of starting) {
+      worlds.push({ world, declarations: cascade({ ...css, modules: sheets }, {
+        classes: active.map(entry => entry.scoped), states: present, leaving: present.includes("leaving"),
+        starting: phase, width: world.width, height: world.height, reducedMotion: world.reducedMotion }) });
+    }
+  }
+  return { own, axes, worlds };
+}
+
+/** Calls `visit` for every primitive element of the screens, with the sheets its module imports. */
+export function forEachPrimitive(views: UiModule[], css: CssIr, visit: (node: UiTag, sheets: CssModule[]) => void) {
   for (const view of views) {
     const imported = new Set(view.imports.flatMap(entry => entry.css ? [entry.css] : []));
     const sheets = css.modules.filter(sheet => imported.has(sheet.file));
@@ -156,64 +195,56 @@ export function incompatibleTransitions(views: UiModule[], css: CssIr) {
       else if (node.kind === "conditional") [node.yes, node.no].forEach(walk);
       else if (node.kind === "callback") walk(node.body);
       else if (node.kind === "tag") {
-        if (node.category === "primitive") check(node);
+        if (node.category === "primitive") visit(node, sheets);
         for (const value of Object.values(node.attributes)) if (value.kind === "node") walk(value.node);
         node.children.forEach(walk);
       }
     };
-    const check = (node: Extract<UiNode, { kind: "tag" }>) => {
-      const attribute = node.attributes.class;
-      if (attribute?.kind !== "classes") return;
-      const entries = attribute.entries.flatMap(entry => {
-        const scoped = css.modules.find(sheet => sheet.file === entry.module)?.classes[entry.name];
-        return scoped ? [{ scoped, conditional: Boolean(entry.test) }] : [];
-      });
-      const classes = new Set(entries.map(entry => entry.scoped));
-      const own = sheets.flatMap(sheet => sheet.rules.flatMap(rule =>
-        rule.selectors.some(selector => classes.has(selector.scoped)) ? [{ file: sheet.file, rule }] : []));
-      if (!own.some(({ rule }) => rule.declarations.transform)) return;
-      const states = new Set(own.flatMap(({ rule }) =>
-        rule.selectors.filter(selector => classes.has(selector.scoped)).map(selector => selector.state)));
-      const media = new Map(own.flatMap(({ rule }) => rule.media.map(entry => [mediaKey(entry), entry] as const)));
-      const axes: ConditionAxis[] = [
-        ...stateOrder.filter(state => states.has(state) && (state !== "disabled" || node.attributes.disabled))
-          .map(state => ({ id: `s:${state}`, kind: "state" as const, state })),
-        ...entries.flatMap((entry, i) => entry.conditional ? [{ id: `c:${i}`, kind: "class" as const }] : []),
-        ...[...media].map(([key, entry]) => ({ id: `m:${key}`, kind: "media" as const, media: entry })),
-      ];
-      // More axes than the emitter allows are its own error.
-      if (axes.length > 12) return;
-      const starting = own.some(({ rule }) => rule.phase === "starting") ? [false, true] : [false];
-      let transitions = false;
-      const values: CssModule["rules"][number]["declarations"][string][] = [];
-      for (const world of reachableWorlds(axes)) {
-        const active = entries.filter((entry, i) => !entry.conditional || world.bits.has(`c:${i}`));
-        const present = [...states].filter(state => world.bits.has(`s:${state}`));
-        for (const phase of starting) {
-          const declarations = cascade({ ...css, modules: sheets }, { classes: active.map(entry => entry.scoped),
-            states: present, leaving: present.includes("leaving"), starting: phase, width: world.width,
-            height: world.height, reducedMotion: world.reducedMotion });
-          if (declarations.display?.css === "none") continue;
-          transitions ||= motion(declarations, []).transitions.some(transition =>
-            transition.property === "transform" && (transition.durationMs > 0 || transition.delayMs > 0));
-          if (declarations.transform) values.push(declarations.transform);
-        }
-      }
-      if (!transitions) return;
-      const lists = values.map(value => transformFunctions(value.css));
-      for (const [index, list] of lists.entries()) {
-        const other = lists.findIndex(earlier => !compatibleTransforms([earlier, list]));
-        if (other < 0 || other >= index) continue;
-        const second = values[index];
-        if (seen.has(second)) return;
-        seen.add(second);
-        const source = own.find(({ rule }) => rule.declarations.transform === second)!;
-        found.push({ module: source.file, first: values[other].css, second });
-        return;
-      }
-    };
     for (const component of view.components) walk(component.body);
   }
+}
+
+/**
+ * KCSS0018: elements whose `transform` is animated, by a `transition` or by `@keyframes`, and has
+ * reachable values with function lists which cannot be interpolated. Returns the two of each.
+ */
+export function incompatibleTransitions(views: UiModule[], css: CssIr) {
+  const found: { module: string; first: string; second: { css: string; span: { start: number; end: number } } }[] = [];
+  const seen = new Set<object>();
+  forEachPrimitive(views, css, (node, sheets) => {
+    const styles = elementStyles(node, css, sheets);
+    if (!styles) return;
+    const keyframes = sheets.flatMap(sheet => sheet.keyframes);
+    let animated = false;
+    const values: { value: ElementWorld["declarations"][string]; file: string }[] = [];
+    const sourceOf = (value: ElementWorld["declarations"][string]) =>
+      styles.own.find(({ rule }) => rule.declarations.transform === value)?.file;
+    for (const { declarations } of styles.worlds) {
+      if (declarations.display?.css === "none") continue;
+      const { transitions, animations } = motion(declarations, keyframes);
+      animated ||= transitions.some(transition =>
+        transition.property === "transform" && (transition.durationMs > 0 || transition.delayMs > 0));
+      if (declarations.transform) values.push({ value: declarations.transform, file: sourceOf(declarations.transform)! });
+      for (const animation of animations) for (const frame of animation.frames) {
+        const value = frame.declarations.transform;
+        if (!value) continue;
+        animated = true;
+        const file = sheets.find(sheet => sheet.keyframes.some(entry => entry.frames.includes(frame)))!.file;
+        values.push({ value, file });
+      }
+    }
+    if (!animated) return;
+    const lists = values.map(entry => transformFunctions(entry.value.css));
+    for (const [index, list] of lists.entries()) {
+      const other = lists.findIndex(earlier => !compatibleTransforms([earlier, list]));
+      if (other < 0 || other >= index) continue;
+      const second = values[index];
+      if (seen.has(second.value)) return;
+      seen.add(second.value);
+      found.push({ module: second.file, first: values[other].value.css, second: second.value });
+      return;
+    }
+  });
   return found;
 }
 

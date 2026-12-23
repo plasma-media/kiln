@@ -59,8 +59,9 @@ const refused: [string, Parameters<typeof compile>[1], number][] = [
     css: "@keyframes blink { from { opacity: 0; } to { opacity: 1; } } .scrimLeft { animation: blink 1s; }",
   }, 0],
   ["opacity below one", { css: ".scrimLeft { opacity: 0.5; }" }, 0],
+  // The scrims declare `pointer-events: none`, which over a control is its own error (KCSS0024).
   ["a handler", { tsx: [[between, "      <Button class={styles.scrimLeft} onClick={() => {}} />\n"],
-    ["Box, Image", "Box, Button, Image"]] }, 0],
+    ["Box, Image", "Box, Button, Image"]], css: ".scrimLeft { pointer-events: auto; }" }, 0],
   ["a condition", { tsx: [[between, "      <Show when={props.current.length > 0}><Box class={styles.scrimLeft} /></Show>\n"]] }, 0],
   ["a signal in the class", { tsx: [[between,
     "      <Box class={[styles.scrimLeft, { [styles.wide]: props.current.length > 0 }]} />\n"]],

@@ -1,6 +1,5 @@
 import type { TargetInput } from "@plasma-media/kiln-core/target";
 import type { Diagnostic } from "@plasma-media/kiln-core/parse";
-import { incompatibleTransitions } from "@plasma-media/kiln-core/parse";
 import { cascade, cssDiagnostic } from "@plasma-media/kiln-core/style";
 import { checkScrollSnap } from "./emit/snap-check.ts";
 import { withMaxLines } from "./emit/styles/variants.ts";
@@ -16,12 +15,6 @@ export function checkCompose(input: TargetInput): Diagnostic[] {
 
   // KCSS0019: выравнивание элементов списка должно быть известно при сборке.
   diagnostics.push(...checkScrollSnap(input.views, withMaxLines(input.css)!, checks.sources));
-
-  // KCSS0018: элементы с `transition: transform`, у которых два достижимых стиля.
-  for (const { module, first, second } of incompatibleTransitions(input.views, checks.ir)) {
-    diagnostics.push(cssDiagnostic("KCSS0018", { first, second: second.css }, module,
-      checks.sources[module]!, second.span));
-  }
 
   for (const parent of checks.parents) {
     const parentClasses = checks.classesOf(parent) ?? [];
