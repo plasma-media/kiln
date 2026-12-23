@@ -82,6 +82,20 @@ test("compose-styles lowers axial linear-gradient to stock Compose Brush and kee
   assert.equal(ktStockBackgroundBrush(angled.backgrounds), null);
 });
 
+test("compose-styles clamps line-clamp text with ellipsis overflow", () => {
+  // KILN-17 item 4: `-webkit-line-clamp` arrives as the maxLines argument and ends with an ellipsis.
+  const clamped = resolveDeclarations({ display: "flex" }, "Text", 3);
+  assert.equal(clamped.text.maxLines, 3);
+  assert.equal(clamped.text.ellipsis, true);
+  // Plain `overflow: hidden` stays clipped without ellipsis.
+  const plain = resolveDeclarations({ overflow: "hidden" }, "Text");
+  assert.equal(plain.text.ellipsis, false);
+  assert.equal(plain.text.clip, true);
+  // Explicit text-overflow keeps its own behaviour.
+  assert.equal(resolveDeclarations({ "text-overflow": "ellipsis" }, "Text").text.ellipsis, true);
+  assert.equal(resolveDeclarations({}, "Text").text.ellipsis, false);
+});
+
 test("compose-styles draws clean axial gradients as stretched bitmap strips", () => {
   const axial = resolveDeclarations({
     "background-image": "linear-gradient(180deg, transparent 0%, rgba(10, 10, 15, 0.9) 100%)",

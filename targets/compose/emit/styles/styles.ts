@@ -519,7 +519,9 @@ export function resolveDeclarations(raw: Record<string, string>, tag: string, ma
     preLine: raw["white-space"] === "pre-line",
     nowrap: raw["white-space"] === "nowrap",
     maxLines: resolvedMaxLines,
-    ellipsis: raw["text-overflow"] === "ellipsis",
+    // KILN-17 item 4: `-webkit-line-clamp` text ends with an ellipsis like the browser does;
+    // plain `overflow: hidden` stays clipped.
+    ellipsis: raw["text-overflow"] === "ellipsis" || resolvedMaxLines !== null,
     clip: raw.overflow === "hidden",
     needsWhitespaceCollapse: raw["white-space"] === "pre-line" || raw["text-transform"] === "uppercase",
   };
