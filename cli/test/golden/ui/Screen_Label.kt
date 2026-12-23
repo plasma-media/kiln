@@ -51,7 +51,7 @@ internal fun Ui_Label(label: () -> String, children: @Composable () -> Unit = {}
     val __kiln_state_label = rememberUpdatedState(label)
     val __kiln_prop_label = remember(__kiln_state_label) { { __kiln_state_label.value() } }
     KilnFlex(modifier = modifier, style = __kiln_flexStyle_1) {
-        BasicText(text = kilnCollapseWhitespace(kilnTextValue(__kiln_prop_label()), preLine = false, uppercase = false), modifier = Modifier, style = kilnMergeTextStyle(__kiln_text_2, declared = 0))
+        BasicText(text = kilnCollapseWhitespace(kilnTextValue(__kiln_prop_label()), preLine = false, uppercase = false), modifier = Modifier.kilnWholeWords(), style = kilnMergeTextStyle(__kiln_text_2, declared = 0))
         children()
     }
 }

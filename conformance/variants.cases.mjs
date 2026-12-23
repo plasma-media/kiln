@@ -656,6 +656,34 @@ export const cases = [
     steps: still,
     probes: [["a", 1, 1]],
   },
+  // KILN-25: `overflow-wrap: normal` keeps a long word whole; it reaches past the box from the start of
+  // the line, whatever the alignment. The box keeps the width its parent gives it.
+  ...["left", "center", "right"].map(align => ({
+    name: `overflow-wrap-normal-${align}`, word: "Достопримечательности",
+    css: `.page { width: 320px; height: 200px; flex-direction: column; align-items: start }
+      .w { width: 240px; flex-direction: column; align-items: start; flex-shrink: 0 }
+      .t { width: 40px; font-size: 14px; line-height: 20px; color: #ff0000; text-align: ${align} }`,
+    root: box("page", "page", { children: [box("w", "w", { children: [text("a", "t")] })] }),
+    steps: still, probes: [], ink: [{ id: "w", from: 0, to: 0.15 }, { id: "w", from: 0.3, to: 1 }],
+  })),
+  ...[["auto", ""], ["min-zero", "min-width: 0"],
+    ["shrink", "width: 40px; min-width: 0"], ["clamp", "width: 60px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2"]]
+    .map(([name, css]) => ({
+      name: `overflow-wrap-normal-item-${name}`, word: "Достопримечательности",
+      css: `.page { width: 320px; height: 200px; flex-direction: column; align-items: start }
+        .row { flex-direction: row; width: 100px; align-items: flex-start; flex-shrink: 0 }
+        .t { font-size: 14px; line-height: 20px; ${css} } .k { width: 40px; height: 20px; flex-shrink: 0 } ${red}`,
+      root: box("page", "page", { children: [box("row", "row", { children: [text("a", "t"), box("c", ["k", "g"])] })] }),
+      steps: still, probes: [],
+    })),
+  {
+    name: "nowrap-reaches-past-its-box", word: "Hello world, hello again and again",
+    css: `.page { width: 320px; height: 200px; flex-direction: column; align-items: start }
+      .w { width: 240px; flex-direction: column; align-items: start; flex-shrink: 0 }
+      .t { width: 40px; font-size: 14px; line-height: 20px; color: #ff0000; white-space: nowrap }`,
+    root: box("page", "page", { children: [box("w", "w", { children: [text("a", "t")] })] }),
+    steps: still, probes: [], ink: [{ id: "w", from: 0.3, to: 1 }],
+  },
   // `overflow-wrap: anywhere` is what Compose does with a word longer than its line. `normal` is not
   // available there: docs/dev/compose-differences.md, section 5.
   ...[["cyrillic", "Достопримечательности", 40], ["file", "Season_01_Episode_02_2160p.mkv", 120]].map(([name, word, width]) => ({
@@ -800,14 +828,13 @@ export const cases = [
         root: box("host", "host", { children: [box("a", ["o", "r"], { children: [box("f", ["big", "b"])] }), box("c", ["i", "k", "g"])] }), steps: still, probes: [] },
     ];
   }),
-  // The broken word of the first one is `overflow-wrap: normal` (compose-differences.md, section 5).
   ...["text", "ellipsis"].map(kind => ({
     name: `flex-clip-long-word-${kind}`, word: "Достопримечательности",
     css: `.row { flex-direction: row; width: 140px; align-items: flex-start; gap: 8px }
       .t { font-size: 14px; line-height: 20px; overflow: hidden; ${kind === "ellipsis" ? "white-space: nowrap; text-overflow: ellipsis" : ""} }
       .k { width: 40px; height: 20px; flex-shrink: 0 } ${red}`,
     root: box("row", "row", { children: [text("a", "t"), box("c", ["k", "g"])] }),
-    steps: still, probes: [], ...(kind === "text" ? { differsBy: 20 } : {}),
+    steps: still, probes: [],
   })),
   ...[
     ["row", "", "", [box("p", ["p", "g"]), box("q", ["q", "b"])]],

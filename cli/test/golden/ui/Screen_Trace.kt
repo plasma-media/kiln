@@ -183,7 +183,7 @@ internal fun Ui_TraceBranch(record: (String, Double) -> Unit, value: () -> Doubl
     val value: Double = __kiln_prop_value()
     kilnUi_onCleanup({  log("branch", value) })
     __kiln_owner_23.leave(__kiln_prev_24)
-    BasicText(text = kilnCollapseWhitespace(kilnTextValue(__kiln_prop_value()), preLine = false, uppercase = false), modifier = modifier, style = kilnMergeTextStyle(__kiln_text_2, declared = 0))
+    BasicText(text = kilnCollapseWhitespace(kilnTextValue(__kiln_prop_value()), preLine = false, uppercase = false), modifier = modifier.kilnWholeWords(), style = kilnMergeTextStyle(__kiln_text_2, declared = 0))
 }
 @Composable
 internal fun Ui_TraceRow(keyValue: () -> Double, record: (String, Double) -> Unit, modifier: Modifier = Modifier) {
@@ -201,7 +201,7 @@ internal fun Ui_TraceRow(keyValue: () -> Double, record: (String, Double) -> Uni
     kilnUi_flush()
     log("row", clicks())
 }), style = __kiln_flexStyle_1) {
-        BasicText(text = kilnCollapseWhitespace(kilnTextValue(__kiln_prop_keyValue()), preLine = false, uppercase = false), modifier = Modifier, style = kilnMergeTextStyle(__kiln_text_2, declared = 0))
+        BasicText(text = kilnCollapseWhitespace(kilnTextValue(__kiln_prop_keyValue()), preLine = false, uppercase = false), modifier = Modifier.kilnWholeWords(), style = kilnMergeTextStyle(__kiln_text_2, declared = 0))
     }
 }
 

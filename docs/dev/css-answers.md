@@ -5,6 +5,7 @@
 > **Связанные:** [отличия от веба](compose-differences.md), [CSS](css.md)
 
 `pair` — статический кейс Chromium/Robolectric (`conformance/variants.cases.mjs`, `fixtures.json`), `motion pair` и
+`differs` — известное отличие, остальное сверено парой.
 `scroll pair` — такие же пары для движения и прокрутки, `behaviour` — тест поведения без пары, `mapping` — проверено
 только понижение в Compose. Значения-числа представляют свой вид (любая длина в тех же единицах). Что пара не
 сравнивает (рисунок штрихов, профиль размытия, начертание букв) — в [отличиях](compose-differences.md), раздел 5.
@@ -85,7 +86,7 @@
 | `border-radius` | `10%` | pair: `css-border-radius-10pc` |
 | `border-style` | `none` | pair: `css-border-style-none` |
 | `border-style` | `solid` | pair: `css-border-style-solid` |
-| `border-style` | `dashed` | pair: `css-border-style-dashed` |
+| `border-style` | `dashed` | differs: рисунок штрихов; pair: `css-border-style-dashed` |
 | `border-top` | `4px solid #0000ff` | pair: `css-border-top-4px-solid-0000ff` |
 | `border-top-color` | `#ff0000` | pair: `css-border-top-color-00ff00` |
 | `border-width` | `10px` | pair: `css-border-width-10px` |
@@ -94,8 +95,8 @@
 | `bottom` | `50%` | pair: `css-bottom-50pc` |
 | `bottom` | `calc(100% - 100px)` | pair: `css-bottom-calc-100pc-90px` |
 | `box-shadow` | `none` | pair: `css-box-shadow-none` |
-| `box-shadow` | `0 0 10px #0000ff` | pair: `css-box-shadow-0-0-10px-0000ff` |
-| `box-shadow` | `inset 0 0 10px #0000ff` | pair: `css-box-shadow-inset-0-0-10px-0000ff` |
+| `box-shadow` | `0 0 10px #0000ff` | differs: профиль размытия; pair: `css-box-shadow-0-0-10px-0000ff` |
+| `box-shadow` | `inset 0 0 10px #0000ff` | differs: профиль размытия; pair: `css-box-shadow-inset-0-0-10px-0000ff` |
 | `box-shadow` | `0 4px 0 4px #0000ff` | pair: `css-box-shadow-0-4px-0-4px-0000ff` |
 | `box-sizing` | `border-box` | pair: `css-box-sizing-border-box` |
 | `box-sizing` | `content-box` | pair: `layout content-and-border-box` |
@@ -207,7 +208,7 @@
 | `outline` | `none` | pair: `css-outline-none` |
 | `overflow` | `hidden` | pair: `negative-margin-card-caption` |
 | `overflow` | `visible` | pair: `css-overflow-visible` |
-| `overflow-wrap` | `normal` | pair: `css-overflow-wrap-normal` |
+| `overflow-wrap` | `normal` | differs: URL и имя файла переносятся после `/`, `.`, `_`; pair: `css-overflow-wrap-normal` |
 | `overflow-wrap` | `anywhere` | pair: `overflow-wrap-anywhere-cyrillic` |
 | `padding` | `10px` | pair: `overflow-painted-column` |
 | `padding` | `10%` | pair: `css-padding-10pc` |
@@ -248,7 +249,7 @@
 | `scroll-snap-type` | `none` | initial value, as if not written |
 | `scroll-snap-type` | `x mandatory` | scroll pair: `scroll-screens.mjs` |
 | `scroll-snap-type` | `y mandatory` | scroll pair: `scroll-screens.mjs` |
-| `text-align` | `left` | pair: `css-text-align-left` |
+| `text-align` | `left` | pair: `overflow-wrap-normal-left` |
 | `text-align` | `right` | pair: `inherit-text-align` |
 | `text-align` | `center` | pair: `inherit-text-align` |
 | `text-align` | `start` | pair: `css-text-align-start` |

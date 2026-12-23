@@ -10455,6 +10455,425 @@
     }
    ]
   },
+  "overflow-wrap-normal-left": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "page": [
+       0,
+       0,
+       320,
+       200
+      ],
+      "w": [
+       0,
+       0,
+       240,
+       20
+      ],
+      "a": [
+       0,
+       0,
+       40,
+       20
+      ]
+     },
+     "hidden": [],
+     "points": [],
+     "pixels": [],
+     "regions": [
+      [
+       0,
+       0,
+       36,
+       20
+      ],
+      [
+       72,
+       0,
+       168,
+       20
+      ]
+     ],
+     "inks": [
+      [
+       true,
+       false,
+       false,
+       true,
+       false
+      ],
+      [
+       true,
+       false,
+       false,
+       true,
+       false
+      ]
+     ]
+    }
+   ]
+  },
+  "overflow-wrap-normal-center": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "page": [
+       0,
+       0,
+       320,
+       200
+      ],
+      "w": [
+       0,
+       0,
+       240,
+       20
+      ],
+      "a": [
+       0,
+       0,
+       40,
+       20
+      ]
+     },
+     "hidden": [],
+     "points": [],
+     "pixels": [],
+     "regions": [
+      [
+       0,
+       0,
+       36,
+       20
+      ],
+      [
+       72,
+       0,
+       168,
+       20
+      ]
+     ],
+     "inks": [
+      [
+       true,
+       false,
+       false,
+       true,
+       false
+      ],
+      [
+       true,
+       false,
+       false,
+       true,
+       false
+      ]
+     ]
+    }
+   ]
+  },
+  "overflow-wrap-normal-right": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "page": [
+       0,
+       0,
+       320,
+       200
+      ],
+      "w": [
+       0,
+       0,
+       240,
+       20
+      ],
+      "a": [
+       0,
+       0,
+       40,
+       20
+      ]
+     },
+     "hidden": [],
+     "points": [],
+     "pixels": [],
+     "regions": [
+      [
+       0,
+       0,
+       36,
+       20
+      ],
+      [
+       72,
+       0,
+       168,
+       20
+      ]
+     ],
+     "inks": [
+      [
+       true,
+       false,
+       false,
+       true,
+       false
+      ],
+      [
+       true,
+       false,
+       false,
+       true,
+       false
+      ]
+     ]
+    }
+   ]
+  },
+  "overflow-wrap-normal-item-auto": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "page": [
+       0,
+       0,
+       320,
+       200
+      ],
+      "row": [
+       0,
+       0,
+       100,
+       20
+      ],
+      "a": [
+       0,
+       0,
+       172,
+       20
+      ],
+      "c": [
+       172,
+       0,
+       40,
+       20
+      ]
+     },
+     "hidden": [],
+     "points": [],
+     "pixels": [],
+     "regions": [],
+     "inks": []
+    }
+   ]
+  },
+  "overflow-wrap-normal-item-min-zero": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "page": [
+       0,
+       0,
+       320,
+       200
+      ],
+      "row": [
+       0,
+       0,
+       100,
+       20
+      ],
+      "a": [
+       0,
+       0,
+       60,
+       20
+      ],
+      "c": [
+       60,
+       0,
+       40,
+       20
+      ]
+     },
+     "hidden": [],
+     "points": [],
+     "pixels": [],
+     "regions": [],
+     "inks": []
+    }
+   ]
+  },
+  "overflow-wrap-normal-item-shrink": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "page": [
+       0,
+       0,
+       320,
+       200
+      ],
+      "row": [
+       0,
+       0,
+       100,
+       20
+      ],
+      "a": [
+       0,
+       0,
+       40,
+       20
+      ],
+      "c": [
+       40,
+       0,
+       40,
+       20
+      ]
+     },
+     "hidden": [],
+     "points": [],
+     "pixels": [],
+     "regions": [],
+     "inks": []
+    }
+   ]
+  },
+  "overflow-wrap-normal-item-clamp": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "page": [
+       0,
+       0,
+       320,
+       200
+      ],
+      "row": [
+       0,
+       0,
+       100,
+       20
+      ],
+      "a": [
+       0,
+       0,
+       60,
+       20
+      ],
+      "c": [
+       60,
+       0,
+       40,
+       20
+      ]
+     },
+     "hidden": [],
+     "points": [],
+     "pixels": [],
+     "regions": [],
+     "inks": []
+    }
+   ]
+  },
+  "nowrap-reaches-past-its-box": {
+   "originsOnly": [],
+   "skipRects": [],
+   "onMount": false,
+   "steps": [
+    {
+     "step": {
+      "width": 960
+     },
+     "rects": {
+      "page": [
+       0,
+       0,
+       320,
+       200
+      ],
+      "w": [
+       0,
+       0,
+       240,
+       20
+      ],
+      "a": [
+       0,
+       0,
+       40,
+       20
+      ]
+     },
+     "hidden": [],
+     "points": [],
+     "pixels": [],
+     "regions": [
+      [
+       72,
+       0,
+       168,
+       20
+      ]
+     ],
+     "inks": [
+      [
+       true,
+       false,
+       false,
+       true,
+       false
+      ]
+     ]
+    }
+   ]
+  },
   "overflow-wrap-anywhere-cyrillic": {
    "originsOnly": [],
    "skipRects": [],
@@ -12799,7 +13218,6 @@
    "originsOnly": [],
    "skipRects": [],
    "onMount": false,
-   "differsBy": 20,
    "steps": [
     {
      "step": {

@@ -1033,6 +1033,8 @@ export function emitComposeUi(
   const inheritsWhiteSpace = declaredAnywhere("white-space");
   const inheritsTransform = declaredAnywhere("text-transform");
   const inheritsTextAlign = declaredAnywhere("text-align");
+  const inheritsOverflowWrap = declaredAnywhere("overflow-wrap");
+  const inheritsWordBreak = declaredAnywhere("word-break");
   /** A line box lower than the font needs its height corrected. */
   const hasLineHeight = declaredAnywhere("line-height");
   const compMeta = buildComponentMetaMap(modules, css);
@@ -1538,9 +1540,24 @@ export function emitComposeUi(
       return [`${modifier}.kilnLineBox(${style})`, [`style = ${style}`, ...args.slice(1)]];
     }
 
+    /** Kotlin Boolean: whether a word of this text may be broken, so it needs no `kilnWholeWords`. */
+    function breaksWords(s: ResolvedElementStyle | null): string {
+      // A clamped text without `text-overflow` keeps a long word whole, as any other.
+      if (s && (s.raw["text-overflow"] === "ellipsis" || s.text.nowrap)) return "true";
+      const of = (property: string, breaking: string, inherited: boolean, field: string) =>
+        s?.raw[property] !== undefined ? String(s.raw[property] === breaking)
+          : inherited ? `LocalKilnTextStyle.current.${field}` : "false";
+      const parts = [of("overflow-wrap", "anywhere", inheritsOverflowWrap, "anywhere"),
+        of("word-break", "break-all", inheritsWordBreak, "breakAll"),
+        of("white-space", "nowrap", inheritsWhiteSpace, "nowrap")];
+      return parts.includes("true") ? "true" : parts.filter(part => part !== "false").join(" || ") || "false";
+    }
+    const wholeWords = (breaks: string) => breaks === "true" ? "" : `.kilnWholeWords(${breaks === "false" ? "" : breaks})`;
+
     function looseText(value: string): string {
       const args = [`text = ${textExpr(value, null)}`,
-        "style = kilnMergeTextStyle(TextStyle(platformStyle = KilnDefaultPlatformTextStyle))"];
+        "style = kilnMergeTextStyle(TextStyle(platformStyle = KilnDefaultPlatformTextStyle))",
+        `modifier = Modifier${wholeWords(breaksWords(null))}`];
       if (inheritsWhiteSpace) args.push("softWrap = !LocalKilnTextStyle.current.nowrap",
         "maxLines = if (LocalKilnTextStyle.current.nowrap) 1 else Int.MAX_VALUE");
       return `BasicText(${args.join(", ")})`;
@@ -1592,6 +1609,8 @@ export function emitComposeUi(
       add("nowrap", named("white-space", s => String(s.text.nowrap)));
       add("uppercase", named("text-transform", s => String(s.text.uppercase)));
       add("hidden", named("visibility", s => String(s.visibilityHidden)));
+      add("anywhere", named("overflow-wrap", s => String(s.raw["overflow-wrap"] === "anywhere")));
+      add("breakAll", named("word-break", s => String(s.text.breakAll)));
       return out;
     }
 
@@ -2557,15 +2576,16 @@ export function emitComposeUi(
         const textVal = arg(s => textExpr(rawText, s));
         const ownSpace = (s: ResolvedElementStyle) => !inheritsWhiteSpace || s.raw["white-space"] !== undefined;
         const [modifier, styled] = lineBox(paddedMod, textArgs(), bodyIndent);
+        const breaks = variants.all().every(s => breaksWords(s) === "true") ? "true" : arg(breaksWords);
         const args: string[] = [
           `text = ${textVal}`,
-          `modifier = ${modifier}`,
+          `modifier = ${modifier}${wholeWords(breaks)}`,
           ...styled,
           ...optional("softWrap", s => !ownSpace(s) ? "!LocalKilnTextStyle.current.nowrap" : s.text.nowrap ? "false" : null, "true"),
           ...optional("maxLines", s => ownSpace(s) && s.text.nowrap ? "1" : s.text.maxLines !== null ? String(s.text.maxLines)
             : ownSpace(s) ? null : "if (LocalKilnTextStyle.current.nowrap) 1 else Int.MAX_VALUE", "Int.MAX_VALUE"),
-          ...optional("overflow", s => s.text.ellipsis ? "TextOverflow.Ellipsis" : s.text.clip ? "TextOverflow.Clip" : null,
-            "TextOverflow.Visible"),
+          ...optional("overflow", s => s.text.ellipsis ? "TextOverflow.Ellipsis" : s.text.clip ? "TextOverflow.Clip"
+            : s.text.nowrap && !s.overflowHidden ? "TextOverflow.Visible" : null, "TextOverflow.Visible"),
         ];
         line(bodyIndent, `BasicText(${args.join(", ")})`, node.span);
       } else if (node.name === "Image") {
@@ -2618,6 +2638,8 @@ export function emitComposeUi(
         const btArgs = [
           `text = ${arg(s => textExpr(titleExprVal, s))}`,
           ...textArgs(),
+          ...(variants.all().every(s => singleLine(s) || breaksWords(s) === "true") ? []
+            : [`modifier = Modifier${wholeWords(arg(s => singleLine(s) ? "true" : breaksWords(s)))}`]),
           ...optional("softWrap", s => singleLine(s) ? "false" : null, "true"),
           ...optional("maxLines", s => singleLine(s) ? "1" : null, "Int.MAX_VALUE"),
           ...overflowArg(s => s.text.ellipsis ? "TextOverflow.Ellipsis" : s.overflowHidden ? "TextOverflow.Clip" : null),

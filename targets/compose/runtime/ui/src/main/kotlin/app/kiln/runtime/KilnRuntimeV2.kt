@@ -15,6 +15,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.hoverable
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.offset
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.WindowInfo
@@ -153,6 +154,9 @@ data class KilnInheritedTextStyle(
     val lineBreak: LineBreak? = null,
     /** `visibility: hidden` of an ancestor: not painted by it, and not focusable here. */
     val hidden: Boolean = false,
+    /** `overflow-wrap: anywhere` and `word-break: break-all`: a word may be broken. */
+    val anywhere: Boolean = false,
+    val breakAll: Boolean = false,
 )
 
 val LocalKilnTextStyle = compositionLocalOf { KilnInheritedTextStyle() }
@@ -179,6 +183,8 @@ fun kilnInherit(
     nowrap: Boolean? = null,
     uppercase: Boolean? = null,
     hidden: Boolean? = null,
+    anywhere: Boolean? = null,
+    breakAll: Boolean? = null,
 ): KilnInheritedTextStyle {
     val parent = LocalKilnTextStyle.current
     val size = fontSizeSp ?: fontSizeEm?.let { it * parent.fontSizeSp } ?: parent.fontSizeSp
@@ -199,6 +205,8 @@ fun kilnInherit(
         nowrap = nowrap ?: parent.nowrap,
         uppercase = uppercase ?: parent.uppercase,
         hidden = parent.hidden || hidden == true,
+        anywhere = anywhere ?: parent.anywhere,
+        breakAll = breakAll ?: parent.breakAll,
     )
 }
 
@@ -452,6 +460,28 @@ fun KilnInput(
         },
     )
 }
+
+/**
+ * `overflow-wrap: normal`: a word longer than the line stays whole and reaches past the box, which
+ * keeps the width the parent gave it. Compose would break the word, so the text is laid out as wide
+ * as its longest word; every other text is measured once, as without this modifier.
+ */
+private val WholeWords = Modifier.layout { measurable, constraints ->
+    // Without a bound nothing wraps, and the query for the minimum width comes here too.
+    val word = if (constraints.hasBoundedWidth) {
+        measurable.minIntrinsicWidth(Constraints.Infinity).coerceAtMost(MaxWordWidth)
+    } else 0
+    val placeable = measurable.measure(
+        if (word <= constraints.maxWidth) constraints else constraints.copy(minWidth = word, maxWidth = word),
+    )
+    layout(constraints.constrainWidth(placeable.width), placeable.height) { placeable.place(0, 0) }
+}
+
+/** The widest text `Constraints` can still hold. */
+private const val MaxWordWidth = 32_000
+
+/** [breaks] is true where CSS may break a word, and where the text ends with an ellipsis. */
+fun Modifier.kilnWholeWords(breaks: Boolean = false): Modifier = if (breaks) this else then(WholeWords)
 
 /** How far a negative edge reaches beyond the parent. */
 private fun outward(edge: Double?): Dp = max(0.0, -(edge ?: 0.0)).dp

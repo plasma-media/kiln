@@ -64,6 +64,14 @@ const proofs: Record<string, Proof> = {
   "scroll-snap-type: y mandatory": scroll("scroll-snap-type: y mandatory"),
 };
 
+/** Values with a pair which does not compare everything; docs/dev/compose-differences.md, section 5. */
+const caveats: Record<string, string> = {
+  "overflow-wrap: normal": "URL и имя файла переносятся после `/`, `.`, `_`",
+  "border-style: dashed": "рисунок штрихов",
+  "box-shadow: 0 0 10px #0000ff": "профиль размытия",
+  "box-shadow: inset 0 0 10px #0000ff": "профиль размытия",
+};
+
 interface Node { style?: Record<string, string>; children?: Node[] }
 const layout: [string, string][] = (JSON.parse(read("conformance/fixtures.json")) as { name: string; root: Node }[])
   .map(entry => {
@@ -91,7 +99,8 @@ function answer(property: string, value: string): string {
   if (errors.length) return `build error ${[...new Set(errors.map(d => d.code))].join(", ")}`;
   const match = pattern(property, value);
   const found = pairs.find(([, css]) => match.test(css));
-  if (found) return `pair: \`${found[0]}\``;
+  const caveat = caveats[`${property}: ${value}`];
+  if (found) return `${caveat ? `differs: ${caveat}; ` : ""}pair: \`${found[0]}\``;
   const proof = proofs[`${property}: ${value}`];
   if (proof) {
     const [kind, file, contains, note] = proof;
@@ -115,6 +124,7 @@ test("every value of the CSS catalog is the same as Chromium or a build error", 
     "> **Связанные:** [отличия от веба](compose-differences.md), [CSS](css.md)",
     "",
     "`pair` — статический кейс Chromium/Robolectric (`conformance/variants.cases.mjs`, `fixtures.json`), `motion pair` и",
+    "`differs` — известное отличие, остальное сверено парой.",
     "`scroll pair` — такие же пары для движения и прокрутки, `behaviour` — тест поведения без пары, `mapping` — проверено",
     "только понижение в Compose. Значения-числа представляют свой вид (любая длина в тех же единицах). Что пара не",
     "сравнивает (рисунок штрихов, профиль размытия, начертание букв) — в [отличиях](compose-differences.md), раздел 5.",
