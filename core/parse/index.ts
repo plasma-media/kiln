@@ -703,7 +703,8 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
           if (view) (result.ui ??= []).push(view);
         }
         // KILN-19a/1: файл с компонентами не кандидат в логические модули (даже без представления).
-        if (module.components.length > 0) componentAbsFiles.add(file);
+        // Локальный (без export) компонент — тоже компонент: файл понижает парсер UI.
+        if (module.components.length > 0 || uiDeclarations.length > 0) componentAbsFiles.add(file);
       }
 
       // Collect logic modules: explicit config.logic + value-imported .ts files under sourceRoot

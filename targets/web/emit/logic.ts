@@ -265,6 +265,10 @@ export function emitJsModule(
     "AbortController.abort": genericMethod,
   };
 
+  const OPTIONAL_UNSAFE = new Set<JsMethodId>([
+    "Array.sort", "Array.toSorted", "Map.entries", "String.localeCompare", "AbortSignal.throwIfAborted",
+  ]);
+
   /**
    * KILN-19a: карта обработанных ключей каталога (global/static/constructor).
    * Добавление имени в каталог уронит typecheck, пока цель его не опишет.
@@ -486,6 +490,10 @@ export function emitJsModule(
             if ((e.builtin === "Array.map" || e.builtin === "Array.flatMap") &&
                 fnArg.kind !== "arrowFn" && fnArg.kind !== "ident" && isAsyncCallback(fnArg)) {
               return `((__obj, __cb) => ${emit(e, "__obj", dot, ["__cb"])})(${obj}, ${args[0]})`;
+            }
+            // Хелперы и Array.from не принимают пустой приёмник `a?.m()`.
+            if (e.optional && OPTIONAL_UNSAFE.has(e.builtin as JsMethodId)) {
+              return `((__obj) => __obj == null ? null : ${emit(e, "__obj", ".", args)})(${obj})`;
             }
             return emit(e, obj, dot, args);
           }

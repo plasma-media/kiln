@@ -1248,7 +1248,14 @@ export function emitKotlinModule(
         // KILN-19a: встроенные приёмники — только через таблицу; молчаливый запасной путь запрещён.
         if (e.builtin !== undefined) {
           if (Object.hasOwn(JS_METHOD_TABLE, e.builtin)) {
-            return JS_METHOD_TABLE[e.builtin as JsMethodId](e, obj, dot, args, ctx);
+            const emit = JS_METHOD_TABLE[e.builtin as JsMethodId];
+            // `a?.m()`: хелперы рантайма и составные выражения не принимают null — вызов целиком
+            // под `?.let`. map/filter/flatMap ставят `?.` по всей цепочке сами.
+            if (e.optional && e.builtin !== "Array.map" && e.builtin !== "Array.filter" && e.builtin !== "Array.flatMap") {
+              const receiver = `__opt${++tempCounter}`;
+              return `${obj}?.let { ${receiver} -> ${emit(e, receiver, ".", args, ctx)} }`;
+            }
+            return emit(e, obj, dot, args, ctx);
           }
           throw new Error(`KILN-19a: встроенный ${e.builtin} не описан в таблице методов цели compose`);
         }

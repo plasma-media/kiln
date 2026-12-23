@@ -47,7 +47,7 @@ test("KILN-19a/R2-4: колбэк-идентификатор без параме
   // 0-параметровый идентификатор в filter → обёртка { flag() }.
   assert.match(mainKt, /\.filter\(\{ __el: Double -> flag\(\) \}\)/);
   // ссылка с тем же числом параметров идёт через тот же механизм.
-  assert.match(mainKt, /\.map\(\{ __el: Double -> pick\(__el\) \}\)/);
+  assert.match(mainKt, /val (__cb\d+) = pick; __recv\d+\.map\(\{ __el: Double -> \1\(__el\) \}\)/);
   // кросс-.tsx вызов в createMemo и в обработчике onClick (пункт 2).
   assert.match(mainKt, /kilnUi_createMemo\(\{  \(twice\(2\.0\) \+ BASE\) \}\)/);
   assert.match(mainKt, /onClick = \{  twice\(3\.0\) \}/);

@@ -125,3 +125,21 @@ test("KILN-19a/R3: в JSX функция из каталога работает,
     assert.deepEqual(analyze(config).diagnostics.map(d => d.code), ["KLOG0023"], call);
   }
 });
+
+test("KILN-19a/R3: компонент под другим именем — K128; локальный компонент не ломает хелперы файла", context => {
+  const alias = project(context, "");
+  writeFileSync(join(alias, "../app/screens/Row.tsx"),
+    'import { Text } from "@plasma-media/kiln";\nexport function Row() { return <Text>{String(1)}</Text>; }\n');
+  writeFileSync(join(alias, "../app/screens/Main.tsx"), 'import { Text, createMemo } from "@plasma-media/kiln";\n' +
+    'import { Row as row } from "./Row";\n' +
+    'export function Main() { const v = createMemo(() => { row(); return 1; }); return <Text>{String(v())}</Text>; }\n');
+  assert.deepEqual(analyze(alias).diagnostics.map(d => d.code), ["K128"]);
+
+  const local = project(context, "");
+  writeFileSync(join(local, "../app/screens/Lib.tsx"),
+    'import { Text } from "@plasma-media/kiln";\nfunction Row() { return <Text>{String(1)}</Text>; }\n' +
+    'export function half(x: number): number { return x / 2; }\nexport const limits = { low: 3, high: 4 };\n');
+  writeFileSync(join(local, "../app/screens/Main.tsx"), 'import { Text } from "@plasma-media/kiln";\n' +
+    'import { half } from "./Lib";\nexport function Main() { return <Text>{String(half(1))}</Text>; }\n');
+  assert.deepEqual(analyze(local).diagnostics, []);
+});

@@ -114,33 +114,12 @@ export function lowerUi(
         : undefined;
     if (sym) localComponentSymbols.add(sym.id);
   }
-  // KILN-19a/2: компонент ли символ в другом .tsx-файле (обход исходного файла цели, с кэшем).
-  const componentInFileCache = new Map<string, boolean>();
-  const isComponentInFile = (fileName: string, name: string): boolean => {
-    const key = `${fileName}#${name}`;
-    const cached = componentInFileCache.get(key);
-    if (cached !== undefined) return cached;
-    let result = false;
-    const sf = program.getSourceFile(fileName);
-    if (sf) {
-      for (const stmt of sf.statements) {
-        if (ast.isFunctionDeclaration(stmt) && stmt.name?.text === name) {
-          result = stmt.body !== undefined && hasJsx(stmt.body as unknown as ast.Node);
-          break;
-        }
-        if (ast.isVariableStatement(stmt)) {
-          for (const d of stmt.declarationList.declarations) {
-            if (ast.isIdentifier(d.name) && d.name.text === name && d.initializer && ast.isArrowFunction(d.initializer)) {
-              result = hasJsx(d.initializer.body as unknown as ast.Node);
-              break;
-            }
-          }
-        }
-        if (result) break;
-      }
-    }
-    componentInFileCache.set(key, result);
-    return result;
+  // KILN-19a/2: компонент ли то, на что ссылается выражение, — по объявлению символа, не по имени.
+  const refersToComponent = (node: ast.Node): boolean => {
+    const decl = symbol(node)?.declarations[0]?.resolve();
+    if (!decl) return false;
+    if (ast.isFunctionDeclaration(decl)) return decl.body !== undefined && hasJsx(decl.body);
+    return ast.isVariableDeclaration(decl) && decl.initializer !== undefined && hasJsx(decl.initializer);
   };
   const allowsNullType = (t: Type): boolean => {
     if (t.flags & TypeFlags.Any) return false;
@@ -568,9 +547,8 @@ export function lowerUi(
       // KILN-19a/2: кросс-.tsx вызов — K128 только если цель компонент (вызов компонента как функции).
       // Портативный логический экспорт (функция/константа верхнего уровня без JSX) разрешён в теле
       // компонента, обработчике и createMemo; K128 остаётся для компонентов и кода внешнего пакета.
-      const calleeName = ast.isIdentifier(node.expression) ? node.expression.text : undefined;
-      const targetIsComponent = target !== undefined && calleeName !== undefined && isComponentInFile(target.fileName, calleeName);
-      const crossTsxComponent = target !== undefined && target.fileName.endsWith(".tsx") && target.fileName !== absoluteFile && targetIsComponent;
+      const crossTsxComponent = target !== undefined && target.fileName.endsWith(".tsx") && target.fileName !== absoluteFile &&
+        refersToComponent(node.expression);
       if (target && (sameFileComponent || crossTsxComponent ||
           program.isSourceFileFromExternalLibrary(target) && !primitiveDeclaration(target.fileName))) {
         report("K128", node.expression, "Calls across the UI boundary require a portable logic export.");

@@ -103,6 +103,10 @@ export interface LogicAnalysisResult {
 
 const TOP_LEVEL_HINT = "Move it into a function or a component.";
 
+/** `?.` на самом обращении или выше по той же цепочке: `a?.b.c()` коротко замыкается целиком. */
+const isOptionalAccess = (node: ast.PropertyAccessExpression | ast.ElementAccessExpression): boolean =>
+  Boolean(node.flags & ast.NodeFlags.OptionalChain);
+
 function computeLineStarts(text: string): number[] {
   const starts = [0];
   for (let i = 0; i < text.length; i++) {
@@ -3111,7 +3115,7 @@ function analyzeSingleModule(
       if (ast.isPropertyAccessExpression(expr.expression)) {
         const obj = lowerExpr(expr.expression.expression);
         const method = expr.expression.name.text;
-        const optional = Boolean(expr.expression.questionDotToken);
+        const optional = isOptionalAccess(expr.expression);
         const baseType = unwrapNullable(obj.type);
         if (baseType.kind === "record" && baseType.id === "KilnQueryClient" && KILN_QUERY_METHODS.has(method) && !optional) {
           const sig = checker.getResolvedSignature(expr);
@@ -3307,7 +3311,7 @@ function analyzeSingleModule(
       }
       const object = lowerExpr(expr.expression);
       const property = expr.name.text;
-      const optional = Boolean(expr.questionDotToken);
+      const optional = isOptionalAccess(expr);
       const baseType = unwrapNullable(object.type);
       if (baseType.kind === "record" && baseType.id === "KilnFetchResponse" &&
           !["status", "ok", "headers"].includes(property)) {
@@ -3356,7 +3360,7 @@ function analyzeSingleModule(
 
     if (ast.isElementAccessExpression(expr)) {
       const object = lowerExpr(expr.expression);
-      const optional = Boolean(expr.questionDotToken);
+      const optional = isOptionalAccess(expr);
       // KILN-19a граница: строковый литерал-индекс на встроенном приёмнике —
       // a["length"] → member-узел, a["push"](1) → methodCall, вне каталога → KLOG0023.
       const arg = expr.argumentExpression;

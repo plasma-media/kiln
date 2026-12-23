@@ -1,5 +1,6 @@
 import { Box, Button, Text, createMemo } from "@plasma-media/kiln";
 import { half, limits } from "./Lib";
+import { scaled, UNIT as unit, local } from "./Panel";
 
 const pair: [number, number] = [1, 2];
 const [p, q] = pair;
@@ -25,6 +26,7 @@ export function Main() {
       <Text>{String([3, 1].sort((a, b) => a - b).findIndex(() => true))}</Text>
       <Button onClick={ping}>{String(total())}</Button>
       <Button onClick={counted}>{String(sum)}</Button>
+      <Text>{String(scaled(2) + unit + local(1) + numbers.map(local).length)}</Text>
     </Box>
   );
 }

@@ -889,6 +889,16 @@ export function emitComposeUi(
   const usesTranslation = module.imports.some(entry => entry.specifier === "@plasma-media/kiln" &&
     entry.names.some(name => !name.typeOnly && name.imported === "useTranslation"));
   if (usesTranslation) imports.push(`${contractsPackage}.*`);
+  // Функции и константы из .tsx с компонентами лежат в пакете того экрана: импорт по именам.
+  for (const entry of module.imports) {
+    if (!entry.file || logicFiles.has(entry.file)) continue;
+    const logic = modules.find(other => other.file === entry.file)?.logic;
+    const exported = new Set([...(logic?.functions ?? []), ...(logic?.vars ?? [])].filter(d => d.exported).map(d => d.name));
+    for (const name of entry.names) if (!name.typeOnly && exported.has(name.imported)) {
+      const alias = name.imported === name.local ? "" : ` as ${ktIdent(name.local)}`;
+      imports.push(`${uiPackage(entry.file)}.${ktIdent(name.imported)}${alias}`);
+    }
+  }
   for (const entry of module.imports) {
     if (!entry.file || !logicFiles.has(entry.file)) continue;
     // KILN-19a/1: .tsx-импорт (компонент-лесс файл) ссылается на пакет экрана (uiPackage),

@@ -76,6 +76,22 @@ export function run(): string {
     expected: "5,10|4||1|1,2|2|3",
   },
   {
+    id: "19a_fn_optional_receiver",
+    source: `
+export function probe(a: number[] | null, s: string | null, m: Map<string, number> | null): string {
+  return [String(a?.push(1) ?? -1), String(a?.includes(1) ?? false), String(a?.findIndex((x: number) => x > 0) ?? -2),
+    a?.slice(0).join(",") ?? "-", a?.toSorted((x, y) => x - y).join(",") ?? "-", a?.map((x, i) => x + i).join(",") ?? "-",
+    String(a?.some((x: number) => x > 0) ?? false), String(a?.pop() ?? -3), s?.trim() ?? "-", String(s?.localeCompare("b") ?? 9),
+    String(m?.get("k") ?? -4)].join(";");
+}
+export function run(): string {
+  const m = new Map<string, number>();
+  m.set("k", 2);
+  return probe([2, 1], " a ", m) + "|" + probe(null, null, null);
+}`,
+    expected: "3;true;0;2,1,1;1,1,2;2,2,3;true;1;a;-1;2|-1;false;-2;-;-;-;false;-3;-;9;-4",
+  },
+  {
     id: "19a_fn_async_ref",
     source: `
 import { delay } from "@plasma-media/kiln";
