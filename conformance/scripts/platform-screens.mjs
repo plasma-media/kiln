@@ -14,7 +14,8 @@ export const markupForms = {
 };
 
 /** Forms in a click handler: the same markers, logged. */
-export const handlerForms = { "h-if": "android", "h-ternary": "android", "h-and": "android", "h-or": "android", "h-switch": "tv", "h-return": "android" };
+export const handlerForms = { "h-if": "android", "h-ternary": "android", "h-and": "android", "h-or": "android", "h-switch": "tv", "h-return": "android",
+  "h-spread": "android", "h-source": "android", "h-assign": "android" };
 
 export const alive = (on, platform) => on === "tv" ? platform === "tizen" || platform === "webos" : platform === on;
 
@@ -81,6 +82,16 @@ export function Forms() {
           logFrame("kiln", "mk-h-switch-no");
       }
       if (on()) setOn(false);
+      // Внутри литерала со spread и Object.assign, в самом источнике и сокращённой записью.
+      const base = { label: "x" };
+      const spread = { ...base, label: p === "android" ? "mk-h-spread-yes" : "mk-h-spread-no" };
+      logFrame("kiln", spread.label);
+      const source = { ...(p === "android" ? { label: "mk-h-source-yes" } : { label: "mk-h-source-no" }) };
+      logFrame("kiln", source.label);
+      const assigned = Object.assign({}, base, { label: isAndroid ? "mk-h-assign-yes" : "mk-h-assign-no" });
+      logFrame("kiln", assigned.label);
+      const short = { ...base, isAndroid };
+      if (short.isAndroid) setOn(true);
       const flags = { isAndroid };
       if (flags.isAndroid) setOn(true);
       if (p !== "android") { logFrame("kiln", "mk-h-return-no"); return; }
