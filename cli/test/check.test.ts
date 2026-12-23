@@ -5,6 +5,10 @@ import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
+import { analyze, apiTypeUrls } from "@plasma-media/kiln-core/parse";
+import { checkTarget } from "@plasma-media/kiln-core/target";
+import { compose } from "@plasma-media/kiln-target-compose";
+import { dom } from "@plasma-media/kiln-target-web";
 import { check } from "../src/index.ts";
 
 const fixture = fileURLToPath(new URL("../../fixtures/basic/", import.meta.url));
@@ -77,4 +81,21 @@ test("CLI: kiln check --config ставит код возврата 1 и печ�
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
+});
+
+// KILN-18 поправка 4: снимок потерял KCSS0015 в дом-логе kiln-plasma (намеренно,
+// пункт 3). kiln check для этого же проекта печатает KCSS0015 из проверки цели compose.
+test("kiln check для kiln-plasma печатает KCSS0015 (проверка цели compose)", () => {
+  const config = fileURLToPath(new URL("../../bench/ui-proto/kiln-plasma/kiln.config.json", import.meta.url));
+  const result = check({ config });
+  assert.ok(result.diagnostics.some(d => d.code === "KCSS0015"), "KCSS0015 печатается kiln check");
+  // Код выдаёт только проверка цели compose: dom его не даёт.
+  const r = analyze(config, apiTypeUrls);
+  const input = {
+    ir: r.ir, css: r.css, cssSources: r.cssSources, views: r.ui ?? [], logic: r.logic,
+    logicSources: r.logicSources, translations: r.translations, routes: r.routes,
+    contractsPackage: "kiln.generated.proto", cssChecks: r.cssChecks,
+  };
+  assert.ok(checkTarget(compose, input).some(d => d.code === "KCSS0015"), "compose даёт KCSS0015");
+  assert.ok(!checkTarget(dom, input).some(d => d.code === "KCSS0015"), "dom не даёт KCSS0015");
 });

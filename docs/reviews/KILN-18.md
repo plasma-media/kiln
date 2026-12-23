@@ -40,6 +40,13 @@
 - **Отклонения пунктов 1/5:** `TargetInput` расширен полем `cssChecks` (помощники ядра для CSS-проверок цели) — необходимо для пункта 3; `safeIdentifier`/`countNodes` перенесены в `core/ir` раньше (п.5a) — веб-цель не должна зависеть от кодировки композа.
 - **Фикс пункта 5:** гибридная `isKilnTypeFile` (см. выше) — вынужденное отклонение от чистого точного сравнения, чтобы тест плагина продолжал проходить.
 
+## Поправки координатора (после первого worker_done)
+
+1. **`capabilities` — литералы** (`312c7da`). `targets/compose/index.ts`, `targets/web/index.ts`, `conformance/targets/outline.ts`: обычный литерал со всеми 27 ключами, без `Object.fromEntries`/`as`. **Мутация:** ключ `MUTATION_KEY` в `core/target/capabilities.ts` → `typecheck` упал у всех трёх целей: `error TS2741: Property 'MUTATION_KEY' is missing in type '{ Box: "implemented"; … }' but required in type 'Record<… "MUTATION_KEY" …>'`; вернул как было — `typecheck` чист.
+2. **`cssSupport` читает каталог** (`abba135`). compose: свойства нет в `targets/compose/css-support.json` → `{ unsupported }`; web: свойства нет в `spec/css/catalog.json` → `{ unsupported }`. Тест `cli/test/css-support.test.ts`: несуществующее свойство → unsupported у обеих целей, `animation` → implemented.
+3. **Форматирование каталога** (`e3f485a`). `spec/css/catalog.json` и `catalog.schema.json` — прежнее форматирование (indent 2) из версии `main`, удалены только ключи/блоки `compose` и их упоминания в `required`. Дифф с `main`: каталог — 113 строк `compose`, схема — 0 добавлений; `check-spec.py` — OK.
+4. **Снимок и `kiln check`** (`e3f485a`+тест). Одно отличие снимка от базы — пропало предупреждение `KCSS0015` в дом-логе `bench/ui-proto/kiln-plasma` — **ожидаемо по пункту 3** (код ушёл в проверку цели compose). Тест `cli/test/check.test.ts`: `kiln check` для этого проекта печатает `KCSS0015`; `checkTarget(compose, …)` даёт код, `checkTarget(dom, …)` — нет.
+
 ## Среда (не влияет на код)
 
 - `fixtures/android-app assembleDebug`: D8 `OutOfMemoryError` без увеличения кучи; с `-Dorg.gradle.jvmargs="-Xmx4g"` — exit 0. Тот же факт зафиксирован в KILN-17.
