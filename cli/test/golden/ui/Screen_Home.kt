@@ -10,7 +10,6 @@ import androidx.compose.runtime.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.layout.FlexDirection as ComposeFlexDirection
 import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.animation.core.*
@@ -19,7 +18,6 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -68,13 +66,13 @@ internal fun Ui_Home(label: () -> String, count: () -> Double? = { null }, modif
     val __kiln_pv_11 = (if (__kiln_fv_7) 1 else 0) or (if (__kiln_hov_9) 2 else 0) or (if (__kiln_c_5) 4 else 0)
     val __kiln_e_12 = "poster"
     val __kiln_e_13 = __kiln_prop_label()
-    FlexBox(modifier = modifier.then(__kilnParent?.invoke(__kiln_pv_11) ?: Modifier).let { __m -> (((__kiln_an_10.value.toDouble()).kilnOuter(false, 4.0)).kilnClamp(null, null, 4.0))?.let { __m.width(it.dp) } ?: __m }.height((168.0).dp).then(if (__kiln_hov_9) Modifier.graphicsLayer { alpha = 0.9f } else Modifier).then(if (__kiln_fv_7) Modifier.border(2.dp, Color(0xFFF4F3F8), RectangleShape) else Modifier.border(2.dp, Color.Transparent, RectangleShape)).hoverable(__kiln_int_8).testTag(__kiln_e_12).semantics { contentDescription = __kiln_e_13 }.absolutePadding(left = ((0.0 + 2.0)).dp, top = ((0.0 + 2.0)).dp, right = ((0.0 + 2.0)).dp, bottom = ((0.0 + 2.0)).dp), config = __kiln_flexCfg_1) {
+    KilnFlex(modifier = modifier.then(__kilnParent?.invoke(__kiln_pv_11) ?: Modifier).let { __m -> (((__kiln_an_10.value.toDouble()).kilnOuter(false, 4.0)).kilnClamp(null, null, 4.0))?.let { __m.width(it.dp) } ?: __m }.height((168.0).dp).then(if (__kiln_hov_9) Modifier.graphicsLayer { alpha = 0.9f } else Modifier).then(if (__kiln_fv_7) Modifier.border(2.dp, Color(0xFFF4F3F8), RectangleShape) else Modifier.border(2.dp, Color.Transparent, RectangleShape)).hoverable(__kiln_int_8).testTag(__kiln_e_12).semantics { contentDescription = __kiln_e_13 }.absolutePadding(left = ((0.0 + 2.0)).dp, top = ((0.0 + 2.0)).dp, right = ((0.0 + 2.0)).dp, bottom = ((0.0 + 2.0)).dp), style = __kiln_flexStyle_1) {
         val __kiln_e_14 = __kiln_prop_label()
-        Box(modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }.kilnButton(title = __kiln_e_14), contentAlignment = Alignment.TopStart) {
+        Box(modifier = Modifier.kilnButton(title = __kiln_e_14), contentAlignment = Alignment.TopStart) {
             BasicText(text = __kiln_e_14, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false), softWrap = false, maxLines = 1)
         }
     }
 }
 
-private val __kiln_flexCfg_1 = FlexBoxConfig { direction(ComposeFlexDirection.Row); alignItems(FlexAlignItems.Stretch) }
+private val __kiln_flexStyle_1 = KilnFlexStyle()
 private val __kiln_text_2 = TextStyle(fontSize = 16.sp, fontWeight = FontWeight(400), platformStyle = KilnDefaultPlatformTextStyle)

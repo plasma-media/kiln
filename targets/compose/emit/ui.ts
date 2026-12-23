@@ -19,9 +19,7 @@ import {
 import {
   ktAlignEnum,
   ktColumnArrangement,
-  ktFlexBoxConfigExpr,
   ktKilnFlexStyleExpr,
-  kilnFlexContainer,
   ktPaintGroups,
   ktResolveLenDouble,
   ktRowArrangement,
@@ -273,73 +271,6 @@ function buildComponentMetaMap(modules: UiModule[], css: CssIr | undefined): Map
 type Axis = "v" | "h";
 
 const ownSize = (s: ResolvedElementStyle, axis: Axis) => axis === "v" ? s.height : s.width;
-/** Margins which a parent gives its child instead of the ones in CSS. */
-type Spacing = Map<UiNode, (style: ResolvedElementStyle) => ResolvedElementStyle>;
-
-/**
- * A negative margin along the main axis of an item whose size is unknown: it comes out of the
- * distance to the neighbour (gap plus their margins) while that stays positive. The container then
- * has no `spacedBy`: every child gets its whole distance as its margin. Only for a fixed list of
- * children whose margins do not vary. Returns the container's variants and fills `spacing`.
- */
-function absorbNegativeSpacing(node: Tag, variants: StyleVariants, styles: ModuleStyles,
-  compMeta: Map<string, ComponentRootMeta>, spacing: Spacing): StyleVariants {
-  const own = variants.all();
-  const direction = own[0].direction;
-  const [start, end] = direction === "row" ? [3, 1] as const : [0, 2] as const;
-  const gapOf = (s: ResolvedElementStyle) => direction === "row" ? s.columnGap : s.rowGap;
-  const fixed = (length: ParsedLength | null) => length !== null && length.percent === null && !length.dyn;
-  const same = <T>(values: T[]) => values.every(value => value === values[0]);
-  if (!own.every(s => s.direction === direction && !s.wrap && s.alignItems !== "baseline" &&
-    ["start", "flex-start", "normal", "center", "end", "flex-end"].includes(s.justifyContent) &&
-    fixed(s.padding[start]) && fixed(s.padding[end])) ||
-    !same(own.map(gapOf)) || !same(own.map(s => s.padding[start]!.dp)) || !same(own.map(s => s.padding[end]!.dp))) return variants;
-
-  const items: { node: Tag; before: number; after: number; percent: boolean }[] = [];
-  let absolute = false;
-  const flat = (nodes: UiNode[]): UiNode[] => nodes.flatMap(n => n.kind === "fragment" ? flat(n.children) : [n]);
-  for (const child of flat(node.children)) {
-    if (child.kind !== "tag" || child.category === "flow") return variants;
-    const all = child.category === "component"
-      ? compMeta.get(`${child.componentFile}::${child.name}`)?.variants
-      : rulesOf(styles, child).variants(whereOf(styles, child)).all();
-    if (!all?.length) return variants;
-    if (all.every(s => s.position === "absolute")) {
-      absolute = true;
-      continue;
-    }
-    if (!all.every(s => !s.isHidden && s.position !== "absolute" && s.alignSelf !== "baseline" &&
-      fixed(s.margin[start]) && fixed(s.margin[end])) ||
-      !same(all.map(s => s.margin[start]!.dp)) || !same(all.map(s => s.margin[end]!.dp))) return variants;
-    items.push({ node: child, before: all[0].margin[start]!.dp, after: all[0].margin[end]!.dp,
-      percent: all.some(styleUsesPercent) });
-  }
-  if (!items.some(item => item.before < 0 || item.after < 0)) return variants;
-
-  const gap = gapOf(own[0]);
-  const first = items[0];
-  const last = items[items.length - 1];
-  const before = items.map((item, i) => i ? gap + items[i - 1].after + item.before : Math.max(0, item.before));
-  const after = items.map((item, i) => i === items.length - 1 ? Math.max(0, item.after) : 0);
-  const padStart = own[0].padding[start]!.dp + Math.min(0, first.before);
-  const padEnd = own[0].padding[end]!.dp + Math.min(0, last.after);
-  if (before.some(d => d < 0) || padStart < 0 || padEnd < 0) return variants;
-  if ((first.before < 0 || last.after < 0) && (absolute || items.some(item => item.percent))) return variants;
-
-  const length = (dp: number): ParsedLength => ({ dp, percent: null });
-  items.forEach((item, i) => spacing.set(item.node, s => {
-    const margin: ResolvedElementStyle["margin"] = [...s.margin];
-    margin[start] = length(before[i]);
-    margin[end] = length(after[i]);
-    return { ...s, margin };
-  }));
-  return variants.override(s => {
-    const padding: ResolvedElementStyle["padding"] = [...s.padding];
-    padding[start] = length(padStart);
-    padding[end] = length(padEnd);
-    return { ...s, padding, rowGap: direction === "row" ? s.rowGap : 0, columnGap: direction === "row" ? 0 : s.columnGap };
-  });
-}
 
 /** Static margins in CSS order; `null` is `auto` or a value only Kotlin knows. */
 type Margins = readonly (number | null)[];
@@ -361,7 +292,7 @@ function overlapping(s: ResolvedElementStyle, ctx: ParentLayoutContext, axis: Ax
   if (size === null || (!stretched && size.includes(".kiln"))) return null;
   const definite = (ctx.isRow ? ctx.basisWExpr : ctx.basisHExpr) !== null;
   const flexes = s.grow > 0 || Boolean(s.dyn?.["flex-grow"]) ||
-    (ctx.kind === "flexbox" && !ctx.wraps && definite && !ctx.mainFits &&
+    (ctx.kind === "flex" && !ctx.wraps && definite && !ctx.mainFits &&
       (s.shrink > 0 || Boolean(s.dyn?.["flex-shrink"])));
   if (main && flexes) return null;
   const [dimension, near, far] = axis === "h"
@@ -383,7 +314,7 @@ function overlapping(s: ResolvedElementStyle, ctx: ParentLayoutContext, axis: Ax
 function stretchedSize(s: ResolvedElementStyle, ctx: ParentLayoutContext, axis: Axis, margin: number,
   margins: Margins): { size: string; nullable: boolean } | null {
   const [start, end] = axis === "h" ? [3, 1] : [0, 2];
-  const flex = ctx.kind === "row" || ctx.kind === "column" || (ctx.kind === "flexbox" && !ctx.wraps);
+  const flex = ctx.kind === "row" || ctx.kind === "column" || (ctx.kind === "flex" && !ctx.wraps);
   const align = s.alignSelf === "auto" ? ctx.alignItems : s.alignSelf;
   const bounded = axis === "h" ? s.minWidth || s.maxWidth : s.minHeight || s.maxHeight;
   if (!flex || align !== "stretch" || s.margin[start] === null || s.margin[end] === null ||
@@ -550,8 +481,8 @@ function givenAlign(s: ResolvedElementStyle, ctx: ParentLayoutContext, axis: Axi
 
 /** Whether `axis` is the cross axis of the parent's flex layout. */
 function acrossParent(ctx: ParentLayoutContext, axis: Axis): boolean {
-  const row = ctx.kind === "row" || (ctx.kind === "flexbox" && ctx.isRow);
-  const column = ctx.kind === "column" || (ctx.kind === "flexbox" && !ctx.isRow);
+  const row = ctx.kind === "row" || (ctx.kind === "flex" && ctx.isRow);
+  const column = ctx.kind === "column" || (ctx.kind === "flex" && !ctx.isRow);
   return axis === "v" ? row : column;
 }
 
@@ -601,7 +532,7 @@ function rootWraps(
   const module = modules.find(m => m.file === meta.moduleFile)!;
   if (!meta.rules || body.kind !== "tag" || ["Text", "Image", "Input", "VirtualList", "Scroll"].includes(body.name)) return [];
   if (body.name === "Button" && body.children.length === 0 && body.attributes.title?.kind === "value") return [];
-  if (!summarizeFlowChildren(body.children, moduleStyles(module, css), compMeta, new Map()).flowSummaries.length) return [];
+  if (!summarizeFlowChildren(body.children, moduleStyles(module, css), compMeta).flowSummaries.length) return [];
   return (["v", "h"] as const).filter(axis => meta.variants.some(s => !s.isHidden && contentSized(s, axis)) &&
     !subtreeNeedsBound(body, axis, module, meta.component, modules, css));
 }
@@ -716,7 +647,6 @@ function summarizeFlowChildren(
   nodes: UiNode[],
   styles: ModuleStyles,
   compMeta: Map<string, ComponentRootMeta>,
-  spacing: Spacing,
 ): { flowSummaries: FlowChildSummary[]; hasAbsolute: boolean; childUsesPercent: boolean } {
   const flat = flattenChildren(nodes);
   const flowSummaries: FlowChildSummary[] = [];
@@ -743,8 +673,6 @@ function summarizeFlowChildren(
     } else {
       return null;
     }
-    const change = spacing.get(node);
-    if (change) all = all.map(change);
     const visible = all.filter(v => !v.isHidden);
     if (visible.some(styleUsesPercent)) childUsesPercent = true;
     if (visible.some(v => v.position === "absolute")) hasAbsolute = true;
@@ -884,7 +812,6 @@ export function emitComposeUi(
   contractsPackage = "kiln.generated.contracts",
 ) {
   const css = withMaxLines(authoredCss);
-  const flexContainer = kilnFlexContainer();
   const first = module.components.find(component => component.exported) ?? module.components[0];
   const fileName = `Screen_${safeIdentifier(first.name)}.kt`;
   const packageName = uiPackage(module.file);
@@ -895,7 +822,6 @@ export function emitComposeUi(
     "androidx.compose.foundation.*",
     "androidx.compose.foundation.interaction.*",
     "androidx.compose.foundation.layout.*",
-    "androidx.compose.foundation.layout.FlexDirection as ComposeFlexDirection",
     "androidx.compose.foundation.shape.*",
     "androidx.compose.foundation.text.BasicText",
     "androidx.compose.animation.core.*",
@@ -904,7 +830,6 @@ export function emitComposeUi(
     "androidx.compose.ui.graphics.*",
     "androidx.compose.ui.graphics.shadow.Shadow",
     "androidx.compose.ui.layout.ContentScale",
-    "androidx.compose.ui.layout.FirstBaseline",
     "androidx.compose.ui.platform.LocalConfiguration",
     "androidx.compose.ui.platform.LocalDensity",
     "androidx.compose.ui.platform.LocalLayoutDirection",
@@ -967,7 +892,6 @@ export function emitComposeUi(
   /** KILN-22: covered and baked elements of the component being emitted, and their Kotlin groups. */
   let cover: CoverPlan = { groups: [], roles: new Map(), rejected: [] };
   let coverNames = new Map<CoverGroup, string>();
-    const spacing: Spacing = new Map();
 
   const render: KotlinFragments["render"] = writer => {
     let tempId = 0;
@@ -1057,7 +981,7 @@ export function emitComposeUi(
         mBottomExpr: string;
         margins: Margins;
         densityExpr?: string;
-        /** `KilnFlex` only: the item scrolls or clips; unclamped sizes and signed margins. */
+        /** For a `KilnFlex` parent: the item scrolls or clips; unclamped sizes and signed margins. */
         clips: boolean;
         rawBasisExpr: string | null;
         rawWExpr: string | null;
@@ -1066,11 +990,8 @@ export function emitComposeUi(
       },
     ): {
       outerMod: string;
-      needsInnerClampBox: boolean;
       mainHandledByParent: boolean;
       crossStretchViaModifier: boolean;
-      /** A stretched item inside a clamp wrapper, which the element has to fill. */
-      stretchesInWrapper: boolean;
       /** Axes whose size `outerMod` already gives, because of a negative margin. */
       overlaps: { h: boolean; v: boolean };
       mainAutoBefore: boolean;
@@ -1084,13 +1005,11 @@ export function emitComposeUi(
       const mainAutoAfter = parentIsRow ? s.margin[1] === null : s.margin[2] === null;
 
       let mod = opts.baseModExpr;
-      let needsInnerClampBox = false;
       let mainHandledByParent = false;
       let crossStretchViaModifier = false;
-      let stretchesInWrapper = false;
 
       /** The item data of `KilnFlex` carries margins, limits and flex factors. */
-      const kiln = flexContainer !== "flexbox" && parentCtx.kind === "flexbox";
+      const kiln = parentCtx.kind === "flex";
       const overlapH = kiln ? null : overlapping(s, parentCtx, "h", opts.margins, opts.resolvedWExpr, opts.resolvedBasisExpr);
       const overlapV = kiln ? null : overlapping(s, parentCtx, "v", opts.margins, opts.resolvedHExpr, opts.resolvedBasisExpr);
 
@@ -1103,63 +1022,6 @@ export function emitComposeUi(
         mainHandledByParent = (effectiveMainExpr !== null || s.basis !== null) && (s.grow > 0 || s.shrink > 0);
         const item = kilnItemExpr(s, parentIsRow, parentCtx.wraps, opts);
         if (item) mod += `.kilnFlexItem(${item})`;
-      } else if (parentCtx.kind === "flexbox") {
-        const hasMaxMain = parentIsRow ? opts.effMaxWExpr !== null : opts.effMaxHExpr !== null;
-        const hasMaxCross = parentIsRow ? opts.effMaxHExpr !== null : opts.effMaxWExpr !== null;
-        needsInnerClampBox = (hasMaxMain && (s.grow > 0 || s.shrink > 0)) ||
-          (hasMaxCross && effectiveAlign === "stretch" && effectiveCrossExpr === null);
-        // Also keep explicit .width/.height when grow == 0 && shrink == 0 so nested FlexBox/Row intrinsicWidth sees fixed child size
-        mainHandledByParent = !needsInnerClampBox && (effectiveMainExpr !== null || s.basis !== null) && (s.grow > 0 || s.shrink > 0);
-
-        const flexOps: string[] = [];
-        const growKt = s.dyn?.["flex-grow"];
-        const shrinkKt = s.dyn?.["flex-shrink"];
-        if (s.grow !== 0) flexOps.push(`grow(${growKt ?? ktFloat(s.grow)})`);
-        if (shrinkKt) flexOps.push(`shrink(${shrinkKt})`);
-        else if (s.shrink !== 1) flexOps.push(`shrink(${ktFloat(s.shrink)})`);
-        if (effectiveMainExpr !== null) {
-          const mBefore = parentIsRow ? opts.mLeftExpr : opts.mTopExpr;
-          const mAfter = parentIsRow ? opts.mRightExpr : opts.mBottomExpr;
-          const mainMargin = (mBefore === "0.0" && mAfter === "0.0")
-            ? null
-            : mBefore === "0.0" ? mAfter : mAfter === "0.0" ? mBefore : `(${mBefore} + ${mAfter})`;
-          const isNullable = effectiveMainExpr.includes(".kiln");
-          const overlapMain = parentIsRow ? overlapH : overlapV;
-          let totalBasis = mainMargin
-            ? (isNullable ? `(${effectiveMainExpr}).kilnAdd(${mainMargin})` : `(${effectiveMainExpr} + ${mainMargin})`)
-            : effectiveMainExpr;
-          if (overlapMain) totalBasis = shrunk(totalBasis, overlapMain.before + overlapMain.after);
-          const useFloor = parentCtx.wraps && ((s.basis?.percent != null) || (parentIsRow ? s.width?.percent != null : s.height?.percent != null)) && opts.densityExpr;
-          if (isNullable) {
-            const setB = useFloor ? `basis(kilnFloorPxDp(it, ${opts.densityExpr}))` : "basis(it.dp)";
-            flexOps.push(`(${totalBasis})?.let { ${setB} } ?: basis(FlexBasis.Auto)`);
-          } else if (useFloor) {
-            flexOps.push(`basis(kilnFloorPxDp(${totalBasis}, ${opts.densityExpr}))`);
-          } else {
-            flexOps.push(`basis((${totalBasis}).dp)`);
-          }
-        } else {
-          flexOps.push("basis(FlexBasis.Auto)");
-        }
-
-        // AlignSelf (including stock FlexConfigScope.alignSelf lambda for non-text baseline with margin-bottom!)
-        if (effectiveAlign === "baseline" && !opts.isText && opts.isEmptyLeaf && opts.mBottomExpr !== "0.0") {
-          flexOps.push(`alignSelf { it.measuredHeight - (${opts.mBottomExpr}).dp.roundToPx() }`);
-        } else {
-          const selfAlign = crossAutoBefore && crossAutoAfter ? "FlexAlignSelf.Center"
-            : crossAutoBefore ? "FlexAlignSelf.End"
-              : crossAutoAfter ? "FlexAlignSelf.Start"
-                : effectiveAlign === "stretch" && effectiveCrossExpr !== null ? "FlexAlignSelf.Start"
-                  : effectiveAlign === "start" || effectiveAlign === "flex-start" ? "FlexAlignSelf.Start"
-                    : effectiveAlign === "end" || effectiveAlign === "flex-end" ? "FlexAlignSelf.End"
-                      : effectiveAlign === "center" ? "FlexAlignSelf.Center"
-                        : effectiveAlign === "stretch" ? "FlexAlignSelf.Stretch"
-                          : effectiveAlign === "baseline" ? "FlexAlignSelf.Baseline"
-                            : "FlexAlignSelf.Start";
-          flexOps.push(`alignSelf(${selfAlign})`);
-          stretchesInWrapper = needsInnerClampBox && selfAlign === "FlexAlignSelf.Stretch" && !hasMaxCross;
-        }
-        mod += `.flex { ${flexOps.join("; ")} }`;
       } else if (parentCtx.kind === "row") {
         if (s.grow > 0) {
           mainHandledByParent = true;
@@ -1229,10 +1091,8 @@ export function emitComposeUi(
 
       return {
         outerMod: mod,
-        needsInnerClampBox,
         mainHandledByParent,
         crossStretchViaModifier,
-        stretchesInWrapper,
         overlaps: { h: overlapH !== null, v: overlapV !== null },
         mainAutoBefore: !kiln && mainAutoBefore,
         mainAutoAfter: !kiln && mainAutoAfter,
@@ -1452,7 +1312,7 @@ export function emitComposeUi(
 
       // Own definite content-box sizes for passing down to children
       const effectiveAlign = s.alignSelf === "auto" ? parentCtx.alignItems : s.alignSelf;
-      const isParentFlex = parentCtx.kind === "row" || parentCtx.kind === "column" || parentCtx.kind === "flexbox";
+      const isParentFlex = parentCtx.kind === "row" || parentCtx.kind === "column" || parentCtx.kind === "flex";
       let ownStaticW: number | null = null;
       let ownBasisWExpr: string | null = null;
       if (wObj.num !== null && edgeHNum !== null) {
@@ -1600,9 +1460,7 @@ export function emitComposeUi(
     }
 
     function emitMainAutoSpacer(indent: string, parentCtx: ParentLayoutContext) {
-      if (parentCtx.kind === "flexbox") {
-        line(indent, "Spacer(Modifier.flex { grow(1f); shrink(0f); basis(0.dp) })");
-      } else if (parentCtx.kind === "row" || parentCtx.kind === "column") {
+      if (parentCtx.kind === "row" || parentCtx.kind === "column") {
         line(indent, "Spacer(Modifier.weight(1f))");
       }
     }
@@ -1651,14 +1509,8 @@ export function emitComposeUi(
       }
       if (variants.every(s => s.isHidden)) return invoke(indent, []);
       variants = variants.restrict(s => !s.isHidden);
-      const given = spacing.get(node);
-      if (given) variants = variants.override(given);
       const { layoutOf, sizes } = componentLayout(meta, parentCtx, variants, indent);
       const scopeAt = (s: ResolvedElementStyle, world: World) => layoutOf(s, world).scope;
-      // A clamped `FlexBox` item needs a wrapper, as a plain element does. It cannot follow a class
-      // or state of the component root, which only the component's own modifier sees.
-      const needsBox = !meta.needsParent &&
-        variants.worlds.some((world, i) => scopeAt(variants.styleAt(i), world).needsInnerClampBox);
       // Alignment of content which does not fit goes with the parent modifiers (F5); a given size is a flag.
       const aligned = wraps.map(axis => chainPart(variants, (s, world) => {
         const ctx = ctxAt(parentCtx, world);
@@ -1673,17 +1525,11 @@ export function emitComposeUi(
         return value === "false" ? [] : [forcedArg(axis, value)];
       });
       const scopePart = chainPart(variants, (s, world) => scopeAt(s, world).outerMod);
-      const part = (needsBox ? "" : scopePart) + aligned + chainPart(variants, sizes);
+      const part = scopePart + aligned + chainPart(variants, sizes);
       const spacer = (side: "mainAutoBefore" | "mainAutoAfter") =>
         emitMainAutoSpacerWhen(indent, parentCtx, variants, (s, world) => scopeAt(s, world)[side]);
       spacer("mainAutoBefore");
-      if (needsBox) {
-        line(indent, `Box(modifier = Modifier${scopePart}, contentAlignment = Alignment.TopStart) {`, node.span);
-        invoke(indent + "    ", [...(part ? scoped.args(`Modifier${part}`, indent + "    ") : []), ...forced]);
-        line(indent, "}");
-      } else {
-        invoke(indent, [...(part ? scoped.args(`Modifier${part}`, indent) : []), ...forced]);
-      }
+      invoke(indent, [...(part ? scoped.args(`Modifier${part}`, indent) : []), ...forced]);
       spacer("mainAutoAfter");
     }
 
@@ -1756,14 +1602,13 @@ export function emitComposeUi(
         }
         return found;
       };
-      const input: SizeInput = { needsBox: false, root: false, densityExpr, opts: {}, role: "caller" };
+      const input: SizeInput = { root: false, densityExpr, opts: {}, role: "caller" };
       const tag = meta.isText ? "Text" : "Box";
       const percent = (length: ParsedLength | null) => length?.percent != null;
       const sizes = (s: ResolvedElementStyle, world: World) => {
         const layout = layoutOf(s, world);
-        return clampGroup(s, layout) + widthGroup(tag, s, layout, input) + heightGroup(s, layout, input) +
-          ([s.minWidth, s.maxWidth, s.minHeight, s.maxHeight].some(percent) && !layout.scope.needsInnerClampBox
-            ? minMaxGroup(s, layout) : "");
+        return widthGroup(tag, s, layout, input) + heightGroup(s, layout, input) +
+          ([s.minWidth, s.maxWidth, s.minHeight, s.maxHeight].some(percent) ? minMaxGroup(s, layout) : "");
       };
       return { layoutOf, sizes };
     }
@@ -2173,12 +2018,12 @@ export function emitComposeUi(
       stretchH: boolean | string;
     }
 
-    /** A wrapping `FlexBox` floors percentage sizes to whole pixels, as Chromium does. */
+    /** A wrapping flex container floors percentage sizes to whole pixels, as Chromium does. */
     function declareDensity(variants: StyleVariants, parentCtx: Ctx, indent: string): string | undefined {
       const needed = variants.worlds.some((world, i) => {
         const s = variants.styleAt(i);
         const ctx = ctxAt(parentCtx, world);
-        return ctx.kind === "flexbox" && ctx.wraps &&
+        return ctx.kind === "flex" && ctx.wraps &&
           (s.basis?.percent != null || (ctx.isRow ? s.width?.percent != null : s.height?.percent != null));
       });
       if (!needed) return undefined;
@@ -2203,11 +2048,6 @@ export function emitComposeUi(
         variants = variants.restrict(s => !s.isHidden);
       }
 
-      const given = spacing.get(node);
-      if (given) variants = variants.override(given);
-      if (flexContainer !== "kiln-margins" && !["Text", "Image", "Input", "VirtualList"].includes(node.name)) {
-        variants = absorbNegativeSpacing(node, variants, styles, compMeta, spacing);
-      }
 
       if (prepared.moving) {
         variants = applyMotion({
@@ -2236,10 +2076,8 @@ export function emitComposeUi(
         const scope = isComponentRoot || injected || s.position === "absolute"
           ? {
               outerMod: (simple?.mod ?? "") + (isComponentRoot ? "" : absoluteShift(s, dims.margins)),
-              needsInnerClampBox: false,
               mainHandledByParent: false,
               crossStretchViaModifier: false,
-              stretchesInWrapper: false,
               overlaps: { h: false, v: false },
               mainAutoBefore: false,
               mainAutoAfter: false,
@@ -2281,7 +2119,6 @@ export function emitComposeUi(
       };
       type Group = (s: ResolvedElementStyle, layout: Layout) => string;
       const part = (group: Group) => chainPart(variants, (s, world) => group(s, layoutOf(s, world)));
-      const needsBox = variants.worlds.some((world, i) => layoutOf(variants.styleAt(i), world).scope.needsInnerClampBox);
 
       const titled = node.name === "Button" && node.children.length === 0 && node.attributes.title?.kind === "value";
       const plan = isVirtualList || titled || ["Text", "Image", "Input"].includes(node.name)
@@ -2312,10 +2149,9 @@ export function emitComposeUi(
       }
       const scopePart = part((_, l) => l.scope.outerMod);
       // Build border-box size + paint + interaction modifier chain
-      let boxMod = needsBox ? "Modifier" : base + scopePart;
+      let boxMod = base + scopePart;
       if (opts.ownsZIndex) boxMod += part(s => s.zIndex !== null ? `.zIndex(${ktFloat(s.zIndex)})` : "");
       boxMod += chainPart(variants, (s, world) => wrapsOf(s, world).outer);
-      boxMod += part(clampGroup);
       // A focused element which grows has to be brought into view again.
       if ((node.name === "Button" || node.name === "Input") &&
           new Set(variants.worlds.map((_, i) => {
@@ -2327,8 +2163,8 @@ export function emitComposeUi(
       // Before the size, so that the area is the whole border box and not the margin.
       boxMod += part(s => snapAlignOf(s) === "none" ? "" : `.kilnSnapArea(KilnSnapAlign.${capitalized(snapAlignOf(s))})`);
       const role = isComponentRoot && parentCtx.kind === "root" ? "root" : "element";
-      boxMod += part((s, l) => widthGroup(node.name, s, l, { needsBox, root, densityExpr, opts, role }));
-      boxMod += part((s, l) => heightGroup(s, l, { needsBox, root, densityExpr, opts, role }));
+      boxMod += part((s, l) => widthGroup(node.name, s, l, { root, densityExpr, opts, role }));
+      boxMod += part((s, l) => heightGroup(s, l, { root, densityExpr, opts, role }));
       boxMod += part(minMaxGroup);
       boxMod += part((s, l) => s.aspectRatio !== null && l.dims.resolvedWExpr === null && l.dims.resolvedHExpr === null &&
         !opts.absRatioWExpr && !opts.absRatioHExpr ? `.aspectRatio(${ktFloat(s.aspectRatio)})` : "");
@@ -2456,12 +2292,8 @@ export function emitComposeUi(
       const padSuffix = isVirtualList ? "" : part(padGroup);
       const paddedMod = `${boxMod}${padSuffix}`;
 
-      // Wrapper for needsInnerClampBox / RTL direction
+      // Wrapper for RTL direction
       let bodyIndent = indent;
-      if (needsBox) {
-        line(bodyIndent, `Box(modifier = ${base}${scopePart}, contentAlignment = Alignment.TopStart) {`);
-        bodyIndent += "    ";
-      }
       const directional = variants.any(s => s.layoutDirection !== null);
       if (directional) {
         const direction = variants.expr(s => s.layoutDirection === null ? "LocalLayoutDirection.current"
@@ -2575,10 +2407,6 @@ export function emitComposeUi(
         bodyIndent = bodyIndent.slice(0, -4);
         line(bodyIndent, "}");
       }
-      if (needsBox) {
-        bodyIndent = bodyIndent.slice(0, -4);
-        line(bodyIndent, "}");
-      }
       emitMainAutoSpacerWhen(indent, parentCtx, variants, (s, w) => layoutOf(s, w).scope.mainAutoAfter);
       if (shown !== "true") line(indent.slice(0, -4), "}");
     }
@@ -2588,22 +2416,22 @@ export function emitComposeUi(
       hasAbsolute: boolean;
       needsBwc: boolean;
       decision: ReturnType<typeof pickStockContainer>;
-      /** KILN-12: the parent aligns this container by its baseline. */
+      /** The parent aligns this container by its baseline. */
       reportsBaseline: boolean;
     }
 
-    /** Chooses the stock container of an element, one for all its variants. */
+    /** Chooses the container of an element, one for all its variants. */
     function planContainer(
       node: Tag,
       variants: StyleVariants,
       root: boolean,
       layoutOf: (s: ResolvedElementStyle, world: World) => Layout,
     ): ContainerPlan {
-      const { flowSummaries, hasAbsolute, childUsesPercent } = summarizeFlowChildren(node.children, styles, compMeta, spacing);
+      const { flowSummaries, hasAbsolute, childUsesPercent } = summarizeFlowChildren(node.children, styles, compMeta);
       // Rule C: BoxWithConstraints ONLY when direct children use %/calc whose basis isn't already known statically
       const needsBwc = childUsesPercent && variants.worlds.some((world, i) => {
         const { dims, ctx } = layoutOf(variants.styleAt(i), world);
-        return (dims.ownStaticW === null || dims.ownStaticH === null) && ctx.kind !== "flexbox";
+        return (dims.ownStaticW === null || dims.ownStaticH === null) && ctx.kind !== "flex";
       });
 
       // One kind of container must be correct for every variant of the element and of its parent.
@@ -2630,21 +2458,22 @@ export function emitComposeUi(
         ? decisions[0]
         : decisions.every(d => d.kind === decisions[0].kind && d.singleFlexMaxIndex === decisions[0].singleFlexMaxIndex)
           ? { ...decisions[0], reason: decisions.find(d => d.reason === "A:flex-none-no-shrink")?.reason ?? decisions[0].reason }
-          : { kind: "flexbox" as const, reason: "variant-container", singleFlexMaxIndex: null };
-      const negative = flexContainer === "kiln-margins" && (decision.kind === "row" || decision.kind === "column") &&
+          : { kind: "flex" as const, reason: "variant-container", singleFlexMaxIndex: null };
+      const negative = (decision.kind === "row" || decision.kind === "column") &&
         flowSummaries.some(child => child.variants.some(v => v.margin.some(m => m !== null && m.dp < 0)));
       // A container which its parent aligns by baseline has to report the CSS one (that of its first
       // item when none of its own is baseline-aligned), which stock containers do not synthesize.
-      const reportsBaseline = flexContainer !== "flexbox" && flowSummaries.length > 0 &&
+      const reportsBaseline = flowSummaries.length > 0 &&
         variants.worlds.some((world, i) => {
           const s = variants.styleAt(i);
           const { ctx } = layoutOf(s, world);
-          return ctx.kind === "flexbox" && (s.alignSelf === "auto" ? ctx.alignItems : s.alignSelf) === "baseline";
+          return ctx.kind === "flex" &&
+            (Boolean(ctx.baselineSource) || (s.alignSelf === "auto" ? ctx.alignItems : s.alignSelf) === "baseline");
         });
       const forced = negative ? "negative-margin"
-        : reportsBaseline && decision.kind !== "flexbox" ? "nested-baseline" : null;
+        : reportsBaseline && decision.kind !== "flex" ? "nested-baseline" : null;
       return { flowSummaries, hasAbsolute, needsBwc, reportsBaseline,
-        decision: forced ? { kind: "flexbox" as const, reason: forced, singleFlexMaxIndex: null } : decision };
+        decision: forced ? { kind: "flex" as const, reason: forced, singleFlexMaxIndex: null } : decision };
     }
 
     /**
@@ -2675,6 +2504,8 @@ export function emitComposeUi(
         const stretched = opts[axis === "v" ? "absStretchH" : "absStretchW"] !== undefined ||
           forcedByParent(s, ctx, axis);
         const automatic = contentSized(s, axis);
+        // A clipping item may shrink below its content: the size its parent gives holds.
+        const clipped = ctx.kind === "flex" && (axis === "v") !== ctx.isRow && s.overflowHidden && s.shrink > 0;
         const bounded = !composeOpen && visible && along &&
           !subtreeNeedsBound(node, axis, module, emitting, modules, css);
         const justify = s.justifyContent === "start" || s.justifyContent === "flex-start" ? "start"
@@ -2689,17 +2520,17 @@ export function emitComposeUi(
           // The caller knows whether it forces the size; its alignment comes with its modifier.
           before = `.then(if (${forced(axis)}) Modifier else Modifier${unboundedContent(axis, "start")})`;
           if (fixedItems) after = `.then(if (${forced(axis)}) Modifier${unboundedContent(axis, justify)} else Modifier)`;
-        } else if (bounded && automatic && !stretched) {
+        } else if (bounded && automatic && !stretched && !clipped) {
           if (!fitsParent(s, layout, plan, axis)) before = unboundedContent(axis, givenAlign(s, ctx, axis));
         } else if (bounded && fixedItems) {
           // A size given by `flex` or by a definite stretch; other sizes are unknown to CSS as well.
-          const definite = sized || s.grow > 0 || s.basis !== null ||
+          const definite = sized || clipped || s.grow > 0 || s.basis !== null ||
             (axis === "v" ? ctx.basisHExpr : ctx.basisWExpr) !== null;
           // Content which is known to fit its own box needs nothing.
           const own = axis === "v" ? dims.ownStaticH : dims.ownStaticW;
           const content = staticContentMain([s], plan.flowSummaries, own, dims.ownStaticW);
           const fits = own !== null && content !== null && content <= own + 1e-6;
-          if (!fits && definite && (plan.decision.reason === "A:flex-none-no-shrink" || (automatic && stretched))) {
+          if (!fits && definite && (plan.decision.reason === "A:flex-none-no-shrink" || (automatic && (stretched || clipped)))) {
             after = unboundedContent(axis, justify);
           }
         }
@@ -2746,7 +2577,7 @@ export function emitComposeUi(
       },
     ) {
       const { boxMod, paddedMod, padSuffix, root, layoutOf, injectedOpts, plan, lifted, openOf } = box;
-      // === Emit Container Primitive (Box / Row / Column / FlexBox / Scroll) ===
+      // === Emit Container Primitive (Box / Row / Column / KilnFlex / Scroll) ===
       const { flowSummaries, hasAbsolute, needsBwc, decision } = plan;
 
       const isScroll = node.name === "Scroll";
@@ -2775,7 +2606,7 @@ export function emitComposeUi(
         const flowNodes = flatChildren.filter(c => !absolute(c) || inFlow(c));
         const absNodes = flatChildren.filter(c => absolute(c) && !inFlow(c));
 
-        const childCtx = (kind: ContainerKind | "absolute", singleFlexMax: boolean): Ctx => {
+        const childCtx = (kind: ContainerKind | "absolute", singleFlexMax: boolean, baselineSource = false): Ctx => {
           const at = (s: ResolvedElementStyle, world: World): ParentLayoutContext => {
             const { dims, ctx } = layoutOf(s, world);
             const childBasisWExpr = dims.ownBasisWExpr ?? bwcW;
@@ -2786,7 +2617,7 @@ export function emitComposeUi(
             return {
               kind: childKind,
               isRow: s.direction === "row",
-              wraps: childKind === "flexbox" && s.wrap,
+              wraps: childKind === "flex" && s.wrap,
               alignItems: s.alignItems,
               justifyContent: s.justifyContent,
               basisWExpr: childBasisWExpr,
@@ -2801,6 +2632,7 @@ export function emitComposeUi(
               parentPad: [0, 1, 2, 3].map(i => resolveStaticLength(s.padding[i], ctx.staticW) ?? 0) as
                 [number, number, number, number],
               singleFlexMax,
+              baselineSource,
               mainFits: content !== null && content <= main! + 1e-6,
             };
           };
@@ -2941,24 +2773,16 @@ export function emitComposeUi(
             const single = decision.singleFlexMaxIndex === null ? null : childCtx(kind, true);
             children(index => single && index === decision.singleFlexMaxIndex ? single : shared);
             line(fIndent, "}");
-          } else if (flexContainer !== "flexbox") {
+          } else {
             const style = variants.expr(s => {
               const expr = ktKilnFlexStyleExpr(s, plan.reportsBaseline);
+              // Constants are hoisted; a style reading animated state stays inline.
               return s.dyn?.["row-gap"] || s.dyn?.["column-gap"] ? expr : hoist("flexStyle", expr);
             });
             line(fIndent, `KilnFlex(modifier = ${fMod}, style = ${style}) {`, node.span);
-            const ctx = childCtx("flexbox", false);
-            children(() => ctx);
-            line(fIndent, "}");
-          } else {
-            const config = variants.expr(s => {
-              const expr = ktFlexBoxConfigExpr(s, hasMainAuto);
-              // Constants are hoisted; a configuration reading animated state stays inline.
-              return s.dyn?.["row-gap"] || s.dyn?.["column-gap"] ? expr : hoist("flexCfg", expr);
-            });
-            line(fIndent, `FlexBox(modifier = ${fMod}, config = ${config}) {`, node.span);
-            const ctx = childCtx("flexbox", false);
-            children(() => ctx);
+            const ctx = childCtx("flex", false);
+            const first = plan.reportsBaseline ? childCtx("flex", false, true) : ctx;
+            children(index => index === 0 ? first : ctx);
             line(fIndent, "}");
           }
         };
@@ -3002,8 +2826,11 @@ export function emitComposeUi(
           const pad = at + "    ";
           line(pad, `val ${bwcW} = if (constraints.hasBoundedWidth) maxWidth.value.toDouble() else null`);
           line(pad, `val ${bwcH} = if (constraints.hasFixedHeight) maxHeight.value.toDouble() else null`);
-          const fill = chainPart(variants, (s, world) =>
-            layoutOf(s, world).dims.resolvedHExpr || injectedOpts.absStretchH ? ".fillMaxHeight()" : "");
+          const fill = chainPart(variants, (s, world) => {
+              const { dims, ctx } = layoutOf(s, world);
+              const grows = ctx.kind === "column" && s.grow > 0;
+              return dims.resolvedHExpr || injectedOpts.absStretchH || grows ? ".fillMaxHeight()" : "";
+            });
           emitContainerBody(pad, `Modifier.fillMaxWidth()${fill}`, bwcW, bwcH);
           line(at, "}");
         } else {
@@ -3012,25 +2839,7 @@ export function emitComposeUi(
       });
     }
 
-    function clampGroup(_: ResolvedElementStyle, { dims, ctx, scope }: Layout): string {
-      let mod = "";
-      if (!scope.needsInnerClampBox) return mod;
-      if (ctx.isRow && dims.effMaxWExpr) {
-        mod += `.widthIn(min = ${dims.effMinWExpr ? `(${dims.effMinWExpr}).dp` : "Dp.Unspecified"}, max = (${dims.effMaxWExpr}).dp).fillMaxWidth()`;
-      } else if (!ctx.isRow && dims.effMaxHExpr) {
-        mod += `.heightIn(min = ${dims.effMinHExpr ? `(${dims.effMinHExpr}).dp` : "Dp.Unspecified"}, max = (${dims.effMaxHExpr}).dp).fillMaxHeight()`;
-      }
-      if (ctx.isRow && dims.effMaxHExpr && dims.resolvedHExpr === null) {
-        mod += `.heightIn(min = ${dims.effMinHExpr ? `(${dims.effMinHExpr}).dp` : "Dp.Unspecified"}, max = (${dims.effMaxHExpr}).dp).fillMaxHeight()`;
-      } else if (!ctx.isRow && dims.effMaxWExpr && dims.resolvedWExpr === null) {
-        mod += `.widthIn(min = ${dims.effMinWExpr ? `(${dims.effMinWExpr}).dp` : "Dp.Unspecified"}, max = (${dims.effMaxWExpr}).dp).fillMaxWidth()`;
-      }
-      if (scope.stretchesInWrapper) mod += ctx.isRow ? ".fillMaxHeight()" : ".fillMaxWidth()";
-      return mod;
-    }
-
     interface SizeInput {
-      needsBox: boolean;
       root: boolean;
       densityExpr?: string;
       opts: PrimitiveOpts;
@@ -3043,14 +2852,10 @@ export function emitComposeUi(
 
     function widthGroup(tag: string, s: ResolvedElementStyle, layout: Layout, input: SizeInput): string {
       const { dims, ctx, scope, stretchW } = layout;
-      const { needsBox, root, densityExpr, opts, role } = input;
+      const { root, densityExpr, opts, role } = input;
       const parentIsRow = ctx.isRow;
       if (scope.overlaps.h) return "";
-      if (scope.mainHandledByParent && parentIsRow) {
-        // Inside a clamp wrapper the parent sized the wrapper, not the element.
-        return needsBox && !scope.needsInnerClampBox ? ".fillMaxWidth()" : "";
-      }
-      if (scope.needsInnerClampBox && parentIsRow && dims.effMaxWExpr) return "";
+      if (scope.mainHandledByParent && parentIsRow) return "";
       const fromBasis = parentIsRow && s.basis !== null && role !== "root";
       const wForMain = fromBasis ? dims.resolvedBasisExpr : dims.resolvedWExpr;
       if (wForMain !== null && (role !== "caller" || fromBasis || s.width?.percent != null)) {
@@ -3081,13 +2886,10 @@ export function emitComposeUi(
 
     function heightGroup(s: ResolvedElementStyle, layout: Layout, input: SizeInput): string {
       const { dims, ctx, scope, stretchH } = layout;
-      const { needsBox, densityExpr, opts, role } = input;
+      const { densityExpr, opts, role } = input;
       const parentIsRow = ctx.isRow;
       if (scope.overlaps.v) return "";
-      if (scope.mainHandledByParent && !parentIsRow) {
-        return needsBox && !scope.needsInnerClampBox ? ".fillMaxHeight()" : "";
-      }
-      if (scope.needsInnerClampBox && !parentIsRow && dims.effMaxHExpr) return "";
+      if (scope.mainHandledByParent && !parentIsRow) return "";
       const fromBasis = !parentIsRow && s.basis !== null && role !== "root";
       const hForMain = fromBasis ? dims.resolvedBasisExpr : dims.resolvedHExpr;
       if (hForMain !== null && (role !== "caller" || fromBasis || s.height?.percent != null)) {

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""KILN-12: FlexBox against KilnFlex on an emulator, variants alternating A B A B.
+"""KILN-12: layout cost of the Kiln screens on an emulator.
 
     python3 bench/kiln-flex/measure.py --serial emulator-5582 --runs 5 --out <dir>
 
-Both builds of each screen have to be installed (applicationId suffix = container) and AOT compiled.
+The build of each screen has to be installed and AOT compiled.
 Per run and phase: `gfxinfo` frame percentiles and the time inside Compose layout trace sections.
 The home screen also needs `bench/ui-proto/fixture/serve.py`. Emulators only.
 """
@@ -19,8 +19,8 @@ import sys
 import time
 
 SCREENS = {
-    "settings": ("app.kiln.bench.flex.{m}", "app.kiln.bench.flex.MainActivity"),
-    "home": ("app.plasmatv.proto.kiln.{m}", "app.plasmatv.proto.kiln.MainActivity"),
+    "settings": ("app.kiln.bench.flex", "app.kiln.bench.flex.MainActivity"),
+    "home": ("app.plasmatv.proto.kiln", "app.plasmatv.proto.kiln.MainActivity"),
 }
 UP, DOWN, LEFT, RIGHT, OK = 19, 20, 21, 22, 23
 PHASES = {
@@ -116,12 +116,10 @@ def percentile(values, q):
     return ordered[min(len(ordered) - 1, int(round(q * (len(ordered) - 1))))]
 
 
-def run_once(serial, screen, mode, base_url, out, label):
+def run_once(serial, screen, base_url, out, label):
     package, activity = SCREENS[screen]
-    package = package.format(m=mode)
-    for other, (pattern, _) in SCREENS.items():
-        for m in ("flexbox", "kiln"):
-            shell(serial, f"am force-stop {pattern.format(m=m)}")
+    for other, _ in SCREENS.values():
+        shell(serial, f"am force-stop {other}")
     shell(serial, "logcat -c")
     extra = f" --es baseUrl {base_url}" if screen == "home" else ""
     started = shell(serial, f"am start -W -n {package}/{activity}{extra}")
@@ -152,22 +150,18 @@ def run_once(serial, screen, mode, base_url, out, label):
 
 
 def summary(runs):
-    lines = ["| screen | phase | metric | flexbox: median (min–max) | kiln: median (min–max) |",
-             "|---|---|---|---|---|"]
+    lines = ["| screen | phase | metric | median (min–max) |", "|---|---|---|---|"]
     for screen, phases in PHASES.items():
         metrics = [("start", "startMs")]
         for phase, _, _ in phases:
             metrics += [(phase, m) for m in ("frames", "p50", "p95", "janky", "layoutCount",
                                              "layoutTotalMs", "layoutP50Ms", "layoutP95Ms")]
         for phase, metric in metrics:
-            cells = []
-            for mode in ("flexbox", "kiln"):
-                values = [r["startMs"] if phase == "start" else r["phases"][phase][metric]
-                          for r in runs if r["screen"] == screen and r["mode"] == mode]
-                values = [v for v in values if v is not None]
-                cells.append(f"{statistics.median(values):.4g} ({min(values):.4g}–{max(values):.4g})"
-                             if values else "—")
-            lines.append(f"| {screen} | {phase} | {metric} | {cells[0]} | {cells[1]} |")
+            values = [r["startMs"] if phase == "start" else r["phases"][phase][metric]
+                      for r in runs if r["screen"] == screen]
+            values = [v for v in values if v is not None]
+            cell = f"{statistics.median(values):.4g} ({min(values):.4g}–{max(values):.4g})" if values else "—"
+            lines.append(f"| {screen} | {phase} | {metric} | {cell} |")
     return "\n".join(lines) + "\n"
 
 
@@ -186,17 +180,16 @@ def main():
     runs = []
     for screen in args.screens.split(","):
         for index in range(args.runs):
-            for mode in ("flexbox", "kiln"):
-                load, forced = wait_quiet(args.max_load)
-                label = f"{screen}-{mode}-{index + 1}"
-                result = run_once(args.serial, screen, mode, args.base_url, args.out, label)
-                result.update(screen=screen, mode=mode, run=index + 1, loadBefore=round(load, 2),
-                              loadAfter=round(os.getloadavg()[0], 2), notQuiet=forced)
-                runs.append(result)
-                json.dump(runs, open(os.path.join(args.out, "runs.json"), "w"), indent=1)
-                print(label, f"load {result['loadBefore']}->{result['loadAfter']}",
-                      {p: (v["p50"], v["p95"], v["layoutTotalMs"]) for p, v in result["phases"].items()},
-                      flush=True)
+            load, forced = wait_quiet(args.max_load)
+            label = f"{screen}-{index + 1}"
+            result = run_once(args.serial, screen, args.base_url, args.out, label)
+            result.update(screen=screen, run=index + 1, loadBefore=round(load, 2),
+                          loadAfter=round(os.getloadavg()[0], 2), notQuiet=forced)
+            runs.append(result)
+            json.dump(runs, open(os.path.join(args.out, "runs.json"), "w"), indent=1)
+            print(label, f"load {result['loadBefore']}->{result['loadAfter']}",
+                  {p: (v["p50"], v["p95"], v["layoutTotalMs"]) for p, v in result["phases"].items()},
+                  flush=True)
     text = summary(runs)
     open(os.path.join(args.out, "summary.md"), "w").write(text)
     print(text)

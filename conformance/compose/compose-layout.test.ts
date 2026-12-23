@@ -40,7 +40,7 @@ const rootParent: ParentLayoutContext = {
   singleFlexMax: false,
 };
 
-test("symbolic Rule A/B/C picks FlexBox for auto-width Row in bounded parent with two long texts", () => {
+test("symbolic Rule A/B/C picks KilnFlex for auto-width Row in bounded parent with two long texts", () => {
   const rowStyle = resolveDeclarations({ "flex-direction": "row", "align-items": "start", "column-gap": "12px" }, "Box");
   const textStyle = resolveDeclarations({ display: "block" }, "Text"); // default flex-shrink: 1
   const decision = pickStockContainer(
@@ -53,7 +53,7 @@ test("symbolic Rule A/B/C picks FlexBox for auto-width Row in bounded parent wit
     false,
     false,
   );
-  assert.equal(decision.kind, "flexbox");
+  assert.equal(decision.kind, "flex");
   assert.equal(decision.reason, "bounded-unknown-may-shrink");
 });
 
@@ -74,7 +74,7 @@ test("symbolic Rule A/B/C picks Column for auto-height unbounded Column with no 
   assert.equal(decision.reason, "A:unbounded-indefinite-no-grow");
 });
 
-test("symbolic Rule A/B/C emits same component cleanly under both Row and FlexBox parents", context => {
+test("symbolic Rule A/B/C emits same component cleanly under both Row and KilnFlex parents", context => {
   const { inputs, config, out } = prepare(context);
   writeFileSync(join(inputs, "src/screens/Home.module.css"), [
     ".page { width: 320px; flex-direction: column; row-gap: 12px; }",
@@ -105,10 +105,10 @@ test("symbolic Rule A/B/C emits same component cleanly under both Row and FlexBo
   assert.match(kt, /internal fun Ui_Chip\(text: \(\) -> String, modifier: Modifier = Modifier\)/);
   assert.match(kt, /Ui_Chip\([\s\S]*text = \{ __kiln_prop_label\(\) \}/);
   assert.match(kt, /Row\(/);
-  assert.match(kt, /FlexBox\(/);
-  // FlexBox caller passes FlexBoxScope .flex { ... } into Chip's modifier param
-  assert.match(kt, /Ui_Chip\([\s\S]*modifier = Modifier\.flex \{/);
-  assert.doesNotMatch(kt, /LayoutNode|KilnLayout|KilnUiRule|kilnUiNode|FlexLayout|SubcomposeLayout|KilnShadowCache|KilnFlex/);
+  assert.match(kt, /KilnFlex\(/);
+  // A KilnFlex caller passes the item data in Chip's modifier.
+  assert.match(kt, /Ui_Chip\([\s\S]*modifier = Modifier\.kilnFlexItem\(/);
+  assert.doesNotMatch(kt, /LayoutNode|KilnLayout|KilnUiRule|kilnUiNode|FlexLayout|SubcomposeLayout|KilnShadowCache|FlexBox/);
 });
 
 test("KILN-17-4: -webkit-line-clamp text emits maxLines with TextOverflow.Ellipsis", context => {
@@ -143,36 +143,16 @@ test("KILN-17-4: -webkit-line-clamp text emits maxLines with TextOverflow.Ellips
   assert.doesNotMatch(kt2, /maxLines = /);
 });
 
-test("compiled #24 baseline with margin-bottom lowers via stock FlexBox alignSelf subtraction", context => {
-  const { inputs, config, out } = prepare(context);
-  writeFileSync(join(inputs, "src/screens/Home.module.css"), [
-    ".root { width: 240px; height: 120px; align-items: baseline; }",
-    ".a { width: 45px; height: 25px; }",
-    ".b { width: 60px; height: 45px; margin-bottom: 5px; }",
-  ].join("\n"));
-  writeFileSync(join(inputs, "src/screens/Home.tsx"), [
-    'import { Box } from "@plasma-media/kiln";',
-    'import styles from "./Home.module.css";',
-    "export function Home() {",
-    "  return <Box class={styles.root}><Box class={styles.a} /><Box class={styles.b} /></Box>;",
-    "}",
-  ].join("\n"));
-  const res = build({ config, target: "compose", out });
-  assert.deepEqual(res.diagnostics, []);
-  const kt = readFileSync(join(out, "compose/m_screens/m_Home_2e_tsx/Screen_Home.kt"), "utf8");
-  assert.match(kt, /alignSelf \{ it\.measuredHeight - \(5\.0\)\.dp\.roundToPx\(\) \}/);
-});
-
-test("generated TV Home contains zero legacy interpreter symbols and zero nested FlexBox on hot path", context => {
+test("generated TV Home contains zero legacy interpreter symbols and stock containers on the hot path", context => {
   const out = mkdtempSync(join(tmpdir(), "kiln-home-check-"));
   context.after(() => rmSync(out, { force: true, recursive: true }));
   const res = build({ config: kilnHomeConfig, target: "compose", out });
   assert.deepEqual(res.diagnostics.filter(d => d.level === "error"), []);
   const kt = readFileSync(join(out, "compose/m_screens/m_Home_2e_tsx/Screen_Home.kt"), "utf8");
-  assert.doesNotMatch(kt, /LayoutNode|KilnLayout|KilnUiRule|kilnUiNode|FlexLayout|SubcomposeLayout|KilnShadowCache|KilnFlex/);
+  assert.doesNotMatch(kt, /LayoutNode|KilnLayout|KilnUiRule|kilnUiNode|FlexLayout|SubcomposeLayout|KilnShadowCache|FlexBox/);
   // PosterCard uses Box + direct stock dropShadow before clip
   assert.match(kt, /internal fun Ui_PosterCard\(/);
   assert.match(kt, /\.dropShadow\([\s\S]*\.clip\(/);
-  // RailItem inside Rail FlexBox is Row (zero FlexBox-inside-FlexBox on loaded Home!)
-  assert.match(kt, /Row\(modifier = Modifier\.flex \{ basis\(\(40\.0\)\.dp\)/);
+  // RailItem inside the Rail KilnFlex is a stock Row.
+  assert.match(kt, /Row\(modifier = Modifier\.kilnFlexItem\(/);
 });

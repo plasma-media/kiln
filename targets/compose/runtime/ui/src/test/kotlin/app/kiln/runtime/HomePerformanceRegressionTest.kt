@@ -44,7 +44,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * 1. Focus move on real compiled `Screen_Home` recomposes <= 2 PosterCards + hero only.
  * 2. Zero legacy interpreter symbols (`LayoutNode`, `kilnUiNode`, `KilnLayout`, `FlexLayout`,
  *    `KilnUiRule`, `KilnShadowCache`, `KilnFlex`, `SubcomposeLayout`) in any generated screen.
- * 3. Zero `FlexBox` on TV Home hot path (Hero, Rows, PosterCards) and 0 intrinsic calls
+ * 3. Zero `KilnFlex` containers in the Home cards; hot path (Hero, Rows, PosterCards) and 0 intrinsic calls
  *    with 0 growth across nesting depths 1 / 3 / 5.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -155,15 +155,13 @@ class HomePerformanceRegressionTest {
     }
 
     @Test
-    fun generatedKotlinContainsZeroLegacyInterpreterAndZeroHotPathFlexBox() {
+    fun generatedKotlinContainsZeroLegacyInterpreterAndZeroHotPathKilnFlex() {
         val homeDir = File(requireNotNull(System.getProperty("kiln.generated.home.dir")))
         val uiDir = File(requireNotNull(System.getProperty("kiln.generated.ui.dir")))
         val allKt = (homeDir.walkTopDown() + uiDir.walkTopDown()).filter { it.isFile && it.extension == "kt" }.toList()
         assertTrue("Expected generated Kotlin files", allKt.isNotEmpty())
 
-        // KILN-12 switch: `KilnFlex` then stands where `FlexBox` did.
-        val kiln = System.getProperty("kiln.flex.container", "flexbox") != "flexbox"
-        val forbidden = listOfNotNull(
+        val forbidden = listOf(
             "LayoutNode",
             "kilnUiNode",
             "kilnUiMount",
@@ -172,7 +170,6 @@ class HomePerformanceRegressionTest {
             "KilnUiRule",
             "KilnUiStyle",
             "KilnShadowCache",
-            "KilnFlex".takeUnless { kiln },
             "SubcomposeLayout",
             "MeasurePolicy",
             "Modifier.layout(",
@@ -186,11 +183,10 @@ class HomePerformanceRegressionTest {
 
         val homeKt = allKt.first { it.name == "Screen_Home.kt" }.readText()
         val posterCardSection = homeKt.substringBefore("fun Screen_Home")
-        assertFalse("Ui_PosterCard must not use FlexBox", posterCardSection.contains(if (kiln) "KilnFlex(" else "FlexBox("))
+        assertFalse("Ui_PosterCard must not use KilnFlex", posterCardSection.contains("KilnFlex("))
         assertTrue("hero-text must use stock Column", homeKt.contains("Column(modifier = Modifier.align(Alignment.TopStart).offset(x = 112.dp, y = 64.dp).wrapContentHeight(Alignment.Top, unbounded = true).width((408.0).dp).testTag(__kiln_e_"))
         assertTrue("row-block must use stock Column", homeKt.contains("Column(modifier = Modifier.width((960.0).dp).testTag(__kiln_e_"))
-        val railItem = if (kiln) "Row(modifier = Modifier.kilnFlexItem(__kiln_item_"
-            else "Row(modifier = Modifier.flex { basis((40.0).dp); alignSelf(FlexAlignSelf.Center) }"
+        val railItem = "Row(modifier = Modifier.kilnFlexItem(__kiln_item_"
         assertTrue("railItem must use stock Row", homeKt.contains(railItem))
     }
 

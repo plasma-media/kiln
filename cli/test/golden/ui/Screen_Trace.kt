@@ -10,7 +10,6 @@ import androidx.compose.runtime.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.layout.FlexDirection as ComposeFlexDirection
 import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.animation.core.*
@@ -19,7 +18,6 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -85,19 +83,19 @@ internal fun Ui_Trace(label: () -> String? = { null }, record: (String, Double) 
     log("after", twice())
 }
     __kiln_owner_1.leave(__kiln_prev_2)
-    FlexBox(modifier = modifier.kilnFocusGroup(), config = __kiln_flexCfg_1) {
+    KilnFlex(modifier = modifier.kilnFocusGroup(), style = __kiln_flexStyle_1) {
         val __kiln_e_3 = "advance"
         val __kiln_e_4 = (__kiln_prop_label() ?: "")
         val __kiln_e_5 = {  log("focus", 1.0) }
         val __kiln_e_6 = {  log("blur", 1.0) }
-        Box(modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }.kilnButton(id = __kiln_e_3, title = __kiln_e_4, onFocus = __kiln_e_5, onBlur = __kiln_e_6, onClick = advance), contentAlignment = Alignment.TopStart) {
+        Box(modifier = Modifier.kilnButton(id = __kiln_e_3, title = __kiln_e_4, onFocus = __kiln_e_5, onBlur = __kiln_e_6, onClick = advance), contentAlignment = Alignment.TopStart) {
             BasicText(text = __kiln_e_4, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false), softWrap = false, maxLines = 1)
         }
         val __kiln_e_7 = "noise"
         val __kiln_e_8 = (__kiln_prop_label() ?: "")
         val __kiln_e_9 = {  log("focus", 2.0) }
         val __kiln_e_10 = {  log("blur", 2.0) }
-        Box(modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }.kilnButton(id = __kiln_e_7, title = __kiln_e_8, onFocus = __kiln_e_9, onBlur = __kiln_e_10, onClick = kilnFn_3@{
+        Box(modifier = Modifier.kilnButton(id = __kiln_e_7, title = __kiln_e_8, onFocus = __kiln_e_9, onBlur = __kiln_e_10, onClick = kilnFn_3@{
     setNoise(1.0)
     kilnUi_flush()
 }), contentAlignment = Alignment.TopStart) {
@@ -105,7 +103,7 @@ internal fun Ui_Trace(label: () -> String? = { null }, record: (String, Double) 
         }
         val __kiln_e_11 = "effect"
         val __kiln_e_12 = (__kiln_prop_label() ?: "")
-        Box(modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }.kilnButton(id = __kiln_e_11, title = __kiln_e_12, onClick = kilnFn_4@{
+        Box(modifier = Modifier.kilnButton(id = __kiln_e_11, title = __kiln_e_12, onClick = kilnFn_4@{
     setEffect({ old: Double -> (old + 1.0) })
     kilnUi_flush()
 }), contentAlignment = Alignment.TopStart) {
@@ -113,7 +111,7 @@ internal fun Ui_Trace(label: () -> String? = { null }, record: (String, Double) 
         }
         val __kiln_e_13 = "branch"
         val __kiln_e_14 = (__kiln_prop_label() ?: "")
-        Box(modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }.kilnButton(id = __kiln_e_13, title = __kiln_e_14, onClick = kilnFn_5@{
+        Box(modifier = Modifier.kilnButton(id = __kiln_e_13, title = __kiln_e_14, onClick = kilnFn_5@{
     setBranch({ old: Double -> (old + 1.0) })
     kilnUi_flush()
 }), contentAlignment = Alignment.TopStart) {
@@ -121,7 +119,7 @@ internal fun Ui_Trace(label: () -> String? = { null }, record: (String, Double) 
         }
         val __kiln_e_15 = "close"
         val __kiln_e_16 = (__kiln_prop_label() ?: "")
-        Box(modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }.kilnButton(id = __kiln_e_15, title = __kiln_e_16, onClick = kilnFn_6@{
+        Box(modifier = Modifier.kilnButton(id = __kiln_e_15, title = __kiln_e_16, onClick = kilnFn_6@{
     setBranch(0.0)
     kilnUi_flush()
 }), contentAlignment = Alignment.TopStart) {
@@ -138,7 +136,7 @@ internal fun Ui_Trace(label: () -> String? = { null }, record: (String, Double) 
         log("finished", 0.0)
     }
 })
-        Box(modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }.kilnButton(id = __kiln_e_17, title = __kiln_e_18, onClick = __kiln_async_19), contentAlignment = Alignment.TopStart) {
+        Box(modifier = Modifier.kilnButton(id = __kiln_e_17, title = __kiln_e_18, onClick = __kiln_async_19), contentAlignment = Alignment.TopStart) {
             BasicText(text = __kiln_e_18, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false), softWrap = false, maxLines = 1)
         }
         KilnScope {
@@ -149,7 +147,6 @@ internal fun Ui_Trace(label: () -> String? = { null }, record: (String, Double) 
                     kiln.generated.m_screens.m_Trace_2e_tsx.Ui_TraceBranch(
                         record = __kiln_prop_record(),
                         value = { key },
-                        modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) },
                     )
                 }
             }
@@ -163,7 +160,7 @@ internal fun Ui_Trace(label: () -> String? = { null }, record: (String, Double) 
                 kiln.generated.m_screens.m_Trace_2e_tsx.Ui_TraceRow(
                     keyValue = { item() },
                     record = log,
-                    modifier = Modifier.flex { shrink(0f); basis((80.0).dp); alignSelf(FlexAlignSelf.Start) },
+                    modifier = Modifier.kilnFlexItem(__kiln_item_3),
                 )
             }
         }
@@ -199,14 +196,15 @@ internal fun Ui_TraceRow(keyValue: () -> Double, record: (String, Double) -> Uni
     val clicks: () -> Double = __kiln_destr_5.first
     val setClicks: (Any?) -> Unit = __kiln_destr_5.second
     val __kiln_e_25 = kilnToString(__kiln_prop_keyValue())
-    FlexBox(modifier = modifier.width((80.0).dp).height((40.0).dp).kilnButton(id = __kiln_e_25, onClick = kilnFn_9@{
+    KilnFlex(modifier = modifier.width((80.0).dp).height((40.0).dp).kilnButton(id = __kiln_e_25, onClick = kilnFn_9@{
     setClicks({ value: Double -> (value + 1.0) })
     kilnUi_flush()
     log("row", clicks())
-}), config = __kiln_flexCfg_1) {
-        BasicText(text = kilnTextValue(__kiln_prop_keyValue()), modifier = Modifier.flex { basis(FlexBasis.Auto); alignSelf(FlexAlignSelf.Stretch) }, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
+}), style = __kiln_flexStyle_1) {
+        BasicText(text = kilnTextValue(__kiln_prop_keyValue()), modifier = Modifier, style = kilnMergeTextStyle(__kiln_text_2, explicitColor = false, explicitSize = false))
     }
 }
 
-private val __kiln_flexCfg_1 = FlexBoxConfig { direction(ComposeFlexDirection.Row); alignItems(FlexAlignItems.Stretch) }
+private val __kiln_flexStyle_1 = KilnFlexStyle()
 private val __kiln_text_2 = TextStyle(fontSize = 16.sp, fontWeight = FontWeight(400), platformStyle = KilnDefaultPlatformTextStyle)
+private val __kiln_item_3 = KilnFlexItem(shrink = 0.0, basis = 80.0, width = 80.0, height = 40.0)

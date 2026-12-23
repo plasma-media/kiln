@@ -22,7 +22,6 @@ function compile(context: TestContext, edit: { tsx?: [string, string][]; css?: s
   }
   writeFileSync(join(root, "src/screens/Cover.tsx"), tsx);
   writeFileSync(join(root, "src/screens/Cover.module.css"), styles + (edit.css ?? ""));
-  delete process.env.KILN_FLEX_CONTAINER;
   const out = join(root, "out");
   const result = build({ config: join(root, "kiln.config.json"), target: "compose", out });
   assert.deepEqual(result.diagnostics.filter(d => d.level === "error"), []);

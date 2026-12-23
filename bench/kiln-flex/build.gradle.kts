@@ -1,19 +1,16 @@
-// KILN-12: one settings screen, built once per value of KILN_FLEX_CONTAINER.
+// KILN-12: one settings screen with wrapping flex rows in a lazy list, a layout cost stand.
 plugins {
     id("com.android.application") version "9.5.1"
     id("org.jetbrains.kotlin.plugin.compose") version "2.4.21"
     id("app.kiln.android")
 }
 
-val container = providers.environmentVariable("KILN_FLEX_CONTAINER").orElse("flexbox").get()
-
 android {
     namespace = "app.kiln.bench.flex"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
 
     defaultConfig {
-        // Both builds stay installed side by side.
-        applicationId = "app.kiln.bench.flex.${container.replace("-", "")}"
+        applicationId = "app.kiln.bench.flex"
         minSdk = 28
         targetSdk = 37
         versionCode = 1

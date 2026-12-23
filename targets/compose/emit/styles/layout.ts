@@ -21,17 +21,7 @@ import {
   type ResolvedElementStyle,
 } from "./styles.ts";
 
-export type ContainerKind = "box" | "row" | "column" | "flexbox";
-
-/**
- * KILN-12 comparison switch for the container of the `flexbox` branch: stock `FlexBox` (default) or
- * `KilnFlex`. `kiln-margins` also gives `KilnFlex` the rows and columns with negative margins.
- */
-export function kilnFlexContainer(): "flexbox" | "kiln" | "kiln-margins" {
-  const value = process.env.KILN_FLEX_CONTAINER || "flexbox";
-  if (value === "flexbox" || value === "kiln" || value === "kiln-margins") return value;
-  throw new Error("KILN_FLEX_CONTAINER must be flexbox, kiln or kiln-margins");
-}
+export type ContainerKind = "box" | "row" | "column" | "flex";
 
 export type SymbolicAxis =
   | { kind: "fixed"; dp: number }
@@ -66,6 +56,8 @@ export interface ParentLayoutContext {
   parentPad: [number, number, number, number];
   /** True for the single growing child with max-main in a Rule A Row/Column. */
   singleFlexMax: boolean;
+  /** The first item of a container which reports its CSS baseline: its baseline is that one. */
+  baselineSource?: boolean;
   /** The children statically fit the main size, so none of them shrinks. */
   mainFits?: boolean;
 }
@@ -219,7 +211,7 @@ export function classifySymbolicMainAxis(
 
     // Stretched from parent flex container with statically known cross dimension (never for position:absolute or Box!)
     const effectiveAlign = s.alignSelf === "auto" ? parentCtx.alignItems : s.alignSelf;
-    const isParentFlex = parentCtx.kind === "row" || parentCtx.kind === "column" || parentCtx.kind === "flexbox";
+    const isParentFlex = parentCtx.kind === "row" || parentCtx.kind === "column" || parentCtx.kind === "flex";
     if (definiteOuter === null && isParentFlex && s.position !== "absolute") {
       if (isRow && !parentCtx.isRow && effectiveAlign === "stretch" && parentCtx.staticW !== null) {
         const mL = resolveStaticLength(s.margin[3], parentCtx.staticW) ?? 0;
@@ -278,7 +270,7 @@ export function classifySymbolicMainAxis(
 }
 
 /**
- * Exact symbolic Rule A/B/C container picker for the real Compose compiler.
+ * Picks `Row`/`Column`/`Box` where the result is provably equal to CSS, else `KilnFlex`.
  * Never assumes unknown runtime dimensions; checks every reachable variant combination.
  */
 export function pickStockContainer(
@@ -295,7 +287,7 @@ export function pickStockContainer(
   // Direction must be consistent across all variants to pick Row/Column
   const dirs = new Set(containerVariants.map(v => v.direction));
   if (dirs.size > 1) {
-    return { kind: "flexbox", reason: "dynamic-direction", singleFlexMaxIndex: null };
+    return { kind: "flex", reason: "dynamic-direction", singleFlexMaxIndex: null };
   }
   const isRow = containerVariants[0].direction === "row";
   const ruleAKind: ContainerKind = isRow ? "row" : "column";
@@ -304,23 +296,23 @@ export function pickStockContainer(
   for (const s of containerVariants) {
     const mainGap = isRow ? s.columnGap : s.rowGap;
 
-    // 1. flex-wrap: wrap -> FlexBox
-    if (s.wrap) return { kind: "flexbox", reason: "wrap", singleFlexMaxIndex: null };
+    // 1. flex-wrap: wrap -> KilnFlex
+    if (s.wrap) return { kind: "flex", reason: "wrap", singleFlexMaxIndex: null };
 
-    // 2. gap > 0 + space-between/around/evenly -> FlexBox
+    // 2. gap > 0 + space-between/around/evenly -> KilnFlex
     if (mainGap > 0 && (s.justifyContent === "space-between" || s.justifyContent === "space-around" || s.justifyContent === "space-evenly")) {
-      return { kind: "flexbox", reason: "gap+space-justify", singleFlexMaxIndex: null };
+      return { kind: "flex", reason: "gap+space-justify", singleFlexMaxIndex: null };
     }
 
-    // 3. auto main margins + gap > 0 -> FlexBox
+    // 3. auto main margins + gap > 0 -> KilnFlex
     const hasMainAuto = flowChildren.some(ch => ch.variants.some(cv =>
       isRow ? (cv.margin[3] === null || cv.margin[1] === null) : (cv.margin[0] === null || cv.margin[2] === null),
     ));
     if (hasMainAuto && mainGap > 0) {
-      return { kind: "flexbox", reason: "auto-margin+gap", singleFlexMaxIndex: null };
+      return { kind: "flex", reason: "auto-margin+gap", singleFlexMaxIndex: null };
     }
 
-    // 4. Cross-axis stretch on auto-cross child when container cross size is indefinite -> FlexBox
+    // 4. Cross-axis stretch on auto-cross child when container cross size is indefinite -> KilnFlex
     if (!hasDefiniteCross) {
       const hasIndefStretch = flowChildren.some(ch => ch.variants.some(cv => {
         const align = cv.alignSelf === "auto" ? s.alignItems : cv.alignSelf;
@@ -328,14 +320,14 @@ export function pickStockContainer(
         return align === "stretch" && crossAuto && cv.aspectRatio === null;
       }));
       if (hasIndefStretch) {
-        return { kind: "flexbox", reason: "indefinite-cross-stretch", singleFlexMaxIndex: null };
+        return { kind: "flex", reason: "indefinite-cross-stretch", singleFlexMaxIndex: null };
       }
     }
 
-    // 5. Baseline with non-text child -> FlexBox
+    // 5. Baseline with non-text child -> KilnFlex
     const hasBaseline = s.alignItems === "baseline" || flowChildren.some(ch => ch.variants.some(cv => cv.alignSelf === "baseline"));
     if (hasBaseline && flowChildren.some(ch => !ch.isText)) {
-      return { kind: "flexbox", reason: "non-text-baseline", singleFlexMaxIndex: null };
+      return { kind: "flex", reason: "non-text-baseline", singleFlexMaxIndex: null };
     }
   }
 
@@ -348,12 +340,12 @@ export function pickStockContainer(
     if (!anyGrow) {
       return { kind: ruleAKind, reason: "A:unbounded-indefinite-no-grow", singleFlexMaxIndex: null };
     }
-    return { kind: "flexbox", reason: "indefinite-main+grow", singleFlexMaxIndex: null };
+    return { kind: "flex", reason: "indefinite-main+grow", singleFlexMaxIndex: null };
   }
 
-  // Dynamic child count (<For> / slot) inside bounded or fixed container -> FlexBox
+  // Dynamic child count (<For> / slot) inside bounded or fixed container -> KilnFlex
   if (flowChildren.some(ch => ch.isDynamicCount)) {
-    return { kind: "flexbox", reason: "dynamic-count-in-bounded", singleFlexMaxIndex: null };
+    return { kind: "flex", reason: "dynamic-count-in-bounded", singleFlexMaxIndex: null };
   }
 
   // Analyze growing vs non-growing children (must be consistent across variants)
@@ -364,7 +356,7 @@ export function pickStockContainer(
     const grows = ch.variants.map(v => v.grow > 0);
     if (grows.every(Boolean)) growingIndices.push(i);
     else if (grows.every(g => !g)) nonGrowingIndices.push(i);
-    else return { kind: "flexbox", reason: "dynamic-grow-variant", singleFlexMaxIndex: null };
+    else return { kind: "flex", reason: "dynamic-grow-variant", singleFlexMaxIndex: null };
   }
 
   // 7a: sum(grow) >= 1.0 when any child grows
@@ -372,7 +364,7 @@ export function pickStockContainer(
     const minTotalGrow = growingIndices.reduce((acc, idx) =>
       acc + Math.min(...flowChildren[idx].variants.map(v => v.grow)), 0);
     if (minTotalGrow < 1 - 1e-6) {
-      return { kind: "flexbox", reason: "grow-sum<1", singleFlexMaxIndex: null };
+      return { kind: "flex", reason: "grow-sum<1", singleFlexMaxIndex: null };
     }
   }
 
@@ -380,7 +372,7 @@ export function pickStockContainer(
   for (const idx of growingIndices) {
     for (const v of flowChildren[idx].variants) {
       if (!isLengthZero(v.basis)) {
-        return { kind: "flexbox", reason: "grow+nonzero-basis", singleFlexMaxIndex: null };
+        return { kind: "flex", reason: "grow+nonzero-basis", singleFlexMaxIndex: null };
       }
     }
   }
@@ -404,7 +396,7 @@ export function pickStockContainer(
         return (mn === null || isLengthZero(mn)) && mx !== null;
       });
     if (!ok) {
-      return { kind: "flexbox", reason: "multi-grow+min/max", singleFlexMaxIndex: null };
+      return { kind: "flex", reason: "multi-grow+min/max", singleFlexMaxIndex: null };
     }
     singleFlexMaxIndex = growingIndices[0];
   }
@@ -424,7 +416,7 @@ export function pickStockContainer(
         } else {
           allFixedKnown = false;
           if (cv.shrink > 0) {
-            return { kind: "flexbox", reason: "unknown-size+shrink>0", singleFlexMaxIndex: null };
+            return { kind: "flex", reason: "unknown-size+shrink>0", singleFlexMaxIndex: null };
           }
         }
       }
@@ -436,13 +428,13 @@ export function pickStockContainer(
       const anyShrink = nonGrowingIndices.some(idx => flowChildren[idx].variants.some(v => v.shrink > 0));
       const anyCenterEnd = containerVariants.some(v => v.justifyContent === "center" || v.justifyContent === "end" || v.justifyContent === "flex-end");
       const why = anyShrink ? "overflow+shrink" : anyCenterEnd ? "overflow+center/end" : "overflow+no-clamp";
-      return { kind: "flexbox", reason: why, singleFlexMaxIndex: null };
+      return { kind: "flex", reason: why, singleFlexMaxIndex: null };
     }
     if (!allFixedKnown) {
       const anyCenterEnd = containerVariants.some(v => v.justifyContent === "center" || v.justifyContent === "end" || v.justifyContent === "flex-end");
       const anyOverflowClip = containerVariants.some(v => v.overflowHidden);
       if (anyCenterEnd || anyOverflowClip) {
-        return { kind: "flexbox", reason: "unknown-overflow", singleFlexMaxIndex: null };
+        return { kind: "flex", reason: "unknown-overflow", singleFlexMaxIndex: null };
       }
     }
 
@@ -484,11 +476,11 @@ export function pickStockContainer(
     }
   }
 
-  return { kind: "flexbox", reason: "bounded-unknown-may-shrink", singleFlexMaxIndex: null };
+  return { kind: "flex", reason: "bounded-unknown-may-shrink", singleFlexMaxIndex: null };
 }
 
 // =========================================================================
-// Stock Compose Expression Emitters
+// Compose Expression Emitters
 // =========================================================================
 
 export function ktRowArrangement(justify: string, gap: number | string): string {
@@ -533,63 +525,6 @@ export function ktColumnArrangement(justify: string, gap: number | string): stri
     case "space-evenly": return "Arrangement.SpaceEvenly";
     default: return "Arrangement.Top";
   }
-}
-
-export function ktFlexJustify(j: string): string {
-  switch (j) {
-    case "end":
-    case "flex-end": return "FlexJustifyContent.End";
-    case "center": return "FlexJustifyContent.Center";
-    case "space-between": return "FlexJustifyContent.SpaceBetween";
-    case "space-around": return "FlexJustifyContent.SpaceAround";
-    case "space-evenly": return "FlexJustifyContent.SpaceEvenly";
-    default: return "FlexJustifyContent.Start";
-  }
-}
-
-export function ktFlexAlignItems(a: string): string {
-  switch (a) {
-    case "end":
-    case "flex-end": return "FlexAlignItems.End";
-    case "center": return "FlexAlignItems.Center";
-    case "stretch": return "FlexAlignItems.Stretch";
-    default: return "FlexAlignItems.Start";
-  }
-}
-
-export function ktFlexAlignContent(a: string): string {
-  switch (a) {
-    case "end":
-    case "flex-end": return "FlexAlignContent.End";
-    case "center": return "FlexAlignContent.Center";
-    case "stretch": return "FlexAlignContent.Stretch";
-    case "space-between": return "FlexAlignContent.SpaceBetween";
-    case "space-around": return "FlexAlignContent.SpaceAround";
-    default: return "FlexAlignContent.Start";
-  }
-}
-
-export function ktFlexBoxConfigExpr(s: ResolvedElementStyle, hasMainAutoMargin: boolean): string {
-  const lines: string[] = [];
-  lines.push(`direction(${s.direction === "row" ? "ComposeFlexDirection.Row" : "ComposeFlexDirection.Column"})`);
-  if (s.wrap) lines.push("wrap(FlexWrap.Wrap)");
-  const effJustify = hasMainAutoMargin ? "start" : s.justifyContent;
-  if (effJustify !== "start") lines.push(`justifyContent(${ktFlexJustify(effJustify)})`);
-  if (s.alignItems === "baseline") {
-    lines.push("alignItems(FirstBaseline)");
-  } else if (s.alignItems !== "start") {
-    lines.push(`alignItems(${ktFlexAlignItems(s.alignItems)})`);
-  }
-  if (s.wrap && s.alignContent !== "start") {
-    lines.push(`alignContent(${ktFlexAlignContent(s.alignContent)})`);
-  }
-  const rowGap = s.dyn?.["row-gap"];
-  const columnGap = s.dyn?.["column-gap"];
-  if (rowGap) lines.push(`rowGap((${rowGap}).dp)`);
-  else if (s.rowGap !== 0) lines.push(`rowGap(${ktDp(s.rowGap)})`);
-  if (columnGap) lines.push(`columnGap((${columnGap}).dp)`);
-  else if (s.columnGap !== 0) lines.push(`columnGap(${ktDp(s.columnGap)})`);
-  return `FlexBoxConfig { ${lines.join("; ")} }`;
 }
 
 export function ktKilnFlexStyleExpr(s: ResolvedElementStyle, reportsBaseline = false): string {
