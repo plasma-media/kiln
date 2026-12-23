@@ -184,6 +184,16 @@ val generateCompiledScrollTestSources = tasks.register<GenerateContracts>("gener
         compiledScrollOutput.get().asFile)
 }
 
+val compiledPlatformOutput = layout.buildDirectory.dir("generated/compiled-platform-tests")
+val generateCompiledPlatformTestSources = tasks.register<GenerateContracts>("generateCompiledPlatformTestSources") {
+    inputs.file(layout.projectDirectory.file("../../../../conformance/scripts/generate-compiled-platform.mjs"))
+    inputs.file(layout.projectDirectory.file("../../../../conformance/scripts/platform-screens.mjs"))
+    inputs.files(compilerSources)
+    destination.set(compiledPlatformOutput)
+    commandLine("node", layout.projectDirectory.file("../../../../conformance/scripts/generate-compiled-platform.mjs").asFile,
+        compiledPlatformOutput.get().asFile)
+}
+
 val homeFixture = layout.projectDirectory.dir("../../../../bench/ui-proto/kiln-home")
 val homeOutput = layout.buildDirectory.dir("generated/home-tests")
 val generateHomeTestSources = tasks.register<GenerateContracts>("generateHomeTestSources") {
@@ -215,5 +225,6 @@ androidComponents.onVariants { variant ->
         kt.addGeneratedSourceDirectory(generateHomeTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledVariantsTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledScrollTestSources, GenerateContracts::destination)
+        kt.addGeneratedSourceDirectory(generateCompiledPlatformTestSources, GenerateContracts::destination)
     }
 }

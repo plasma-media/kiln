@@ -214,7 +214,7 @@ export function checkTarget(target: KilnTarget, source: TargetInput, platform: s
   const input = foldPlatform(source, platform);
   const usage = collectUsage(input);
   // Сами вызовы `usePlatform()` свёртка убирает: возможность берётся из исходного проекта.
-  const platformSite = input === source ? undefined : collectUsage(source).capabilities.get("usePlatform");
+  const platformSite = input.views === source.views ? undefined : collectUsage(source).capabilities.get("usePlatform");
   if (platformSite) usage.capabilities.set("usePlatform", platformSite);
   const out: Diagnostic[] = [];
   const issue = (what: string, site: UsageSite, text: string) => out.push({

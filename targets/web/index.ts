@@ -46,7 +46,7 @@ export const dom: KilnTarget = {
       imports.push('import "./styles.css";');
     }
     const entries: string[] = [];
-    for (const view of input.views) emitDomUi(view, input.css, outputs);
+    for (const view of input.views) emitDomUi(view, input.css, outputs, input.platform);
     for (const module of input.ir.modules) {
       for (const component of module.components) {
         const compiled = input.views.find(view => view.file === module.file)?.components.find(item => item.name === component.name);

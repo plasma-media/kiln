@@ -19,3 +19,5 @@ bench/ui-proto/results/
 __pycache__/
 fixtures/web-app/.scroll-generated/
 conformance/.scroll-generated/
+fixtures/web-app/.kiln-platform-*/
+conformance/.kiln-platform-*/
