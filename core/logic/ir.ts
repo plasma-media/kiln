@@ -73,6 +73,8 @@ export interface CloneShapes {
   unions: Record<string, { variants: LogicType[] }>;
 }
 
+export type ObjectPart = { kind: "field"; name: string; value: LogicExpr } | { kind: "spread"; value: LogicExpr };
+
 export type LogicType =
   | { kind: "number" }
   | { kind: "int" }
@@ -371,8 +373,8 @@ export type LogicExpr =
       recordId: string;
       recordName: string;
       typeArgs: LogicType[];
-      spread?: LogicExpr;
-      fields: { name: string; value: LogicExpr }[];
+      /** Spread-ы и поля в порядке записи: вычисляются слева направо, поздний источник побеждает. */
+      parts: ObjectPart[];
       type: LogicType;
       span: Span;
     }

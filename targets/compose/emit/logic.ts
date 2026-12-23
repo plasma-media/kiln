@@ -1,5 +1,6 @@
 import type { Span } from "@plasma-media/kiln-core/ir";
 import type {
+  ObjectPart,
   LogicExpr,
   LogicFunctionDecl,
   LogicModule,
@@ -296,6 +297,50 @@ export function emitKotlinModule(
     return `run { ${[...declared, ...defined, copy(root, vExpr)].join("; ")} }`;
   }
 
+  /** Последовательная запись в словарь: повторный ключ остаётся на месте, как в JS. */
+  function emitDictParts(valueType: string, parts: ObjectPart[], ctx: EmitCtx): string {
+    const out = `__dict${++tempCounter}`;
+    const steps = parts.map(p => {
+      const value = emitExpr(p.value, { ...ctx, directAwait: false });
+      if (p.kind === "field") return `${out}[${escapeString(p.name)}] = ${value}`;
+      return p.value.type.kind === "nullable" ? `${value}?.let { ${out}.putAll(it) }` : `${out}.putAll(${value})`;
+    });
+    return `run { val ${out} = LinkedHashMap<String, ${valueType}>(); ${steps.join("; ")}; ${out} }`;
+  }
+
+  /** Запись из нескольких источников: каждая часть — в переменную по порядку, поле берёт последний источник. */
+  function emitRecordParts(e: Extract<LogicExpr, { kind: "objectLiteral" }>, ctx: EmitCtx): string {
+    const rec = recordById.get(e.recordId);
+    const temps = e.parts.map(part => {
+      const name = `__part${++tempCounter}`;
+      const rendered = emitExpr(part.value, { ...ctx, directAwait: false });
+      const value = part.kind === "field"
+        ? coerce(part.value, rec?.fields.find(f => f.name === part.name)?.type, rendered, ctx)
+        : rendered;
+      return { part, name, declaration: `val ${name} = ${value}` };
+    });
+    const args: string[] = [];
+    for (const field of rec?.fields ?? []) {
+      let current: string | undefined;
+      for (const { part, name } of temps) {
+        if (part.kind === "field") {
+          if (part.name === field.name) current = name;
+          continue;
+        }
+        const nullable = part.value.type.kind === "nullable";
+        const source = part.value.type.kind === "nullable" ? part.value.type.inner : part.value.type;
+        if (source.kind !== "record") continue;
+        const own = (recordById.get(source.id)?.fields ?? source.fields).find(f => f.name === field.name);
+        if (!own) continue;
+        const read = `${name}${nullable ? "?." : "."}${ktIdent(field.name)}`;
+        current = current !== undefined && (nullable || own.optional) ? `(${read} ?: ${current})` : read;
+      }
+      if (current !== undefined) args.push(`${ktIdent(field.name)} = ${current}`);
+      else if (rec?.discriminantField !== field.name) args.push(`${ktIdent(field.name)} = null`);
+    }
+    return `run { ${temps.map(t => t.declaration).join("; ")}; ${ktIdent(rec?.name ?? e.recordName)}(${args.join(", ")}) }`;
+  }
+
   for (const sc of mod.scopes) {
     for (const symId of sc.captures) capturedSymbols.add(symId);
   }
@@ -505,8 +550,7 @@ export function emitKotlinModule(
           walkExpr(e.index, false);
           break;
         case "objectLiteral":
-          if (e.spread) walkExpr(e.spread, false);
-          e.fields.forEach(f => walkExpr(f.value, false));
+          e.parts.forEach(p => walkExpr(p.value, false));
           break;
         case "arrayLiteral":
           e.elements.forEach(el => walkExpr(el.value, false));
@@ -744,7 +788,7 @@ export function emitKotlinModule(
     "Promise.all": true, "Promise.race": true, "Promise.allSettled": true,
     "Array.from": true,
     "JSON.stringify": true,
-    "Object.keys": true, "Object.values": true, "Object.entries": true, "Object.fromEntries": true,
+    "Object.assign": true, "Object.keys": true, "Object.values": true, "Object.entries": true, "Object.fromEntries": true,
     "Number.parseInt": true, "Number.parseFloat": true, "Number.isNaN": true, "Number.isFinite": true, "Number.isInteger": true,
     "Math.floor": true, "Math.ceil": true, "Math.round": true, "Math.abs": true, "Math.trunc": true, "Math.sign": true,
     "Math.sqrt": true, "Math.log": true, "Math.exp": true, "Math.clz32": true, "Math.pow": true, "Math.min": true, "Math.max": true,
@@ -1524,34 +1568,45 @@ export function emitKotlinModule(
       }
       case "objectLiteral": {
         const objType = e.type.kind === "nullable" ? e.type.inner : e.type;
+        const fields = e.parts.flatMap(p => p.kind === "field" ? [p] : []);
+        const spreads = e.parts.flatMap(p => p.kind === "spread" ? [p.value] : []);
+        // Один ведущий spread — прежний короткий вывод; всё остальное — по частям слева направо.
+        const spread = spreads.length === 1 && e.parts[0].kind === "spread" && spreads[0].type.kind !== "nullable"
+          ? spreads[0]
+          : undefined;
+        const general = spreads.length > 0 && !spread;
         if (objType.kind === "dict") {
           const valTy = emitType(objType.value);
-          if (e.spread) {
-            const base = emitExpr(e.spread, { ...ctx, directAwait: false });
-            const puts = e.fields.map(f => `put(${escapeString(f.name)}, ${emitExpr(f.value, { ...ctx, directAwait: false })})`);
+          if (general) return emitDictParts(valTy, e.parts, ctx);
+          if (spread) {
+            const base = emitExpr(spread, { ...ctx, directAwait: false });
+            const puts = fields.map(f => `put(${escapeString(f.name)}, ${emitExpr(f.value, { ...ctx, directAwait: false })})`);
             return `LinkedHashMap<String, ${valTy}>(${base}).apply { ${puts.join("; ")} }`;
           }
-          if (e.fields.length === 0) return `LinkedHashMap<String, ${valTy}>()`;
-          const pairs = e.fields.map(f => `${escapeString(f.name)} to ${emitExpr(f.value, { ...ctx, directAwait: false })}`);
+          if (fields.length === 0) return `LinkedHashMap<String, ${valTy}>()`;
+          const pairs = fields.map(f => `${escapeString(f.name)} to ${emitExpr(f.value, { ...ctx, directAwait: false })}`);
           return `linkedMapOf<String, ${valTy}>(${pairs.join(", ")})`;
         }
         const rec = recordById.get(e.recordId);
-        if (e.spread) {
+        const sameRecord = spread && (spread.type.kind !== "record" || objType.kind !== "record" || spread.type.id === objType.id);
+        // Конструктор другой записи читает значения в порядке полей: годится только для одного значения.
+        if (general || (spread && !sameRecord && fields.length > 1)) return emitRecordParts(e, ctx);
+        if (spread) {
           const resultType = e.type.kind === "nullable" ? e.type.inner : e.type;
-          const baseType = e.spread.type.kind === "nullable" ? e.spread.type.inner : e.spread.type;
+          const baseType = spread.type.kind === "nullable" ? spread.type.inner : spread.type;
           const differentRecord =
             baseType.kind === "record" && resultType.kind === "record" && baseType.id !== resultType.id;
           if (!differentRecord) {
             // Тот же тип записи — прежний путь copy.
-            const base = emitExpr(e.spread, { ...ctx, directAwait: false });
-            const overrides = e.fields.map(f => `${ktIdent(f.name)} = ${emitExpr(f.value, { ...ctx, directAwait: false })}`);
+            const base = emitExpr(spread, { ...ctx, directAwait: false });
+            const overrides = fields.map(f => `${ktIdent(f.name)} = ${emitExpr(f.value, { ...ctx, directAwait: false })}`);
             return `${base}.copy(${overrides.join(", ")})`;
           }
           // KILN-19a/4: тип результата — другая запись; строим конструктор результата
           // по полям, источник вычисляем один раз (до чтения полей).
           const srcTmp = `__spread${++tempCounter}`;
-          const src = emitExpr(e.spread, { ...ctx, directAwait: false });
-          const overrideMap = new Map(e.fields.map(f => [f.name, emitExpr(f.value, { ...ctx, directAwait: false })]));
+          const src = emitExpr(spread, { ...ctx, directAwait: false });
+          const overrideMap = new Map(fields.map(f => [f.name, emitExpr(f.value, { ...ctx, directAwait: false })]));
           // KILN-19a: поле не в литерале — сохраняем значение из источника, если источник его
           // имеет; null ставится только если поля нет ни в источнике, ни в литерале.
           const srcRec = baseType.kind === "record" ? recordById.get(baseType.id) : undefined;
@@ -1565,7 +1620,7 @@ export function emitKotlinModule(
           }
           return `run { val ${srcTmp} = ${src}; ${ktIdent(e.recordName)}(${args.join(", ")}) }`;
         }
-        const fieldMap = new Map(e.fields.map(f => {
+        const fieldMap = new Map(fields.map(f => {
           const rendered = emitExpr(f.value, { ...ctx, directAwait: false });
           return [f.name, coerce(f.value, rec?.fields.find(r => r.name === f.name)?.type, rendered, ctx)];
         }));
@@ -1578,7 +1633,7 @@ export function emitKotlinModule(
             });
           return `${ktIdent(rec.name)}(${args.join(", ")})`;
         }
-        const args = e.fields.map(f => `${ktIdent(f.name)} = ${emitExpr(f.value, { ...ctx, directAwait: false })}`);
+        const args = fields.map(f => `${ktIdent(f.name)} = ${emitExpr(f.value, { ...ctx, directAwait: false })}`);
         return `${ktIdent(e.recordName)}(${args.join(", ")})`;
       }
       case "arrayLiteral": {

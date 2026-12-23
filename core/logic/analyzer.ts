@@ -33,6 +33,7 @@ import {
   type LogicUnionDecl,
   cloneKey,
   type CloneShapes,
+  type ObjectPart,
   type RecordField,
   type TypeParam,
 } from "./ir.ts";
@@ -730,6 +731,156 @@ function analyzeSingleModule(
     };
   }
 
+  /** Общий узел для `{ …a, x }` и `Object.assign({ x }, a)`: `sources` — аргументы после литерала. */
+  function lowerObjectParts(literal: ast.ObjectLiteralExpression, sources: ast.Expression[], expr: ast.Expression): LogicExpr {
+      for (const prop of literal.properties) {
+        if (ast.isGetAccessorDeclaration(prop) || ast.isSetAccessorDeclaration(prop)) {
+          report("KLOG0003", prop, "Getters and setters are not supported in the Kiln logic profile.");
+        } else if (ast.isMethodDeclaration(prop)) {
+          report("KLOG0014", prop, "Construct object method shorthand is not supported in the Kiln logic profile.");
+        } else if (ast.isPropertyAssignment(prop) && ast.isComputedPropertyName(prop.name)) {
+          report("KLOG0014", prop.name, "Construct computed property key is not supported in the Kiln logic profile.");
+        }
+      }
+
+      // Resolve contextual type first (e.g. a named record or discriminated union variant)
+      const contextual = checker.getContextualType(expr);
+      const exprType = checker.getTypeAtLocation(expr);
+      const spreadNodes = [
+        ...literal.properties.filter(ast.isSpreadAssignment).map(p => p.expression),
+        ...sources,
+      ];
+      // `Object.assign` без контекстного типа: пересечение `{} & Record` записью не описать.
+      const dictSource = !contextual && sources.length
+        ? sources.map(s => unwrapNullable(resolveType(checker.getTypeAtLocation(s), s))).find(t => t.kind === "dict")
+        : undefined;
+      let resolved = dictSource ?? resolveType(contextual ?? exprType, expr);
+
+      // If contextual type is a union, find the matching variant by discriminant literal
+      let recordId = "";
+      let recordName = "";
+      let typeArgs: LogicType[] = [];
+
+      const nonNullResolved = unwrapNullable(resolved);
+      if (nonNullResolved.kind === "union") {
+        const unionDecl = unionById.get(nonNullResolved.id);
+        if (unionDecl) {
+          const discProp = literal.properties.find(
+            p => (ast.isPropertyAssignment(p) || ast.isShorthandPropertyAssignment(p)) && p.name.getText(source) === unionDecl.discriminant,
+          );
+          if (discProp && ast.isPropertyAssignment(discProp)) {
+            const initExpr = lowerExpr(discProp.initializer);
+            const litVal =
+              initExpr.kind === "stringLiteral"
+                ? initExpr.value
+                : initExpr.kind === "numberLiteral"
+                  ? initExpr.value
+                  : initExpr.kind === "booleanLiteral"
+                    ? initExpr.value
+                    : undefined;
+            const variant = litVal !== undefined ? unionDecl.variants.find(v => v.tagValue === litVal) : undefined;
+            if (variant) {
+              recordId = variant.recordId;
+              recordName = variant.recordName;
+              typeArgs = nonNullResolved.typeArgs;
+            }
+          }
+        }
+      } else if (nonNullResolved.kind === "record") {
+        recordId = nonNullResolved.id;
+        recordName = nonNullResolved.name;
+        typeArgs = nonNullResolved.typeArgs;
+      } else if (nonNullResolved.kind === "dict") {
+        recordId = "__dict__";
+        recordName = "__dict__";
+      }
+
+      if (!recordId) {
+        const rec = registerRecord(exprType, expr);
+        recordId = rec.id;
+        recordName = rec.name;
+        resolved = { kind: "record", id: rec.id, name: rec.name, typeArgs: [], fields: rec.fields };
+      }
+
+      const parts: ObjectPart[] = [];
+      const origins: ast.Expression[] = [];
+      const addSpread = (source: ast.Expression): void => {
+        parts.push({ kind: "spread", value: lowerExpr(source) });
+        origins.push(source);
+      };
+      const addField = (name: string, initializer: ast.Expression): void => {
+        const value = lowerExpr(initializer);
+        const prop = contextual && KILN_QUERY_RECORDS.has(recordId) ? contextual.getProperty(name) : undefined;
+        const expected = prop ? resolveType(checker.getTypeOfSymbolAtLocation(prop, initializer), initializer) : undefined;
+        parts.push({ kind: "field", name, value: expected ? adaptQueryCallback(value, expected) : value });
+      };
+      for (const prop of literal.properties) {
+        if (ast.isSpreadAssignment(prop)) {
+          addSpread(prop.expression);
+        } else if (ast.isPropertyAssignment(prop) && (ast.isIdentifier(prop.name) || ast.isStringLiteral(prop.name))) {
+          addField(prop.name.text, prop.initializer);
+        } else if (ast.isShorthandPropertyAssignment(prop) && ast.isIdentifier(prop.name)) {
+          addField(prop.name.text, prop.name);
+        }
+      }
+      sources.forEach(addSpread);
+      if (spreadNodes.length > 1 || (spreadNodes.length === 1 && parts[0].kind !== "spread")) {
+        checkSpreadSources(parts, origins, recordId === "__dict__");
+      }
+
+      return {
+        kind: "objectLiteral",
+        recordId,
+        recordName,
+        typeArgs,
+        parts,
+        type: resolved,
+        span: spanOf(expr),
+      };
+  }
+
+  /** Несколько источников понижаются по полям, поэтому каждый должен быть записью (или словарём). */
+  function checkSpreadSources(parts: ObjectPart[], origins: ast.Expression[], dict: boolean): void {
+    const provided = new Set<string>();
+    let next = 0;
+    for (const part of parts) {
+      if (part.kind === "field") {
+        provided.add(part.name);
+        continue;
+      }
+      const origin = origins[next++];
+      const source = unwrapNullable(part.value.type);
+      if (source.kind !== (dict ? "dict" : "record")) {
+        report("KLOG0014", origin, `Construct spread of type ${source.kind} among several ${dict ? "dictionary" : "record"} sources is not supported.`);
+        continue;
+      }
+      if (dict) continue;
+      const tsType = checker.getTypeAtLocation(origin);
+      const members = tsType.isUnionType() ? tsType.getTypes() : [tsType];
+      for (const member of members.filter(m => !(m.flags & (TypeFlags.Null | TypeFlags.Undefined)))) {
+        for (const prop of checker.getPropertiesOfType(member)) {
+          const propType = checker.getTypeOfSymbolAtLocation(prop, origin);
+          const nullable = (propType.isUnionType() ? propType.getTypes() : [propType]).some(t => t.flags & TypeFlags.Null);
+          const absent = part.value.type.kind === "nullable" || Boolean(prop.flags & SymbolFlags.Optional);
+          if (absent && nullable && provided.has(prop.name)) {
+            report("KLOG0014", origin, `Construct spread of an optional nullable field "${prop.name}" over an earlier value is not supported: absence and null are the same. Hint: write the field explicitly.`);
+          }
+          provided.add(prop.name);
+        }
+      }
+    }
+  }
+
+  function lowerObjectAssign(call: ast.CallExpression): LogicExpr {
+    const failed: LogicExpr = { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(call) };
+    const [target, ...sources] = call.arguments;
+    if (!target || !ast.isObjectLiteralExpression(target) || sources.some(ast.isSpreadElement)) {
+      report("KLOG0023", call, "Built-in Object.assign() is supported only with an object literal first and plain sources. Hint: { ...state, ...patch }.");
+      return failed;
+    }
+    return lowerObjectParts(target, sources, call);
+  }
+
   function asyncFunctionArg(arg: ast.Expression): boolean {
     if ((ast.isArrowFunction(arg) || ast.isFunctionExpression(arg)) &&
         arg.modifiers?.some(m => m.kind === ast.SyntaxKind.AsyncKeyword)) return true;
@@ -1411,7 +1562,7 @@ function analyzeSingleModule(
                   recordId: restRec.id,
                   recordName: restRec.name,
                   typeArgs: restRec.typeArgs,
-                  fields: remainingFields,
+                  parts: remainingFields.map(f => ({ kind: "field" as const, ...f })),
                   type: restType,
                   span: spanOf(el),
                 }
@@ -3261,6 +3412,7 @@ function analyzeSingleModule(
           return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
         }
         if (nsName === "Object" && isGlobalSymbol(nsSym, "Object")) {
+          if (methodName === "assign") return lowerObjectAssign(expr);
           const objMap: Record<string, JsBuiltinId> = {
             keys: "Object.keys",
             values: "Object.values",
@@ -3716,100 +3868,7 @@ function analyzeSingleModule(
       return { kind: "index", object, index, optional, type, span: spanOf(expr) };
     }
 
-    if (ast.isObjectLiteralExpression(expr)) {
-      for (const prop of expr.properties) {
-        if (ast.isGetAccessorDeclaration(prop) || ast.isSetAccessorDeclaration(prop)) {
-          report("KLOG0003", prop, "Getters and setters are not supported in the Kiln logic profile.");
-        } else if (ast.isMethodDeclaration(prop)) {
-          report("KLOG0014", prop, "Construct object method shorthand is not supported in the Kiln logic profile.");
-        } else if (ast.isPropertyAssignment(prop) && ast.isComputedPropertyName(prop.name)) {
-          report("KLOG0014", prop.name, "Construct computed property key is not supported in the Kiln logic profile.");
-        }
-      }
-
-      // Resolve contextual type first (e.g. a named record or discriminated union variant)
-      const contextual = checker.getContextualType(expr);
-      const exprType = checker.getTypeAtLocation(expr);
-      let resolved = resolveType(contextual ?? exprType, expr);
-
-      // If contextual type is a union, find the matching variant by discriminant literal
-      let recordId = "";
-      let recordName = "";
-      let typeArgs: LogicType[] = [];
-
-      const nonNullResolved = unwrapNullable(resolved);
-      if (nonNullResolved.kind === "union") {
-        const unionDecl = unionById.get(nonNullResolved.id);
-        if (unionDecl) {
-          const discProp = expr.properties.find(
-            p => (ast.isPropertyAssignment(p) || ast.isShorthandPropertyAssignment(p)) && p.name.getText(source) === unionDecl.discriminant,
-          );
-          if (discProp && ast.isPropertyAssignment(discProp)) {
-            const initExpr = lowerExpr(discProp.initializer);
-            const litVal =
-              initExpr.kind === "stringLiteral"
-                ? initExpr.value
-                : initExpr.kind === "numberLiteral"
-                  ? initExpr.value
-                  : initExpr.kind === "booleanLiteral"
-                    ? initExpr.value
-                    : undefined;
-            const variant = litVal !== undefined ? unionDecl.variants.find(v => v.tagValue === litVal) : undefined;
-            if (variant) {
-              recordId = variant.recordId;
-              recordName = variant.recordName;
-              typeArgs = nonNullResolved.typeArgs;
-            }
-          }
-        }
-      } else if (nonNullResolved.kind === "record") {
-        recordId = nonNullResolved.id;
-        recordName = nonNullResolved.name;
-        typeArgs = nonNullResolved.typeArgs;
-      } else if (nonNullResolved.kind === "dict") {
-        recordId = "__dict__";
-        recordName = "__dict__";
-      }
-
-      if (!recordId) {
-        const rec = registerRecord(exprType, expr);
-        recordId = rec.id;
-        recordName = rec.name;
-        resolved = { kind: "record", id: rec.id, name: rec.name, typeArgs: [], fields: rec.fields };
-      }
-
-      let spread: LogicExpr | undefined;
-      const fields: { name: string; value: LogicExpr }[] = [];
-      const addField = (name: string, initializer: ast.Expression): void => {
-        const value = lowerExpr(initializer);
-        const prop = contextual && KILN_QUERY_RECORDS.has(recordId) ? contextual.getProperty(name) : undefined;
-        const expected = prop ? resolveType(checker.getTypeOfSymbolAtLocation(prop, initializer), initializer) : undefined;
-        fields.push({ name, value: expected ? adaptQueryCallback(value, expected) : value });
-      };
-      for (const prop of expr.properties) {
-        if (ast.isSpreadAssignment(prop)) {
-          if (spread) {
-            report("KLOG0014", prop, "Construct multiple spreads in one record literal is not supported.");
-          }
-          spread = lowerExpr(prop.expression);
-        } else if (ast.isPropertyAssignment(prop) && (ast.isIdentifier(prop.name) || ast.isStringLiteral(prop.name))) {
-          addField(prop.name.text, prop.initializer);
-        } else if (ast.isShorthandPropertyAssignment(prop) && ast.isIdentifier(prop.name)) {
-          addField(prop.name.text, prop.name);
-        }
-      }
-
-      return {
-        kind: "objectLiteral",
-        recordId,
-        recordName,
-        typeArgs,
-        ...(spread ? { spread } : {}),
-        fields,
-        type: resolved,
-        span: spanOf(expr),
-      };
-    }
+    if (ast.isObjectLiteralExpression(expr)) return lowerObjectParts(expr, [], expr);
 
     if (ast.isSpreadElement(expr)) {
       const inner = lowerExpr(expr.expression);
@@ -3955,8 +4014,7 @@ function analyzeSingleModule(
           walkExpr(e.index);
           break;
         case "objectLiteral":
-          if (e.spread) walkExpr(e.spread);
-          e.fields.forEach(f => walkExpr(f.value));
+          e.parts.forEach(p => walkExpr(p.value));
           break;
         case "arrayLiteral":
           e.elements.forEach(el => walkExpr(el.value));

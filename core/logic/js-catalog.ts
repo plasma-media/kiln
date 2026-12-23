@@ -46,6 +46,8 @@ export const JS_CATALOG = {
   "Array.from": { kind: "static", minArgs: 1, maxArgs: 2, callbackParams: 2 },
   // JSON.stringify(value, ...): сегодня используются только первые аргументы.
   "JSON.stringify": { kind: "static", minArgs: 1, maxArgs: 1 },
+  // Object.assign({ … }, a, b) — то же, что { …, ...a, ...b }.
+  "Object.assign": { kind: "static", minArgs: 1, maxArgs: Infinity },
   "Object.keys": { kind: "static", minArgs: 1, maxArgs: 1 },
   "Object.values": { kind: "static", minArgs: 1, maxArgs: 1 },
   "Object.entries": { kind: "static", minArgs: 1, maxArgs: 1 },

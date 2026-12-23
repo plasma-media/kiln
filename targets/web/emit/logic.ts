@@ -290,7 +290,7 @@ export function emitJsModule(
     "Promise.all": true, "Promise.race": true, "Promise.allSettled": true,
     "Array.from": true,
     "JSON.stringify": true,
-    "Object.keys": true, "Object.values": true, "Object.entries": true, "Object.fromEntries": true,
+    "Object.assign": true, "Object.keys": true, "Object.values": true, "Object.entries": true, "Object.fromEntries": true,
     "Number.parseInt": true, "Number.parseFloat": true, "Number.isNaN": true, "Number.isFinite": true, "Number.isInteger": true,
     "Math.floor": true, "Math.ceil": true, "Math.round": true, "Math.abs": true, "Math.trunc": true, "Math.sign": true,
     "Math.sqrt": true, "Math.log": true, "Math.exp": true, "Math.clz32": true, "Math.pow": true, "Math.min": true, "Math.max": true,
@@ -555,11 +555,9 @@ export function emitJsModule(
         return `${obj}[${idx}]`;
       }
       case "objectLiteral": {
-        const parts: string[] = [];
-        if (e.spread) parts.push(`...${emitExpr(e.spread)}`);
-        for (const f of e.fields) {
-          parts.push(`${JSON.stringify(f.name)}: ${emitExpr(f.value)}`);
-        }
+        const parts = e.parts.map(p => p.kind === "spread"
+          ? `...${emitExpr(p.value)}`
+          : `${JSON.stringify(p.name)}: ${emitExpr(p.value)}`);
         const value = `({ ${parts.join(", ")} })`;
         const option = e.recordId === "KilnQueryOptions" ? "kilnQueryOptions"
           : e.recordId === "KilnInfiniteOptions" ? "kilnInfiniteQueryOptions"

@@ -267,7 +267,7 @@ export function lowerUi(
     const keys = new Set<string | number>();
     for (const { value: item, spread } of each.elements) {
       if (spread) continue;
-      const key = field && item.kind === "objectLiteral" ? item.fields.find(entry => entry.name === field)?.value : item;
+      const key = field && item.kind === "objectLiteral" ? item.parts.findLast(entry => entry.kind === "field" && entry.name === field)?.value : item;
       if (key?.kind !== "stringLiteral" && key?.kind !== "numberLiteral") continue;
       if (keys.has(key.value)) report("K201", tag, "Duplicate static list key.");
       keys.add(key.value);

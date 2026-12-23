@@ -240,4 +240,42 @@ const show = (r: Root): string => {
   return [String(structuredClone(0)), String(structuredClone(-1)), String(structuredClone(NaN)), String(structuredClone(Infinity)),
     String(structuredClone(1e9)), String(structuredClone(1.5)), structuredClone("s"), String(structuredClone(a)), String(structuredClone(t)[1])].join(",");`,
     "0,-1,NaN,Infinity,1000000000,1.5,s,null,b"),
+  body("spread_optional", `  const seen: string[] = [];
+  const lefts: A[] = [{ x: 1 }, { x: 2, y: "a" }];
+  const rights: B[] = [{ z: 3 }, { y: "b", z: 4 }];
+  for (const a of lefts) {
+    for (const b of rights) {
+      const merged = { ...a, ...b };
+      const assigned = Object.assign({}, a, b);
+      const back = { ...b, ...a };
+      seen.push([String(merged.x), merged.y ?? "-", String(merged.z), assigned.y ?? "-", String(assigned.x + assigned.z), back.y ?? "-"].join("."));
+    }
+  }
+  return seen.join(",");`, "1.-.3.-.4.-,1.b.4.b.5.b,2.a.3.a.5.a,2.b.4.b.6.a", "type A = { x: number; y?: string };\ntype B = { y?: string; z: number };\n"),
+  body("spread_order", `  let calls = "";
+  const src = (tag: string, n: number): P => { calls += tag; if (n % 2 === 0) { return { a: n, b: n * 10 }; } return { a: n }; };
+  const num = (tag: string, n: number): number => { calls += tag; return n; };
+  const r: Q = { a: num("1", 1), ...src("2", 2), b: num("3", 3), ...src("4", 4), c: num("5", 5) };
+  const s: P = { b: num("6", 6), ...src("7", 7) };
+  const t: P = Object.assign({ a: num("8", 8) }, src("9", 9), src("0", 10), { b: num("x", 1) });
+  const u: Q = { ...src("q", 2), a: num("r", 3), c: num("s", 4) };
+  return [calls, String(r.a ?? -1), String(r.b ?? -1), String(s.a ?? -1), String(s.b ?? -1), String(t.a ?? -1), String(t.b ?? -1), String(u.a ?? -1), String(u.b ?? -1), String(u.c)].join(",");`,
+    "1234567890xqrs,4,40,7,6,10,1,3,20,4", "type P = { a?: number; b?: number };\ntype Q = { a?: number; b?: number; c: number };\n"),
+  body("spread_nullable", `  const pick = (n: number): P | null => n > 0 ? { a: n } : null;
+  const none = pick(0);
+  const some = pick(9);
+  const base: P = { a: 1 };
+  const first = { ...base, ...none };
+  const second = { ...base, ...some };
+  return String(first.a) + String(second.a);`, "19", "type P = { a: number };\n"),
+  body("spread_dict", `  let calls = "";
+  const src = (tag: string): Record<string, number> => { calls += tag; const d: Record<string, number> = {}; d[tag] = 1; d["k"] = tag.length + calls.length; return d; };
+  const pick = (tag: string): Record<string, number> | null => tag === "" ? null : src(tag);
+  const none = pick("");
+  const a: Record<string, number> = { first: 0, ...src("a"), k: 7, ...src("b"), ...none, last: 9 };
+  const b: Record<string, number> = Object.assign({ z: 1 }, src("c"), a);
+  const c: Record<string, number> = { ...a, first: 5 };
+  const show = (d: Record<string, number>): string => Object.entries(d).map((e) => e[0] + "=" + String(e[1])).join(" ");
+  return calls + "|" + show(a) + "|" + show(b) + "|" + show(c);`,
+    "abc|first=0 a=1 k=3 b=1 last=9|z=1 c=1 k=3 first=0 a=1 b=1 last=9|first=5 a=1 k=3 b=1 last=9"),
 ];

@@ -65,7 +65,7 @@ export const NEGATIVE_FIXTURES: NegativeFixture[] = [
   { id: "55_non_exhaustive_literal_union", source: `type Mode = "a" | "b" | "c";\nexport function f(m: Mode): number {\n  switch (m) {\n    case "a": return 1;\n    case "b": return 2;\n  }\n  return 0;\n}`, code: "KLOG0016", line: 3, column: 3 },
   { id: "56_labeled_non_loop", source: `export function f(): number {\n  blk: {\n    break blk;\n  }\n  return 1;\n}`, code: "KLOG0014", line: 2, column: 3 },
   { id: "57_promise_any_unsupported", source: `import { delay } from "@plasma-media/kiln";\nexport async function f(): Promise<void> {\n  await Promise.any([delay(1)]);\n}`, code: "KLOG0015", line: 3, column: 9 },
-  { id: "58_object_assign_unsupported", source: `export function f(a: { x: number }) {\n  return Object.assign({}, a);\n}`, code: "KLOG0015", line: 2, column: 10 },
+  { id: "58_object_assign_target", source: `export function f(a: { x: number }) {\n  return Object.assign(a, { x: 1 });\n}`, code: "KLOG0023", line: 2, column: 10 },
   { id: "59_bigint_type_klog0018", source: `export function f(x: bigint): number {\n  return 1;\n}`, code: "KLOG0018", line: 1, column: 22 },
   { id: "60_symbol_type_klog0018", source: `export function f(x: symbol): number {\n  return 1;\n}`, code: "KLOG0018", line: 1, column: 22 },
   { id: "61_promise_then_chain", source: `import { delay } from "@plasma-media/kiln";\nexport function f() {\n  return delay(1).then(() => 1);\n}`, code: "KLOG0015", line: 3, column: 10 },
@@ -140,4 +140,7 @@ export const NEGATIVE_FIXTURES: NegativeFixture[] = [
   { id: "19b_clone_promise", source: `export function f(x: Promise<number>[]) {\n  return structuredClone(x);\n}`, code: "KLOG0023", line: 2, column: 10 },
   { id: "19b_clone_signal", source: `export function f(x: AbortSignal) {\n  return structuredClone(x);\n}`, code: "KLOG0023", line: 2, column: 10 },
   { id: "19b_clone_unknown", source: `export function f(x: unknown) {\n  return structuredClone(x);\n}`, code: "KLOG0023", line: 2, column: 10 },
+  { id: "19b_assign_spread_args", source: `export function f(a: { x: number }[]) {\n  return Object.assign({ x: 1 }, ...a);\n}`, code: "KLOG0023", line: 2, column: 10 },
+  { id: "19b_spread_optional_nullable", source: `type A = { y: string | null };\ntype B = { y?: string | null };\nexport function f(a: A, b: B): A {\n  return { ...a, ...b };\n}`, code: "KLOG0014", line: 4, column: 21 },
+  { id: "19b_assign_optional_nullable", source: `type A = { y: string | null };\ntype B = { y?: string | null };\nexport function f(a: A, b: B): A {\n  return Object.assign({}, a, b);\n}`, code: "KLOG0014", line: 4, column: 31 },
 ];
