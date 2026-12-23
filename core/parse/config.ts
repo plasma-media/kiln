@@ -56,7 +56,16 @@ export function readConfig(path: string) {
   }
   const contractsPackage = typeof raw.contractsPackage === "string" && /^[a-zA-Z_][a-zA-Z0-9_.]*$/.test(raw.contractsPackage)
     ? raw.contractsPackage : "kiln.generated.contracts";
-  return { config, directory, sourceRoot, tsconfig, routeRoot, translations, locales, tokens, logic, contractsPackage };
+  let targets: string[] | undefined;
+  if (raw.targets !== undefined) {
+    if (!Array.isArray(raw.targets) || !raw.targets.length ||
+        !raw.targets.every(item => typeof item === "string" && item.length > 0)) {
+      throw new Error("Expected a nonempty array of target names in targets.");
+    }
+    if (new Set(raw.targets).size !== raw.targets.length) throw new Error("Duplicate target name in targets.");
+    targets = raw.targets as string[];
+  }
+  return { config, directory, sourceRoot, tsconfig, routeRoot, translations, locales, tokens, logic, contractsPackage, targets };
 }
 
 export function filesBelow(root: string): string[] {

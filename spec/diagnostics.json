@@ -882,6 +882,18 @@
         "ru": "Асинхронный вызов в onFocus не поддерживается; используйте setTimeout или асинхронный onClick-обработчик.",
         "en": "Async call in onFocus is not supported; use setTimeout or an async onClick handler."
       }
+    },
+    "KTGT0001": {
+      "level": "error",
+      "message": {
+        "ru": "{what} не поддержано целью {target}: {text}",
+        "en": "{what} is not supported by target {target}: {text}"
+      },
+      "example": {
+        "args": { "what": "Image", "target": "outline", "text": "use Box, Text, Show, For or remove the element" },
+        "ru": "Image не поддержано целью outline: use Box, Text, Show, For or remove the element",
+        "en": "Image is not supported by target outline: use Box, Text, Show, For or remove the element"
+      }
     }
   }
 }

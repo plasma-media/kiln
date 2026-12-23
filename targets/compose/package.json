@@ -4,8 +4,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    ".": "./index.ts",
     "./emit/ui": "./emit/ui.ts",
     "./emit/logic": "./emit/logic.ts",
+    "./emit/source-map": "./emit/source-map.ts",
     "./emit/styles/layout": "./emit/styles/layout.ts",
     "./emit/styles/styles": "./emit/styles/styles.ts"
   },

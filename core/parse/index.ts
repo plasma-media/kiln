@@ -1,5 +1,5 @@
 import { readFileSync, statSync } from "node:fs";
-import { basename, dirname, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { API, DiagnosticCategory, SymbolFlags, TypeFlags, type Type as TsType, type Diagnostic as TsDiagnostic, type Symbol as TsSymbol } from "tsrs/sync";
 import * as ast from "tsrs/ast";
@@ -10,6 +10,7 @@ import { cascade, compileCss, cssDiagnostic, defaultTheme, motion, readTheme } f
 import type { CssDiagnostic, CssInput, CssIr, CssModule, MediaCondition } from "../style/index.ts";
 import { analyzeLogicProject, type LogicDiagnostic, type LogicProjectIr, type LogicSourceInput } from "../logic/index.ts";
 import { contains, filesBelow, readConfig, relativePath } from "./config.ts";
+import { apiTypeUrls, isKilnTypeFile } from "./type-files.ts";
 
 import { compileRoutes, type RouteCode, type RouteDefinition } from "./routes.ts";
 import { readTranslations, type TranslationCatalog, type TranslationCode } from "./translations.ts";
@@ -17,13 +18,13 @@ import { readTranslations, type TranslationCatalog, type TranslationCode } from 
 import { lowerUi, type ComponentDecl, type UiDiagnosticCode, type UiModule, type UiNode } from "./ui.ts";
 export { contains, readConfig, relativePath };
 export * from "./ui.ts";
-export const primitiveTypeUrls = ["../api/index.d.ts", "../api/prelude.d.ts", "../api/css.d.ts", "../package.json", "../../cli/package.json", "../../cli/types.d.ts", "../../cli/prelude.d.ts"].map(
-  file => new URL(file, import.meta.url),
-);
-const primitiveTypePaths = new Set(primitiveTypeUrls.map(url => fileURLToPath(url)));
+export type { RouteCode, RouteDefinition, SearchKind } from "./routes.ts";
+export type { TranslationCatalog, TranslationCode } from "./translations.ts";
+export type { Span } from "../ir/index.ts";
+export { apiTypeUrls, isKilnTypeFile } from "./type-files.ts";
 /*
  * The runtime conditions of one element's CSS and the rule for `transform` lists. A diagnostic here
- * and the Compose emitter have to agree on both.
+ * and the target emitter have to agree on both.
  */
 
 /** Fixed test order of state axes in generated expressions. */
@@ -141,7 +142,7 @@ function transformFunctions(css: string | undefined): TransformKind[] {
  * KCSS0018: elements with a `transition` of `transform` which have two reachable styles whose
  * function lists cannot be interpolated. Returns the classes and the two declarations of each.
  */
-function incompatibleTransitions(views: UiModule[], css: CssIr) {
+export function incompatibleTransitions(views: UiModule[], css: CssIr) {
   const found: { module: string; first: string; second: { css: string; span: { start: number; end: number } } }[] = [];
   const seen = new Set<object>();
   for (const view of views) {
@@ -222,7 +223,7 @@ const DEPRECATED_KILN_IMPORTS = new Set([
 ]);
 
 export interface Diagnostic {
-  code: "KFR0001" | "KFR0002" | "KFR0003" | "KFR0004" | "KFR0005" | "KFR0006" | CssDiagnostic["code"] | TranslationCode | RouteCode | LogicDiagnostic["code"] | UiDiagnosticCode;
+  code: "KFR0001" | "KFR0002" | "KFR0003" | "KFR0004" | "KFR0005" | "KFR0006" | "KTGT0001" | CssDiagnostic["code"] | TranslationCode | RouteCode | LogicDiagnostic["code"] | UiDiagnosticCode;
   level: "error" | "warning";
   file: string;
   line: number;
@@ -242,15 +243,33 @@ export interface FrontendResult {
   logic?: LogicProjectIr;
   logicSources?: Record<string, string>;
   ui?: UiModule[];
+  /** Помощники для проверок цели: замыкания над интерналами разбора, без копирования логики. */
+  cssChecks?: CssCheckContext;
+  /** Тексты файлов маршрутов и переводов, ключ — путь из их span (точные позиции возможностей проекта). */
+  sources?: Record<string, string>;
 }
 
-export type Target = "compose" | "dom";
+export interface CssCheckContext {
+  ir: CssIr;
+  sources: Record<string, string>;
+  /** Примитивные узлы, у которых есть прямой потомок. */
+  parents: JsxNode[];
+  classesOf(node: JsxNode): string[] | undefined;
+  matching(classes: string[]): { file: string; rule: CssModule["rules"][number] }[];
+  hasInFlowChild(node: JsxNode): boolean;
+  primitiveChildren(node: JsxNode): JsxNode[];
+}
+
+export function finalizeDiagnostics(diagnostics: Diagnostic[]): Diagnostic[] {
+  return [...new Map(diagnostics.map(d => [JSON.stringify(d), d])).values()]
+    .sort((a, b) => compareText(a.file, b.file) || a.line - b.line || a.column - b.column || compareText(a.message, b.message));
+}
 
 export interface Manifest {
   version: 1;
   cliVersion: string;
   irVersion: number;
-  target: Target;
+  target: string;
   inputs: Record<string, string>;
   compilerInputs?: Record<string, string>;
   cssIr?: string;
@@ -264,9 +283,10 @@ function portableMessage(message: string, directory: string): string {
   );
 }
 
-export function analyze(configPath: string): FrontendResult {
+export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUrls): FrontendResult {
   const result: FrontendResult = { ir: { version: irVersion, modules: [] }, diagnostics: [], inputFiles: [] };
   const { diagnostics } = result;
+  const typeFiles = new Set(typeUrls.map(url => resolve(fileURLToPath(url))));
   let config: ReturnType<typeof readConfig>;
   try {
     config = readConfig(configPath);
@@ -312,7 +332,7 @@ export function analyze(configPath: string): FrontendResult {
         if (!file.endsWith(".json") || file.split("/").includes("node_modules")) return serverFS.useOS;
         try {
           const content = readFileSync(file, "utf8");
-          if (!primitiveTypePaths.has(file)) inputs.add(file);
+          if (!isKilnTypeFile(file, typeFiles)) inputs.add(file);
           return content;
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code === "ENOENT") return serverFS.useOS;
@@ -391,7 +411,7 @@ export function analyze(configPath: string): FrontendResult {
       }
 
       for (const [file, source] of applicationFiles) {
-        if (!primitiveTypePaths.has(file) && !file.includes("/node_modules/@plasma-media/kiln/") && !file.includes("/node_modules/@plasma-media/kiln-primitives/")) inputs.add(file);
+        if (!isKilnTypeFile(file, typeFiles)) inputs.add(file);
         collect(program.getSyntacticDiagnostics(file));
         collect(program.getSemanticDiagnostics(file));
         if (!contains(sourceRoot, file)) continue;
@@ -586,7 +606,7 @@ export function analyze(configPath: string): FrontendResult {
               const sym = checker.getSymbolAtLocation(node.expression);
               const resolved = sym && unalias(sym);
               const declFile = resolved?.declarations[0]?.resolve()?.getSourceFile().fileName;
-              const fromKiln = declFile?.endsWith(".d.ts") && (declFile.includes("/core/api/") || declFile.includes("/node_modules/@plasma-media/kiln/"));
+              const fromKiln = declFile !== undefined && isKilnTypeFile(declFile, typeFiles);
               const isLocalVar = declFile === file;
               if (!fromKiln && !isLocalVar) usesAmbientAdapter = true;
             }
@@ -666,7 +686,7 @@ export function analyze(configPath: string): FrontendResult {
         }
         if (file.endsWith(".tsx") && !file.endsWith(".d.ts")) {
           const view = lowerUi(program, checker, { file: module.file, absoluteFile: file, source },
-            fileName, uiDeclarations, cssBindings, diagnostics, config.contractsPackage);
+            fileName, uiDeclarations, cssBindings, diagnostics, typeFiles, config.contractsPackage);
           if (view) (result.ui ??= []).push(view);
         }
 
@@ -843,132 +863,28 @@ export function analyze(configPath: string): FrontendResult {
       }
     }
 
-    // Owner-approved stock Compose diagnostics (KCSS0014-KCSS0018)
-    for (const { module, first, second } of incompatibleTransitions(result.ui ?? [], compiled.ir)) {
-      diagnostics.push(cssDiagnostic("KCSS0018", { first, second: second.css }, module,
-        cssInputs.get(module)!.source, second.span));
-    }
 
-    const isZeroBasisCss = (cssVal: string | undefined): boolean => {
-      if (!cssVal) return false;
-      const t = cssVal.trim();
-      return t === "0" || t === "0px" || t === "0%";
+    result.cssChecks = {
+      ir: compiled.ir,
+      sources: result.cssSources!,
+      parents: [...directChildren.keys()].filter(node => node.kind === "primitive"),
+      classesOf: nodeClasses,
+      matching,
+      hasInFlowChild,
+      primitiveChildren: directPrimitiveChildren,
     };
-    const isPositiveLenCss = (cssVal: string | undefined): boolean => {
-      if (!cssVal) return false;
-      const t = cssVal.trim();
-      if (t === "auto" || t === "none" || t === "0" || t === "0px" || t === "0%") return false;
-      const n = Number.parseFloat(t);
-      return Number.isFinite(n) && n > 0;
-    };
-    // KILN-12 comparison: `KilnFlex` lays out what these three forbid for the stock `FlexBox`.
-    const kilnFlex = process.env.KILN_FLEX_CONTAINER?.startsWith("kiln");
-    const emitCssDiag = (code: "KCSS0014" | "KCSS0015" | "KCSS0016" | "KCSS0017", args: Record<string, string>, classes: string[], prop: string, val: { css: string; span: { start: number; end: number } }) => {
-      if (kilnFlex && code !== "KCSS0017") return;
-      const decl = matching(classes).find(({ rule }) => rule.declarations[prop] === val);
-      if (!decl) return;
-      diagnostics.push(cssDiagnostic(code, args, decl.file, cssInputs.get(decl.file)!.source, val.span));
-    };
-
-    for (const parent of directChildren.keys()) {
-      if (parent.kind !== "primitive") continue;
-      const parentClasses = nodeClasses(parent) ?? [];
-      const parentDecls = parentClasses.length ? cascade(compiled.ir, { classes: parentClasses }) : {};
-      const isCol = parentDecls["flex-direction"]?.css === "column";
-      const mainMaxProp = isCol ? "max-height" : "max-width";
-      const mainMinProp = isCol ? "min-height" : "min-width";
-      const parentHasBg = Boolean(
-        (parentDecls["background-color"] && parentDecls["background-color"].css !== "transparent") ||
-        (parentDecls["background-image"] && parentDecls["background-image"].css !== "none"),
-      );
-      const parentHasStackingContext = Boolean(parentDecls["z-index"] && parentDecls["z-index"].css !== "auto");
-      const parentBaseline = parentDecls["align-items"]?.css === "baseline";
-
-      const children = directPrimitiveChildren(parent);
-      const flowInfos: { child: JsxNode; classes: string[]; decls: Record<string, { css: string; span: { start: number; end: number } }> }[] = [];
-
-      for (const child of children) {
-        const childClasses = nodeClasses(child) ?? [];
-        const decls = childClasses.length ? cascade(compiled.ir, { classes: childClasses }) : {};
-        if (decls.display?.css === "none") continue;
-
-        // KCSS0017: negative z-index inside a parent with a background and no intermediate stacking context
-        const zDecl = decls["z-index"];
-        if (zDecl && parentHasBg && !parentHasStackingContext) {
-          const zNum = Number.parseInt(zDecl.css, 10);
-          if (Number.isFinite(zNum) && zNum < 0) {
-            emitCssDiag("KCSS0017", { value: String(zNum) }, childClasses, "z-index", zDecl);
-          }
-        }
-
-        if (decls.position?.css === "absolute") continue;
-        flowInfos.push({ child, classes: childClasses, decls });
-      }
-
-      // KCSS0014: >=2 growing flow children in one container where at least one has max-main (or min-main > 0 with non-zero basis)
-      const growing = flowInfos.filter(info => Number.parseFloat(info.decls["flex-grow"]?.css ?? "0") > 0);
-      if (growing.length >= 2) {
-        for (const info of growing) {
-          const maxDecl = info.decls[mainMaxProp];
-          if (maxDecl && maxDecl.css !== "none") {
-            emitCssDiag("KCSS0014", { property: mainMaxProp }, info.classes, mainMaxProp, maxDecl);
-          } else {
-            const minDecl = info.decls[mainMinProp];
-            const basis = info.decls["flex-basis"]?.css;
-            if (minDecl && isPositiveLenCss(minDecl.css) && !isZeroBasisCss(basis)) {
-              emitCssDiag("KCSS0014", { property: mainMinProp }, info.classes, mainMinProp, minDecl);
-            }
-          }
-        }
-      }
-
-      // KCSS0016: align-items/align-self: baseline on a nested container with in-flow children (not Text, not empty leaf/Image)
-      for (const info of flowInfos) {
-        const alignSelf = info.decls["align-self"]?.css;
-        const isBaseline = alignSelf === "baseline" || (parentBaseline && (!alignSelf || alignSelf === "auto"));
-        if (!isBaseline) continue;
-        if (info.child.name === "Text" || info.child.name === "Image" || info.child.name === "Input") continue;
-        if (!hasInFlowChild(info.child)) continue;
-        if (alignSelf === "baseline" && info.decls["align-self"]) {
-          emitCssDiag("KCSS0016", {}, info.classes, "align-self", info.decls["align-self"]);
-        } else if (parentDecls["align-items"]) {
-          emitCssDiag("KCSS0016", {}, parentClasses, "align-items", parentDecls["align-items"]);
-        }
-      }
-
-      // KCSS0015 (warning): overflow:hidden on a shrinkable child with non-zero/auto flex-basis inside a potentially shrinking container
-      const parentMainProp = isCol ? "height" : "width";
-      const parentUnboundedCol = isCol && !parentDecls.height && !parentDecls["max-height"];
-      if (!parentUnboundedCol) {
-        for (const info of flowInfos) {
-          const ov = info.decls.overflow;
-          if (ov?.css !== "hidden") continue;
-          const shrink = Number.parseFloat(info.decls["flex-shrink"]?.css ?? "1");
-          if (!(shrink > 0)) continue;
-          const basis = info.decls["flex-basis"]?.css;
-          if (isZeroBasisCss(basis)) continue;
-          // Skip fixed-size empty leaves & containers that aren't shrinking content (e.g. fixed-size posters/cards without text/content overflow or where parent doesn't shrink)
-          const hasExplicitFixedMain = Boolean(info.decls[parentMainProp] && !info.decls[parentMainProp].css.includes("%") && info.decls[parentMainProp].css !== "auto");
-          const hasContent = info.child.name === "Text" || hasInFlowChild(info.child);
-          if (!hasContent && hasExplicitFixedMain) continue;
-          // If all siblings + this child have fixed main size <= parent fixed main size, container picks Rule A (no FlexBox shrink!)
-          const parentFixed = parentDecls[parentMainProp]?.css;
-          if (parentFixed && parentFixed.endsWith("px") && flowInfos.every(fi => {
-            const w = fi.decls["flex-basis"]?.css ?? fi.decls[parentMainProp]?.css;
-            return w && w.endsWith("px");
-          })) {
-            const gap = Number.parseFloat(parentDecls[isCol ? "row-gap" : "column-gap"]?.css ?? "0") || 0;
-            const sum = gap * Math.max(0, flowInfos.length - 1) + flowInfos.reduce((a, fi) =>
-              a + Number.parseFloat(fi.decls["flex-basis"]?.css ?? fi.decls[parentMainProp]!.css), 0);
-            if (sum <= Number.parseFloat(parentFixed) + 1e-6) continue;
-          }
-          emitCssDiag("KCSS0015", {}, info.classes, "overflow", ov);
-        }
-      }
-    }
   }
+  // Тексты файлов маршрутов и переводов: точные строки/столбцы для возможностей проекта.
+  // Ключи совпадают с путями из span, чтобы collectUsage мог найти текст без знания корня проекта.
+  const projectSources: Record<string, string> = {};
+  const readProjectSource = (absolute: string, key: string) => {
+    if (key in projectSources) return;
+    try { projectSources[key] = readFileSync(absolute, "utf8"); } catch { /* файл недоступен — позиция останется 1:1 */ }
+  };
+  for (const route of result.routes ?? []) readProjectSource(join(config.sourceRoot, route.span.file), route.span.file);
+  for (const source of result.translations?.sources ?? []) readProjectSource(join(config.directory, source.span.file), source.span.file);
+  if (Object.keys(projectSources).length) result.sources = projectSources;
   result.inputFiles = [...inputs].sort(compareText);
-  result.diagnostics = [...new Map(diagnostics.map(d => [JSON.stringify(d), d])).values()]
-    .sort((a, b) => compareText(a.file, b.file) || a.line - b.line || a.column - b.column || compareText(a.message, b.message));
+  result.diagnostics = finalizeDiagnostics(diagnostics);
   return result;
 }

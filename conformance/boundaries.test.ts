@@ -1,6 +1,8 @@
 // KILN-16 §5: направление импортов между пакетами.
 // core ↛ targets/cli/conformance; цель ↛ другая цель и cli; между пакетами — только по имени пакета.
 // Plus: обход по пути (прямые ссылки на каталоги cli/bin, cli/src, conformance/ в исходниках core/targets).
+// KILN-18-8: ядро не знает путей cli; cli/src не печатает .tsx; зависимости package.json
+// повторяют направление импортов; слова платформ запрещены в core/**/*.ts вне тестов.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -105,4 +107,108 @@ test("обход по пути: в исходниках core и targets (кро�
     }
   }
   assert.deepEqual(violations, [], `обход по пути:\n${violations.join("\n")}`);
+});
+
+// KILN-18-8: ядро знает только свои пути; пути cli передаёт параметром (KILN-18-5).
+const CORE_CLI_PATH_RES = [
+  /(?:^|["'`])(?:\.\.\/)+cli\//, // строковый путь к каталогу cli/
+  /new URL\([^)]*cli\//,         // URL-конструктор на файл cli/
+];
+
+function coreCliPathViolations(relFile: string, content: string): string[] {
+  return CORE_CLI_PATH_RES.flatMap((re, index) => re.test(content) ? [`${relFile}: путь к cli/ (шаблон ${index + 1})`] : []);
+}
+
+// KILN-18-2: cli/src не печатает код цели — строки .tsx там запрещены.
+function cliTsxViolations(relFile: string, content: string): string[] {
+  return /\.tsx/.test(content) ? [`${relFile}: строка .tsx в cli`] : [];
+}
+
+// KILN-18-5: слова платформ в ядре (комментарии тоже считаются — текст без имён платформ).
+const CORE_FORBIDDEN_WORDS = ["kotlin", "compose", "androidx", "gradle"];
+
+function coreWordViolations(relFile: string, content: string): string[] {
+  return CORE_FORBIDDEN_WORDS.filter(word => new RegExp(word, "i").test(content))
+    .map(word => `${relFile}: слово «${word}» в ядре`);
+}
+
+// Направление зависимостей package.json повторяет направление импортов.
+function dependencyViolations(relFile: string, pkg: string, deps: Record<string, unknown>): string[] {
+  const out: string[] = [];
+  for (const spec of Object.keys(deps)) {
+    const owner = PKG_BY_NAME[spec.split("/").slice(0, 2).join("/")];
+    if (!owner) continue;
+    if (pkg === "core" && owner !== "core") out.push(`${relFile}: ${pkg} → зависимость ${spec} (${owner})`);
+    if (pkg.startsWith("targets/") && owner.startsWith("targets/") && owner.split("/")[1] !== pkg.split("/")[1]) {
+      out.push(`${relFile}: ${pkg} → зависимость ${spec} (${owner}), другая цель`);
+    }
+    if (pkg.startsWith("targets/") && owner === "cli") out.push(`${relFile}: ${pkg} → зависимость ${spec} (cli)`);
+  }
+  return out;
+}
+
+function packageJsons(root: string, out: string[] = []): string[] {
+  for (const entry of readdirSync(join(repoRoot, root), { withFileTypes: true })) {
+    if (entry.name === "node_modules") continue;
+    const full = join(repoRoot, root, entry.name);
+    if (entry.isDirectory()) packageJsons(join(root, entry.name), out);
+    else if (entry.name === "package.json") out.push(full);
+  }
+  return out;
+}
+
+test("ядро не содержит путей и URL на cli/", () => {
+  const violations: string[] = [];
+  for (const file of walk(join(repoRoot, "core"))) {
+    if (relative(repoRoot, file).split("/").includes("test")) continue;
+    violations.push(...coreCliPathViolations(relative(repoRoot, file), readFileSync(file, "utf8")));
+  }
+  assert.deepEqual(violations, [], `пути к cli в ядре:\n${violations.join("\n")}`);
+});
+
+test("cli не содержит строк .tsx", () => {
+  const violations: string[] = [];
+  for (const file of [...walk(join(repoRoot, "cli"))]) {
+    if (relative(repoRoot, file).split("/").includes("test")) continue;
+    violations.push(...cliTsxViolations(relative(repoRoot, file), readFileSync(file, "utf8")));
+  }
+  assert.deepEqual(violations, [], `строки .tsx в cli:\n${violations.join("\n")}`);
+});
+
+test("в core/**/*.ts вне тестов нет слов kotlin, compose, androidx, gradle", () => {
+  const violations: string[] = [];
+  for (const file of walk(join(repoRoot, "core"))) {
+    if (relative(repoRoot, file).split("/").includes("test")) continue;
+    violations.push(...coreWordViolations(relative(repoRoot, file), readFileSync(file, "utf8")));
+  }
+  assert.deepEqual(violations, [], `слова платформ в ядре:\n${violations.join("\n")}`);
+});
+
+test("зависимости package.json не нарушают направление пакетов", () => {
+  const violations: string[] = [];
+  for (const root of ["core", "cli", "targets"]) {
+    for (const file of packageJsons(root)) {
+      if (file.includes("/build/")) continue;
+      const pkg = relative(repoRoot, dirname(file));
+      const deps = (JSON.parse(readFileSync(file, "utf8")) as { dependencies?: Record<string, unknown> }).dependencies ?? {};
+      violations.push(...dependencyViolations(relative(repoRoot, file), pkg, deps));
+    }
+  }
+  assert.deepEqual(violations, [], `зависимости:\n${violations.join("\n")}`);
+});
+
+test("мутация: каждый новый вид границы ловится, чистые случаи не ложны", () => {
+  assert.ok(coreCliPathViolations("core/x.ts", 'const u = new URL("../../cli/package.json", import.meta.url);').length > 0);
+  assert.ok(coreCliPathViolations("core/x.ts", 'import x from "../../cli/src/index.ts";').length > 0);
+  assert.ok(cliTsxViolations("cli/src/x.ts", 'outputs.set("index.tsx", s);').length > 0);
+  assert.ok(coreWordViolations("core/x.ts", 'const s = "compose";').length > 0);
+  assert.ok(coreWordViolations("core/x.ts", "// Gradle-задача").length > 0);
+  assert.ok(dependencyViolations("core/package.json", "core", { "@plasma-media/kiln": "workspace:*" }).length > 0);
+  assert.ok(dependencyViolations("targets/compose/package.json", "targets/compose", { "@plasma-media/kiln": "workspace:*" }).length > 0);
+  assert.ok(dependencyViolations("targets/compose/package.json", "targets/compose", { "@plasma-media/kiln-target-web": "workspace:*" }).length > 0);
+  assert.deepEqual(coreCliPathViolations("core/x.ts", 'const u = new URL("../api/index.d.ts", import.meta.url);'), []);
+  assert.deepEqual(cliTsxViolations("cli/src/x.ts", "export const x = 1;"), []);
+  assert.deepEqual(coreWordViolations("core/x.ts", "export const x = 1;"), []);
+  assert.deepEqual(dependencyViolations("cli/package.json", "cli",
+    { "@plasma-media/kiln-core": "workspace:*", "@plasma-media/kiln-target-compose": "workspace:*" }), []);
 });

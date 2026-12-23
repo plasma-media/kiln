@@ -1,0 +1,85 @@
+import { basename } from "node:path";
+import type { KilnTarget, TargetInput } from "@plasma-media/kiln-core/target";
+import catalogData from "../../spec/css/catalog.json" with { type: "json" };
+import { countNodes, safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
+import { emitCssWithMap } from "@plasma-media/kiln-core/style";
+import { emitJsModule } from "./emit/logic.ts";
+import { domUiPath, emitDomUi } from "./emit/ui.ts";
+import { emitDomRoutes } from "./emit/routes.ts";
+import { emitDomTranslations } from "./emit/translations.ts";
+
+/** Ключи каталога CSS: свойство есть — цель его поддерживает. */
+const catalogKeys = new Set<string>([
+  ...Object.keys(catalogData.properties),
+  ...Object.keys(catalogData.internalLonghands),
+  ...Object.keys(catalogData.vendorRules),
+]);
+
+export const dom: KilnTarget = {
+  id: "dom",
+  capabilities: {
+    Box: "implemented", Text: "implemented", Image: "implemented", Button: "implemented",
+    Input: "implemented", Scroll: "implemented", Overlay: "implemented",
+    Show: "implemented", Switch: "implemented", Match: "implemented", For: "implemented",
+    Loading: "implemented", Errored: "implemented",
+    useQuery: "implemented", useInfiniteQuery: "implemented", useTranslation: "implemented",
+    useNavigate: "implemented", useGoBack: "implemented", useBackHandler: "implemented",
+    useRouteParams: "implemented", useRouteContext: "implemented", logFrame: "implemented",
+    routes: "implemented", translations: "implemented", timers: "implemented",
+    virtualList: "implemented", focus: "implemented",
+  },
+  cssSupport(property: string) {
+    return catalogKeys.has(property)
+      ? "implemented"
+      : { unsupported: `свойство «${property}» не в каталоге CSS` };
+  },
+  check: () => [],
+  emit(input) {
+    const outputs = new Map<string, string>();
+    const imports: string[] = [];
+    if (input.css) {
+      const emitted = emitCssWithMap(input.css, input.cssSources);
+      outputs.set("styles.css", emitted.css + "/*# sourceMappingURL=styles.css.map */\n");
+      outputs.set("styles.css.map", serialize(emitted.map));
+      imports.push('import "./styles.css";');
+    }
+    const entries: string[] = [];
+    for (const view of input.views) emitDomUi(view, input.css, outputs);
+    for (const module of input.ir.modules) {
+      for (const component of module.components) {
+        const compiled = input.views.find(view => view.file === module.file)?.components.find(item => item.name === component.name);
+        if (compiled) {
+          const binding = `screen${entries.length}`;
+          imports.push(`import { ${compiled.exportName ?? compiled.name} as ${binding} } from "./${domUiPath(module.file)}";`);
+          entries.push(`  ${JSON.stringify(`${module.file}#${component.name}`)}: ${binding},`);
+          continue;
+        }
+        const name = `Screen_${safeIdentifier(component.name)}`;
+        const namespace = module.file.split("/").map(segment => "m_" + safeIdentifier(segment));
+        const text = JSON.stringify(`${component.name} (${countNodes(component.roots)} IR nodes)`);
+        const file = `dom/${namespace.join("/")}/${name}.tsx`;
+        outputs.set(file, `export default function ${name}() {\n  return <span>{${text}}</span>;\n}\n`);
+        const binding = `screen${entries.length}`;
+        imports.push(`import ${binding} from "./${file}";`);
+        entries.push(`  ${JSON.stringify(`${module.file}#${component.name}`)}: ${binding},`);
+      }
+    }
+    if (outputs.has("dom/ui-defaults.css")) imports.unshift('import "./dom/ui-defaults.css";');
+    outputs.set("index.tsx", [...imports, "", "export const screens = {", ...entries, "};", ""].join("\n"));
+    for (const mod of input.logic?.modules ?? []) {
+      const js = emitJsModule(mod, { sourcePath: mod.file, sourceContent: input.logicSources?.[mod.file] });
+      const outPath = `dom/logic/${js.fileName}`;
+      outputs.set(outPath, js.code + `//# sourceMappingURL=${basename(js.fileName)}.map\n`);
+      outputs.set(`${outPath}.map`, serialize(js.sourceMap));
+    }
+    if (input.translations?.locales.length) emitDomTranslations(input.translations, outputs);
+    if (input.routes?.length) emitDomRoutes(input.routes, outputs);
+    if (input.translations?.locales.length) {
+      outputs.set("index.tsx", outputs.get("index.tsx")! + 'export * from "./translations.mjs";\n');
+    }
+    if (input.routes?.length) {
+      outputs.set("index.tsx", outputs.get("index.tsx")! + 'export * from "./routes.mjs";\nexport { RouteLink, RouteOutlet } from "./route-components.tsx";\n');
+    }
+    return outputs;
+  },
+};

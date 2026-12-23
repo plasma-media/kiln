@@ -6,7 +6,8 @@
     "./variants.cases": "./variants.cases.mjs"
   },
   "dependencies": {
-    "@plasma-media/kiln-core": "workspace:*"
+    "@plasma-media/kiln-core": "workspace:*",
+    "@plasma-media/kiln-target-compose": "workspace:*"
   },
   "scripts": {
     "golden": "node chromium.mjs",

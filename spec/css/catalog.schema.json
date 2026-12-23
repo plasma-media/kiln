@@ -38,7 +38,6 @@
               "grammar",
               "units",
               "inherits",
-              "compose",
               "cost",
               "source"
             ],
@@ -80,17 +79,6 @@
               "inherits": {
                 "type": "boolean"
               },
-              "compose": {
-                "enum": [
-                  "modifier",
-                  "flex-Layout",
-                  "draw",
-                  "graphicsLayer",
-                  "text style",
-                  "animation",
-                  "per-longhand"
-                ]
-              },
               "cost": {
                 "enum": [
                   "normal",
@@ -116,7 +104,6 @@
               "grammar",
               "units",
               "inherits",
-              "compose",
               "cost",
               "source"
             ],
@@ -180,17 +167,6 @@
               "inherits": {
                 "type": "boolean"
               },
-              "compose": {
-                "enum": [
-                  "modifier",
-                  "flex-Layout",
-                  "draw",
-                  "graphicsLayer",
-                  "text style",
-                  "animation",
-                  "per-longhand"
-                ]
-              },
               "cost": {
                 "enum": [
                   "normal",
@@ -220,7 +196,6 @@
           "grammar",
           "units",
           "inherits",
-          "compose",
           "cost",
           "source"
         ],
@@ -255,17 +230,6 @@
           },
           "inherits": {
             "type": "boolean"
-          },
-          "compose": {
-            "enum": [
-              "modifier",
-              "flex-Layout",
-              "draw",
-              "graphicsLayer",
-              "text style",
-              "animation",
-              "per-longhand"
-            ]
           },
           "cost": {
             "enum": [
@@ -322,7 +286,6 @@
           "properties",
           "selectorValue",
           "requires",
-          "compose",
           "dom"
         ],
         "properties": {
@@ -347,10 +310,6 @@
               "type": "string",
               "minLength": 1
             }
-          },
-          "compose": {
-            "type": "string",
-            "minLength": 1
           },
           "dom": {
             "type": "string",

@@ -9,7 +9,8 @@ import type {
   LogicUnionDecl,
   TypeParam,
 } from "@plasma-media/kiln-core/logic";
-import { offsetToLineCol, type KotlinSourceMap, type KotlinSourceMapEntry } from "@plasma-media/kiln-core/logic";
+import { offsetToLineCol } from "@plasma-media/kiln-core/logic";
+import type { KotlinSourceMap, KotlinSourceMapEntry } from "./source-map.ts";
 
 const KT_KEYWORDS = new Set([
   "as", "break", "class", "continue", "do", "else", "false", "for", "fun", "if",

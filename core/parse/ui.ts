@@ -1,11 +1,12 @@
 import { SymbolFlags, TypeFlags, type Checker, type Program, type Type } from "tsrs/sync";
 import * as ast from "tsrs/ast";
-import { primitives, type Span } from "../ir/index.ts";
+import { primitives, safeIdentifier, type Span } from "../ir/index.ts";
 import {
   lowerLogicFragments, type LogicDiagnostic, type LogicExpr, type LogicLowering,
   type LogicModule, type LogicParam, type LogicSourceInput, type LogicStmt, type LogicType,
 } from "../logic/index.ts";
 import type { Diagnostic } from "./index.ts";
+import { isKilnTypeFile } from "./type-files.ts";
 
 export const primitiveTags = {
   Box: "div", Text: "span", Image: "img", Button: "button", Input: "input",
@@ -17,8 +18,6 @@ export const uiHookNames = [
   "useQuery", "useInfiniteQuery", "useTranslation",
   "useNavigate", "useGoBack", "useBackHandler", "useRouteParams", "useRouteContext", "logFrame",
 ];
-const kotlinId = (name: string) => Array.from(name, char => /[a-zA-Z0-9]/.test(char)
-  ? char : `_${char.codePointAt(0)!.toString(16)}_`).join("");
 const commonAttrs = ["id", "title", "class", "ref", "onFocus", "onBlur", "children"];
 const attributes: Record<string, readonly string[]> = {
   Box: [], Text: ["heading"], Image: ["src", "alt", "onLoad", "onError"], Button: ["disabled", "onClick"],
@@ -75,6 +74,7 @@ export function lowerUi(
   declarations: { name: string; exported: boolean; exportName?: string; declaration: ComponentDecl }[],
   cssBindings: Map<number, string>,
   diagnostics: Diagnostic[],
+  typeFiles: ReadonlySet<string>,
   contractsPackage = "kiln.generated.contracts",
 ): UiModule | undefined {
   if (!declarations.length) return;
@@ -114,8 +114,7 @@ export function lowerUi(
   const projections = new Map<number, Map<string, LogicExpr>>();
   const translationBindings = new Map<number, { varName: string; namespace: string }>();
   const navigateBindings = new Set<number>();
-  const primitiveDeclaration = (path?: string) => path && path.endsWith(".d.ts") &&
-    (path.includes("/core/api/") || path.includes("/cli/types.d.ts") || path.includes("/node_modules/@plasma-media/kiln/"));
+  const primitiveDeclaration = (path?: string) => path !== undefined && isKilnTypeFile(path, typeFiles);
   const edit = (node: ast.Node, text: string) => edits.push({ ...span(node), text });
   for (const stmt of source.statements) {
     if (!ast.isImportDeclaration(stmt) || !ast.isStringLiteral(stmt.moduleSpecifier)) continue;
@@ -291,7 +290,7 @@ export function lowerUi(
               const nsArg = init.arguments[0];
               if (nsArg && ast.isStringLiteral(nsArg)) {
                 const ns = nsArg.text;
-                const varName = `__kiln_tr_${kotlinId(ns)}`;
+                const varName = `__kiln_tr_${safeIdentifier(ns)}`;
                 let trSymbolId = -1;
                 if (ast.isObjectBindingPattern(declaration.name)) {
                   for (const el of declaration.name.elements) {
@@ -312,8 +311,8 @@ export function lowerUi(
                   }
                 }
                 const range = span(stmt);
-                const nsType: LogicType = { kind: "record", id: `Namespace_${kotlinId(ns)}`, name: `Namespace_${kotlinId(ns)}`, typeArgs: [], fields: [] };
-                const keyIdent: LogicExpr = { kind: "ident", name: `Key_${kotlinId(ns)}`, type: unknown, span: span(nsArg) };
+                const nsType: LogicType = { kind: "record", id: `Namespace_${safeIdentifier(ns)}`, name: `Namespace_${safeIdentifier(ns)}`, typeArgs: [], fields: [] };
+                const keyIdent: LogicExpr = { kind: "ident", name: `Key_${safeIdentifier(ns)}`, type: unknown, span: span(nsArg) };
                 return [{
                   kind: "varDecl",
                   name: varName,
@@ -378,7 +377,7 @@ export function lowerUi(
           });
           continue;
         }
-        // Solid's merge searches sources from right to left and falls back on undefined.
+        // merge() searches sources from right to left and falls back on undefined.
         const fallback = lowering.expression(entry.initializer);
         const previous = fields.get(entry.name.text);
         fields.set(entry.name.text, previous ? {
@@ -574,7 +573,7 @@ export function lowerUi(
             entries.sort((a, b) => a[0].localeCompare(b[0]));
             for (const [, expr] of entries) loweredArgs.push(expr);
           }
-          return memberCall(tr.varName, `t_${kotlinId(keyArg.text)}`, loweredArgs, { kind: "string" }, range);
+          return memberCall(tr.varName, `t_${safeIdentifier(keyArg.text)}`, loweredArgs, { kind: "string" }, range);
         }
       }
       const name = sym?.name;
@@ -671,7 +670,7 @@ export function lowerUi(
             entries.sort((a, b) => a[0].localeCompare(b[0]));
             for (const [, expr] of entries) loweredArgs.push(expr);
           }
-          return memberCall(tr.varName, `t_${kotlinId(keyArg.text)}`, loweredArgs, { kind: "string" }, range);
+          return memberCall(tr.varName, `t_${safeIdentifier(keyArg.text)}`, loweredArgs, { kind: "string" }, range);
         }
       }
     }

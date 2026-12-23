@@ -10,7 +10,6 @@
       "initial": "stretch",
       "inherits": false,
       "animation": "discrete",
-      "compose": "flex-Layout",
       "cost": "normal",
       "source": "catalog:align-content"
     },
@@ -22,7 +21,6 @@
       "initial": "stretch",
       "inherits": false,
       "animation": "discrete",
-      "compose": "flex-Layout",
       "cost": "normal",
       "source": "catalog:align-items"
     },
@@ -34,7 +32,6 @@
       "initial": "auto",
       "inherits": false,
       "animation": "discrete",
-      "compose": "flex-Layout",
       "cost": "normal",
       "source": "catalog:align-self"
     },
@@ -69,7 +66,6 @@
       },
       "inherits": false,
       "animation": "per-longhand",
-      "compose": "animation",
       "cost": "normal",
       "source": "catalog:animation"
     },
@@ -84,7 +80,6 @@
       "initial": "0ms",
       "inherits": false,
       "animation": "discrete",
-      "compose": "animation",
       "cost": "normal",
       "source": "catalog:animation-delay"
     },
@@ -96,7 +91,6 @@
       "initial": "normal",
       "inherits": false,
       "animation": "discrete",
-      "compose": "animation",
       "cost": "normal",
       "source": "catalog:animation-direction"
     },
@@ -111,7 +105,6 @@
       "initial": "0ms",
       "inherits": false,
       "animation": "discrete",
-      "compose": "animation",
       "cost": "normal",
       "source": "catalog:animation-duration"
     },
@@ -123,7 +116,6 @@
       "initial": "none",
       "inherits": false,
       "animation": "discrete",
-      "compose": "animation",
       "cost": "normal",
       "source": "catalog:animation-fill-mode"
     },
@@ -135,7 +127,6 @@
       "initial": "1",
       "inherits": false,
       "animation": "discrete",
-      "compose": "animation",
       "cost": "normal",
       "source": "catalog:animation-iteration-count"
     },
@@ -147,7 +138,6 @@
       "initial": "none",
       "inherits": false,
       "animation": "discrete",
-      "compose": "animation",
       "cost": "normal",
       "source": "catalog:animation-name"
     },
@@ -159,7 +149,6 @@
       "initial": "running",
       "inherits": false,
       "animation": "discrete",
-      "compose": "animation",
       "cost": "normal",
       "source": "catalog:animation-play-state"
     },
@@ -171,7 +160,6 @@
       "initial": "ease",
       "inherits": false,
       "animation": "discrete",
-      "compose": "animation",
       "cost": "normal",
       "source": "catalog:animation-timing-function"
     },
@@ -183,7 +171,6 @@
       "initial": "auto",
       "inherits": false,
       "animation": "discrete",
-      "compose": "flex-Layout",
       "cost": "normal",
       "source": "catalog:aspect-ratio"
     },
@@ -213,7 +200,6 @@
       },
       "inherits": false,
       "animation": "per-longhand",
-      "compose": "draw",
       "cost": "normal",
       "source": "catalog:background"
     },
@@ -225,7 +211,6 @@
       "initial": "transparent",
       "inherits": false,
       "animation": "color",
-      "compose": "draw",
       "cost": "normal",
       "source": "catalog:background-color"
     },
@@ -241,7 +226,6 @@
       "initial": "none",
       "inherits": false,
       "animation": "discrete",
-      "compose": "draw",
       "cost": "normal",
       "source": "catalog:background-image"
     },
@@ -256,7 +240,6 @@
       "initial": "0% 0%",
       "inherits": false,
       "animation": "discrete",
-      "compose": "draw",
       "cost": "normal",
       "source": "catalog:background-position"
     },
@@ -268,7 +251,6 @@
       "initial": "repeat",
       "inherits": false,
       "animation": "discrete",
-      "compose": "draw",
       "cost": "normal",
       "source": "catalog:background-repeat"
     },
@@ -283,7 +265,6 @@
       "initial": "auto auto",
       "inherits": false,
       "animation": "discrete",
-      "compose": "draw",
       "cost": "normal",
       "source": "catalog:background-size"
     },
@@ -325,7 +306,6 @@
       },
       "inherits": false,
       "animation": "per-longhand",
-      "compose": "draw",
       "cost": "normal",
       "source": "catalog:border"
     },
@@ -349,7 +329,6 @@
       },
       "inherits": false,
       "animation": "per-longhand",
-      "compose": "draw",
       "cost": "normal",
       "source": "catalog:border-bottom"
     },
@@ -373,7 +352,6 @@
       },
       "inherits": false,
       "animation": "per-longhand",
-      "compose": "draw",
       "cost": "normal",
       "source": "catalog:border-color"
     },
@@ -397,7 +375,6 @@
       },
       "inherits": false,
       "animation": "per-longhand",
-      "compose": "draw",
       "cost": "normal",
       "source": "catalog:border-left"
     },
@@ -424,7 +401,6 @@
       },
       "inherits": false,
       "animation": "per-longhand",
-      "compose": "draw",
       "cost": "normal",
       "source": "catalog:border-radius"
     },
@@ -448,7 +424,6 @@
       },
       "inherits": false,
       "animation": "per-longhand",
-      "compose": "draw",
       "cost": "normal",
       "source": "catalog:border-style"
     },
@@ -472,7 +447,6 @@
       },
       "inherits": false,
       "animation": "per-longhand",
-      "compose": "draw",
       "cost": "normal",
       "source": "catalog:border-top"
     },
@@ -484,7 +458,6 @@
       "initial": "currentColor",
       "inherits": false,
       "animation": "color",
-      "compose": "draw",
       "cost": "normal",
       "source": "catalog:border-top-color"
     },
@@ -510,7 +483,6 @@
       },
       "inherits": false,
       "animation": "per-longhand",
-      "compose": "draw",
       "cost": "normal",
       "source": "catalog:border-width"
     },
@@ -525,7 +497,6 @@
       "initial": "auto",
       "inherits": false,
       "animation": "numeric",
-      "compose": "flex-Layout",
       "cost": "normal",
       "source": "catalog:bottom"
     },
@@ -539,7 +510,6 @@
       "initial": "none",
       "inherits": false,
       "animation": "discrete",
-      "compose": "draw",
       "cost": "normal",
       "source": "catalog:box-shadow"
     },
@@ -551,7 +521,6 @@
       "initial": "border-box",
       "inherits": false,
       "animation": "discrete",
-      "compose": "flex-Layout",
       "cost": "normal",
       "source": "catalog:box-sizing"
     },
@@ -565,7 +534,6 @@
       "initial": "none",
       "inherits": false,
       "animation": "discrete",
-      "compose": "draw",
       "cost": "expensive",
       "source": "catalog:clip-path"
     },
@@ -577,7 +545,6 @@
       "initial": "#f4f3f8",
       "inherits": true,
       "animation": "color",
-      "compose": "text style",
       "cost": "normal",
       "source": "catalog:color"
     },
@@ -591,7 +558,6 @@
       "initial": "0",
       "inherits": false,
       "animation": "numeric",
-      "compose": "flex-Layout",
       "cost": "normal",
       "source": "catalog:column-gap"
     },
@@ -603,7 +569,6 @@
       "initial": "flex",
       "inherits": false,
       "animation": "discrete",
-      "compose": "flex-Layout",
       "cost": "normal",
       "source": "catalog:display"
     },
@@ -617,7 +582,6 @@
       "initial": "none",
       "inherits": false,
       "animation": "discrete",
-      "compose": "graphicsLayer",
       "cost": "expensive",
       "source": "catalog:filter"
     },
@@ -642,7 +606,6 @@
       },
       "inherits": false,
       "animation": "per-longhand",
-      "compose": "flex-Layout",
       "cost": "normal",
       "source": "catalog:flex"
     },
@@ -657,7 +620,6 @@
       "initial": "auto",
       "inherits": false,
       "animation": "numeric",
-      "compose": "flex-Layout",
       "cost": "normal",
       "source": "catalog:flex-basis"
     },
@@ -669,7 +631,6 @@
       "initial": "row",
       "inherits": false,
       "animation": "discrete",
-      "compose": "flex-Layout",
       "cost": "normal",
       "source": "catalog:flex-direction"
     },
@@ -681,7 +642,6 @@
       "initial": "0",
       "inherits": false,
       "animation": "numeric",
-      "compose": "flex-Layout",
       "cost": "normal",
       "source": "catalog:flex-grow"
     },
@@ -693,7 +653,6 @@
       "initial": "1",
       "inherits": false,
       "animation": "numeric",
-      "compose": "flex-Layout",
       "cost": "normal",
       "source": "catalog:flex-shrink"
     },
@@ -705,7 +664,6 @@
       "initial": "nowrap",
       "inherits": false,
       "animation": "discrete",
-      "compose": "flex-Layout",
       "cost": "normal",
       "source": "catalog:flex-wrap"
     },
@@ -737,7 +695,6 @@
       },
       "inherits": true,
       "animation": "per-longhand",
-      "compose": "text style",
       "cost": "normal",
       "source": "catalog:font"
     },
@@ -749,7 +706,6 @@
       "initial": "Inter",
       "inherits": true,
       "animation": "discrete",
-      "compose": "text style",
       "cost": "normal",
       "source": "catalog:font-family"
     },
@@ -765,7 +721,6 @@
       "initial": "16px",
       "inherits": true,
       "animation": "numeric",
-      "compose": "text style",
       "cost": "normal",
       "source": "catalog:font-size"
     },
@@ -777,7 +732,6 @@
       "initial": "normal",
       "inherits": true,
       "animation": "discrete",
-      "compose": "text style",
       "cost": "normal",
       "source": "catalog:font-style"
     },
@@ -789,7 +743,6 @@
       "initial": "normal",
       "inherits": true,
       "animation": "discrete",
-      "compose": "text style",
       "cost": "normal",
       "source": "catalog:font-variant-numeric"
     },
@@ -801,7 +754,6 @@
       "initial": "400",
       "inherits": true,
       "animation": "discrete",
-      "compose": "text style",
       "cost": "normal",
       "source": "catalog:font-weight"
     },
@@ -823,7 +775,6 @@
       },
       "inherits": false,
       "animation": "per-longhand",
-      "compose": "flex-Layout",
       "cost": "normal",
       "source": "catalog:gap"
     },
@@ -838,7 +789,6 @@
       "initial": "auto",
       "inherits": false,
       "animation": "numeric",
-      "compose": "flex-Layout",
       "cost": "normal",
       "source": "catalog:height"
     },
@@ -865,7 +815,6 @@
       },
       "inherits": false,
       "animation": "per-longhand",
-      "compose": "flex-Layout",
       "cost": "normal",
       "source": "catalog:inset"
     },
@@ -877,7 +826,6 @@
       "initial": "start",
       "inherits": false,
       "animation": "discrete",
-      "compose": "flex-Layout",
       "cost": "normal",
       "source": "catalog:justify-content"
     },
@@ -892,7 +840,6 @@
       "initial": "auto",
       "inherits": false,
       "animation": "numeric",
-      "compose": "flex-Layout",
       "cost": "normal",
       "source": "catalog:left"
     },
@@ -908,7 +855,6 @@
       "initial": "normal",
       "inherits": true,
       "animation": "numeric",
-      "compose": "text style",
       "cost": "normal",
       "source": "catalog:letter-spacing"
     },
@@ -924,7 +870,6 @@
       "initial": "normal",
       "inherits": true,
       "animation": "numeric",
-      "compose": "text style",
       "cost": "normal",
       "source": "catalog:line-height"
     },
@@ -950,7 +895,6 @@
       },
       "inherits": false,
       "animation": "per-longhand",
-      "compose": "flex-Layout",
       "cost": "normal",
       "source": "catalog:margin"
     },
@@ -972,7 +916,6 @@
       },
       "inherits": false,
       "animation": "per-longhand",
-      "compose": "flex-Layout",
       "cost": "normal",
       "source": "catalog:margin-block"
     },
@@ -986,7 +929,6 @@
       "initial": "0",
       "inherits": false,
       "animation": "numeric",
-      "compose": "flex-Layout",
       "cost": "normal",
       "source": "catalog:margin-bottom"
     },
@@ -1000,7 +942,6 @@
       "initial": "0",
       "inherits": false,
       "animation": "numeric",
-      "compose": "flex-Layout",
       "cost": "normal",
       "source": "catalog:margin-left"
     },
@@ -1014,7 +955,6 @@
       "initial": "0",
       "inherits": false,
       "animation": "numeric",
-      "compose": "flex-Layout",
       "cost": "normal",
       "source": "catalog:margin-right"
     },
@@ -1028,7 +968,6 @@
       "initial": "0",
       "inherits": false,
       "animation": "numeric",
-      "compose": "flex-Layout",
       "cost": "normal",
       "source": "catalog:margin-top"
     },
@@ -1044,7 +983,6 @@
       "initial": "none",
       "inherits": false,
       "animation": "discrete",
-      "compose": "graphicsLayer",
       "cost": "expensive",
       "source": "catalog:mask-image"
     },
@@ -1059,7 +997,6 @@
       "initial": "none",
       "inherits": false,
       "animation": "numeric",
-      "compose": "flex-Layout",
       "cost": "normal",
       "source": "catalog:max-height"
     },
@@ -1074,7 +1011,6 @@
       "initial": "none",
       "inherits": false,
       "animation": "numeric",
-      "compose": "flex-Layout",
       "cost": "normal",
       "source": "catalog:max-width"
     },
@@ -1089,7 +1025,6 @@
       "initial": "auto",
       "inherits": false,
       "animation": "numeric",
-      "compose": "flex-Layout",
       "cost": "normal",
       "source": "catalog:min-height"
     },
@@ -1104,7 +1039,6 @@
       "initial": "auto",
       "inherits": false,
       "animation": "numeric",
-      "compose": "flex-Layout",
       "cost": "normal",
       "source": "catalog:min-width"
     },
@@ -1116,7 +1050,6 @@
       "initial": "contain",
       "inherits": false,
       "animation": "discrete",
-      "compose": "modifier",
       "cost": "normal",
       "source": "catalog:object-fit"
     },
@@ -1128,7 +1061,6 @@
       "initial": "1",
       "inherits": false,
       "animation": "numeric",
-      "compose": "graphicsLayer",
       "cost": "normal",
       "source": "catalog:opacity"
     },
@@ -1140,7 +1072,6 @@
       "initial": "none",
       "inherits": false,
       "animation": "discrete",
-      "compose": "draw",
       "cost": "normal",
       "source": "catalog:outline"
     },
@@ -1152,7 +1083,6 @@
       "initial": "visible",
       "inherits": false,
       "animation": "discrete",
-      "compose": "modifier",
       "cost": "normal",
       "source": "catalog:overflow"
     },
@@ -1164,7 +1094,6 @@
       "initial": "normal",
       "inherits": true,
       "animation": "discrete",
-      "compose": "text style",
       "cost": "normal",
       "source": "catalog:overflow-wrap"
     },
@@ -1191,7 +1120,6 @@
       },
       "inherits": false,
       "animation": "per-longhand",
-      "compose": "flex-Layout",
       "cost": "normal",
       "source": "catalog:padding"
     },
@@ -1206,7 +1134,6 @@
       "initial": "0",
       "inherits": false,
       "animation": "numeric",
-      "compose": "flex-Layout",
       "cost": "normal",
       "source": "catalog:padding-bottom"
     },
@@ -1221,7 +1148,6 @@
       "initial": "0",
       "inherits": false,
       "animation": "numeric",
-      "compose": "flex-Layout",
       "cost": "normal",
       "source": "catalog:padding-left"
     },
@@ -1236,7 +1162,6 @@
       "initial": "0",
       "inherits": false,
       "animation": "numeric",
-      "compose": "flex-Layout",
       "cost": "normal",
       "source": "catalog:padding-right"
     },
@@ -1251,7 +1176,6 @@
       "initial": "0",
       "inherits": false,
       "animation": "numeric",
-      "compose": "flex-Layout",
       "cost": "normal",
       "source": "catalog:padding-top"
     },
@@ -1263,7 +1187,6 @@
       "initial": "auto",
       "inherits": true,
       "animation": "discrete",
-      "compose": "modifier",
       "cost": "normal",
       "source": "catalog:pointer-events"
     },
@@ -1275,7 +1198,6 @@
       "initial": "static",
       "inherits": false,
       "animation": "discrete",
-      "compose": "flex-Layout",
       "cost": "normal",
       "source": "catalog:position"
     },
@@ -1290,7 +1212,6 @@
       "initial": "auto",
       "inherits": false,
       "animation": "numeric",
-      "compose": "flex-Layout",
       "cost": "normal",
       "source": "catalog:right"
     },
@@ -1304,7 +1225,6 @@
       "initial": "0",
       "inherits": false,
       "animation": "numeric",
-      "compose": "flex-Layout",
       "cost": "normal",
       "source": "catalog:row-gap"
     },
@@ -1316,7 +1236,6 @@
       "initial": "start",
       "inherits": true,
       "animation": "discrete",
-      "compose": "text style",
       "cost": "normal",
       "source": "catalog:text-align"
     },
@@ -1328,7 +1247,6 @@
       "initial": "none",
       "inherits": false,
       "animation": "discrete",
-      "compose": "text style",
       "cost": "normal",
       "source": "catalog:text-decoration"
     },
@@ -1340,7 +1258,6 @@
       "initial": "clip",
       "inherits": false,
       "animation": "discrete",
-      "compose": "text style",
       "cost": "normal",
       "source": "catalog:text-overflow"
     },
@@ -1352,7 +1269,6 @@
       "initial": "none",
       "inherits": true,
       "animation": "discrete",
-      "compose": "text style",
       "cost": "normal",
       "source": "catalog:text-transform"
     },
@@ -1367,7 +1283,6 @@
       "initial": "auto",
       "inherits": false,
       "animation": "numeric",
-      "compose": "flex-Layout",
       "cost": "normal",
       "source": "catalog:top"
     },
@@ -1383,7 +1298,6 @@
       "initial": "none",
       "inherits": false,
       "animation": "transform",
-      "compose": "graphicsLayer",
       "cost": "normal",
       "source": "catalog:transform"
     },
@@ -1398,7 +1312,6 @@
       "initial": "50% 50%",
       "inherits": false,
       "animation": "discrete",
-      "compose": "graphicsLayer",
       "cost": "normal",
       "source": "catalog:transform-origin"
     },
@@ -1425,7 +1338,6 @@
       },
       "inherits": false,
       "animation": "per-longhand",
-      "compose": "animation",
       "cost": "normal",
       "source": "catalog:transition"
     },
@@ -1440,7 +1352,6 @@
       "initial": "0ms",
       "inherits": false,
       "animation": "discrete",
-      "compose": "animation",
       "cost": "normal",
       "source": "catalog:transition-delay"
     },
@@ -1455,7 +1366,6 @@
       "initial": "0ms",
       "inherits": false,
       "animation": "discrete",
-      "compose": "animation",
       "cost": "normal",
       "source": "catalog:transition-duration"
     },
@@ -1467,7 +1377,6 @@
       "initial": "none",
       "inherits": false,
       "animation": "discrete",
-      "compose": "animation",
       "cost": "normal",
       "source": "catalog:transition-property"
     },
@@ -1479,7 +1388,6 @@
       "initial": "ease",
       "inherits": false,
       "animation": "discrete",
-      "compose": "animation",
       "cost": "normal",
       "source": "catalog:transition-timing-function"
     },
@@ -1491,7 +1399,6 @@
       "initial": "visible",
       "inherits": true,
       "animation": "discrete",
-      "compose": "modifier",
       "cost": "normal",
       "source": "catalog:visibility"
     },
@@ -1503,7 +1410,6 @@
       "initial": "normal",
       "inherits": true,
       "animation": "discrete",
-      "compose": "text style",
       "cost": "normal",
       "source": "catalog:white-space"
     },
@@ -1518,7 +1424,6 @@
       "initial": "auto",
       "inherits": false,
       "animation": "numeric",
-      "compose": "flex-Layout",
       "cost": "normal",
       "source": "catalog:width"
     },
@@ -1530,7 +1435,6 @@
       "initial": "normal",
       "inherits": true,
       "animation": "discrete",
-      "compose": "text style",
       "cost": "normal",
       "source": "catalog:word-break"
     },
@@ -1542,7 +1446,6 @@
       "initial": "auto",
       "inherits": false,
       "animation": "discrete",
-      "compose": "modifier",
       "cost": "normal",
       "source": "catalog:z-index"
     }
@@ -1555,7 +1458,6 @@
       "initial": "currentColor",
       "inherits": false,
       "animation": "color",
-      "compose": "draw",
       "cost": "normal",
       "source": "catalog:border"
     },
@@ -1569,7 +1471,6 @@
       "initial": "0",
       "inherits": false,
       "animation": "numeric",
-      "compose": "draw",
       "cost": "normal",
       "source": "catalog:border-radius"
     },
@@ -1583,7 +1484,6 @@
       "initial": "0",
       "inherits": false,
       "animation": "numeric",
-      "compose": "draw",
       "cost": "normal",
       "source": "catalog:border-radius"
     },
@@ -1594,7 +1494,6 @@
       "initial": "none",
       "inherits": false,
       "animation": "discrete",
-      "compose": "draw",
       "cost": "normal",
       "source": "catalog:border"
     },
@@ -1607,7 +1506,6 @@
       "initial": "medium",
       "inherits": false,
       "animation": "numeric",
-      "compose": "draw",
       "cost": "normal",
       "source": "catalog:border"
     },
@@ -1618,7 +1516,6 @@
       "initial": "currentColor",
       "inherits": false,
       "animation": "color",
-      "compose": "draw",
       "cost": "normal",
       "source": "catalog:border"
     },
@@ -1629,7 +1526,6 @@
       "initial": "none",
       "inherits": false,
       "animation": "discrete",
-      "compose": "draw",
       "cost": "normal",
       "source": "catalog:border"
     },
@@ -1642,7 +1538,6 @@
       "initial": "medium",
       "inherits": false,
       "animation": "numeric",
-      "compose": "draw",
       "cost": "normal",
       "source": "catalog:border"
     },
@@ -1653,7 +1548,6 @@
       "initial": "currentColor",
       "inherits": false,
       "animation": "color",
-      "compose": "draw",
       "cost": "normal",
       "source": "catalog:border"
     },
@@ -1664,7 +1558,6 @@
       "initial": "none",
       "inherits": false,
       "animation": "discrete",
-      "compose": "draw",
       "cost": "normal",
       "source": "catalog:border"
     },
@@ -1677,7 +1570,6 @@
       "initial": "medium",
       "inherits": false,
       "animation": "numeric",
-      "compose": "draw",
       "cost": "normal",
       "source": "catalog:border"
     },
@@ -1691,7 +1583,6 @@
       "initial": "0",
       "inherits": false,
       "animation": "numeric",
-      "compose": "draw",
       "cost": "normal",
       "source": "catalog:border-radius"
     },
@@ -1705,7 +1596,6 @@
       "initial": "0",
       "inherits": false,
       "animation": "numeric",
-      "compose": "draw",
       "cost": "normal",
       "source": "catalog:border-radius"
     },
@@ -1716,7 +1606,6 @@
       "initial": "none",
       "inherits": false,
       "animation": "discrete",
-      "compose": "draw",
       "cost": "normal",
       "source": "catalog:border"
     },
@@ -1729,7 +1618,6 @@
       "initial": "medium",
       "inherits": false,
       "animation": "numeric",
-      "compose": "draw",
       "cost": "normal",
       "source": "catalog:border"
     }
@@ -1786,7 +1674,6 @@
         "-webkit-box-orient": "vertical",
         "-webkit-line-clamp": "<positive-integer>"
       },
-      "compose": "Text(maxLines, ellipsis)",
       "dom": "Эмитировать три декларации вместе с overflow: hidden."
     }
   },

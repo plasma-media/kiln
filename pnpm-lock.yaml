@@ -197,6 +197,9 @@ importers:
       '@plasma-media/kiln-core':
         specifier: workspace:*
         version: link:../core
+      '@plasma-media/kiln-target-compose':
+        specifier: workspace:*
+        version: link:../targets/compose
     devDependencies:
       '@plasma-media/kiln':
         specifier: workspace:*
@@ -204,9 +207,6 @@ importers:
       '@plasma-media/kiln-runtime-web':
         specifier: workspace:*
         version: link:../targets/web/runtime
-      '@plasma-media/kiln-target-compose':
-        specifier: workspace:*
-        version: link:../targets/compose
       '@plasma-media/kiln-target-web':
         specifier: workspace:*
         version: link:../targets/web
