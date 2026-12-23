@@ -67,7 +67,7 @@ export interface KotlinFragments {
 
 export function emitKotlinModule(
   mod: LogicModule,
-  options: { basePackage?: string; packageName?: string; fileName?: string; fragments?: KotlinFragments; importPackage?: (file: string) => string } = {},
+  options: { basePackage?: string; packageName?: string; fileName?: string; fragments?: KotlinFragments; importPackage?: (file: string) => string; skipImportFiles?: Set<string> } = {},
 ): KotlinEmitResult {
   const packageName = options.packageName ?? kotlinPackageForModule(mod.file, options.basePackage);
   // KILN-19a/5: кросс-.tsx импорт должен ссылаться на пакет экрана цели (где эмитятся функции),
@@ -1593,6 +1593,9 @@ export function emitKotlinModule(
   pushLine("import kotlinx.coroutines.coroutineScope");
   for (const entry of options.fragments?.imports ?? []) pushLine(`import ${entry}`);
   for (const imp of mod.imports) {
+    // KILN-19a/1: .tsx-импорты, которые являются логическими модулями (компонент-лесс файлы),
+    // эмитит emitComposeUi (механизм 1) через uiPackage; здесь пропускаем, чтобы не дублировать.
+    if (options.skipImportFiles?.has(imp.resolvedFile ?? "")) continue;
     if (imp.kind === "local" && imp.resolvedFile) {
       const pkg = importPackage(imp.resolvedFile);
       pushLine(`import ${pkg}.*`);
