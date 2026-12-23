@@ -883,6 +883,18 @@
         "en": "Async call in onFocus is not supported; use setTimeout or an async onClick handler."
       }
     },
+    "KLOG0023": {
+      "level": "error",
+      "message": {
+        "ru": "Встроенная функция {name} не поддерживается в профиле Kiln.",
+        "en": "Built-in function {name} is not supported by the Kiln profile."
+      },
+      "example": {
+        "args": { "name": "Math.hypot" },
+        "ru": "Встроенная функция Math.hypot не поддерживается в профиле Kiln.",
+        "en": "Built-in function Math.hypot is not supported by the Kiln profile."
+      }
+    },
     "KTGT0001": {
       "level": "error",
       "message": {
