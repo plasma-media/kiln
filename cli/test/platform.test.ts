@@ -47,12 +47,12 @@ test("an unknown platform of a target is an error which lists the known ones", c
   assert.match(readFileSync(join(out, "manifest.json"), "utf8"), /"dom"/);
 });
 
-test("outside a component usePlatform is KLOG0023, as other hooks", context => {
+test("a function which reads usePlatform is a custom hook, so it is not called from markup (KILN-32)", context => {
   const { config } = project(context, [
     'import { Box, usePlatform } from "@plasma-media/kiln";',
     "function read() { return usePlatform(); }",
     "export function Home() { return <Box id={read()} />; }",
   ]);
   const errors = check({ config }).diagnostics.filter(d => d.level === "error");
-  assert.deepEqual(errors.map(d => [d.code, d.line]), [["KLOG0023", 2]], JSON.stringify(errors));
+  assert.deepEqual(errors.map(d => [d.code, d.line]), [["KLOG0026", 3]], JSON.stringify(errors));
 });

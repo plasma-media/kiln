@@ -56,7 +56,13 @@ const DEPRECATED_KILN_IMPORTS = new Set([
 
 const KILN_QUERY_RECORDS = new Set([
   "KilnQueryContext", "KilnPageContext", "KilnQueryOptions", "KilnInfiniteOptions",
-  "KilnInfiniteData", "KilnQueryFilter", "KilnMutationOptions",
+  "KilnInfiniteData", "KilnQueryFilter", "KilnMutationOptions", "KilnUiQueryOptions", "KilnUiInfiniteQueryOptions",
+]);
+
+const KILN_REACTIVE = new Set([
+  "createSignal", "createMemo", "createEffect", "onCleanup", "untrack", "flush", "createContext", "useContext",
+  "useQueryClient", "useQuery", "useInfiniteQuery", "useTranslation", "useNavigate", "useGoBack", "useBackHandler",
+  "useRouteParams", "useRouteContext", "usePlatform", "useTvMode", "useWindowClass",
 ]);
 
 const KILN_QUERY_METHODS = new Set([
@@ -196,12 +202,17 @@ export function analyzeLogicProject(
   checker: Checker,
   inputs: readonly LogicSourceInput[],
   fileNameForPath: (absPath: string) => string,
+  /** Модули с хуками и значениями уровня модуля уже понижены разбором интерфейса. */
+  lowered?: ReadonlyMap<string, LogicModule>,
+  /** Типы Kiln, которые знает разбор интерфейса (`Setter`, результат запроса): они бывают и в обычном модуле. */
+  overrideType?: KilnTypeOverride,
 ): LogicAnalysisResult {
   const diagnostics: LogicDiagnostic[] = [];
   const modules: LogicModule[] = [];
 
   for (const input of [...inputs].sort((a, b) => compareText(a.file, b.file))) {
-    const mod = analyzeSingleModule(program, checker, input, fileNameForPath, diagnostics);
+    const mod = lowered?.get(input.file) ?? analyzeSingleModule(program, checker, input, fileNameForPath, diagnostics,
+      overrideType ? { overrideType } : undefined);
     modules.push(mod);
   }
 
@@ -282,6 +293,19 @@ export function analyzeLogicProject(
   };
 }
 
+/** Как понижать свои хуки (KILN-32): их знает разбор интерфейса. */
+export interface LogicHooks {
+  is(node: ast.Node): boolean;
+  enter(node: ast.Node): void;
+  leave(node: ast.Node): { timers: boolean; cleanup: boolean; window: boolean };
+  /** Операторы установки с особым разбором (`useTranslation`, `useNavigate`, `omit`); иначе `undefined`. */
+  statement(node: ast.Statement, context: LogicLowering): LogicStmt[] | undefined;
+  /** Всё тело хука, когда оно понижено. */
+  finish(statements: LogicStmt[]): LogicStmt[];
+}
+
+export type KilnTypeOverride = (type: TsType, checker: Checker, resolve: (inner: TsType) => LogicType) => LogicType | undefined;
+
 export interface LogicLowering {
   expression(node: ast.Expression): LogicExpr;
   statement(node: ast.Statement): LogicStmt | null;
@@ -299,13 +323,14 @@ export function lowerLogicFragments(
   input: LogicSourceInput,
   fileNameForPath: (absPath: string) => string,
   diagnostics: LogicDiagnostic[],
-  lower: (context: LogicLowering) => void,
+  lower: ((context: LogicLowering) => void) | undefined,
   overrideExpression?: (node: ast.Expression, context: LogicLowering) => LogicExpr | undefined,
-  overrideType?: (type: TsType, node: ast.Node) => LogicType | undefined,
+  overrideType?: KilnTypeOverride,
   skipSymbols?: Set<number>,
   isKilnFile?: (path: string) => boolean,
+  hooks?: LogicHooks,
 ): LogicModule {
-  return analyzeSingleModule(program, checker, input, fileNameForPath, diagnostics, { lower, overrideExpression, overrideType, skipSymbols, isKilnFile });
+  return analyzeSingleModule(program, checker, input, fileNameForPath, diagnostics, { lower, overrideExpression, overrideType, skipSymbols, isKilnFile, hooks });
 }
 
 function analyzeSingleModule(
@@ -315,9 +340,11 @@ function analyzeSingleModule(
   fileNameForPath: (absPath: string) => string,
   diagnostics: LogicDiagnostic[],
   fragments?: {
-    lower: (context: LogicLowering) => void;
+    /** Без `lower` это обычный модуль логики: свои хуки и значения уровня модуля идут через `hooks`. */
+    lower?: (context: LogicLowering) => void;
+    hooks?: LogicHooks;
     overrideExpression?: (node: ast.Expression, context: LogicLowering) => LogicExpr | undefined;
-    overrideType?: (type: TsType, node: ast.Node) => LogicType | undefined;
+    overrideType?: KilnTypeOverride;
     skipSymbols?: Set<number>;
     isKilnFile?: (path: string) => boolean;
   },
@@ -356,6 +383,8 @@ function analyzeSingleModule(
   // KILN-19a/5: глубина понижения функций верхнего уровня .tsx-модуля (не компонент).
   // При >0 в вызовах запрещены хуки Kiln и реактивные примитивы вне компонента.
   let topLevelFnDepth = 0;
+  /** KILN-32: понижается тело своего хука — платформа и окно читаются при установке компонента. */
+  let insideHook = false;
   // KILN-19a: узлы, уже получившие KLOG0023 — для подавления каскада (одна причина, одна ошибка).
   const builtinMissNodes = new Set<ast.Node>();
 
@@ -755,7 +784,7 @@ function analyzeSingleModule(
       }
 
       // Resolve contextual type first (e.g. a named record or discriminated union variant)
-      const contextual = checker.getContextualType(expr);
+      const contextual = contextualType(expr);
       const exprType = checker.getTypeAtLocation(expr);
       const spreadNodes = [
         ...literal.properties.filter(ast.isSpreadAssignment).map(p => p.expression),
@@ -822,6 +851,17 @@ function analyzeSingleModule(
       const addField = (name: string, initializer: ast.Expression): void => {
         if (recordId !== "__dict__" && hasLoneSurrogate(name)) {
           report("KLOG0014", initializer, "Construct unpaired surrogate in a field name is not supported. Hint: use a Record<string, …> dictionary.");
+        }
+        // Без аннотации у элементов ключа нет общего типа: это `KilnQueryKeyPart`, как у аннотированного.
+        let key = initializer;
+        while (ast.isParenthesizedExpression(key)) key = key.expression;
+        if (name === "queryKey" && recordId.startsWith("KilnUi") && ast.isArrayLiteralExpression(key)) {
+          parts.push({ kind: "field", name, value: {
+            kind: "arrayLiteral", elements: key.elements.map(item => ast.isSpreadElement(item)
+              ? { value: lowerExpr(item.expression), spread: true } : { value: lowerExpr(item), spread: false }),
+            type: { kind: "array", element: { kind: "queryKeyPart" } }, span: spanOf(key),
+          } });
+          return;
         }
         const value = lowerExpr(initializer);
         const prop = contextual && KILN_QUERY_RECORDS.has(recordId) ? contextual.getProperty(name) : undefined;
@@ -980,7 +1020,7 @@ function analyzeSingleModule(
         parent.operatorToken.kind === ast.SyntaxKind.ExclamationEqualsEqualsToken)) return "value";
     if (ast.isTemplateSpan(parent)) return "value";
     if (ast.isCallExpression(parent) && ast.isIdentifier(parent.expression) && parent.expression.text === "String") return "value";
-    const contextual = checker.getContextualType(top as ast.Expression);
+    const contextual = contextualType(top as ast.Expression);
     if (contextual && (contextual.isUnionType() ? contextual.getTypes() : [contextual]).some(t => t.flags & TypeFlags.Null)) return "value";
     return undefined;
   }
@@ -1276,6 +1316,42 @@ function analyzeSingleModule(
     return decl.getSourceFile().fileName === absoluteFile;
   }
 
+  /** Ожидаемый тип выражения; в async-функции это `T | PromiseLike<T>`, а значение — `T`. */
+  function contextualType(node: ast.Expression): TsType | undefined {
+    const expected = checker.getContextualType(node);
+    if (!expected?.isUnionType()) return expected;
+    const like = expected.getTypes().find(member => member.getSymbol()?.name === "PromiseLike" && member.isTypeReference());
+    return like ? checker.getTypeArguments(like as TypeReference)[0] : expected;
+  }
+
+  /**
+   * Безымянный объект, объявленный в своём хуке: имя по месту объявления, чтобы хук и его
+   * вызывающие в других модулях называли одну и ту же запись.
+   */
+  function hookSite(tsType: TsType): { id: string; external: boolean; generic: boolean } | undefined {
+    const hooks = fragments?.hooks;
+    const declared = hooks && tsType.getSymbol()?.declarations[0]?.resolve();
+    if (!declared) return;
+    let owner: ast.Node | undefined = declared.parent;
+    while (owner && !hooks.is(owner)) owner = owner.parent;
+    if (!owner) return;
+    const context = ast.isVariableDeclaration(owner) && ast.isIdentifier(owner.name) ? owner.name.text : undefined;
+    const name = context ?? (ast.isFunctionDeclaration(owner) && owner.name ? owner.name.text
+      : ast.isVariableDeclaration(owner.parent) && ast.isIdentifier(owner.parent.name) ? owner.parent.name.text : "hook");
+    let index = 0;
+    let found = 0;
+    const walk = (item: ast.Node): void => {
+      if (ast.isObjectLiteralExpression(item) || ast.isTypeLiteralNode(item)) {
+        index++;
+        if (item.pos === declared.pos && item.kind === declared.kind) found = index;
+      }
+      item.forEachChild(walk);
+    };
+    walk(owner);
+    const generic = Boolean((owner as ast.FunctionDeclaration).typeParameters?.length);
+    return { id: `${name}_${context ? "Value" : "Result"}${found > 1 ? found : ""}`, external: declared.getSourceFile().fileName !== absoluteFile, generic };
+  }
+
   function registerRecord(
     tsType: TsType,
     node: ast.Node,
@@ -1317,6 +1393,23 @@ function analyzeSingleModule(
       return decl;
     }
 
+    const site = hookSite(tsType);
+    if (site) {
+      const found = recordById.get(site.id);
+      if (found) return found;
+      const decl: LogicRecordDecl = {
+        id: site.id, name: site.id, exported: false, typeParams: [], fields, declFieldOrder, span: spanOf(node),
+      };
+      recordById.set(site.id, decl);
+      if (!site.external) {
+        if (site.generic && fields.some(f => JSON.stringify(f.type).includes('"typeParam"'))) {
+          report("KLOG0014", node, "Construct anonymous object with a type parameter in a generic hook is not supported. Hint: declare a named type for the result.");
+        }
+        records.push(decl);
+      }
+      return decl;
+    }
+
     const shapeKey = fields.map(f => `${f.name}:${JSON.stringify(f.type)}:${f.optional}`).join("|");
     const existing = anonRecordByShape.get(shapeKey);
     if (existing) return existing;
@@ -1338,7 +1431,7 @@ function analyzeSingleModule(
   }
 
   function resolveType(tsType: TsType, node: ast.Node, visiting = new Set<number>()): LogicType {
-    const overridden = fragments?.overrideType?.(tsType, node);
+    const overridden = fragments?.overrideType?.(tsType, checker, inner => resolveType(inner, node, visiting));
     if (overridden) return overridden;
     if (tsType.getAliasSymbol()?.name === "KilnQueryKeyPart" && !isDeclaredInCurrentFile(tsType)) {
       return { kind: "queryKeyPart" };
@@ -2665,6 +2758,52 @@ function analyzeSingleModule(
     return null;
   }
 
+  /** Тело своего хука: операторы установки, как у компонента; хуки Kiln в нём разрешены. */
+  function lowerHookBody(node: ast.FunctionDeclaration | ast.ArrowFunction | ast.FunctionExpression, body: ast.ConciseBody):
+      { statements: LogicStmt[]; flags: { timers?: true; cleanup?: true; window?: true } } {
+    const hooks = fragments!.hooks!;
+    const depth = topLevelFnDepth;
+    topLevelFnDepth = 0;
+    const outer = insideHook;
+    insideHook = true;
+    hooks.enter(node);
+    let statements: LogicStmt[];
+    try {
+      statements = ast.isBlock(body)
+        ? body.statements.flatMap(s => hooks.statement(s, fragmentContext) ?? [lowerStmt(s)].filter((s): s is LogicStmt => s !== null))
+        : [{ kind: "return", value: lowerExpr(body), span: spanOf(body) }];
+    } finally {
+      topLevelFnDepth = depth;
+      insideHook = outer;
+    }
+    statements = hooks.finish(statements);
+    const left = hooks.leave(node);
+    return { statements, flags: { ...(left.timers ? { timers: true as const } : {}), ...(left.cleanup ? { cleanup: true as const } : {}),
+      ...(left.window ? { window: true as const } : {}) } };
+  }
+
+  /** `const useX = () => …` — та же функция, что и объявление. */
+  function lowerHookArrow(name: ast.Identifier, node: ast.ArrowFunction | ast.FunctionExpression, exported: boolean,
+      declaration: ast.VariableDeclaration): void {
+    const typeParams = lowerTypeParams(node.typeParameters);
+    checkTypeNode(node.type);
+    const fnScope = pushScope("function");
+    const { params, preamble } = lowerParams(node.parameters);
+    const sig = checker.getSignaturesOfType(checker.getTypeAtLocation(node), 0)[0];
+    const returnType = resolveType(sig ? checker.getReturnTypeOfSignature(sig) : checker.getVoidType(), declaration);
+    const lowered = lowerHookBody(node, node.body);
+    popScope();
+    const body = [...preamble, ...lowered.statements];
+    const tsSym = checker.getSymbolAtLocation(name);
+    const symbolId = (tsSym ? tsSymbolToLogicSymbol.get(tsSym.id) : undefined) ?? declareSymbol(name.text, "function", false,
+      { kind: "function", typeParams: [], params: params.map(p => ({ name: p.name, type: p.type, optional: p.optional })),
+        returnType, async: false }, declaration, tsSym);
+    functions.push({
+      name: name.text, symbolId, exported, typeParams, params, returnType, effects: computeEffects(false, params, body),
+      scopeId: fnScope, body, span: spanOf(declaration), composable: true, ...lowered.flags,
+    });
+  }
+
   /**
    * Оператор верхнего уровня (.ts и .tsx). Разбор исчерпывающий: всё, что не понижено
    * и не является типом или компонентом, — ошибка с позицией.
@@ -2705,7 +2844,10 @@ function analyzeSingleModule(
       const returnType = isAsync && rawRet.kind === "promise" ? rawRet.value : rawRet;
       const hasAbortParam = isAsync && params.some(p => unwrapNullable(p.type).kind === "abortSignal");
       if (hasAbortParam) abortScopeDepth++;
-      const body = [...preamble, ...stmt.body.statements.map(s => lowerStmt(s)).filter((s): s is LogicStmt => s !== null)];
+      const hook = fragments?.hooks?.is(stmt);
+      const lowered = hook ? lowerHookBody(stmt, stmt.body) : undefined;
+      const body = [...preamble, ...(lowered?.statements
+        ?? stmt.body.statements.map(s => lowerStmt(s)).filter((s): s is LogicStmt => s !== null))];
       if (hasAbortParam) abortScopeDepth--;
       popScope();
 
@@ -2724,6 +2866,7 @@ function analyzeSingleModule(
         scopeId: fnScope,
         body,
         span: spanOf(stmt),
+        ...(lowered ? { composable: true, ...lowered.flags } : {}),
       });
       return;
     }
@@ -2739,6 +2882,13 @@ function analyzeSingleModule(
       for (const d of list.declarations) {
         if (tsx && ast.isIdentifier(d.name) && (tsx.isComponentName(d.name) || (d.initializer && tsx.isComponentValue(d.initializer)))) continue;
         checkTypeNode(d.type);
+        let value = d.initializer;
+        while (value && ast.isParenthesizedExpression(value)) value = value.expression;
+        if (value && ast.isIdentifier(d.name) && (ast.isArrowFunction(value) || ast.isFunctionExpression(value)) &&
+            fragments?.hooks?.is(value)) {
+          lowerHookArrow(d.name, value, isExported, d);
+          continue;
+        }
         if (!ast.isIdentifier(d.name)) {
           if (!d.initializer) continue; // ошибка TS
           // Деструктуризация: каждое имя (и временная переменная) — переменная модуля.
@@ -2925,7 +3075,7 @@ function analyzeSingleModule(
     // Тип берётся из IR: `Promise.allSettled` TypeScript называет кортежем, а Kiln понижает в список.
     if (ast.isArrayLiteralExpression(expr) || unwrapNullable(lowered.type).kind !== "tuple") return;
     const parent = expr.parent;
-    const contextual = checker.getContextualType(expr);
+    const contextual = contextualType(expr);
     const expected = contextual && checker.getNonNullableType(contextual);
     const asList = (ast.isSpreadElement(parent) && ast.isArrayLiteralExpression(parent.parent)) ||
       (ast.isForOfStatement(parent) && parent.expression === expr) ||
@@ -2963,7 +3113,7 @@ function analyzeSingleModule(
     // KILN-19a/5: запрещённые конструкции в функциях верхнего уровня .tsx — до overrideExpression,
     // иначе kiln-хуки понижаются в kilnUi_* без ошибки.
     // KILN-21: платформа и окно читаются только в компоненте — и в файлах без компонентов тоже.
-    if (!fragments && ast.isCallExpression(expr) && ast.isIdentifier(expr.expression)) {
+    if (!fragments?.lower && !insideHook && ast.isCallExpression(expr) && ast.isIdentifier(expr.expression)) {
       const tsSym = checker.getSymbolAtLocation(expr.expression);
       const symId = tsSym ? tsSymbolToLogicSymbol.get(tsSym.id) : undefined;
       const kilnKey = symId !== undefined ? kilnImportedNames.get(symId) : undefined;
@@ -2976,8 +3126,8 @@ function analyzeSingleModule(
       const tsSym = checker.getSymbolAtLocation(expr.expression);
       const symId = tsSym ? tsSymbolToLogicSymbol.get(tsSym.id) : undefined;
       const kilnKey = symId !== undefined ? kilnImportedNames.get(symId) : undefined;
-      const prohibitedReactive = new Set(["createSignal", "createMemo", "createEffect", "onCleanup"]);
-      if (kilnKey && (kilnKey.startsWith("use") || prohibitedReactive.has(kilnKey) || platformNames.has(kilnKey))) {
+      // Прочие хуки и примитивы здесь проверяет `findHooks` (KLOG0026): функция с ними — свой хук.
+      if (kilnKey && platformNames.has(kilnKey)) {
         report("KLOG0023", expr, `Kiln hook ${kilnKey}() is not supported outside a component; call it in a component and pass the value as a parameter.`);
         return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
       }
@@ -4138,11 +4288,13 @@ function analyzeSingleModule(
       const retType = resolveType(checker.getTypeAtLocation(expr), expr);
       const isAsync = retType.kind === "promise";
       const cancellable = args.some(a => unwrapNullable(a.type).kind === "abortSignal");
+      const omitted = !isAsync ? 0 : sig.hasRestParameter ? "rest" as const : Math.max(0, sig.getParameters().length - args.length);
       return {
         kind: "call",
         callee,
         typeArgs: inferredTypeArgs,
         args,
+        ...(omitted ? { omitted } : {}),
         effects: { async: isAsync, canThrow: true, cancellable },
         type: retType,
         span: spanOf(expr),
@@ -4299,7 +4451,12 @@ function analyzeSingleModule(
     }
 
     if (ast.isArrayLiteralExpression(expr)) {
-      const contextual = checker.getContextualType(expr);
+      let contextual = contextualType(expr);
+      // KILN-32: `return [value, toggle] as const` своего хука — кортеж, а не список.
+      if (insideHook && ast.isAsExpression(expr.parent)) {
+        const asConst = checker.getTypeAtLocation(expr.parent);
+        if (isFixedTuple(asConst)) contextual = asConst;
+      }
       if (contextual && checker.isTupleType(contextual) && expr.elements.every(el => !ast.isSpreadElement(el))) {
         const ctxResolved = resolveType(contextual, expr);
         if (ctxResolved.kind === "tuple") {
@@ -4324,12 +4481,28 @@ function analyzeSingleModule(
       const fnScope = pushScope("function");
       const { params, preamble } = lowerParams(expr.parameters);
       let queryCallback = false;
-      if (ast.isPropertyAssignment(expr.parent) && ast.isObjectLiteralExpression(expr.parent.parent)) {
-        const contextualRecord = checker.getContextualType(expr.parent.parent);
-        const recordName = contextualRecord ? getSymbolName(contextualRecord) : undefined;
-        if (recordName && KILN_QUERY_RECORDS.has(recordName)) {
+      // Литерал настроек без аннотации: типы колбэкам берутся из его собственной формы.
+      if (ast.isPropertyAssignment(expr.parent) && ast.isObjectLiteralExpression(expr.parent.parent) &&
+          !contextualType(expr.parent.parent) && expr.parent.name.getText(source) === "getNextPageParam") {
+        const shape = resolveType(checker.getTypeAtLocation(expr.parent.parent), expr.parent.parent);
+        if (shape.kind === "record" && shape.id === "KilnUiInfiniteQueryOptions") {
           queryCallback = true;
-          const contextual = checker.getContextualType(expr);
+          const [page, param] = shape.typeArgs;
+          const expected: LogicType[] = [page, { kind: "array", element: page }, param, { kind: "array", element: param }];
+          for (let i = params.length; i < expected.length; i++) {
+            params.push({ name: `__kiln_unused_${i}`, symbolId: -1, type: expected[i], optional: false, span: spanOf(expr) });
+          }
+        }
+      }
+      if (ast.isPropertyAssignment(expr.parent) && ast.isObjectLiteralExpression(expr.parent.parent)) {
+        const contextualRecord = contextualType(expr.parent.parent);
+        const recordName = contextualRecord ? getSymbolName(contextualRecord) : undefined;
+        // Значение `UiQueryOptions` — запись `KilnUiQueryOptions` рантайма; литерал прямо в `useQuery({…})`
+        // разбирается полями, и у рантайма для его колбэков свои перегрузки.
+        const direct = ast.isCallExpression(expr.parent.parent.parent);
+        if (recordName && (KILN_QUERY_RECORDS.has(recordName) || !direct && KILN_QUERY_RECORDS.has(`Kiln${recordName}`))) {
+          queryCallback = true;
+          const contextual = contextualType(expr);
           const signature = contextual?.isUnionType()
             ? contextual.getTypes().flatMap(t => t.getCallSignatures())[0]
             : contextual?.getCallSignatures()[0];
@@ -4545,7 +4718,7 @@ function analyzeSingleModule(
 
   // Module scope
   pushScope("module");
-  if (fragments) {
+  if (fragments?.lower) {
     // Kiln-импорты объявляем (тип unknown, без resolveType и без диагностики) до понижения
     // компонентов: иначе `delay()`, `now()`, `int()` в них не узнаются как встроенные.
     // Они же нужны для обнаружения хуков в запрещённых конструкциях.
@@ -4712,7 +4885,10 @@ function analyzeSingleModule(
             hasExternalReexport = true;
             continue;
           }
-          const type = isTypeOnly ? ({ kind: "void" } as LogicType) : resolveType(checker.getTypeAtLocation(el.name), el);
+          // Типы хуков и реактивных функций Kiln в профиль не входят: важны только их вызовы.
+          const type = isTypeOnly ? ({ kind: "void" } as LogicType)
+            : isKiln && KILN_REACTIVE.has(imported) ? ({ kind: "unknown" } as LogicType)
+            : resolveType(checker.getTypeAtLocation(el.name), el);
           const symbolId = declareSymbol(local, "import", false, type, el, tsSym);
           if (isKiln) kilnImportedNames.set(symbolId, imported);
           names.push({ imported, local, symbolId, isTypeOnly });
@@ -4786,7 +4962,7 @@ function analyzeSingleModule(
   return finish();
 
   function finish(): LogicModule {
-    const sourceEdits = file.endsWith(".tsx") && !fragments ? sourceRewrites(source) : [];
+    const sourceEdits = file.endsWith(".tsx") && !fragments?.lower ? sourceRewrites(source) : [];
     return { file, imports, exports, records, unions, vars, functions, scopes, symbols, lineStarts,
       ...(sourceEdits.length ? { sourceEdits } : {}) };
   }

@@ -46,6 +46,7 @@ export const compose: KilnTarget = {
     routes: "implemented", translations: "implemented", timers: "implemented",
     virtualList: "implemented", focus: "implemented",
     usePlatform: "implemented", useTvMode: "implemented", useWindowClass: "implemented", setTvMode: "implemented",
+    createContext: "implemented", useContext: "implemented", useQueryClient: "implemented",
   },
   cssSupport(property: string) {
     return property in cssSupportCatalog
@@ -56,8 +57,10 @@ export const compose: KilnTarget = {
   emit(input) {
     const outputs = new Map<string, string>();
     for (const view of input.views) {
+      // Модуль без компонентов с хуками печатается ниже как модуль логики.
+      if (view.logic.reactive) continue;
       emitComposeUi(view, input.views, input.css,
-        new Set((input.logic?.modules ?? []).map(module => module.file)), outputs, input.contractsPackage);
+        input.logic?.modules ?? [], outputs, input.contractsPackage);
     }
     screenStubs(input, outputs);
     for (const mod of input.logic?.modules ?? []) {
@@ -65,9 +68,9 @@ export const compose: KilnTarget = {
       // (uiPackage), чтобы кросс-.tsx импорт в Screen_*.kt ссылался на существующий пакет.
       const isTsx = mod.file.endsWith(".tsx");
       const kt = isTsx
-        ? emitKotlinModule(mod, { packageName: uiPackage(mod.file), importPackage: file =>
+        ? emitKotlinModule(mod, { contractsPackage: input.contractsPackage, packageName: uiPackage(mod.file), importPackage: file =>
             file.endsWith(".tsx") ? uiPackage(file) : kotlinPackageForModule(file) })
-        : emitKotlinModule(mod);
+        : emitKotlinModule(mod, { contractsPackage: input.contractsPackage });
       const dir = isTsx
         ? `compose/${kt.packageName.slice("kiln.generated.".length).replaceAll(".", "/")}`
         : `compose/${kt.packageName.replaceAll(".", "/")}`;

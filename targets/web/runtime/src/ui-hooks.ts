@@ -60,8 +60,15 @@ export function setKilnQueryClient(client: KilnQueryClient | undefined): void {
   sharedQueryClient = client;
 }
 
+/** Общий клиент приложения: экран его не закрывает, `close()` лишь отпускает ключи без читателей. */
+class SharedKilnQueryClient extends KilnQueryClient {
+  close(): void {
+    this.removeQueries({ type: "inactive" });
+  }
+}
+
 export function getKilnQueryClient(): KilnQueryClient {
-  if (!sharedQueryClient) sharedQueryClient = new KilnQueryClient();
+  if (!sharedQueryClient) sharedQueryClient = new SharedKilnQueryClient();
   return sharedQueryClient;
 }
 

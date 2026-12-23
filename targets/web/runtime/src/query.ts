@@ -13,6 +13,14 @@ import { kilnCheckAbort, kilnThrowIfAborted, withAbort } from "./logic.ts";
 export class KilnQueryClient extends QueryClient {
   constructor() {
     super({ defaultOptions: { queries: { gcTime: 300_000 } } });
+    // Типы Kiln обещают `null`, а не `undefined`, — и коду, который веб копирует из исходника.
+    const read = this.getQueryData.bind(this);
+    this.getQueryData = ((...args: Parameters<typeof read>) => read(...args) ?? null) as typeof read;
+  }
+
+  /** `close()` клиента Kiln: свой клиент очищается целиком. */
+  close(): void {
+    this.clear();
   }
 }
 

@@ -12,6 +12,8 @@ import app.kiln.logic.KilnInfiniteOptions
 import app.kiln.logic.KilnQueryClient
 import app.kiln.logic.KilnQueryFilter
 import app.kiln.logic.KilnQueryOptions
+import app.kiln.logic.KilnUiInfiniteQueryOptions
+import app.kiln.logic.KilnUiQueryOptions
 import kotlinx.coroutines.launch
 
 val LocalKilnQueryClient = compositionLocalOf<KilnQueryClient?> { null }
@@ -56,7 +58,7 @@ fun <T> kilnUi_useQuery(
     retry: Double? = null,
     retryDelay: Double? = null,
 ): () -> KilnUiQueryResult<T> {
-    val client = LocalKilnQueryClient.current ?: rememberQueryClient()
+    val client = kilnUi_useQueryClient()
     val scope = rememberCoroutineScope()
     val options = remember(queryKey, staleTime, gcTime, enabled, retry, retryDelay) {
         KilnQueryOptions(
@@ -96,7 +98,7 @@ fun <T, P> kilnUi_useInfiniteQuery(
     retry: Double? = null,
     retryDelay: Double? = null,
 ): () -> KilnUiInfiniteQueryResult<T, P> {
-    val client = LocalKilnQueryClient.current ?: rememberQueryClient()
+    val client = kilnUi_useQueryClient()
     val scope = rememberCoroutineScope()
     val options = remember(queryKey, initialPageParam, staleTime, gcTime, enabled, retry, retryDelay) {
         KilnInfiniteOptions(
@@ -141,6 +143,25 @@ fun <T, P> kilnUi_useInfiniteQuery(
         )
     }
 }
+
+@Composable
+fun <T> kilnUi_useQuery(options: KilnUiQueryOptions<T>): () -> KilnUiQueryResult<T> = kilnUi_useQuery(
+    options.queryKey, options.queryFn, options.staleTime, options.gcTime, options.enabled, options.retry, options.retryDelay,
+)
+
+@Composable
+fun <T, P> kilnUi_useInfiniteQuery(options: KilnUiInfiniteQueryOptions<T, P>): () -> KilnUiInfiniteQueryResult<T, P> =
+    kilnUi_useInfiniteQuery(
+        queryKey = options.queryKey,
+        initialPageParam = options.initialPageParam,
+        queryFn = options.queryFn,
+        getNextPageParam = options.getNextPageParam,
+        staleTime = options.staleTime,
+        gcTime = options.gcTime,
+        enabled = options.enabled,
+        retry = options.retry,
+        retryDelay = options.retryDelay,
+    )
 
 class KilnUiNavigator internal constructor(
     private val call: (String, Map<String, String>, Map<String, Any>, Boolean) -> Unit,

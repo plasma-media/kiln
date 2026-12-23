@@ -49,6 +49,29 @@ data class KilnInfiniteOptions<T, P>(
     val retryDelay: Double? = null,
 )
 
+/** Настройки `useQuery` значением: `UiQueryOptions<T>` API. Их строит и обычная функция логики. */
+data class KilnUiQueryOptions<T>(
+    val queryKey: List<Any?>,
+    val queryFn: suspend () -> T,
+    val staleTime: Double? = null,
+    val gcTime: Double? = null,
+    val enabled: Boolean? = null,
+    val retry: Double? = null,
+    val retryDelay: Double? = null,
+)
+
+data class KilnUiInfiniteQueryOptions<T, P>(
+    val queryKey: List<Any?>,
+    val initialPageParam: P,
+    val queryFn: suspend (P) -> T,
+    val getNextPageParam: (T, MutableList<T>, P, MutableList<P>) -> P?,
+    val staleTime: Double? = null,
+    val gcTime: Double? = null,
+    val enabled: Boolean? = null,
+    val retry: Double? = null,
+    val retryDelay: Double? = null,
+)
+
 data class KilnInfiniteData<T, P>(val pages: MutableList<T>, val pageParams: MutableList<P>)
 
 data class KilnQueryFilter(val queryKey: List<Any?>? = null, val exact: Boolean? = null)
@@ -70,7 +93,11 @@ fun <T, P> infiniteQueryOptions(options: KilnInfiniteOptions<T, P>) = options
 fun <V, T> mutationOptions(options: KilnMutationOptions<V, T>) = options
 
 /** Active entries own all work for their key. Soil holds the inactive entries and their TTLs. */
-class KilnQueryClient(idleCapacity: Int = DEFAULT_IDLE_CAPACITY) : AutoCloseable {
+class KilnQueryClient(
+    idleCapacity: Int = DEFAULT_IDLE_CAPACITY,
+    /** The client of the application: nobody owns it, so `close` only drops the keys nobody reads. */
+    private val shared: Boolean = false,
+) : AutoCloseable {
     init {
         require(idleCapacity > 0) { "idleCapacity must be positive" }
     }
@@ -283,6 +310,14 @@ class KilnQueryClient(idleCapacity: Int = DEFAULT_IDLE_CAPACITY) : AutoCloseable
         ignoreQueryError { fetchQuery(options) }
     }
 
+    /** `UiQueryOptions` are good for the imperative calls too, as on the web. */
+    suspend fun <T> fetchQuery(options: KilnUiQueryOptions<T>): T = fetchQuery(options.imperative())
+
+    suspend fun <T> prefetchQuery(options: KilnUiQueryOptions<T>) = prefetchQuery(options.imperative())
+
+    private fun <T> KilnUiQueryOptions<T>.imperative() =
+        KilnQueryOptions(queryKey, { queryFn() }, staleTime, gcTime, enabled, retry, retryDelay)
+
     @Suppress("UNCHECKED_CAST")
     private fun <T, P> KilnInfiniteOptions<T, P>.request(next: Boolean): Request = Request(
         normalize(queryKey), staleTime, gcTime, enabled, retry, retryDelay,
@@ -419,6 +454,10 @@ class KilnQueryClient(idleCapacity: Int = DEFAULT_IDLE_CAPACITY) : AutoCloseable
 
     override fun close() {
         synchronized(monitor) {
+            if (shared) {
+                idle.clear()
+                return
+            }
             closed = true
             active.values.forEach { cancelFetch(it) }
             active.clear()

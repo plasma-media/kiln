@@ -36,6 +36,7 @@ export type LogicDiagnosticCode =
   | "KLOG0023"
   | "KLOG0024"
   | "KLOG0025"
+  | "KLOG0026"
   | "KFR0006";
 
 export interface LogicDiagnostic {
@@ -192,6 +193,14 @@ export interface LogicFunctionDecl {
   scopeId: number;
   body: LogicStmt[];
   span: Span;
+  /** KILN-32: свой хук — часть установки вызывающего компонента, без своей области перерисовки. */
+  composable?: boolean;
+  /** Хук ставит таймеры: они принадлежат вызвавшему компоненту. */
+  timers?: boolean;
+  /** Хук сам или через другие хуки вызывает `onCleanup`: вызвавшему компоненту нужен владелец. */
+  cleanup?: boolean;
+  /** Хук читает режим ТВ или класс окна. */
+  window?: boolean;
 }
 
 export interface LogicTopVarDecl {
@@ -232,9 +241,10 @@ export interface LogicImportDecl {
 }
 
 export type LogicStmt =
-  | { kind: "block"; scopeId: number; statements: LogicStmt[]; transparent?: boolean; span: Span }
+  | { kind: "block"; scopeId: number; statements: LogicStmt[]; transparent?: boolean; span: Span; once?: true }
   | {
       kind: "varDecl";
+      once?: true;
       name: string;
       symbolId: number;
       mutable: boolean;
@@ -242,7 +252,8 @@ export type LogicStmt =
       init: LogicExpr;
       span: Span;
     }
-  | { kind: "expr"; expr: LogicExpr; span: Span }
+  /** `once` — оператор установки компонента или хука выполняется один раз на экземпляр, как в Solid. */
+  | { kind: "expr"; expr: LogicExpr; span: Span; once?: true }
   | { kind: "return"; value?: LogicExpr; span: Span }
   | { kind: "if"; condition: LogicExpr; thenBranch: LogicStmt; elseBranch?: LogicStmt; span: Span }
   | {
@@ -325,7 +336,8 @@ export type LogicalOp = "&&" | "||";
 /** `??=` бывает только у записи по ключу словаря. */
 export type AssignOp = "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "??=";
 
-export type LogicExpr =
+/** `once` — значение берётся один раз на экземпляр компонента (см. установку). */
+export type LogicExpr = { once?: true } & (
   | { kind: "numberLiteral"; value: number; type: LogicType; span: Span }
   | { kind: "stringLiteral"; value: string; type: LogicType; span: Span }
   | { kind: "booleanLiteral"; value: boolean; type: LogicType; span: Span }
@@ -353,6 +365,11 @@ export type LogicExpr =
       effects: CallEffects;
       type: LogicType;
       span: Span;
+      /**
+       * Async-вызов: сколько параметров вызываемого не переданы, или у него есть rest. Нужно цели,
+       * которая передаёт сигнал отмены следующим аргументом: он не должен занять параметр автора.
+       */
+      omitted?: number | "rest";
     }
   | {
       kind: "methodCall";
@@ -422,7 +439,7 @@ export type LogicExpr =
   | { kind: "newMap"; entries?: LogicExpr; keyType: LogicType; valueType: LogicType; type: LogicType; span: Span }
   | { kind: "newSet"; values?: LogicExpr; elementType: LogicType; type: LogicType; span: Span }
   | { kind: "newAbortController"; type: LogicType; span: Span }
-  | { kind: "newError"; message: LogicExpr; type: LogicType; span: Span };
+  | { kind: "newError"; message: LogicExpr; type: LogicType; span: Span });
 
 export interface LogicModule {
   file: string;
@@ -438,6 +455,8 @@ export interface LogicModule {
   lineStarts: number[];
   /** Правки исходника компонент-лесс `.tsx`, который веб копирует как есть. */
   sourceEdits?: { start: number; end: number; text: string }[];
+  /** Модуль с хуками или значениями уровня модуля: веб печатает его из исходника в `dom/ui`. */
+  reactive?: boolean;
 }
 
 export interface LogicProjectIr {

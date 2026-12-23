@@ -3,7 +3,7 @@ import { flowTags, primitiveTags, reactiveNames, showExitDurationMs, uiHookNames
 import type { CssIr } from "@plasma-media/kiln-core/style";
 import { buildSourceMapV3, type LineMapping } from "@plasma-media/kiln-core/logic";
 import { isExternalModule, outputName, serialize } from "@plasma-media/kiln-core/ir";
-import { jsFileNameForModule } from "./logic.ts";
+import { copiedSourceEdits, jsFileNameForModule } from "./logic.ts";
 
 const primitives = Object.keys(primitiveTags);
 export const domUiPath = (source: string) => `dom/ui/${outputName(source)}`;
@@ -12,7 +12,8 @@ function relativeImport(from: string, to: string) {
   return path.startsWith(".") ? path : `./${path}`;
 }
 
-export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map<string, string>, platform = "web") {
+export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map<string, string>, platform = "web",
+    reactive: ReadonlySet<string> = new Set()) {
   const file = domUiPath(module.file);
   const edits: UiEdit[] = [...module.edits];
   for (const entry of module.imports) {
@@ -23,7 +24,8 @@ export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map
       text = `const ${entry.names[0].local} = ${JSON.stringify(classes ?? {})};`;
     } else if (entry.specifier === "@plasma-media/kiln") {
       const hooks = names.filter(name => reactiveNames.includes(name.imported));
-      const uiHooks = names.filter(name => uiHookNames.includes(name.imported) && name.imported !== "useTranslation");
+      const uiHooks = names.filter(name => uiHookNames.includes(name.imported) && !["useTranslation", "useQueryClient"].includes(name.imported));
+      const queryClient = names.find(name => name.imported === "useQueryClient");
       const trHook = names.filter(name => name.imported === "useTranslation");
       const logicNames = names.filter(name =>
         !reactiveNames.includes(name.imported) &&
@@ -37,15 +39,21 @@ export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map
       if (uiHooks.length) lines.push(`import { ${uiHooks.map(name => `${name.imported} as ${name.local}`).join(", ")} } from ${JSON.stringify(relativeImport(file, "dom/ui-primitives.tsx"))};`);
       if (trHook.length) lines.push(`import { ${trHook.map(name => `${name.imported} as ${name.local}`).join(", ")} } from ${JSON.stringify(relativeImport(file, "translations.mjs"))};`);
       if (logicNames.length) lines.push(`import { ${logicNames.map(name => `${name.imported} as ${name.local}`).join(", ")} } from "@plasma-media/kiln-runtime-web";`);
+      if (queryClient) lines.push(`import { getKilnQueryClient as ${queryClient.local} } from "@plasma-media/kiln-runtime-web";`);
       text = lines.join("\n");
     } else if (entry.file && names.length) {
-      const path = entry.file.endsWith(".tsx") ? domUiPath(entry.file) : `dom/logic/${jsFileNameForModule(entry.file)}`;
+      const path = entry.file.endsWith(".tsx") || reactive.has(entry.file)
+        ? domUiPath(entry.file) : `dom/logic/${jsFileNameForModule(entry.file)}`;
       const named = names.filter(name => name.imported !== "default").map(name => `${name.imported} as ${name.local}`);
       const bindings = names.filter(name => name.imported === "default").map(name => name.local);
       if (named.length) bindings.push(`{ ${named.join(", ")} }`);
       text = `import ${bindings.join(", ")} from ${JSON.stringify(relativeImport(file, path))};`;
     }
     edits.push({ start: entry.start, end: entry.end, text });
+  }
+  // `export … from` модуля с хуками ведёт туда же, куда импорт.
+  if (module.logic.reactive) {
+    edits.push(...copiedSourceEdits({ ...module.logic, imports: [], sourceEdits: [] }, module.source, reactive));
   }
   const presence = presenceEdits(module, css, edits);
   const used = new Set(edits.map(edit => edit.text));
@@ -68,7 +76,7 @@ export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map
   outputs.set(file, code + `\n//# sourceMappingURL=${basename(file)}.map\n`);
   outputs.set(`${file}.map`, serialize(map));
   const usesUiHooks = module.imports.some(entry => entry.specifier === "@plasma-media/kiln" &&
-    entry.names.some(name => !name.typeOnly && uiHookNames.includes(name.imported) && name.imported !== "useTranslation"));
+    entry.names.some(name => !name.typeOnly && uiHookNames.includes(name.imported) && !["useTranslation", "useQueryClient"].includes(name.imported)));
   if (presence) outputs.set("dom/ui-presence.tsx", domPresence);
   if (bindings.length || usesUiHooks) {
     outputs.set("dom/ui-primitives.tsx", domPrimitives(platform));
@@ -312,11 +320,15 @@ export function Errored(props) {
   });
   return <Show when={activePropError()} fallback={
     <Show when={epoch() >= 0} keyed={false}>
-      <SolidErrored fallback={(err, solidReset) => renderFallback(err instanceof Error ? err.message : String(err), () => {
-        setEpoch(n => n + 1);
-        props.onReset?.();
-        solidReset();
-      })}>{props.children}</SolidErrored>
+      <SolidErrored fallback={(caught, solidReset) => {
+        // Solid 2 gives the error as an accessor.
+        const err = typeof caught === "function" ? untrack(caught) : caught;
+        return renderFallback(err instanceof Error ? err.message : String(err), () => {
+          setEpoch(n => n + 1);
+          props.onReset?.();
+          solidReset();
+        });
+      }}>{props.children}</SolidErrored>
     </Show>
   }>{err => {
     const message = untrack(err);

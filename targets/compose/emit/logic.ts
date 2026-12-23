@@ -77,7 +77,7 @@ export interface KotlinFragments {
 
 export function emitKotlinModule(
   mod: LogicModule,
-  options: { basePackage?: string; packageName?: string; fileName?: string; fragments?: KotlinFragments; importPackage?: (file: string) => string; skipImportFiles?: Set<string> } = {},
+  options: { basePackage?: string; packageName?: string; fileName?: string; fragments?: KotlinFragments; importPackage?: (file: string) => string; skipImportFiles?: Set<string>; contractsPackage?: string } = {},
 ): KotlinEmitResult {
   const packageName = options.packageName ?? kotlinPackageForModule(mod.file, options.basePackage);
   // KILN-19a/5: кросс-.tsx импорт должен ссылаться на пакет экрана цели (где эмитятся функции),
@@ -90,6 +90,10 @@ export function emitKotlinModule(
   let tempCounter = 0;
 
   const recordById = new Map<string, LogicRecordDecl>(mod.records.map(r => [r.id, r]));
+  /** KILN-32: печатается хук со своими таймерами — они принадлежат вызвавшему компоненту. */
+  let ownTimers = false;
+  /** KILN-32: `let` установки, живущие в `KilnRef`. */
+  const refSymbols = new Set<number>();
   const unionById = new Map<string, LogicUnionDecl>(mod.unions.map(u => [u.id, u]));
   const capturedSymbols = new Set<number>();
 
@@ -639,6 +643,8 @@ export function emitKotlinModule(
   interface EmitCtx {
     renames: ReadonlyMap<number, string>;
     inCoroutineScope: boolean;
+    /** Код внутри async-функции: вызов без `await` живёт у её владельца, иначе — сам по себе. */
+    suspending?: boolean;
     directAwait?: boolean;
     returnLabel?: string;
     expectedReturnType?: LogicType;
@@ -1201,6 +1207,7 @@ export function emitKotlinModule(
   }
 
   function emitExpr(e: LogicExpr, ctx: EmitCtx): string {
+    if (e.once) return `remember { kilnUi_untrack { ${emitExpr({ ...e, once: undefined }, ctx)} } }`;
     const code = emitExprCode(e, ctx);
     return options.fragments ? marked(code, e.span) : code;
   }
@@ -1252,6 +1259,9 @@ export function emitKotlinModule(
           const rec = recordById.get(e.narrowedRecordId);
           if (rec) return `(${base} as ${ktIdent(rec.name)})`;
         }
+        // Делегированную переменную Kotlin не сужает сам; тип узла уже сужен проверкой TypeScript.
+        if (e.symbolId !== undefined && refSymbols.has(e.symbolId) && mod.symbols[e.symbolId]?.type.kind === "nullable" &&
+            e.type.kind !== "nullable" && e.type.kind !== "null") return `${base}!!`;
         return base;
       }
       case "unary": {
@@ -1409,13 +1419,13 @@ export function emitKotlinModule(
                   ? args[0]
                   : asValue(callbackLambda(e.args[0], [], [], ctx));
                 const timerName = e.builtin === "global.setTimeout" ? "setTimeout" : "setInterval";
-                return options.fragments
+                return options.fragments || ownTimers
                   ? `__kiln_timers.${timerName}(${task}${msArg})`
                   : `kiln${timerName === "setTimeout" ? "SetTimeout" : "SetInterval"}(${task}${msArg})`;
               }
               case "global.clearTimeout":
               case "global.clearInterval":
-                return options.fragments
+                return options.fragments || ownTimers
                   ? `__kiln_timers.clear(${args.join(", ")})`
                   : `kilnClearTimer(${args.join(", ")})`;
               case "withAbort": return `kilnWithAbort(${args.join(", ")})`;
@@ -1625,7 +1635,7 @@ export function emitKotlinModule(
         })();
 
         if (e.type.kind === "promise" && !ctx.directAwait) {
-          return `kilnLaunchDeferred { ${callStr} }`;
+          return `${ctx.suspending ? "kilnLaunchDeferred" : "kilnLaunchDetached"} { ${callStr} }`;
         }
         return callStr;
       }
@@ -1824,13 +1834,14 @@ export function emitKotlinModule(
         const params = e.params.map(p => `${ktIdent(p.name)}: ${emitType(p.type)}`).join(", ");
         const header = e.params.length > 0 ? `${params} ->` : "";
         if (e.body.kind === "expr") {
-          return `{ ${header} ${emitExpr(e.body.expr, { ...ctx, directAwait: false })} }`;
+          return `{ ${header} ${emitExpr(e.body.expr, { ...ctx, directAwait: false, suspending: e.effects.async })} }`;
         }
         const label = `kilnFn_${++tempCounter}`;
         // KILN-15-R1: для лямбды с ожидаемым `Any?` (createEffect apply) запоминаем метку;
         // вложенным лямбдам флаг не достаётся — там голый `return` остаётся `return@…`.
         const bodyLines = emitBlockStmtsToString(e.body.statements, {
           ...ctx,
+          suspending: e.effects.async,
           returnLabel: label,
           applyLabel: ctx.expectAnyReturn ? label : undefined,
           expectAnyReturn: false,
@@ -1848,7 +1859,8 @@ export function emitKotlinModule(
     }
   }
 
-  function emitArrowBodyInline(fn: Extract<LogicExpr, { kind: "arrowFn" }>, ctx: EmitCtx): string {
+  function emitArrowBodyInline(fn: Extract<LogicExpr, { kind: "arrowFn" }>, outer: EmitCtx): string {
+    const ctx: EmitCtx = { ...outer, suspending: fn.effects.async };
     if (fn.body.kind === "expr") {
       if (fn.returnType.kind === "void") statementWrites.add(fn.body.expr);
       return emitExpr(fn.body.expr, ctx);
@@ -1868,7 +1880,11 @@ export function emitKotlinModule(
   function emitStmt(stmt: LogicStmt, ctx: EmitCtx, indent: string): void {
     switch (stmt.kind) {
       case "block":
-        if (stmt.transparent) {
+        if (stmt.once) {
+          pushLine(`${indent}remember { kilnUi_untrack {`, stmt.span);
+          for (const s of stmt.statements) emitStmt(s, ctx, indent + "    ");
+          pushLine(`${indent}} }`);
+        } else if (stmt.transparent) {
           for (const s of stmt.statements) emitStmt(s, ctx, indent);
         } else {
           pushLine(`${indent}run {`, stmt.span);
@@ -1880,12 +1896,19 @@ export function emitKotlinModule(
         const kw = stmt.mutable ? "var" : "val";
         const ty = emitType(stmt.type);
         const init = coerce(stmt.init, stmt.type, emitExpr(stmt.init, { ...ctx, directAwait: false }), ctx);
-        pushLine(`${indent}${kw} ${ktIdent(stmt.name)}: ${ty} = ${init}`, stmt.span);
+        // `let` установки: ссылка переживает перерисовку, и присваивания из обработчиков не теряются.
+        if (stmt.once && stmt.symbolId >= 0) refSymbols.add(stmt.symbolId);
+        pushLine(stmt.once
+          ? `${indent}${kw} ${ktIdent(stmt.name)}: ${ty} by remember<KilnRef<${ty}>> { KilnRef(kilnUi_untrack { ${init} }) }`
+          : `${indent}${kw} ${ktIdent(stmt.name)}: ${ty} = ${init}`, stmt.span);
         break;
       }
       case "expr":
         statementWrites.add(stmt.expr);
-        pushLine(`${indent}${emitExpr(stmt.expr, { ...ctx, directAwait: false })}`, stmt.span);
+        {
+          const code = emitExpr(stmt.expr, { ...ctx, directAwait: false });
+          pushLine(`${indent}${stmt.once ? `remember { kilnUi_untrack { ${code}; Unit } }` : code}`, stmt.span);
+        }
         break;
       case "return": {
         const retKw = ctx.returnLabel ? `return@${ctx.returnLabel}` : "return";
@@ -2064,6 +2087,15 @@ export function emitKotlinModule(
   pushLine("import kotlinx.coroutines.async");
   pushLine("import kotlinx.coroutines.coroutineScope");
   for (const entry of options.fragments?.imports ?? []) pushLine(`import ${entry}`);
+  // KILN-32: свои хуки и значения уровня модуля пользуются рантаймом интерфейса.
+  if (!options.fragments) {
+    const uses = JSON.stringify(mod, (key, value) => key === "symbols" || key === "scopes" ? undefined : value as unknown);
+    if (mod.reactive || /"Kiln(Ui(QueryResult|InfiniteQueryResult|Navigator|RouteContext)|ElementRef)"/.test(uses)) {
+      pushLine("import app.kiln.runtime.*");
+      pushLine("import androidx.compose.runtime.*");
+      if (uses.includes('"useTranslation"')) pushLine(`import ${options.contractsPackage ?? "kiln.generated.contracts"}.*`);
+    }
+  }
   for (const imp of mod.imports) {
     // KILN-19a/1: .tsx-импорты, которые являются логическими модулями (компонент-лесс файлы),
     // эмитит emitComposeUi (механизм 1) через uiPackage; здесь пропускаем, чтобы не дублировать.
@@ -2100,7 +2132,9 @@ export function emitKotlinModule(
     const init = coerce(v.init, v.type, emitExpr(v.init, topCtx), topCtx);
     // KILN-19a/6: константы и стрелки верхнего уровня .tsx без export — private, как функции.
     // Временные переменные деструктуризации наружу не видны ни в каком файле.
-    const visibility = !v.exported && (mod.file.endsWith(".tsx") || v.name.startsWith("__kiln_")) ? "private " : "";
+    // Контекст читают и проверяют компоненты других файлов через свои хуки.
+    const context = v.init.kind === "call" && v.init.callee.kind === "ident" && v.init.callee.name === "kilnUi_createContext";
+    const visibility = !context && !v.exported && (mod.file.endsWith(".tsx") || v.name.startsWith("__kiln_")) ? "private " : "";
     pushLine(`${visibility}${kw} ${ktIdent(v.name)}: ${ty} = ${init}`, v.span);
   }
   if (mod.vars.length) pushLine("");
@@ -2219,10 +2253,15 @@ export function emitKotlinModule(
     const retType = emitType(fn.returnType, true);
     // KILN-19a/5: функции верхнего уровня .tsx без export — private (рядом с экраном).
     const visibility = mod.file.endsWith(".tsx") && !fn.exported ? "private " : "";
+    // Хук без результата был бы пропускаемым composable со своей областью пересборки, а не частью компонента.
+    if (fn.composable) pushLine(fn.returnType.kind === "void" ? "@Composable\n@NonRestartableComposable" : "@Composable");
     pushLine(`${visibility}${suspendKw}fun ${tpSpace}${ktIdent(fn.name)}(${params}): ${retType} {`, fn.span);
     for (const line of paramPrologue) pushLine(`    ${line}`);
-    const ctx: EmitCtx = { renames: new Map(), inCoroutineScope: false, expectedReturnType: fn.returnType };
+    if (fn.timers) pushLine("    val __kiln_timers = rememberKilnTimers()");
+    ownTimers = Boolean(fn.timers);
+    const ctx: EmitCtx = { renames: new Map(), inCoroutineScope: false, expectedReturnType: fn.returnType, suspending: fn.effects.async };
     for (const s of fn.body) emitStmt(s, ctx, "    ");
+    ownTimers = false;
     pushLine("}");
   }
 

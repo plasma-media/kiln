@@ -52,6 +52,7 @@ export const outline: KilnTarget = {
     routes: UNSUPPORTED, translations: UNSUPPORTED, timers: UNSUPPORTED,
     virtualList: UNSUPPORTED, focus: UNSUPPORTED,
     usePlatform: UNSUPPORTED, useTvMode: UNSUPPORTED, useWindowClass: UNSUPPORTED, setTvMode: UNSUPPORTED,
+    createContext: UNSUPPORTED, useContext: UNSUPPORTED, useQueryClient: UNSUPPORTED,
   },
   cssSupport: () => "implemented",
   check: () => [],

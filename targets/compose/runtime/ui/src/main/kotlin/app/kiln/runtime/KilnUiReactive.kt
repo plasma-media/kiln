@@ -1,7 +1,10 @@
 package app.kiln.runtime
 
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.SnapshotMutationPolicy
 import androidx.compose.runtime.derivedStateOf
@@ -15,6 +18,8 @@ import app.kiln.logic.KilnAbortController
 import app.kiln.logic.KilnAbortSignal
 import app.kiln.logic.KilnTimers
 import app.kiln.logic.kilnWithOwnerScope
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.reflect.KProperty
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
@@ -117,31 +122,84 @@ internal fun kilnUiNotifyDep(dep: Any) {
     }
 }
 
-@Composable
-fun <T> kilnUi_createSignal(initial: T): Pair<() -> T, (Any?) -> Unit> {
-    val state = remember {
-        mutableStateOf(initial, object : SnapshotMutationPolicy<T> {
-            override fun equivalent(a: T, b: T) = same(a, b)
-        })
+/** A function given to a setter is an updater, as in Solid: `set(v => v + 1)` and `set(() => v)`. */
+@Suppress("UNCHECKED_CAST")
+private fun <T> updated(previous: T, value: Any?): T = when (value) {
+    is Function1<*, *> -> (value as (T) -> T)(previous)
+    is Function0<*> -> (value as () -> T)()
+    else -> value as T
+}
+
+private val mainThread by lazy { Handler(Looper.getMainLooper()) }
+
+private fun <T> signalState(initial: T) = mutableStateOf(initial, object : SnapshotMutationPolicy<T> {
+    override fun equivalent(a: T, b: T) = same(a, b)
+})
+
+private fun <T> signalOf(state: MutableState<T>): Pair<() -> T, (Any?) -> Unit> {
+    val read: () -> T = {
+        depCollector.get()?.add(state)
+        recordRead(state.value) { state.value }
     }
-    return remember {
-        val read: () -> T = {
-            depCollector.get()?.add(state)
-            recordRead(state.value) { state.value }
-        }
-        val write: (Any?) -> Unit = { value ->
+    lateinit var write: (Any?) -> Unit
+    write = { value ->
+        // Writes are queued and flushed by the main thread only, in the order they were made there.
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainThread.post { write(value) }
+        } else {
             val batch = requireNotNull(writes.get())
             val schedule = batch.queue.isEmpty() && !batch.flushing
             batch.queue.addLast {
                 val previous = state.value
-                @Suppress("UNCHECKED_CAST")
-                val next = if (value is Function1<*, *>) (value as (T) -> T)(previous) else value as T
+                val next = updated(previous, value)
                 state.value = next
                 if (!same(previous, next)) state else null
             }
-            if (schedule) android.os.Handler(android.os.Looper.getMainLooper()).post { batch.flush() }
+            if (schedule) mainThread.post { batch.flush() }
         }
-        read to write
+    }
+    return read to write
+}
+
+@Composable
+fun <T> kilnUi_createSignal(initial: T): Pair<() -> T, (Any?) -> Unit> = remember { signalOf(signalState(initial)) }
+
+/** A signal of the top level of a module: one for the process, it outlives activities. */
+fun <T> kilnModule_createSignal(initial: T): Pair<() -> T, (Any?) -> Unit> = signalOf(signalState(initial))
+
+/** A memo and what it read the last time, which readers depend on. */
+private fun <T> memoOf(compute: () -> () -> T): () -> T {
+    // A memo of a module may be read by a background thread while the main one computes it.
+    val deps = AtomicReference<Set<Any>>(emptySet())
+    val memo = derivedStateOf {
+        val captured = linkedSetOf<Any>()
+        val saved = depCollector.get()
+        val savedReads = readCollector.get()
+        depCollector.set(captured)
+        readCollector.set(null)
+        try {
+            compute()()
+        } finally {
+            depCollector.set(saved)
+            readCollector.set(savedReads)
+            deps.set(captured)
+        }
+    }
+    return {
+        val value = memo.value
+        depCollector.get()?.addAll(deps.get())
+        recordRead(value) { memo.value }
+    }
+}
+
+fun <T> kilnModule_createMemo(compute: () -> T): () -> T = memoOf { compute }
+
+/** A `let` of a setup: one for the instance of the component, and not reactive, as in Solid. */
+class KilnRef<T>(private var value: T) {
+    operator fun getValue(thisRef: Any?, property: KProperty<*>): T = value
+
+    operator fun setValue(thisRef: Any?, property: KProperty<*>, next: T) {
+        value = next
     }
 }
 
@@ -163,31 +221,7 @@ fun <T> kilnUi_untrack(compute: () -> T): T {
 @Composable
 fun <T> kilnUi_createMemo(compute: () -> T): () -> T {
     val latest = rememberUpdatedState(compute)
-    val memoDeps = remember { linkedSetOf<Any>() }
-    val memo = remember {
-        derivedStateOf {
-            val captured = linkedSetOf<Any>()
-            val saved = depCollector.get()
-            val savedReads = readCollector.get()
-            depCollector.set(captured)
-            readCollector.set(null)
-            try {
-                latest.value()
-            } finally {
-                depCollector.set(saved)
-                readCollector.set(savedReads)
-                memoDeps.clear()
-                memoDeps.addAll(captured)
-            }
-        }
-    }
-    return remember {
-        {
-            val value = memo.value
-            depCollector.get()?.addAll(memoDeps)
-            recordRead(value) { memo.value }
-        }
-    }
+    return remember { memoOf { latest.value } }
 }
 
 class KilnUiOwner internal constructor() {

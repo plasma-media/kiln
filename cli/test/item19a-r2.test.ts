@@ -53,16 +53,11 @@ test("KILN-19a/R2-4: колбэк-идентификатор без параме
   assert.match(mainKt, /onClick = \{  twice\(3\.0\) \}/);
 });
 
-test("KILN-19a/R2-3: верхний createSignal в .tsx даёт KLOG0023 с точной позицией", context => {
+test("KILN-32: верхний createSignal в .tsx — состояние модуля, а не ошибка", context => {
   const root = mkdtempSync(join(tmpdir(), "kiln-19a-r2-neg3-"));
   context.after(() => rmSync(root, { recursive: true, force: true }));
   const result = analyze(join(fixtures, "item19a-r2-neg3/kiln.config.json"));
-  const klog = result.diagnostics.filter(d => d.code === "KLOG0023");
-  assert.equal(klog.length, 1, `ожидался один KLOG0023, получено ${klog.length}`);
-  assert.equal(klog[0].file, "screens/Bad.tsx");
-  assert.equal(klog[0].line, 3);
-  assert.equal(klog[0].column, 34);
-  assert.match(klog[0].message, /createSignal/);
+  assert.deepEqual(result.diagnostics.filter(d => d.code.startsWith("KLOG")), []);
 });
 
 test("KILN-19a/R2-5: parseFloat в .tsx — встроенный (чисто), isNaN даёт KLOG0023 с позицией", context => {
