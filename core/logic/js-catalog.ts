@@ -90,9 +90,12 @@ export const JS_CATALOG = {
   "Array.indexOf": { kind: "method", minArgs: 1, maxArgs: 2 },
   "Array.lastIndexOf": { kind: "method", minArgs: 1, maxArgs: 2 },
   "Array.includes": { kind: "method", minArgs: 1, maxArgs: 2 },
-  "Array.map": { kind: "method", minArgs: 1, maxArgs: 2, callbackParams: 2 },
-  "Array.filter": { kind: "method", minArgs: 1, maxArgs: 2, callbackParams: 2 },
-  "Array.reduce": { kind: "method", minArgs: 2, maxArgs: 3, callbackParams: 3 },
+  // KILN-19a/4: второй аргумент (thisArg) на цели вычисления теряется — не принимаем;
+  // колбэк (x, i) — в пределах callbackParams.
+  "Array.map": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 2 },
+  "Array.filter": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 2 },
+  // reduce(fn, initialValue) — ровно два аргумента; третьего у reduce нет.
+  "Array.reduce": { kind: "method", minArgs: 2, maxArgs: 2, callbackParams: 3 },
   "Array.find": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 1 },
   "Array.findLast": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 1 },
   "Array.findIndex": { kind: "method", minArgs: 1, maxArgs: 1, callbackParams: 1 },

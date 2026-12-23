@@ -186,4 +186,15 @@ export const POSITIVE_FIXTURES_ARITY: PositiveFixture[] = [
     source: "export function run(): string {\n  const a = [1, 2, 3];\n  return String(a.reduce((s, x, i) => s + x + i, 100));\n}",
     expected: "109",
   },
+  // KILN-19a/4: maxArgs=Infinity → фикстура с тремя аргументами.
+  {
+    id: "arity_237_push_three",
+    source: "export function run(): string {\n  const a = [1, 2];\n  const n = a.push(3, 4, 5);\n  return String(n);\n}",
+    expected: "5",
+  },
+  {
+    id: "arity_238_concat_three",
+    source: "export function run(): string {\n  const a = [1, 2];\n  return String(a.concat([3], [4], [5]).join(\"|\"));\n}",
+    expected: "1|2|3|4|5",
+  },
 ];
