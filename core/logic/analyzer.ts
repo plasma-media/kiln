@@ -2936,7 +2936,7 @@ function analyzeSingleModule(
     }
   }
 
-  /** JS печатает объект как `[object …]`, а Kotlin — по-своему: в строку идут только скаляры и ошибки. */
+  /** JS печатает объект как `[object …]`, а вторая цель — по-своему: в строку идут только скаляры и ошибки. */
   function checkStringified(type: LogicType, node: ast.Node): void {
     const kind = unwrapNullable(type).kind;
     if (["record", "union", "dict", "array", "tuple", "map", "set", "settledResult", "jsonResult"].includes(kind)) {
