@@ -99,3 +99,8 @@
 Снимок (`/tmp/k16/base19b.json` и перед приёмкой): от снимка перед приёмкой отличий нет.
 
 Проверки приёмки: `K=/path/to/worktree bash <main>/.orchestration/checks.sh`, результат — ниже.
+
+- Первый полный прогон: все строки `exit=0`, кроме `rt-logic exit=1`. В логе только `LogicDifferentialTest.allDifferentialFixturesMatchExpectedOnJvm` и `AssertionError at LogicDifferentialTest.kt:70`; `testdiff` того же прогона — `exit=0`.
+- Отдельный `./gradlew -p targets/compose/runtime/logic test --no-daemon --rerun-tasks` — успешно; ещё пять раз под нагрузкой процессора — успешно.
+- Повторный полный прогон: все строки `exit=0`.
+- Причина разового падения не установлена: какая фикстура разошлась, в логе не было. Это не нехватка памяти (компиляция прошла). Предположение, не проверено: асинхронная фикстура зависит от нагрузки. В `build.gradle.kts` включён `testLogging.exceptionFormat = FULL`, следующий раз расхождение останется в логе.
