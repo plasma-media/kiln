@@ -16,7 +16,6 @@ function prepare(context: TestContext) {
   const root = mkdtempSync(join(tmpdir(), "kiln-compose-checks-"));
   context.after(() => rmSync(root, { force: true, recursive: true }));
   cpSync(fixture, root, { recursive: true });
-  delete process.env.KILN_FLEX_CONTAINER;
   return {
     config: join(root, "kiln.config.json"),
     source: join(root, "src/screens/Home.tsx"),

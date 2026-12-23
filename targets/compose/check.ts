@@ -7,7 +7,7 @@ import { checkScrollSnap } from "./emit/snap-check.ts";
 import { withMaxLines } from "./emit/styles/variants.ts";
 
 /**
- * Запреты, верные только для Compose: то, что `KilnFlex` раскладывает иначе, чем стоковый `FlexBox`.
+ * Запреты, верные только для Compose.
  * Помощники (cascade, matching, directPrimitiveChildren) — из ядра, здесь только правила.
  */
 export function checkCompose(input: TargetInput): Diagnostic[] {

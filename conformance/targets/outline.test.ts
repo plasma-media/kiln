@@ -13,7 +13,6 @@ function prepare(context: TestContext, screen: string) {
   const root = mkdtempSync(join(tmpdir(), "kiln-outline-"));
   context.after(() => rmSync(root, { force: true, recursive: true }));
   cpSync(fixtures, root, { recursive: true });
-  delete process.env.KILN_FLEX_CONTAINER;
   const configPath = join(root, "kiln.config.json");
   const config = JSON.parse(readFileSync(configPath, "utf8")) as Record<string, unknown>;
   delete config.routeRoot;

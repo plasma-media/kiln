@@ -30,12 +30,6 @@ const expectedErrors = new Map([
   ["negative-stack-behind-root", "KCSS0017"],
 ]);
 
-// KILN-12: `KilnFlex` lays these two out, so they are compiled and measured like any other case.
-if (process.env.KILN_FLEX_CONTAINER?.startsWith("kiln")) {
-  expectedErrors.delete("grow-refreeze-at-max");
-  expectedErrors.delete("nested-baseline");
-}
-
 function pascal(name) {
   return "Case" + name.split(/[^A-Za-z0-9]+/).filter(Boolean).map(p => p[0].toUpperCase() + p.slice(1)).join("");
 }

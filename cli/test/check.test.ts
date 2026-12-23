@@ -32,7 +32,6 @@ function prepare(context: TestContext) {
   const root = mkdtempSync(join(tmpdir(), "kiln-check-"));
   context.after(() => rmSync(root, { force: true, recursive: true }));
   cpSync(fixture, root, { recursive: true });
-  delete process.env.KILN_FLEX_CONTAINER;
   return { root, config: join(root, "kiln.config.json") };
 }
 
@@ -72,7 +71,6 @@ test("CLI: kiln check --config ставит код возврата 1 и печ�
   const root = mkdtempSync(join(tmpdir(), "kiln-check-cli-"));
   try {
     cpSync(fixture, root, { recursive: true });
-    delete process.env.KILN_FLEX_CONTAINER;
     writeFileSync(join(root, "src/screens/Home.module.css"), brokenCss);
     writeFileSync(join(root, "src/screens/Home.tsx"), brokenScreen);
     const bad = spawnSync(process.execPath, [cli, "check", "--config", join(root, "kiln.config.json")], { encoding: "utf8" });
@@ -105,7 +103,6 @@ test("KILN-18-R1 правка 2: KTGT0001 одинаков в check и build, bu
   const root = mkdtempSync(join(tmpdir(), "kiln-ktgt-"));
   context.after(() => rmSync(root, { force: true, recursive: true }));
   cpSync(fixture, root, { recursive: true });
-  delete process.env.KILN_FLEX_CONTAINER;
   const configPath = join(root, "kiln.config.json");
   const config = JSON.parse(readFileSync(configPath, "utf8")) as Record<string, unknown>;
   config.targets = ["compose"];
