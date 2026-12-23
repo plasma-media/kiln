@@ -6,18 +6,18 @@ try {
   const [command, ...args] = process.argv.slice(2);
   const { values } = parseArgs({
     args,
-    options: { config: { type: "string" }, target: { type: "string" }, out: { type: "string" } },
+    options: { config: { type: "string" }, target: { type: "string" }, platform: { type: "string" }, out: { type: "string" } },
   });
-  const { config, target, out } = values;
+  const { config, target, platform, out } = values;
   if (command === "check") {
     if (!config) throw new Error("Usage: kiln check --config <path>");
     const result = check({ config });
     for (const diagnostic of result.diagnostics) console.error(formatDiagnostic(diagnostic));
     if (result.diagnostics.some(diagnostic => diagnostic.level === "error")) process.exitCode = 1;
   } else if (command !== "build" || !config || !out || (target !== "compose" && target !== "dom")) {
-    throw new Error("Usage: kiln build --config <path> --target compose|dom --out <dir>\n       kiln check --config <path>");
+    throw new Error("Usage: kiln build --config <path> --target compose|dom [--platform <name>] --out <dir>\n       kiln check --config <path>");
   } else {
-    const result = build({ config, target, out });
+    const result = build({ config, target, platform, out });
     for (const diagnostic of result.diagnostics) console.error(formatDiagnostic(diagnostic));
     if (!result.manifest) process.exitCode = 1;
   }

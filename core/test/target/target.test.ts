@@ -54,6 +54,7 @@ test("collectUsage находит примитивы с точной позиц�
 test("checkTarget даёт KTGT0001 на неподдержанную возможность с верной строкой", () => {
   const target: KilnTarget = {
     id: "outline",
+    platforms: ["outline"],
     capabilities: Object.fromEntries(capabilities.map(c =>
       [c, c === "Image" ? { unsupported: "use Box or Text" } : "implemented"])) as Record<Capability, SupportStatus>,
     cssSupport: () => "implemented",
@@ -74,6 +75,7 @@ test("checkTarget даёт KTGT0001 на неподдержанную возмо
 test("поддержанные возможности не дают диагностик", () => {
   const target: KilnTarget = {
     id: "all",
+    platforms: ["all"],
     capabilities: Object.fromEntries(capabilities.map(c => [c, "implemented"])) as Record<Capability, SupportStatus>,
     cssSupport: () => "implemented",
     check: () => [],
@@ -102,6 +104,7 @@ test("CSS-свойства собираются с позицией и пров�
   assert.equal(color!.column, 11);
   const target: KilnTarget = {
     id: "no-color",
+    platforms: ["no-color"],
     capabilities: Object.fromEntries(capabilities.map(c => [c, "implemented"])) as Record<Capability, SupportStatus>,
     cssSupport: property => property === "color" ? { unsupported: "нет фона" } : "implemented",
     check: () => [],

@@ -1,0 +1,13 @@
+{
+  "comment": "KILN-21: useWindowClass by window width (dp / CSS px). The steps run in order; `wide` tells whether the counter inside the wide branch still holds its click.",
+  "steps": [
+    { "width": 960, "class": "expanded", "wide": "hit" },
+    { "width": 840, "class": "expanded", "wide": "hit" },
+    { "width": 839, "class": "medium", "wide": "hit" },
+    { "width": 800, "class": "medium", "wide": "hit" },
+    { "width": 600, "class": "medium", "wide": "hit" },
+    { "width": 599, "class": "compact", "wide": null },
+    { "width": 411, "class": "compact", "wide": null },
+    { "width": 840, "class": "expanded", "wide": "fresh" }
+  ]
+}

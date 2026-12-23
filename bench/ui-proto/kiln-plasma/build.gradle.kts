@@ -62,7 +62,7 @@ kiln {
     })
     compilerInputs.from(fileTree("../../../core") { include("parse/**", "ir/**", "style/**", "logic/**", "target/**", "api/*.d.ts", "package.json") })
     compilerInputs.from(fileTree("../../../cli") { include("src/**", "types.d.ts", "prelude.d.ts", "package.json") })
-    compilerInputs.from(fileTree("../../../targets") { include("compose/emit/**", "compose/index.ts", "compose/check.ts", "compose/package.json", "web/emit/**", "web/index.ts", "web/package.json") })
+    compilerInputs.from(fileTree("../../../targets") { include("compose/emit/**", "compose/index.ts", "compose/check.ts", "compose/platforms.d.ts", "web/platforms.d.ts", "compose/package.json", "web/emit/**", "web/index.ts", "web/package.json") })
 }
 
 dependencies {

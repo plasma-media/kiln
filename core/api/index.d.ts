@@ -193,6 +193,20 @@ export function useRouteParams(): Accessor<Readonly<Record<string, string>>>;
 export function useRouteContext(): RouteContextHandle;
 export function logFrame(tag: string, message: string): void;
 
+// === Platform & Window ===
+
+/** Names of the build platforms. Every target adds its own names; core declares none. */
+export interface PlatformRegistry {}
+export type Platform = keyof PlatformRegistry;
+/** The platform of this build: a constant, branches for other platforms are removed. */
+export function usePlatform(): Platform;
+export function useTvMode(): Accessor<boolean>;
+export type WindowClass = "compact" | "medium" | "expanded";
+/** By window width in dp / CSS px: below 600, 600 to 839, from 840. */
+export function useWindowClass(): Accessor<WindowClass>;
+/** Overrides `useTvMode()` for the whole application until it quits; `null` returns to detection. */
+export function setTvMode(value: boolean | null): void;
+
 // === Portable Logic & Data ===
 
 export type Int = number & { readonly __kilnBrand: "Int" };

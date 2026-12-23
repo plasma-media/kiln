@@ -35,6 +35,10 @@ abstract class KilnTask : DefaultTask() {
     @get:Input
     abstract val flexContainer: Property<String>
 
+    /** Value of `usePlatform()`; part of the cache key. */
+    @get:Input
+    val platform: String = "android"
+
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val compilerInputs: ConfigurableFileCollection
@@ -58,6 +62,7 @@ abstract class KilnTask : DefaultTask() {
                 cli.get().asFile.absolutePath, "build",
                 "--config", config.get().asFile.absolutePath,
                 "--target", "compose",
+                "--platform", platform,
                 "--out", generatedDirectory.get().asFile.absolutePath,
             )
             spec.environment("KILN_FLEX_CONTAINER", flexContainer.get())

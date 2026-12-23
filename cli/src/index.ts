@@ -9,7 +9,7 @@ import { compareText, serialize, type ProjectIr } from "@plasma-media/kiln-core/
 import { cssSpecUrls, type CssIr } from "@plasma-media/kiln-core/style";
 import type { LogicProjectIr } from "@plasma-media/kiln-core/logic";
 import type { KilnTarget, TargetInput } from "@plasma-media/kiln-core/target";
-import { checkTarget } from "@plasma-media/kiln-core/target";
+import { checkTarget, foldPlatform } from "@plasma-media/kiln-core/target";
 import { compose } from "@plasma-media/kiln-target-compose";
 import { dom } from "@plasma-media/kiln-target-web";
 import cliPackage from "../package.json" with { type: "json" };
@@ -17,12 +17,23 @@ import cliPackage from "../package.json" with { type: "json" };
 /** Реестр целей: имя в --target → цель. Новая цель — папка в targets/ и строка здесь. */
 const targets: Record<string, KilnTarget> = { compose, dom };
 
-/** Пути типов самого cli — ядро знает только свои файлы (KILN-18-5). */
-const cliTypeUrls = ["../package.json", "../types.d.ts", "../prelude.d.ts"].map(file => new URL(file, import.meta.url));
+/**
+ * Пути типов самого cli и имён платформ целей — ядро знает только свои файлы (KILN-18-5).
+ * `package.json` цели читает TypeScript, разрешая `./platforms`: это часть компилятора, а не вход проекта.
+ */
+const cliTypeUrls = [
+  ...["../package.json", "../types.d.ts", "../prelude.d.ts"].map(file => new URL(file, import.meta.url)),
+  ...["@plasma-media/kiln-target-compose/platforms", "@plasma-media/kiln-target-web/platforms"].flatMap(specifier => {
+    const types = new URL(import.meta.resolve(specifier));
+    return [types, new URL("./package.json", types)];
+  }),
+];
 
 interface BuildOptions {
   config: string;
   target: string;
+  /** Одна из платформ цели; по умолчанию первая. */
+  platform?: string;
   out: string;
 }
 
@@ -202,7 +213,7 @@ export function check(options: { config: string }): { diagnostics: Diagnostic[] 
     ...names.flatMap(name => {
       const target = targets[name];
       if (!target) throw new Error(`Unknown target "${name}" in kiln.config.json.`);
-      return checkTarget(target, prepared.input);
+      return target.platforms.flatMap(platform => checkTarget(target, prepared.input, platform));
     }),
   ]);
   return { diagnostics: merged };
@@ -219,13 +230,17 @@ export function build(options: BuildOptions): { diagnostics: Diagnostic[]; manif
 
   const target = targets[options.target];
   if (!target) throw new Error(`Unknown target "${options.target}".`);
-  const merged = finalizeDiagnostics([...prepared.diagnostics, ...checkTarget(target, prepared.input)]);
+  const platform = options.platform ?? target.platforms[0];
+  if (!target.platforms.includes(platform)) {
+    throw new Error(`Unknown platform "${platform}" for target ${target.id}; expected one of: ${target.platforms.join(", ")}.`);
+  }
+  const merged = finalizeDiagnostics([...prepared.diagnostics, ...checkTarget(target, prepared.input, platform)]);
   if (merged.some(diagnostic => diagnostic.level === "error")) return { diagnostics: merged };
   const outputs = new Map<string, string>([["ir.json", serialize(prepared.ir)]]);
   if (prepared.css) outputs.set("css-ir.json", serialize(prepared.css));
   if (prepared.routes?.length) outputs.set("routes.json", serialize(prepared.routes));
   if (prepared.logic?.modules.length) outputs.set("logic-ir.json", serialize(logicIrForDump(prepared.logic)));
-  for (const [path, content] of target.emit(prepared.input)) outputs.set(path, content);
+  for (const [path, content] of target.emit(foldPlatform(prepared.input, platform))) outputs.set(path, content);
 
   const checkout = fileURLToPath(new URL("../../", import.meta.url));
   const manifest: Manifest = {

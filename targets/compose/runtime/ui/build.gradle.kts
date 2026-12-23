@@ -54,6 +54,7 @@ tasks.withType<Test>().configureEach {
     inputs.file(fixtureDir.file("ui-trace.json"))
     inputs.file(fixtureDir.file("variants.golden.json"))
     inputs.file(fixtureDir.file("scroll.cases.json"))
+    inputs.file(fixtureDir.file("platform.cases.json"))
     providers.systemProperty("kiln.variants.case").orNull?.let { systemProperty("kiln.variants.case", it) }
     inputs.dir(layout.projectDirectory.dir("../../../../docs/evidence/kiln-08b"))
     systemProperty("kiln.layout.fixtures", fixtureDir.asFile.absolutePath)
@@ -73,7 +74,7 @@ val compilerSources = files(
     fileTree("../../spec") { include("css/catalog.json", "css/dialect.json", "css/tokens-v2.json", "diagnostics.json") },
     fileTree("../../../../core") { include("ir/**", "style/**", "logic/**", "parse/**", "target/**", "api/*.d.ts", "package.json") },
     fileTree("../../../../cli") { include("bin/**", "src/**", "types.d.ts", "prelude.d.ts", "package.json") },
-    fileTree("../../../../targets") { include("compose/emit/**", "compose/index.ts", "compose/check.ts", "compose/package.json", "web/emit/**", "web/index.ts", "web/package.json") },
+    fileTree("../../../../targets") { include("compose/emit/**", "compose/index.ts", "compose/check.ts", "compose/platforms.d.ts", "web/platforms.d.ts", "compose/package.json", "web/emit/**", "web/index.ts", "web/package.json") },
 )
 
 // Compile the same application contract exercised by the Chromium fixture.
@@ -184,6 +185,16 @@ val generateCompiledScrollTestSources = tasks.register<GenerateContracts>("gener
         compiledScrollOutput.get().asFile)
 }
 
+val compiledPlatformOutput = layout.buildDirectory.dir("generated/compiled-platform-tests")
+val generateCompiledPlatformTestSources = tasks.register<GenerateContracts>("generateCompiledPlatformTestSources") {
+    inputs.file(layout.projectDirectory.file("../../../../conformance/scripts/generate-compiled-platform.mjs"))
+    inputs.file(layout.projectDirectory.file("../../../../conformance/scripts/platform-screens.mjs"))
+    inputs.files(compilerSources)
+    destination.set(compiledPlatformOutput)
+    commandLine("node", layout.projectDirectory.file("../../../../conformance/scripts/generate-compiled-platform.mjs").asFile,
+        compiledPlatformOutput.get().asFile)
+}
+
 val homeFixture = layout.projectDirectory.dir("../../../../bench/ui-proto/kiln-home")
 val homeOutput = layout.buildDirectory.dir("generated/home-tests")
 val generateHomeTestSources = tasks.register<GenerateContracts>("generateHomeTestSources") {
@@ -215,5 +226,6 @@ androidComponents.onVariants { variant ->
         kt.addGeneratedSourceDirectory(generateHomeTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledVariantsTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledScrollTestSources, GenerateContracts::destination)
+        kt.addGeneratedSourceDirectory(generateCompiledPlatformTestSources, GenerateContracts::destination)
     }
 }

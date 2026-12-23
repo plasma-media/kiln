@@ -12,7 +12,7 @@ function relativeImport(from: string, to: string) {
   return path.startsWith(".") ? path : `./${path}`;
 }
 
-export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map<string, string>) {
+export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map<string, string>, platform = "web") {
   const file = domUiPath(module.file);
   const edits: UiEdit[] = [...module.edits];
   for (const entry of module.imports) {
@@ -51,7 +51,8 @@ export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map
   const customFlow = ["For", "Loading", "Errored"];
   const bindings = [...primitives, ...customFlow].filter(name => used.has(`__kiln${name}`));
   const flow = flowTags.filter(name => !customFlow.includes(name) && used.has(`__kiln${name}`));
-  const usesTimers = module.edits.some(edit => edit.text.includes("__kiln_timers."));
+  // Свёртка могла убрать все вызовы, а объявление `__kiln_timers` остаётся.
+  const usesTimers = module.edits.some(edit => edit.text.includes("__kiln_timers"));
   const hasOnCleanup = module.imports.some(entry => entry.names.some(name => name.imported === "onCleanup" && !name.typeOnly));
   const imports = [
     bindings.length ? `import { ${bindings.map(name => `${name} as __kiln${name}`).join(", ")} } from ${JSON.stringify(relativeImport(file, "dom/ui-primitives.tsx"))};` : "",
@@ -67,7 +68,7 @@ export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map
   const usesUiHooks = module.imports.some(entry => entry.specifier === "@plasma-media/kiln" &&
     entry.names.some(name => !name.typeOnly && uiHookNames.includes(name.imported) && name.imported !== "useTranslation"));
   if (bindings.length || usesUiHooks) {
-    outputs.set("dom/ui-primitives.tsx", domPrimitives);
+    outputs.set("dom/ui-primitives.tsx", domPrimitives(platform));
     outputs.set("dom/ui-defaults.css", uiDefaults);
   }
 }
@@ -96,7 +97,8 @@ function mappedEdits(source: string, edits: UiEdit[], prefix: string) {
       if (authored) advanceSrc(char);
     }
   }
-  for (const edit of edits.sort((a, b) => a.start - b.start)) {
+  // Вставка в точке начала замены идёт перед ней.
+  for (const edit of edits.sort((a, b) => a.start - b.start || a.end - b.end)) {
     if (edit.start < cursor) throw new Error("Overlapping UI source edits.");
     write(source.slice(cursor, edit.start), true);
     write(edit.text, false);
@@ -116,7 +118,7 @@ const uiDefaults = `@layer kiln-ui-defaults {
 }
 `;
 
-const domPrimitives = `import "./ui-defaults.css";
+const domPrimitives = (platform: string) => `import "./ui-defaults.css";
 import { Errored as SolidErrored, For as SolidFor, Show, createEffect, createMemo, createSignal, omit, onCleanup, untrack } from "solid-js";
 import { Dynamic } from "@solidjs/web";
 import {
@@ -600,6 +602,27 @@ export function useRouteContext() {
       });
     },
   };
+}
+// Остаётся только в мёртвом коде: живые вызовы заменены постоянной до печати.
+export function usePlatform() { return ${JSON.stringify(platform)}; }
+// Значение \`setTvMode\` — одно на приложение и между запусками не хранится.
+const [tvOverride, setTvOverride] = createSignal(null, { ownedWrite: true });
+export function setTvMode(value) { setTvOverride(value ?? null); }
+export function useTvMode() { return () => tvOverride() ?? ${platform !== "web"}; }
+// Те же правила, что у \`@media (min-width: …)\`: 599.5px — ещё \`compact\`.
+export function useWindowClass() {
+  const medium = window.matchMedia("(min-width: 600px)");
+  const expanded = window.matchMedia("(min-width: 840px)");
+  const read = () => expanded.matches ? "expanded" : medium.matches ? "medium" : "compact";
+  const [windowClass, setWindowClass] = createSignal(read(), { ownedWrite: true });
+  const update = () => setWindowClass(read());
+  medium.addEventListener("change", update);
+  expanded.addEventListener("change", update);
+  onCleanup(() => {
+    medium.removeEventListener("change", update);
+    expanded.removeEventListener("change", update);
+  });
+  return windowClass;
 }
 export function logFrame(tag, message) {
   const emit = () => console.info(\`[\${tag}] \${message}\`);

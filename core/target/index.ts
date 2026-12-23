@@ -21,6 +21,8 @@ export interface TargetInput {
   translations?: TranslationCatalog;
   routes?: RouteDefinition[];
   contractsPackage: string;
+  /** Платформа сборки, одна из `KilnTarget.platforms`; её подставляет `checkTarget` и `build`. */
+  platform?: string;
   /** Помощники ядра для CSS-проверок цели; есть только после разбора с CSS. */
   cssChecks?: CssCheckContext;
   /** Тексты файлов маршрутов и переводов (ключ — путь из их span): точные позиции возможностей проекта. */
@@ -29,6 +31,8 @@ export interface TargetInput {
 
 export interface KilnTarget {
   id: string;
+  /** Платформы цели — значения `usePlatform()`; первая — по умолчанию. */
+  platforms: readonly string[];
   /**
    * Статус на каждую возможность. `Record<Capability, …>` намеренно полный:
    * добавили возможность в ядро — typecheck падает у каждой цели, пока она не объявит статус.
@@ -42,3 +46,4 @@ export interface KilnTarget {
 }
 
 export * from "./usage.ts";
+export * from "./platform.ts";

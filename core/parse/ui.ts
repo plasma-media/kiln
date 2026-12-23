@@ -17,6 +17,7 @@ export const reactiveNames = ["createSignal", "createMemo", "untrack", "flush", 
 export const uiHookNames = [
   "useQuery", "useInfiniteQuery", "useTranslation",
   "useNavigate", "useGoBack", "useBackHandler", "useRouteParams", "useRouteContext", "logFrame",
+  "usePlatform", "useTvMode", "useWindowClass", "setTvMode",
 ];
 const commonAttrs = ["id", "title", "class", "ref", "onFocus", "onBlur", "children"];
 const attributes: Record<string, readonly string[]> = {

@@ -45,7 +45,7 @@ kiln {
     cli.set(layout.projectDirectory.file("../../cli/bin/kiln.mjs"))
     compilerInputs.from(fileTree("../../core") { include("parse/**", "ir/**", "style/**", "logic/**", "target/**") })
     compilerInputs.from(fileTree("../../cli") { include("src/**") })
-    compilerInputs.from(fileTree("../../targets") { include("compose/emit/**", "compose/index.ts", "compose/check.ts", "web/emit/**", "web/index.ts") })
+    compilerInputs.from(fileTree("../../targets") { include("compose/emit/**", "compose/index.ts", "compose/check.ts", "compose/platforms.d.ts", "web/platforms.d.ts", "web/emit/**", "web/index.ts") })
 }
 
 dependencies {
