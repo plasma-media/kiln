@@ -1,5 +1,5 @@
-import { createEffect, createMemo, createSignal, onCleanup, useInfiniteQuery, useQuery } from "@plasma-media/kiln";
-import type { Accessor, UiInfiniteQueryOptions, UiInfiniteQueryResult, UiQueryOptions, UiQueryResult } from "@plasma-media/kiln";
+import { createEffect, createMemo, createSignal, onCleanup, useInfiniteQuery, useQuery, useTranslation, useTvMode } from "@plasma-media/kiln";
+import type { Accessor, Setter, UiInfiniteQueryOptions, UiInfiniteQueryResult, UiQueryOptions, UiQueryResult } from "@plasma-media/kiln";
 import { note } from "./log";
 
 export function useCounter(start: number) {
@@ -54,4 +54,21 @@ export function pageOptions(first: number): UiInfiniteQueryOptions<string, numbe
 
 export function usePages(): Accessor<UiInfiniteQueryResult<string, number>> {
   return useInfiniteQuery(pageOptions(1));
+}
+
+export function useStep(start: number, step: number = 5): [Accessor<number>, Setter<number>, () => void] {
+  const [value, setValue] = createSignal(start);
+  return [value, setValue, () => setValue(current => current + step)];
+}
+
+/** Hooks which read what the application holds. */
+export function useHeading() {
+  const { t } = useTranslation("common");
+  const tv = useTvMode();
+  return { heading: () => t("home"), kind: createMemo(() => tv() ? "tv" : "other") };
+}
+
+/** A hook with timers alone: called while a component is set up, its timers are the component's. */
+export function usePulse(tag: string): void {
+  setInterval(() => note(tag), 100);
 }

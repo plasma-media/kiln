@@ -83,6 +83,17 @@ class CompiledHooksTest {
         assertEquals("3 6", text("chain"))
         assertEquals("start", text("label"))
         await("title", "title 7 title 8")
+        assertEquals("40 2", text("picked"))
+        click("pick")
+        assertEquals("41 7", text("picked"))
+        click("set-step")
+        assertEquals("41 70", text("picked"))
+        assertEquals("Главная " + if (kilnIsTvDevice(compose.activity)) "tv" else "other", text("heading"))
+        compose.runOnUiThread { kilnUi_setTvMode(!kilnIsTvDevice(compose.activity)) }
+        settle()
+        assertEquals("Главная " + if (kilnIsTvDevice(compose.activity)) "other" else "tv", text("heading"))
+        compose.runOnUiThread { kilnUi_setTvMode(null) }
+        settle()
         await("pages", "page 1")
         click("more")
         await("pages", "page 1, page 2")
@@ -99,6 +110,16 @@ class CompiledHooksTest {
             compose.waitForIdle()
             text("a-ticks").toInt() >= 3 && text("b-ticks").toInt() >= 3
         }
+        // One interval per component however often it recomposed: ten beats a second, not more.
+        lines.clear()
+        repeat(10) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+            compose.waitForIdle()
+        }
+        val beats = lines.count { it == "a pulse" }
+        val ticks = lines.count { it.startsWith("a effect") }
+        assertTrue("pulses $beats", beats in 5..16)
+        assertTrue("ticks $ticks", ticks in 5..16)
         click("toggle")
         assertEquals(listOf("b cleanup", "a cleanup").sorted(), lines.filter { it.endsWith("cleanup") }.sorted())
         val after = lines.size

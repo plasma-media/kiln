@@ -244,6 +244,7 @@ export type LogicStmt =
   | { kind: "block"; scopeId: number; statements: LogicStmt[]; transparent?: boolean; span: Span }
   | {
       kind: "varDecl";
+      once?: true;
       name: string;
       symbolId: number;
       mutable: boolean;
@@ -251,7 +252,8 @@ export type LogicStmt =
       init: LogicExpr;
       span: Span;
     }
-  | { kind: "expr"; expr: LogicExpr; span: Span }
+  /** `once` — оператор установки компонента или хука выполняется один раз на экземпляр, как в Solid. */
+  | { kind: "expr"; expr: LogicExpr; span: Span; once?: true }
   | { kind: "return"; value?: LogicExpr; span: Span }
   | { kind: "if"; condition: LogicExpr; thenBranch: LogicStmt; elseBranch?: LogicStmt; span: Span }
   | {

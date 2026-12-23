@@ -358,11 +358,39 @@ export function lowerUi(
       return { setup: [], body: { kind: "fragment", children: [], span: span(block) } satisfies UiNode };
     }
     return {
-      setup: block.statements.slice(0, -1).flatMap(stmt => setupStatement(stmt, lowering) ??
-        [lowering.statement(stmt)].filter((item): item is LogicStmt => item !== null)),
+      setup: block.statements.slice(0, -1).flatMap(stmt => once(stmt, setupStatement(stmt, lowering) ??
+        [lowering.statement(stmt)].filter((item): item is LogicStmt => item !== null), false)),
       body: tree(last.expression, lowering),
     };
   }
+
+  /**
+   * KILN-32: установка в Solid выполняется один раз, а на Android — на каждой пересборке. Таймер,
+   * заведённый повторно, множился бы; в своём хуке один раз выполняется и любой оператор без хуков.
+   */
+  function runsOnce(stmt: ast.Statement, inHook: boolean): boolean {
+    let timer = false;
+    let hook = false;
+    const walk = (node: ast.Node): void => {
+      if (ast.isArrowFunction(node) || ast.isFunctionExpression(node) || ast.isFunctionDeclaration(node)) return;
+      if (ast.isCallExpression(node) && ast.isIdentifier(node.expression)) {
+        const name = globalTimerName(node.expression);
+        if (name === "setTimeout" || name === "setInterval") timer = true;
+        const target = symbol(node.expression);
+        const declared = target?.declarations[0]?.resolve();
+        if (target && primitiveDeclaration(declared?.getSourceFile().fileName)
+          ? reactiveNames.includes(target.name) || uiHookNames.includes(target.name) && !["logFrame", "setTvMode"].includes(target.name)
+          : declared && [...project?.hooks.keys() ?? []].some(item => item.pos === declared.pos &&
+            item.getSourceFile().fileName === declared.getSourceFile().fileName)) hook = true;
+      }
+      node.forEachChild(walk);
+    };
+    walk(stmt);
+    return !hook && (ast.isExpressionStatement(stmt) ? inHook || timer : ast.isVariableStatement(stmt) && timer);
+  }
+  const once = (stmt: ast.Statement, lowered: LogicStmt[], inHook: boolean): LogicStmt[] => runsOnce(stmt, inHook)
+    ? lowered.map(item => item.kind === "varDecl" || item.kind === "expr" ? { ...item, once: true as const } : item)
+    : lowered;
 
   /** Оператор установки компонента или хука с особым разбором; остальные понижаются как обычные. */
   function setupStatement(stmt: ast.Statement, lowering: LogicLowering): LogicStmt[] | undefined {
@@ -606,7 +634,11 @@ export function lowerUi(
       const info = project.hooks.get(node)!;
       return { timers, cleanup: info.cleanup, window: info.window };
     },
-    statement: setupStatement,
+    statement: (stmt: ast.Statement, lowering: LogicLowering) => {
+      if (ast.isReturnStatement(stmt)) return;
+      return once(stmt, setupStatement(stmt, lowering) ??
+        [lowering.statement(stmt)].filter((item): item is LogicStmt => item !== null), true);
+    },
   };
   const overrideExpression = (node: ast.Expression, lowering: LogicLowering): LogicExpr | undefined => {
     if (componentDepth > 0 && ast.isCallExpression(node) && ast.isIdentifier(node.expression)) {

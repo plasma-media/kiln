@@ -90,6 +90,8 @@ export function emitKotlinModule(
   let tempCounter = 0;
 
   const recordById = new Map<string, LogicRecordDecl>(mod.records.map(r => [r.id, r]));
+  /** KILN-32: печатается хук со своими таймерами — они принадлежат вызвавшему компоненту. */
+  let ownTimers = false;
   const unionById = new Map<string, LogicUnionDecl>(mod.unions.map(u => [u.id, u]));
   const capturedSymbols = new Set<number>();
 
@@ -1409,13 +1411,13 @@ export function emitKotlinModule(
                   ? args[0]
                   : asValue(callbackLambda(e.args[0], [], [], ctx));
                 const timerName = e.builtin === "global.setTimeout" ? "setTimeout" : "setInterval";
-                return options.fragments
+                return options.fragments || ownTimers
                   ? `__kiln_timers.${timerName}(${task}${msArg})`
                   : `kiln${timerName === "setTimeout" ? "SetTimeout" : "SetInterval"}(${task}${msArg})`;
               }
               case "global.clearTimeout":
               case "global.clearInterval":
-                return options.fragments
+                return options.fragments || ownTimers
                   ? `__kiln_timers.clear(${args.join(", ")})`
                   : `kilnClearTimer(${args.join(", ")})`;
               case "withAbort": return `kilnWithAbort(${args.join(", ")})`;
@@ -1880,12 +1882,15 @@ export function emitKotlinModule(
         const kw = stmt.mutable ? "var" : "val";
         const ty = emitType(stmt.type);
         const init = coerce(stmt.init, stmt.type, emitExpr(stmt.init, { ...ctx, directAwait: false }), ctx);
-        pushLine(`${indent}${kw} ${ktIdent(stmt.name)}: ${ty} = ${init}`, stmt.span);
+        pushLine(`${indent}${kw} ${ktIdent(stmt.name)}: ${ty} = ${stmt.once ? `remember { ${init} }` : init}`, stmt.span);
         break;
       }
       case "expr":
         statementWrites.add(stmt.expr);
-        pushLine(`${indent}${emitExpr(stmt.expr, { ...ctx, directAwait: false })}`, stmt.span);
+        {
+          const code = emitExpr(stmt.expr, { ...ctx, directAwait: false });
+          pushLine(`${indent}${stmt.once ? `remember { ${code}; Unit }` : code}`, stmt.span);
+        }
         break;
       case "return": {
         const retKw = ctx.returnLabel ? `return@${ctx.returnLabel}` : "return";
@@ -2070,7 +2075,7 @@ export function emitKotlinModule(
     if (mod.reactive || /"Kiln(Ui(QueryResult|InfiniteQueryResult|Navigator|RouteContext)|ElementRef)"/.test(uses)) {
       pushLine("import app.kiln.runtime.*");
       pushLine("import androidx.compose.runtime.*");
-      if (uses.includes('"kilnUi_useTranslation"')) pushLine(`import ${options.contractsPackage ?? "kiln.generated.contracts"}.*`);
+      if (uses.includes('"useTranslation"')) pushLine(`import ${options.contractsPackage ?? "kiln.generated.contracts"}.*`);
     }
   }
   for (const imp of mod.imports) {
@@ -2234,8 +2239,10 @@ export function emitKotlinModule(
     pushLine(`${visibility}${suspendKw}fun ${tpSpace}${ktIdent(fn.name)}(${params}): ${retType} {`, fn.span);
     for (const line of paramPrologue) pushLine(`    ${line}`);
     if (fn.timers) pushLine("    val __kiln_timers = rememberKilnTimers()");
+    ownTimers = Boolean(fn.timers);
     const ctx: EmitCtx = { renames: new Map(), inCoroutineScope: false, expectedReturnType: fn.returnType };
     for (const s of fn.body) emitStmt(s, ctx, "    ");
+    ownTimers = false;
     pushLine("}");
   }
 

@@ -1,4 +1,11 @@
 {
   "sourceRoot": "src",
-  "tsconfig": "tsconfig.json"
+  "tsconfig": "tsconfig.json",
+  "translations": {
+    "root": "locale",
+    "locales": [
+      "ru"
+    ]
+  },
+  "contractsPackage": "kiln.generated.hooks.contracts"
 }

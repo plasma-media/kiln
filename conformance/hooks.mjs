@@ -72,6 +72,12 @@ try {
   await is("chain", "3 6");
   await is("label", "start");
   await is("title", "title 7 title 8");
+  await is("picked", "40 2");
+  await click("pick");
+  await is("picked", "41 7");
+  await click("set-step");
+  await is("picked", "41 70");
+  await is("heading", "Главная other");
   await is("pages", "page 1");
   await click("more");
   await is("pages", "page 1, page 2");
@@ -85,6 +91,11 @@ try {
   await page.waitForFunction(() => ["a", "b"].every(name => Number(document.getElementById(`${name}-ticks`)?.textContent) >= 3));
   await click("toggle");
   await page.waitForSelector("#a-ticks", { state: "detached" });
+  const pulses = () => page.evaluate(async () => (await import("/kiln-web/dom/logic/state/log.mjs")).lines.filter(line => line.endsWith("pulse")).length);
+  const stopped = await pulses();
+  assert.ok(stopped > 0);
+  await page.waitForTimeout(400);
+  assert.equal(await pulses(), stopped, "the timers of a hook died with their component");
   await open("Session", "#one");
   await is("background", "done");
   await is("one", "guest 1 0");
