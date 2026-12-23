@@ -124,6 +124,13 @@ def check_catalog(path):
     catalog = checked(path, load_schema(css / "catalog.schema.json"))
     properties = catalog["properties"]
     internal = catalog["internalLonghands"]
+    # Каталог CSS-возможностей цели: ключи совпадают с каталогом в обе стороны.
+    support = json.loads((ROOT / "targets/compose/css-support.json").read_text(encoding="utf-8"))
+    catalog_keys = set(properties) | set(internal) | set(catalog["vendorRules"])
+    need(set(support) == catalog_keys,
+         f"ключи targets/compose/css-support.json расходятся с каталогом: {sorted(set(support) ^ catalog_keys)}")
+    need(all(isinstance(value, str) and value for value in support.values()),
+         "css-support: пустое или нестроковое значение")
     deferred, rejected = catalog["deferred"], catalog["rejected"]
     prohibited = FORBIDDEN.search
     for name in properties.keys() | internal.keys():

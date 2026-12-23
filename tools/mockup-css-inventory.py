@@ -603,6 +603,17 @@ def main() -> int:
         return 2
 
     catalog = json.loads(args.catalog.read_text(encoding="utf-8"))
+    # compose-поле каталога перенесён в targets/compose/css-support.json (KILN-18-4).
+    support_path = ROOT / "targets/compose/css-support.json"
+    if support_path.exists():
+        support = json.loads(support_path.read_text(encoding="utf-8"))
+        for section in ("properties", "internalLonghands"):
+            for name, entry in catalog.get(section, {}).items():
+                if isinstance(entry, dict) and name in support:
+                    entry.setdefault("compose", support[name])
+        for name, rule in catalog.get("vendorRules", {}).items():
+            if name in support:
+                rule.setdefault("compose", support[name])
     dialect = json.loads(args.dialect.read_text(encoding="utf-8"))
     tokens = json.loads(args.tokens.read_text(encoding="utf-8"))
 

@@ -1,365 +1,324 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "version": 1,
-  "description": "Каталог первого среза и внутренние longhand.",
-  "type": "object",
-  "required": [
-    "version",
-    "source",
-    "properties",
-    "internalLonghands",
-    "deferred",
-    "rejected",
-    "inventoryTokens",
-    "dialect",
-    "vendorRules"
-  ],
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "version": 1,
+ "description": "Каталог первого среза и внутренние longhand.",
+ "type": "object",
+ "required": [
+  "version",
+  "source",
+  "properties",
+  "internalLonghands",
+  "deferred",
+  "rejected",
+  "inventoryTokens",
+  "dialect",
+  "vendorRules"
+ ],
+ "properties": {
+  "version": {
+   "const": 1
+  },
+  "source": {
+   "type": "string",
+   "minLength": 1
+  },
   "properties": {
-    "version": {
-      "const": 1
-    },
-    "source": {
+   "type": "object",
+   "required": [],
+   "properties": {},
+   "additionalProperties": {
+    "oneOf": [
+     {
+      "type": "object",
+      "required": [
+       "tier",
+       "kind",
+       "initial",
+       "animation",
+       "grammar",
+       "units",
+       "inherits",
+       "cost",
+       "source"
+      ],
+      "properties": {
+       "tier": {
+        "enum": [
+         1,
+         2
+        ]
+       },
+       "kind": {
+        "const": "longhand"
+       },
+       "initial": {
+        "type": "string",
+        "minLength": 1
+       },
+       "animation": {
+        "enum": [
+         "numeric",
+         "color",
+         "transform",
+         "discrete"
+        ]
+       },
+       "grammar": {
+        "type": "string",
+        "minLength": 1
+       },
+       "units": {
+        "type": "array",
+        "items": {
+         "type": "string",
+         "minLength": 1
+        },
+        "minItems": 0,
+        "uniqueItems": true
+       },
+       "inherits": {
+        "type": "boolean"
+       },
+       "cost": {
+        "enum": [
+         "normal",
+         "expensive"
+        ]
+       },
+       "source": {
+        "type": "string",
+        "pattern": "^catalog:[a-z-]+$"
+       }
+      },
+      "additionalProperties": false
+     },
+     {
+      "type": "object",
+      "required": [
+       "tier",
+       "kind",
+       "initial",
+       "animation",
+       "expandsTo",
+       "expansion",
+       "grammar",
+       "units",
+       "inherits",
+       "cost",
+       "source"
+      ],
+      "properties": {
+       "tier": {
+        "enum": [
+         1,
+         2
+        ]
+       },
+       "kind": {
+        "const": "shorthand"
+       },
+       "initial": {
+        "type": "object",
+        "required": [],
+        "properties": {},
+        "additionalProperties": {
+         "type": "string",
+         "minLength": 1
+        }
+       },
+       "animation": {
+        "const": "per-longhand"
+       },
+       "expandsTo": {
+        "type": "array",
+        "items": {
+         "type": "string",
+         "minLength": 1
+        },
+        "minItems": 1,
+        "uniqueItems": true
+       },
+       "expansion": {
+        "enum": [
+         "trbl",
+         "corners",
+         "pair",
+         "flex",
+         "font",
+         "border",
+         "background",
+         "transition",
+         "animation"
+        ]
+       },
+       "grammar": {
+        "type": "string",
+        "minLength": 1
+       },
+       "units": {
+        "type": "array",
+        "items": {
+         "type": "string",
+         "minLength": 1
+        },
+        "minItems": 0,
+        "uniqueItems": true
+       },
+       "inherits": {
+        "type": "boolean"
+       },
+       "cost": {
+        "enum": [
+         "normal",
+         "expensive"
+        ]
+       },
+       "source": {
+        "type": "string",
+        "pattern": "^catalog:[a-z-]+$"
+       }
+      },
+      "additionalProperties": false
+     }
+    ]
+   }
+  },
+  "internalLonghands": {
+   "type": "object",
+   "required": [],
+   "properties": {},
+   "additionalProperties": {
+    "type": "object",
+    "required": [
+     "kind",
+     "initial",
+     "animation",
+     "grammar",
+     "units",
+     "inherits",
+     "cost",
+     "source"
+    ],
+    "properties": {
+     "kind": {
+      "const": "longhand"
+     },
+     "initial": {
       "type": "string",
       "minLength": 1
-    },
-    "properties": {
-      "type": "object",
-      "required": [],
-      "properties": {},
-      "additionalProperties": {
-        "oneOf": [
-          {
-            "type": "object",
-            "required": [
-              "tier",
-              "kind",
-              "initial",
-              "animation",
-              "grammar",
-              "units",
-              "inherits",
-              "compose",
-              "cost",
-              "source"
-            ],
-            "properties": {
-              "tier": {
-                "enum": [
-                  1,
-                  2
-                ]
-              },
-              "kind": {
-                "const": "longhand"
-              },
-              "initial": {
-                "type": "string",
-                "minLength": 1
-              },
-              "animation": {
-                "enum": [
-                  "numeric",
-                  "color",
-                  "transform",
-                  "discrete"
-                ]
-              },
-              "grammar": {
-                "type": "string",
-                "minLength": 1
-              },
-              "units": {
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "minItems": 0,
-                "uniqueItems": true
-              },
-              "inherits": {
-                "type": "boolean"
-              },
-              "compose": {
-                "enum": [
-                  "modifier",
-                  "flex-Layout",
-                  "draw",
-                  "graphicsLayer",
-                  "text style",
-                  "animation",
-                  "per-longhand"
-                ]
-              },
-              "cost": {
-                "enum": [
-                  "normal",
-                  "expensive"
-                ]
-              },
-              "source": {
-                "type": "string",
-                "pattern": "^catalog:[a-z-]+$"
-              }
-            },
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "required": [
-              "tier",
-              "kind",
-              "initial",
-              "animation",
-              "expandsTo",
-              "expansion",
-              "grammar",
-              "units",
-              "inherits",
-              "compose",
-              "cost",
-              "source"
-            ],
-            "properties": {
-              "tier": {
-                "enum": [
-                  1,
-                  2
-                ]
-              },
-              "kind": {
-                "const": "shorthand"
-              },
-              "initial": {
-                "type": "object",
-                "required": [],
-                "properties": {},
-                "additionalProperties": {
-                  "type": "string",
-                  "minLength": 1
-                }
-              },
-              "animation": {
-                "const": "per-longhand"
-              },
-              "expandsTo": {
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "minItems": 1,
-                "uniqueItems": true
-              },
-              "expansion": {
-                "enum": [
-                  "trbl",
-                  "corners",
-                  "pair",
-                  "flex",
-                  "font",
-                  "border",
-                  "background",
-                  "transition",
-                  "animation"
-                ]
-              },
-              "grammar": {
-                "type": "string",
-                "minLength": 1
-              },
-              "units": {
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "minItems": 0,
-                "uniqueItems": true
-              },
-              "inherits": {
-                "type": "boolean"
-              },
-              "compose": {
-                "enum": [
-                  "modifier",
-                  "flex-Layout",
-                  "draw",
-                  "graphicsLayer",
-                  "text style",
-                  "animation",
-                  "per-longhand"
-                ]
-              },
-              "cost": {
-                "enum": [
-                  "normal",
-                  "expensive"
-                ]
-              },
-              "source": {
-                "type": "string",
-                "pattern": "^catalog:[a-z-]+$"
-              }
-            },
-            "additionalProperties": false
-          }
-        ]
-      }
-    },
-    "internalLonghands": {
-      "type": "object",
-      "required": [],
-      "properties": {},
-      "additionalProperties": {
-        "type": "object",
-        "required": [
-          "kind",
-          "initial",
-          "animation",
-          "grammar",
-          "units",
-          "inherits",
-          "compose",
-          "cost",
-          "source"
-        ],
-        "properties": {
-          "kind": {
-            "const": "longhand"
-          },
-          "initial": {
-            "type": "string",
-            "minLength": 1
-          },
-          "animation": {
-            "enum": [
-              "numeric",
-              "color",
-              "transform",
-              "discrete"
-            ]
-          },
-          "grammar": {
-            "type": "string",
-            "minLength": 1
-          },
-          "units": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1
-            },
-            "minItems": 0,
-            "uniqueItems": true
-          },
-          "inherits": {
-            "type": "boolean"
-          },
-          "compose": {
-            "enum": [
-              "modifier",
-              "flex-Layout",
-              "draw",
-              "graphicsLayer",
-              "text style",
-              "animation",
-              "per-longhand"
-            ]
-          },
-          "cost": {
-            "enum": [
-              "normal",
-              "expensive"
-            ]
-          },
-          "source": {
-            "type": "string",
-            "pattern": "^catalog:[a-z-]+$"
-          }
-        },
-        "additionalProperties": false
-      }
-    },
-    "deferred": {
-      "type": "object",
-      "required": [],
-      "properties": {},
-      "additionalProperties": {
-        "type": "string",
-        "minLength": 1
-      }
-    },
-    "rejected": {
-      "type": "object",
-      "required": [],
-      "properties": {},
-      "additionalProperties": {
-        "type": "string",
-        "minLength": 1
-      }
-    },
-    "inventoryTokens": {
+     },
+     "animation": {
+      "enum": [
+       "numeric",
+       "color",
+       "transform",
+       "discrete"
+      ]
+     },
+     "grammar": {
+      "type": "string",
+      "minLength": 1
+     },
+     "units": {
       "type": "array",
       "items": {
-        "type": "string",
-        "minLength": 1
+       "type": "string",
+       "minLength": 1
+      },
+      "minItems": 0,
+      "uniqueItems": true
+     },
+     "inherits": {
+      "type": "boolean"
+     },
+     "cost": {
+      "enum": [
+       "normal",
+       "expensive"
+      ]
+     },
+     "source": {
+      "type": "string",
+      "pattern": "^catalog:[a-z-]+$"
+     }
+    },
+    "additionalProperties": false
+   }
+  },
+  "deferred": {
+   "type": "object",
+   "required": [],
+   "properties": {},
+   "additionalProperties": {
+    "type": "string",
+    "minLength": 1
+   }
+  },
+  "rejected": {
+   "type": "object",
+   "required": [],
+   "properties": {},
+   "additionalProperties": {
+    "type": "string",
+    "minLength": 1
+   }
+  },
+  "inventoryTokens": {
+   "type": "array",
+   "items": {
+    "type": "string",
+    "minLength": 1
+   },
+   "minItems": 1,
+   "uniqueItems": true
+  },
+  "dialect": {
+   "type": "string",
+   "minLength": 1
+  },
+  "vendorRules": {
+   "type": "object",
+   "required": [],
+   "properties": {},
+   "additionalProperties": {
+    "type": "object",
+    "required": [
+     "properties",
+     "selectorValue",
+     "requires",
+     "dom"
+    ],
+    "properties": {
+     "properties": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "minLength": 1
       },
       "minItems": 1,
       "uniqueItems": true
-    },
-    "dialect": {
+     },
+     "selectorValue": {
       "type": "string",
       "minLength": 1
-    },
-    "vendorRules": {
+     },
+     "requires": {
       "type": "object",
       "required": [],
       "properties": {},
       "additionalProperties": {
-        "type": "object",
-        "required": [
-          "properties",
-          "selectorValue",
-          "requires",
-          "compose",
-          "dom"
-        ],
-        "properties": {
-          "properties": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1
-            },
-            "minItems": 1,
-            "uniqueItems": true
-          },
-          "selectorValue": {
-            "type": "string",
-            "minLength": 1
-          },
-          "requires": {
-            "type": "object",
-            "required": [],
-            "properties": {},
-            "additionalProperties": {
-              "type": "string",
-              "minLength": 1
-            }
-          },
-          "compose": {
-            "type": "string",
-            "minLength": 1
-          },
-          "dom": {
-            "type": "string",
-            "minLength": 1
-          }
-        },
-        "additionalProperties": false
+       "type": "string",
+       "minLength": 1
       }
-    }
-  },
-  "additionalProperties": false
+     },
+     "dom": {
+      "type": "string",
+      "minLength": 1
+     }
+    },
+    "additionalProperties": false
+   }
+  }
+ },
+ "additionalProperties": false
 }

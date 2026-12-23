@@ -12,7 +12,16 @@ import { build } from "@plasma-media/kiln/cli";
 
 const catalog = JSON.parse(readFileSync(new URL("../../spec/css/catalog.json", import.meta.url), "utf8")) as {
   properties: Record<string, { animation: string }>;
+  internalLonghands?: Record<string, unknown>;
+  vendorRules?: Record<string, unknown>;
 };
+
+// KILN-18-4: ключи css-support совпадают с каталогом в обе стороны.
+const support = JSON.parse(readFileSync(new URL("../../targets/compose/css-support.json", import.meta.url), "utf8")) as Record<string, string>;
+const catalogKeys = Object.keys(catalog.properties).concat(
+  Object.keys(catalog.internalLonghands ?? {}), Object.keys(catalog.vendorRules ?? {}),
+);
+assert.deepEqual(Object.keys(support).sort(), [...catalogKeys].sort(), "ключи css-support расходятся с каталогом");
 
 type Template = "box" | "text" | "image";
 
