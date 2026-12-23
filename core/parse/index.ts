@@ -10,6 +10,7 @@ import { cascade, compileCss, cssDiagnostic, defaultTheme, motion, readTheme } f
 import type { CssDiagnostic, CssInput, CssIr, CssModule, MediaCondition } from "../style/index.ts";
 import { analyzeLogicProject, type LogicDiagnostic, type LogicProjectIr, type LogicSourceInput } from "../logic/index.ts";
 import { contains, filesBelow, readConfig, relativePath } from "./config.ts";
+import { apiTypeUrls, isKilnTypeFile } from "./type-files.ts";
 
 import { compileRoutes, type RouteCode, type RouteDefinition } from "./routes.ts";
 import { readTranslations, type TranslationCatalog, type TranslationCode } from "./translations.ts";
@@ -20,13 +21,10 @@ export * from "./ui.ts";
 export type { RouteCode, RouteDefinition, SearchKind } from "./routes.ts";
 export type { TranslationCatalog, TranslationCode } from "./translations.ts";
 export type { Span } from "../ir/index.ts";
-export const primitiveTypeUrls = ["../api/index.d.ts", "../api/prelude.d.ts", "../api/css.d.ts", "../package.json", "../../cli/package.json", "../../cli/types.d.ts", "../../cli/prelude.d.ts"].map(
-  file => new URL(file, import.meta.url),
-);
-const primitiveTypePaths = new Set(primitiveTypeUrls.map(url => fileURLToPath(url)));
+export { apiTypeUrls, isKilnTypeFile } from "./type-files.ts";
 /*
  * The runtime conditions of one element's CSS and the rule for `transform` lists. A diagnostic here
- * and the Compose emitter have to agree on both.
+ * and the target emitter have to agree on both.
  */
 
 /** Fixed test order of state axes in generated expressions. */
@@ -246,10 +244,10 @@ export interface FrontendResult {
   logicSources?: Record<string, string>;
   ui?: UiModule[];
   /** Помощники для проверок цели: замыкания над интерналами разбора, без копирования логики. */
-  cssChecks?: ComposeCheckContext;
+  cssChecks?: CssCheckContext;
 }
 
-export interface ComposeCheckContext {
+export interface CssCheckContext {
   ir: CssIr;
   sources: Record<string, string>;
   /** Примитивные узлы, у которых есть прямой потомок. */
@@ -265,13 +263,11 @@ export function finalizeDiagnostics(diagnostics: Diagnostic[]): Diagnostic[] {
     .sort((a, b) => compareText(a.file, b.file) || a.line - b.line || a.column - b.column || compareText(a.message, b.message));
 }
 
-export type Target = "compose" | "dom";
-
 export interface Manifest {
   version: 1;
   cliVersion: string;
   irVersion: number;
-  target: Target;
+  target: string;
   inputs: Record<string, string>;
   compilerInputs?: Record<string, string>;
   cssIr?: string;
@@ -285,9 +281,10 @@ function portableMessage(message: string, directory: string): string {
   );
 }
 
-export function analyze(configPath: string): FrontendResult {
+export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUrls): FrontendResult {
   const result: FrontendResult = { ir: { version: irVersion, modules: [] }, diagnostics: [], inputFiles: [] };
   const { diagnostics } = result;
+  const typeFiles = new Set(typeUrls.map(url => resolve(fileURLToPath(url))));
   let config: ReturnType<typeof readConfig>;
   try {
     config = readConfig(configPath);
@@ -333,7 +330,7 @@ export function analyze(configPath: string): FrontendResult {
         if (!file.endsWith(".json") || file.split("/").includes("node_modules")) return serverFS.useOS;
         try {
           const content = readFileSync(file, "utf8");
-          if (!primitiveTypePaths.has(file)) inputs.add(file);
+          if (!isKilnTypeFile(file, typeFiles)) inputs.add(file);
           return content;
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code === "ENOENT") return serverFS.useOS;
@@ -412,7 +409,7 @@ export function analyze(configPath: string): FrontendResult {
       }
 
       for (const [file, source] of applicationFiles) {
-        if (!primitiveTypePaths.has(file) && !file.includes("/node_modules/@plasma-media/kiln/") && !file.includes("/node_modules/@plasma-media/kiln-primitives/")) inputs.add(file);
+        if (!isKilnTypeFile(file, typeFiles)) inputs.add(file);
         collect(program.getSyntacticDiagnostics(file));
         collect(program.getSemanticDiagnostics(file));
         if (!contains(sourceRoot, file)) continue;
@@ -607,7 +604,7 @@ export function analyze(configPath: string): FrontendResult {
               const sym = checker.getSymbolAtLocation(node.expression);
               const resolved = sym && unalias(sym);
               const declFile = resolved?.declarations[0]?.resolve()?.getSourceFile().fileName;
-              const fromKiln = declFile?.endsWith(".d.ts") && (declFile.includes("/core/api/") || declFile.includes("/node_modules/@plasma-media/kiln/"));
+              const fromKiln = declFile !== undefined && isKilnTypeFile(declFile, typeFiles);
               const isLocalVar = declFile === file;
               if (!fromKiln && !isLocalVar) usesAmbientAdapter = true;
             }
@@ -687,7 +684,7 @@ export function analyze(configPath: string): FrontendResult {
         }
         if (file.endsWith(".tsx") && !file.endsWith(".d.ts")) {
           const view = lowerUi(program, checker, { file: module.file, absoluteFile: file, source },
-            fileName, uiDeclarations, cssBindings, diagnostics, config.contractsPackage);
+            fileName, uiDeclarations, cssBindings, diagnostics, typeFiles, config.contractsPackage);
           if (view) (result.ui ??= []).push(view);
         }
 

@@ -1,5 +1,6 @@
 import type { RouteDefinition } from "@plasma-media/kiln-core/parse";
-import { kotlinIdentifier, kotlinString } from "./strings.ts";
+import { safeIdentifier } from "@plasma-media/kiln-core/ir";
+import { kotlinString } from "./strings.ts";
 
 export function emitComposeRoutes(
   routes: RouteDefinition[],
@@ -17,8 +18,8 @@ export function emitComposeRoutes(
   });
   const constructors = routes.map(route => {
     const fields = Object.entries(route.search);
-    const params = route.params.map(name => [kotlinString(name), "param_" + kotlinIdentifier(name)] as const);
-    const search = fields.map(([name]) => [kotlinString(name), "search_" + kotlinIdentifier(name)] as const);
+    const params = route.params.map(name => [kotlinString(name), "param_" + safeIdentifier(name)] as const);
+    const search = fields.map(([name]) => [kotlinString(name), "search_" + safeIdentifier(name)] as const);
     const argumentsList = [
       ...params.map(([, name]) => `${name}: String`),
       ...fields.map(([name, field], index) => {
@@ -26,7 +27,7 @@ export function emitComposeRoutes(
         return `${search[index][1]}: ${type}${field.optional ? "? = null" : ""}`;
       }),
     ];
-    const constructor = route.path === "/" ? "root" : "to_" + kotlinIdentifier(route.path.slice(1));
+    const constructor = route.path === "/" ? "root" : "to_" + safeIdentifier(route.path.slice(1));
     return [
       `    fun ${constructor}(${argumentsList.join(", ")}): Destination = Destination(`,
       `        ${kotlinString(route.path)}, mapOf(${params.map(pair => pair.join(" to ")).join(", ")}),`,

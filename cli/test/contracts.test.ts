@@ -3,7 +3,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
-import { build, formatDiagnostic, type Target } from "../src/index.ts";
+import { build, formatDiagnostic } from "../src/index.ts";
 
 const fixtures = resolve(import.meta.dirname, "../../fixtures/contracts");
 const golden = resolve(import.meta.dirname, "golden/contracts");
@@ -55,7 +55,7 @@ test("translation and route problems report the authored source position", conte
     .replace('to: "/title/$id", params: { id }, search: { from: "search" }',
       'to: "/title/$id", params: { id: 42 }, search: { from: 123, extra: "" }')
     + 'navigate({ to: "/unknown" });\n');
-  const result = build({ config: join(app, config), target: "dom" satisfies Target, out: join(root, "out") });
+  const result = build({ config: join(app, config), target: "dom", out: join(root, "out") });
   assert.equal(result.manifest, undefined);
   const errors = result.diagnostics.map(formatDiagnostic);
   for (const [file, line, code] of [
@@ -97,7 +97,7 @@ test("KI18N0008 flags string concatenation and template literals in JSX at the l
   ].join("\n");
   const baseLines = readFileSync(screenPath, "utf8").split("\n").length;
   writeFileSync(screenPath, readFileSync(screenPath, "utf8") + extra);
-  const result = build({ config: join(app, config), target: "dom" satisfies Target, out: join(root, "out") });
+  const result = build({ config: join(app, config), target: "dom", out: join(root, "out") });
   const i18n = result.diagnostics.filter(d => d.code === "KI18N0008");
   assert.equal(i18n.length, 3, i18n.map(formatDiagnostic).join("\n"));
   assert.deepEqual(

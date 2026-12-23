@@ -9,12 +9,12 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { setClock, resetClock, isKilnAbortError, registerKilnCommand } from "@plasma-media/kiln-runtime-web";
+import { analyzeLogicSources } from "@plasma-media/kiln-core/logic";
 import {
-  analyzeLogicSources,
   lookupKotlinLocation,
   resolveKotlinStackTrace,
   type KotlinSourceMap,
-} from "@plasma-media/kiln-core/logic";
+} from "@plasma-media/kiln-target-compose/emit/source-map";
 import { emitJsModule } from "@plasma-media/kiln-target-web/emit/logic";
 import { emitKotlinModule } from "@plasma-media/kiln-target-compose/emit/logic";
 import { ktIdent } from "@plasma-media/kiln-target-compose/emit/logic";

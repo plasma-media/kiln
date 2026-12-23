@@ -1,7 +1,7 @@
 import type { CssIr, CssModule, Keyframes, MediaCondition } from "@plasma-media/kiln-core/style";
 import { emitKotlinModule, kotlinPackageForModule, ktIdent, type KotlinFragments } from "./logic.ts";
 import type { LogicExpr, LogicType } from "@plasma-media/kiln-core/logic";
-import { serialize } from "@plasma-media/kiln-core/ir";
+import { safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
 import type { UiComponent, UiModule, UiNode, UiValue } from "@plasma-media/kiln-core/parse";
 import {
   analyzeElementStyles,
@@ -49,13 +49,8 @@ import {
 } from "./styles/variants.ts";
 import { applyMotion } from "./styles/motion.ts";
 
-export function identifier(name: string): string {
-  return Array.from(name, char => /^[A-Za-z0-9]$/.test(char)
-    ? char : `_${char.codePointAt(0)!.toString(16)}_`).join("");
-}
-
 export const uiPackage = (file: string) =>
-  "kiln.generated." + file.split("/").map(segment => "m_" + identifier(segment)).join(".");
+  "kiln.generated." + file.split("/").map(segment => "m_" + safeIdentifier(segment)).join(".");
 
 const sideNames = ["top", "right", "bottom", "left"];
 /** Border width of one side as a Kotlin `Double`, constant or animated. */
@@ -848,7 +843,7 @@ export function emitComposeUi(
   const css = withMaxLines(authoredCss);
   const flexContainer = kilnFlexContainer();
   const first = module.components.find(component => component.exported) ?? module.components[0];
-  const fileName = `Screen_${identifier(first.name)}.kt`;
+  const fileName = `Screen_${safeIdentifier(first.name)}.kt`;
   const packageName = uiPackage(module.file);
 
   const imports = [
@@ -1723,7 +1718,7 @@ export function emitComposeUi(
         }
       }
       args.push(...layoutArgs);
-      const qualified = pkg ? `${pkg}.Ui_${identifier(node.name)}` : `Ui_${identifier(node.name)}`;
+      const qualified = pkg ? `${pkg}.Ui_${safeIdentifier(node.name)}` : `Ui_${safeIdentifier(node.name)}`;
       if (slot && node.children.length > 0) {
         line(indent, `${qualified}(`, node.span);
         for (const arg of args) line(indent + "    ", `${arg},`);
@@ -3110,7 +3105,7 @@ export function emitComposeUi(
 
     // === Emit All Components in Module ===
     for (const component of module.components) {
-      const name = identifier(component.name);
+      const name = safeIdentifier(component.name);
       const meta = compMeta.get(`${module.file}::${component.name}`)!;
       const paramList = (includeModifier: boolean) => {
         const ps = component.props.map(prop => {
@@ -3145,7 +3140,7 @@ export function emitComposeUi(
           if (prop.name === "children" || isFunctionProp(prop.type)) {
             passArgs.push(`${pId} = ${pId}`);
           } else {
-            const stId = `__kiln_state_${identifier(prop.name)}`;
+            const stId = `__kiln_state_${safeIdentifier(prop.name)}`;
             line("    ", `val ${stId} = rememberUpdatedState(${pId})`);
             passArgs.push(`${pId} = { ${stId}.value }`);
           }
@@ -3159,7 +3154,7 @@ export function emitComposeUi(
       for (const prop of component.props) {
         if (prop.name === "children") continue;
         const pId = ktIdent(prop.name);
-        const stId = `__kiln_state_${identifier(prop.name)}`;
+        const stId = `__kiln_state_${safeIdentifier(prop.name)}`;
         line("    ", `val ${stId} = rememberUpdatedState(${pId})`);
         // KILN-17: `rememberUpdatedState` keeps the latest read function, so memo and effect
         // never see a stale one; the getter calls it where the component needs the value.

@@ -1,6 +1,7 @@
 import type { TranslationCatalog } from "@plasma-media/kiln-core/parse";
 import { serialize } from "@plasma-media/kiln-core/ir";
-import { kotlinIdentifier, kotlinString } from "./strings.ts";
+import { safeIdentifier } from "@plasma-media/kiln-core/ir";
+import { kotlinString } from "./strings.ts";
 
 export function emitComposeTranslations(
   catalog: TranslationCatalog,
@@ -13,22 +14,22 @@ export function emitComposeTranslations(
     output: `${ktDir}/Translations.kt`,
     sources: catalog.sources.map(item => ({
       ...item,
-      symbol: `Namespace_${kotlinIdentifier(item.namespace)}.t_${kotlinIdentifier(item.key)}`,
+      symbol: `Namespace_${safeIdentifier(item.namespace)}.t_${safeIdentifier(item.key)}`,
     })),
   }));
   const namespaces = entries.flatMap(([namespace, messages]) => {
-    const name = "Namespace_" + kotlinIdentifier(namespace);
+    const name = "Namespace_" + safeIdentifier(namespace);
     const functions = Object.entries(messages).flatMap(([key, message]) => {
       const parameters = message.parameters.map(parameter =>
-        "arg_" + kotlinIdentifier(parameter) + ": " + (parameter === "count" && message.plural ? "Number" : "String"));
+        "arg_" + safeIdentifier(parameter) + ": " + (parameter === "count" && message.plural ? "Number" : "String"));
       const argumentsMap = message.parameters.map(parameter =>
-        kotlinString(parameter) + " to arg_" + kotlinIdentifier(parameter));
+        kotlinString(parameter) + " to arg_" + safeIdentifier(parameter));
       const variants = Object.entries(message.texts).map(([locale, texts]) => {
         const textMap = Object.entries(texts).map(([category, text]) => kotlinString(category) + " to " + kotlinString(text));
         return `            ${kotlinString(locale)} -> mapOf(${textMap.join(", ")})`;
       });
       return [
-        `    fun t_${kotlinIdentifier(key)}(${parameters.join(", ")}): String {`,
+        `    fun t_${safeIdentifier(key)}(${parameters.join(", ")}): String {`,
         "        val texts = when (locale) {", ...variants,
         '            else -> error("Unknown translation locale")', "        }",
         message.plural
@@ -41,7 +42,7 @@ export function emitComposeTranslations(
     });
     return [
       `class ${name} internal constructor(private val locale: String) {`, ...functions, "}", "",
-      `object Key_${kotlinIdentifier(namespace)} : Namespace<${name}>(::${name})`, "",
+      `object Key_${safeIdentifier(namespace)} : Namespace<${name}>(::${name})`, "",
     ];
   });
   outputs.set(`${ktDir}/Translations.kt`, [

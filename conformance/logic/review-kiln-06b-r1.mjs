@@ -3,7 +3,8 @@ import { SourceMap } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { analyzeLogicSources, resolveKotlinStackTrace } from "@plasma-media/kiln-core/logic";
+import { analyzeLogicSources } from "@plasma-media/kiln-core/logic";
+import { resolveKotlinStackTrace } from "@plasma-media/kiln-target-compose/emit/source-map";
 import { emitJsModule } from "@plasma-media/kiln-target-web/emit/logic";
 import { emitKotlinModule } from "@plasma-media/kiln-target-compose/emit/logic";
 

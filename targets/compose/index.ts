@@ -1,6 +1,6 @@
 import { capabilities, type Capability, type KilnTarget, type SupportStatus, type TargetInput } from "@plasma-media/kiln-core/target";
-import { countNodes, serialize } from "@plasma-media/kiln-core/ir";
-import { emitComposeUi, identifier, uiPackage } from "./emit/ui.ts";
+import { countNodes, safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
+import { emitComposeUi, uiPackage } from "./emit/ui.ts";
 import { emitKotlinModule } from "./emit/logic.ts";
 import { checkCompose } from "./check.ts";
 import { emitComposeRoutes } from "./emit/routes.ts";
@@ -12,8 +12,8 @@ function screenStubs(input: TargetInput, outputs: Map<string, string>) {
     for (const component of module.components) {
       const compiled = input.views.find(view => view.file === module.file)?.components.find(item => item.name === component.name);
       if (compiled) continue;
-      const name = `Screen_${identifier(component.name)}`;
-      const namespace = module.file.split("/").map(segment => "m_" + identifier(segment));
+      const name = `Screen_${safeIdentifier(component.name)}`;
+      const namespace = module.file.split("/").map(segment => "m_" + safeIdentifier(segment));
       const text = JSON.stringify(`${component.name} (${countNodes(component.roots)} IR nodes)`);
       outputs.set(`compose/${namespace.join("/")}/${name}.kt`, [
         `package kiln.generated.${namespace.join(".")}`,
@@ -54,7 +54,7 @@ export const compose: KilnTarget = {
       const module = input.ir.modules.find(module => module.file === component.file);
       const screen = module?.components.find(item => item.name === component.name);
       if (!module || !screen) return undefined;
-      return `${uiPackage(module.file)}.Screen_${identifier(screen.name)}`;
+      return `${uiPackage(module.file)}.Screen_${safeIdentifier(screen.name)}`;
     }, input.contractsPackage);
     return outputs;
   },

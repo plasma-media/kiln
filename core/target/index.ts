@@ -2,7 +2,7 @@ import type { ProjectIr } from "../ir/index.ts";
 import type { CssIr } from "../style/index.ts";
 import type { LogicProjectIr } from "../logic/index.ts";
 import type { Diagnostic, RouteDefinition, TranslationCatalog, UiModule } from "../parse/index.ts";
-import type { ComposeCheckContext } from "../parse/index.ts";
+import type { CssCheckContext } from "../parse/index.ts";
 import { capabilities, type Capability } from "./capabilities.ts";
 
 export { capabilities };
@@ -22,7 +22,7 @@ export interface TargetInput {
   routes?: RouteDefinition[];
   contractsPackage: string;
   /** Помощники ядра для CSS-проверок цели; есть только после разбора с CSS. */
-  cssChecks?: ComposeCheckContext;
+  cssChecks?: CssCheckContext;
 }
 
 export interface KilnTarget {

@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { lookupKotlinLocation, type KotlinSourceMap } from "@plasma-media/kiln-core/logic";
+import { lookupKotlinLocation, type KotlinSourceMap } from "@plasma-media/kiln-target-compose/emit/source-map";
 import { build } from "../src/index.ts";
 
 const fixture = new URL("../../fixtures/basic/", import.meta.url);

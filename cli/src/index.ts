@@ -4,7 +4,7 @@ import {
 } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
-import { analyze, contains, finalizeDiagnostics, primitiveTypeUrls, readConfig, relativePath, type Diagnostic, type Manifest, type Target } from "@plasma-media/kiln-core/parse";
+import { analyze, apiTypeUrls, contains, finalizeDiagnostics, readConfig, relativePath, type Diagnostic, type Manifest } from "@plasma-media/kiln-core/parse";
 import { compareText, serialize } from "@plasma-media/kiln-core/ir";
 import { cssSpecUrls } from "@plasma-media/kiln-core/style";
 import type { KilnTarget, TargetInput } from "@plasma-media/kiln-core/target";
@@ -12,14 +12,15 @@ import { compose } from "@plasma-media/kiln-target-compose";
 import { dom } from "@plasma-media/kiln-target-web";
 import cliPackage from "../package.json" with { type: "json" };
 
-export type { Target };
-
 /** Реестр целей: имя в --target → цель. Новая цель — папка в targets/ и строка здесь. */
-const targets: Record<Target, KilnTarget> = { compose, dom };
+const targets: Record<string, KilnTarget> = { compose, dom };
+
+/** Пути типов самого cli — ядро знает только свои файлы (KILN-18-5). */
+const cliTypeUrls = ["../package.json", "../types.d.ts", "../prelude.d.ts"].map(file => new URL(file, import.meta.url));
 
 interface BuildOptions {
   config: string;
-  target: Target;
+  target: string;
   out: string;
 }
 
@@ -112,7 +113,8 @@ export function publish(out: string, outputs: ReadonlyMap<string, string>): void
 }
 
 export function build(options: BuildOptions): { diagnostics: Diagnostic[]; manifest?: Manifest } {
-  const { ir, diagnostics, inputFiles, css, cssSources, translations, routes, logic, logicSources, ui, cssChecks } = analyze(options.config);
+  const { ir, diagnostics, inputFiles, css, cssSources, translations, routes, logic, logicSources, ui, cssChecks } =
+    analyze(options.config, [...apiTypeUrls, ...cliTypeUrls]);
   if (diagnostics.some(diagnostic => diagnostic.level === "error")) return { diagnostics };
   const config = readConfig(options.config);
   const out = resolve(options.out);
@@ -144,7 +146,7 @@ export function build(options: BuildOptions): { diagnostics: Diagnostic[]; manif
       relativePath(config.directory, file), createHash("sha256").update(readFileSync(file)).digest("hex"),
     ])),
     ...(css ? { cssIr: "css-ir.json" } : {}),
-    compilerInputs: Object.fromEntries([...(css ? cssSpecUrls : []), ...primitiveTypeUrls].map(url => [
+    compilerInputs: Object.fromEntries([...(css ? cssSpecUrls : []), ...apiTypeUrls, ...cliTypeUrls].map(url => [
       relativePath(checkout, fileURLToPath(url)), createHash("sha256").update(readFileSync(url)).digest("hex"),
     ])),
     outputs: [...outputs.keys(), "manifest.json"].sort(compareText),
