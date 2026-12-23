@@ -136,6 +136,17 @@ try {
     check(`${screen} ${id} page`, 0, at.page);
   }
 
+  // A row inside a column, both mandatory: the steps follow each other as keys do.
+  await show("NestedSnap", { rows, items });
+  for (const [name, row, item, x, y] of table.rowsInColumn.steps) {
+    const id = `r${row}i${item}`;
+    await focus(id);
+    const at = await place(id, "outer");
+    check(`NestedSnap ${name} ${id} x`, x, at.x);
+    check(`NestedSnap ${name} ${id} y`, y, at.y);
+    check(`NestedSnap ${name} ${id} page`, 0, at.page);
+  }
+
   // The focused card grows while its neighbour shrinks: the place after both transitions.
   for (const align of ["none", "start"]) {
     await show("Grow" + capitalized(align), { items, long: "", pad: false });

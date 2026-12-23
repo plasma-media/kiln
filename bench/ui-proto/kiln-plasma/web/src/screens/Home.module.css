@@ -163,9 +163,11 @@
   height: 240px;
   row-gap: 4px;
   padding-bottom: 32px;
+  scroll-snap-type: y mandatory;
 }
 
 .rowBlock {
+  scroll-snap-align: start;
   width: 960px;
   height: 216px;
   flex-direction: column;

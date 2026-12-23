@@ -170,6 +170,24 @@ class CompiledScrollTest {
         assertEquals(Offset(100f, 120f), placeIn("NestedPlain", 1, 3))
     }
 
+    @Test fun snappingRowsInsideASnappingColumn() {
+        start()
+        show("NestedSnap")
+        val steps = table.getJSONObject("rowsInColumn").getJSONArray("steps")
+        val failures = mutableListOf<String>()
+        for (i in 0 until steps.length()) {
+            val step = steps.getJSONArray(i)
+            val tag = "r${step.getInt(1)}i${step.getInt(2)}"
+            focus(tag)
+            val actual = position(tag) - position("outer")
+            val expected = Offset(step.getDouble(3).toFloat(), step.getDouble(4).toFloat())
+            if (abs(actual.x - expected.x) > 1f || abs(actual.y - expected.y) > 1f) {
+                failures += "${step.getString(0)} $tag: expected $expected, was $actual"
+            }
+        }
+        assertEquals(failures.joinToString("\n"), 0, failures.size)
+    }
+
     @Test fun cardKeepsItsPlaceWhileTheNeighbourShrinks() {
         start()
         for (align in listOf("none", "start")) {

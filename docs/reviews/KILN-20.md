@@ -57,6 +57,22 @@
 
 `KCSS0020` — предупреждение: свойство контейнера не на `VirtualList` и не на `Scroll`. `KCSS0019` — ошибка: `align` нельзя узнать при сборке или он разный у элементов.
 
+## Доработка после проверки на tv36x64
+
+Координатор сравнил прототип с эталоном: горизонтальный ряд совпадает, по вертикали столбец сдвигался минимально и оставлял сверху низ прошлого ряда. Причина — в задании столбцу не были заданы свойства. Добавлено в `Home.module.css`: `.rowsList { scroll-snap-type: y mandatory; }`, `.rowBlock { scroll-snap-align: start; }`. TSX не менялся.
+
+Случая «`x mandatory` внутри `y mandatory`» в тестах не было (`Nested` — `center` во внешнем столбце). Добавлен экран `NestedSnap` и общие шаги `rowsInColumn` в `conformance/scroll.cases.json`: вниз, вверх, вправо после движения вниз, последние ряды, где прокручивать некуда, и обратно. Проверяют `snappingRowsInsideASnappingColumn` (Compose) и `conformance/scroll.mjs` (веб).
+
+Прогоны после доработки (полный `checks.sh` по указанию координатора не повторялся):
+
+- `pnpm --dir conformance scroll` — `exit=0`, `scroll: OK (473 positions)`.
+- `./gradlew -p targets/compose/runtime/ui test --no-daemon --rerun-tasks` — `exit=0`, 1 мин 50 с, 102 теста, 0 падений.
+- `pnpm test` — `exit=0`, 186 из 186.
+- `node cli/bin/kiln.mjs build --config bench/ui-proto/kiln-plasma/kiln.config.json --target compose` — `exit=0`.
+- `./gradlew -p bench/ui-proto/kiln-plasma assembleRelease --no-daemon` — `exit=0`, 84 с.
+
+Мутация «у столбца в `NestedSnap` нет `scroll-snap-type`» роняет обе цели: веб 15 из 473 (ожидалось 0, было 120), Compose — новый тест. Новый вид прототипа на tv36x64 не проверен.
+
 ## 2. Прогоны
 
 `K=<worktree> bash .orchestration/checks.sh` — дошёл до `ALLDONE`, все строки `exit=0`:
@@ -128,7 +144,7 @@ Node 26.15.0, pnpm 12.5.1, Kotlin 2.4.21, Compose 1.13.1, Playwright 1.58.2 (Chr
 
 ### Снимок сгенерированного кода
 
-`node .orchestration/snapshot.mjs` против `/tmp/k16/base19.json`: 446 записей, ошибок сборки 0. Изменились только:
+`node .orchestration/snapshot.mjs` против `/tmp/k16/base19.json`: 446 записей, ошибок сборки 0. После доработки изменились 34 записи:
 
 | Файлы | Цели | Причина |
 | --- | --- | --- |
@@ -136,5 +152,6 @@ Node 26.15.0, pnpm 12.5.1, Kotlin 2.4.21, Compose 1.13.1, Playwright 1.58.2 (Chr
 | `Screen_Controls.kt` и карта (`basic`, `ui`; три контейнера) | Compose | `Scroll` обёрнут в `KilnScrollViewport` |
 | `Screen_Home.kt`, карта, `css-ir.json` (`kiln-plasma`; три контейнера) | Compose | новые свойства из CSS пункта 4 |
 | `dom/ui-primitives.tsx`, `styles.css` и карта, `css-ir.json` (`kiln-plasma`) | веб | то же |
+| `:log` (`kiln-plasma`, все четыре сборки) | обе | предупреждение `KCSS0011` переехало со строки 188 на 190: в CSS добавлены две строки |
 
 Kotlin снимка компилируется сборками `androidapp`, `kilnhome`, `plasma-flexbox` из раздела 2.

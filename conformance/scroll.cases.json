@@ -23,5 +23,28 @@
     ["middle forward", "pad", true, 3, 0, 260, 260, 430, 600],
     ["middle back", "pad", true, 3, 1040, 260, 260, 430, 600],
     ["last", "pad", true, 7, 0, 740, 740, 910, 1040]
-  ]
+  ],
+  "rowsInColumn": {
+    "comment": "A row with x mandatory inside a column with y mandatory, both align start, no padding. Column 500, 8 row blocks of 120 (end of scroll 460); rows as above. Keys move one after another; x and y are the place of the focused item in the column.",
+    "columns": ["name", "row", "item", "x", "y"],
+    "steps": [
+      ["start", 0, 0, 0, 0],
+      ["down", 1, 0, 0, 0],
+      ["down again", 2, 0, 0, 0],
+      ["up", 1, 0, 0, 0],
+      ["right after down", 1, 1, 0, 0],
+      ["right again", 1, 2, 0, 0],
+      ["down from a scrolled row", 2, 0, 0, 0],
+      ["down", 3, 0, 0, 0],
+      ["down to a row which cannot reach the start", 4, 0, 0, 20],
+      ["down at the end", 5, 0, 0, 140],
+      ["down at the end again", 6, 0, 0, 260],
+      ["last row", 7, 0, 0, 380],
+      ["right in the last row", 7, 1, 0, 380],
+      ["up at the end", 6, 0, 0, 260],
+      ["up", 5, 0, 0, 140],
+      ["up", 4, 0, 0, 20],
+      ["up away from the end", 3, 0, 0, 0]
+    ]
+  }
 }

@@ -52,6 +52,8 @@ const nested = (name, outer, inner) => [
 ].join("\n");
 
 export const nestedScreens = {
+  // The rows of a home screen: both axes snap to the start (`rowsInColumn` of scroll.cases.json).
+  NestedSnap: nested("NestedSnap", { container: "s.snapY", align: "start" }, { container: "s.snapX", align: "start" }),
   // Outer center with padding, inner start without.
   Nested: nested("Nested", { container: "s.padY, s.snapY", align: "center" }, { container: "s.snapX", align: "start" }),
   // The outer column declares nothing: rule 1, not the value of the row and not the system pivot.
