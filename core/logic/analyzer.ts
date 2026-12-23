@@ -298,6 +298,8 @@ function analyzeSingleModule(
   // KILN-19a/5: глубина понижения функций верхнего уровня .tsx-модуля (не компонент).
   // При >0 в вызовах запрещены хуки Kiln и реактивные примитивы вне компонента.
   let topLevelFnDepth = 0;
+  // KILN-19a: узлы, уже получившие KLOG0023 — для подавления каскада (одна причина, одна ошибка).
+  const builtinMissNodes = new Set<ast.Node>();
 
   function freshTemp(prefix: string): string {
     return `__kiln_${prefix}_${++tempCounter}`;
@@ -308,6 +310,7 @@ function analyzeSingleModule(
   }
 
   function report(code: LogicDiagnosticCode, node: ast.Node, message: string): void {
+    if (code === "KLOG0023") builtinMissNodes.add(node);
     const sp = spanOf(node);
     const { line, character } = source.getLineAndCharacterOfPosition(sp.start);
     diagnostics.push({
@@ -1394,7 +1397,17 @@ function analyzeSingleModule(
     return { scopeId, statements };
   }
 
+  // KILN-19a: условие уже получило KLOG0023 (встроенная функция вне каталога) — каскадный
+  // KLOG0005 не добавляем: одна причина, одна ошибка. Проверяем узел и его поддерево.
+  function hasBuiltinMiss(node: ast.Node): boolean {
+    if (builtinMissNodes.has(node)) return true;
+    let found = false;
+    node.forEachChild(child => { if (!found) found = hasBuiltinMiss(child); });
+    return found;
+  }
+
   function checkBooleanCondition(expr: LogicExpr, node: ast.Node, context: string): void {
+    if (hasBuiltinMiss(node)) return;
     if (!isBooleanType(expr.type) && expr.type.kind !== "unknown" && expr.type.kind !== "never") {
       report("KLOG0005", node, `Implicit type coercion is not supported: non-boolean condition in ${context}.`);
     }
