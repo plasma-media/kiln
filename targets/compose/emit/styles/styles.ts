@@ -841,6 +841,58 @@ export function ktStockBackgroundBrush(layers: ParsedBackgroundLayer[]): string 
   return `${fn}(${stopArgs})`;
 }
 
+export interface AxialGradientStrip {
+  /** Gradient runs left-to-right (true) or top-to-bottom (false). */
+  horizontal: boolean;
+  /** Gradient runs against the strip direction (CSS 0/270 deg): the runtime flips the shader axis. */
+  reverse: boolean;
+  /** `0f to Color(...), 1f to Color(...)`, fractions increasing along the gradient direction. */
+  stopArgs: string;
+  /** Two stops share a fraction: the strip keeps the default brush path (hard step). */
+  duplicate: boolean;
+}
+
+/**
+ * KILN-17 item 3: resolves the same single axial linear-gradient layer as [ktStockBackgroundBrush]
+ * into a bitmap-strip description. The runtime renders a 1×height (or width×1) strip at the exact
+ * element size and stretches it, matching the shader pixel for pixel; rounded corners and duplicate
+ * stop fractions stay on the brush path.
+ */
+export function ktAxialGradientStrip(layers: ParsedBackgroundLayer[]): AxialGradientStrip | null {
+  if (layers.length !== 1) return null;
+  const layer = layers[0];
+  if (layer.kind !== "linear" || layer.width !== null || layer.height !== null) return null;
+  if (!isZeroLen(layer.posX) || !isZeroLen(layer.posY)) return null;
+  const angle = ((layer.angle ?? 180) % 360 + 360) % 360;
+  if (angle !== 0 && angle !== 90 && angle !== 180 && angle !== 270) return null;
+  if (layer.stops.some(s => s.position !== null && (s.position.dp !== 0 || s.position.percent === null))) return null;
+
+  const n = layer.stops.length;
+  const resolvedFracs = layer.stops.map((s, i) => {
+    if (s.position !== null && s.position.percent !== null) return s.position.percent / 100;
+    if (i === 0) return 0;
+    if (i === n - 1) return 1;
+    return null;
+  });
+  let prev = 0;
+  for (let i = 1; i < n; i++) {
+    if (resolvedFracs[i] !== null) {
+      const from = resolvedFracs[prev]!;
+      const to = resolvedFracs[i]!;
+      for (let j = prev + 1; j < i; j++) {
+        resolvedFracs[j] = from + (to - from) * (j - prev) / (i - prev);
+      }
+      prev = i;
+    }
+  }
+  return {
+    horizontal: angle === 90 || angle === 270,
+    reverse: angle === 0 || angle === 270,
+    stopArgs: resolvedFracs.map((f, i) => `${Number(f!.toFixed(6))}f to ${layer.stops[i].color}`).join(", "),
+    duplicate: new Set(resolvedFracs).size !== resolvedFracs.length,
+  };
+}
+
 export function ktBackgroundLayersExpr(layers: ParsedBackgroundLayer[]): string {
   const items = layers.map(layer => {
     const grad = layer.kind === "linear"

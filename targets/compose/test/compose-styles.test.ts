@@ -82,6 +82,41 @@ test("compose-styles lowers axial linear-gradient to stock Compose Brush and kee
   assert.equal(ktStockBackgroundBrush(angled.backgrounds), null);
 });
 
+test("compose-styles draws clean axial gradients as stretched bitmap strips", () => {
+  const axial = resolveDeclarations({
+    "background-image": "linear-gradient(180deg, transparent 0%, rgba(10, 10, 15, 0.9) 100%)",
+  }, "Box");
+  const joined = ktPaintGroups(axial, {}).join("");
+  assert.match(joined, /\.kilnAxialGradient\(listOf\(0f to Color\.Transparent, 1f to Color\(0xE60A0A0F\)\), horizontal = false, reverse = false\)/);
+  assert.doesNotMatch(joined, /Brush\.verticalGradient/);
+
+  // Direction flags: 90 deg runs horizontally, 0 deg runs against the strip axis.
+  assert.match(ktPaintGroups(resolveDeclarations({ "background-image": "linear-gradient(90deg, #000000 0%, #ffffff 100%)" }, "Box"), {}).join(""),
+    /horizontal = true, reverse = false/);
+  assert.match(ktPaintGroups(resolveDeclarations({ "background-image": "linear-gradient(270deg, #000000 0%, #ffffff 100%)" }, "Box"), {}).join(""),
+    /horizontal = true, reverse = true/);
+
+  // Rounded corners keep the stock brush (shape-clipped background).
+  const rounded = resolveDeclarations({
+    "background-image": "linear-gradient(180deg, #000000 0%, #ffffff 100%)",
+    "border-top-left-radius": "8px", "border-top-right-radius": "8px",
+    "border-bottom-right-radius": "8px", "border-bottom-left-radius": "8px",
+  }, "Box");
+  assert.doesNotMatch(ktPaintGroups(rounded, {}).join(""), /kilnAxialGradient/);
+  assert.match(ktPaintGroups(rounded, {}).join(""), /Brush\.verticalGradient/);
+
+  // Duplicate stop fractions keep the stock brush (hard step).
+  const duplicated = resolveDeclarations({
+    "background-image": "linear-gradient(180deg, #000000 0%, #ffffff 0%, #ffffff 100%)",
+  }, "Box");
+  assert.doesNotMatch(ktPaintGroups(duplicated, {}).join(""), /kilnAxialGradient/);
+
+  // Angled gradients stay on the kilnBackgroundLayers path.
+  const angled = resolveDeclarations({ "background-image": "linear-gradient(135deg, #000000 0%, #ffffff 100%)" }, "Box");
+  assert.doesNotMatch(ktPaintGroups(angled, {}).join(""), /kilnAxialGradient/);
+  assert.match(ktPaintGroups(angled, {}).join(""), /kilnBackgroundLayers/);
+});
+
 test("compose-styles composites clean Image alpha layers with ModulateAlpha", () => {
   const clean = resolveDeclarations({ opacity: "0.5" }, "Image");
   const groups = ktPaintGroups(clean, { isImage: true });

@@ -1,6 +1,7 @@
 import {
   isAllZeroDouble,
   isAllZeroEdges,
+  ktAxialGradientStrip,
   ktBackgroundLayersExpr,
   ktComposeShape,
   ktCorners,
@@ -752,9 +753,17 @@ export function ktPaintGroups(
       : `.background(${s.backgroundColor.kt})`;
   }
   if (s.backgrounds.length > 0) {
-    const stockBrush = ktStockBackgroundBrush(s.backgrounds);
-    background += !stockBrush ? `.kilnBackgroundLayers(${ktBackgroundLayersExpr(s.backgrounds)}, ${ktCorners(s.radii)})`
-      : hasRadius ? `.background(${stockBrush}, ${shapeExpr})` : `.background(${stockBrush})`;
+    // KILN-17 item 3: an axial gradient without rounded corners or duplicate stop fractions is
+    // drawn as a stretched bitmap strip (rendered once, pixel-exact) instead of a per-frame
+    // shader fill. Rounded corners and duplicate fractions keep the stock brush path.
+    const axial = ktAxialGradientStrip(s.backgrounds);
+    if (axial && !hasRadius && !axial.duplicate) {
+      background += `.kilnAxialGradient(listOf(${axial.stopArgs}), horizontal = ${axial.horizontal}, reverse = ${axial.reverse})`;
+    } else {
+      const stockBrush = ktStockBackgroundBrush(s.backgrounds);
+      background += !stockBrush ? `.kilnBackgroundLayers(${ktBackgroundLayersExpr(s.backgrounds)}, ${ktCorners(s.radii)})`
+        : hasRadius ? `.background(${stockBrush}, ${shapeExpr})` : `.background(${stockBrush})`;
+    }
   }
 
   const clip = opts.includeClip !== false && (s.overflowHidden || (opts.isImage && hasRadius))
