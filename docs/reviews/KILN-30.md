@@ -40,7 +40,19 @@
 
 ## 5. Проверки
 
-PROGRESS
+Полный прогон после `d5a007e`, все 21 строка `exit=0`:
+
+```sh
+K=<worktree> bash <репозиторий>/.orchestration/checks.sh
+```
+
+| Шаг | время |
+| --- | --- |
+| install, typecheck, nodetest | 1, 5, 41 с |
+| h-golden, h-variants, h-focus, h-contracts, h-ui, h-scenario | 6, 67, 20, 5, 103, 2 с |
+| rt-logic, rt-compose, gplugin | 56, 132, 77 с |
+| webapp, androidapp, kilnhome, plasma | 1, 31, 47, 96 с |
+| testdiff, why-ts, why-lcss, spec, privacy | 36, 0, 0, 0, 3 с |
 
 Снимок:
 
