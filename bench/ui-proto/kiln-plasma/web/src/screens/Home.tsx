@@ -32,6 +32,15 @@ import {
 } from "../data/fixture";
 import styles from "./Home.module.css";
 
+/** Сколько фокус держится на карточке до раскрытия. */
+const OPEN_DELAY = 1500;
+/**
+ * Сколько раскрытая карточка ждёт после ПОСЛЕДНЕЙ смены фокуса, прежде чем сузиться: прокрутка
+ * к новой карточке должна закончиться раньше, иначе сужение сдвигает цель на ходу. В Compose
+ * прокрутка от фокуса занимает 14 кадров по 16 мс (224 мс), остальное — запас.
+ */
+const COLLAPSE_DELAY = 300;
+
 export interface HomeProps {
   baseUrl?: string;
 }
@@ -49,7 +58,22 @@ function PosterCard(props: PosterCardProps) {
   const { t } = useTranslation("home");
   const posterUrl = createMemo(() => resolveFixtureUrl(props.baseUrl, props.item.poster));
   const backdropUrl = createMemo(() => resolveFixtureUrl(props.baseUrl, props.item.backdrop));
-  const open = createMemo(() => props.focusedId === props.item.id);
+  const focused = createMemo(() => props.focusedId === props.item.id);
+  const [open, setOpen] = createSignal(false);
+
+  createEffect(() => focused(), (isFocused) => {
+    if (!isFocused) return;
+    const timer = setTimeout(() => setOpen(true), OPEN_DELAY);
+    return () => clearTimeout(timer);
+  });
+
+  // Пустая строка — закрывать нечего. Иначе значение меняется с каждым переходом фокуса
+  // и перезапускает ожидание; возврат фокуса на карточку отменяет закрытие.
+  createEffect(() => (open() && !focused() ? props.focusedId : ""), (movedTo) => {
+    if (movedTo.length === 0) return;
+    const timer = setTimeout(() => setOpen(false), COLLAPSE_DELAY);
+    return () => clearTimeout(timer);
+  });
 
   return (
     <Button
@@ -69,8 +93,9 @@ function PosterCard(props: PosterCardProps) {
             }
           }}
         />
-        <Show when={open()}>
-          <Box class={styles.cardOpenLayer}>
+        {/* Слой монтируется при фокусе, чтобы фон успел загрузиться, и виден только раскрытым. */}
+        <Show when={focused() || open()}>
+          <Box class={[styles.cardOpenLayer, { [styles.cardOpenLayerShown]: open() }]}>
             <Image src={backdropUrl()} alt="" class={styles.cardBackdrop} />
             <Box class={styles.cardScrim} />
             <Box class={styles.cardCaption}>
