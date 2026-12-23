@@ -67,6 +67,13 @@ export const dom: KilnTarget = {
     if (outputs.has("dom/ui-defaults.css")) imports.unshift('import "./dom/ui-defaults.css";');
     outputs.set("index.tsx", [...imports, "", "export const screens = {", ...entries, "};", ""].join("\n"));
     for (const mod of input.logic?.modules ?? []) {
+      // KILN-19a/1: компонент-лесс .tsx, импортируемый экраном, эмитится как исходный код
+      // в dom/ui/<file> — там, где кросс-.tsx импорт в Main.tsx ожидает его (domUiPath).
+      if (mod.file.endsWith(".tsx")) {
+        const source = input.logicSources?.[mod.file];
+        if (source !== undefined) outputs.set(domUiPath(mod.file), source);
+        continue;
+      }
       const js = emitJsModule(mod, { sourcePath: mod.file, sourceContent: input.logicSources?.[mod.file] });
       const outPath = `dom/logic/${js.fileName}`;
       outputs.set(outPath, js.code + `//# sourceMappingURL=${basename(js.fileName)}.map\n`);

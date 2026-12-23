@@ -7,6 +7,7 @@
 | [decisions.md](decisions.md) | Решения владельца по Kiln |
 | [architecture.md](architecture.md) | Архитектура Kiln v2 по решениям владельца от 2026-12-21, на согласовании |
 | [Сборка Kiln](dev/build.md) | Workspace, CLI, подключение Gradle и Vite |
+| [Каталог JS-встроенных функций](dev/js-catalog.md) | Граница KLOG0023: что понижается одинаково на обеих целях, что отклоняется |
 | [Расхождения CSS и Compose](dev/compose-differences.md) | Спорные места: что решили, почему, когда пересмотреть |
 | [Контракты CSS и фокуса](../spec/README.md) | Каталог, токены, диагностика и машиночитаемые сценарии |
 | [research/tsx-ui-compiler-2026-12.md](research/tsx-ui-compiler-2026-12.md) | Главное исследование: диалект TS, порт ядра, генерация Compose/DOM, проверки, Q1–Q6 |

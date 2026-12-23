@@ -2,7 +2,7 @@ import type { KilnTarget, TargetInput } from "@plasma-media/kiln-core/target";
 import cssSupportCatalog from "./css-support.json" with { type: "json" };
 import { countNodes, safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
 import { emitComposeUi, uiPackage } from "./emit/ui.ts";
-import { emitKotlinModule } from "./emit/logic.ts";
+import { emitKotlinModule, kotlinPackageForModule } from "./emit/logic.ts";
 import { checkCompose } from "./check.ts";
 import { emitComposeRoutes } from "./emit/routes.ts";
 import { emitComposeTranslations } from "./emit/translations.ts";
@@ -59,8 +59,16 @@ export const compose: KilnTarget = {
     }
     screenStubs(input, outputs);
     for (const mod of input.logic?.modules ?? []) {
-      const kt = emitKotlinModule(mod);
-      const dir = `compose/${kt.packageName.replaceAll(".", "/")}`;
+      // KILN-19a/1: компонент-лесс .tsx, импортируемый экраном, эмитится в пакет экрана
+      // (uiPackage), чтобы кросс-.tsx импорт в Screen_*.kt ссылался на существующий пакет.
+      const isTsx = mod.file.endsWith(".tsx");
+      const kt = isTsx
+        ? emitKotlinModule(mod, { packageName: uiPackage(mod.file), importPackage: file =>
+            file.endsWith(".tsx") ? uiPackage(file) : kotlinPackageForModule(file) })
+        : emitKotlinModule(mod);
+      const dir = isTsx
+        ? `compose/${kt.packageName.slice("kiln.generated.".length).replaceAll(".", "/")}`
+        : `compose/${kt.packageName.replaceAll(".", "/")}`;
       outputs.set(`${dir}/${kt.fileName}`, kt.code);
       outputs.set(`${dir}/${kt.fileName}.map.json`, serialize(kt.sourceMap));
     }

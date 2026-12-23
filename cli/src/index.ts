@@ -31,6 +31,51 @@ export function formatDiagnostic(diagnostic: Diagnostic): string {
   return `${file}:${line}:${column}: ${level} ${code}: ${message}`;
 }
 
+/**
+ * KILN-19a: в памяти IR узлы `call`/`methodCall` несут `builtin: JsBuiltinId`
+ * (ключ каталога) — по нему цели выбирают вывод и полнота проверяется типами.
+ * Отладочный дамп `logic-ir.json` приводится к прежнему виду (легаси-имена
+ * вызовов, без `builtin` у `methodCall`), чтобы снимок сгенерированного кода
+ * после пунктов 1–3 не менялся.
+ */
+const CATALOG_BUILTIN_TO_LEGACY: Record<string, string> = {
+  "global.parseInt": "parseInt", "global.parseFloat": "parseFloat", "global.String": "stringFrom",
+  "global.setTimeout": "setTimeout", "global.setInterval": "setInterval",
+  "global.clearTimeout": "clearTimeout", "global.clearInterval": "clearInterval",
+  "Promise.all": "promiseAll", "Promise.race": "promiseRace", "Promise.allSettled": "promiseAllSettled",
+  "Array.from": "arrayFrom",
+  "JSON.stringify": "jsonEncode",
+  "Object.keys": "objectKeys", "Object.values": "objectValues", "Object.entries": "objectEntries", "Object.fromEntries": "objectFromEntries",
+  "Number.parseInt": "parseInt", "Number.parseFloat": "parseFloat",
+  "Number.isNaN": "numberIsNaN", "Number.isFinite": "numberIsFinite", "Number.isInteger": "numberIsInteger",
+  "Math.floor": "mathFloor", "Math.ceil": "mathCeil", "Math.round": "mathRound", "Math.abs": "mathAbs",
+  "Math.trunc": "mathTrunc", "Math.sign": "mathSign", "Math.sqrt": "mathSqrt", "Math.log": "mathLog",
+  "Math.exp": "mathExp", "Math.clz32": "mathClz32", "Math.pow": "mathPow", "Math.min": "mathMin", "Math.max": "mathMax",
+};
+
+function logicIrForDump(logic: LogicProjectIr): unknown {
+  const walk = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(walk);
+    if (v !== null && typeof v === "object") {
+      const obj = v as Record<string, unknown>;
+      if (obj.kind === "methodCall") {
+        const rest: Record<string, unknown> = {};
+        for (const [k, val] of Object.entries(obj)) if (k !== "builtin") rest[k] = walk(val);
+        return rest;
+      }
+      if (obj.kind === "call" && typeof obj.builtin === "string" && obj.builtin in CATALOG_BUILTIN_TO_LEGACY) {
+        return { ...obj, builtin: CATALOG_BUILTIN_TO_LEGACY[obj.builtin] };
+      }
+      const out: Record<string, unknown> = {};
+      // `topFunction` — служебная пометка для вывода Compose, в дамп не идёт.
+      for (const [k, val] of Object.entries(obj)) if (k !== "topFunction") out[k] = walk(val);
+      return out;
+    }
+    return v;
+  };
+  return walk(logic);
+}
+
 function priorOutputs(out: string): Set<string> {
   const file = join(out, "manifest.json");
   if (!existsSync(file)) {
@@ -179,7 +224,7 @@ export function build(options: BuildOptions): { diagnostics: Diagnostic[]; manif
   const outputs = new Map<string, string>([["ir.json", serialize(prepared.ir)]]);
   if (prepared.css) outputs.set("css-ir.json", serialize(prepared.css));
   if (prepared.routes?.length) outputs.set("routes.json", serialize(prepared.routes));
-  if (prepared.logic?.modules.length) outputs.set("logic-ir.json", serialize(prepared.logic));
+  if (prepared.logic?.modules.length) outputs.set("logic-ir.json", serialize(logicIrForDump(prepared.logic)));
   for (const [path, content] of target.emit(prepared.input)) outputs.set(path, content);
 
   const checkout = fileURLToPath(new URL("../../", import.meta.url));

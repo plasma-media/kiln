@@ -34,6 +34,7 @@ import {
   type RecordField,
   type TypeParam,
 } from "./ir.ts";
+import { JS_CATALOG, OWNER_NORMALIZATION, hintFor, type JsBuiltinId, type JsBuiltinSpec } from "./js-catalog.ts";
 
 const ALLOWED_KILN_IMPORTS = new Set([
   "@plasma-media/kiln",
@@ -99,6 +100,12 @@ export interface LogicAnalysisResult {
   ir: LogicProjectIr;
   diagnostics: LogicDiagnostic[];
 }
+
+const TOP_LEVEL_HINT = "Move it into a function or a component.";
+
+/** `?.` на самом обращении или выше по той же цепочке: `a?.b.c()` коротко замыкается целиком. */
+const isOptionalAccess = (node: ast.PropertyAccessExpression | ast.ElementAccessExpression): boolean =>
+  Boolean(node.flags & ast.NodeFlags.OptionalChain);
 
 function computeLineStarts(text: string): number[] {
   const starts = [0];
@@ -232,6 +239,8 @@ export interface LogicLowering {
   typeFor(type: TsType, node: ast.Node): LogicType;
   parameters(nodes: readonly ast.ParameterDeclaration[]): { params: LogicParam[]; preamble: LogicStmt[] };
   scope<T>(run: () => T): T;
+  /** KILN-19a/5: true при понижении функции верхнего уровня .tsx (не тела компонента). */
+  inTopLevelFunction?: () => boolean;
 }
 
 export function lowerLogicFragments(
@@ -243,8 +252,10 @@ export function lowerLogicFragments(
   lower: (context: LogicLowering) => void,
   overrideExpression?: (node: ast.Expression, context: LogicLowering) => LogicExpr | undefined,
   overrideType?: (type: TsType, node: ast.Node) => LogicType | undefined,
+  skipSymbols?: Set<number>,
+  isKilnFile?: (path: string) => boolean,
 ): LogicModule {
-  return analyzeSingleModule(program, checker, input, fileNameForPath, diagnostics, { lower, overrideExpression, overrideType });
+  return analyzeSingleModule(program, checker, input, fileNameForPath, diagnostics, { lower, overrideExpression, overrideType, skipSymbols, isKilnFile });
 }
 
 function analyzeSingleModule(
@@ -257,6 +268,8 @@ function analyzeSingleModule(
     lower: (context: LogicLowering) => void;
     overrideExpression?: (node: ast.Expression, context: LogicLowering) => LogicExpr | undefined;
     overrideType?: (type: TsType, node: ast.Node) => LogicType | undefined;
+    skipSymbols?: Set<number>;
+    isKilnFile?: (path: string) => boolean;
   },
 ): LogicModule {
   const { file, absoluteFile, source } = input;
@@ -288,6 +301,11 @@ function analyzeSingleModule(
   let inFinallyDepth = 0;
   let abortScopeDepth = 0;
   let tempCounter = 0;
+  // KILN-19a/5: глубина понижения функций верхнего уровня .tsx-модуля (не компонент).
+  // При >0 в вызовах запрещены хуки Kiln и реактивные примитивы вне компонента.
+  let topLevelFnDepth = 0;
+  // KILN-19a: узлы, уже получившие KLOG0023 — для подавления каскада (одна причина, одна ошибка).
+  const builtinMissNodes = new Set<ast.Node>();
 
   function freshTemp(prefix: string): string {
     return `__kiln_${prefix}_${++tempCounter}`;
@@ -298,6 +316,7 @@ function analyzeSingleModule(
   }
 
   function report(code: LogicDiagnosticCode, node: ast.Node, message: string): void {
+    if (code === "KLOG0023") builtinMissNodes.add(node);
     const sp = spanOf(node);
     const { line, character } = source.getLineAndCharacterOfPosition(sp.start);
     diagnostics.push({
@@ -363,6 +382,165 @@ function analyzeSingleModule(
     if (!decl) return true;
     const sf = decl.getSourceFile();
     return program.isSourceFileDefaultLibrary(sf);
+  }
+
+  // KILN-19a: граница встроенных функций JS — каталог (js-catalog.ts) или KLOG0023.
+  function isDefaultLibSymbol(sym: TsSymbol | undefined): boolean {
+    if (!sym) return false;
+    const resolved = unalias(sym);
+    return (resolved.declarations ?? []).some(d => {
+      const decl = d.resolve();
+      return decl ? program.isSourceFileDefaultLibrary(decl.getSourceFile()) : false;
+    });
+  }
+
+  function catalogId(key: string): JsBuiltinId | null {
+    return Object.hasOwn(JS_CATALOG, key) ? (key as JsBuiltinId) : null;
+  }
+
+  function normalizeOwner(name: string): string {
+    return OWNER_NORMALIZATION[name] ?? name;
+  }
+
+  /** Владелец члена — имя интерфейса/класса, где член объявлен в стандартной библиотеке. */
+  function builtinOwnerOfMember(memberSym: TsSymbol): string | null {
+    const resolved = unalias(memberSym);
+    for (const handle of resolved.declarations ?? []) {
+      const decl = handle.resolve();
+      if (!decl) continue;
+      const parent = decl.parent;
+      if (parent && (ast.isInterfaceDeclaration(parent) || ast.isClassDeclaration(parent))) {
+        const name = parent.name?.text;
+        return name ? normalizeOwner(name) : null;
+      }
+    }
+    return null;
+  }
+
+  function primitiveOwnerOf(t: LogicType): string | null {
+    switch (t.kind) {
+      case "number": return "Number";
+      case "string": return "String";
+      case "boolean": return "Boolean";
+      case "literal":
+        return typeof t.value === "string" ? "String" : typeof t.value === "number" ? "Number" : typeof t.value === "boolean" ? "Boolean" : null;
+      case "literalUnion":
+        return t.base === "string" ? "String" : t.base === "number" ? "Number" : t.base === "boolean" ? "Boolean" : null;
+      case "function": return "Function";
+      default: return null;
+    }
+  }
+
+  /** Владелец-приёмник для проверок на месте: только встроенные типы, без пользовательских рекордов. */
+  function builtinReceiverOwner(t: LogicType): string | null {
+    switch (t.kind) {
+      case "array": return "Array";
+      case "map": return "Map";
+      case "set": return "Set";
+      case "abortController": return "AbortController";
+      case "abortSignal": return "AbortSignal";
+      case "error": return "Error";
+      default:
+        if (isStringType(t)) return "String";
+        return primitiveOwnerOf(t);
+    }
+  }
+
+  function reportBuiltinMiss(displayName: string, node: ast.Node, suffix?: string): void {
+    const short = displayName.startsWith("global.") ? displayName.slice(7) : displayName.split(".").pop() ?? displayName;
+    const hint = hintFor([displayName, short]);
+    let msg = `Built-in ${displayName} is not supported by the Kiln profile.`;
+    if (suffix) msg += ` ${suffix}`;
+    if (hint) msg += ` Hint: ${hint}.`;
+    report("KLOG0023", node, msg);
+  }
+
+  function checkBuiltinArity(id: JsBuiltinId, displayName: string, argCount: number, node: ast.Node): boolean {
+    const spec = JS_CATALOG[id];
+    if (argCount < spec.minArgs || argCount > spec.maxArgs) {
+      const range = spec.maxArgs === Infinity ? `${spec.minArgs}+` : `${spec.minArgs}–${spec.maxArgs}`;
+      report("KLOG0023", node, `Built-in ${displayName}() accepts ${range} arguments; got ${argCount}.`);
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * KILN-19a: форма колбэка — из выражения любого вида (стрелка, ссылка, поле, скобки,
+   * условное выражение), а не только из литерала или идентификатора.
+   */
+  function callbackShape(node: ast.Node): { params: number; rest: boolean; async: boolean; returns: TsType[] } {
+    if (ast.isParenthesizedExpression(node) || ast.isNonNullExpression(node) || ast.isAsExpression(node)) {
+      return callbackShape(node.expression);
+    }
+    if (ast.isConditionalExpression(node)) {
+      const a = callbackShape(node.whenTrue);
+      const b = callbackShape(node.whenFalse);
+      return { params: Math.max(a.params, b.params), rest: a.rest || b.rest, async: a.async || b.async, returns: [...a.returns, ...b.returns] };
+    }
+    const sigs = checker.getSignaturesOfType(checker.getTypeAtLocation(node), 0);
+    const returns = sigs.map(sig => checker.getReturnTypeOfSignature(sig)).filter((t): t is TsType => t !== undefined);
+    if (ast.isArrowFunction(node) || ast.isFunctionExpression(node)) {
+      return {
+        params: node.parameters.length,
+        rest: node.parameters.some(p => p.dotDotDotToken !== undefined),
+        async: Boolean(node.modifiers?.some(m => m.kind === ast.SyntaxKind.AsyncKeyword)),
+        returns,
+      };
+    }
+    let rest = false;
+    for (const sig of sigs) {
+      const decl = sig.declaration?.resolve() as { parameters?: readonly ast.ParameterDeclaration[] } | undefined;
+      if (decl?.parameters?.some(p => p.dotDotDotToken !== undefined)) rest = true;
+    }
+    return {
+      params: Math.max(0, ...sigs.map(sig => sig.parameters.length)),
+      rest,
+      async: returns.some(t => resolveType(t, node).kind === "promise"),
+      returns,
+    };
+  }
+
+  const PREDICATE_METHODS = new Set<JsBuiltinId>([
+    "Array.filter", "Array.find", "Array.findLast", "Array.findIndex", "Array.findLastIndex", "Array.some", "Array.every",
+  ]);
+
+  function checkBuiltinCallback(id: JsBuiltinId, displayName: string, firstArg: ast.Node | undefined, node: ast.Node): boolean {
+    const spec: JsBuiltinSpec = JS_CATALOG[id];
+    if (spec.callbackParams === undefined || !firstArg) return false;
+    const shape = callbackShape(firstArg);
+    const fail = (message: string): boolean => {
+      report("KLOG0023", node, `Built-in ${displayName}() callback ${message}`);
+      return true;
+    };
+    if (shape.rest) return fail("with rest parameters is not supported; declare each parameter.");
+    if (shape.params > spec.callbackParams) return fail(`accepts at most ${spec.callbackParams} parameters; got ${shape.params}.`);
+    if (shape.async && id !== "Array.map" && id !== "Array.flatMap") return fail("cannot be async; use a for…of loop with await.");
+    if (PREDICATE_METHODS.has(id) && shape.returns.some(t => !["boolean", "literal", "literalUnion"].includes(resolveType(t, firstArg).kind))) {
+      return fail("must return boolean; add an explicit comparison.");
+    }
+    return false;
+  }
+
+  /** Граница для вызова метода встроенного приёмника; true — ошибка сообщена. */
+  function checkMethodBuiltin(owner: string, method: string, expr: ast.CallExpression, argCount: number, firstArg: ast.Node | undefined): boolean {
+    const id = catalogId(`${owner}.${method}`);
+    const display = `${owner}.${method}`;
+    if (!id) {
+      reportBuiltinMiss(display, expr);
+      return true;
+    }
+    const spec: JsBuiltinSpec = JS_CATALOG[id];
+    if (spec.kind === "method") {
+      if (checkBuiltinArity(id, display, argCount, expr)) return true;
+      return checkBuiltinCallback(id, display, firstArg, expr);
+    }
+    if (spec.kind === "property") {
+      reportBuiltinMiss(display, expr, `Reference without call is not supported; use ${display}(x).`);
+      return true;
+    }
+    reportBuiltinMiss(display, expr);
+    return true;
   }
 
   function asyncFunctionArg(arg: ast.Expression): boolean {
@@ -1068,6 +1246,20 @@ function analyzeSingleModule(
           continue;
         }
         omittedNames.add(propName);
+        // KILN-19a граница: деструктуризация встроенных приёмников — только свойства каталога.
+        const destrOwner = builtinReceiverOwner(baseType);
+        if (destrOwner !== null) {
+          const destrId = catalogId(`${destrOwner}.${propName}`);
+          const destrSpec: JsBuiltinSpec | undefined = destrId ? JS_CATALOG[destrId] : undefined;
+          if (!destrSpec || destrSpec.kind !== "property") {
+            const destrHint = hintFor([`${destrOwner}.${propName}`, propName]);
+            let destrMsg = `Built-in ${destrOwner}.${propName} is not supported by the Kiln profile in destructuring.`;
+            if (destrSpec) destrMsg += " Reference without call is not supported.";
+            if (destrHint) destrMsg += ` Hint: ${destrHint}.`;
+            report("KLOG0023", propNameNode, destrMsg);
+            continue;
+          }
+        }
         const fieldInfo = baseType.kind === "record" ? baseType.fields.find(f => f.name === propName) : undefined;
         const rawFieldType: LogicType = fieldInfo
           ? fieldInfo.optional && fieldInfo.type.kind !== "nullable"
@@ -1079,7 +1271,7 @@ function analyzeSingleModule(
           object: baseExpr,
           property: propName,
           optional: false,
-          receiverKind: baseType.kind === "union" ? "union" : baseType.kind === "dict" ? "dict" : "record",
+          receiverKind: baseType.kind === "union" ? "union" : baseType.kind === "dict" ? "dict" : baseType.kind === "array" ? "array" : baseType.kind === "map" ? "map" : baseType.kind === "set" ? "set" : baseType.kind === "error" ? "error" : baseType.kind === "abortSignal" ? "abortSignal" : baseType.kind === "abortController" ? "abortController" : isStringType(baseType) ? "string" : "record",
           type: rawFieldType,
           span: spanOf(el),
         };
@@ -1134,6 +1326,7 @@ function analyzeSingleModule(
             object: baseExpr,
             optional: false,
             method: "slice",
+            builtin: "Array.slice",
             receiverKind: "array",
             args: [{ kind: "numberLiteral", value: idx, type: { kind: "number" }, span: spanOf(el) }],
             effects: { async: false, canThrow: false, cancellable: false },
@@ -1256,7 +1449,17 @@ function analyzeSingleModule(
     return { scopeId, statements };
   }
 
+  // KILN-19a: условие уже получило KLOG0023 (встроенная функция вне каталога) — каскадный
+  // KLOG0005 не добавляем: одна причина, одна ошибка. Проверяем узел и его поддерево.
+  function hasBuiltinMiss(node: ast.Node): boolean {
+    if (builtinMissNodes.has(node)) return true;
+    let found = false;
+    node.forEachChild(child => { if (!found) found = hasBuiltinMiss(child); });
+    return found;
+  }
+
   function checkBooleanCondition(expr: LogicExpr, node: ast.Node, context: string): void {
+    if (hasBuiltinMiss(node)) return;
     if (!isBooleanType(expr.type) && expr.type.kind !== "unknown" && expr.type.kind !== "never") {
       report("KLOG0005", node, `Implicit type coercion is not supported: non-boolean condition in ${context}.`);
     }
@@ -1794,6 +1997,220 @@ function analyzeSingleModule(
     return null;
   }
 
+  /**
+   * Оператор верхнего уровня (.ts и .tsx). Разбор исчерпывающий: всё, что не понижено
+   * и не является типом или компонентом, — ошибка с позицией.
+   */
+  function lowerTopLevel(stmt: ast.Statement, tsx?: {
+    isComponentName: (name: ast.Node) => boolean;
+    isComponentValue: (node: ast.Expression) => boolean;
+    bodyHasJsx: (node: ast.Node) => boolean;
+  }): void {
+    if (stmt.kind === ast.SyntaxKind.EmptyStatement) return;
+
+    if (ast.isClassDeclaration(stmt)) {
+      report("KLOG0001", stmt, "Classes and inheritance are not supported in the Kiln logic profile.");
+      return;
+    }
+
+    if (ast.isEnumDeclaration(stmt)) {
+      report("KLOG0014", stmt, "Construct enum is not supported in the Kiln logic profile. Use a union of string literals.");
+      return;
+    }
+
+    if (ast.isFunctionDeclaration(stmt)) {
+      if (!stmt.body) return; // перегрузка — только тип
+      if (tsx && (tsx.bodyHasJsx(stmt.body) || (stmt.name && tsx.isComponentName(stmt.name)))) return;
+      if (!stmt.name) {
+        report("KLOG0014", stmt, `Construct anonymous function is not supported at module top level. ${TOP_LEVEL_HINT}`);
+        return;
+      }
+      const isExported = Boolean(stmt.modifiers?.some(m => m.kind === ast.SyntaxKind.ExportKeyword));
+      const isAsync = Boolean(stmt.modifiers?.some(m => m.kind === ast.SyntaxKind.AsyncKeyword));
+      const typeParams = lowerTypeParams(stmt.typeParameters);
+      checkTypeNode(stmt.type);
+      const fnScope = pushScope("function");
+      const { params, preamble } = lowerParams(stmt.parameters);
+      const sig = checker.getSignaturesOfType(checker.getTypeAtLocation(stmt), 0)[0];
+      const retTs = sig ? checker.getReturnTypeOfSignature(sig) : checker.getVoidType();
+      const rawRet = resolveType(retTs, stmt);
+      const returnType = isAsync && rawRet.kind === "promise" ? rawRet.value : rawRet;
+      const hasAbortParam = isAsync && params.some(p => unwrapNullable(p.type).kind === "abortSignal");
+      if (hasAbortParam) abortScopeDepth++;
+      const body = [...preamble, ...stmt.body.statements.map(s => lowerStmt(s)).filter((s): s is LogicStmt => s !== null)];
+      if (hasAbortParam) abortScopeDepth--;
+      popScope();
+
+      const effects = computeEffects(isAsync, params, body);
+      const tsSym = checker.getSymbolAtLocation(stmt.name);
+      const symbolId = (tsSym ? tsSymbolToLogicSymbol.get(tsSym.id) : undefined) ?? -1;
+
+      functions.push({
+        name: stmt.name.text,
+        symbolId,
+        exported: isExported,
+        typeParams,
+        params,
+        returnType,
+        effects,
+        scopeId: fnScope,
+        body,
+        span: spanOf(stmt),
+      });
+      return;
+    }
+
+    if (ast.isVariableStatement(stmt)) {
+      const isExported = Boolean(stmt.modifiers?.some(m => m.kind === ast.SyntaxKind.ExportKeyword));
+      const list = stmt.declarationList;
+      const isConst = Boolean(list.flags & ast.NodeFlags.Const);
+      const isLet = Boolean(list.flags & ast.NodeFlags.Let);
+      if (!isConst && !isLet) {
+        report("KLOG0014", list, "Construct var is not supported in the Kiln logic profile.");
+      }
+      for (const d of list.declarations) {
+        if (tsx && ast.isIdentifier(d.name) && (tsx.isComponentName(d.name) || (d.initializer && tsx.isComponentValue(d.initializer)))) continue;
+        checkTypeNode(d.type);
+        if (!ast.isIdentifier(d.name)) {
+          if (!d.initializer) continue; // ошибка TS
+          // Деструктуризация: каждое имя (и временная переменная) — переменная модуля.
+          const decls: LogicStmt[] = [];
+          lowerBindingPattern(d.name, lowerExpr(d.initializer), !isConst, decls);
+          for (const decl of decls) {
+            if (decl.kind !== "varDecl") continue;
+            const exported = isExported && !decl.name.startsWith("__kiln_");
+            vars.push({ name: decl.name, symbolId: decl.symbolId, exported, mutable: decl.mutable, type: decl.type, init: decl.init, span: decl.span });
+          }
+          continue;
+        }
+        const init = d.initializer ? lowerExpr(d.initializer) : undefined;
+        const tsType = d.type ? checker.getTypeFromTypeNode(d.type) : checker.getTypeAtLocation(d.name);
+        let type = resolveType(tsType, d.type ?? d);
+        if (!d.type && init?.type.kind === "array" && type.kind === "tuple") type = init.type;
+        if (!init && type.kind !== "nullable" && type.kind !== "null") {
+          report("KLOG0014", d, "Construct uninitialized variable of a non-nullable type is not supported at module top level. Give it a value or add `| undefined` to the type.");
+          continue;
+        }
+        const tsSym = checker.getSymbolAtLocation(d.name);
+        const symbolId = declareSymbol(d.name.text, isConst ? "const" : "let", !isConst, type, d, tsSym);
+        vars.push({
+          name: d.name.text,
+          symbolId,
+          exported: isExported,
+          mutable: !isConst,
+          type,
+          init: init ?? { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(d) },
+          span: spanOf(d),
+        });
+      }
+      return;
+    }
+
+    if (ast.isExportDeclaration(stmt)) {
+      let specifier: string | undefined;
+      let resolvedFile: string | null = null;
+      if (stmt.moduleSpecifier && ast.isStringLiteral(stmt.moduleSpecifier)) {
+        specifier = stmt.moduleSpecifier.text;
+        const resolved = program.getResolvedModuleFromModuleSpecifier(stmt.moduleSpecifier, absoluteFile);
+        const resolvedPath = resolved?.resolvedFileName ?? "";
+        const isNodeModules = resolvedPath.includes("/node_modules/") || resolvedPath.includes("\\node_modules\\");
+        const isDts = /\.d\.[cm]?ts$/.test(resolvedPath);
+        if (DEPRECATED_KILN_IMPORTS.has(specifier)) {
+          report("KFR0006", stmt.moduleSpecifier, `Import from ${specifier} is deprecated; use "@plasma-media/kiln".`);
+          return;
+        }
+        if (!ALLOWED_KILN_IMPORTS.has(specifier) && ((!specifier.startsWith(".") && !(resolved && !resolved.isExternalLibraryImport)) || isNodeModules || (!stmt.isTypeOnly && isDts))) {
+          report("KLOG0011", stmt.moduleSpecifier, `Importing external npm package ${specifier} is not supported in the Kiln logic profile.`);
+          return;
+        }
+        resolvedFile = !ALLOWED_KILN_IMPORTS.has(specifier) && resolved ? fileNameForPath(resolved.resolvedFileName) : null;
+      }
+      if (stmt.exportClause && ast.isNamedExports(stmt.exportClause)) {
+        const names: LogicExportDecl["names"] = [];
+        for (const el of stmt.exportClause.elements) {
+          if (tsx?.isComponentName(el.propertyName ?? el.name)) continue;
+          const local = (el.propertyName ?? el.name).text;
+          const exported = el.name.text;
+          const isTypeOnly = Boolean(stmt.isTypeOnly || el.isTypeOnly);
+          const rawSym = checker.getExportSpecifierLocalTargetSymbol(el) ?? checker.getSymbolAtLocation(el.name);
+          const targetSym = rawSym ? unalias(rawSym) : undefined;
+          let targetKind: "function" | "var" | "type" = isTypeOnly ? "type" : "var";
+          let fnSignature: LogicExportDecl["names"][number]["fnSignature"];
+          let varType: LogicType | undefined;
+          let typeParams: TypeParam[] | undefined;
+
+          if (targetSym) {
+            const decl = targetSym.declarations[0]?.resolve();
+            const targetPath = decl?.getSourceFile().fileName ?? "";
+            if (targetPath.includes("/node_modules/") || targetPath.includes("\\node_modules\\")) {
+              report("KLOG0011", el, `Importing external npm package ${specifier ?? local} is not supported in the Kiln logic profile.`);
+              continue;
+            }
+            if (isTypeOnly || (targetSym.flags & (SymbolFlags.TypeAlias | SymbolFlags.Interface) && !(targetSym.flags & SymbolFlags.Value))) {
+              targetKind = "type";
+              if (decl && (ast.isTypeAliasDeclaration(decl) || ast.isInterfaceDeclaration(decl)) && decl.typeParameters?.length) {
+                typeParams = lowerTypeParams(decl.typeParameters);
+              }
+            } else {
+              const tsType = checker.getTypeOfSymbolAtLocation(targetSym, el);
+              const sigs = tsType.getCallSignatures();
+              if (sigs.length > 0 && (targetSym.flags & SymbolFlags.Function || decl && ast.isFunctionDeclaration(decl))) {
+                targetKind = "function";
+                const sig = sigs[0];
+                const retTs = checker.getReturnTypeOfSignature(sig);
+                const rawRet = resolveType(retTs, el);
+                const isAsync = rawRet.kind === "promise";
+                const sigTps = decl && ast.isFunctionDeclaration(decl) ? lowerTypeParams(decl.typeParameters) : [];
+                const sigParams = sig.getParameters().map(p => ({
+                  name: p.name,
+                  type: resolveType(checker.getTypeOfSymbolAtLocation(p, el), el),
+                  optional: Boolean(p.flags & SymbolFlags.Optional),
+                }));
+                fnSignature = {
+                  typeParams: sigTps,
+                  params: sigParams,
+                  returnType: isAsync ? rawRet.value : rawRet,
+                  async: isAsync,
+                };
+              } else {
+                targetKind = "var";
+                varType = resolveType(tsType, el);
+              }
+            }
+          }
+          names.push({
+            local,
+            exported,
+            isTypeOnly: isTypeOnly || targetKind === "type",
+            targetKind,
+            ...(fnSignature ? { fnSignature } : {}),
+            ...(varType ? { varType } : {}),
+            ...(typeParams ? { typeParams } : {}),
+          });
+        }
+        if (tsx && names.length === 0) return;
+        exports.push({
+          ...(specifier ? { specifier } : {}),
+          resolvedFile,
+          names,
+          span: spanOf(stmt),
+        });
+      } else {
+        report("KLOG0014", stmt, "Construct star re-export (export * from ...) is not supported; use named exports.");
+      }
+      return;
+    }
+
+    // `export default Screen` / `export default () => <…/>` — компонент понижает парсер UI.
+    if (tsx && ast.isExportAssignment(stmt) && !stmt.isExportEquals) {
+      let value = stmt.expression;
+      while (ast.isParenthesizedExpression(value)) value = value.expression;
+      if (tsx.isComponentValue(value) || (ast.isIdentifier(value) && tsx.isComponentName(value))) return;
+    }
+
+    report("KLOG0014", stmt, `Construct ${ast.SyntaxKind[stmt.kind]} is not supported at module top level. ${TOP_LEVEL_HINT}`);
+  }
+
   function adaptQueryCallback(value: LogicExpr, fieldType: LogicType): LogicExpr {
     const expected = unwrapNullable(fieldType);
     const actual = value.type;
@@ -1822,6 +2239,33 @@ function analyzeSingleModule(
   }
 
   function lowerExpr(expr: ast.Expression): LogicExpr {
+    // KILN-19a/5: запрещённые конструкции в функциях верхнего уровня .tsx — до overrideExpression,
+    // иначе kiln-хуки понижаются в kilnUi_* без ошибки.
+    if (topLevelFnDepth > 0 && ast.isCallExpression(expr) && ast.isIdentifier(expr.expression)) {
+      const tsSym = checker.getSymbolAtLocation(expr.expression);
+      const symId = tsSym ? tsSymbolToLogicSymbol.get(tsSym.id) : undefined;
+      const kilnKey = symId !== undefined ? kilnImportedNames.get(symId) : undefined;
+      const prohibitedReactive = new Set(["createSignal", "createMemo", "createEffect", "onCleanup"]);
+      if (kilnKey && (kilnKey.startsWith("use") || prohibitedReactive.has(kilnKey))) {
+        report("KLOG0023", expr, `Kiln hook ${kilnKey}() is not supported outside a component; call it in a component and pass the value as a parameter.`);
+        return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+      }
+      if (tsSym && fragments?.isKilnFile) {
+        const declFile = tsSym.declarations[0]?.resolve()?.getSourceFile().fileName ?? "";
+        if (/\.d\.[cm]?ts$/.test(declFile) && !fragments.isKilnFile(declFile)) {
+          // KILN-19a/5б: lib.*.d.ts и @types (node_modules) — встроенные JS-функции, не амбиентные
+          // проекта. Не давать им амбиентное сообщение с useNavigate; пусть обрабатывает путь
+          // встроенных (понижается по каталогу или KLOG0023 «Built-in ...»).
+          const isNodeModules = declFile.includes("/node_modules/") || declFile.includes("\\node_modules\\");
+          if (!isNodeModules) {
+            const name = expr.expression.text;
+            const hint = name === "navigate" ? "; use useNavigate() in a component." : ".";
+            report("KLOG0023", expr, `Ambient function ${name}() from a project type file is not supported${hint}`);
+            return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+          }
+        }
+      }
+    }
     const overridden = fragments?.overrideExpression?.(expr, fragmentContext);
     if (overridden) return overridden;
 
@@ -1923,8 +2367,29 @@ function analyzeSingleModule(
         report("KLOG0014", expr, `Construct ${expr.text} is not supported in the Kiln logic profile.`);
         return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
       }
+      // KILN-19a граница: голые ссылки на встроенные функции JS вне каталога.
+      // Вызовы (callee) и базы member-доступа проверяются на своих местах.
+      {
+        const parent = expr.parent;
+        const isCallee = parent !== undefined && ast.isCallExpression(parent) && parent.expression === expr;
+        const isMemberBase = parent !== undefined && ast.isPropertyAccessExpression(parent) && parent.expression === expr;
+        if (!isCallee && !isMemberBase && isDefaultLibSymbol(tsSym)) {
+          const name = expr.text;
+          const id = catalogId(`global.${name}`);
+          if (id) {
+            report("KLOG0023", expr, `Built-in ${name} must be called; a bare reference is not supported by the Kiln profile.`);
+          } else {
+            reportBuiltinMiss(name, expr);
+          }
+          return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+        }
+      }
       const symId = tsSym ? tsSymbolToLogicSymbol.get(tsSym.id) : undefined;
       if (symId !== undefined) recordCapture(symId);
+      const topFunction = tsSym !== undefined && unalias(tsSym).declarations.some(handle => {
+        const decl = handle.resolve();
+        return decl !== undefined && ast.isFunctionDeclaration(decl) && ast.isSourceFile(decl.parent);
+      });
       let narrowed = symId !== undefined ? narrowedSymbols.get(symId) : undefined;
       const tsType = checker.getTypeAtLocation(expr);
       let type: LogicType;
@@ -1969,6 +2434,7 @@ function analyzeSingleModule(
       }
       return {
         kind: "ident",
+        ...(topFunction ? { topFunction } : {}),
         name: expr.text,
         ...(symId !== undefined ? { symbolId: symId } : {}),
         ...(narrowed ? { narrowedRecordId: narrowed.recordId } : {}),
@@ -2196,6 +2662,14 @@ function analyzeSingleModule(
         report("KLOG0014", expr, "Construct RegExp is not supported in the Kiln logic profile.");
         return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
       }
+      // KILN-19a граница: число аргументов конструктора из каталога.
+      {
+        const ctorId = catalogId(targetName);
+        if (ctorId && JS_CATALOG[ctorId].kind === "constructor" &&
+            checkBuiltinArity(ctorId, targetName, expr.arguments?.length ?? 0, expr)) {
+          return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+        }
+      }
       const targetSymbol = tsSym ? tsSymbolToLogicSymbol.get(tsSym.id) : undefined;
       if (targetSymbol !== undefined && kilnImportedNames.get(targetSymbol) === "QueryClient") {
         const callee = { kind: "ident", name: targetName, type: { kind: "unknown" }, span: spanOf(expr.expression) } as const;
@@ -2252,8 +2726,13 @@ function analyzeSingleModule(
         }
         // Global parseInt / parseFloat
         if (isGlobalSymbol(tsSym, "parseInt") || isGlobalSymbol(tsSym, "parseFloat")) {
+          const name = expr.expression.text === "parseInt" ? "parseInt" : "parseFloat";
+          const id = catalogId(`global.${name}`);
+          if (id && checkBuiltinArity(id, name, expr.arguments.length, expr)) {
+            return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+          }
           const args = expr.arguments.map(a => lowerExpr(a));
-          const builtin = expr.expression.text === "parseInt" ? "parseInt" : "parseFloat";
+          const builtin = name === "parseInt" ? "global.parseInt" : "global.parseFloat";
           return {
             kind: "call",
             callee: { kind: "ident", name: expr.expression.text, type: { kind: "unknown" }, span: spanOf(expr.expression) },
@@ -2274,19 +2753,28 @@ function analyzeSingleModule(
           const args = expr.arguments.map(a => lowerExpr(a));
           const firstArg = expr.arguments[0];
           const firstArgType = firstArg ? resolveType(checker.getTypeAtLocation(firstArg), firstArg) : undefined;
+          let timerReported = false;
           if (firstArgType && isStringType(firstArgType)) {
             report("KLOG0015", expr, `Operation ${name} is not supported for type string; pass a function callback.`);
+            timerReported = true;
           } else if (expr.arguments.length > (isSetter ? 2 : 1)) {
             report("KLOG0015", expr, `Operation ${name} is not supported for type extra arguments; pass ${isSetter ? "a callback and a delay only" : "a timer id only"}.`);
+            timerReported = true;
           } else if (isSetter && firstArg && asyncFunctionArg(firstArg)) {
             report("KLOG0015", expr, `Operation ${name} is not supported for type async callback; call delay in an async onClick handler instead.`);
+            timerReported = true;
+          }
+          // KILN-19a граница: каталог таймеров (минимум аргументов).
+          const timerId = catalogId(`global.${name}`);
+          if (!timerReported && timerId && checkBuiltinArity(timerId, name, expr.arguments.length, expr)) {
+            return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
           }
           return {
             kind: "call",
             callee: { kind: "ident", name, type: { kind: "unknown" }, span: spanOf(expr.expression) },
             typeArgs: [],
             args,
-            builtin: name,
+            builtin: `global.${name}`,
             effects: { async: false, canThrow: false, cancellable: false },
             type: isSetter ? { kind: "number" } : { kind: "void" },
             span: spanOf(expr),
@@ -2294,13 +2782,17 @@ function analyzeSingleModule(
         }
         // Global String(x)
         if (isGlobalSymbol(tsSym, "String")) {
+          const stringId = catalogId("global.String");
+          if (stringId && checkBuiltinArity(stringId, "String", expr.arguments.length, expr)) {
+            return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+          }
           const args = expr.arguments.map(a => lowerExpr(a));
           return {
             kind: "call",
             callee: { kind: "ident", name: "String", type: { kind: "unknown" }, span: spanOf(expr.expression) },
             typeArgs: [],
             args,
-            builtin: "stringFrom",
+            builtin: "global.String",
             effects: { async: false, canThrow: false, cancellable: false },
             type: { kind: "string" },
             span: spanOf(expr),
@@ -2393,6 +2885,12 @@ function analyzeSingleModule(
             span: spanOf(expr),
           };
         }
+        // KILN-19a граница: любой другой глобальный идентификатор из стандартной библиотеки TS —
+        // встроенная функция JS вне каталога.
+        if (isDefaultLibSymbol(tsSym)) {
+          reportBuiltinMiss(expr.expression.text, expr);
+          return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+        }
       }
 
       // Static namespace calls: Date.*, Math.*, Number.*, Array.from
@@ -2405,17 +2903,21 @@ function analyzeSingleModule(
           return { kind: "numberLiteral", value: 0, type: { kind: "number" }, span: spanOf(expr) };
         }
         if (nsName === "Promise" && isGlobalSymbol(nsSym, "Promise")) {
-          const pMap: Record<string, "promiseAll" | "promiseRace" | "promiseAllSettled"> = {
-            all: "promiseAll",
-            race: "promiseRace",
-            allSettled: "promiseAllSettled",
+          const pMap: Record<string, JsBuiltinId> = {
+            all: "Promise.all",
+            race: "Promise.race",
+            allSettled: "Promise.allSettled",
           };
           const builtin = pMap[methodName];
           if (builtin) {
+            const promiseId = catalogId(`Promise.${methodName}`);
+            if (promiseId && checkBuiltinArity(promiseId, `Promise.${methodName}`, expr.arguments.length, expr)) {
+              return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+            }
             const args = expr.arguments.map(a => lowerExpr(a));
             let retType = resolveType(checker.getTypeAtLocation(expr), expr);
             // Normalize homogeneous tuple result of Promise.all / Promise.allSettled to array
-            if ((builtin === "promiseAll" || builtin === "promiseAllSettled") && retType.kind === "promise" && retType.value.kind === "tuple" && retType.value.elements.length > 0) {
+            if ((builtin === "Promise.all" || builtin === "Promise.allSettled") && retType.kind === "promise" && retType.value.kind === "tuple" && retType.value.elements.length > 0) {
               const first = retType.value.elements[0];
               const allSame = retType.value.elements.every(el => JSON.stringify(el) === JSON.stringify(first));
               if (allSame) {
@@ -2436,19 +2938,28 @@ function analyzeSingleModule(
           report("KLOG0015", expr, `Operation Promise.${methodName}() is not supported for type Promise.`);
           return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
         }
-        if (nsName === "Array" && methodName === "from" && isGlobalSymbol(nsSym, "Array")) {
-          const args = expr.arguments.map(a => lowerExpr(a));
-          const retType = resolveType(checker.getTypeAtLocation(expr), expr);
-          return {
-            kind: "call",
-            callee: { kind: "ident", name: "Array.from", type: { kind: "unknown" }, span: spanOf(expr.expression) },
-            typeArgs: [],
-            args,
-            builtin: "arrayFrom",
-            effects: { async: false, canThrow: false, cancellable: false },
-            type: retType,
-            span: spanOf(expr),
-          };
+        if (nsName === "Array" && isGlobalSymbol(nsSym, "Array")) {
+          if (methodName === "from") {
+            const arrayFromId = catalogId("Array.from");
+            if (arrayFromId && checkBuiltinArity(arrayFromId, "Array.from", expr.arguments.length, expr)) {
+              return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+            }
+            const args = expr.arguments.map(a => lowerExpr(a));
+            const retType = resolveType(checker.getTypeAtLocation(expr), expr);
+            return {
+              kind: "call",
+              callee: { kind: "ident", name: "Array.from", type: { kind: "unknown" }, span: spanOf(expr.expression) },
+              typeArgs: [],
+              args,
+              builtin: "Array.from",
+              effects: { async: false, canThrow: false, cancellable: false },
+              type: retType,
+              span: spanOf(expr),
+            };
+          }
+          // KILN-19a граница: прочие статические вызовы Array вне каталога.
+          reportBuiltinMiss(`Array.${methodName}`, expr);
+          return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
         }
         if (nsName === "JSON" && isGlobalSymbol(nsSym, "JSON")) {
           if (methodName === "parse") {
@@ -2456,13 +2967,17 @@ function analyzeSingleModule(
             return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
           }
           if (methodName === "stringify") {
+            const stringifyId = catalogId("JSON.stringify");
+            if (stringifyId && checkBuiltinArity(stringifyId, "JSON.stringify", expr.arguments.length, expr)) {
+              return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+            }
             const args = expr.arguments.map(a => lowerExpr(a));
             return {
               kind: "call",
               callee: { kind: "ident", name: "JSON.stringify", type: { kind: "unknown" }, span: spanOf(expr.expression) },
               typeArgs: args[0] ? [args[0].type] : [],
               args,
-              builtin: "jsonEncode",
+              builtin: "JSON.stringify",
               effects: { async: false, canThrow: false, cancellable: false },
               type: { kind: "string" },
               span: spanOf(expr),
@@ -2472,17 +2987,21 @@ function analyzeSingleModule(
           return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
         }
         if (nsName === "Object" && isGlobalSymbol(nsSym, "Object")) {
-          const objMap: Record<string, "objectKeys" | "objectValues" | "objectEntries" | "objectFromEntries"> = {
-            keys: "objectKeys",
-            values: "objectValues",
-            entries: "objectEntries",
-            fromEntries: "objectFromEntries",
+          const objMap: Record<string, JsBuiltinId> = {
+            keys: "Object.keys",
+            values: "Object.values",
+            entries: "Object.entries",
+            fromEntries: "Object.fromEntries",
           };
           const builtin = objMap[methodName];
           if (builtin) {
+            const objectId = catalogId(`Object.${methodName}`);
+            if (objectId && checkBuiltinArity(objectId, `Object.${methodName}`, expr.arguments.length, expr)) {
+              return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+            }
             const args = expr.arguments.map(a => lowerExpr(a));
             let retType = resolveType(checker.getTypeAtLocation(expr), expr);
-            if (builtin === "objectFromEntries" && retType.kind === "record" && retType.fields.length === 0) {
+            if (builtin === "Object.fromEntries" && retType.kind === "record" && retType.fields.length === 0) {
               // Infer dict value type from entries argument
               const a0 = args[0]?.type;
               const valTy: LogicType =
@@ -2509,25 +3028,33 @@ function analyzeSingleModule(
         }
         if (nsName === "Number" && isGlobalSymbol(nsSym, "Number")) {
           if (methodName === "parseInt" || methodName === "parseFloat") {
+            const numParseId = catalogId(`Number.${methodName}`);
+            if (numParseId && checkBuiltinArity(numParseId, `Number.${methodName}`, expr.arguments.length, expr)) {
+              return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+            }
             const args = expr.arguments.map(a => lowerExpr(a));
             return {
               kind: "call",
               callee: { kind: "ident", name: `Number.${methodName}`, type: { kind: "unknown" }, span: spanOf(expr.expression) },
               typeArgs: [],
               args,
-              builtin: methodName,
+              builtin: `Number.${methodName}` as JsBuiltinId,
               effects: { async: false, canThrow: false, cancellable: false },
               type: { kind: "number" },
               span: spanOf(expr),
             };
           }
-          const map: Record<string, "numberIsNaN" | "numberIsFinite" | "numberIsInteger"> = {
-            isNaN: "numberIsNaN",
-            isFinite: "numberIsFinite",
-            isInteger: "numberIsInteger",
+          const map: Record<string, JsBuiltinId> = {
+            isNaN: "Number.isNaN",
+            isFinite: "Number.isFinite",
+            isInteger: "Number.isInteger",
           };
           const builtin = map[methodName];
           if (builtin) {
+            const numId = catalogId(`Number.${methodName}`);
+            if (numId && checkBuiltinArity(numId, `Number.${methodName}`, expr.arguments.length, expr)) {
+              return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+            }
             const args = expr.arguments.map(a => lowerExpr(a));
             return {
               kind: "call",
@@ -2540,25 +3067,32 @@ function analyzeSingleModule(
               span: spanOf(expr),
             };
           }
+          // KILN-19a граница: прочие статические вызовы Number вне каталога.
+          reportBuiltinMiss(`Number.${methodName}`, expr);
+          return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
         }
         if (nsName === "Math" && isGlobalSymbol(nsSym, "Math")) {
-          const map: Record<string, "mathFloor" | "mathCeil" | "mathRound" | "mathAbs" | "mathMin" | "mathMax" | "mathTrunc" | "mathSign" | "mathSqrt" | "mathPow" | "mathLog" | "mathExp" | "mathClz32"> = {
-            floor: "mathFloor",
-            ceil: "mathCeil",
-            round: "mathRound",
-            abs: "mathAbs",
-            min: "mathMin",
-            max: "mathMax",
-            trunc: "mathTrunc",
-            sign: "mathSign",
-            sqrt: "mathSqrt",
-            pow: "mathPow",
-            log: "mathLog",
-            exp: "mathExp",
-            clz32: "mathClz32",
+          const map: Record<string, JsBuiltinId> = {
+            floor: "Math.floor",
+            ceil: "Math.ceil",
+            round: "Math.round",
+            abs: "Math.abs",
+            min: "Math.min",
+            max: "Math.max",
+            trunc: "Math.trunc",
+            sign: "Math.sign",
+            sqrt: "Math.sqrt",
+            pow: "Math.pow",
+            log: "Math.log",
+            exp: "Math.exp",
+            clz32: "Math.clz32",
           };
           const builtin = map[methodName];
           if (builtin) {
+            const mathId = catalogId(`Math.${methodName}`);
+            if (mathId && checkBuiltinArity(mathId, `Math.${methodName}`, expr.arguments.length, expr)) {
+              return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+            }
             const args = expr.arguments.map(a => lowerExpr(a));
             return {
               kind: "call",
@@ -2571,6 +3105,9 @@ function analyzeSingleModule(
               span: spanOf(expr),
             };
           }
+          // KILN-19a граница: прочие статические вызовы Math вне каталога.
+          reportBuiltinMiss(`Math.${methodName}`, expr);
+          return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
         }
       }
 
@@ -2578,7 +3115,7 @@ function analyzeSingleModule(
       if (ast.isPropertyAccessExpression(expr.expression)) {
         const obj = lowerExpr(expr.expression.expression);
         const method = expr.expression.name.text;
-        const optional = Boolean(expr.expression.questionDotToken);
+        const optional = isOptionalAccess(expr.expression);
         const baseType = unwrapNullable(obj.type);
         if (baseType.kind === "record" && baseType.id === "KilnQueryClient" && KILN_QUERY_METHODS.has(method) && !optional) {
           const sig = checker.getResolvedSignature(expr);
@@ -2620,23 +3157,43 @@ function analyzeSingleModule(
         }
         const args = expr.arguments.map(a => lowerExpr(a));
         const retType = resolveType(checker.getTypeAtLocation(expr), expr);
+        const memberSym = checker.getSymbolAtLocation(expr.expression.name);
 
         if (baseType.kind === "promise" && (method === "then" || method === "catch" || method === "finally")) {
           report("KLOG0015", expr, `Operation ${method}() is not supported for type Promise; use await and try/catch.`);
           return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
         }
+        // KILN-19a граница: прочие методы Promise вне профиля.
+        if (baseType.kind === "promise") {
+          report("KLOG0023", expr, `Built-in Promise.${method}() is not supported by the Kiln profile.`);
+          return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+        }
+        // KILN-19a граница: методы Error вне каталога (только свойство Error.message).
+        if (baseType.kind === "error") {
+          const errOwner = memberSym && isDefaultLibSymbol(memberSym) ? builtinOwnerOfMember(memberSym) ?? "Error" : "Error";
+          reportBuiltinMiss(`${errOwner}.${method}()`, expr);
+          return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+        }
         if (baseType.kind === "array") {
+          let siteReported = false;
           if ((method === "sort" || method === "toSorted") && args.length === 0) {
             report("KLOG0015", expr, `Operation ${method}() without comparator is not supported for type Array.`);
+            siteReported = true;
           }
           if (method === "reduce" && args.length < 2) {
             report("KLOG0015", expr, "Operation reduce() without initial value is not supported for type Array.");
+            siteReported = true;
+          }
+          const arrOwner = memberSym && isDefaultLibSymbol(memberSym) ? builtinOwnerOfMember(memberSym) ?? "Array" : "Array";
+          if (!siteReported && checkMethodBuiltin(arrOwner, method, expr, expr.arguments.length, expr.arguments[0])) {
+            return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
           }
           return {
             kind: "methodCall",
             object: obj,
             optional,
             method,
+            builtin: catalogId(`${arrOwner}.${method}`) ?? undefined,
             receiverKind: "array",
             args,
             effects: { async: false, canThrow: true, cancellable: false },
@@ -2654,12 +3211,23 @@ function analyzeSingleModule(
               ? baseType.kind
               : null;
         if (receiverKind !== null) {
+          // KILN-19a граница: приёмники — встроенные типы (string/map/set/abort*), их методы
+          // проверяем по каталогу. Владелец-фолбэк по receiverKind — даже когда символ члена
+          // не разрешился платформой (либы/платформа), иначе граница молча пропускается.
+          const rkDefault = receiverKind === "string" ? "String" : receiverKind === "map" ? "Map" : receiverKind === "set" ? "Set" : receiverKind === "abortController" ? "AbortController" : "AbortSignal";
+          const rkOwner = memberSym && isDefaultLibSymbol(memberSym)
+            ? builtinOwnerOfMember(memberSym) ?? rkDefault
+            : rkDefault;
+          if (checkMethodBuiltin(rkOwner, method, expr, expr.arguments.length, expr.arguments[0])) {
+            return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+          }
           const canThrow = receiverKind === "abortSignal" && method === "throwIfAborted";
           return {
             kind: "methodCall",
             object: obj,
             optional,
             method,
+            builtin: rkOwner !== null ? catalogId(`${rkOwner}.${method}`) ?? undefined : undefined,
             receiverKind,
             args,
             effects: { async: false, canThrow, cancellable: receiverKind === "abortSignal" },
@@ -2667,10 +3235,23 @@ function analyzeSingleModule(
             span: spanOf(expr),
           };
         }
+        // KILN-19a граница: примитивные приёмники с членами из стандартной библиотеки
+        // ((12).toString(), true.toString()).
+        const primOwner = primitiveOwnerOf(baseType);
+        if (primOwner !== null && memberSym && isDefaultLibSymbol(memberSym)) {
+          const primMemberOwner = builtinOwnerOfMember(memberSym) ?? primOwner;
+          if (checkMethodBuiltin(primMemberOwner, method, expr, expr.arguments.length, expr.arguments[0])) {
+            return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+          }
+        }
       }
 
       // Regular function call
       const callee = lowerExpr(expr.expression);
+      // KILN-19a/б: b["push"](x) — элемент-доступ со строковым литералом уже понижен в
+      // methodCall с аргументами (см. ElementAccessExpression); не оборачивать в call, иначе
+      // аргументы дублируются и цель не компилируется.
+      if (callee.kind === "methodCall" && callee.builtin !== undefined) return callee;
       const args = expr.arguments.map(a => lowerExpr(a));
       const sig = checker.getResolvedSignature(expr);
       const inferredTypeArgs = checker.getTypeArgumentsForResolvedSignature(sig).map(t => resolveType(t, expr));
@@ -2702,7 +3283,8 @@ function analyzeSingleModule(
         }
         return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
       }
-      if (ast.isIdentifier(expr.expression) && expr.expression.text === "Math") {
+      if (ast.isIdentifier(expr.expression) && expr.expression.text === "Math" &&
+          isGlobalSymbol(checker.getSymbolAtLocation(expr.expression), "Math")) {
         const mathConsts: Record<string, number> = {
           PI: Math.PI,
           E: Math.E,
@@ -2714,7 +3296,8 @@ function analyzeSingleModule(
           return { kind: "numberLiteral", value: mathConsts[expr.name.text], type: { kind: "number" }, span: spanOf(expr) };
         }
       }
-      if (ast.isIdentifier(expr.expression) && expr.expression.text === "Number") {
+      if (ast.isIdentifier(expr.expression) && expr.expression.text === "Number" &&
+          isGlobalSymbol(checker.getSymbolAtLocation(expr.expression), "Number")) {
         const numConsts: Record<string, number> = {
           MAX_SAFE_INTEGER: Number.MAX_SAFE_INTEGER,
           MIN_SAFE_INTEGER: Number.MIN_SAFE_INTEGER,
@@ -2728,12 +3311,32 @@ function analyzeSingleModule(
       }
       const object = lowerExpr(expr.expression);
       const property = expr.name.text;
-      const optional = Boolean(expr.questionDotToken);
+      const optional = isOptionalAccess(expr);
       const baseType = unwrapNullable(object.type);
       if (baseType.kind === "record" && baseType.id === "KilnFetchResponse" &&
           !["status", "ok", "headers"].includes(property)) {
         report("KLOG0020", expr, "Only status, ok and headers are supported response properties.");
         return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+      }
+      // KILN-19a граница: чтение значений встроенных JS — только свойства каталога;
+      // ссылки на методы/статические/глобальные без вызова — KLOG0023.
+      if (baseType.kind !== "settledResult") {
+        const memberSym = checker.getSymbolAtLocation(expr.name);
+        const owner = memberSym && isDefaultLibSymbol(memberSym)
+          ? builtinOwnerOfMember(memberSym) ?? (baseType.kind === "error" ? "Error" : primitiveOwnerOf(baseType))
+          : baseType.kind === "error" ? "Error" : null;
+        if (owner !== null) {
+          const id = catalogId(`${owner}.${property}`);
+          const spec: JsBuiltinSpec | undefined = id ? JS_CATALOG[id] : undefined;
+          if (!spec || spec.kind !== "property") {
+            const hint = hintFor([`${owner}.${property}`, property]) ?? (spec ? `x => ${owner}.${property}(x)` : undefined);
+            let msg = `Built-in ${owner}.${property} is not supported by the Kiln profile.`;
+            if (spec) msg += " Reference without call is not supported.";
+            if (hint) msg += ` Hint: ${hint}.`;
+            report("KLOG0023", expr, msg);
+            return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+          }
+        }
       }
       const type =
         baseType.kind === "settledResult" && property === "reason"
@@ -2757,8 +3360,47 @@ function analyzeSingleModule(
 
     if (ast.isElementAccessExpression(expr)) {
       const object = lowerExpr(expr.expression);
-      const index = lowerExpr(expr.argumentExpression);
-      const optional = Boolean(expr.questionDotToken);
+      const optional = isOptionalAccess(expr);
+      // KILN-19a граница: строковый литерал-индекс на встроенном приёмнике —
+      // a["length"] → member-узел, a["push"](1) → methodCall, вне каталога → KLOG0023.
+      const arg = expr.argumentExpression;
+      if (ast.isStringLiteral(arg) && /^[A-Za-z_$][\w$]*$/.test(arg.text)) {
+        const name = arg.text;
+        const baseType = unwrapNullable(object.type);
+        const owner = builtinReceiverOwner(baseType);
+        if (owner !== null) {
+          const callParent = expr.parent !== undefined && ast.isCallExpression(expr.parent) && expr.parent.expression === expr ? expr.parent : null;
+          const id = catalogId(`${owner}.${name}`);
+          const spec: JsBuiltinSpec | undefined = id ? JS_CATALOG[id] : undefined;
+          if (callParent !== null) {
+            if (spec && spec.kind === "method") {
+              const callType = resolveType(checker.getTypeAtLocation(expr), expr);
+              if (!checkMethodBuiltin(owner, name, callParent, callParent.arguments.length, callParent.arguments[0])) {
+                const elemReceiverKind = baseType.kind === "array" ? "array" : baseType.kind === "map" ? "map" : baseType.kind === "set" ? "set" : baseType.kind === "abortController" ? "abortController" : baseType.kind === "abortSignal" ? "abortSignal" : "string";
+                return {
+                  kind: "methodCall", object, optional, method: name,
+                  builtin: catalogId(`${owner}.${name}`) ?? undefined,
+                  receiverKind: elemReceiverKind,
+                  args: callParent.arguments.map(a => lowerExpr(a)),
+                  effects: { async: false, canThrow: baseType.kind === "array", cancellable: baseType.kind === "abortSignal" },
+                  type: callType, span: spanOf(expr),
+                };
+              }
+              return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+            }
+            reportBuiltinMiss(`${owner}.${name}()`, expr);
+            return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+          }
+          if (!spec || spec.kind !== "property") {
+            reportBuiltinMiss(`${owner}.${name}`, expr);
+            return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+          }
+          const memberType = resolveType(checker.getTypeAtLocation(expr), expr);
+          const elemMemberKind = baseType.kind === "array" ? "array" : baseType.kind === "map" ? "map" : baseType.kind === "set" ? "set" : baseType.kind === "union" ? "union" : baseType.kind === "abortController" ? "abortController" : baseType.kind === "abortSignal" ? "abortSignal" : baseType.kind === "error" ? "error" : isStringType(baseType) ? "string" : "record";
+          return { kind: "member", object, property: name, optional, receiverKind: elemMemberKind, type: memberType, span: spanOf(expr) };
+        }
+      }
+      const index = lowerExpr(arg);
       const type = resolveType(checker.getTypeAtLocation(expr), expr);
       return { kind: "index", object, index, optional, type, span: spanOf(expr) };
     }
@@ -3104,12 +3746,111 @@ function analyzeSingleModule(
       pushScope("function");
       try { return run(); } finally { popScope(); }
     },
+    inTopLevelFunction: () => topLevelFnDepth > 0,
   };
 
   // Module scope
   pushScope("module");
   if (fragments) {
     fragments.lower(fragmentContext);
+
+    // KILN-19a/5: функции и константы верхнего уровня .tsx-модуля.
+    // Kiln-импорты объявляем (тип unknown, без resolveType и без диагностики) — для обнаружения
+    // хуков в запрещённых конструкциях.
+    const skip = fragments.skipSymbols;
+    for (const stmt of source.statements) {
+      if (!ast.isImportDeclaration(stmt)) continue;
+      const spec = stmt.moduleSpecifier;
+      if (!ast.isStringLiteral(spec)) continue;
+      if (!ALLOWED_KILN_IMPORTS.has(spec.text)) continue;
+      const clause = stmt.importClause;
+      if (clause?.namedBindings && ast.isNamedImports(clause.namedBindings)) {
+        for (const el of clause.namedBindings.elements) {
+          const isTypeOnly = Boolean(clause.phaseModifier === ast.SyntaxKind.TypeKeyword || el.isTypeOnly);
+          if (isTypeOnly) continue;
+          const local = el.name.text;
+          const tsSym = checker.getSymbolAtLocation(el.name);
+          const symbolId = declareSymbol(local, "import", false, { kind: "unknown" }, el, tsSym);
+          kilnImportedNames.set(symbolId, (el.propertyName ?? el.name).text);
+        }
+      }
+    }
+
+    // KILN-19a/5: функция верхнего уровня .tsx с JSX в теле — это компонент (уже в skip) или
+    // ошибка KLOG0024 из парсера; не понижаем как логику, чтобы не было каскада KLOG0014.
+    const bodyHasJsx = (node: ast.Node): boolean => {
+      if (ast.isJsxElement(node) || ast.isJsxSelfClosingElement(node) || ast.isJsxFragment(node)) return true;
+      let found = false;
+      node.forEachChild(child => { if (!found) found = bodyHasJsx(child); });
+      return found;
+    };
+
+    // Все операторы верхнего уровня — тем же lowerTopLevel, что и .ts; компоненты понижает парсер UI.
+    topLevelFnDepth = 1;
+    const isComponentValue = (node: ast.Expression): boolean => {
+      while (ast.isParenthesizedExpression(node)) node = node.expression;
+      return (ast.isArrowFunction(node) || ast.isFunctionExpression(node)) && bodyHasJsx(node.body);
+    };
+    const isComponentName = (name: ast.Node): boolean => {
+      const sym = checker.getSymbolAtLocation(name);
+      if (!sym) return false;
+      const target = unalias(sym);
+      if (skip?.has(sym.id) || skip?.has(target.id)) return true;
+      const decl = target.declarations[0]?.resolve();
+      if (!decl) return false;
+      if (ast.isFunctionDeclaration(decl)) return decl.body !== undefined && bodyHasJsx(decl.body);
+      return ast.isVariableDeclaration(decl) && decl.initializer !== undefined && isComponentValue(decl.initializer);
+    };
+    for (const stmt of source.statements) {
+      // Импорты обработаны выше и ниже; типы в вывод не идут.
+      if (ast.isImportDeclaration(stmt) || ast.isTypeAliasDeclaration(stmt) || ast.isInterfaceDeclaration(stmt)) continue;
+      lowerTopLevel(stmt, { isComponentName, isComponentValue, bodyHasJsx });
+    }
+    topLevelFnDepth = 0;
+
+    // .tsx-импорты, на которые есть ссылка в телах функций верхнего уровня, — добавляем в
+    // mod.imports (модульный эмиттер цели напечатает строку). Импорты, используемые только в
+    // JSX/компонентах, не дублируем: их строки печатает эмиттер цели из module.imports.
+    // .ts-импорты уже в logicFiles и печатаются эмиттером цели; импорты типов не вызываем.
+    const referencedTopLevel = new Set<string>();
+    const walkReferences = (n: ast.Node): void => {
+      if (ast.isIdentifier(n)) referencedTopLevel.add(n.text);
+      n.forEachChild(walkReferences);
+    };
+    for (const stmt of source.statements) {
+      if (ast.isFunctionDeclaration(stmt)) {
+        if (stmt.body && !bodyHasJsx(stmt.body)) walkReferences(stmt.body);
+      } else if (ast.isVariableStatement(stmt)) {
+        for (const d of stmt.declarationList.declarations) {
+          if (d.initializer && !bodyHasJsx(d.initializer)) walkReferences(d.initializer);
+        }
+      }
+    }
+    for (const stmt of source.statements) {
+      if (!ast.isImportDeclaration(stmt)) continue;
+      const spec = stmt.moduleSpecifier;
+      if (!ast.isStringLiteral(spec)) continue;
+      if (ALLOWED_KILN_IMPORTS.has(spec.text)) continue;
+      const clause = stmt.importClause;
+      if (clause?.namedBindings && ast.isNamedImports(clause.namedBindings)) {
+        const resolved = program.getResolvedModuleFromModuleSpecifier(spec, absoluteFile);
+        const resolvedPath = resolved?.resolvedFileName ?? "";
+        const isNodeModules = resolvedPath.includes("/node_modules/") || resolvedPath.includes("\\node_modules\\");
+        if (resolved && !resolved.isExternalLibraryImport && !isNodeModules && /\.tsx$/.test(resolvedPath)) {
+          const names: LogicImportDecl["names"] = [];
+          for (const el of clause.namedBindings.elements) {
+            const isTypeOnly = Boolean(clause.phaseModifier === ast.SyntaxKind.TypeKeyword || el.isTypeOnly);
+            if (isTypeOnly) continue;
+            if (!referencedTopLevel.has(el.name.text)) continue;
+            names.push({ imported: (el.propertyName ?? el.name).text, local: el.name.text, symbolId: -1, isTypeOnly: false });
+          }
+          if (names.length) {
+            imports.push({ specifier: spec.text, resolvedFile: fileNameForPath(resolved.resolvedFileName), kind: "local", names, span: spanOf(stmt) });
+          }
+        }
+      }
+    }
+
     popScope();
     return finish();
   }
@@ -3230,182 +3971,7 @@ function analyzeSingleModule(
       continue;
     }
 
-    if (ast.isClassDeclaration(stmt)) {
-      report("KLOG0001", stmt, "Classes and inheritance are not supported in the Kiln logic profile.");
-      continue;
-    }
-
-    if (ast.isEnumDeclaration(stmt)) {
-      report("KLOG0014", stmt, "Construct enum is not supported in the Kiln logic profile.");
-      continue;
-    }
-
-    if (ast.isFunctionDeclaration(stmt)) {
-      if (!stmt.name || !stmt.body) continue;
-      const isExported = Boolean(stmt.modifiers?.some(m => m.kind === ast.SyntaxKind.ExportKeyword));
-      const isAsync = Boolean(stmt.modifiers?.some(m => m.kind === ast.SyntaxKind.AsyncKeyword));
-      const typeParams = lowerTypeParams(stmt.typeParameters);
-      checkTypeNode(stmt.type);
-      const fnScope = pushScope("function");
-      const { params, preamble } = lowerParams(stmt.parameters);
-      const sig = checker.getSignaturesOfType(checker.getTypeAtLocation(stmt), 0)[0];
-      const retTs = sig ? checker.getReturnTypeOfSignature(sig) : checker.getVoidType();
-      const rawRet = resolveType(retTs, stmt);
-      const returnType = isAsync && rawRet.kind === "promise" ? rawRet.value : rawRet;
-      const hasAbortParam = isAsync && params.some(p => unwrapNullable(p.type).kind === "abortSignal");
-      if (hasAbortParam) abortScopeDepth++;
-      const body = [...preamble, ...stmt.body.statements.map(s => lowerStmt(s)).filter((s): s is LogicStmt => s !== null)];
-      if (hasAbortParam) abortScopeDepth--;
-      popScope();
-
-      const effects = computeEffects(isAsync, params, body);
-      const tsSym = checker.getSymbolAtLocation(stmt.name);
-      const symbolId = (tsSym ? tsSymbolToLogicSymbol.get(tsSym.id) : undefined) ?? -1;
-
-      functions.push({
-        name: stmt.name.text,
-        symbolId,
-        exported: isExported,
-        typeParams,
-        params,
-        returnType,
-        effects,
-        scopeId: fnScope,
-        body,
-        span: spanOf(stmt),
-      });
-      continue;
-    }
-
-    if (ast.isVariableStatement(stmt)) {
-      const isExported = Boolean(stmt.modifiers?.some(m => m.kind === ast.SyntaxKind.ExportKeyword));
-      const list = stmt.declarationList;
-      const isConst = Boolean(list.flags & ast.NodeFlags.Const);
-      const isLet = Boolean(list.flags & ast.NodeFlags.Let);
-      if (!isConst && !isLet) {
-        report("KLOG0014", list, "Construct var is not supported in the Kiln logic profile.");
-      }
-      for (const d of list.declarations) {
-        if (!ast.isIdentifier(d.name) || !d.initializer) {
-          report("KLOG0014", d, "Construct complex top-level variable is not supported in the Kiln logic profile.");
-          continue;
-        }
-        checkTypeNode(d.type);
-        const init = lowerExpr(d.initializer);
-        const tsType = d.type ? checker.getTypeFromTypeNode(d.type) : checker.getTypeAtLocation(d.name);
-        let type = resolveType(tsType, d.type ?? d);
-        if (!d.type && init.type.kind === "array" && type.kind === "tuple") {
-          type = init.type;
-        }
-        const tsSym = checker.getSymbolAtLocation(d.name);
-        const symbolId = declareSymbol(d.name.text, isConst ? "const" : "let", !isConst, type, d, tsSym);
-        vars.push({
-          name: d.name.text,
-          symbolId,
-          exported: isExported,
-          mutable: !isConst,
-          type,
-          init,
-          span: spanOf(d),
-        });
-      }
-      continue;
-    }
-
-    if (ast.isExportDeclaration(stmt)) {
-      let specifier: string | undefined;
-      let resolvedFile: string | null = null;
-      if (stmt.moduleSpecifier && ast.isStringLiteral(stmt.moduleSpecifier)) {
-        specifier = stmt.moduleSpecifier.text;
-        const resolved = program.getResolvedModuleFromModuleSpecifier(stmt.moduleSpecifier, absoluteFile);
-        const resolvedPath = resolved?.resolvedFileName ?? "";
-        const isNodeModules = resolvedPath.includes("/node_modules/") || resolvedPath.includes("\\node_modules\\");
-        const isDts = /\.d\.[cm]?ts$/.test(resolvedPath);
-        if (DEPRECATED_KILN_IMPORTS.has(specifier)) {
-          report("KFR0006", stmt.moduleSpecifier, `Import from ${specifier} is deprecated; use "@plasma-media/kiln".`);
-          continue;
-        }
-        if (!ALLOWED_KILN_IMPORTS.has(specifier) && ((!specifier.startsWith(".") && !(resolved && !resolved.isExternalLibraryImport)) || isNodeModules || (!stmt.isTypeOnly && isDts))) {
-          report("KLOG0011", stmt.moduleSpecifier, `Importing external npm package ${specifier} is not supported in the Kiln logic profile.`);
-          continue;
-        }
-        resolvedFile = !ALLOWED_KILN_IMPORTS.has(specifier) && resolved ? fileNameForPath(resolved.resolvedFileName) : null;
-      }
-      if (stmt.exportClause && ast.isNamedExports(stmt.exportClause)) {
-        const names: LogicExportDecl["names"] = [];
-        for (const el of stmt.exportClause.elements) {
-          const local = (el.propertyName ?? el.name).text;
-          const exported = el.name.text;
-          const isTypeOnly = Boolean(stmt.isTypeOnly || el.isTypeOnly);
-          const rawSym = checker.getExportSpecifierLocalTargetSymbol(el) ?? checker.getSymbolAtLocation(el.name);
-          const targetSym = rawSym ? unalias(rawSym) : undefined;
-          let targetKind: "function" | "var" | "type" = isTypeOnly ? "type" : "var";
-          let fnSignature: LogicExportDecl["names"][number]["fnSignature"];
-          let varType: LogicType | undefined;
-          let typeParams: TypeParam[] | undefined;
-
-          if (targetSym) {
-            const decl = targetSym.declarations[0]?.resolve();
-            const targetPath = decl?.getSourceFile().fileName ?? "";
-            if (targetPath.includes("/node_modules/") || targetPath.includes("\\node_modules\\")) {
-              report("KLOG0011", el, `Importing external npm package ${specifier ?? local} is not supported in the Kiln logic profile.`);
-              continue;
-            }
-            if (isTypeOnly || (targetSym.flags & (SymbolFlags.TypeAlias | SymbolFlags.Interface) && !(targetSym.flags & SymbolFlags.Value))) {
-              targetKind = "type";
-              if (decl && (ast.isTypeAliasDeclaration(decl) || ast.isInterfaceDeclaration(decl)) && decl.typeParameters?.length) {
-                typeParams = lowerTypeParams(decl.typeParameters);
-              }
-            } else {
-              const tsType = checker.getTypeOfSymbolAtLocation(targetSym, el);
-              const sigs = tsType.getCallSignatures();
-              if (sigs.length > 0 && (targetSym.flags & SymbolFlags.Function || decl && ast.isFunctionDeclaration(decl))) {
-                targetKind = "function";
-                const sig = sigs[0];
-                const retTs = checker.getReturnTypeOfSignature(sig);
-                const rawRet = resolveType(retTs, el);
-                const isAsync = rawRet.kind === "promise";
-                const sigTps = decl && ast.isFunctionDeclaration(decl) ? lowerTypeParams(decl.typeParameters) : [];
-                const sigParams = sig.getParameters().map(p => ({
-                  name: p.name,
-                  type: resolveType(checker.getTypeOfSymbolAtLocation(p, el), el),
-                  optional: Boolean(p.flags & SymbolFlags.Optional),
-                }));
-                fnSignature = {
-                  typeParams: sigTps,
-                  params: sigParams,
-                  returnType: isAsync ? rawRet.value : rawRet,
-                  async: isAsync,
-                };
-              } else {
-                targetKind = "var";
-                varType = resolveType(tsType, el);
-              }
-            }
-          }
-          names.push({
-            local,
-            exported,
-            isTypeOnly: isTypeOnly || targetKind === "type",
-            targetKind,
-            ...(fnSignature ? { fnSignature } : {}),
-            ...(varType ? { varType } : {}),
-            ...(typeParams ? { typeParams } : {}),
-          });
-        }
-        exports.push({
-          ...(specifier ? { specifier } : {}),
-          resolvedFile,
-          names,
-          span: spanOf(stmt),
-        });
-      } else {
-        report("KLOG0014", stmt, "Construct star re-export (export * from ...) is not supported; use named exports.");
-      }
-      continue;
-    }
-
-    report("KLOG0014", stmt, `Construct ${ast.SyntaxKind[stmt.kind]} is not supported at module top level.`);
+    lowerTopLevel(stmt);
   }
 
   popScope();

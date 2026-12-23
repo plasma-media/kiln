@@ -1,6 +1,14 @@
 import type { Span } from "../ir/index.ts";
+import type { JsBuiltinId } from "./js-catalog.ts";
 
 export const logicIrVersion = 1;
+
+/** Kiln-собственные встроенные вызовы (не из JS-каталога). */
+export type KilnBuiltinId =
+  | "int" | "intAdd" | "intSub" | "intMul" | "intDiv" | "intMod" | "intNeg" | "intToNumber"
+  | "now" | "monotonicNow" | "delay" | "withAbort" | "withScopeAbort" | "errorMessage"
+  | "jsonDecode" | "jsonEncode" | "invoke" | "fetch" | "fetchText" | "fetchJson"
+  | "queryOptions" | "infiniteQueryOptions" | "mutationOptions" | "newQueryClient" | "queryMethod";
 
 export type LogicDiagnosticCode =
   | "KLOG0001"
@@ -25,6 +33,8 @@ export type LogicDiagnosticCode =
   | "KLOG0020"
   | "KLOG0021"
   | "KLOG0022"
+  | "KLOG0023"
+  | "KLOG0024"
   | "KFR0006";
 
 export interface LogicDiagnostic {
@@ -293,7 +303,9 @@ export type LogicExpr =
   | { kind: "stringLiteral"; value: string; type: LogicType; span: Span }
   | { kind: "booleanLiteral"; value: boolean; type: LogicType; span: Span }
   | { kind: "nullLiteral"; type: LogicType; span: Span }
-  | { kind: "ident"; name: string; symbolId?: number; narrowedRecordId?: string; type: LogicType; span: Span }
+  | { kind: "ident"; name: string; symbolId?: number; narrowedRecordId?: string; type: LogicType; span: Span;
+      /** Ссылка на `function` верхнего уровня: в значении цели нужна ссылка на функцию. */
+      topFunction?: boolean }
   | { kind: "binary"; op: BinaryOp; left: LogicExpr; right: LogicExpr; isIntOp: boolean; isStringConcat: boolean; type: LogicType; span: Span }
   | { kind: "unary"; op: UnaryOp; operand: LogicExpr; isIntOp: boolean; type: LogicType; span: Span }
   | { kind: "logical"; op: LogicalOp; left: LogicExpr; right: LogicExpr; type: LogicType; span: Span }
@@ -306,7 +318,8 @@ export type LogicExpr =
       callee: LogicExpr;
       typeArgs: LogicType[];
       args: LogicExpr[];
-      builtin?: "int" | "intAdd" | "intSub" | "intMul" | "intDiv" | "intMod" | "intNeg" | "intToNumber" | "now" | "monotonicNow" | "delay" | "setTimeout" | "setInterval" | "clearTimeout" | "clearInterval" | "withAbort" | "withScopeAbort" | "arrayFrom" | "numberIsNaN" | "numberIsFinite" | "numberIsInteger" | "parseInt" | "parseFloat" | "mathFloor" | "mathCeil" | "mathRound" | "mathAbs" | "mathMin" | "mathMax" | "mathTrunc" | "mathSign" | "mathSqrt" | "mathPow" | "mathLog" | "mathExp" | "mathClz32" | "stringFrom" | "errorMessage" | "promiseAll" | "promiseRace" | "promiseAllSettled" | "objectKeys" | "objectValues" | "objectEntries" | "objectFromEntries" | "jsonDecode" | "jsonEncode" | "fetch" | "fetchText" | "fetchJson" | "queryOptions" | "infiniteQueryOptions" | "mutationOptions" | "newQueryClient" | "queryMethod" | "invoke";
+      /** KILN-19a: идентификатор встроенной функции — JS-каталог (`JsBuiltinId`) или Kiln-вызов. */
+      builtin?: JsBuiltinId | KilnBuiltinId;
       method?: string;
       effects: CallEffects;
       type: LogicType;
@@ -317,6 +330,8 @@ export type LogicExpr =
       object: LogicExpr;
       optional: boolean;
       method: string;
+      /** KILN-19a: ключ каталога для встроенных приёмников; у record/dict-получателей отсутствует. */
+      builtin?: JsBuiltinId;
       receiverKind: "array" | "map" | "set" | "string" | "abortController" | "abortSignal" | "record" | "dict";
       args: LogicExpr[];
       effects: CallEffects;

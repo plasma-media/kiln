@@ -396,7 +396,7 @@ const scrollCache = new WeakMap<UiModule[], Map<string, boolean>>();
  * Whether a subtree scrolls along `axis` without a size of its own. Compose rejects such a child
  * (`Scroll`, `VirtualList`) inside unbounded constraints, so no ancestor may lift its bound.
  */
-const TIMER_BUILTINS = new Set(["setTimeout", "setInterval", "clearTimeout", "clearInterval"]);
+const TIMER_BUILTINS = new Set(["global.setTimeout", "global.setInterval", "global.clearTimeout", "global.clearInterval"]);
 
 /** Whether the component's own IR (setup + body tree) contains a global timer call. */
 function componentUsesTimers(component: UiComponent): boolean {
@@ -898,9 +898,21 @@ export function emitComposeUi(
   const usesTranslation = module.imports.some(entry => entry.specifier === "@plasma-media/kiln" &&
     entry.names.some(name => !name.typeOnly && name.imported === "useTranslation"));
   if (usesTranslation) imports.push(`${contractsPackage}.*`);
+  // Функции и константы из .tsx с компонентами лежат в пакете того экрана: импорт по именам.
+  for (const entry of module.imports) {
+    if (!entry.file || logicFiles.has(entry.file)) continue;
+    const logic = modules.find(other => other.file === entry.file)?.logic;
+    const exported = new Set([...(logic?.functions ?? []), ...(logic?.vars ?? [])].filter(d => d.exported).map(d => d.name));
+    for (const name of entry.names) if (!name.typeOnly && exported.has(name.imported)) {
+      const alias = name.imported === name.local ? "" : ` as ${ktIdent(name.local)}`;
+      imports.push(`${uiPackage(entry.file)}.${ktIdent(name.imported)}${alias}`);
+    }
+  }
   for (const entry of module.imports) {
     if (!entry.file || !logicFiles.has(entry.file)) continue;
-    const pkg = kotlinPackageForModule(entry.file);
+    // KILN-19a/1: .tsx-импорт (компонент-лесс файл) ссылается на пакет экрана (uiPackage),
+    // где эмитятся его определения; .ts-импорт — на базовый пакет логики.
+    const pkg = entry.file.endsWith(".tsx") ? uiPackage(entry.file) : kotlinPackageForModule(entry.file);
     imports.push(`${pkg}.*`);
     for (const name of entry.names) if (!name.typeOnly && name.imported !== name.local) {
       imports.push(`${pkg}.${ktIdent(name.imported)} as ${ktIdent(name.local)}`);
@@ -3232,7 +3244,10 @@ export function emitComposeUi(
     }
   };
 
-  const kt = emitKotlinModule(module.logic, { packageName, fileName, fragments: { imports, render } });
+  // KILN-19a/1: .tsx-логические модули (компонент-лесс) импортируются через uiPackage механизмом 1;
+  // передаём их в emitKotlinModule, чтобы не дублировать импорт в Screen_*.kt.
+  const tsxLogicFiles = new Set([...logicFiles].filter(file => file.endsWith(".tsx")));
+  const kt = emitKotlinModule(module.logic, { packageName, fileName, fragments: { imports, render }, importPackage: uiPackage, skipImportFiles: tsxLogicFiles });
   const path = `compose/${packageName.slice("kiln.generated.".length).replaceAll(".", "/")}/${fileName}`;
   outputs.set(path, kt.code);
   outputs.set(`${path}.map.json`, serialize(kt.sourceMap));
