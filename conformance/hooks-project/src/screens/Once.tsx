@@ -10,6 +10,7 @@ function Body(props: { id: string }) {
   bumpSetups();
   let taps = 0;
   const seen: string[] = [];
+  let picked: string | null = null;
   const [other, setOther] = createSignal(0);
   const counter = useCounter(10);
   const read = counter.count();
@@ -22,7 +23,7 @@ function Body(props: { id: string }) {
     <Text id="live">{`${derived()} ${other()}`}</Text>
     <Text id="kept">{seen.join(", ")}</Text>
     <Text id="taps">{`${other() > 0 ? taps : 0}`}</Text>
-    <Button id="tap" onClick={() => { taps += 1; seen.push("tap"); counter.add(); setOther(value => value + 1); }} />
+    <Button id="tap" onClick={() => { if (picked !== null) note("picked " + picked); picked = "row"; taps += 1; seen.push("tap"); counter.add(); setOther(value => value + 1); }} />
     <For each={["row"]} keyed={item => item}>{item => {
       const at = `${item()} ${counter.count()}`;
       return <Text id="row">{`${at} ${counter.count()}`}</Text>;

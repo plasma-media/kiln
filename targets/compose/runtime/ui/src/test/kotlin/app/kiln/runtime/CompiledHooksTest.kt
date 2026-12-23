@@ -333,6 +333,7 @@ class CompiledHooksTest {
         assertEquals("if a, tap, tap, tap", text("kept"))
         assertEquals(1, lines.count { it.startsWith("body log") })
         assertEquals("1", text("setups"))
+        assertEquals(2, lines.count { it == "picked row" })
     }
 
     @Test fun whatAComponentReturnsIsChosenOnce() {

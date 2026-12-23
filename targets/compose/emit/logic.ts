@@ -92,6 +92,8 @@ export function emitKotlinModule(
   const recordById = new Map<string, LogicRecordDecl>(mod.records.map(r => [r.id, r]));
   /** KILN-32: печатается хук со своими таймерами — они принадлежат вызвавшему компоненту. */
   let ownTimers = false;
+  /** KILN-32: `let` установки, живущие в `KilnRef`. */
+  const refSymbols = new Set<number>();
   const unionById = new Map<string, LogicUnionDecl>(mod.unions.map(u => [u.id, u]));
   const capturedSymbols = new Set<number>();
 
@@ -1257,6 +1259,9 @@ export function emitKotlinModule(
           const rec = recordById.get(e.narrowedRecordId);
           if (rec) return `(${base} as ${ktIdent(rec.name)})`;
         }
+        // Делегированную переменную Kotlin не сужает сам; тип узла уже сужен проверкой TypeScript.
+        if (e.symbolId !== undefined && refSymbols.has(e.symbolId) && mod.symbols[e.symbolId]?.type.kind === "nullable" &&
+            e.type.kind !== "nullable" && e.type.kind !== "null") return `${base}!!`;
         return base;
       }
       case "unary": {
@@ -1892,6 +1897,7 @@ export function emitKotlinModule(
         const ty = emitType(stmt.type);
         const init = coerce(stmt.init, stmt.type, emitExpr(stmt.init, { ...ctx, directAwait: false }), ctx);
         // `let` установки: ссылка переживает перерисовку, и присваивания из обработчиков не теряются.
+        if (stmt.once && stmt.symbolId >= 0) refSymbols.add(stmt.symbolId);
         pushLine(stmt.once
           ? `${indent}${kw} ${ktIdent(stmt.name)}: ${ty} by remember<KilnRef<${ty}>> { KilnRef(kilnUi_untrack { ${init} }) }`
           : `${indent}${kw} ${ktIdent(stmt.name)}: ${ty} = ${init}`, stmt.span);
