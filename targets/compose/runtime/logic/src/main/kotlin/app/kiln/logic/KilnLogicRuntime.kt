@@ -144,6 +144,10 @@ fun kilnConsoleLog(vararg parts: String) = println(parts.joinToString(" "))
 
 fun kilnConsoleError(vararg parts: String) = System.err.println(parts.joinToString(" "))
 
+/** Как `String([..])` в JS: пустые элементы дают пустую строку. */
+private fun kilnJoinElements(items: List<Any?>): String =
+    items.joinToString(",") { if (it == null) "" else kilnToString(it) }
+
 fun kilnToString(value: Any?): String = when (value) {
     null -> "null"
     is String -> value
@@ -151,7 +155,9 @@ fun kilnToString(value: Any?): String = when (value) {
     is Int -> value.toString()
     is Boolean -> if (value) "true" else "false"
     is KilnError -> value.toString()
-    is List<*> -> value.joinToString(",") { kilnToString(it) }
+    is List<*> -> kilnJoinElements(value)
+    is Pair<*, *> -> kilnJoinElements(listOf(value.first, value.second))
+    is Triple<*, *, *> -> kilnJoinElements(listOf(value.first, value.second, value.third))
     else -> value.toString()
 }
 

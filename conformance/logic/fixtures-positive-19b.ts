@@ -462,4 +462,20 @@ const show = (r: Root): string => {
   const holders: Holder[] = [{ shape: box, deep: { shape: none }, maybe: box }, { shape: dot, deep: { shape: box }, maybe: null }];
   return holders.map((h) => show(h)).join("|");`,
     "b,12b,w,2,4,bbox,Nw|d,B12", "type Shape = { kind: \"box\"; id: string; items: number[] } | { kind: \"none\"; id: string; why: string } | { kind: \"dot\"; id: string };\ntype Holder = { shape: Shape; deep: { shape: Shape }; maybe: Shape | null };\n"),
+  body("tuple_forms", `  const four: [number, number, number, number] = [1, 2, 3, 4];
+  const one: [string] = ["a"];
+  const tail: [number, ...number[]] = [5, 6, 7];
+  const fixed = [8, 9, 10, 11] as const;
+  const none: [] = [];
+  const pair: [number, string] = [1, "x"];
+  const triple: [number, number, number] = [3, 2, 1];
+  const pairs: [number, number][] = [[1, 2]];
+  let i = 2;
+  const [a, b] = four;
+  return [
+    String(four[i]), String(four[3]), String(a + b), one[0], String(tail[2]), String(tail.length), String(fixed[i]),
+    String(none.length), String(pair.length), String(triple.length),
+    JSON.stringify(pair), JSON.stringify(pairs), JSON.stringify(four), String(pair), ` + "`${triple}`" + `, String(pairs),
+  ].join(";");`,
+    '3;4;3;a;7;3;10;0;2;3;[1,"x"];[[1,2]];[1,2,3,4];1,x;3,2,1;1,2'),
 ];

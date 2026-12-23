@@ -203,6 +203,11 @@ export function emitKotlinModule(
         const kvVar = `__jed_${++tempCounter}`;
         return `("{" + (${vExpr}).entries.joinToString(",") { ${kvVar} -> kilnJsonQuoteString(${kvVar}.key) + ":" + ${emitKtJsonEncoder(t.value, `${kvVar}.value`)} } + "}")`;
       }
+      case "tuple": {
+        const tmp = `__jep_${++tempCounter}`;
+        const slots = t.elements.map((el, i) => emitKtJsonEncoder(el, `${tmp}.${["first", "second", "third"][i]}`));
+        return `run { val ${tmp} = ${vExpr}; "[" + listOf(${slots.join(", ")}).joinToString(",") + "]" }`;
+      }
       case "record": {
         const rec = recordById.get(t.id);
         const order = rec?.declFieldOrder ?? t.fields.map(f => f.name);
@@ -1665,6 +1670,9 @@ export function emitKotlinModule(
           const typeArgs = e.type.kind === "record" && e.type.typeArgs.length ? `<${e.type.typeArgs.map(a => emitType(a)).join(", ")}>` : "";
           return `(${obj}${dot}${ktIdent(e.property)} as ${ktIdent(e.narrowedRecordName)}${typeArgs})`;
         }
+        // У пары и тройки нет size; получатель при этом всё равно вычисляется.
+        const holder = e.object.type.kind === "nullable" ? e.object.type.inner : e.object.type;
+        if (holder.kind === "tuple" && e.property === "length") return `${obj}${dot}let { ${holder.elements.length}.0 }`;
         return unionField(e, obj) ?? `${obj}${dot}${ktIdent(e.property)}`;
       }
       case "index": {

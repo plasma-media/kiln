@@ -158,4 +158,11 @@ export const NEGATIVE_FIXTURES: NegativeFixture[] = [
   { id: "19b_nullish_assign_variable", source: `export function f(x: number | null) {\n  x ??= 1;\n  return x;\n}`, code: "KLOG0014", line: 2, column: 3 },
   { id: "19b_narrow_index", source: `type S = { kind: "a"; n: number } | { kind: "b" };\nexport function f(l: S[]) {\n  if (l[0].kind === "a") return l[0].n;\n  return 0;\n}`, code: "KLOG0015", line: 3, column: 33 },
   { id: "19b_narrow_let", source: `type S = { kind: "a"; n: number } | { kind: "b" };\nexport function f(o: { s: S }) {\n  let p = o;\n  if (p.s.kind === "a") return p.s.n;\n  return 0;\n}`, code: "KLOG0015", line: 4, column: 32 },
+  { id: "19b_tuple_mixed", source: `export function f() {\n  const t: [number, string, number, number] = [1, "a", 2, 3];\n  return t[0];\n}`, code: "KLOG0014", line: 2, column: 12 },
+  { id: "19b_tuple_optional", source: `export function f(t: [number, number?]) {\n  return t[0];\n}`, code: "KLOG0014", line: 1, column: 22 },
+  { id: "19b_tuple_as_array", source: `export function f(t: [number, number]): number[] {\n  return t;\n}`, code: "KLOG0014", line: 2, column: 10 },
+  { id: "19b_tuple_spread", source: `export function f(t: [number, number]) {\n  return [...t];\n}`, code: "KLOG0014", line: 2, column: 14 },
+  { id: "19b_tuple_for_of", source: `export function f(t: [number, number]) {\n  for (const x of t) return x;\n  return 0;\n}`, code: "KLOG0014", line: 2, column: 19 },
+  { id: "19b_tuple_write", source: `export function f(t: [number, number]) {\n  t[0] = 1;\n  return t[0];\n}`, code: "KLOG0015", line: 2, column: 3 },
+  { id: "19b_tuple_index", source: `export function f(t: [number, number], i: number) {\n  return t[i];\n}`, code: "KLOG0014", line: 2, column: 10 },
 ];

@@ -5,6 +5,7 @@ import {
   type Program,
   type Symbol as TsSymbol,
   type Type as TsType,
+  type TupleTypeReference,
   type TypeReference,
   type UnionType,
 } from "tsrs/sync";
@@ -1112,7 +1113,9 @@ function analyzeSingleModule(
     const holder = unwrapNullable(resolveType(checker.getNonNullableType(checker.getTypeAtLocation(written.expression)), written.expression));
     const field = ast.isPropertyAccessExpression(written) ? written.name.text
       : ast.isStringLiteral(written.argumentExpression) ? written.argumentExpression.text : undefined;
-    if (target.kind === "member" && field !== undefined && (holder.kind === "array" || isStringType(holder))) {
+    if (holder.kind === "tuple") {
+      report("KLOG0015", node, "Operation write to a tuple element is not supported; build a new tuple: [a, b].");
+    } else if (target.kind === "member" && field !== undefined && (holder.kind === "array" || isStringType(holder))) {
       report("KLOG0015", node, `Operation write to ${field} is not supported for type ${holder.kind}; build a new value instead.`);
     } else if (holder.kind === "record" || holder.kind === "union") {
       const owner = snippetOf(written.expression);
@@ -1426,14 +1429,20 @@ function analyzeSingleModule(
         if (checker.isTupleType(tsType)) {
           const args = tsType.isTypeReference() ? checker.getTypeArguments(tsType as TypeReference) : [];
           const elements = args.map(a => resolveType(a, node, visiting));
-          if (elements.length >= 2 && elements.length <= 3) {
+          // Element flags: 1 required, 2 optional, 4 rest, 8 variadic.
+          const flags = tsType.isTypeReference() ? (tsType as TupleTypeReference).getTarget().elementFlags : [];
+          if ((elements.length === 2 || elements.length === 3) && flags.every(f => f === 1)) {
             return { kind: "tuple", elements };
           }
-          // Fall back to homogeneous array if > 3 elements or 0-1 elements
-          if (elements.length > 0) {
-            return { kind: "array", element: elements[0] };
+          if (elements.length === 0) return { kind: "array", element: { kind: "unknown" } };
+          // Any other shape behaves as a plain array only when one element type covers every slot;
+          // literal slots of `as const` count as their base type.
+          const widened = args.map(a => resolveType(checker.getBaseTypeOfLiteralType(a), node, visiting));
+          const first = JSON.stringify(widened[0]);
+          if (flags.some(f => (f & 10) !== 0) || widened.some(e => JSON.stringify(e) !== first)) {
+            report("KLOG0014", node, "Construct tuple with mixed element types, optional or variadic elements is not supported (only 2 or 3 required elements may differ). Hint: use a record { … } or an array of one type.");
           }
-          return { kind: "array", element: { kind: "unknown" } };
+          return { kind: "array", element: widened[0] };
         }
         if (
           checker.isArrayType(tsType) ||
@@ -2885,7 +2894,44 @@ function analyzeSingleModule(
     };
   }
 
+  /** Кортеж из двух или трёх обязательных элементов: на устройстве это пара или тройка, а не список. */
+  function isFixedTuple(type: TsType | undefined): boolean {
+    if (!type) return false;
+    const inner = checker.getNonNullableType(type);
+    if (!checker.isTupleType(inner) || !inner.isTypeReference()) return false;
+    const flags = (inner as TupleTypeReference).getTarget().elementFlags;
+    return (flags.length === 2 || flags.length === 3) && flags.every(f => f === 1);
+  }
+
+  /** Пара или тройка читается по номеру, по `.length` и деструктуризацией; остальное требует списка. */
+  function checkTupleUse(expr: ast.Expression, lowered: LogicExpr): void {
+    if (ast.isElementAccessExpression(expr) && !ast.isNumericLiteral(expr.argumentExpression) &&
+      isFixedTuple(checker.getTypeAtLocation(expr.expression))) {
+      report("KLOG0014", expr, "Construct tuple index must be a number literal. Hint: use an array if the index is computed.");
+      return;
+    }
+    // Тип берётся из IR: `Promise.allSettled` TypeScript называет кортежем, а Kiln понижает в список.
+    if (ast.isArrayLiteralExpression(expr) || unwrapNullable(lowered.type).kind !== "tuple") return;
+    const parent = expr.parent;
+    const contextual = checker.getContextualType(expr);
+    const expected = contextual && checker.getNonNullableType(contextual);
+    const asList = (ast.isSpreadElement(parent) && ast.isArrayLiteralExpression(parent.parent)) ||
+      (ast.isForOfStatement(parent) && parent.expression === expr) ||
+      (ast.isCallExpression(parent) && ast.isPropertyAccessExpression(parent.expression) &&
+        ast.isIdentifier(parent.expression.expression) && parent.expression.expression.text === "Array") ||
+      (expected !== undefined && checker.isArrayType(expected));
+    if (asList) {
+      report("KLOG0014", expr, "Construct tuple of 2 or 3 used as an array is not supported. Hint: copy the elements: [t[0], t[1]].");
+    }
+  }
+
   function lowerExpr(expr: ast.Expression): LogicExpr {
+    const lowered = lowerExprNode(expr);
+    checkTupleUse(expr, lowered);
+    return lowered;
+  }
+
+  function lowerExprNode(expr: ast.Expression): LogicExpr {
     // KILN-19a/5: запрещённые конструкции в функциях верхнего уровня .tsx — до overrideExpression,
     // иначе kiln-хуки понижаются в kilnUi_* без ошибки.
     if (topLevelFnDepth > 0 && ast.isCallExpression(expr) && ast.isIdentifier(expr.expression)) {
@@ -4223,7 +4269,9 @@ function analyzeSingleModule(
         }
         return { value: lowerExpr(el), spread: false };
       });
-      const useContextual = contextual && checker.isArrayType(contextual) ? contextual : undefined;
+      // Под ожиданием кортежа, который не пара и не тройка, литерал — обычный список.
+      const useContextual = contextual && (checker.isArrayType(contextual) || (checker.isTupleType(contextual) && !isFixedTuple(contextual)))
+        ? contextual : undefined;
       const type = resolveType(useContextual ?? checker.getTypeAtLocation(expr), expr);
       return { kind: "arrayLiteral", elements, type, span: spanOf(expr) };
     }
