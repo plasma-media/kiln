@@ -372,6 +372,8 @@ export type LogicExpr =
       property: string;
       optional: boolean;
       receiverKind: "array" | "map" | "set" | "string" | "record" | "union" | "abortController" | "abortSignal" | "error" | "dict";
+      /** Объединение, суженное по пути `a.b` до одного варианта: цели нужно приведение типа. */
+      narrowedRecordName?: string;
       type: LogicType;
       span: Span;
     }

@@ -156,4 +156,6 @@ export const NEGATIVE_FIXTURES: NegativeFixture[] = [
   { id: "19b_field_union", source: `type P = { kind: "a"; x: number } | { kind: "b" };\nexport function f(p: P) {\n  if (p.kind === "a") p.x = 1;\n  return p;\n}`, code: "KLOG0015", line: 3, column: 23 },
   { id: "19b_array_length", source: `type P = number[];\nexport function f(p: P) {\n  p.length = 0;\n  return p;\n}`, code: "KLOG0015", line: 3, column: 3 },
   { id: "19b_nullish_assign_variable", source: `export function f(x: number | null) {\n  x ??= 1;\n  return x;\n}`, code: "KLOG0014", line: 2, column: 3 },
+  { id: "19b_narrow_index", source: `type S = { kind: "a"; n: number } | { kind: "b" };\nexport function f(l: S[]) {\n  if (l[0].kind === "a") return l[0].n;\n  return 0;\n}`, code: "KLOG0015", line: 3, column: 33 },
+  { id: "19b_narrow_let", source: `type S = { kind: "a"; n: number } | { kind: "b" };\nexport function f(o: { s: S }) {\n  let p = o;\n  if (p.s.kind === "a") return p.s.n;\n  return 0;\n}`, code: "KLOG0015", line: 4, column: 32 },
 ];

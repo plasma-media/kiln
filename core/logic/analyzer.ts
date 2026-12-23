@@ -334,6 +334,7 @@ function analyzeSingleModule(
 
   const recordById = new Map<string, LogicRecordDecl>();
   const unionById = new Map<string, LogicUnionDecl>();
+  const unionByComposition = new Map<string, string>();
   const anonRecordByShape = new Map<string, LogicRecordDecl>();
   let anonRecordCounter = 0;
 
@@ -1086,6 +1087,7 @@ function analyzeSingleModule(
     const safe = isAssignmentTarget(expr) ? undefined
       : intoMaybe ? "value"
       : container === "dict" ? acceptsAbsence(expr, type) : presenceCheck(expr, type);
+    if (ast.isElementAccessExpression(expr)) narrowedPath(expr);
     const read: LogicExpr = { kind: "index", object, index, optional, ...(safe ? { safe } : {}), type, span: spanOf(expr) };
     const unchecked = container === "dict" && !safe && !optional && !isAssignmentTarget(expr) &&
       type.kind !== "nullable" && type.kind !== "null" && type.kind !== "unknown";
@@ -1116,6 +1118,67 @@ function analyzeSingleModule(
       const owner = snippetOf(written.expression);
       report("KLOG0015", node, `Records are immutable in Kiln: a field cannot be written. Hint: { ...${owner}, ${field ?? "field"}: value }.`);
     }
+  }
+
+  /** Путь из `const`, параметров и полей записей: между проверкой и чтением его не переписать. */
+  function stablePath(node: ast.Node): boolean {
+    node = skipWrappers(node);
+    if (ast.isPropertyAccessExpression(node)) return stablePath(node.expression);
+    if (!ast.isIdentifier(node)) return false;
+    const id = checker.getSymbolAtLocation(node)?.id;
+    const symbolId = id === undefined ? undefined : tsSymbolToLogicSymbol.get(id);
+    return symbolId !== undefined && !symbols[symbolId].mutable;
+  }
+
+  /**
+   * TypeScript сузил объединение, до которого добрались по пути: `shape.body.kind === "box"`.
+   * Имя переменной сужает вывод сам, а путь `a.b` и `a[i]` — нет.
+   */
+  function narrowedPath(node: ast.PropertyAccessExpression | ast.ElementAccessExpression): Extract<LogicType, { kind: "record" | "union" }> | undefined {
+    if (isAssignmentTarget(node)) return undefined;
+    const members = (t: TsType): readonly TsType[] => {
+      const present = checker.getNonNullableType(t);
+      return present.isUnionType() ? present.getTypes() : [present];
+    };
+    const holder = checker.getNonNullableType(checker.getTypeAtLocation(node.expression));
+    let declared: TsType | undefined;
+    if (ast.isPropertyAccessExpression(node)) {
+      const property = checker.getPropertyOfType(holder, node.name.text);
+      declared = property && checker.getTypeOfSymbol(property);
+    } else if (checker.isArrayType(holder) || checker.getIndexInfosOfType(holder).length > 0) {
+      declared = checker.getIndexInfosOfType(holder)[0]?.valueType;
+    }
+    if (!declared) return undefined;
+    const all = members(declared);
+    if (all.length < 2 || !all.every(isObjectLikeTsType)) return undefined;
+    const left = members(checker.getTypeAtLocation(node));
+    if (left.length >= all.length || !left.every(isObjectLikeTsType)) return undefined;
+    // Не `getNonNullableType`: он теряет имя объединения, и `resolveType` объявил бы его заново.
+    const whole = unwrapNullable(resolveType(declared, node));
+    // Несколько оставшихся вариантов читаются через всё объединение, без приведения.
+    if (left.length > 1) return whole.kind === "union" ? whole : undefined;
+    const union = whole.kind === "union" ? unionById.get(whole.id) : undefined;
+    const discriminant = union && checker.getPropertyOfType(left[0], union.discriminant);
+    const literal = discriminant ? extractLiteralValue(checker.getTypeOfSymbol(discriminant)) : undefined;
+    const variant = literal === undefined ? undefined : union!.variants.find(v => v.tagValue === literal);
+    if (!variant || whole.kind !== "union" || !ast.isPropertyAccessExpression(node) || !stablePath(node)) {
+      report("KLOG0015", node, `Operation narrowing is not supported for the path ${snippetOf(node)}; copy it into a const before the check. Hint: const value = ${snippetOf(node)};`);
+      return undefined;
+    }
+    return { kind: "record", id: variant.recordId, name: variant.recordName, typeArgs: whole.typeArgs, fields: recordById.get(variant.recordId)?.fields ?? [] };
+  }
+
+  /** Сужение до нескольких вариантов: в выводе значение остаётся всем объединением. */
+  function partOfUnion(flow: TsType, declared: LogicType): boolean {
+    const union = declared.kind === "union" ? unionById.get(declared.id) : undefined;
+    const present = checker.getNonNullableType(flow);
+    if (!union || !present.isUnionType()) return false;
+    const members = present.getTypes();
+    return members.length < union.variants.length && members.every(member => {
+      const property = checker.getPropertyOfType(member, union.discriminant);
+      const literal = property && extractLiteralValue(checker.getTypeOfSymbol(property));
+      return literal !== undefined && union.variants.some(v => v.tagValue === literal);
+    });
   }
 
   function asyncFunctionArg(arg: ast.Expression): boolean {
@@ -1649,7 +1712,10 @@ function analyzeSingleModule(
           tagValues.push(litVal);
         }
         if (valid) {
-          const unionName = getSymbolName(unionTs) ?? `Union_${unions.length + 1}`;
+          // `Shape | null` имени не несёт: узнаём объединение по составу, а не объявляем двойника.
+          const composition = nonNull.map(m => m.id).sort((a, b) => a - b).join();
+          const unionName = getSymbolName(unionTs) ?? unionByComposition.get(composition) ?? `Union_${unions.length + 1}`;
+          unionByComposition.set(composition, unionName);
           const unionId = unionName;
           const isExternalUnion = !isDeclaredInCurrentFile(unionTs);
           let decl = unionById.get(unionId);
@@ -2134,6 +2200,7 @@ function analyzeSingleModule(
         if (!d.type && init.type.kind === "array" && type.kind === "tuple") {
           type = init.type;
         }
+        if (!d.type && init.kind === "member" && init.narrowedRecordName) type = init.type;
         const tsSym = checker.getSymbolAtLocation(d.name);
         if (tsSym && maybeSymbols().has(tsSym.id)) type = nullableOf(type);
         const symbolId = declareSymbol(d.name.text, isConst ? "const" : "let", !isConst, type, d, tsSym);
@@ -2978,6 +3045,8 @@ function analyzeSingleModule(
         symId !== undefined
       ) {
         type = symbols[symId].type;
+      } else if (symId !== undefined && partOfUnion(tsType, unwrapNullable(symbols[symId].type))) {
+        type = unwrapNullable(symbols[symId].type);
       } else {
         type = resolveType(tsType, expr);
       }
@@ -4063,12 +4132,13 @@ function analyzeSingleModule(
           }
         }
       }
+      const narrowed = narrowedPath(expr);
       const type =
         baseType.kind === "settledResult" && property === "reason"
           ? ({ kind: "unknown" } as LogicType)
           : baseType.kind === "settledResult" && property === "value"
             ? baseType.value
-            : resolveType(checker.getTypeAtLocation(expr), expr);
+            : narrowed ?? resolveType(checker.getTypeAtLocation(expr), expr);
       const receiverKind = isStringType(baseType)
         ? "string"
         : baseType.kind === "array" ||
@@ -4080,7 +4150,8 @@ function analyzeSingleModule(
             baseType.kind === "error"
           ? baseType.kind
           : "record";
-      return { kind: "member", object, property, optional, receiverKind, type, span: spanOf(expr) };
+      return { kind: "member", object, property, optional, receiverKind,
+        ...(narrowed?.kind === "record" ? { narrowedRecordName: narrowed.name } : {}), type, span: spanOf(expr) };
     }
 
     if (ast.isElementAccessExpression(expr)) {

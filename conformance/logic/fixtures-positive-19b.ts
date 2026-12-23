@@ -438,4 +438,28 @@ const show = (r: Root): string => {
   holder["b"] ??= 5;
   return [names["a"] ?? "", names["b"] ?? "", String(before), String(counts["a"] ?? 0), String(holder["a"] ?? 0), String(holder["b"] ?? 0)].join(",");`,
     "xy,undefined!,2,1,4,5", 'import { int, type Int } from "@plasma-media/kiln";\n'),
+  body("narrow_path", `  const show = (h: Holder): string => {
+    const out: string[] = [h.shape.id];
+    if (h.shape.kind === "box") out.push(h.shape.items.join("") + h.shape.id);
+    if (h.deep.shape.kind === "none") out.push(h.deep.shape.why);
+    if (h.maybe !== null && h.maybe.kind === "box") out.push(String(h.maybe.items.length));
+    if (h.shape.kind === "box") {
+      const copy = h.shape;
+      const { items } = h.shape;
+      out.push(String(copy.items.length + items.length));
+    }
+    if (h.shape.kind !== "dot") out.push(h.shape.id + h.shape.kind);
+    switch (h.deep.shape.kind) {
+      case "box": out.push("B" + h.deep.shape.items.join("")); break;
+      case "none": out.push("N" + h.deep.shape.why); break;
+      default: out.push("D" + h.deep.shape.id);
+    }
+    return out.join(",");
+  };
+  const box: Shape = { kind: "box", id: "b", items: [1, 2] };
+  const none: Shape = { kind: "none", id: "n", why: "w" };
+  const dot: Shape = { kind: "dot", id: "d" };
+  const holders: Holder[] = [{ shape: box, deep: { shape: none }, maybe: box }, { shape: dot, deep: { shape: box }, maybe: null }];
+  return holders.map((h) => show(h)).join("|");`,
+    "b,12b,w,2,4,bbox,Nw|d,B12", "type Shape = { kind: \"box\"; id: string; items: number[] } | { kind: \"none\"; id: string; why: string } | { kind: \"dot\"; id: string };\ntype Holder = { shape: Shape; deep: { shape: Shape }; maybe: Shape | null };\n"),
 ];

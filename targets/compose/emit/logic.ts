@@ -1176,6 +1176,19 @@ export function emitKotlinModule(
     return `(${read} ?: Double.NaN)`;
   };
 
+  /** Поле объединения: в sealed-интерфейсе объявлен только дискриминант, остальное — по вариантам. */
+  function unionField(e: Extract<LogicExpr, { kind: "member" }>, obj: string): string | undefined {
+    const type = unwrap(e.object.type);
+    const union = type.kind === "union" ? unionById.get(type.id) : undefined;
+    if (!union || e.property === union.discriminant || e.optional || e.object.type.kind === "nullable") return undefined;
+    const holders = union.variants.filter(v => recordById.get(v.recordId)?.fields.some(f => f.name === e.property));
+    if (holders.length === 0) return undefined;
+    const value = `__variant${++tempCounter}`;
+    const branches = holders.map(v => `is ${ktIdent(v.recordName)} -> ${value}.${ktIdent(e.property)}`);
+    if (holders.length < union.variants.length) branches.push(`else -> error(${escapeString(`no field ${e.property}`)})`);
+    return `when (val ${value} = ${obj}) { ${branches.join("; ")} }`;
+  }
+
   function emitExpr(e: LogicExpr, ctx: EmitCtx): string {
     const code = emitExprCode(e, ctx);
     return options.fragments ? marked(code, e.span) : code;
@@ -1648,7 +1661,11 @@ export function emitKotlinModule(
         if (e.receiverKind === "array" && e.property === "length") return `${obj}${dot}size${dot}toDouble()`;
         if (e.receiverKind === "string" && e.property === "length") return `${obj}${dot}length${dot}toDouble()`;
         if ((e.receiverKind === "map" || e.receiverKind === "set") && e.property === "size") return `${obj}${dot}size${dot}toDouble()`;
-        return `${obj}${dot}${ktIdent(e.property)}`;
+        if (e.narrowedRecordName) {
+          const typeArgs = e.type.kind === "record" && e.type.typeArgs.length ? `<${e.type.typeArgs.map(a => emitType(a)).join(", ")}>` : "";
+          return `(${obj}${dot}${ktIdent(e.property)} as ${ktIdent(e.narrowedRecordName)}${typeArgs})`;
+        }
+        return unionField(e, obj) ?? `${obj}${dot}${ktIdent(e.property)}`;
       }
       case "index": {
         const obj = emitExpr(e.object, { ...ctx, directAwait: false });
