@@ -12,7 +12,7 @@ export { cascade, cssIrVersion, exitDurationMs, motion } from "./model.ts";
 export type { CssIr, CssModule, CssValue, Keyframes, MediaCondition } from "./model.ts";
 export { emitCss, emitCssWithMap } from "./emit.ts";
 export { inheritedProperties, isInherited } from "./inherit.ts";
-export { catalog } from "./spec.ts";
+export { catalog, catalogFile, dialect } from "./spec.ts";
 
 type CssCode = Extract<keyof typeof diagnostics, `KCSS${string}`>;
 export interface CssDiagnostic {

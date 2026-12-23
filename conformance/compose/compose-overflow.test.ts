@@ -20,7 +20,7 @@ function kotlin(tsx: string, css: string): string {
     cpSync(new URL("../../fixtures/basic/src/screens/", import.meta.url).pathname, join(inputs, "src/screens"),
       { recursive: true, filter: source => !/\.(tsx|css)$/.test(source) });
     writeFileSync(join(inputs, "src/screens/T.tsx"),
-      `import { Box, Scroll, Show, Text, VirtualList } from "@plasma-media/kiln";\nimport s from "./T.module.css";\n${tsx}`);
+      `import { Show, VirtualList } from "@plasma-media/kiln";\nimport s from "./T.module.css";\n${tsx}`);
     writeFileSync(join(inputs, "src/screens/T.module.css"), css);
     const out = join(root, "out");
     const { diagnostics, manifest } = build({ config: join(inputs, "ui.kiln.config.json"), target: "compose", out });
@@ -32,39 +32,39 @@ function kotlin(tsx: string, css: string): string {
   }
 }
 
-const css = `.page { flex-direction: column } .row { flex-direction: row; height: 100px }
-  .col { flex-direction: column } .sq { width: 50px; height: 50px; flex-shrink: 0 } .list { width: 100px }
-  .bounded { height: 80px } .grow { flex: 1 }`;
+const css = `.page { display: flex; flex-direction: column } .row { display: flex; flex-direction: row; height: 100px }
+  .col { display: flex; flex-direction: column } .sq { display: flex; width: 50px; height: 50px; flex-shrink: 0 } .list { display: flex; width: 100px }
+  .bounded { display: flex; height: 80px } .grow { display: flex; flex: 1 } .v { display: flex; overflow-y: auto }`;
 const count = (code: string, call: string) => code.split(call).length - 1;
 const lifted = (code: string) => count(code, "wrapContentHeight(");
 
 test("a content-sized column in a bounded parent lifts the bound before its paint", () => {
   const code = kotlin(`export function T() {
-    return <Box class={s.row}><Box class={[s.col]} id="c"><Box class={s.sq} /></Box></Box>;
+    return <div class={s.row}><div class={[s.col]} id="c"><div class={s.sq} /></div></div>;
   }`, `${css} .col { background-color: #000000 } .row { align-items: center } .sq { height: 150px }`);
   assert.match(code, /wrapContentHeight\(Alignment\.CenterVertically, unbounded = true\)\.background/);
 });
 
 test("content which is known to fit the parent keeps the plain column", () => {
   const code = kotlin(`export function T() {
-    return <Box class={s.row}><Box class={s.col}><Box class={s.sq} /><Box class={s.sq} /></Box></Box>;
+    return <div class={s.row}><div class={s.col}><div class={s.sq} /><div class={s.sq} /></div></div>;
   }`, css);
   assert.equal(lifted(code), 0, code);
 });
 
 test("no bound is lifted above a Scroll or a list without a height of its own", () => {
   for (const inner of [
-    `<Scroll><Box class={s.sq} /></Scroll>`,
-    `<Scroll class={s.grow}><Box class={s.sq} /></Scroll>`,
-    `<VirtualList class={s.list} items={props.items} keyed={(x: string) => x} itemSize={50}>{(x) => <Text>{x()}</Text>}</VirtualList>`,
-    `<Show when={props.items.length > 0}><Scroll><Box class={s.sq} /></Scroll></Show>`,
+    `<div class={s.v}><div class={s.sq} /></div>`,
+    `<div class={[s.grow, s.v]}><div class={s.sq} /></div>`,
+    `<VirtualList class={s.list} items={props.items} keyed={(x: string) => x} itemSize={50}>{(x) => <span>{x()}</span>}</VirtualList>`,
+    `<Show when={props.items.length > 0}><div class={s.v}><div class={s.sq} /></div></Show>`,
     `<Part items={props.items} />`,
   ]) {
     const code = kotlin(`function Part(props: { items: string[] }) {
-      return <Box class={s.col}><Scroll><Box class={s.sq} /></Scroll></Box>;
+      return <div class={s.col}><div class={s.v}><div class={s.sq} /></div></div>;
     }
     export function T(props: { items: string[] }) {
-      return <Box class={s.page}>${inner}<Box class={s.sq} /></Box>;
+      return <div class={s.page}>${inner}<div class={s.sq} /></div>;
     }`, css);
     assert.equal(lifted(code), 0, `${inner}\n${code}`);
   }
@@ -72,40 +72,40 @@ test("no bound is lifted above a Scroll or a list without a height of its own", 
 
 test("a Scroll with its own height and a horizontal list do not stop the lift", () => {
   for (const inner of [
-    `<Scroll class={s.bounded}><Box class={s.sq} /></Scroll>`,
-    `<VirtualList class={s.list} items={props.items} keyed={(x: string) => x} direction="horizontal" itemSize={50}>{(x) => <Text>{x()}</Text>}</VirtualList>`,
+    `<div class={[s.bounded, s.v]}><div class={s.sq} /></div>`,
+    `<VirtualList class={s.list} items={props.items} keyed={(x: string) => x} direction="horizontal" itemSize={50}>{(x) => <span>{x()}</span>}</VirtualList>`,
   ]) {
     const code = kotlin(`export function T(props: { items: string[] }) {
-      return <Box class={s.page}>${inner}<Box class={s.sq} /></Box>;
+      return <div class={s.page}>${inner}<div class={s.sq} /></div>;
     }`, css);
     assert.ok(lifted(code) > 0, `${inner}\n${code}`);
   }
 });
 
 test("a slot lifts the bound only when no caller puts a Scroll into it", () => {
-  const screen = (child: string) => kotlin(`function Card(props: { children?: JSX.Element }) {
-    return <Box class={s.col}>{props.children}</Box>;
+  const screen = (child: string) => kotlin(`function Card(props: { children?: import("@plasma-media/kiln").Element }) {
+    return <div class={s.col}>{props.children}</div>;
   }
   export function T() { return <Card>${child}</Card>; }`, css);
-  assert.ok(lifted(screen(`<Box class={s.sq} />`)) > 0);
-  assert.equal(lifted(screen(`<Scroll><Box class={s.sq} /></Scroll>`)), 0);
+  assert.ok(lifted(screen(`<div class={s.sq} />`)) > 0);
+  assert.equal(lifted(screen(`<div class={s.v}><div class={s.sq} /></div>`)), 0);
 });
 
 test("lists and scrolls are unbounded above their items, so nothing is lifted there", () => {
   const code = kotlin(`export function T() {
-    return <Box class={s.row}><Scroll class={s.bounded}><Box class={s.col}><Box class={s.sq} /></Box></Scroll></Box>;
+    return <div class={s.row}><div class={[s.bounded, s.v]}><div class={s.col}><div class={s.sq} /></div></div></div>;
   }`, `${css} .sq { height: 150px }`);
   assert.equal(lifted(code), 0, code);
 });
 
 test("flex-basis of a component root is applied by the caller, also in a parent without a container", () => {
-  const code = kotlin(`function Part() { return <Box class={s.part}><Box class={s.sq} /></Box>; }
+  const code = kotlin(`function Part() { return <div class={s.part}><div class={s.sq} /></div>; }
   export function T(props: { items: string[] }) {
-    return <Box class={s.page}>
-      <Box class={s.row}><Part /></Box>
+    return <div class={s.page}>
+      <div class={s.row}><Part /></div>
       <VirtualList class={s.bounded} direction="horizontal" items={props.items} keyed={(x: string) => x} itemSize={120}>{() => <Part />}</VirtualList>
-    </Box>;
-  }`, `${css} .part { flex: 0 0 120px; flex-direction: column }`);
+    </div>;
+  }`, `${css} .part { display: flex; flex: 0 0 120px; flex-direction: column }`);
   const component = code.slice(code.indexOf("fun Ui_Part("), code.indexOf("@Composable", code.indexOf("fun Ui_Part(")));
   assert.match(component, /KilnFlex|Column/);
   assert.doesNotMatch(component, /120\.0/);

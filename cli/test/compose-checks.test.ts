@@ -26,7 +26,7 @@ function prepare(context: TestContext) {
 
 function screen(body: string, withProps = false) {
   return [
-    `import { Box, Text } from "@plasma-media/kiln";`,
+    ``,
     `import styles from "./Home.module.css";`,
     withProps ? "export function Home(props: { label: string }) {" : "export function Home() {",
     `  return ${body};`,
@@ -46,17 +46,17 @@ function buildBoth(context: TestContext, css: string, body: string, withProps = 
 
 test("KILN-27: то, что запрещал штатный FlexBox, собирается для compose без диагностик", context => {
   const { compose, dom } = buildBoth(context, [
-    ".page { width: 240px; flex-direction: column; }",
-    ".row { width: 240px; }",
-    ".base { width: 240px; align-items: baseline; }",
+    ".page { display: flex; width: 240px; flex-direction: column; }",
+    ".row { display: flex; width: 240px; }",
+    ".base { display: flex; width: 240px; align-items: baseline; }",
     ".a { flex-grow: 1; flex-basis: 40px; max-width: 60px; }",
     ".b { flex-grow: 1; flex-basis: 40px; }",
     ".chip { overflow: hidden; }",
-    ".group { width: 80px; height: 40px; }",
+    ".group { display: flex; width: 80px; height: 40px; }",
     ".inner { width: 30px; height: 12px; }",
-  ].join("\n"), "<Box class={styles.page}><Box class={styles.row}><Box class={styles.a} /><Box class={styles.b} /></Box>" +
-    "<Box class={styles.row}><Text class={styles.chip}>{props.label}</Text></Box>" +
-    "<Box class={styles.base}><Box class={styles.group}><Box class={styles.inner} /></Box></Box></Box>", true);
+  ].join("\n"), "<div class={styles.page}><div class={styles.row}><div class={styles.a} /><div class={styles.b} /></div>" +
+    "<div class={styles.row}><span class={styles.chip}>{props.label}</span></div>" +
+    "<div class={styles.base}><div class={styles.group}><div class={styles.inner} /></div></div></div>", true);
   assert.deepEqual(compose.diagnostics, []);
   assert.deepEqual(dom.diagnostics, []);
   assert.ok(compose.manifest);
@@ -66,7 +66,7 @@ test("KCSS0017: отрицательный z-index за фоном родите�
   const { compose, dom } = buildBoth(context, [
     ".root { position: relative; width: 200px; height: 100px; background-color: #14141d; }",
     ".under { position: absolute; left: 0; top: 0; width: 40px; height: 40px; z-index: -1; }",
-  ].join("\n"), "<Box class={styles.root}><Box class={styles.under} /></Box>");
+  ].join("\n"), "<div class={styles.root}><div class={styles.under} /></div>");
   const bad = compose.diagnostics.filter(d => d.code === "KCSS0017");
   assert.equal(bad.length, 1);
   assert.equal(bad[0].level, "error");
@@ -80,11 +80,11 @@ test("KCSS0018: переход между несравнимыми списка�
     // `s.on` ссылаем только когда класс есть в css — иначе KCSS0013 оборвёт сборку.
     const binding = /\.on\s*\{/.test(css) ? `class={[s.box, { [s.on]: on() }]}` : "class={s.box}";
     writeFileSync(p.source, [
-      'import { Box, createSignal } from "@plasma-media/kiln";',
+      'import { createSignal } from "@plasma-media/kiln";',
       'import s from "./Home.module.css";',
       "export function Home() {",
       "  const [on] = createSignal(false);",
-      `  return <Box ${binding} />;`,
+      `  return <div ${binding} />;`,
       "}",
       "",
     ].join("\n"));

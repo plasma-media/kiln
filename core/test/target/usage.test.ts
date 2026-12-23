@@ -55,7 +55,7 @@ function analyzeScreens(context: TestContext, root: string, screens: Record<stri
   }
   const result = analyze(configPath);
   // KI18N0008 («литеральный текст в разметке») не зависит от настройки переводов
-  // и срабатывает на зонде ревью (`<Text>x</Text>`); он не мешает проверке возможностей.
+  // и срабатывает на зонде ревью (`<span>x</span>`); он не мешает проверке возможностей.
   const errors = result.diagnostics.filter(d => d.level === "error" && d.code !== "KI18N0008");
   assert.deepEqual(errors, [], `ошибки разбора партии: ${JSON.stringify(errors)}`);
   const input: TargetInput = {
@@ -69,14 +69,14 @@ function analyzeScreens(context: TestContext, root: string, screens: Record<stri
 
 // Зонд ревью (KILN-18-R1): все использования в одном экране.
 const probeSource = [
-  'import { Text, Box, Button, useNavigate as nav, useGoBack, logFrame } from "@plasma-media/kiln";',
+  'import { useNavigate as nav, useGoBack, logFrame } from "@plasma-media/kiln";',
   "export function Home() {",
   "  const go = nav();",
   "  const back = useGoBack();",
-  "  return <Box><Button onClick={() => {",
+  "  return <div><button onClick={() => {",
   '    logFrame("a", "b"); back();',
   "    setTimeout(() => {}, 5);",
-  '  }}><Text>x</Text></Button></Box>;',
+  '  }}><span>x</span></button></div>;',
   "}",
   "",
 ].join("\n");
@@ -84,21 +84,21 @@ const probeSource = [
 // Оставшиеся возможности каталога — по одному экрану на возможность.
 const batch1: Record<string, string> = {
   "000-probe.tsx": probeSource,
-  "010-input.tsx": ['import { Input } from "@plasma-media/kiln";', "export function InputScreen() {", '  const v = "";', "  return <Input value={v} />;", "}", ""].join("\n"),
-  "020-scroll.tsx": ['import { Scroll } from "@plasma-media/kiln";', "export function ScrollScreen() {", '  return <Scroll direction="vertical" />;', "}", ""].join("\n"),
-  "030-overlay.tsx": ['import { Overlay } from "@plasma-media/kiln";', "export function OverlayScreen() {", "  return <Overlay modal={false} />;", "}", ""].join("\n"),
-  "040-switch.tsx": ['import { Box, Match, Switch } from "@plasma-media/kiln";', "export function SwitchScreen() {", "  const ok = true;", "  return <Switch><Match when={ok}><Box /></Match></Switch>;", "}", ""].join("\n"),
-  "050-for.tsx": ['import { Box, For } from "@plasma-media/kiln";', "export function ForScreen() {", '  return <For each={["a", "b"]} keyed={false}>{(item) => <Box />}</For>;', "}", ""].join("\n"),
-  "060-loading.tsx": ['import { Box, Loading } from "@plasma-media/kiln";', "export function LoadingScreen() {", "  const ok = true;", "  return <Loading when={ok} fallback={<Box />} />;", "}", ""].join("\n"),
-  "070-errored.tsx": ['import { Box, Errored } from "@plasma-media/kiln";', "export function ErroredScreen() {", '  const err = "ошибка";', "  return <Errored error={err} fallback={<Box />} />;", "}", ""].join("\n"),
-  "080-query.tsx": ['import { Box, useQuery } from "@plasma-media/kiln";', "export function QueryScreen() {", '  const data = useQuery({ queryKey: ["k"], queryFn: async () => "x" });', "  return <Box />;", "}", ""].join("\n"),
-  "090-infinite.tsx": ['import { Box, useInfiniteQuery } from "@plasma-media/kiln";', "export function InfiniteScreen() {", "  const data = useInfiniteQuery<number, number>({", '    queryKey: ["k"],', "    initialPageParam: 1,", "    queryFn: async (page: number) => page,", "    getNextPageParam: (last: number) => last + 1,", "  });", "  return <Box />;", "}", ""].join("\n"),
-  "100-back.tsx": ['import { Box, useBackHandler } from "@plasma-media/kiln";', "export function BackScreen() {", "  useBackHandler(() => false);", "  return <Box />;", "}", ""].join("\n"),
-  "110-params.tsx": ['import { Box, useRouteParams } from "@plasma-media/kiln";', "export function ParamsScreen() {", "  const params = useRouteParams();", "  return <Box />;", "}", ""].join("\n"),
-  "120-context.tsx": ['import { Box, useRouteContext } from "@plasma-media/kiln";', "export function ContextScreen() {", "  const ctx = useRouteContext();", "  return <Box />;", "}", ""].join("\n"),
-  "130-focus.tsx": ['import { Box, FocusGroup } from "@plasma-media/kiln";', "export function FocusScreen() {", "  return <FocusGroup><Box /></FocusGroup>;", "}", ""].join("\n"),
-  "150-shared.tsx": ['import { Box, createContext, useContext, useQueryClient } from "@plasma-media/kiln";', 'const Theme = createContext<string>("light");', "export function SharedScreen() {", "  const theme = useContext(Theme);", "  const client = useQueryClient();", '  return <Theme value="dark"><Box id={theme} /></Theme>;', "}", ""].join("\n"),
-  "140-platform.tsx": ['import { Box, setTvMode, usePlatform, useTvMode, useWindowClass } from "@plasma-media/kiln";', "export function PlatformScreen() {", "  const platform = usePlatform();", "  const tv = useTvMode();", "  const size = useWindowClass();", "  setTvMode(null);", "  return <Box id={platform === \"web\" || size() === \"compact\" || tv() ? \"a\" : \"b\"} />;", "}", ""].join("\n"),
+  "010-input.tsx": ['', "export function InputScreen() {", '  const v = "";', "  return <input value={v} />;", "}", ""].join("\n"),
+  "020-scroll.tsx": ['import s from "./scroll.module.css";', "export function ScrollScreen() {", '  return <div class={s.s} />;', "}", ""].join("\n"),
+  "030-overlay.tsx": ['', "export function OverlayScreen() {", "  return <dialog />;", "}", ""].join("\n"),
+  "040-switch.tsx": ['import { Match, Switch } from "@plasma-media/kiln";', "export function SwitchScreen() {", "  const ok = true;", "  return <Switch><Match when={ok}><div /></Match></Switch>;", "}", ""].join("\n"),
+  "050-for.tsx": ['import { For } from "@plasma-media/kiln";', "export function ForScreen() {", '  return <For each={["a", "b"]} keyed={false}>{(item) => <div />}</For>;', "}", ""].join("\n"),
+  "060-loading.tsx": ['import { Loading } from "@plasma-media/kiln";', "export function LoadingScreen() {", "  const ok = true;", "  return <Loading when={ok} fallback={<div />} />;", "}", ""].join("\n"),
+  "070-errored.tsx": ['import { Errored } from "@plasma-media/kiln";', "export function ErroredScreen() {", '  const err = "ошибка";', "  return <Errored error={err} fallback={<div />} />;", "}", ""].join("\n"),
+  "080-query.tsx": ['import { useQuery } from "@plasma-media/kiln";', "export function QueryScreen() {", '  const data = useQuery({ queryKey: ["k"], queryFn: async () => "x" });', "  return <div />;", "}", ""].join("\n"),
+  "090-infinite.tsx": ['import { useInfiniteQuery } from "@plasma-media/kiln";', "export function InfiniteScreen() {", "  const data = useInfiniteQuery<number, number>({", '    queryKey: ["k"],', "    initialPageParam: 1,", "    queryFn: async (page: number) => page,", "    getNextPageParam: (last: number) => last + 1,", "  });", "  return <div />;", "}", ""].join("\n"),
+  "100-back.tsx": ['import { useBackHandler } from "@plasma-media/kiln";', "export function BackScreen() {", "  useBackHandler(() => false);", "  return <div />;", "}", ""].join("\n"),
+  "110-params.tsx": ['import { useRouteParams } from "@plasma-media/kiln";', "export function ParamsScreen() {", "  const params = useRouteParams();", "  return <div />;", "}", ""].join("\n"),
+  "120-context.tsx": ['import { useRouteContext } from "@plasma-media/kiln";', "export function ContextScreen() {", "  const ctx = useRouteContext();", "  return <div />;", "}", ""].join("\n"),
+  "130-focus.tsx": ['import { FocusGroup } from "@plasma-media/kiln";', "export function FocusScreen() {", "  return <FocusGroup><div /></FocusGroup>;", "}", ""].join("\n"),
+  "150-shared.tsx": ['import { createContext, useContext, useQueryClient } from "@plasma-media/kiln";', 'const Theme = createContext<string>("light");', "export function SharedScreen() {", "  const theme = useContext(Theme);", "  const client = useQueryClient();", '  return <Theme value="dark"><div id={theme} /></Theme>;', "}", ""].join("\n"),
+  "140-platform.tsx": ['import { setTvMode, usePlatform, useTvMode, useWindowClass } from "@plasma-media/kiln";', "export function PlatformScreen() {", "  const platform = usePlatform();", "  const tv = useTvMode();", "  const size = useWindowClass();", "  setTvMode(null);", "  return <div id={platform === \"web\" || size() === \"compact\" || tv() ? \"a\" : \"b\"} />;", "}", ""].join("\n"),
 };
 
 const routeSource = [
@@ -110,12 +110,12 @@ const routeSource = [
 
 // Обязательные случаи второй партии (отдельный разбор: возможности зонда заняты;
 // конфиг с переводами — экраны без литерального текста в разметке).
-const effectSource = ['import { Box, createEffect } from "@plasma-media/kiln";', "export function EffectScreen() {", "  createEffect(() => { setTimeout(() => {}, 5); }, () => {});", "  return <Box />;", "}", ""].join("\n");
-const nestedSource = ['import { Button, logFrame } from "@plasma-media/kiln";', "export function NestedScreen() {", '  return <Button onClick={() => { const inner = () => logFrame("a", "b"); inner(); }} />;', "}", ""].join("\n");
-const translationSource = ['import { Box, useTranslation } from "@plasma-media/kiln";', "export function TranslationScreen() {", '  const { t } = useTranslation("common");', '  return <Box>{t("home")}</Box>;', "}", ""].join("\n");
-const virtualSource = ['import { Button, VirtualList } from "@plasma-media/kiln";', "export function VirtualScreen() {", '  return <VirtualList items={["a", "b"]} keyed={(item) => item}>{(item) => <Button />}</VirtualList>;', "}", ""].join("\n");
-const showSource = ['import { Box, Image, Show } from "@plasma-media/kiln";', "export function ShowScreen() {", "  const ok = true;", '  const src = "poster.png";', "  return <Show when={ok} fallback={<Image src={src} />}><Box /></Show>;", "}", ""].join("\n");
-const ternarySource = ['import { Box, Button, logFrame } from "@plasma-media/kiln";', "export function TernaryScreen() {", "  const ok = true;", '  return <Button onClick={() => ok ? logFrame("a", "b") : logFrame("c", "d")} />;', "}", ""].join("\n");
+const effectSource = ['import { createEffect } from "@plasma-media/kiln";', "export function EffectScreen() {", "  createEffect(() => { setTimeout(() => {}, 5); }, () => {});", "  return <div />;", "}", ""].join("\n");
+const nestedSource = ['import { logFrame } from "@plasma-media/kiln";', "export function NestedScreen() {", '  return <button onClick={() => { const inner = () => logFrame("a", "b"); inner(); }} />;', "}", ""].join("\n");
+const translationSource = ['import { useTranslation } from "@plasma-media/kiln";', "export function TranslationScreen() {", '  const { t } = useTranslation("common");', '  return <div>{t("home")}</div>;', "}", ""].join("\n");
+const virtualSource = ['import { VirtualList } from "@plasma-media/kiln";', "export function VirtualScreen() {", '  return <VirtualList items={["a", "b"]} keyed={(item) => item}>{(item) => <button />}</VirtualList>;', "}", ""].join("\n");
+const showSource = ['import { Show } from "@plasma-media/kiln";', "export function ShowScreen() {", "  const ok = true;", '  const src = "poster.png";', "  return <Show when={ok} fallback={<img src={src} />}><div /></Show>;", "}", ""].join("\n");
+const ternarySource = ['import { logFrame } from "@plasma-media/kiln";', "export function TernaryScreen() {", "  const ok = true;", '  return <button onClick={() => ok ? logFrame("a", "b") : logFrame("c", "d")} />;', "}", ""].join("\n");
 const batch2: Record<string, string> = {
   "200-effect.tsx": effectSource,
   "210-nested.tsx": nestedSource,
@@ -130,9 +130,9 @@ test("зонд ревью: все использования одного экр
   const { usage } = analyzeScreens(context, root, { "000-probe.tsx": probeSource }, { "src/routes/index.ts": routeSource }, { translations: undefined });
   assertSite(usage, "useNavigate", probeSource, "nav()");
   assertSite(usage, "useGoBack", probeSource, "useGoBack()");
-  assertSite(usage, "Box", probeSource, "<Box");
-  assertSite(usage, "Button", probeSource, "<Button");
-  assertSite(usage, "Text", probeSource, "<Text");
+  assertSite(usage, "Box", probeSource, "<div");
+  assertSite(usage, "Button", probeSource, "<button");
+  assertSite(usage, "Text", probeSource, "<span");
   assertSite(usage, "logFrame", probeSource, "logFrame(");
   assertSite(usage, "timers", probeSource, "setTimeout(");
   assertSite(usage, "routes", routeSource, 'createFileRoute("/")');
@@ -140,10 +140,10 @@ test("зонд ревью: все использования одного экр
 
 test("все возможности каталога найдены через analyze с точными позициями", context => {
   const root = project(context);
-  const first = analyzeScreens(context, root, batch1, { "src/routes/index.ts": routeSource }, { translations: undefined });
-  assertSite(first.usage, "Input", batch1["010-input.tsx"], "<Input");
-  assertSite(first.usage, "Scroll", batch1["020-scroll.tsx"], "<Scroll");
-  assertSite(first.usage, "Overlay", batch1["030-overlay.tsx"], "<Overlay");
+  const first = analyzeScreens(context, root, batch1, { "src/routes/index.ts": routeSource, "src/screens/scroll.module.css": ".s { overflow-y: auto }" }, { translations: undefined });
+  assertSite(first.usage, "Input", batch1["010-input.tsx"], "<input");
+  assertSite(first.usage, "Scroll", batch1["020-scroll.tsx"], "<div");
+  assertSite(first.usage, "Overlay", batch1["030-overlay.tsx"], "<dialog");
   assertSite(first.usage, "Switch", batch1["040-switch.tsx"], "<Switch");
   assertSite(first.usage, "Match", batch1["040-switch.tsx"], "<Match");
   assertSite(first.usage, "For", batch1["050-for.tsx"], "<For");
@@ -169,7 +169,7 @@ test("все возможности каталога найдены через a
   assertSite(second.usage, "useTranslation", batch2["220-translation.tsx"], "useTranslation(");
   assertSite(second.usage, "virtualList", batch2["230-virtual.tsx"], "<VirtualList");
   assertSite(second.usage, "Show", batch2["240-show.tsx"], "<Show");
-  assertSite(second.usage, "Image", batch2["240-show.tsx"], "<Image");
+  assertSite(second.usage, "Image", batch2["240-show.tsx"], "<img");
   const trSource = second.sources["locale/ru.json"];
   assert.ok(trSource, "исходник перевода не передан");
   assertSite(second.usage, "translations", trSource, '"home"');
@@ -184,7 +184,7 @@ test("обязательные случаи: вложенная стрелочн
   clearScreens(root);
   const virtualOnly = analyzeScreens(context, root, { "230-virtual.tsx": virtualSource });
   assertSite(virtualOnly.usage, "virtualList", virtualSource, "<VirtualList");
-  assertSite(virtualOnly.usage, "Button", virtualSource, "<Button");
+  assertSite(virtualOnly.usage, "Button", virtualSource, "<button");
   // Остальные случаи одной партией: возможность фиксируется в первом экране по порядку.
   clearScreens(root);
   const rest: Record<string, string> = {};
@@ -194,7 +194,7 @@ test("обязательные случаи: вложенная стрелочн
   assertSite(usage, "logFrame", nestedSource, "logFrame(");
   assertSite(usage, "useTranslation", translationSource, "useTranslation(");
   assertSite(usage, "Show", showSource, "<Show");
-  assertSite(usage, "Image", showSource, "<Image");
+  assertSite(usage, "Image", showSource, "<img");
   // Тернарный JSX внутри onClick — отдельный разбор: logFrame больше нигде не встречается.
   clearScreens(root);
   const single = analyzeScreens(context, root, { "250-ternary.tsx": ternarySource });

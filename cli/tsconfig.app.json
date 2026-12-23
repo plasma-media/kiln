@@ -1,0 +1,12 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "preserve",
+    "jsxImportSource": "@plasma-media/kiln",
+    "strict": true,
+    "noEmit": true,
+    "types": ["@plasma-media/kiln/prelude"]
+  }
+}

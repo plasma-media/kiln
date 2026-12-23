@@ -1,4 +1,5 @@
-import { Button, Show, Text, createSignal, useQuery } from "@plasma-media/kiln";
+import styles from "./Hooks.module.css";
+import { Show, createSignal, useQuery } from "@plasma-media/kiln";
 import { useToggle } from "../../shared/toggle";
 import { titleOptions, useCounter, useDoubled, useHeading, useLatest, useOwned, usePages, usePulse, useStep, useTitle } from "../state/counter";
 import { count } from "../state/log";
@@ -11,7 +12,7 @@ function useLabel(prefix: string) {
 function Ticker(props: { name: string }) {
   const ticks = useOwned(props.name);
   usePulse(`${props.name} pulse`);
-  return <Text id={`${props.name}-ticks`}>{`${ticks()}`}</Text>;
+  return <span id={`${props.name}-ticks`}>{`${ticks()}`}</span>;
 }
 
 export default function Hooks() {
@@ -27,22 +28,22 @@ export default function Hooks() {
   const [step, setStep, bump] = useStep(2);
   const { heading, kind } = useHeading();
   const [seen, setSeen] = createSignal(0);
-  return <Box>
-    <Text id="first">{`${first.count()}`}</Text>
-    <Text id="second">{`${second.count()}`}</Text>
-    <Text id="chain">{`${chain.count()} ${chain.doubled()}`}</Text>
-    <Text id="label">{label.value()}</Text>
-    <Text id="title">{`${title().data ?? ""} ${direct().data ?? ""}`}</Text>
-    <Text id="pages">{pages().pages.join(", ")}</Text>
-    <Button id="more" onClick={() => pages().fetchNextPage()} />
-    <Text id="picked">{`${picked()} ${step()}`}</Text>
-    <Button id="pick" onClick={() => { pick(); bump(); }} />
-    <Button id="set-step" onClick={() => setStep(value => value * 10)} />
-    <Text id="heading">{`${heading()} ${kind()}`}</Text>
-    <Text id="loads">{`${seen()}`}</Text>
-    <Button id="add" onClick={() => { first.add(); chain.add(); label.setValue("changed"); setSeen(count("load ")); }} />
-    <Button id="toggle" onClick={() => toggle()} />
+  return <div class={styles.row}>
+    <span id="first">{`${first.count()}`}</span>
+    <span id="second">{`${second.count()}`}</span>
+    <span id="chain">{`${chain.count()} ${chain.doubled()}`}</span>
+    <span id="label">{label.value()}</span>
+    <span id="title">{`${title().data ?? ""} ${direct().data ?? ""}`}</span>
+    <span id="pages">{pages().pages.join(", ")}</span>
+    <button id="more" onClick={() => pages().fetchNextPage()} />
+    <span id="picked">{`${picked()} ${step()}`}</span>
+    <button id="pick" onClick={() => { pick(); bump(); }} />
+    <button id="set-step" onClick={() => setStep(value => value * 10)} />
+    <span id="heading">{`${heading()} ${kind()}`}</span>
+    <span id="loads">{`${seen()}`}</span>
+    <button id="add" onClick={() => { first.add(); chain.add(); label.setValue("changed"); setSeen(count("load ")); }} />
+    <button id="toggle" onClick={() => toggle()} />
     <Show when={on()}><Ticker name="a" /></Show>
     <Show when={on()}><Ticker name="b" /></Show>
-  </Box>;
+  </div>;
 }

@@ -41,7 +41,7 @@ const rootParent: ParentLayoutContext = {
 };
 
 test("symbolic Rule A/B/C picks KilnFlex for auto-width Row in bounded parent with two long texts", () => {
-  const rowStyle = resolveDeclarations({ "flex-direction": "row", "align-items": "start", "column-gap": "12px" }, "Box");
+  const rowStyle = resolveDeclarations({ display: "flex", "flex-direction": "row", "align-items": "start", "column-gap": "12px" }, "Box");
   const textStyle = resolveDeclarations({ display: "block" }, "Text"); // default flex-shrink: 1
   const decision = pickStockContainer(
     [rowStyle],
@@ -58,7 +58,7 @@ test("symbolic Rule A/B/C picks KilnFlex for auto-width Row in bounded parent wi
 });
 
 test("symbolic Rule A/B/C picks Column for auto-height unbounded Column with no growing children", () => {
-  const colStyle = resolveDeclarations({ "flex-direction": "column", "row-gap": "8px", width: "408px" }, "Box");
+  const colStyle = resolveDeclarations({ display: "flex", "flex-direction": "column", "row-gap": "8px", width: "408px" }, "Box");
   const textStyle = resolveDeclarations({ display: "block" }, "Text");
   const decision = pickStockContainer(
     [colStyle],
@@ -77,23 +77,23 @@ test("symbolic Rule A/B/C picks Column for auto-height unbounded Column with no 
 test("symbolic Rule A/B/C emits same component cleanly under both Row and KilnFlex parents", context => {
   const { inputs, config, out } = prepare(context);
   writeFileSync(join(inputs, "src/screens/Home.module.css"), [
-    ".page { width: 320px; flex-direction: column; row-gap: 12px; }",
-    ".stockRow { width: 320px; flex-direction: row; column-gap: 8px; }",
-    ".wrapRow { width: 320px; flex-direction: row; flex-wrap: wrap; column-gap: 8px; }",
-    ".chip { width: 80px; height: 28px; flex-shrink: 0; background-color: #222233; }",
+    ".page { display: flex; width: 320px; flex-direction: column; row-gap: 12px; }",
+    ".stockRow { display: flex; width: 320px; flex-direction: row; column-gap: 8px; }",
+    ".wrapRow { display: flex; width: 320px; flex-direction: row; flex-wrap: wrap; column-gap: 8px; }",
+    ".chip { display: flex; width: 80px; height: 28px; flex-shrink: 0; background-color: #222233; }",
   ].join("\n"));
   writeFileSync(join(inputs, "src/screens/Home.tsx"), [
-    'import { Box, Text } from "@plasma-media/kiln";',
+    '',
     'import styles from "./Home.module.css";',
     "function Chip(props: { text: string }) {",
-    "  return <Box class={styles.chip}><Text>{props.text}</Text></Box>;",
+    "  return <div class={styles.chip}><span>{props.text}</span></div>;",
     "}",
     "export function Home(props: { label: string }) {",
     "  return (",
-    "    <Box class={styles.page}>",
-    "      <Box class={styles.stockRow}><Chip text={props.label} /><Chip text={props.label} /></Box>",
-    "      <Box class={styles.wrapRow}><Chip text={props.label} /><Chip text={props.label} /></Box>",
-    "    </Box>",
+    "    <div class={styles.page}>",
+    "      <div class={styles.stockRow}><Chip text={props.label} /><Chip text={props.label} /></div>",
+    "      <div class={styles.wrapRow}><Chip text={props.label} /><Chip text={props.label} /></div>",
+    "    </div>",
     "  );",
     "}",
   ].join("\n"));
@@ -114,14 +114,14 @@ test("symbolic Rule A/B/C emits same component cleanly under both Row and KilnFl
 test("KILN-17-4: -webkit-line-clamp text emits maxLines with TextOverflow.Ellipsis", context => {
   const { inputs, config, out } = prepare(context);
   writeFileSync(join(inputs, "src/screens/Home.module.css"), [
-    ".page { width: 320px; flex-direction: column; }",
+    ".page { display: flex; width: 320px; flex-direction: column; }",
     ".clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }",
   ].join("\n"));
   writeFileSync(join(inputs, "src/screens/Home.tsx"), [
-    'import { Box, Text } from "@plasma-media/kiln";',
+    '',
     'import styles from "./Home.module.css";',
     "export function Home(props: { label: string }) {",
-    "  return <Box class={styles.page}><Text class={styles.clamped}>{props.label}</Text></Box>;",
+    "  return <div class={styles.page}><span class={styles.clamped}>{props.label}</span></div>;",
     "}",
   ].join("\n"));
   const res = build({ config, target: "compose", out });
@@ -132,7 +132,7 @@ test("KILN-17-4: -webkit-line-clamp text emits maxLines with TextOverflow.Ellips
 
   // Plain `overflow: hidden` stays clipped without ellipsis.
   writeFileSync(join(inputs, "src/screens/Home.module.css"), [
-    ".page { width: 320px; flex-direction: column; }",
+    ".page { display: flex; width: 320px; flex-direction: column; }",
     ".clamped { overflow: hidden; }",
   ].join("\n"));
   const res2 = build({ config, target: "compose", out: join(inputs, "out-plain") });

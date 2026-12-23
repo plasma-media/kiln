@@ -1,4 +1,3 @@
-import { Text } from "@plasma-media/kiln";
 
 export const BASE_SCORE = 10;
 
@@ -12,5 +11,5 @@ export function doubleValue(value: number): number {
 
 export function HelpersPanel(props: { value: number }) {
   const score = computeScore(props.value);
-  return <Text>{String(score)}</Text>;
+  return <span>{String(score)}</span>;
 }

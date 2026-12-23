@@ -36,7 +36,7 @@ test("dev rebuilds, reports errors, recovers, renames and removes screens", { ti
     const previous = readFileSync(manifest, "utf8");
     const previousIr = readFileSync(resolve(root, "out/ir.json"), "utf8");
     let event = waitFor("error");
-    writeFileSync(source, 'export function Home() { const invalid: string = 123; return <Box />; }\n');
+    writeFileSync(source, 'export function Home() { const invalid: string = 123; return <div />; }\n');
     const error = await event;
     assert.match(error.err.message, /screens\/Home\.tsx:\d+:\d+: error KFR0001/);
     assert.equal(readFileSync(manifest, "utf8"), previous);

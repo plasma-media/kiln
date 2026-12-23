@@ -4,7 +4,8 @@ import { fileURLToPath } from "node:url";
 import { API, DiagnosticCategory, SymbolFlags, TypeFlags, type Type as TsType, type Diagnostic as TsDiagnostic, type Symbol as TsSymbol } from "tsrs/sync";
 import * as ast from "tsrs/ast";
 import { serverFS } from "tsrs/fs";
-import { compareText, irVersion, outputName, primitives } from "../ir/index.ts";
+import { compareText, deprecatedImports, htmlTags, irVersion, outputName, primitives, removedPrimitives } from "../ir/index.ts";
+import { resolveElements } from "./elements.ts";
 import type { Component, JsxNode, Module, ProjectIr, Span } from "../ir/index.ts";
 import { cascade, compileCss, cssDiagnostic, defaultTheme, motion, readTheme } from "../style/index.ts";
 import type { CssDiagnostic, CssInput, CssIr, CssModule, MediaCondition } from "../style/index.ts";
@@ -249,14 +250,6 @@ export function incompatibleTransitions(views: UiModule[], css: CssIr) {
   return found;
 }
 
-const DEPRECATED_KILN_IMPORTS = new Set([
-  "@plasma-media/kiln-primitives",
-  "@plasma-media/kiln-primitives/prelude",
-  "@kiln/logic",
-  "@plasma-media/kiln-runtime-web",
-  "@plasma-media/kiln-runtime-web/logic",
-]);
-
 export interface Diagnostic {
   code: "KFR0001" | "KFR0002" | "KFR0003" | "KFR0004" | "KFR0005" | "KFR0006" | "KFR0007" | "KFR0008" | "KTGT0001" | CssDiagnostic["code"] | TranslationCode | RouteCode | LogicDiagnostic["code"] | UiDiagnosticCode;
   level: "error" | "warning";
@@ -348,6 +341,7 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
   const canonical = canonicalPaths(sourceRoot);
   const fileName = (file: string) => relativePath(sourceRoot, canonical(file));
   const cssInputs = new Map<string, CssInput>();
+  const uiSources = new Map<string, string>();
   const cssReferences: {
     module: string; name: string; attribute: JsxNode["attributes"][number]; span: Span; source: string;
   }[] = [];
@@ -670,12 +664,14 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
           const symbol = tag && checker.getSymbolAtLocation(tag.tagName);
           const name = tag?.tagName.getText(source) ?? "";
           const canonicalName = symbol ? unalias(symbol).name : name;
-          const primitive = primitives.find(candidate => candidate === canonicalName);
+          const intrinsic = tag && ast.isIdentifier(tag.tagName) && /^[a-z]/.test(name) ? name : undefined;
+          const primitive = intrinsic ? htmlTags[intrinsic] ?? "Box" : primitives.find(candidate => candidate === canonicalName);
           // Провайдер контекста раскладки не создаёт: для проверок CSS это фрагмент.
           const provides = Boolean(tag && symbol && hooks.contexts.has(unalias(symbol).id));
           const entry: JsxNode = {
             kind: tag && !provides ? primitive ? "primitive" : "component" : "fragment",
             name: primitive ?? name,
+            ...(intrinsic ? { tag: intrinsic } : {}),
             span: span(node),
             attributes: tag?.attributes.properties.map(attribute => ast.isJsxAttribute(attribute)
               ? { name: attribute.name.getText(source), value: attribute.initializer?.getText(source) ?? null, span: span(attribute) }
@@ -780,7 +776,7 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
               }
               return;
             }
-            if (DEPRECATED_KILN_IMPORTS.has(reference)) {
+            if (deprecatedImports.has(reference)) {
               const { line, character } = source.getLineAndCharacterOfPosition(specifier.getStart(source));
               diagnostics.push({
                 code: "KFR0006", level: "error", file: module.file, line: line + 1, column: character + 1,
@@ -788,9 +784,23 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
                 span: span(specifier),
               });
             }
+            if (reference === "@plasma-media/kiln" && ast.isImportDeclaration(node)) {
+              const bindings = node.importClause?.namedBindings;
+              for (const element of bindings && ast.isNamedImports(bindings) ? bindings.elements : []) {
+                const imported = element.propertyName ?? element.name;
+                const replacement = removedPrimitives[imported.getText(source)];
+                if (!replacement) continue;
+                const { line, character } = source.getLineAndCharacterOfPosition(imported.getStart(source));
+                diagnostics.push({
+                  code: "KFR0006", level: "error", file: module.file, line: line + 1, column: character + 1,
+                  message: `${imported.getText(source)} is gone from "@plasma-media/kiln": write ${replacement}.`,
+                  span: span(imported),
+                });
+              }
+            }
             const resolved = program.getResolvedModuleFromModuleSpecifier(specifier, file);
             module.imports.push({ specifier: reference, file: resolved &&
-              reference !== "@plasma-media/kiln" && !DEPRECATED_KILN_IMPORTS.has(reference) ? fileName(resolved.resolvedFileName) : null });
+              reference !== "@plasma-media/kiln" && !deprecatedImports.has(reference) ? fileName(resolved.resolvedFileName) : null });
           } else if (ast.isFunctionDeclaration(node)) {
             addComponent(node.name, node, node.modifiers?.some(m => m.kind === ast.SyntaxKind.DefaultKeyword));
           } else if (ast.isExportAssignment(node) && !node.isExportEquals) {
@@ -822,6 +832,7 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
           if (terms.every(ast.isPropertyAccessExpression)) staticClasses.set(attribute, terms.length);
         }
         if (file.endsWith(".tsx") && !file.endsWith(".d.ts")) {
+          uiSources.set(module.file, source.getFullText());
           const view = uiDeclarations.length ? lowerUi(program, checker, { file: module.file, absoluteFile: file, source },
             fileName, uiDeclarations, cssBindings, diagnostics, typeFiles, config.contractsPackage, hooks) : undefined;
           if (view) (result.ui ??= []).push(view);
@@ -892,7 +903,7 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
         const source = applicationFiles.get(file)!;
         for (const { specifier, names } of valueReferences(source)) {
           const reference = specifier.text;
-          if (reference === "@plasma-media/kiln" || DEPRECATED_KILN_IMPORTS.has(reference)) continue;
+          if (reference === "@plasma-media/kiln" || deprecatedImports.has(reference)) continue;
           // Относительный и псевдонимный `*.module.css` разобраны выше.
           if (cssPath(reference, file) !== undefined) continue;
           const resolved = program.getResolvedModuleFromModuleSpecifier(specifier, file);
@@ -982,6 +993,12 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
     const ruleEntries = compiled.ir.modules.flatMap(module => module.rules.map(rule => ({ file: module.file, rule })));
     const matching = (classes: string[]) =>
       ruleEntries.filter(({ rule }) => rule.selectors.some(selector => classes.includes(selector.scoped)));
+    resolveElements(result.ui ?? [], compiled.ir, (code, reason, file, value) =>
+      diagnostics.push(cssDiagnostic(code, { reason }, file,
+        cssInputs.get(file)?.source ?? result.sources?.[file] ?? uiSources.get(file)!, value.span)),
+      (file, start) => {
+        for (const entry of jsxNodes) if (entry.span.file === file && entry.span.start === start) entry.name = "Scroll";
+      });
     const isBlock = (css: string | undefined) => css === "block" || css === "inline-block";
     function hasInFlowChild(node: JsxNode): boolean {
       return (directChildren.get(node) ?? []).some(child => {
@@ -1001,7 +1018,8 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
       if (!isBlock(display?.css)) continue;
       const rules = matching(classes);
       if (rules.some(({ rule }) => rule.declarations.display && !isBlock(rule.declarations.display.css))) continue;
-      if (!hasInFlowChild(node)) continue;
+      // A `div` with `display: block` is a block container; what it cannot repeat is KCSS0027.
+      if (!hasInFlowChild(node) || display!.css === "block" && ["Box", "Scroll", "Overlay"].includes(node.name)) continue;
       const declaration = rules.find(({ rule }) => rule.declarations.display === display)!;
       diagnostics.push(cssDiagnostic("KCSS0002", { property: "display", value: display.css },
         declaration.file, cssInputs.get(declaration.file)!.source, display.span));
@@ -1016,7 +1034,8 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
         for (const [property, value] of Object.entries(rule.declarations)) {
           if (property !== "scroll-snap-type" && property !== "scroll-behavior" && !property.startsWith("scroll-padding-")) continue;
           diagnostics.push(cssDiagnostic("KCSS0020", {
-            property: property.startsWith("scroll-padding-") ? "scroll-padding" : property, element: node.name,
+            property: property.startsWith("scroll-padding-") ? "scroll-padding" : property,
+            element: node.tag ? `<${node.tag}>` : node.name,
           }, file, cssInputs.get(file)!.source, value.span));
         }
       }

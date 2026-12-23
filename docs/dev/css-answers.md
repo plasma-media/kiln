@@ -106,7 +106,7 @@
 | `column-gap` | `10px` | pair: `component-item-shrinking-basis` |
 | `display` | `flex` | pair: `display-none-by-media-and-class` |
 | `display` | `inline-flex` | pair: `overflow-inline-flex-width` |
-| `display` | `block` | pair: `layout display-variants` |
+| `display` | `block` | pair: `block-kinds` |
 | `display` | `inline-block` | pair: `layout display-variants` |
 | `display` | `none` | pair: `display-none-by-media-and-class` |
 | `filter` | `none` | pair: `css-filter-none` |
@@ -172,10 +172,10 @@
 | `margin-bottom` | `auto` | pair: `layout cross-auto-margins` |
 | `margin-bottom` | `10px` | pair: `negative-margin-absolute` |
 | `margin-bottom` | `-10px` | pair: `negative-margin-cross-end` |
-| `margin-left` | `auto` | pair: `layout main-auto-margins` |
+| `margin-left` | `auto` | pair: `block-kinds` |
 | `margin-left` | `10px` | pair: `component-item-in-horizontal-list` |
 | `margin-left` | `-10px` | pair: `negative-margin-left` |
-| `margin-right` | `auto` | pair: `layout main-auto-margins` |
+| `margin-right` | `auto` | pair: `block-kinds` |
 | `margin-right` | `10px` | pair: `negative-margin-mixed-signs` |
 | `margin-right` | `-10px` | pair: `negative-margin-right` |
 | `margin-top` | `auto` | pair: `layout cross-auto-margins` |
@@ -208,6 +208,8 @@
 | `outline` | `none` | pair: `css-outline-none` |
 | `overflow` | `hidden` | pair: `negative-margin-card-caption` |
 | `overflow` | `visible` | pair: `css-overflow-visible` |
+| `overflow-x` | `auto` | pair: `css-overflow-x-auto` |
+| `overflow-y` | `auto` | pair: `block-scroll` |
 | `overflow-wrap` | `normal` | differs: URL и имя файла переносятся после `/`, `.`, `_`; pair: `css-overflow-wrap-normal` |
 | `overflow-wrap` | `anywhere` | pair: `overflow-wrap-anywhere-cyrillic` |
 | `padding` | `10px` | pair: `overflow-painted-column` |

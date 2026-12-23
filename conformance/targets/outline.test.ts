@@ -37,10 +37,10 @@ function prepare(context: TestContext, screen: string) {
 
 test("цель outline печатает дерево Box и Text", context => {
   const { input } = prepare(context, [
-    'import { Box, Text } from "@plasma-media/kiln";',
+    '',
     "export function Home() {",
     '  const title = "Привет";',
-    "  return <Box><Text>{title}</Text><Box /></Box>;",
+    "  return <div><span>{title}</span><div /></div>;",
     "}",
     "",
   ].join("\n"));
@@ -52,12 +52,12 @@ test("цель outline печатает дерево Box и Text", context => {
 
 test("цель outline объявляет Image неподдержанным и даёт KTGT0001 с верной строкой", context => {
   const screen = [
-    'import { Box, Image } from "@plasma-media/kiln";',
+    '',
     "export function Home() {",
     '  const poster = "/poster.png";',
-    "  return <Box>",
-    "    <Image src={poster} />",
-    "  </Box>;",
+    "  return <div>",
+    "    <img src={poster} />",
+    "  </div>;",
     "}",
     "",
   ].join("\n");
@@ -67,6 +67,6 @@ test("цель outline объявляет Image неподдержанным и 
   assert.match(issues[0].message, /Image is not supported by target outline/);
   assert.ok(issues[0].file.endsWith("screens/Home.tsx"), issues[0].file);
   const source = readFileSync(join(root, "src", input.views[0].file), "utf8");
-  assert.equal(source.split("\n")[issues[0].line - 1].includes("<Image"), true,
+  assert.equal(source.split("\n")[issues[0].line - 1].includes("<img"), true,
     `строка ${issues[0].line}: ${source.split("\n")[issues[0].line - 1]}`);
 });

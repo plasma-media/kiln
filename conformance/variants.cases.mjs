@@ -1,7 +1,7 @@
 // Conditional CSS cases shared by the Chromium reference (variants.mjs) and the compiled Compose
 // screens (../runtime-compose/scripts/generate-compiled-variants.mjs).
 //
-// A node is rendered as <Box>/<Text>/<Button> in TSX and as div/button in HTML. `toggle` classes
+// A node is rendered as <div>/<span>/<button> in TSX and as div/button in HTML. `toggle` classes
 // follow the `on` prop, which the steps switch while the screen is running. Motion lasts seconds, so
 // that one 16 ms frame of offset between the targets stays inside the tolerances.
 
@@ -15,6 +15,7 @@ const widths = [360, 411, 599.5, 600, 700, 960].map(width => ({ width }));
 const toggled = [{ width: 960 }, { width: 960, on: true }, { width: 960 }];
 /** Samples of a motion which starts when `on` becomes true. */
 const timeline = (times, width = 960) => times.map(time => ({ width, on: true, time }));
+const thirds = id => [[0, 0.3], [0.35, 0.65], [0.7, 1]].map(([from, to]) => ({ id, from, to }));
 const red = ".r { background-color: #ff0000 } .g { background-color: #00ff00 } .b { background-color: #0000ff }";
 const page = ".page { width: 320px; height: 200px; flex-direction: column; align-items: start }";
 // Text colours are checked by presence: the exact colour of a glyph core inside a region.
@@ -885,6 +886,72 @@ export const cases = [
     root: box("row", "row", { children: [box("a", ["a", "r"]), box("c", ["w", "g"]), box("e", ["w", "b"])] }),
     steps: still,
     probes: [],
+  },
+// KILN-26: block containers, slots, wrapping of a button and text in a block against Chromium.
+  ...[
+    ["kinds", "", [box("a", ["h", "r"]), box("w", ["w50", "g"]), text("t", ["tb"]), button("b", ["b"], { title: "IIII" }), box("n", ["blk", "pad"], { children: [box("m", ["h", "b"])] })]],
+    ["text-align", ".blk { text-align: center; color: #ff0000 }", [box("t", ["blk"], { title: "IIII" }), text("u", ["tb"]), button("b", ["b"], { title: "IIII" })]],
+    ["margins", "", [box("a", ["h", "w50", "auto", "r"]), box("c", ["h", "side", "g"]), box("d", ["h", "pct", "b"]), box("e", ["h", "max", "r"])]],
+    ["overflow", ".blk { height: 50px }", [box("a", ["h", "r"]), box("c", ["h", "g"]), box("d", ["h", "b"])]],
+    ["button-kids", "", [button("b", ["pad", "g"], { children: [box("m", ["w50", "h", "b"]), box("k", ["w50", "h", "r"])] })]],
+    ["scroll", ".blk { height: 50px; overflow-y: auto }", [box("a", ["h", "r"]), box("c", ["h", "g"]), box("d", ["h", "b"])]],
+    ["mixed-flex", "", [box("a", ["h", "r"]), box("f", ["gap"], { children: [box("k", ["w50", "h", "g"]), box("l", ["w50", "h", "b"])] }), text("t", ["tb"])]],
+  ].map(([name, extra, children]) => ({
+    name: `block-${name}`,
+    ink: name === "text-align" ? ["t", "u"].flatMap(thirds) : undefined,
+    css: `.page { width: 320px; height: 300px; flex-direction: column } .blk { display: block; width: auto } .tb { display: block } .h { height: 30px } .w50 { width: 50px; height: 20px }
+      .pad { padding: 5px 8px } .b { padding: 2px 6px } .auto { margin-left: auto; margin-right: auto } .side { margin-left: 12px; margin-right: 20px }
+      .pct { width: 50% } .max { max-width: 90px } .gap { column-gap: 6px } .top { width: 300px } ${extra} ${red}`,
+    root: box("page", "page", { children: [box("x", ["blk", "top"], { children })] }), steps: still, probes: [],
+  })),
+  ...[["row", ".host { flex-direction: row; align-items: flex-start; width: 300px }"], ["abs", ".host { position: relative; width: 300px; height: 200px } .blk { position: absolute; left: 10px; top: 10px }"]].map(([name, extra]) => ({
+    name: `block-shrink-${name}`, css: `.blk { display: block } .h { height: 30px } .w { width: 70px; height: 20px } ${extra} ${red}`,
+    root: box("host", "host", { children: [box("x", ["blk"], { children: [box("a", ["h", "r"]), box("w", ["w", "g"]), button("b", [], { title: "IIII" })] })] }), steps: still, probes: [],
+  })),
+  ...[["button", button], ["text", text]].map(([name, make]) => ({
+    name: `long-${name}`, word: "one two three four five six seven", css: `.page { width: 100px; height: 300px; flex-direction: column } .t { font-size: 14px; line-height: 20px }`,
+    root: box("page", "page", { children: [make("b", "t", name === "button" ? { title: "one two three four five six seven" } : {})] }), steps: still, probes: [],
+  })),
+  // A button in a column: its text wraps as any other, and stands where Chromium puts it.
+  ...[["start", ""], ["center", "text-align: center; justify-content: center; align-items: center"],
+    ["end", "text-align: right; justify-content: flex-end"], ["nowrap", "white-space: nowrap"]].map(([name, extra]) => ({
+    name: `long-button-${name}`, word: "one two three four five six seven", ink: thirds("b"),
+    css: `.page { width: 100px; height: 300px; flex-direction: column } .t { font-size: 14px; line-height: 20px; ${extra} }`,
+    root: box("page", "page", { children: [button("b", "t", { title: "one two three four five six seven" })] }), steps: still, probes: [],
+  })),
+  // Text written in the element itself, aligned by it or by an ancestor.
+  ...["center", "right"].map(align => ({
+    name: `text-align-bare-${align}`, word: "IIII", ink: ["own", "col", "inherited"].flatMap(thirds),
+    css: `.page { width: 300px; height: 200px; flex-direction: column; color: #ff0000 } .blk { display: block } .a { text-align: ${align} }
+      .f { flex-direction: column } .s { width: 200px }`,
+    root: box("page", "page", { children: [box("own", ["blk", "a"], { title: "IIII" }), box("col", ["f", "a"], { title: "IIII" }),
+      box("o", ["blk", "a", "s"], { children: [box("inherited", "blk", { title: "IIII" })] })] }), steps: still, probes: [],
+  })),
+  // White space between expressions is text.
+  {
+    name: "text-spaces", word: "IIII",
+    css: `.page { width: 400px; height: 200px; flex-direction: column; align-items: flex-start } .t { font-size: 40px; line-height: 50px }`,
+    root: box("page", "page", { children: [text("two", "t", { spaced: "both" }), text("after", "t", { spaced: "yes" }),
+      text("gone", "t", { spaced: "no" }), button("b", "t", { spaced: "both", title: "IIII IIII" })] }),
+    steps: still, probes: [],
+  },
+  // What a component places at `{props.children}` is laid out as if it were written there.
+  {
+    name: "slot-block",
+    css: `.page { width: 320px; height: 300px; flex-direction: column } .blk { display: block; width: auto } .h { height: 30px }
+      .pad { padding: 5px 8px } .b { padding: 2px 6px } ${red}`,
+    root: box("page", "page", { children: [box("x", "blk", { wrap: 1, children: [box("a", ["h", "r"]),
+      button("c", ["b", "g"], { title: "IIII" }), box("n", ["blk", "pad"], { wrap: 2, children: [button("d", ["b"], { title: "IIII" }),
+        box("e", ["h", "b"])] })] })] }),
+    steps: still, probes: [],
+  },
+  {
+    name: "slot-flex",
+    css: `.page { width: 320px; height: 300px; flex-direction: column } .row { width: auto; height: 40px; column-gap: 4px }
+      .grow { flex-grow: 1 } .w { width: 50px } ${red}`,
+    root: box("page", "page", { children: [box("row", "row", { wrap: 2, children: [box("a", ["w", "r"]), box("c", ["grow", "g"]),
+      box("e", ["w", "b"])] })] }),
+    steps: still, probes: [],
   },
   ...answerCases,
 ];

@@ -90,14 +90,15 @@ test("CSS and theme are build inputs and DOM output maps back to authored CSS", 
   assert.ok(before.compilerInputs["spec/css/catalog.json"]);
   assert.match(readFileSync(join(out, "index.tsx"), "utf8"), /import "\.\/styles.css"/);
   const sheet = JSON.parse(readFileSync(join(out, before.cssIr), "utf8"));
-  const root = sheet.modules[0].classes.root;
-  assert.equal(sheet.modules[0].rules[0].declarations.width.css, "112px");
+  const home = sheet.modules.find((module: { file: string }) => module.file === "screens/Home.module.css");
+  const root = home.classes.root;
+  assert.equal(home.rules[0].declarations.width.css, "112px");
   assert.match(readFileSync(join(out, "styles.css"), "utf8"), new RegExp(`\\.${root} \\{`));
   const map = JSON.parse(readFileSync(join(out, "styles.css.map"), "utf8"));
-  assert.deepEqual(map.sources, ["screens/Home.module.css", "screens/Trace.module.css"]);
+  assert.deepEqual(map.sources, ["screens/Controls.module.css", "screens/Home.module.css", "screens/Label.module.css", "screens/Trace.module.css"]);
   assert.deepEqual(map.sourcesContent, map.sources.map((file: string) => readFileSync(join(inputs, "src", file), "utf8")));
   const [mappedDeclaration] = map.mappings.split(";").filter(Boolean);
-  assert.equal(mappedDeclaration, "IACE"); // indent 4, source 0, original line 2, column 3
+  assert.equal(mappedDeclaration, "IAAS"); // indent 4, source 0 (Controls.module.css), original line 1, column 10
   const theme = join(inputs, "theme.json");
   writeFileSync(theme, readFileSync(theme, "utf8").replace("112px", "121px"));
   const second = compile("compose");
@@ -105,7 +106,7 @@ test("CSS and theme are build inputs and DOM output maps back to authored CSS", 
   const after = JSON.parse(readFileSync(join(out, "manifest.json"), "utf8"));
   assert.notEqual(before.inputs["theme.json"], after.inputs["theme.json"]);
   assert.equal(existsSync(join(out, "styles.css")), false);
-  assert.equal(JSON.parse(readFileSync(join(out, after.cssIr), "utf8")).modules[0].rules[0].declarations.width.css, "121px");
+  assert.equal(JSON.parse(readFileSync(join(out, after.cssIr), "utf8")).modules.find((module: { file: string }) => module.file === "screens/Home.module.css").rules[0].declarations.width.css, "121px");
 });
 
 test("an unknown CSS class or invalid declaration fails the build at its source location", context => {

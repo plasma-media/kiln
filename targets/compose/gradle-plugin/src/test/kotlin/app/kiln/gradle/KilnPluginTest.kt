@@ -58,7 +58,7 @@ class KilnPluginTest {
             assertTrue(source.delete())
             assertEquals(TaskOutcome.SUCCESS, outcome())
             assertFalse(generated.exists())
-            source.writeText("export function Home() { const invalid: string = 123; return <Box />; }\n")
+            source.writeText("export function Home() { const invalid: string = 123; return <div />; }\n")
             val result = run(dir, fail = true)
             assertEquals(TaskOutcome.FAILED, result.task(":compileKilnDebug")!!.outcome)
             assertTrue(Regex("screens/Home\\.tsx:\\d+:\\d+: error KFR0001").containsMatchIn(result.output), result.output)

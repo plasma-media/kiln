@@ -9,13 +9,18 @@ import { cases } from "../variants.cases.mjs";
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const outDir = resolve(process.argv[2] ?? join(repoRoot, "targets/compose/runtime/ui/build/generated/compiled-variants-tests"));
 
+/** A `Box` of a case is a flex container, as `div` is under the reset of the Chromium reference. */
+const tags = { Box: "div", Text: "span", Button: "button", Input: "input" };
+/** First in the sheet, so that any `display` of the case wins over it. */
+const flexBox = ".kbox { display: flex }\n";
+
 const pascal = name => "Variant" + name.split("-").map(part => part[0].toUpperCase() + part.slice(1)).join("");
 
 function source(testCase) {
   const name = pascal(testCase.name);
   const components = [];
-  const classes = node => {
-    const fixed = node.classes.map(entry => `s.${entry}`);
+  const classes = (node, box = node.tag === "Box") => {
+    const fixed = [...(box ? ["kbox"] : []), ...node.classes].map(entry => `s.${entry}`);
     const toggled = (node.toggle ?? []).map(entry => `{ [s.${entry}]: props.on }`);
     const all = [...fixed, ...toggled];
     return all.length === 1 && !toggled.length ? `class={${all[0]}}` : `class={[${all.join(", ")}]}`;
@@ -24,17 +29,30 @@ function source(testCase) {
     if (node.tag === "VirtualList") {
       const vertical = node.direction === "vertical";
       const inner = (node.itemChildren ?? []).map(place).join("");
-      const item = inner ? `<Box id={x()} class={s.${node.item}}>${inner}</Box>` : `<Box id={x()} class={s.${node.item}} />`;
+      const item = inner ? `<div id={x()} class={[s.kbox, s.${node.item}]}>${inner}</div>` : `<div id={x()} class={[s.kbox, s.${node.item}]} />`;
       return `<VirtualList id="${node.id}" ${classes(node)} items={${node.count === 1 ? "props.items.slice(0, 1)" : "props.items"}} keyed={(x: string) => x} ` +
         `direction="${vertical ? "vertical" : "horizontal"}" itemSize={${vertical ? 100 : 60}}>{(x) => ${item}}</VirtualList>`;
     }
-    if (node.each) return `<For each={props.items}>{(x) => <Box id={x} ${classes(node)} />}</For>`;
+    if (node.each) return `<For each={props.items}>{(x) => <div id={x} ${classes(node, true)} />}</For>`;
     const attributes = [node.id ? `id="${node.id}"` : "", classes(node),
       node.tag === "Input" ? `value=""` : "",
-      node.title !== undefined ? "title={props.word}" : "",
       node.disabled ? "disabled={props.on}" : ""].filter(Boolean).join(" ");
-    const children = node.tag === "Text" ? "{props.word}" : (node.children ?? []).map(place).join("");
-    return children ? `<${node.tag} ${attributes}>${children}</${node.tag}>` : `<${node.tag} ${attributes} />`;
+    const spaced = { both: "{props.word} {props.word}", yes: "{props.word} {props.on ? props.word : props.word}",
+      no: "{props.word}\n{props.word}" }[node.spaced];
+    const children = spaced ?? (node.tag === "Text" || node.title !== undefined ? "{props.word}" : (node.children ?? []).map(place).join(""));
+    const tag = tags[node.tag];
+    // `wrap`: the element is the root of that many components, and its children come through their slots.
+    if (node.wrap) {
+      let inner = `<${tag} ${attributes}>{props.children}</${tag}>`;
+      let component = "";
+      for (let level = 0; level < node.wrap; level++) {
+        component = `Slot${components.length}`;
+        components.push(`function ${component}(props: { on: boolean; word: string; children: Children }) {\n  return ${inner};\n}`);
+        inner = `<${component} on={props.on} word={props.word}>{props.children}</${component}>`;
+      }
+      return `<${component} on={props.on} word={props.word}>${children}</${component}>`;
+    }
+    return children ? `<${tag} ${attributes}>${children}</${tag}>` : `<${tag} ${attributes} />`;
   };
   /** An element of a parent, possibly behind `<Show>` or in a component of its own. */
   const place = node => {
@@ -47,14 +65,14 @@ function source(testCase) {
   };
   const root = element(testCase.root);
   const tsx = [
-    `import { Box, Button, For, Input, Show, Text, VirtualList } from "@plasma-media/kiln";`,
+    `import { For, Show, VirtualList, type Children } from "@plasma-media/kiln";`,
     `import s from "./${name}.module.css";`,
     ...components,
     `export function ${name}(props: { on: boolean; word: string; items: string[] }) {`,
     `  return ${root};`,
     "}",
   ].join("\n");
-  return { name, tsx, css: testCase.css };
+  return { name, tsx, css: flexBox + testCase.css };
 }
 
 rmSync(outDir, { recursive: true, force: true });
@@ -63,8 +81,8 @@ const screens = join(work, "src/screens");
 mkdirSync(screens, { recursive: true });
 writeFileSync(join(work, "tsconfig.json"), JSON.stringify({
   compilerOptions: {
-    target: "ES2022", module: "ESNext", moduleResolution: "Bundler", jsx: "preserve", strict: true, noEmit: true,
-    paths: { "@plasma-media/kiln": [join(repoRoot, "core/api/index.d.ts")] },
+    target: "ES2022", module: "ESNext", moduleResolution: "Bundler", jsx: "preserve", jsxImportSource: "@plasma-media/kiln", strict: true, noEmit: true,
+    paths: { "@plasma-media/kiln": [join(repoRoot, "core/api/index.d.ts")], "@plasma-media/kiln/jsx-runtime": [join(repoRoot, "core/api/jsx-runtime.d.ts")] },
   },
   include: ["src/**/*", join(repoRoot, "core/api/css.d.ts")],
 }));
@@ -75,31 +93,32 @@ writeFileSync(join(work, "kiln.config.json"), JSON.stringify({
 // State kept across variant changes has no Chromium reference: the browser never unmounts.
 const stateCase = {
   name: "VariantStateKept",
-  css: `.wrap { position: relative; width: 300px; height: 200px; flex-direction: column; align-items: start }
+  css: `.kbox { display: flex }
+    .wrap { position: relative; width: 300px; height: 200px; flex-direction: column; align-items: start }
     .k { width: 80px; height: 40px } .moved { width: 80px; height: 40px } .box { flex-direction: column }
     .gone { display: none }
     @media (min-width: 600px) { .moved { position: absolute; right: 0; bottom: 0 } .wrap { flex-direction: row } }`,
-  tsx: `import { Box, Button, createSignal } from "@plasma-media/kiln";
+  tsx: `import { createSignal } from "@plasma-media/kiln";
 import s from "./VariantStateKept.module.css";
 function Moving() {
   const [count, setCount] = createSignal(0);
-  return <Button id="moving" class={s.moved} title={String(count())} onClick={() => setCount(count() + 1)} />;
+  return <button id="moving" class={s.moved} aria-label={String(count())} onClick={() => setCount(count() + 1)}>{String(count())}</button>;
 }
 function Inside(props: { id: string }) {
   const [count, setCount] = createSignal(0);
-  return <Button id={props.id} class={s.k} title={String(count())} onClick={() => setCount(count() + 1)} />;
+  return <button id={props.id} class={s.k} aria-label={String(count())} onClick={() => setCount(count() + 1)}>{String(count())}</button>;
 }
 export function VariantStateKept(props: { on: boolean; word: string; items: string[] }) {
   const [own, setOwn] = createSignal(0);
   return (
-    <Box class={s.wrap}>
+    <div class={[s.kbox, s.wrap]}>
       <Moving />
       <Inside id="turned" />
-      <Box class={[s.box, { [s.gone]: props.on }]}>
+      <div class={[s.kbox, s.box, { [s.gone]: props.on }]}>
         <Inside id="hidden" />
-        <Button id="parent" class={s.k} title={String(own())} onClick={() => setOwn(own() + 1)} />
-      </Box>
-    </Box>
+        <button id="parent" class={s.k} aria-label={String(own())} onClick={() => setOwn(own() + 1)}>{String(own())}</button>
+      </div>
+    </div>
   );
 }
 `,

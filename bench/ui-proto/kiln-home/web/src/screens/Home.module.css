@@ -11,6 +11,7 @@
 }
 
 .root {
+  display: flex;
   position: relative;
   width: 960px;
   height: 540px;
@@ -19,6 +20,7 @@
 }
 
 .heroBackdrop {
+  display: flex;
   position: absolute;
   right: 0;
   top: 0;
@@ -53,6 +55,7 @@
 }
 
 .scrimLeft {
+  display: flex;
   position: absolute;
   left: 0;
   top: 0;
@@ -69,6 +72,7 @@
 }
 
 .scrimBottom {
+  display: flex;
   position: absolute;
   inset: 0;
   width: 960px;
@@ -86,6 +90,7 @@
 }
 
 .heroText {
+  display: flex;
   position: absolute;
   left: 112px;
   top: 64px;
@@ -131,6 +136,7 @@
 }
 
 .rowBlock {
+  display: flex;
   width: 960px;
   flex-direction: column;
 }
@@ -180,6 +186,7 @@
 }
 
 .shimmer {
+  display: flex;
   position: absolute;
   inset: 0;
   background-color: var(--surface2);
@@ -187,6 +194,7 @@
 }
 
 .captionScrim {
+  display: flex;
   position: absolute;
   left: 0;
   right: 0;
@@ -213,6 +221,7 @@
 }
 
 .railScrim {
+  display: flex;
   position: absolute;
   left: 0;
   top: 0;
@@ -228,6 +237,7 @@
 }
 
 .menuScrim {
+  display: flex;
   position: absolute;
   inset: 0;
   width: 960px;
@@ -280,6 +290,7 @@
 }
 
 .skeletonScreen {
+  display: flex;
   position: absolute;
   inset: 0;
   width: 960px;
@@ -288,6 +299,7 @@
 }
 
 .skeletonHero {
+  display: flex;
   position: absolute;
   left: 112px;
   top: 40px;
@@ -299,6 +311,7 @@
 }
 
 .skeletonRows {
+  display: flex;
   position: absolute;
   left: 112px;
   top: 270px;
@@ -307,11 +320,13 @@
 }
 
 .skeletonRow {
+  display: flex;
   flex-direction: row;
   column-gap: 16px;
 }
 
 .skeletonCard {
+  display: flex;
   width: 150px;
   height: 225px;
   border-radius: 8px;
@@ -320,6 +335,7 @@
 }
 
 .errorBox {
+  display: flex;
   position: absolute;
   left: 112px;
   top: 200px;

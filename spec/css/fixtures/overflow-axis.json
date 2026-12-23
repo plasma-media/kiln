@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "css": "overflow-axis.css",
+  "covers": [
+    "overflow-x",
+    "overflow-y"
+  ],
+  "rules": [
+    {
+      "selector": ".row",
+      "declarations": {
+        "overflow-x": "auto"
+      }
+    },
+    {
+      "selector": ".column",
+      "declarations": {
+        "overflow-y": "auto"
+      }
+    }
+  ]
+}

@@ -7,11 +7,11 @@ import type { CssIr } from "../../style/index.ts";
 
 const source = [
   "export function Home() {",
-  '  return <Box><Image src="x" /></Box>;',
+  '  return <div><img src="x" /></div>;',
   "}",
   "",
 ].join("\n");
-const imageStart = source.indexOf("<Image");
+const imageStart = source.indexOf("<img");
 const imageLine = source.slice(0, imageStart).split("\n").length;
 const imageColumn = imageStart - source.lastIndexOf("\n", imageStart - 1);
 
@@ -30,13 +30,13 @@ function moduleWith(body: UiNode): UiModule {
 
 const tag = (name: string, start: number): UiNode => ({
   kind: "tag", name, category: "primitive", children: [], attributes: {},
-  span: { file: "screens/Home.tsx", start, end: start + name.length + 2 },
+  span: { file: "screens/Home.tsx", start, end: start + "<img".length },
 });
 
-const imageNode = tag("Image", source.indexOf("<Image"));
+const imageNode = tag("Image", source.indexOf("<img"));
 const boxImage = moduleWith({
   kind: "tag", name: "Box", category: "primitive", children: [imageNode], attributes: {},
-  span: { file: "screens/Home.tsx", start: source.indexOf("<Box"), end: source.indexOf("</Box>") + "</Box>".length },
+  span: { file: "screens/Home.tsx", start: source.indexOf("<div"), end: source.indexOf("</div>") + "</div>".length },
 });
 const input = (extra: Partial<TargetInput> = {}): TargetInput => ({
   ir: { version: 1, modules: [] }, views: [boxImage], contractsPackage: "kiln.generated.contracts", ...extra,

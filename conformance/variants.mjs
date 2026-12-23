@@ -37,7 +37,9 @@ function html(node) {
     node.toggle ? `data-toggle="${node.toggle.join(" ")}"` : "",
     node.leaveWhenOn ? `data-leave="1"` : "",
     node.disabled ? "data-disabled" : ""].join(" ");
-  const content = node.title ?? (node.tag === "Text" ? word : "");
+  // The words of `spaced`, as `{word} {word}` and `{word}\n{word}` in the compiled screen.
+  const content = node.spaced === "both" ? `${word} ${word}` : node.spaced === "no" ? `${word}${word}`
+    : node.spaced === "yes" ? `${word} ${word}` : node.title ?? (node.tag === "Text" ? word : "");
   return `<${tag} ${attributes}>${content}${(node.children ?? []).map(html).join("")}</${tag}>`;
 }
 

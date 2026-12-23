@@ -7,9 +7,11 @@
     "./ir": "./ir/index.ts",
     "./style": "./style/index.ts",
     "./logic": "./logic/index.ts",
+    "./logic/catalog": "./logic/js-catalog.ts",
     "./parse": "./parse/index.ts",
     "./target": "./target/index.ts",
     "./api": { "types": "./api/index.d.ts" },
+    "./api/jsx-runtime": { "types": "./api/jsx-runtime.d.ts" },
     "./api/prelude": { "types": "./api/prelude.d.ts" },
     "./api/css": { "types": "./api/css.d.ts" }
   },

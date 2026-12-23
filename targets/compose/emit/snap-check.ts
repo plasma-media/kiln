@@ -79,7 +79,7 @@ export function checkScrollSnap(views: UiModule[], css: CssIr, sources: Record<s
           const target = component(node);
           if (target && !seen.has(target.key)) nested(target.body, target.module, new Set([...seen, target.key]));
         } else if (variantsOf(node, owner).any(s => !s.isHidden && snapAlignOf(s) !== "none")) {
-          report(`<${node.name}> inside an item`, node);
+          report(`<${node.tag ?? node.name}> inside an item`, node);
         }
         if (!scrolls(node)) node.children.forEach(child => nested(child, owner, seen));
       }
@@ -95,7 +95,7 @@ export function checkScrollSnap(views: UiModule[], css: CssIr, sources: Record<s
       else if (node.category === "flow") childrenOf(node).forEach(child => roots(child, owner));
       else if (node.category === "component") {
         const target = component(node);
-        if (!target) found.push({ value: `<${node.name}>`, node: null, module: owner });
+        if (!target) found.push({ value: `<${node.tag ?? node.name}>`, node: null, module: owner });
         else if (!visited.has(target.key)) {
           visited.add(target.key);
           roots(target.body, target.module);

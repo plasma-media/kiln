@@ -1,4 +1,3 @@
-import { Text } from "@plasma-media/kiln";
 import { doubleValue } from "./Helpers";
 
 export function quadrupleScore(value: number): number {
@@ -7,5 +6,5 @@ export function quadrupleScore(value: number): number {
 
 export function Main() {
   const quad = quadrupleScore(5);
-  return <Text>{String(quad)}</Text>;
+  return <span>{String(quad)}</span>;
 }

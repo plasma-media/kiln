@@ -1,11 +1,10 @@
 import { basename, dirname, posix } from "node:path";
-import { flowTags, primitiveTags, reactiveNames, showExitDurationMs, uiHookNames, type UiEdit, type UiModule, type UiNode } from "@plasma-media/kiln-core/parse";
+import { flowTags, reactiveNames, showExitDurationMs, uiHookNames, type UiEdit, type UiModule, type UiNode } from "@plasma-media/kiln-core/parse";
 import type { CssIr } from "@plasma-media/kiln-core/style";
 import { buildSourceMapV3, type LineMapping } from "@plasma-media/kiln-core/logic";
-import { isExternalModule, outputName, serialize } from "@plasma-media/kiln-core/ir";
+import { elementKinds, isExternalModule, outputName, primitives, serialize } from "@plasma-media/kiln-core/ir";
 import { copiedSourceEdits, jsFileNameForModule } from "./logic.ts";
 
-const primitives = Object.keys(primitiveTags);
 export const domUiPath = (source: string) => `dom/ui/${outputName(source)}`;
 function relativeImport(from: string, to: string) {
   const path = posix.relative(dirname(from), to);
@@ -30,7 +29,7 @@ export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map
       const logicNames = names.filter(name =>
         !reactiveNames.includes(name.imported) &&
         !uiHookNames.includes(name.imported) &&
-        !primitives.includes(name.imported) &&
+        !(primitives as readonly string[]).includes(name.imported) &&
         !(flowTags as readonly string[]).includes(name.imported) &&
         name.imported !== "createFileRoute",
       );
@@ -56,9 +55,10 @@ export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map
     edits.push(...copiedSourceEdits({ ...module.logic, imports: [], sourceEdits: [] }, module.source, reactive));
   }
   const presence = presenceEdits(module, css, edits);
+  tagEdits(module, edits);
   const used = new Set(edits.map(edit => edit.text));
   const customFlow = ["For", "Loading", "Errored"];
-  const bindings = [...primitives, ...customFlow].filter(name => used.has(`__kiln${name}`));
+  const bindings = [...elementKinds, ...customFlow].filter(name => edits.some(edit => edit.text === `__kiln${name}` || edit.text.startsWith(`__kiln${name} `)));
   const flow = flowTags.filter(name => !customFlow.includes(name) && used.has(`__kiln${name}`));
   // Свёртка могла убрать все вызовы, а объявление `__kiln_timers` остаётся.
   const usesTimers = module.edits.some(edit => edit.text.includes("__kiln_timers"));
@@ -78,10 +78,53 @@ export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map
   const usesUiHooks = module.imports.some(entry => entry.specifier === "@plasma-media/kiln" &&
     entry.names.some(name => !name.typeOnly && uiHookNames.includes(name.imported) && !["useTranslation", "useQueryClient"].includes(name.imported)));
   if (presence) outputs.set("dom/ui-presence.tsx", domPresence);
-  if (bindings.length || usesUiHooks) {
-    outputs.set("dom/ui-primitives.tsx", domPrimitives(platform));
-    outputs.set("dom/ui-defaults.css", uiDefaults);
+  if (bindings.length || usesUiHooks) outputs.set("dom/ui-primitives.tsx", domPrimitives(platform));
+  if (bindings.length || usesUiHooks || module.components.length) outputs.set("dom/ui-defaults.css", uiDefaults);
+}
+
+/**
+ * HTML tags are printed as written, with the mark of the reset. `button`, `input` and a scrolling
+ * element are components of the runtime: they carry behaviour a tag has not.
+ */
+function tagEdits(module: UiModule, edits: UiEdit[]) {
+  const wrapped: Record<string, string> = { Button: "__kilnButton", Input: "__kilnInput", Scroll: "__kilnScroll" };
+  function visit(node: UiNode) {
+    if (node.kind === "fragment") node.children.forEach(visit);
+    else if (node.kind === "conditional") { visit(node.yes); visit(node.no); }
+    else if (node.kind === "callback") visit(node.body);
+    else if (node.kind === "tag") {
+      if (node.tag) {
+        // `<tag` opens at the start of the node; `</tag>` ends it.
+        const open = node.span.start + 1;
+        const after = open + node.tag.length;
+        const component = wrapped[node.name];
+        const closed = module.source.slice(node.span.end - node.tag.length - 1, node.span.end) === `${node.tag}>`;
+        const direction = node.name === "Scroll" && node.attributes.direction?.kind === "value" &&
+          node.attributes.direction.expression.kind === "stringLiteral" ? node.attributes.direction.expression.value : undefined;
+        const added = component
+          ? node.name === "Scroll" ? ` tag="${node.tag}" direction="${direction === "horizontal" ? "x" : "y"}"` : ""
+          : ` data-kiln-ui=""` + (node.tag === "dialog" ? ` open aria-modal="true"` : "") +
+            (node.tag === "img" && !node.attributes.alt ? ` alt=""` : "");
+        if (component) {
+          edits.push({ start: open, end: after, text: component + added });
+          if (closed) edits.push({ start: node.span.end - node.tag.length - 1, end: node.span.end - 1, text: component });
+        } else edits.push({ start: after, end: after, text: added });
+      }
+      // Solid builds an element from a template, which has no place for a fragment.
+      if (node.tag && !wrapped[node.name]) node.children.forEach(unwrap);
+      node.children.forEach(visit);
+      for (const value of Object.values(node.attributes)) if (value.kind === "node") visit(value.node);
+    }
   }
+  function unwrap(node: UiNode) {
+    if (node.kind !== "fragment" || module.source.slice(node.span.start, node.span.start + 2) !== "<>") return;
+    // Only one written between tags: a fragment inside `{…}` is an expression and stays.
+    if (!/(?<!=)[>}]\s*$/.test(module.source.slice(0, node.span.start))) return;
+    edits.push({ start: node.span.start, end: node.span.start + 2, text: "" },
+      { start: node.span.end - 3, end: node.span.end, text: "" });
+    node.children.forEach(unwrap);
+  }
+  for (const component of module.components) visit(component.body);
 }
 
 // Retain authored UTF-16 columns through replacements, including CRLF.
@@ -195,8 +238,9 @@ const uiDefaults = `@layer kiln-ui-defaults {
   :where([data-kiln-ui]) { box-sizing: border-box; margin: 0; padding: 0; outline: none; }
   :where(button[data-kiln-ui], input[data-kiln-ui]) { font: inherit; color: inherit; letter-spacing: inherit; text-transform: inherit; }
   :where(button[data-kiln-ui]) { display: flex; background: none; border: none; padding: 0; margin: 0; text-align: left; appearance: none; }
-  :where(h1[data-kiln-ui], h2[data-kiln-ui], h3[data-kiln-ui], h4[data-kiln-ui], h5[data-kiln-ui], h6[data-kiln-ui]) { margin: 0; font-size: inherit; font-weight: inherit; }
-  :where([data-kiln-ui="box"], [data-kiln-ui="focus"]) { display: flex; }
+  :where(p[data-kiln-ui], h1[data-kiln-ui], h2[data-kiln-ui], h3[data-kiln-ui], h4[data-kiln-ui], h5[data-kiln-ui], h6[data-kiln-ui]) { margin: 0; font-size: inherit; font-weight: inherit; }
+  :where(dialog[data-kiln-ui]) { position: absolute; inset: 0; width: auto; height: auto; max-width: none; max-height: none; margin: 0; border: none; padding: 0; background: transparent; color: inherit; overflow: visible; }
+  :where([data-kiln-ui="focus"]) { display: flex; }
 }
 `;
 
@@ -215,11 +259,6 @@ import {
   registerDomVirtualList,
 } from "@plasma-media/kiln-runtime-web";
 
-export function Box(props) { return <div data-kiln-ui="box" {...props} />; }
-export function Text(props) {
-  return <Dynamic data-kiln-ui="" component={props.heading ? "h" + props.heading : "span"} {...omit(props, "heading")} />;
-}
-export function Image(props) { return <img data-kiln-ui="" alt="" {...props} />; }
 export function Button(props) {
   const active = new Set();
   onCleanup(() => { for (const controller of active) controller.abort(); active.clear(); });
@@ -245,7 +284,7 @@ export function Button(props) {
   }
   return <button data-kiln-ui="" type="button" {...omit(props, "onClick", "ref")} ref={mount}
     onClick={event => { if (!event.defaultPrevented) activate(); }}>
-    {props.children ?? props.title}
+    {props.children}
   </button>;
 }
 export function Input(props) {
@@ -256,17 +295,13 @@ export function Input(props) {
     }} />;
 }
 export function Scroll(props) {
-  return <div data-kiln-ui="" data-kiln-scroll={props.direction === "horizontal" ? "x" : "y"}
-    {...omit(props, "direction", "ref")} ref={element => {
+  const horizontal = untrack(() => props.direction === "x");
+  return <Dynamic data-kiln-ui="" data-kiln-scroll={props.direction} component={untrack(() => props.tag)}
+    {...omit(props, "tag", "direction", "ref")} ref={element => {
       // Not element.ownerDocument: a cloned template still belongs to the inert document here.
       installKilnScroll(document);
       untrack(() => props.ref?.(element));
-    }} style={{ "overflow-x": props.direction === "horizontal" ? "auto" : "hidden",
-    "overflow-y": props.direction === "horizontal" ? "hidden" : "auto" }} />;
-}
-export function Overlay(props) {
-  return <div data-kiln-ui="" {...omit(props, "modal")} role={props.modal ? "dialog" : undefined} aria-modal={props.modal || undefined}
-    style={{ position: "absolute", inset: 0 }} />;
+    }} style={{ "overflow-x": horizontal ? "auto" : "hidden", "overflow-y": horizontal ? "hidden" : "auto" }} />;
 }
 export function FocusGroup(props) {
   return <div data-kiln-ui="focus" role="group"

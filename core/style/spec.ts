@@ -15,6 +15,7 @@ export interface Property {
 }
 
 export const catalog = catalogData.properties as Record<string, Property>;
+export const catalogFile = catalogData;
 export const properties = { ...catalog, ...catalogData.internalLonghands } as Record<string, Property>;
 export const dialect = dialectData;
 export const diagnostics = registry.diagnostics;

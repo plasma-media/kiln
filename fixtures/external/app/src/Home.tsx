@@ -1,4 +1,4 @@
-import { Box, Text } from "@plasma-media/kiln";
+import styles from "./Home.module.css";
 import { inner } from "./api/fav";
 import { local } from "./lib/fav";
 import { title } from "@lib/index";
@@ -10,5 +10,5 @@ import own from "@app/ui/home.module.css";
 
 export function Home() {
   const label = [inner(), local(), title(), mark(), suffix()].join(" ");
-  return <Box class={[own.root, shared.card]}><Text>{label}</Text><Badge caption={label} /></Box>;
+  return <div class={[styles.row, own.root, shared.card]}><span>{label}</span><Badge caption={label} /></div>;
 }

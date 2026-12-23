@@ -1086,6 +1086,28 @@
       "cost": "normal",
       "source": "catalog:overflow"
     },
+    "overflow-x": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "auto",
+      "units": [],
+      "initial": "auto",
+      "inherits": false,
+      "animation": "discrete",
+      "cost": "normal",
+      "source": "catalog:overflow-x"
+    },
+    "overflow-y": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "auto",
+      "units": [],
+      "initial": "auto",
+      "inherits": false,
+      "animation": "discrete",
+      "cost": "normal",
+      "source": "catalog:overflow-y"
+    },
     "overflow-wrap": {
       "tier": 1,
       "kind": "longhand",

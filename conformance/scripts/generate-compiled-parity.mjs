@@ -47,23 +47,22 @@ function buildScreenSources(testCase, assignProbeColors) {
   // Check if this is the special shared-component case
   if (testCase.sharedComponent) {
     const css = [
-      ".page { width: 320px; flex-direction: column; row-gap: 12px; align-items: start; }",
-      ".stockRow { width: 320px; flex-direction: row; column-gap: 8px; align-items: start; }",
-      ".wrapRow { width: 140px; flex-direction: row; flex-wrap: wrap; column-gap: 8px; row-gap: 8px; align-items: start; }",
-      ".chip { width: 80px; height: 28px; flex-shrink: 0; }",
+      ".page { display: flex; width: 320px; flex-direction: column; row-gap: 12px; align-items: start; }",
+      ".stockRow { display: flex; width: 320px; flex-direction: row; column-gap: 8px; align-items: start; }",
+      ".wrapRow { display: flex; width: 140px; flex-direction: row; flex-wrap: wrap; column-gap: 8px; row-gap: 8px; align-items: start; }",
+      ".chip { display: flex; width: 80px; height: 28px; flex-shrink: 0; }",
     ].join("\n");
     const tsx = [
-      'import { Box } from "@plasma-media/kiln";',
       `import styles from "./${pascal(testCase.name)}.module.css";`,
       "function SharedChip(props: { chipId: string }) {",
-      "  return <Box id={props.chipId} class={styles.chip} />;",
+      "  return <div id={props.chipId} class={styles.chip} />;",
       "}",
       `export function ${pascal(testCase.name)}() {`,
       "  return (",
-      '    <Box id="page" class={styles.page}>',
-      '      <Box id="stockRow" class={styles.stockRow}><SharedChip chipId="c1" /><SharedChip chipId="c2" /></Box>',
-      '      <Box id="wrapRow" class={styles.wrapRow}><SharedChip chipId="c3" /><SharedChip chipId="c4" /></Box>',
-      "    </Box>",
+      '    <div id="page" class={styles.page}>',
+      '      <div id="stockRow" class={styles.stockRow}><SharedChip chipId="c1" /><SharedChip chipId="c2" /></div>',
+      '      <div id="wrapRow" class={styles.wrapRow}><SharedChip chipId="c3" /><SharedChip chipId="c4" /></div>',
+      "    </div>",
       "  );",
       "}",
     ].join("\n");
@@ -98,7 +97,7 @@ function buildScreenSources(testCase, assignProbeColors) {
       if (node.text.weight != null) decls["font-weight"] = String(node.text.weight);
       if (node.text.whiteSpace) decls["white-space"] = node.text.whiteSpace;
       if (node.text.ellipsis) decls["text-overflow"] = "ellipsis";
-      // Block display isn't needed on <Text> in Kiln CSS dialect
+      // Block display isn't needed on <span> in Kiln CSS dialect
       if (decls.display === "block") delete decls.display;
     }
     // Remove unsupported or auto-implicit values only if needed (keep everything valid in Kiln CSS catalog!)
@@ -108,35 +107,34 @@ function buildScreenSources(testCase, assignProbeColors) {
     if (node.text) {
       const propName = `t${textProps.length}`;
       textProps.push({ name: propName, value: node.text.value });
-      return `<Text id="${node.id}" class={styles.${clsName}}>{props.${propName}}</Text>`;
+      return `<span id="${node.id}" class={styles.${clsName}}>{props.${propName}}</span>`;
     }
 
     const childrenJsx = (node.children ?? []).map(emitNode);
     if (node.intrinsic) {
       const leafCls = `n${++clsIdx}`;
       cssLines.push(`.${leafCls} {\n  width: ${node.intrinsic[0]}px;\n  height: ${node.intrinsic[1]}px;\n  flex-shrink: 0;\n}`);
-      childrenJsx.push(`<Box class={styles.${leafCls}} />`);
+      childrenJsx.push(`<div class={[styles.kbox, styles.${leafCls}]} />`);
     }
 
     if (childrenJsx.length === 0) {
-      return `<Box id="${node.id}" class={styles.${clsName}} />`;
+      return `<div id="${node.id}" class={[styles.kbox, styles.${clsName}]} />`;
     }
-    return `<Box id="${node.id}" class={styles.${clsName}}>${childrenJsx.join("")}</Box>`;
+    return `<div id="${node.id}" class={[styles.kbox, styles.${clsName}]}>${childrenJsx.join("")}</div>`;
   }
 
   const rootJsx = emitNode(testCase.root);
   const propSig = textProps.length
     ? `props: { ${textProps.map(p => `${p.name}: string`).join("; ")} }`
     : "";
-  const imports = textProps.length ? "Box, Text" : "Box";
   const tsx = [
-    `import { ${imports} } from "@plasma-media/kiln";`,
     `import styles from "./${pascal(testCase.name)}.module.css";`,
     `export function ${pascal(testCase.name)}(${propSig}) {`,
     `  return ${rootJsx};`,
     "}",
   ].join("\n");
-  return { css: cssLines.join("\n"), tsx, textProps, probeColorMap };
+  // A box of a case is a flex container; first, so that any `display` of the case wins.
+  return { css: [".kbox {\n  display: flex;\n}", ...cssLines].join("\n"), tsx, textProps, probeColorMap };
 }
 
 rmSync(outDir, { recursive: true, force: true });
@@ -151,11 +149,11 @@ writeFileSync(join(workRoot, "tsconfig.json"), JSON.stringify({
     target: "ES2022",
     module: "ESNext",
     moduleResolution: "Bundler",
-    jsx: "preserve",
+    jsx: "preserve", jsxImportSource: "@plasma-media/kiln",
     strict: true,
     noEmit: true,
     paths: {
-      "@plasma-media/kiln": [join(repoRoot, "core/api/index.d.ts")],
+      "@plasma-media/kiln": [join(repoRoot, "core/api/index.d.ts")], "@plasma-media/kiln/jsx-runtime": [join(repoRoot, "core/api/jsx-runtime.d.ts")],
     },
   },
   include: ["src/**/*", join(repoRoot, "core/api/css.d.ts")],

@@ -73,7 +73,7 @@ test("KILN-19a/R2-5: parseFloat в .tsx — встроенный (чисто), i
   const klog = result.diagnostics.filter(d => d.code === "KLOG0023");
   assert.equal(klog.length, 1, `ожидался один KLOG0023, получено ${klog.length}`);
   assert.equal(klog[0].file, "screens/Float.tsx");
-  assert.equal(klog[0].line, 8);
+  assert.equal(klog[0].line, 7);
   assert.equal(klog[0].column, 15);
   assert.match(klog[0].message, /isNaN/);
   assert.match(klog[0].message, /Number\.isNaN/);

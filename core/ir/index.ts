@@ -1,8 +1,62 @@
 export const irVersion = 1;
 
-export const primitives = [
+/**
+ * Kinds of elements inside the compiler. An author writes HTML tags (`htmlTags`) and the two
+ * primitives which HTML has no tag for (`primitives`); the emitters see only the kind.
+ */
+export const elementKinds = [
   "Box", "Text", "Image", "Button", "Input", "Scroll", "VirtualList", "Overlay", "FocusGroup",
 ] as const;
+
+/** Primitives which are imported from `@plasma-media/kiln`: HTML has no tag for them. */
+export const primitives = ["VirtualList", "FocusGroup"] as const;
+
+/** The allowed HTML tags. `Box` becomes `Scroll` when its CSS scrolls (`overflow-x` or `-y: auto`). */
+export const htmlTags: Readonly<Record<string, typeof elementKinds[number]>> = {
+  div: "Box", section: "Box", nav: "Box", header: "Box", main: "Box",
+  span: "Text", p: "Text", h1: "Text", h2: "Text", h3: "Text", h4: "Text", h5: "Text", h6: "Text",
+  img: "Image", button: "Button", input: "Input", dialog: "Overlay",
+};
+
+/** Attributes of every tag, then of one tag. `core/api/jsx-runtime.d.ts` types the same lists. */
+export const htmlAttributes = ["id", "class", "aria-label", "ref", "onFocus", "onBlur", "children"] as const;
+export const tagAttributes: Readonly<Record<string, readonly string[]>> = {
+  img: ["src", "alt", "onLoad", "onError"],
+  button: ["disabled", "onClick"],
+  input: ["value", "placeholder", "disabled", "onInput", "onSubmit"],
+};
+
+/** Names which were primitives before HTML tags, with what to write instead. */
+export const removedPrimitives: Readonly<Record<string, string>> = {
+  Box: "<div> (or <section>, <nav>, <header>, <main>)",
+  Text: "<span> or <p>; a heading is <h1>…<h6>",
+  Image: "<img>",
+  Button: "<button>",
+  Input: "<input>",
+  Scroll: "<div> with overflow-x: auto or overflow-y: auto in its class",
+  Overlay: "<dialog> for a modal one, otherwise <div> with position: absolute",
+};
+
+/** What to write instead of an attribute which the elements do not have. */
+export const attributeHints: Record<string, string> = {
+  title: "Hint: a label is aria-label; visible text is a child.",
+  heading: "Hint: write <h1>…<h6>.",
+  direction: "Hint: write overflow-x: auto or overflow-y: auto in the class.",
+  modal: "Hint: a modal layer is <dialog> inside <Show>.",
+  open: "Hint: a <dialog> is open while it is rendered; wrap it in <Show>.",
+  style: "Hint: styles are CSS module classes.",
+  onclick: "Hint: onClick, on <button>.",
+  onClick: "Hint: only <button> takes onClick.",
+};
+
+/** Specifiers of former packages: `KFR0006`. */
+export const deprecatedImports: ReadonlySet<string> = new Set([
+  "@plasma-media/kiln-primitives",
+  "@plasma-media/kiln-primitives/prelude",
+  "@kiln/logic",
+  "@plasma-media/kiln-runtime-web",
+  "@plasma-media/kiln-runtime-web/logic",
+]);
 
 export interface Span {
   file: string;
@@ -13,6 +67,8 @@ export interface Span {
 export interface JsxNode {
   kind: "primitive" | "component" | "fragment";
   name: string;
+  /** The authored HTML tag; `name` is then the kind of the element. */
+  tag?: string;
   span: Span;
   attributes: {
     name: string;

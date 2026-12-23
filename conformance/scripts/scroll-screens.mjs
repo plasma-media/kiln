@@ -18,13 +18,13 @@ function screen(kind, align) {
   const axis = vertical ? "Y" : "X";
   const classes = `class={[s.${box}, { [s.pad${axis}]: props.pad, [s.snap${axis}]: ${align !== "none"} }]}`;
   const size = vertical ? "Tall" : "Wide";
-  const item = `<Button id={x()} class={[s.${size.toLowerCase()}, s.${align}, { [s.long${size}]: x() === props.long }]} />`;
+  const item = `<button id={x()} class={[s.${size.toLowerCase()}, s.${align}, { [s.long${size}]: x() === props.long }]} />`;
   const list = kind === "scroll"
-    ? `<Scroll id="c" direction="horizontal" ${classes}><For each={props.items} keyed={(x: string) => x}>{(x) => ${item}}</For></Scroll>`
+    ? `<div id="c" ${classes.replace("class={[", "class={[s.scroller, ")}><For each={props.items} keyed={(x: string) => x}>{(x) => ${item}}</For></div>`
     : `<VirtualList id="c" direction="${vertical ? "vertical" : "horizontal"}" ${classes} items={props.items} keyed={(x: string) => x} ` +
       `estimatedItemSize={120} overscan={8} prefetch={8}>{(x) => ${item}}</VirtualList>`;
   return [
-    `import { Button, For, Scroll, VirtualList } from "@plasma-media/kiln";`,
+    `import { For, VirtualList } from "@plasma-media/kiln";`,
     `import s from "./Scroll.module.css";`,
     `export function ${name}(props: { items: string[]; long: string; pad: boolean }) {`,
     `  return ${list};`,
@@ -35,17 +35,17 @@ function screen(kind, align) {
 
 // A row inside a column: each has its own align and padding, and neither may reach the other.
 const nested = (name, outer, inner) => [
-  `import { Box, Button, VirtualList } from "@plasma-media/kiln";`,
+  `import { VirtualList } from "@plasma-media/kiln";`,
   `import s from "./Scroll.module.css";`,
   `export function ${name}(props: { rows: string[]; items: string[] }) {`,
   `  return <VirtualList id="outer" direction="vertical" class={[s.column, ${outer.container}]} items={props.rows} ` +
     `keyed={(r: string) => r} estimatedItemSize={120} overscan={8} prefetch={8}>{(r) =>`,
-  `    <Box class={[s.block, s.${outer.align}]}>`,
+  `    <div class={[s.block, s.${outer.align}]}>`,
   `      <VirtualList id={r()} direction="horizontal" class={[s.row, ${inner.container}]} items={props.items} ` +
     `keyed={(x: string) => x} estimatedItemSize={120} overscan={8} prefetch={8}>{(x) =>`,
-  `        <Button id={r() + x()} class={[s.wide, s.${inner.align}]} />`,
+  `        <button id={r() + x()} class={[s.wide, s.${inner.align}]} />`,
   `      }</VirtualList>`,
-  `    </Box>`,
+  `    </div>`,
   `  }</VirtualList>;`,
   "}",
   "",
@@ -65,19 +65,19 @@ export const growAligns = ["none", "start"];
 const grow = align => {
   const name = screenName("grow", align);
   return [
-    `import { Button, VirtualList } from "@plasma-media/kiln";`,
+    `import { VirtualList } from "@plasma-media/kiln";`,
     `import s from "./Scroll.module.css";`,
     `export function ${name}(props: { items: string[]; long: string; pad: boolean }) {`,
     `  return <VirtualList id="c" direction="horizontal" class={[s.row, { [s.padX]: props.pad, [s.snapX]: ${align !== "none"} }]} items={props.items} ` +
-      `keyed={(x: string) => x} estimatedItemSize={120} overscan={8} prefetch={8}>{(x) => <Button id={x()} class={[s.wide, s.grow, s.${align}]} />}</VirtualList>;`,
+      `keyed={(x: string) => x} estimatedItemSize={120} overscan={8} prefetch={8}>{(x) => <button id={x()} class={[s.wide, s.grow, s.${align}]} />}</VirtualList>;`,
     "}",
     "",
   ].join("\n");
 };
 
 const css = `
-/* Web Scroll is not a flex container by itself, Compose lays it out as one. */
 .row { display: flex; width: 500px; height: 100px; }
+.scroller { overflow-x: auto; }
 .column { width: 500px; height: 500px; flex-direction: column; }
 .snapX { scroll-snap-type: x mandatory; }
 .snapY { scroll-snap-type: y mandatory; }
@@ -104,8 +104,8 @@ export function writeScrollScreens(directory) {
   mkdirSync(screens, { recursive: true });
   writeFileSync(join(directory, "tsconfig.json"), JSON.stringify({
     compilerOptions: {
-      target: "ES2022", module: "ESNext", moduleResolution: "Bundler", jsx: "preserve", strict: true, noEmit: true,
-      paths: { "@plasma-media/kiln": [join(repoRoot, "core/api/index.d.ts")] },
+      target: "ES2022", module: "ESNext", moduleResolution: "Bundler", jsx: "preserve", jsxImportSource: "@plasma-media/kiln", strict: true, noEmit: true,
+      paths: { "@plasma-media/kiln": [join(repoRoot, "core/api/index.d.ts")], "@plasma-media/kiln/jsx-runtime": [join(repoRoot, "core/api/jsx-runtime.d.ts")] },
     },
     include: ["src/**/*", join(repoRoot, "core/api/css.d.ts")],
   }));

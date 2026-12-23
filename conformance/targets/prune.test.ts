@@ -107,7 +107,7 @@ export function fromRegistry(): string { return "mk-registry"; }
   "types.ts": `export type Info = { title: string };
 export function info(): Info { return { title: "mk-info" }; }
 `,
-  "screens/Forms.tsx": `import { Box, Button, Show, createSignal, logFrame, usePlatform } from "@plasma-media/kiln";
+  "screens/Forms.tsx": `import { Show, createSignal, logFrame, usePlatform } from "@plasma-media/kiln";
 import { tagA, tagB } from "../tags";
 import { webCount, tvCount } from "../state";
 import { fromRegistry } from "../registry";
@@ -121,16 +121,16 @@ export function Forms() {
   const again = web;
   const [flag] = createSignal(false);
   const [n, setN] = createSignal(0);
-  return <Box>
-    <Show when={flag() && p === "web"}><Box id="mk-signal-web" /></Show>
-    <Show when={flag() && p === "web"} fallback={<Box id="mk-and-fallback" />}><Box id={moduleConstant} /></Show>
-    <Show when={flag() || p === "android"}><Box id="mk-or-android" /></Show>
-    <Show when={again}><Box id={tagA() + fromRegistry()} /></Show>
-    <Show when={p === "android"}><Box id={tagB() + info().title} /></Show>
-    <Button onClick={() => { if (flag() && web) logFrame("a", "mk-if-web"); setN(n() + 1); }} />
-    <Button onClick={() => { if (p === "android") return; logFrame("a", \`mk-after-return\${webCount}\`); }} />
-    <Button onClick={() => { if (p !== "android") return; logFrame("a", \`mk-after-return-android\${tvCount}\`); }} />
-  </Box>;
+  return <div>
+    <Show when={flag() && p === "web"}><div id="mk-signal-web" /></Show>
+    <Show when={flag() && p === "web"} fallback={<div id="mk-and-fallback" />}><div id={moduleConstant} /></Show>
+    <Show when={flag() || p === "android"}><div id="mk-or-android" /></Show>
+    <Show when={again}><div id={tagA() + fromRegistry()} /></Show>
+    <Show when={p === "android"}><div id={tagB() + info().title} /></Show>
+    <button onClick={() => { if (flag() && web) logFrame("a", "mk-if-web"); setN(n() + 1); }} />
+    <button onClick={() => { if (p === "android") return; logFrame("a", \`mk-after-return\${webCount}\`); }} />
+    <button onClick={() => { if (p !== "android") return; logFrame("a", \`mk-after-return-android\${tvCount}\`); }} />
+  </div>;
 }
 `,
 };
@@ -162,9 +162,9 @@ test("what nothing reached before stays, together with everything it needs", con
     "tags.ts": `export function tagWeb(): string { return "mk-web-tag"; }
 export function spare(): string { return "mk-spare" + tagWeb(); }
 `,
-    "screens/Home.tsx": `import { Box, usePlatform } from "@plasma-media/kiln";
+    "screens/Home.tsx": `import { usePlatform } from "@plasma-media/kiln";
 import { tagWeb } from "../tags";
-export function Home() { const p = usePlatform(); return <Box id={p === "web" ? tagWeb() : "x"} />; }
+export function Home() { const p = usePlatform(); return <div id={p === "web" ? tagWeb() : "x"} />; }
 `,
   });
   const code = compile(root, "android").code;
@@ -172,11 +172,11 @@ export function Home() { const p = usePlatform(); return <Box id={p === "web" ? 
 });
 
 test("a condition which calls something keeps the call", context => {
-  const root = project(context, { "screens/Effect.tsx": `import { Box, Button, logFrame, usePlatform } from "@plasma-media/kiln";
+  const root = project(context, { "screens/Effect.tsx": `import { logFrame, usePlatform } from "@plasma-media/kiln";
 function probe(): boolean { return true; }
 export function Effect() {
   const p = usePlatform();
-  return <Box><Button onClick={() => { if (probe() && p === "web") logFrame("a", "mk-web"); else logFrame("a", "mk-else"); }} /></Box>;
+  return <div><button onClick={() => { if (probe() && p === "web") logFrame("a", "mk-web"); else logFrame("a", "mk-else"); }} /></div>;
 }
 ` });
   const android = compile(root, "android");
@@ -191,15 +191,15 @@ const tvScreens = (extra: string) => ({
   "tv.ts": `export function tvLabel(): string { return "mk-tv-logic"; }
 export function phoneLabel(): string { return "mk-phone-logic"; }
 `,
-  "screens/Mode.tsx": `import { Box, Button, Show, setTvMode, useTvMode } from "@plasma-media/kiln";
+  "screens/Mode.tsx": `import { Show, setTvMode, useTvMode } from "@plasma-media/kiln";
 import { phoneLabel, tvLabel } from "../tv";
 export function Mode() {
   const tv = useTvMode();
-  return <Box>
-    <Show when={tv()} fallback={<Box id={phoneLabel()} />}><Box id={tvLabel()} /></Show>
-    <Box id={useTvMode()() ? "mk-direct-tv" : "mk-direct-phone"} />
+  return <div>
+    <Show when={tv()} fallback={<div id={phoneLabel()} />}><div id={tvLabel()} /></Show>
+    <div id={useTvMode()() ? "mk-direct-tv" : "mk-direct-phone"} />
     ${extra}
-  </Box>;
+  </div>;
 }
 `,
 });
@@ -215,11 +215,11 @@ test("`useTvMode()` is a constant on Tizen and webOS until the build calls `setT
     const output = compile(fixed, platform);
     assert.equal(output.code.includes("mk-phone-logic") && output.code.includes("mk-tv-logic"), true, platform);
   }
-  const chosen = project(context, tvScreens("<Button onClick={() => setTvMode(false)} />"));
+  const chosen = project(context, tvScreens("<button onClick={() => setTvMode(false)} />"));
   assert.equal(compile(chosen, "tizen").code.includes("mk-phone-logic"), true);
   // `setTvMode` in a branch of another platform does not count.
   const elsewhere = project(context, tvScreens(
-    '<Show when={usePlatform() === "web"}><Button onClick={() => setTvMode(false)} /></Show>'));
+    '<Show when={usePlatform() === "web"}><button onClick={() => setTvMode(false)} /></Show>'));
   const file = join(elsewhere, "src/screens/Mode.tsx");
   writeFileSync(file, readFileSync(file, "utf8").replace("useTvMode }", "usePlatform, useTvMode }"));
   assert.equal(compile(elsewhere, "tizen").code.includes("mk-phone-logic"), false);
@@ -230,9 +230,8 @@ test("`useTvMode()` is a constant on Tizen and webOS until the build calls `setT
 const zIndex = `.parent { background-color: #000; }
 .child { z-index: -1; }
 `;
-const zScreen = (side: string) => `import { Box } from "@plasma-media/kiln";
-import s from "./${side}.module.css";
-export function ${side}() { return <Box class={s.parent}><Box class={s.child} /></Box>; }
+const zScreen = (side: string) => `import s from "./${side}.module.css";
+export function ${side}() { return <div class={s.parent}><div class={s.child} /></div>; }
 `;
 const zProject = (branch: string) => ({
   "screens/Root.tsx": `import { usePlatform } from "@plasma-media/kiln";
@@ -255,13 +254,13 @@ test("CSS which the target forbids is an error only in what this platform builds
 
 test("a conditional class of the other branch is not on the element for the target checks", context => {
   const root = project(context, {
-    "screens/Panel.tsx": `import { Box, usePlatform } from "@plasma-media/kiln";
+    "screens/Panel.tsx": `import { usePlatform } from "@plasma-media/kiln";
 import s from "./Panel.module.css";
 export function Panel() {
   const web = usePlatform() === "web";
-  return <Box class={[s.plain, { [s.parent]: web }]}><Box class={s.child} /></Box>;
+  return <div class={[s.plain, { [s.parent]: web }]}><div class={s.child} /></div>;
 }
-export function Other() { return <Box class={s.parent} />; }
+export function Other() { return <div class={s.parent} />; }
 `,
     "screens/Panel.module.css": `.plain { display: flex; }\n${zIndex}`,
   });
@@ -274,8 +273,7 @@ test("the screen of a route stays, although a screen uses it in a foreign branch
 import { Main } from "../screens/Main";
 export const Route = createFileRoute("/")({ component: Main });
 `,
-    "screens/Main.tsx": `import { Box } from "@plasma-media/kiln";
-export function Main() { return <Box id="mk-main" />; }
+    "screens/Main.tsx": `export function Main() { return <div id="mk-main" />; }
 `,
     "screens/Home.tsx": `import { usePlatform } from "@plasma-media/kiln";
 import { Main } from "./Main";
@@ -288,14 +286,14 @@ export function Home() { const p = usePlatform(); return <>{p === "web" ? <Main 
 
 test("elements of a foreign branch are not checked, although their classes stay", context => {
   const root = project(context, {
-    "screens/Panel.tsx": `import { Box, usePlatform } from "@plasma-media/kiln";
+    "screens/Panel.tsx": `import { usePlatform } from "@plasma-media/kiln";
 import s from "./Panel.module.css";
 export function Panel() {
   const p = usePlatform();
-  return <Box>
-    {p === "web" ? <Box class={s.parent}><Box class={s.child} /></Box> : <></>}
-    <Box class={s.parent} /><Box class={s.child} />
-  </Box>;
+  return <div>
+    {p === "web" ? <div class={s.parent}><div class={s.child} /></div> : <></>}
+    <div class={s.parent} /><div class={s.child} />
+  </div>;
 }
 `,
     "screens/Panel.module.css": zIndex,

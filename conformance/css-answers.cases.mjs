@@ -92,6 +92,9 @@ export const answerCases = [
   ...item("mask-image", ["none", "linear-gradient(to right, #000000, #00000000)"]),
   ...item("outline", ["0", "none"]),
   ...item("overflow", ["visible"]),
+  // KILN-26: one scrolling axis; the content is longer than the host, at rest both clip it.
+  ...container("overflow-x", ["auto"], ".host { width: 90px }"),
+  ...container("overflow-y", ["auto"], ".host { flex-direction: column; height: 60px }"),
   ...item("position", ["static"], ".a { left: 30px; top: 30px }"),
   ...item("z-index", ["auto"], ".a { position: relative } .c { margin-left: -30px }"),
   ...item("animation", ["none"]),

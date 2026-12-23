@@ -51,10 +51,10 @@ test("translation and route problems report the authored source position", conte
     .replace('t("home")', 't("missing")')
     .replace('t("search")', 't("search", { surplus: 1 })')
     .replace('count: 3, name: "A"', 'count: "three"')
-    .replace('const { t } = useTranslation("catalog");\n  return <Text>{t("player")}</Text>;', 'useTranslation("unknown");\n  return <Text>Literal</Text>;')
+    .replace('const { t } = useTranslation("catalog");\n  return <span>{t("player")}</span>;', 'useTranslation("unknown");\n  return <span>Literal</span>;')
     .replace('params: { id: "1" }, search: { from: "search" }',
       'params: { id: 42 }, search: { from: 123, extra: "" }')
-    + 'export function BadRoute() {\n  const { t } = useTranslation("catalog");\n  const navigate = useNavigate();\n  return <Button onClick={() => navigate({ to: "/unknown" })}><Text>{t("search")}</Text></Button>;\n}\n');
+    + 'export function BadRoute() {\n  const { t } = useTranslation("catalog");\n  const navigate = useNavigate();\n  return <button onClick={() => navigate({ to: "/unknown" })}><span>{t("search")}</span></button>;\n}\n');
   const result = build({ config: join(app, config), target: "dom", out: join(root, "out") });
   assert.equal(result.manifest, undefined);
   const errors = result.diagnostics.map(formatDiagnostic);
@@ -82,16 +82,16 @@ test("KI18N0008 flags string concatenation and template literals in JSX at the l
   const extra = [
     "",
     "export function ConcatBad(props: { name: string }) {",
-    '  return <Text>{"Привет " + props.name}</Text>;',
+    '  return <span>{"Привет " + props.name}</span>;',
     "}",
     "export function ConcatRightBad(props: { name: string }) {",
-    '  return <Text>{props.name + " готово"}</Text>;',
+    '  return <span>{props.name + " готово"}</span>;',
     "}",
     "export function TemplateBad(props: { name: string }) {",
-    "  return <Text>{`Привет ${props.name}`}</Text>;",
+    "  return <span>{`Привет ${props.name}`}</span>;",
     "}",
     "export function ConcatSpaceOk(props: { a: string; b: string }) {",
-    '  return <Text>{props.a + " " + props.b}</Text>;',
+    '  return <span>{props.a + " " + props.b}</span>;',
     "}",
     "",
   ].join("\n");

@@ -19,7 +19,7 @@ function project(context: TestContext, lines: string[]) {
 }
 
 const screen = (body: string) => [
-  'import { Box, usePlatform } from "@plasma-media/kiln";',
+  'import { usePlatform } from "@plasma-media/kiln";',
   "export function Home() {",
   "  const p = usePlatform();",
   `  return ${body};`,
@@ -27,16 +27,16 @@ const screen = (body: string) => [
 ];
 
 test("every target's platforms are names of Platform; a typo is a type error", context => {
-  const { config } = project(context, screen('<Box id={p === "android" || p === "web" || p === "tizen" || p === "webos" ? "a" : "b"} />'));
+  const { config } = project(context, screen('<div id={p === "android" || p === "web" || p === "tizen" || p === "webos" ? "a" : "b"} />'));
   assert.deepEqual(check({ config }).diagnostics, []);
-  const typo = project(context, screen('<Box id={usePlatform() === "androd" ? "a" : "b"} />'));
+  const typo = project(context, screen('<div id={usePlatform() === "androd" ? "a" : "b"} />'));
   const found = check({ config: typo.config }).diagnostics.filter(d => d.level === "error");
   assert.equal(found.length, 1, JSON.stringify(found));
   assert.match(found[0].message, /TS2367.*androd/s);
 });
 
 test("an unknown platform of a target is an error which lists the known ones", context => {
-  const { config, out } = project(context, screen("<Box />"));
+  const { config, out } = project(context, screen("<div />"));
   assert.throws(() => build({ config, target: "dom", platform: "android", out }),
     /Unknown platform "android" for target dom; expected one of: web, tizen, webos\./);
   assert.throws(() => build({ config, target: "compose", platform: "web", out }), /expected one of: android\./);
@@ -49,9 +49,9 @@ test("an unknown platform of a target is an error which lists the known ones", c
 
 test("a function which reads usePlatform is a custom hook, so it is not called from markup (KILN-32)", context => {
   const { config } = project(context, [
-    'import { Box, usePlatform } from "@plasma-media/kiln";',
+    'import { usePlatform } from "@plasma-media/kiln";',
     "function read() { return usePlatform(); }",
-    "export function Home() { return <Box id={read()} />; }",
+    "export function Home() { return <div id={read()} />; }",
   ]);
   const errors = check({ config }).diagnostics.filter(d => d.level === "error");
   assert.deepEqual(errors.map(d => [d.code, d.line]), [["KLOG0026", 3]], JSON.stringify(errors));

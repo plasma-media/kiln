@@ -22,7 +22,7 @@ const targets: Record<string, KilnTarget> = { compose, dom };
  * `package.json` цели читает TypeScript, разрешая `./platforms`: это часть компилятора, а не вход проекта.
  */
 const cliTypeUrls = [
-  ...["../package.json", "../types.d.ts", "../prelude.d.ts"].map(file => new URL(file, import.meta.url)),
+  ...["../package.json", "../types.d.ts", "../prelude.d.ts", "../jsx-runtime.d.ts"].map(file => new URL(file, import.meta.url)),
   ...["@plasma-media/kiln-target-compose/platforms", "@plasma-media/kiln-target-web/platforms"].flatMap(specifier => {
     const types = new URL(import.meta.resolve(specifier));
     return [types, new URL("./package.json", types)];

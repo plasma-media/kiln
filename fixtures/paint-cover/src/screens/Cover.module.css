@@ -1,4 +1,5 @@
 .root {
+  display: flex;
   position: relative;
   width: 96px;
   height: 54px;
@@ -6,6 +7,7 @@
 }
 
 .hero {
+  display: flex;
   position: absolute;
   left: 0;
   top: 0;
@@ -40,6 +42,7 @@
 }
 
 .scrimLeft {
+  display: flex;
   position: absolute;
   left: 0;
   top: 0;
@@ -50,6 +53,7 @@
 }
 
 .scrimBottom {
+  display: flex;
   position: absolute;
   left: 0;
   top: 18px;

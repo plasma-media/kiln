@@ -167,6 +167,21 @@ interface ModuleStyles {
 
 type Tag = Extract<UiNode, { kind: "tag" }>;
 
+/** A button whose content is text only: one centred label instead of a container. */
+function textButton(node: Tag): boolean {
+  const text = (child: UiNode): boolean => child.kind === "value" || child.kind === "conditional" && text(child.yes) && text(child.no) ||
+    child.kind === "fragment" && child.children.length > 0 && child.children.every(text);
+  return node.name === "Button" && node.children.length > 0 && node.children.every(text);
+}
+
+/** Whether `{props.children}` puts its content among the children of the element which has these nodes. */
+function holdsSlot(nodes: UiNode[]): boolean {
+  return nodes.some(node => node.kind === "slot" || node.kind === "fragment" && holdsSlot(node.children) ||
+    node.kind === "conditional" && holdsSlot([node.yes, node.no]) || node.kind === "callback" && holdsSlot([node.body]) ||
+    node.kind === "tag" && node.category !== "primitive" && holdsSlot([...node.children,
+      ...Object.values(node.attributes).flatMap(value => value.kind === "node" ? [value.node] : [])]));
+}
+
 /** Primitives which are a block in the DOM, so their `width: auto` takes the whole containing block. */
 const blockPrimitives = new Set(["Box", "Text", "Scroll", "FocusGroup", "VirtualList", "Overlay"]);
 const fillsContainingBlock = (s: ResolvedElementStyle) =>
@@ -278,6 +293,7 @@ export function rulesOf(styles: ModuleStyles, node: Tag): ElementRules {
   const rules = new ElementRules(styles.css && { ...styles.css, modules: styles.ownSheets }, styles.ownSheets, node.name,
     `${styles.file}:${node.span?.start}`,
     cls.baseScoped, cls.conditionals, node.attributes.disabled ? [] : ["disabled"]);
+  if (node.inBlock) rules.inBlock = node.name;
   rules.raised = raisedTags.has(node);
   return rules;
 }
@@ -677,7 +693,7 @@ function rootWraps(
   const body = meta.component.body;
   const module = modules.find(m => m.file === meta.moduleFile)!;
   if (!meta.rules || body.kind !== "tag" || ["Text", "Image", "Input", "VirtualList", "Scroll"].includes(body.name)) return [];
-  if (body.name === "Button" && body.children.length === 0 && body.attributes.title?.kind === "value") return [];
+  if (textButton(body)) return [];
   if (!summarizeFlowChildren(body.children, moduleStyles(module, css), compMeta).flowSummaries.length) return [];
   return (["v", "h"] as const).filter(axis => meta.variants.some(s => !s.isHidden && contentSized(s, axis)) &&
     !subtreeNeedsBound(body, axis, module, meta.component, modules, css));
@@ -1566,10 +1582,10 @@ export function emitComposeUi(
     }
     const wholeWords = (breaks: string) => breaks === "true" ? "" : `.kilnWholeWords(${breaks === "false" ? "" : breaks})`;
 
-    function looseText(value: string): string {
+    function looseText(value: string, fills = false): string {
       const args = [`text = ${textExpr(value, null)}`,
         "style = kilnMergeTextStyle(TextStyle(platformStyle = KilnDefaultPlatformTextStyle))",
-        `modifier = Modifier${wholeWords(breaksWords(null))}`];
+        `modifier = Modifier${fills ? ".fillMaxWidth()" : ""}${wholeWords(breaksWords(null))}`];
       if (inheritsWhiteSpace) args.push("softWrap = !LocalKilnTextStyle.current.nowrap",
         "maxLines = if (LocalKilnTextStyle.current.nowrap) 1 else Int.MAX_VALUE");
       return `BasicText(${args.join(", ")})`;
@@ -1700,7 +1716,10 @@ export function emitComposeUi(
       if (node.kind === "value") {
         const expr = evalExpr(node.expression, indent);
         const textVal = `kilnTextValue(${expr})`;
-        line(indent, `if (${textVal}.isNotEmpty()) ${looseText(textVal)}`, node.span);
+        // As the anonymous box of a browser, in a column which stretches its items: `text-align` needs the width.
+        const fills = inheritsTextAlign && parentCtx.alignItems === "stretch" && !parentCtx.isRow &&
+          (parentCtx.kind === "flex" || parentCtx.kind === "column" && parentCtx.definiteCross);
+        line(indent, `if (${textVal}.isNotEmpty()) ${looseText(textVal, fills)}`, node.span);
         return;
       }
       if (node.kind === "callback") {
@@ -1915,6 +1934,40 @@ export function emitComposeUi(
       line(indent, "}");
     }
 
+    /**
+     * The parent which the content of a component's slot has: the element around `{props.children}`,
+     * through the components between. `null`: the component puts no element of its own around it.
+     */
+    function slotContext(owner: UiModule, node: UiNode, seen: Set<UiComponent>): ParentLayoutContext | null {
+      const first = (nodes: UiNode[]) => {
+        for (const child of nodes) {
+          const found: ParentLayoutContext | null = slotContext(owner, child, seen);
+          if (found) return found;
+        }
+        return null;
+      };
+      if (node.kind === "fragment") return first(node.children);
+      if (node.kind === "conditional") return first([node.yes, node.no]);
+      if (node.kind === "callback") return slotContext(owner, node.body, seen);
+      if (node.kind !== "tag") return null;
+      if (node.category === "primitive" && holdsSlot(node.children)) {
+        if (node.name === "Scroll") return null;
+        const own = moduleStyles(owner, css);
+        const style = rulesOf(own, node).variants(whereOf(own, node)).all().find(variant => !variant.isHidden);
+        return style ? { ...defaultRootContext(), kind: "flex", isRow: style.direction === "row", wraps: style.wrap,
+          alignItems: style.alignItems, justifyContent: style.justifyContent } : null;
+      }
+      if (node.category === "component" && holdsSlot(node.children)) {
+        const inner = modules.find(found => found.file === node.componentFile);
+        const component = inner?.components.find(found => found.name === node.name);
+        if (inner && component && !seen.has(component)) {
+          return slotContext(inner, component.body, new Set([...seen, component]));
+        }
+      }
+      return first([...node.children,
+        ...Object.values(node.attributes).flatMap(value => value.kind === "node" ? [value.node] : [])]);
+    }
+
     function emitComponentInvoke(
       node: Extract<UiNode, { kind: "tag" }>,
       targetComp: UiComponent | undefined,
@@ -1946,7 +1999,9 @@ export function emitComposeUi(
         line(indent, `${qualified}(`, node.span);
         for (const arg of args) line(indent + "    ", `${arg},`);
         line(indent + "    ", "children = {");
-        for (const ch of node.children) emitNode(ch, indent + "        ", defaultRootContext());
+        const owner = targetComp && modules.find(found => found.components.includes(targetComp));
+        const inside = owner ? slotContext(owner, targetComp.body, new Set([targetComp])) : null;
+        for (const ch of node.children) emitNode(ch, indent + "        ", inside ?? defaultRootContext());
         line(indent + "    ", "},");
         line(indent, ")");
       } else if (args.length === 0) {
@@ -2378,7 +2433,7 @@ export function emitComposeUi(
       type Group = (s: ResolvedElementStyle, layout: Layout) => string;
       const part = (group: Group) => chainPart(variants, (s, world) => group(s, layoutOf(s, world)));
 
-      const titled = node.name === "Button" && node.children.length === 0 && node.attributes.title?.kind === "value";
+      const titled = textButton(node);
       const plan = isVirtualList || titled || ["Text", "Image", "Input"].includes(node.name)
         ? null : planContainer(node, variants, root, layoutOf,
           isComponentRoot && baselineComponents(modules, css).has(`${module.file}::${emitting.name}`));
@@ -2664,7 +2719,7 @@ export function emitComposeUi(
           textArgs()[0].replace("style =", "textStyle ="),
         ];
         line(bodyIndent, `KilnInput(${args.join(", ")})`, node.span);
-      } else if (node.name === "Button" && node.children.length === 0 && titleExprVal) {
+      } else if (textButton(node)) {
         const boxAlign = arg(s => {
           const hAl = (s.direction === "row" ? s.justifyContent : s.alignItems);
           const vAl = (s.direction === "row" ? s.alignItems : s.justifyContent);
@@ -2673,15 +2728,18 @@ export function emitComposeUi(
               : vAl === "center" ? "Alignment.CenterStart"
                 : "Alignment.TopStart";
         });
-        const singleLine = (s: ResolvedElementStyle) => s.text.nowrap || (s.text.maxLines === null && !s.text.preLine);
+        const label = emitTextValueExpr(node.children, bodyIndent);
+        const ownSpace = (s: ResolvedElementStyle) => !inheritsWhiteSpace || s.raw["white-space"] !== undefined;
+        const breaks = variants.all().every(s => breaksWords(s) === "true") ? "true" : arg(breaksWords);
         const btArgs = [
-          `text = ${arg(s => textExpr(titleExprVal, s))}`,
+          `text = ${arg(s => textExpr(label, s))}`,
           ...textArgs(),
-          ...(variants.all().every(s => singleLine(s) || breaksWords(s) === "true") ? []
-            : [`modifier = Modifier${wholeWords(arg(s => singleLine(s) ? "true" : breaksWords(s)))}`]),
-          ...optional("softWrap", s => singleLine(s) ? "false" : null, "true"),
-          ...optional("maxLines", s => singleLine(s) ? "1" : null, "Int.MAX_VALUE"),
-          ...overflowArg(s => s.text.ellipsis ? "TextOverflow.Ellipsis" : s.overflowHidden ? "TextOverflow.Clip" : null),
+          ...(breaks === "true" ? [] : [`modifier = Modifier${wholeWords(breaks)}`]),
+          ...optional("softWrap", s => !ownSpace(s) ? "!LocalKilnTextStyle.current.nowrap" : s.text.nowrap ? "false" : null, "true"),
+          ...optional("maxLines", s => ownSpace(s) && s.text.nowrap ? "1" : s.text.maxLines !== null ? String(s.text.maxLines)
+            : ownSpace(s) ? null : "if (LocalKilnTextStyle.current.nowrap) 1 else Int.MAX_VALUE", "Int.MAX_VALUE"),
+          ...overflowArg(s => s.text.ellipsis ? "TextOverflow.Ellipsis" : s.overflowHidden ? "TextOverflow.Clip"
+            : s.text.nowrap ? "TextOverflow.Visible" : null),
         ];
         line(bodyIndent, `Box(modifier = ${paddedMod}, contentAlignment = ${boxAlign}) {`, node.span);
         line(bodyIndent + "    ", `BasicText(${btArgs.join(", ")})`);
@@ -2743,7 +2801,10 @@ export function emitComposeUi(
         const key = JSON.stringify([ctx, definiteCross]);
         if (!decided.has(key)) {
           const visible = variants.all().filter(v => !v.isHidden);
-          decided.set(key, pickStockContainer(visible, ctx, flowSummaries, root, definiteCross));
+          // The content of a slot knows its parent only as `KilnFlex`, which reads the items' own data.
+          decided.set(key, holdsSlot(node.children) && node.name !== "Scroll"
+            ? { kind: "flex", reason: "slot", singleFlexMaxIndex: null }
+            : pickStockContainer(visible, ctx, flowSummaries, root, definiteCross));
         }
       });
       const decisions = [...decided.values()];
