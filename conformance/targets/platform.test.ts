@@ -75,7 +75,8 @@ test("the built Vite bundle of each web platform has the strings of its branches
 });
 
 test("a capability which the target lacks is an error in its own branches only", context => {
-  const root = workspace(context);
+  const root = mkdtempSync(join(tmpdir(), ".kiln-platform-"));
+  context.after(() => rmSync(root, { force: true, recursive: true }));
   writePlatformProject(root, { Forms: [
     'import { Box, Button, Image, Show, logFrame, usePlatform } from "@plasma-media/kiln";',
     "export function Forms(props: { src: string }) {",
