@@ -448,7 +448,7 @@ function analyzeSingleModule(
 
   function primitiveOwnerOf(t: LogicType): string | null {
     switch (t.kind) {
-      case "number": return "Number";
+      case "number": case "int": return "Number";
       case "string": return "String";
       case "boolean": return "Boolean";
       case "literal":
@@ -2827,6 +2827,30 @@ function analyzeSingleModule(
             span: spanOf(expr),
           };
         }
+        // Global Number(x)
+        if (isGlobalSymbol(tsSym, "Number")) {
+          if (checkBuiltinArity("global.Number", "Number", expr.arguments.length, expr)) {
+            return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+          }
+          const args = expr.arguments.map(a => lowerExpr(a));
+          const argType = args[0].type;
+          if (!isStringType(argType) && !["Number", "Boolean"].includes(primitiveOwnerOf(argType) ?? "")) {
+            report("KLOG0023", expr, argType.kind === "nullable" || argType.kind === "null"
+              ? 'Built-in Number() of a nullable value is not supported by the Kiln profile. Hint: Number(x ?? "").'
+              : `Built-in Number() is not supported for type ${argType.kind}. Hint: pass a string, number or boolean.`);
+            return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+          }
+          return {
+            kind: "call",
+            callee: { kind: "ident", name: "Number", type: { kind: "unknown" }, span: spanOf(expr.expression) },
+            typeArgs: [],
+            args,
+            builtin: "global.Number",
+            effects: { async: false, canThrow: false, cancellable: false },
+            type: { kind: "number" },
+            span: spanOf(expr),
+          };
+        }
         // Kiln runtime builtin call
         const symId = tsSym ? tsSymbolToLogicSymbol.get(tsSym.id) : undefined;
         const kilnKey = symId !== undefined ? kilnImportedNames.get(symId) : undefined;
@@ -3115,6 +3139,9 @@ function analyzeSingleModule(
             log: "Math.log",
             exp: "Math.exp",
             clz32: "Math.clz32",
+            random: "Math.random",
+            sin: "Math.sin",
+            cos: "Math.cos",
           };
           const builtin = map[methodName];
           if (builtin) {
@@ -3272,6 +3299,14 @@ function analyzeSingleModule(
           if (checkMethodBuiltin(primMemberOwner, method, expr, expr.arguments.length, expr.arguments[0])) {
             return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
           }
+          if (primMemberOwner === "Number") {
+            return {
+              kind: "methodCall", object: obj, optional, method, builtin: catalogId(`Number.${method}`) ?? undefined,
+              receiverKind: "number", args,
+              effects: { async: false, canThrow: method === "toFixed", cancellable: false },
+              type: retType, span: spanOf(expr),
+            };
+          }
         }
       }
 
@@ -3405,7 +3440,7 @@ function analyzeSingleModule(
             if (spec && spec.kind === "method") {
               const callType = resolveType(checker.getTypeAtLocation(expr), expr);
               if (!checkMethodBuiltin(owner, name, callParent, callParent.arguments.length, callParent.arguments[0])) {
-                const elemReceiverKind = baseType.kind === "array" ? "array" : baseType.kind === "map" ? "map" : baseType.kind === "set" ? "set" : baseType.kind === "abortController" ? "abortController" : baseType.kind === "abortSignal" ? "abortSignal" : "string";
+                const elemReceiverKind = owner === "Number" ? "number" : baseType.kind === "array" ? "array" : baseType.kind === "map" ? "map" : baseType.kind === "set" ? "set" : baseType.kind === "abortController" ? "abortController" : baseType.kind === "abortSignal" ? "abortSignal" : "string";
                 return {
                   kind: "methodCall", object, optional, method: name,
                   builtin: catalogId(`${owner}.${name}`) ?? undefined,

@@ -226,6 +226,16 @@ export function errorMessage(value: unknown): string {
   return String(value);
 }
 
+/** `n.toFixed(d)` с тем же текстом ошибки, что на второй цели (`errorMessage`). */
+export function kilnToFixed(value: number, digits = 0): string {
+  try {
+    return value.toFixed(digits);
+  } catch (error) {
+    if (error instanceof RangeError) throw new Error("RangeError: toFixed() digits argument must be between 0 and 100");
+    throw error;
+  }
+}
+
 export function kilnArraySort<T>(arr: T[], cmp: (a: T, b: T) => number): T[] {
   return arr.sort((a, b) => {
     const r = cmp(a, b);

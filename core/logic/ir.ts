@@ -332,7 +332,7 @@ export type LogicExpr =
       method: string;
       /** KILN-19a: ключ каталога для встроенных приёмников; у record/dict-получателей отсутствует. */
       builtin?: JsBuiltinId;
-      receiverKind: "array" | "map" | "set" | "string" | "abortController" | "abortSignal" | "record" | "dict";
+      receiverKind: "array" | "map" | "set" | "string" | "number" | "abortController" | "abortSignal" | "record" | "dict";
       args: LogicExpr[];
       effects: CallEffects;
       type: LogicType;

@@ -23,6 +23,9 @@ import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.coroutineContext
+import java.math.BigDecimal
+import java.math.BigInteger
+import java.math.RoundingMode
 import java.util.Collections
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -32,6 +35,7 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.math.abs
+import kotlin.random.Random
 import kotlin.math.ceil
 import kotlin.math.exp
 import kotlin.math.floor
@@ -329,6 +333,39 @@ fun kilnMathMax(vararg values: Double): Double {
     }
     return acc
 }
+
+/** `n.toFixed(d)`: точное двоичное значение, половина — от нуля. */
+fun kilnToFixed(value: Double, digits: Double = 0.0): String {
+    val d = if (digits.isNaN()) 0.0 else truncate(digits)
+    if (d < 0.0 || d > 100.0) {
+        throw KilnThrownException(KilnError("RangeError: toFixed() digits argument must be between 0 and 100"))
+    }
+    if (!value.isFinite() || abs(value) >= 1e21) return kilnFormatNumber(value)
+    val text = BigDecimal(abs(value)).setScale(d.toInt(), RoundingMode.HALF_UP).toPlainString()
+    return if (value < 0.0) "-$text" else text
+}
+
+private val kilnRadixLiteral = Regex("0([xX][0-9a-fA-F]+|[bB][01]+|[oO][0-7]+)")
+private val kilnDecimalLiteral = Regex("[+-]?(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE][+-]?[0-9]+)?|Infinity)")
+
+/** `Number(string)` по правилам JS; `toDouble()` принимает `1f` и `1d`, поэтому сначала форма. */
+fun kilnNumber(value: String): Double {
+    val s = value.trim { isJsWhitespace(it) }
+    if (s.isEmpty()) return 0.0
+    if (kilnRadixLiteral.matches(s)) {
+        val radix = when (s[1]) { 'x', 'X' -> 16; 'b', 'B' -> 2; else -> 8 }
+        return BigInteger(s.substring(2), radix).toDouble()
+    }
+    return if (kilnDecimalLiteral.matches(s)) s.toDouble() else Double.NaN
+}
+
+fun kilnNumber(value: Double): Double = value
+fun kilnNumber(value: Int): Double = value.toDouble()
+fun kilnNumber(value: Boolean): Double = if (value) 1.0 else 0.0
+
+fun kilnMathRandom(): Double = Random.nextDouble()
+fun kilnMathSin(v: Double): Double = StrictMath.sin(v)
+fun kilnMathCos(v: Double): Double = StrictMath.cos(v)
 
 // ---------------------------------------------------------------------------
 // Clock API (injectable in tests)

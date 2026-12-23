@@ -203,6 +203,9 @@ export function emitJsModule(
     return `${obj}${dot}${e.method}(${launchWrapper(fnArg, args[0])})`;
   };
   const JS_METHOD_TABLE: Record<JsMethodId, MethodEmit> = {
+    "Number.toFixed": (e, obj, dot, args) => `${helper("kilnToFixed")}(${[obj, ...args].join(", ")})`,
+    // Скобки: `12.toString()` не разбирается.
+    "Number.toString": (e, obj, dot) => `(${obj})${dot}toString()`,
     "Array.map": asyncCallbackMethod,
     "Array.flatMap": asyncCallbackMethod,
     "Array.sort": (e, obj, dot, args) => `${helper("kilnArraySort")}(${obj}, ${args[0]})`,
@@ -264,7 +267,7 @@ export function emitJsModule(
   };
 
   const OPTIONAL_UNSAFE = new Set<JsMethodId>([
-    "Array.sort", "Array.toSorted", "Map.entries", "String.localeCompare", "AbortSignal.throwIfAborted",
+    "Number.toFixed", "Array.sort", "Array.toSorted", "Map.entries", "String.localeCompare", "AbortSignal.throwIfAborted",
   ]);
 
   /**
@@ -272,7 +275,8 @@ export function emitJsModule(
    * Добавление имени в каталог уронит typecheck, пока цель его не опишет.
    */
   const JS_CALL_HANDLED: Record<JsCallId, true> = {
-    "global.parseInt": true, "global.parseFloat": true, "global.String": true,
+    "global.parseInt": true, "global.parseFloat": true, "global.String": true, "global.Number": true,
+    "Math.random": true, "Math.sin": true, "Math.cos": true,
     "global.setTimeout": true, "global.setInterval": true, "global.clearTimeout": true, "global.clearInterval": true,
     "Promise.all": true, "Promise.race": true, "Promise.allSettled": true,
     "Array.from": true,
@@ -407,6 +411,10 @@ export function emitJsModule(
               case "Math.min": return `Math.min(${args.join(", ")})`;
               case "Math.max": return `Math.max(${args.join(", ")})`;
               case "global.String": return `String(${args[0]})`;
+              case "global.Number": return `Number(${args[0]})`;
+              case "Math.random": return `Math.random()`;
+              case "Math.sin": return `Math.sin(${args[0]})`;
+              case "Math.cos": return `Math.cos(${args[0]})`;
               case "Object.keys": return `Object.keys(${args[0]})`;
               case "Object.values": return `Object.values(${args[0]})`;
               case "Object.entries": return `Object.entries(${args[0]})`;

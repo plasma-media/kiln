@@ -531,7 +531,13 @@ export function emitKotlinModule(
    * переключателя по receiverKind+method; вывод побайтово тот же.
    */
   type MethodEmit = (e: MethodCallNode, obj: string, dot: string, args: string[], ctx: EmitCtx) => string;
+  /** Значение типа Int там, где помощник рантайма ждёт Double. */
+  const asNumber = (expr: LogicExpr, rendered: string): string =>
+    unwrap(expr.type).kind === "int" ? `kilnIntToNumber(${rendered})` : rendered;
+  const numberArgs = (e: MethodCallNode, args: string[]): string[] => args.map((a, i) => asNumber(e.args[i], a));
   const JS_METHOD_TABLE: Record<JsMethodId, MethodEmit> = {
+    "Number.toFixed": (e, obj, dot, args) => `kilnToFixed(${[asNumber(e.object, obj), ...numberArgs(e, args)].join(", ")})`,
+    "Number.toString": (e, obj) => `kilnToString(${obj})`,
     "Array.map": (e, obj, dot, args, ctx) => emitElementMethod(e, obj, dot, args, ctx, "map"),
     "Array.filter": (e, obj, dot, args, ctx) => emitElementMethod(e, obj, dot, args, ctx, "filter"),
     "Array.flatMap": (e, obj, dot, args, ctx) => emitElementMethod(e, obj, dot, args, ctx, "flatMap"),
@@ -645,7 +651,8 @@ export function emitKotlinModule(
    * (в переключателе вызовов или в пути `new`).
    */
   const JS_CALL_HANDLED: Record<JsCallId, true> = {
-    "global.parseInt": true, "global.parseFloat": true, "global.String": true,
+    "global.parseInt": true, "global.parseFloat": true, "global.String": true, "global.Number": true,
+    "Math.random": true, "Math.sin": true, "Math.cos": true,
     "global.setTimeout": true, "global.setInterval": true, "global.clearTimeout": true, "global.clearInterval": true,
     "Promise.all": true, "Promise.race": true, "Promise.allSettled": true,
     "Array.from": true,
@@ -1134,6 +1141,10 @@ export function emitKotlinModule(
               case "Math.min": return `kilnMathMin(${args.join(", ")})`;
               case "Math.max": return `kilnMathMax(${args.join(", ")})`;
               case "global.String": return `kilnToString(${args[0]})`;
+              case "global.Number": return `kilnNumber(${args[0]})`;
+              case "Math.random": return `kilnMathRandom()`;
+              case "Math.sin": return `kilnMathSin(${asNumber(e.args[0], args[0])})`;
+              case "Math.cos": return `kilnMathCos(${asNumber(e.args[0], args[0])})`;
               case "Object.keys": {
                 const a0 = e.args[0];
                 const a0Ty = a0 ? (a0.type.kind === "nullable" ? a0.type.inner : a0.type) : undefined;

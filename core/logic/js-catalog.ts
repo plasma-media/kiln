@@ -25,6 +25,7 @@ export const JS_CATALOG = {
   "global.parseInt": { kind: "global", minArgs: 1, maxArgs: 2 },
   "global.parseFloat": { kind: "global", minArgs: 1, maxArgs: 1 },
   "global.String": { kind: "global", minArgs: 1, maxArgs: 1 },
+  "global.Number": { kind: "global", minArgs: 1, maxArgs: 1 },
   "global.setTimeout": { kind: "global", minArgs: 1, maxArgs: 2 },
   "global.setInterval": { kind: "global", minArgs: 1, maxArgs: 2 },
   "global.clearTimeout": { kind: "global", minArgs: 1, maxArgs: 1 },
@@ -61,6 +62,10 @@ export const JS_CATALOG = {
   "Math.min": { kind: "static", minArgs: 0, maxArgs: Infinity },
   "Math.max": { kind: "static", minArgs: 0, maxArgs: Infinity },
 
+  "Math.random": { kind: "static", minArgs: 0, maxArgs: 0 },
+  "Math.sin": { kind: "static", minArgs: 1, maxArgs: 1 },
+  "Math.cos": { kind: "static", minArgs: 1, maxArgs: 1 },
+
   // Свойства-чтения (значения, не вызовы).
   "Math.PI": { kind: "property", minArgs: 0, maxArgs: 0 },
   "Math.E": { kind: "property", minArgs: 0, maxArgs: 0 },
@@ -80,6 +85,10 @@ export const JS_CATALOG = {
   "AbortSignal.aborted": { kind: "property", minArgs: 0, maxArgs: 0 },
   // Сегодня понижается общим member-путём и работает одинаково (KilnAbortController.signal).
   "AbortController.signal": { kind: "property", minArgs: 0, maxArgs: 0 },
+
+  // Методы чисел. toString без основания системы счисления.
+  "Number.toFixed": { kind: "method", minArgs: 0, maxArgs: 1 },
+  "Number.toString": { kind: "method", minArgs: 0, maxArgs: 0 },
 
   // Методы массивов.
   "Array.push": { kind: "method", minArgs: 0, maxArgs: Infinity },
