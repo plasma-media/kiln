@@ -43,7 +43,7 @@ screens/Probe.tsx:5:23: error KLOG0023: Kiln hook createSignal() is not supporte
 
 ## 4. Проверки и мутации
 
-Общий проект `conformance/hooks-project`: Compose — `CompiledHooksTest` (10 тестов, Robolectric), веб — `conformance/hooks.mjs` (Chromium через Vite, в `pnpm --dir conformance ui`). Диагностики — `cli/test/hooks.test.ts`. Пересборки `Inline` и `ViaHook` совпали по счётчикам.
+Общий проект `conformance/hooks-project`: Compose — `CompiledHooksTest` (13 тестов, Robolectric), веб — `conformance/hooks.mjs` (Chromium через Vite, в `pnpm --dir conformance ui`). Диагностики — `cli/test/hooks.test.ts`. Пересборки `Inline` и `ViaHook` совпали по счётчикам.
 
 | Мутация | Цель | Поймана |
 | --- | --- | --- |
@@ -101,6 +101,8 @@ privacy exit=0 0s
 ```
 
 Первый прогон дал `h-ui exit=1`: `plasma-row.mjs` (замер порядка анимации по времени) под нагрузкой параллельных сборок; отдельно прошёл 3 раза из 3, повторный полный прогон зелёный.
+
+После второго раунда (§7) полный прогон повторён: 21 строка `exit=0`; перед этим один раз `nodetest exit=1` на эталоне `Trace` (эталон обновлён).
 
 ## 7. Второй раунд: замечания приёмки
 
