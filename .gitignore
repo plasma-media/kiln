@@ -17,3 +17,5 @@ CLAUDE.local.md
 bench/ui-proto/fixture/out/
 bench/ui-proto/results/
 __pycache__/
+fixtures/web-app/.scroll-generated/
+conformance/.scroll-generated/

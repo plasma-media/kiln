@@ -125,6 +125,7 @@ import {
   createKilnQuerySubscription,
   getDomNestedFocus,
   getKilnActiveRouter,
+  installKilnScroll,
   recordDomNestedFocus,
   registerDomVirtualList,
 } from "@plasma-media/kiln-runtime-web";
@@ -170,7 +171,12 @@ export function Input(props) {
     }} />;
 }
 export function Scroll(props) {
-  return <div data-kiln-ui="" {...omit(props, "direction")} style={{ "overflow-x": props.direction === "horizontal" ? "auto" : "hidden",
+  return <div data-kiln-ui="" data-kiln-scroll={props.direction === "horizontal" ? "x" : "y"}
+    {...omit(props, "direction", "ref")} ref={element => {
+      // Not element.ownerDocument: a cloned template still belongs to the inert document here.
+      installKilnScroll(document);
+      untrack(() => props.ref?.(element));
+    }} style={{ "overflow-x": props.direction === "horizontal" ? "auto" : "hidden",
     "overflow-y": props.direction === "horizontal" ? "hidden" : "auto" }} />;
 }
 export function Overlay(props) {
@@ -282,7 +288,8 @@ export function VirtualList(props) {
   };
   const tryFocusElement = el => {
     if (!el || typeof el.focus !== "function") return false;
-    el.focus();
+    // The page must not scroll: the Kiln containers place the element (scroll-snap.ts).
+    el.focus({ preventScroll: true });
     return document.activeElement === el || el.contains(document.activeElement);
   };
   const focusExactKey = key => {
@@ -364,6 +371,7 @@ export function VirtualList(props) {
     detachContainer?.();
     unregisterList?.();
     container = el;
+    installKilnScroll(document);
     const listId = untrack(() => props.id);
     if (listId) {
       unregisterList = registerDomVirtualList(listId, {
@@ -443,7 +451,7 @@ export function VirtualList(props) {
     };
   };
   const slot = untrack(() => props.children);
-  return <div data-kiln-ui="virtual-list" id={props.id} class={props.class} ref={mount}
+  return <div data-kiln-ui="virtual-list" data-kiln-scroll={horizontal ? "x" : "y"} id={props.id} class={props.class} ref={mount}
     style={{
       "position": "relative",
       "overflow-x": horizontal ? "auto" : "hidden",

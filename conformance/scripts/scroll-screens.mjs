@@ -74,7 +74,8 @@ const grow = align => {
 };
 
 const css = `
-.row { width: 500px; height: 100px; }
+/* Web Scroll is not a flex container by itself, Compose lays it out as one. */
+.row { display: flex; width: 500px; height: 100px; }
 .column { width: 500px; height: 500px; flex-direction: column; }
 .snapX { scroll-snap-type: x mandatory; }
 .snapY { scroll-snap-type: y mandatory; }
