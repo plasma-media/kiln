@@ -7,6 +7,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.semantics.SemanticsNode
@@ -50,6 +51,10 @@ class CompiledPlasmaRowTest {
 
     private val client = KilnQueryClient()
     private var shown by mutableStateOf(true)
+    /** The picture which the host does not have yet, and every card and image composed. */
+    private var late = "-"
+    private var arrived by mutableStateOf(false)
+    private val composed = mutableListOf<String>()
 
     private fun home(count: Int = 14) {
         shadowOf(RuntimeEnvironment.getApplication().packageManager)
@@ -68,7 +73,11 @@ class CompiledPlasmaRowTest {
         kilnSetTimerDispatcher(time)
         val painter = ColorPainter(Color(0xFF334455))
         compose.setContent {
-            CompositionLocalProvider(LocalKilnQueryClient provides client, LocalKilnImage provides { painter }) {
+            CompositionLocalProvider(
+                LocalKilnQueryClient provides client,
+                LocalKilnImage provides { src -> painter.takeUnless { src.endsWith(late) && !arrived } },
+                LocalKilnRecompositionObserver provides { composed.add(it) },
+            ) {
                 if (shown) Screen_Home(baseUrl = baseUrl)
             }
         }
@@ -299,12 +308,24 @@ class CompiledPlasmaRowTest {
         assertEquals(null, node("r0i2"))
     }
 
-    /** Old §2, only recorded: does the growing card cross the trailing edge at the end of a row? */
+    /** The growing card stays inside the trailing edge: it moves with its growth, in the same frame. */
     @Test fun growthAtTheRightEdge() {
         home()
         walk(13)
         val seen = frames(150) { x("r0i13") + width("r0i13") }
-        println("KILN-23 right edge: max ${seen.max()}, last ${seen.last()}, frames over ${seen.count { it > 960f - 43f + 1f }}")
+        assertTrue("past the right edge: $seen", seen.all { it <= 960f - 43f + 1f })
         assertEquals(309f, width("r0i13"), 0.5f)
+    }
+
+    /** A poster fades in by the signal of its own card: the neighbours are not composed again. */
+    @Test fun aLoadedPosterComposesItsCardOnly() {
+        late = "p_1_2.jpg"
+        home()
+        composed.clear()
+        compose.runOnUiThread { arrived = true; Snapshot.sendApplyNotifications() }
+        advance(400)
+        assertTrue("it has loaded: $composed", composed.any { it.contains("Title R1I2") })
+        val others = composed.filterNot { it.contains("Title R1I2") || it.contains("r1i2") }
+        assertEquals("composed besides the card: $composed", emptyList<String>(), others)
     }
 }

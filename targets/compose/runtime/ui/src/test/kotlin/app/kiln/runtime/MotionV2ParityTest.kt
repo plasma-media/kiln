@@ -133,8 +133,6 @@ class MotionV2ParityTest {
         assertEquals(0.25f, finite.sample()!!, 0.001f)
         finite.update(300.0)
         assertEquals(0.5f, finite.sample()!!, 0.001f)
-        assertEquals(1.0f, finite.sample(reducedMotion = true)!!, 0.001f)
-        assertNull(make(Double.POSITIVE_INFINITY).sample(reducedMotion = true))
     }
 
     @Test
@@ -186,12 +184,13 @@ class MotionV2ParityTest {
                 converter = Float.VectorConverter,
             )
             track.update(0.0)
-            return times.map { track.update(it); read(track.sample(reduced) ?: from) }
+            return times.map { track.update(it); read(track.sample() ?: from) }
         }
 
         val to = f.getString("to").removeSuffix("px").toFloat()
         val track = KilnReversingTrack(from, Float.VectorConverter)
-        track.update(to, durationMs = duration, delayMs = delay, easing = easing, nowMs = 0.0, reducedMotion = reduced)
+        // `reduced` fixtures are screens whose `@media (prefers-reduced-motion)` rule sets no transition.
+        track.update(to, durationMs = duration.takeUnless { reduced }, delayMs = delay, easing = easing, nowMs = 0.0)
         val out = times.map { read(track.sample(it)) }.toMutableList()
         if (f.optBoolean("cancel")) {
             track.cancel(times.last())
@@ -214,7 +213,7 @@ class MotionV2ParityTest {
         val from = Color(android.graphics.Color.parseColor(f.getString("from")))
         val to = Color(android.graphics.Color.parseColor(f.getString("to")))
         val track = KilnReversingTrack(from, KilnPremultipliedColorConverter)
-        track.update(to, durationMs = duration, delayMs = delay, easing = easing, nowMs = 0.0, reducedMotion = f.optBoolean("reduced"))
+        track.update(to, durationMs = duration.takeUnless { f.optBoolean("reduced") }, delayMs = delay, easing = easing, nowMs = 0.0)
         return times.map { t ->
             val argb = track.sample(t).toArgb()
             listOf(16, 8, 0, 24).map { shift -> ((argb ushr shift) and 255).toDouble() }

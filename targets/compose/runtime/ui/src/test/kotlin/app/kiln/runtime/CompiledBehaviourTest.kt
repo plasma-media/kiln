@@ -1,0 +1,199 @@
+package app.kiln.runtime
+
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import java.io.File
+import kotlin.math.abs
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+internal class BehaviourState {
+    var src by mutableStateOf("a")
+    var shown by mutableStateOf(true)
+    var mode by mutableStateOf("auto")
+    var label by mutableStateOf<String?>("one")
+    val seen = mutableStateListOf<String>()
+    val items = MutableList(20) { "i$it" }
+    val rows = MutableList(8) { "r$it" }
+}
+
+/**
+ * KILN-24: the screen describes how it moves, the runtime adds nothing. The screens of
+ * `conformance/scripts/behaviour-screens.mjs`, which Chromium runs in `conformance/behaviour.mjs`.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w960dp-h540dp-television-mdpi")
+class CompiledBehaviourTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private val goals = JSONObject(File(System.getProperty("kiln.layout.fixtures"), "scroll.cases.json").readText())
+        .getJSONObject("behavior").getJSONObject("goals")
+    private val state = BehaviourState()
+    private var screen by mutableStateOf("")
+    private val registry = KilnVirtualListRegistry()
+
+    private fun show(name: String, mode: String = "auto") {
+        state.mode = mode
+        val first = screen.isEmpty()
+        screen = name
+        if (first) {
+            compose.setContent {
+                CompositionLocalProvider(LocalKilnVirtualListRegistry provides registry) {
+                    key(screen) { compiledBehaviourScreens.getValue(screen)(state) }
+                }
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    private fun x(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().positionInRoot.x
+    private fun exists(tag: String) = compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
+    private fun focus(tag: String) = compose.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.RequestFocus)
+
+    /** How far the row is scrolled, by the place of a card which keeps its width. */
+    private fun scrolled(anchor: Int = 4) = anchor * 120f - x("i$anchor")
+
+    private fun frames(count: Int, read: () -> Float): List<Float> = List(count) {
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        read()
+    }
+
+    private fun autoIsInstant(name: String, mode: String) {
+        show(name, mode)
+        compose.mainClock.autoAdvance = false
+        focus("i4")
+        val seen = frames(20) { scrolled() }
+        assertEquals("$name: the place of the first frame: $seen", goals.getDouble("i4").toFloat(), seen.first(), 1f)
+        assertTrue("$name stays: $seen", seen.all { abs(it - seen.first()) <= 1f })
+    }
+
+    private fun smoothAnimates(name: String, mode: String) {
+        show(name, mode)
+        compose.mainClock.autoAdvance = false
+        val goal = goals.getDouble("i4").toFloat()
+        focus("i4")
+        val seen = frames(90) { scrolled() }
+        assertTrue("$name animates: $seen", seen.first() < goal / 2)
+        assertEquals(goal, seen.last(), 1f)
+        assertTrue("$name is monotonic: $seen", seen.zipWithNext().all { (a, b) -> b >= a - 1f })
+    }
+
+    @Test fun autoRowIsInstant() = autoIsInstant("Row", "auto")
+    @Test fun autoScrollIsInstant() = autoIsInstant("Strip", "auto")
+    @Test fun smoothRowAnimates() = smoothAnimates("Row", "smooth")
+    @Test fun smoothScrollAnimates() = smoothAnimates("Strip", "smooth")
+    @Test fun smoothByMediaQuery() = smoothAnimates("Row", "media")
+
+    @Config(qualifiers = "w600dp-h540dp-mdpi")
+    @Test fun autoByMediaQuery() = autoIsInstant("Row", "media")
+
+    @Test fun quickPressesEndAtTheLastGoal() {
+        show("Row", "smooth")
+        compose.mainClock.autoAdvance = false
+        focus("i2")
+        frames(5) { 0f }
+        focus("i4")
+        val seen = frames(90) { x("i4") }
+        assertEquals(0f, seen.last(), 1f)
+        assertTrue("one way: $seen", seen.zipWithNext().all { (a, b) -> b <= a + 1f })
+    }
+
+    /** Back restoration under `smooth`: every frame shows the old or the restored place. */
+    @Test fun backRestorationIsInstant() {
+        show("Rows")
+        compose.mainClock.autoAdvance = false
+        val scope = MainScope()
+        var restored = false
+        compose.runOnUiThread { scope.launch { restored = registry.restoreRowBack("outer", "r4", "r4", "i6", targetId = "r4i6") } }
+        val places = mutableListOf<Float>()
+        repeat(60) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            if (exists("r4i6")) places += x("r4i6")
+        }
+        scope.cancel()
+        assertTrue("restored", restored)
+        assertTrue("moved by frames: ${places.distinct()}", places.isNotEmpty() && places.distinct().size == 1)
+        assertEquals(0f, places.last(), 1f)
+    }
+
+    private fun node(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode()
+    private fun width(tag: String) = node(tag).size.width
+    private fun focused(tag: String) = node(tag).config.getOrNull(SemanticsProperties.Focused) == true
+    private fun change(write: () -> Unit) = compose.runOnUiThread { write(); Snapshot.sendApplyNotifications() }
+    private fun pass(ms: Long) {
+        compose.mainClock.advanceTimeBy(ms)
+        compose.waitForIdle()
+    }
+
+    /** `:leaving`: the element stays for the time of its transition, with its state, out of reach. */
+    @Test fun leavingStaysForItsTransition() {
+        show("Leaving")
+        compose.mainClock.autoAdvance = false
+        focus("leaver")
+        pass(50)
+        val id = node("leaver").id
+        change { state.shown = false; state.label = null }
+        pass(96)
+        assertTrue("on its way: ${width("leaver")}", width("leaver") in 1..199)
+        assertTrue("no fallback yet", !exists("fallback"))
+        assertTrue("without :leaving it goes at once", !exists("plain"))
+        compose.onNodeWithText("one").assertExists()
+        assertTrue("no focus", !focused("leaver"))
+        if (node("leaver").config.getOrNull(SemanticsActions.OnClick) != null) {
+            compose.onNodeWithTag("leaver").performSemanticsAction(SemanticsActions.OnClick)
+        }
+        compose.onNodeWithTag("leaver").performTouchInput { click() }
+        assertEquals("no clicks", emptyList<String>(), state.seen.toList())
+        change { state.shown = true; state.label = "two" }
+        pass(32)
+        assertEquals("the same element", id, node("leaver").id)
+        assertTrue("from where it was: ${width("leaver")}", width("leaver") < 200)
+        compose.onNodeWithText("two").assertExists()
+        pass(400)
+        assertEquals(200, width("leaver"))
+        change { state.shown = false }
+        pass(120)
+        assertTrue("gone before its time", exists("leaver"))
+        pass(200)
+        assertTrue("gone", !exists("leaver") && exists("fallback"))
+    }
+
+    /** `createEffect` runs again for a new value of what it reads: a signal or a memo. */
+    @Test fun effectAppliesNewValuesOnly() {
+        show("Effects")
+        assertEquals(listOf("small", "few"), state.seen.toList())
+        for (expected in listOf("recompute,cleanup,small", "recompute,cleanup,big", "recompute,cleanup,big,many", "recompute,cleanup,big")) {
+            compose.runOnUiThread { state.seen.clear() }
+            compose.onNodeWithTag("more").performSemanticsAction(SemanticsActions.OnClick)
+            compose.waitForIdle()
+            assertEquals(expected, state.seen.joinToString(","))
+        }
+    }
+}

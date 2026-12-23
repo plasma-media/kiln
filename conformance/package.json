@@ -14,9 +14,10 @@
     "variants": "node variants.mjs",
     "focus": "node focus/chromium.mjs",
     "contracts": "node contracts.mjs",
-    "ui": "node ui.mjs && node scroll.mjs && node platform.mjs && node plasma-row.mjs",
+    "ui": "node ui.mjs && node scroll.mjs && node platform.mjs && node plasma-row.mjs && node behaviour.mjs",
     "plasma-row": "node plasma-row.mjs",
     "platform": "node platform.mjs",
+    "behaviour": "node behaviour.mjs",
     "scroll": "node scroll.mjs",
     "scenario": "node scenario.mjs",
     "test:diff": "KILN_DIFF_JVM=1 node --test logic/differential.test.ts"

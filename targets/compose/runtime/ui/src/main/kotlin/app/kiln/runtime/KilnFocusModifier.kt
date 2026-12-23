@@ -87,7 +87,10 @@ fun Modifier.kilnFocusTarget(focus: KilnFocus, id: String): Modifier =
 @Composable
 internal fun Modifier.kilnFocusTarget(focus: KilnFocus, id: String, requester: FocusRequester): Modifier {
     DisposableEffect(focus, id, requester) {
-        val unmount = focus.mount(id) { runCatching { requester.requestFocus() } }
+        val unmount = focus.mount(id) {
+            if (focus.restoring) kilnInstantly { runCatching { requester.requestFocus() } }
+            else runCatching { requester.requestFocus() }
+        }
         onDispose(unmount)
     }
     if (focus.autoPlace) {

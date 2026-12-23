@@ -62,7 +62,7 @@ internal fun Ui_Home(label: () -> String, count: () -> Double? = { null }, modif
     val __kiln_fv_7 = kilnIsFocusVisible(__kiln_foc_6, "poster")
     val __kiln_int_8 = remember { MutableInteractionSource() }
     val __kiln_hov_9 by __kiln_int_8.collectIsHoveredAsState()
-    val __kiln_an_10 = rememberKilnFloatTransition(targetValue = (if (__kiln_c_5) 299f else (if (__kiln_m_1) 299f else 112f)), durationMs = (if (__kiln_m_3) 0 else 200), delayMs = 0, easing = KilnEaseOut, reducedMotion = __kiln_red_4)
+    val __kiln_an_10 = rememberKilnFloatTransition(targetValue = (if (__kiln_c_5) 299f else (if (__kiln_m_1) 299f else 112f)), durationMs = (if (__kiln_m_3) 0 else 200), delayMs = 0, easing = KilnEaseOut)
     val __kiln_pv_11 = (if (__kiln_fv_7) 1 else 0) or (if (__kiln_hov_9) 2 else 0) or (if (__kiln_c_5) 4 else 0)
     val __kiln_e_12 = "poster"
     val __kiln_e_13 = __kiln_prop_label()

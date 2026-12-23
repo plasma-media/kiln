@@ -4,12 +4,12 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
-import coil3.request.crossfade
 
 /**
  * Default image pipeline for Kiln Compose runtime:
@@ -28,7 +28,8 @@ fun KilnImageContent(
     LocalKilnRecompositionObserver.current?.invoke("img:${alt ?: src}")
     val overridePainter = LocalKilnImage.current(src)
     if (overridePainter != null) {
-        LaunchedEffect(src, overridePainter) { onLoad?.invoke() }
+        // Keyed by `src` alone: once per source, as `load` of an `<img>`, whatever painter the host returns.
+        LaunchedEffect(src) { onLoad?.invoke() }
         Image(
             painter = overridePainter,
             contentDescription = alt,
@@ -39,15 +40,19 @@ fun KilnImageContent(
     }
     if (src.isEmpty()) return
     val context = LocalContext.current
+    // Shown whole from the frame in which it is loaded: fading is up to the screen (`onLoad` and CSS).
+    val announced = remember(src) { BooleanArray(1) }
     AsyncImage(
         model = ImageRequest.Builder(context)
             .data(src)
-            .crossfade(150)
             .build(),
         contentDescription = alt,
         modifier = modifier,
         contentScale = contentScale,
-        onSuccess = { onLoad?.invoke() },
+        onSuccess = {
+            if (!announced[0]) onLoad?.invoke()
+            announced[0] = true
+        },
         onError = { onError?.invoke() },
     )
 }

@@ -2,6 +2,11 @@ package app.kiln.runtime
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.layout.PaddingValues
@@ -24,9 +29,12 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.requireLayoutCoordinates
+import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.relocation.BringIntoViewModifierNode
 import androidx.compose.ui.relocation.bringIntoView
@@ -36,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 
 /** Materializes the logical index. The owner acknowledges its tagged placement separately. */
@@ -90,11 +99,23 @@ fun kilnScrollDistance(
     return distance
 }
 
+/** Set while focus is given back (Back): that scroll is instant whatever `scroll-behavior` says. */
+private var instantScrolls = 0
+
+internal fun <T> kilnInstantly(block: () -> T): T {
+    instantScrolls++
+    return try {
+        block()
+    } finally {
+        instantScrolls--
+    }
+}
+
 /** The one scroll rule of a Kiln container; values are read at the time of each request. */
 @OptIn(ExperimentalFoundationApi::class)
 class KilnFocusPivot(
-    private val leadingPixels: Float = 0f,
-    private val trailingPixels: Float = 0f,
+    internal val leadingPixels: Float = 0f,
+    internal val trailingPixels: Float = 0f,
     private val align: () -> KilnSnapAlign = { KilnSnapAlign.None },
     private val canScrollForward: () -> Boolean = { true },
 ) : BringIntoViewSpec {
@@ -106,6 +127,9 @@ class KilnFocusPivot(
 internal class KilnSnapHost {
     /** `scroll-snap-type` is mandatory along the direction of the container. */
     var snapping = false
+
+    /** `scroll-behavior: smooth` of the container. */
+    var smooth = false
 
     /** `scroll-snap-align` of the items; the compiler guarantees one value per container. */
     var align by mutableStateOf(KilnSnapAlign.None)
@@ -159,7 +183,9 @@ private class KilnSnapAreaNode(var align: KilnSnapAlign) :
 
 /**
  * For a focusable element whose size changes: Compose brings it into view once, when it gets focus,
- * so an element which grows afterwards (`width` with a `transition`) asks again while focused.
+ * so an element which grows afterwards (`width` with a `transition`) asks again while focused. That
+ * request answers a frame late, and a running `smooth` scroll spreads it over many: what the growth
+ * itself pushes past the trailing edge is scrolled in the same frame.
  */
 fun Modifier.kilnRevealResized(): Modifier = this.then(KilnRevealResizedElement)
 
@@ -168,15 +194,32 @@ private data object KilnRevealResizedElement : ModifierNodeElement<KilnRevealRes
     override fun update(node: KilnRevealResizedNode) = Unit
 }
 
-private class KilnRevealResizedNode : Modifier.Node(), FocusEventModifierNode, LayoutAwareModifierNode {
+private class KilnRevealResizedNode : Modifier.Node(), FocusEventModifierNode, LayoutAwareModifierNode,
+    GlobalPositionAwareModifierNode, CompositionLocalConsumerModifierNode {
     private var focused = false
+    private var measured: IntSize? = null
+    /** Growth not yet answered: it is measured first and placed after. */
+    private var grown = IntSize.Zero
 
     override fun onFocusEvent(focusState: FocusState) {
         focused = focusState.hasFocus
     }
 
     override fun onRemeasured(size: IntSize) {
+        measured?.let { grown = IntSize(grown.width + size.width - it.width, grown.height + size.height - it.height) }
+        measured = size
         if (focused) coroutineScope.launch { bringIntoView() }
+    }
+
+    override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
+        val growth = grown
+        grown = IntSize.Zero
+        if (!focused || (growth.width <= 0 && growth.height <= 0)) return
+        var scroller = currentValueOf(LocalKilnScroller)
+        while (scroller != null) {
+            scroller.keepTrailingEdge(coordinates, if (scroller.horizontal) growth.width else growth.height)
+            scroller = scroller.parent
+        }
     }
 }
 
@@ -203,19 +246,122 @@ internal fun KilnScrollContainer(
     snapType: String?,
     scrollPadding: PaddingValues,
     canScrollForward: () -> Boolean,
+    smoothScroll: Boolean,
     content: @Composable (KilnSnapHost) -> Unit,
 ) {
     val host = remember { KilnSnapHost() }
     host.snapping = kilnSnaps(snapType, horizontal)
+    host.smooth = smoothScroll
     val density = LocalDensity.current
     val latestCanScrollForward = rememberUpdatedState(canScrollForward)
     val spec = remember(host, density, scrollPadding, horizontal) {
         val (start, end) = with(density) { kilnScrollPadding(scrollPadding, horizontal) }
         KilnFocusPivot(start, end, { host.effectiveAlign }, { latestCanScrollForward.value() })
     }
-    CompositionLocalProvider(LocalBringIntoViewSpec provides spec, LocalKilnSnapHost provides host) {
+    val latestSpec = rememberUpdatedState(spec)
+    val parent = LocalKilnScroller.current
+    val scroller = remember(host, horizontal, parent) { KilnScroller(horizontal, host, { latestSpec.value }, parent) }
+    CompositionLocalProvider(
+        LocalBringIntoViewSpec provides spec,
+        LocalKilnSnapHost provides host,
+        LocalKilnScroller provides scroller,
+    ) {
         content(host)
     }
+}
+
+/**
+ * One scrolling container as its content sees it. With `scroll-behavior: auto` (and whenever focus is
+ * given back) a request to bring something into view is answered here, at once: the new place is in
+ * the frame which shows the focus. `smooth` leaves the request to the animation of Compose. Lazy
+ * layouts wrap the `BringIntoViewSpec` and lose its animation spec, so this cannot be done there.
+ */
+internal class KilnScroller(
+    val horizontal: Boolean,
+    private val host: KilnSnapHost,
+    private val pivot: () -> KilnFocusPivot,
+    val parent: KilnScroller?,
+) {
+    var state: ScrollableState? = null
+    var viewport: LayoutCoordinates? = null
+    /** `padding` of a list at its trailing edge, inside the viewport: its end rests behind it. */
+    var endPadding: () -> Int = { 0 }
+
+    val instant: Boolean get() = !host.smooth || instantScrolls > 0
+
+    /** How far to scroll so that `rect`, given in `coordinates`, is at its place. */
+    fun distance(coordinates: LayoutCoordinates, rect: Rect): Float {
+        val view = viewport?.takeIf { it.isAttached && coordinates.isAttached } ?: return 0f
+        val box = view.localBoundingBoxOf(coordinates, clipBounds = false)
+        val offset = if (horizontal) box.left + rect.left else box.top + rect.top
+        val size = if (horizontal) rect.width else rect.height
+        val container = (if (horizontal) view.size.width else view.size.height).toFloat()
+        return pivot().calculateScrollDistance(offset, size, container)
+    }
+
+    /**
+     * Scrolls at once by as much of `growth` as has left the viewport (less `scroll-padding`) at its
+     * trailing edge, but never so far that the leading edge leaves it.
+     */
+    fun keepTrailingEdge(coordinates: LayoutCoordinates, growth: Int) {
+        val view = viewport?.takeIf { it.isAttached && coordinates.isAttached } ?: return
+        if (growth <= 0) return
+        val box = view.localBoundingBoxOf(coordinates, clipBounds = false)
+        val container = (if (horizontal) view.size.width else view.size.height).toFloat()
+        val over = (if (horizontal) box.right else box.bottom) - (container - maxOf(pivot().trailingPixels, endPadding().toFloat()))
+        val room = (if (horizontal) box.left else box.top) - pivot().leadingPixels
+        val distance = minOf(over, room, growth.toFloat())
+        if (distance > 0.5f) scrollBy(distance)
+    }
+
+    fun scrollBy(distance: Float) {
+        if (distance != 0f) state?.dispatchRawDelta(distance)
+    }
+
+    suspend fun animateBy(distance: Float) {
+        if (distance != 0f) kilnAtFullMotion { state?.animateScrollBy(distance) }
+    }
+}
+
+internal val LocalKilnScroller = compositionLocalOf<KilnScroller?> { null }
+
+/** Stands between the content of a container and the container itself. */
+internal fun Modifier.kilnInstantReveal(scroller: KilnScroller): Modifier = this.then(KilnInstantRevealElement(scroller))
+
+private data class KilnInstantRevealElement(val scroller: KilnScroller) : ModifierNodeElement<KilnInstantRevealNode>() {
+    override fun create() = KilnInstantRevealNode(scroller)
+    override fun update(node: KilnInstantRevealNode) {
+        node.scroller = scroller
+    }
+}
+
+private class KilnInstantRevealNode(var scroller: KilnScroller) : Modifier.Node(), BringIntoViewModifierNode {
+    override suspend fun bringIntoView(childCoordinates: LayoutCoordinates, boundsProvider: () -> Rect?) {
+        if (scroller.instant) {
+            boundsProvider()?.let { scroller.scrollBy(scroller.distance(childCoordinates, it)) }
+        } else if (currentCoroutineContext()[MotionDurationScale]?.scaleFactor == 0f) {
+            // Compose would end its smooth scroll at once; the screen asked for a smooth one.
+            boundsProvider()?.let { scroller.animateBy(scroller.distance(childCoordinates, it)) }
+        }
+        // Containers around this one; this one has nothing left to do.
+        bringIntoView {
+            if (!isAttached) return@bringIntoView null
+            val own = requireLayoutCoordinates()
+            val child = childCoordinates.takeIf { it.isAttached } ?: return@bringIntoView null
+            boundsProvider()?.let { it.translate(own.localBoundingBoxOf(child, clipBounds = false).topLeft) }
+        }
+    }
+}
+
+/** `horizontalScroll` or `verticalScroll` of the generated `Scroll`, inside [KilnScrollViewport]. */
+@Composable
+fun Modifier.kilnScroll(horizontal: Boolean): Modifier {
+    val state = rememberScrollState()
+    val scroller = LocalKilnScroller.current ?: return this
+    scroller.state = state
+    val placed = this.onPlaced { scroller.viewport = it }
+    return (if (horizontal) placed.horizontalScroll(state) else placed.verticalScroll(state))
+        .kilnInstantReveal(scroller)
 }
 
 /** Wraps the generated `Scroll`, whose scroll state lives inside its modifier. */
@@ -224,9 +370,10 @@ fun KilnScrollViewport(
     horizontal: Boolean,
     snapType: String? = null,
     scrollPadding: PaddingValues = PaddingValues(0.dp),
+    smoothScroll: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    KilnScrollContainer(horizontal, snapType, scrollPadding, { true }) { content() }
+    KilnScrollContainer(horizontal, snapType, scrollPadding, { true }, smoothScroll) { content() }
 }
 
 /** After a touch the nearest item settles where focus would put it. */

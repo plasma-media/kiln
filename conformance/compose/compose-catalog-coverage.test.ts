@@ -159,6 +159,7 @@ const samples: Record<string, Sample> = {
 
 const list = (values: [string, string]): Sample => ({ values, template: "list", target: "scroll-snap-type: x mandatory" });
 Object.assign(samples, {
+  "scroll-behavior": { values: ["auto", "smooth"], template: "list" },
   "scroll-snap-type": { values: ["none", "x mandatory"], template: "list" },
   "scroll-snap-align": { values: ["start", "end"], template: "item" },
   "scroll-padding": list(["4px", "8px"]),
