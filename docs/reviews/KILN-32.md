@@ -73,3 +73,30 @@ screens/Probe.tsx:5:23: error KLOG0023: Kiln hook createSignal() is not supporte
 
 ## 6. Полный прогон
 
+`K=<worktree> bash .orchestration/checks.sh`, 21 строка `exit=0`:
+
+```
+install exit=0 0s
+typecheck exit=0 1s
+plasma exit=0 39s
+rt-logic exit=0 53s
+nodetest exit=0 55s
+h-golden exit=0 5s
+h-variants exit=0 79s
+h-focus exit=0 1s
+rt-compose exit=0 88s
+h-contracts exit=0 2s
+gplugin exit=0 4s
+androidapp exit=0 30s
+kilnhome exit=0 10s
+testdiff exit=0 31s
+h-ui exit=0 132s
+h-scenario exit=0 3s
+webapp exit=0 0s
+why-ts exit=0 0s
+why-lcss exit=0 1s
+spec exit=0 0s
+privacy exit=0 0s
+```
+
+Первый прогон дал `h-ui exit=1`: `plasma-row.mjs` (замер порядка анимации по времени) под нагрузкой параллельных сборок; отдельно прошёл 3 раза из 3, повторный полный прогон зелёный.
