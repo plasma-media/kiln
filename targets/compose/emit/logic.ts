@@ -524,6 +524,15 @@ export function emitKotlinModule(
    * переключателя по receiverKind+method; вывод побайтово тот же.
    */
   type MethodEmit = (e: MethodCallNode, obj: string, dot: string, args: string[], ctx: EmitCtx) => string;
+  // KILN-19a/4: колбэк по ссылке без параметров — обёртка `{ g() }`, иначе цель не компилируется
+  // (метод ждёт функцию с параметром, а ссылка имеет ноль параметров).
+  const identZeroParamWrap = (e: MethodCallNode, obj: string, dot: string, ktMethod: string, ctx: EmitCtx): string | undefined => {
+    const fnArg = e.args[0];
+    if (fnArg?.kind === "ident" && e.callbackParamCount === 0) {
+      return `${obj}${dot}${ktMethod} { ${emitExpr(fnArg, ctx)}() }`;
+    }
+    return undefined;
+  };
   const JS_METHOD_TABLE: Record<JsMethodId, MethodEmit> = {
     "Array.map": (e, obj, dot, args, ctx) => {
       const fnArg = e.args[0];
@@ -543,6 +552,10 @@ export function emitKotlinModule(
         const body = emitArrowBodyInline(fnArg, ctx);
         return `${obj}${dot}mapIndexed { __idx, ${p0} -> val ${p1} = __idx.toDouble(); ${body} }${dot}toMutableList()`;
       }
+      // KILN-19a/4: колбэк по ссылке без параметров — обёртка { g() }.
+      if (fnArg?.kind === "ident" && e.callbackParamCount === 0) {
+        return `${obj}${dot}map { ${emitExpr(fnArg, ctx)}() }${dot}toMutableList()`;
+      }
       // KILN-19a: колбэк по ссылке с двумя параметрами — mapIndexed, как у стрелки.
       if (fnArg?.kind === "ident" && e.callbackParamCount === 2) {
         const g = emitExpr(fnArg, ctx);
@@ -557,6 +570,10 @@ export function emitKotlinModule(
         const p1 = ktIdent(fnArg.params[1].name);
         const body = emitArrowBodyInline(fnArg, ctx);
         return `${obj}${dot}filterIndexed { __idx, ${p0} -> val ${p1} = __idx.toDouble(); ${body} }${dot}toMutableList()`;
+      }
+      // KILN-19a/4: колбэк по ссылке без параметров — обёртка { g() }.
+      if (fnArg?.kind === "ident" && e.callbackParamCount === 0) {
+        return `${obj}${dot}filter { ${emitExpr(fnArg, ctx)}() }${dot}toMutableList()`;
       }
       // KILN-19a: колбэк по ссылке с двумя параметрами — filterIndexed, как у стрелки.
       if (fnArg?.kind === "ident" && e.callbackParamCount === 2) {
@@ -587,16 +604,16 @@ export function emitKotlinModule(
       }
       return `${obj}${dot}fold(${args[1]}, ${args[0]})`;
     },
-    "Array.find": (e, obj, dot, args) => `${obj}${dot}firstOrNull(${args[0]})`,
-    "Array.findLast": (e, obj, dot, args) => `${obj}${dot}lastOrNull(${args[0]})`,
-    "Array.findIndex": (e, obj, dot, args) => `${obj}${dot}indexOfFirst(${args[0]}).toDouble()`,
-    "Array.findLastIndex": (e, obj, dot, args) => `${obj}${dot}indexOfLast(${args[0]}).toDouble()`,
+    "Array.find": (e, obj, dot, args, ctx) => identZeroParamWrap(e, obj, dot, "firstOrNull", ctx) ?? `${obj}${dot}firstOrNull(${args[0]})`,
+    "Array.findLast": (e, obj, dot, args, ctx) => identZeroParamWrap(e, obj, dot, "lastOrNull", ctx) ?? `${obj}${dot}lastOrNull(${args[0]})`,
+    "Array.findIndex": (e, obj, dot, args, ctx) => identZeroParamWrap(e, obj, dot, "indexOfFirst", ctx) ?? `${obj}${dot}indexOfFirst(${args[0]}).toDouble()`,
+    "Array.findLastIndex": (e, obj, dot, args, ctx) => identZeroParamWrap(e, obj, dot, "indexOfLast", ctx) ?? `${obj}${dot}indexOfLast(${args[0]}).toDouble()`,
     "Array.at": (e, obj, dot, args) => `kilnArrayAt(${obj}, ${args[0]})`,
     "Array.sort": (e, obj, dot, args) => `kilnArraySort(${obj}, ${args[0]})`,
     "Array.toSorted": (e, obj, dot, args) => `kilnArrayToSorted(${obj}, ${args[0]})`,
     "Array.toReversed": (e, obj, dot) => `${obj}${dot}asReversed()${dot}toMutableList()`,
-    "Array.some": (e, obj, dot, args) => `${obj}${dot}any(${args[0]})`,
-    "Array.every": (e, obj, dot, args) => `${obj}${dot}all(${args[0]})`,
+    "Array.some": (e, obj, dot, args, ctx) => identZeroParamWrap(e, obj, dot, "any", ctx) ?? `${obj}${dot}any(${args[0]})`,
+    "Array.every": (e, obj, dot, args, ctx) => identZeroParamWrap(e, obj, dot, "all", ctx) ?? `${obj}${dot}all(${args[0]})`,
     "Array.includes": (e, obj, dot, args) => `kilnArrayIncludes(${obj}, ${args.join(", ")})`,
     "Array.indexOf": (e, obj, dot, args) => `kilnArrayIndexOf(${obj}, ${args.join(", ")})`,
     "Array.lastIndexOf": (e, obj, dot, args) => `kilnArrayLastIndexOf(${obj}, ${args.join(", ")})`,
@@ -626,7 +643,7 @@ export function emitKotlinModule(
     "Array.slice": (e, obj, dot, args) => `kilnArraySlice(${obj}${args.length ? ", " + args.join(", ") : ""})`,
     "Array.concat": (e, obj, dot, args) => `kilnArrayConcat(${obj}${args.length ? ", " + args.join(", ") : ""})`,
     "Array.join": (e, obj, dot, args) => `kilnArrayJoin(${obj}${args.length ? ", " + args[0] : ""})`,
-    "Array.forEach": (e, obj, dot, args) => `${obj}${dot}forEach(${args[0]})`,
+    "Array.forEach": (e, obj, dot, args, ctx) => identZeroParamWrap(e, obj, dot, "forEach", ctx) ?? `${obj}${dot}forEach(${args[0]})`,
     "Array.flatMap": (e, obj, dot, args) => `${obj}${dot}flatMap(${args[0]})${dot}toMutableList()`,
     "Map.get": (e, obj, dot, args) => `kilnMapGet(${obj}, ${args[0]})`,
     "Map.set": (e, obj, dot, args) => `kilnMapSet(${obj}, ${args[0]}, ${args[1]})`,
@@ -1625,7 +1642,9 @@ export function emitKotlinModule(
     const kw = v.mutable ? "var" : "val";
     const ty = emitType(v.type);
     const init = coerceIntToNumber(v.init, v.type, emitExpr(v.init, { renames: new Map(), inCoroutineScope: false }));
-    pushLine(`${kw} ${ktIdent(v.name)}: ${ty} = ${init}`, v.span);
+    // KILN-19a/6: константы и стрелки верхнего уровня .tsx без export — private, как функции.
+    const visibility = mod.file.endsWith(".tsx") && !v.exported ? "private " : "";
+    pushLine(`${visibility}${kw} ${ktIdent(v.name)}: ${ty} = ${init}`, v.span);
   }
   if (mod.vars.length) pushLine("");
 
