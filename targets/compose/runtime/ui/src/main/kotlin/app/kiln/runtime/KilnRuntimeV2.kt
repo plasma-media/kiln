@@ -981,6 +981,7 @@ fun <T> KilnVirtualList(
         }
         val scroller = LocalKilnScroller.current!!
         scroller.state = listState
+        scroller.endPadding = { listState.layoutInfo.afterContentPadding }
         val listModifier = taggedModifier.onPlaced { scroller.viewport = it }
         if (horizontal) {
             LazyRow(

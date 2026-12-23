@@ -36,10 +36,10 @@ import styles from "./Home.module.css";
 const OPEN_DELAY = 1500;
 /**
  * Сколько раскрытая карточка ждёт после ПОСЛЕДНЕЙ смены фокуса, прежде чем сузиться: прокрутка
- * к новой карточке должна закончиться раньше, иначе сужение сдвигает цель на ходу. В Compose
- * прокрутка от фокуса занимает 14 кадров по 16 мс (224 мс), остальное — запас.
+ * к новой карточке должна закончиться раньше, иначе сужение сдвигает цель на ходу. Прокрутка —
+ * `scroll-behavior: smooth`: в Compose 224 мс, в Chromium около 350 мс (скорость задаёт браузер).
  */
-const COLLAPSE_DELAY = 300;
+const COLLAPSE_DELAY = 450;
 
 export interface HomeProps {
   baseUrl?: string;
@@ -59,6 +59,8 @@ function PosterCard(props: PosterCardProps) {
   const posterUrl = createMemo(() => resolveFixtureUrl(props.baseUrl, props.item.poster));
   const backdropUrl = createMemo(() => resolveFixtureUrl(props.baseUrl, props.item.backdrop));
   const focused = createMemo(() => props.focusedId === props.item.id);
+  // Проявление постера: сама картинка появляется сразу, переход описывает экран.
+  const [loaded, setLoaded] = createSignal(false);
   const [open, setOpen] = createSignal(false);
 
   createEffect(() => focused(), (isFocused) => {
@@ -86,8 +88,9 @@ function PosterCard(props: PosterCardProps) {
         <Image
           src={posterUrl()}
           alt={props.item.title}
-          class={[styles.posterImage, { [styles.posterImageOpen]: open() }]}
+          class={[styles.posterImage, { [styles.posterImageOpen]: open(), [styles.posterImageShown]: loaded() }]}
           onLoad={() => {
+            setLoaded(true);
             if (props.rowIndex === 0) {
               props.onRow0PosterLoaded(props.item.id);
             }

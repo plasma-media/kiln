@@ -29,6 +29,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.requireLayoutCoordinates
@@ -113,8 +114,8 @@ internal fun <T> kilnInstantly(block: () -> T): T {
 /** The one scroll rule of a Kiln container; values are read at the time of each request. */
 @OptIn(ExperimentalFoundationApi::class)
 class KilnFocusPivot(
-    private val leadingPixels: Float = 0f,
-    private val trailingPixels: Float = 0f,
+    internal val leadingPixels: Float = 0f,
+    internal val trailingPixels: Float = 0f,
     private val align: () -> KilnSnapAlign = { KilnSnapAlign.None },
     private val canScrollForward: () -> Boolean = { true },
 ) : BringIntoViewSpec {
@@ -182,7 +183,9 @@ private class KilnSnapAreaNode(var align: KilnSnapAlign) :
 
 /**
  * For a focusable element whose size changes: Compose brings it into view once, when it gets focus,
- * so an element which grows afterwards (`width` with a `transition`) asks again while focused.
+ * so an element which grows afterwards (`width` with a `transition`) asks again while focused. That
+ * request answers a frame late, and a running `smooth` scroll spreads it over many: what the growth
+ * itself pushes past the trailing edge is scrolled in the same frame.
  */
 fun Modifier.kilnRevealResized(): Modifier = this.then(KilnRevealResizedElement)
 
@@ -191,15 +194,32 @@ private data object KilnRevealResizedElement : ModifierNodeElement<KilnRevealRes
     override fun update(node: KilnRevealResizedNode) = Unit
 }
 
-private class KilnRevealResizedNode : Modifier.Node(), FocusEventModifierNode, LayoutAwareModifierNode {
+private class KilnRevealResizedNode : Modifier.Node(), FocusEventModifierNode, LayoutAwareModifierNode,
+    GlobalPositionAwareModifierNode, CompositionLocalConsumerModifierNode {
     private var focused = false
+    private var measured: IntSize? = null
+    /** Growth not yet answered: it is measured first and placed after. */
+    private var grown = IntSize.Zero
 
     override fun onFocusEvent(focusState: FocusState) {
         focused = focusState.hasFocus
     }
 
     override fun onRemeasured(size: IntSize) {
+        measured?.let { grown = IntSize(grown.width + size.width - it.width, grown.height + size.height - it.height) }
+        measured = size
         if (focused) coroutineScope.launch { bringIntoView() }
+    }
+
+    override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
+        val growth = grown
+        grown = IntSize.Zero
+        if (!focused || (growth.width <= 0 && growth.height <= 0)) return
+        var scroller = currentValueOf(LocalKilnScroller)
+        while (scroller != null) {
+            scroller.keepTrailingEdge(coordinates, if (scroller.horizontal) growth.width else growth.height)
+            scroller = scroller.parent
+        }
     }
 }
 
@@ -264,6 +284,8 @@ internal class KilnScroller(
 ) {
     var state: ScrollableState? = null
     var viewport: LayoutCoordinates? = null
+    /** `padding` of a list at its trailing edge, inside the viewport: its end rests behind it. */
+    var endPadding: () -> Int = { 0 }
 
     val instant: Boolean get() = !host.smooth || instantScrolls > 0
 
@@ -275,6 +297,21 @@ internal class KilnScroller(
         val size = if (horizontal) rect.width else rect.height
         val container = (if (horizontal) view.size.width else view.size.height).toFloat()
         return pivot().calculateScrollDistance(offset, size, container)
+    }
+
+    /**
+     * Scrolls at once by as much of `growth` as has left the viewport (less `scroll-padding`) at its
+     * trailing edge, but never so far that the leading edge leaves it.
+     */
+    fun keepTrailingEdge(coordinates: LayoutCoordinates, growth: Int) {
+        val view = viewport?.takeIf { it.isAttached && coordinates.isAttached } ?: return
+        if (growth <= 0) return
+        val box = view.localBoundingBoxOf(coordinates, clipBounds = false)
+        val container = (if (horizontal) view.size.width else view.size.height).toFloat()
+        val over = (if (horizontal) box.right else box.bottom) - (container - maxOf(pivot().trailingPixels, endPadding().toFloat()))
+        val room = (if (horizontal) box.left else box.top) - pivot().leadingPixels
+        val distance = minOf(over, room, growth.toFloat())
+        if (distance > 0.5f) scrollBy(distance)
     }
 
     fun scrollBy(distance: Float) {
