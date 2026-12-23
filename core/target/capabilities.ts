@@ -9,6 +9,7 @@ export const capabilities = [
   "Show", "Switch", "Match", "For", "Loading", "Errored",
   "useQuery", "useInfiniteQuery", "useTranslation", "useNavigate", "useGoBack",
   "useBackHandler", "useRouteParams", "useRouteContext", "logFrame",
+  "usePlatform", "useTvMode", "useWindowClass", "setTvMode",
   "routes", "translations", "timers", "virtualList", "focus",
 ] as const;
 export type Capability = typeof capabilities[number];

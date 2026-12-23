@@ -17,6 +17,7 @@ const catalogKeys = new Set<string>([
 
 export const dom: KilnTarget = {
   id: "dom",
+  platforms: ["web", "tizen", "webos"],
   capabilities: {
     Box: "implemented", Text: "implemented", Image: "implemented", Button: "implemented",
     Input: "implemented", Scroll: "implemented", Overlay: "implemented",
@@ -27,6 +28,7 @@ export const dom: KilnTarget = {
     useRouteParams: "implemented", useRouteContext: "implemented", logFrame: "implemented",
     routes: "implemented", translations: "implemented", timers: "implemented",
     virtualList: "implemented", focus: "implemented",
+    usePlatform: "implemented", useTvMode: "implemented", useWindowClass: "implemented", setTvMode: "implemented",
   },
   cssSupport(property: string) {
     return catalogKeys.has(property)
