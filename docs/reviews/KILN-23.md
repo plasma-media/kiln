@@ -109,7 +109,19 @@ left near the end of ten: place -12 107 125 141 231 355 175 355 175; arrives 110
 
 ## 7. Прогоны
 
-PLACEHOLDER
+На коммите `8fe55ce` (после него менялся только этот отчёт).
+
+| Команда | Код | Время |
+| --- | --- | --- |
+| `K=$PWD bash .orchestration/checks.sh` | 0 | 335 с |
+| `KILN_FLEX_CONTAINER=kiln ./gradlew -p targets/compose/runtime/ui testDebugUnitTest --no-daemon --tests '*CompiledPlasmaRowTest'` | 0 | 42 с |
+| `python3 tools/check-privacy.py` | 0 | 1 с |
+
+Шаги `checks.sh` (все с кодом 0): install 0 с, typecheck 1 с, nodetest 39 с, h-golden 8 с, h-variants 67 с, h-focus 2 с, h-contracts 4 с, h-ui 103 с (в нём `plasma row in Chromium: ok`), h-scenario 3 с, webapp 1 с, rt-logic 50 с, rt-compose 102 с, gplugin 81 с, androidapp 34 с, kilnhome 42 с, testdiff 25 с, plasma-flexbox 98 с, why-ts, why-lcss, spec, privacy.
+
+Команды executor.md §4 (`:app-tv:…`) — из Plasma, в этом репозитории их нет; `docs/agents/check-links.py` тоже нет, ссылки отчёта не проверялись скриптом.
+
+APK: `KILN_FLEX_CONTAINER=kiln ./gradlew -p bench/ui-proto/kiln-plasma assembleRelease --no-daemon` после финального коммита → `/tmp/k23/kiln.apk`.
 
 ## 8. Файлы
 
