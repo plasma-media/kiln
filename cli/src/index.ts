@@ -17,11 +17,16 @@ import cliPackage from "../package.json" with { type: "json" };
 /** Реестр целей: имя в --target → цель. Новая цель — папка в targets/ и строка здесь. */
 const targets: Record<string, KilnTarget> = { compose, dom };
 
-/** Пути типов самого cli и имён платформ целей — ядро знает только свои файлы (KILN-18-5). */
+/**
+ * Пути типов самого cli и имён платформ целей — ядро знает только свои файлы (KILN-18-5).
+ * `package.json` цели читает TypeScript, разрешая `./platforms`: это часть компилятора, а не вход проекта.
+ */
 const cliTypeUrls = [
   ...["../package.json", "../types.d.ts", "../prelude.d.ts"].map(file => new URL(file, import.meta.url)),
-  new URL(import.meta.resolve("@plasma-media/kiln-target-compose/platforms")),
-  new URL(import.meta.resolve("@plasma-media/kiln-target-web/platforms")),
+  ...["@plasma-media/kiln-target-compose/platforms", "@plasma-media/kiln-target-web/platforms"].flatMap(specifier => {
+    const types = new URL(import.meta.resolve(specifier));
+    return [types, new URL("./package.json", types)];
+  }),
 ];
 
 interface BuildOptions {

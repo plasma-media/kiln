@@ -708,6 +708,33 @@ export function useRouteContext() {
 		}
 	};
 }
+// Остаётся только в мёртвом коде: живые вызовы заменены постоянной до печати.
+export function usePlatform() {
+	return "web";
+}
+// Значение `setTvMode` — одно на приложение и между запусками не хранится.
+const [tvOverride, setTvOverride] = createSignal(null, { ownedWrite: true });
+export function setTvMode(value) {
+	setTvOverride(value ?? null);
+}
+export function useTvMode() {
+	return () => tvOverride() ?? false;
+}
+// Те же правила, что у `@media (min-width: …)`: 599.5px — ещё `compact`.
+export function useWindowClass() {
+	const medium = window.matchMedia("(min-width: 600px)");
+	const expanded = window.matchMedia("(min-width: 840px)");
+	const read = () => expanded.matches ? "expanded" : medium.matches ? "medium" : "compact";
+	const [windowClass, setWindowClass] = createSignal(read(), { ownedWrite: true });
+	const update = () => setWindowClass(read());
+	medium.addEventListener("change", update);
+	expanded.addEventListener("change", update);
+	onCleanup(() => {
+		medium.removeEventListener("change", update);
+		expanded.removeEventListener("change", update);
+	});
+	return windowClass;
+}
 export function logFrame(tag, message) {
 	const emit = () => console.info(`[${tag}] ${message}`);
 	if (typeof requestAnimationFrame === "function") requestAnimationFrame(emit);
