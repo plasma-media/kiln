@@ -62,6 +62,14 @@ val generateScenarioSources = tasks.register<GenerateScenario>("generateScenario
         "--out", scenarioOutput.get().asFile,
     )
 }
+// Фикстуры компилятора (item5, item19a-*, item19b): их Kotlin обязан компилироваться.
+val generateFixtureSources = tasks.register<GenerateScenario>("generateFixtureSources") {
+    inputs.files(fileTree("..") { include("item5/**", "item19a-r2/**", "item19a-r3/**", "item19b/**"); exclude("**/node_modules/**") })
+    inputs.files("generate-fixtures.mjs", compilerSources)
+    destination.set(layout.buildDirectory.dir("generated/kiln-fixtures"))
+    commandLine("node", file("generate-fixtures.mjs"), layout.buildDirectory.dir("generated/kiln-fixtures").get().asFile)
+}
 androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
     variant.sources.kotlin?.addGeneratedSourceDirectory(generateScenarioSources, GenerateScenario::destination)
+    variant.sources.kotlin?.addGeneratedSourceDirectory(generateFixtureSources, GenerateScenario::destination)
 }

@@ -6,25 +6,29 @@ import { JS_CATALOG, type JsBuiltinSpec } from "@plasma-media/kiln-core/logic";
 interface Shape {
   /** Имена параметров колбэка в порядке JS. */
   params: string[];
+  /** Типы параметров, если не все `number`. */
+  types?: string[];
   /** Тело колбэка для 0…callbackParams параметров. */
   bodies: string[];
   call: (callback: string) => string;
 }
 
-const unaryPredicate = ["true", "x > 1"];
+const predicate = ["true", "x > 1", "x > i + 1 || i === 0"];
+const visit = (call: (callback: string) => string): Shape => ({ params: ["x", "i"], bodies: predicate, call });
 const SHAPES: Record<string, Shape> = {
   "Array.map": { params: ["x", "i"], bodies: ["7", "x * 2", "x * 2 + i"], call: cb => `a.map(${cb}).join(",")` },
-  "Array.filter": { params: ["x", "i"], bodies: ["true", "x > 1", "x > i + 1 || i === 0"], call: cb => `a.filter(${cb}).join(",")` },
-  "Array.flatMap": { params: ["x"], bodies: ["[7, 8]", "[x, x * 10]"], call: cb => `a.flatMap(${cb}).join(",")` },
+  "Array.filter": visit(cb => `a.filter(${cb}).join(",")`),
+  "Array.flatMap": { params: ["x", "i"], bodies: ["[7, 8]", "[x, x * 10]", "[x, i]"], call: cb => `a.flatMap(${cb}).join(",")` },
   "Array.reduce": { params: ["s", "x", "i"], bodies: ["5", "s + 1", "s * 2 + x", "s * 2 + x + i * 100"], call: cb => `String(a.reduce(${cb}, 100))` },
-  "Array.find": { params: ["x"], bodies: unaryPredicate, call: cb => `String(a.find(${cb}) ?? -1)` },
-  "Array.findLast": { params: ["x"], bodies: unaryPredicate, call: cb => `String(a.findLast(${cb}) ?? -1)` },
-  "Array.findIndex": { params: ["x"], bodies: unaryPredicate, call: cb => `String(a.findIndex(${cb}))` },
-  "Array.findLastIndex": { params: ["x"], bodies: unaryPredicate, call: cb => `String(a.findLastIndex(${cb}))` },
-  "Array.some": { params: ["x"], bodies: unaryPredicate, call: cb => `String(a.some(${cb}))` },
-  "Array.every": { params: ["x"], bodies: unaryPredicate, call: cb => `String(a.every(${cb}))` },
-  "Array.forEach": { params: ["x"], bodies: ["{ sink.push(7); }", "{ sink.push(x * 2); }"], call: cb => `(() => { a.forEach(${cb}); return sink.join(","); })()` },
-  // Компаратор от одного параметра обязан быть согласованным, поэтому всегда 0.
+  "Array.find": visit(cb => `String(a.find(${cb}) ?? -1)`),
+  "Array.findLast": visit(cb => `String(a.findLast(${cb}) ?? -1)`),
+  "Array.findIndex": visit(cb => `String(a.findIndex(${cb}))`),
+  "Array.findLastIndex": visit(cb => `String(a.findLastIndex(${cb}))`),
+  "Array.some": visit(cb => `String(a.some(${cb}))`),
+  "Array.every": visit(cb => `String(a.every(${cb}))`),
+  "Array.forEach": { params: ["x", "i"], bodies: ["{ sink.push(7); }", "{ sink.push(x * 2); }", "{ sink.push(x * 2 + i); }"], call: cb => `(() => { a.forEach(${cb}); return sink.join(","); })()` },
+  // Первый параметр у Array.from всегда undefined: читать его нельзя.
+  "Array.from": { params: ["_", "i"], types: ["unknown", "number"], bodies: ["7", "8", "i * 3"], call: cb => `Array.from({ length: a.length }, ${cb}).join(",")` },
   "Array.sort": { params: ["x", "y"], bodies: ["0", "x - x", "y - x"], call: cb => `a.slice().sort(${cb}).join(",")` },
   "Array.toSorted": { params: ["x", "y"], bodies: ["0", "x - x", "y - x"], call: cb => `a.toSorted(${cb}).join(",")` },
 };
@@ -54,7 +58,7 @@ function buildModule(id: string, count: number) {
   imported.push("libSink");
 
   for (let n = 0; n <= count; n++) {
-    const typed = shape.params.slice(0, n).map(p => `${p}: number`).join(", ");
+    const typed = shape.params.slice(0, n).map((p, i) => `${p}: ${shape.types?.[i] ?? "number"}`).join(", ");
     const bare = shape.params.slice(0, n).join(", ");
     const text = shape.bodies[n];
     const block = text.startsWith("{");

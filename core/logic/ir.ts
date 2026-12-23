@@ -6,7 +6,7 @@ export const logicIrVersion = 1;
 /** Kiln-собственные встроенные вызовы (не из JS-каталога). */
 export type KilnBuiltinId =
   | "int" | "intAdd" | "intSub" | "intMul" | "intDiv" | "intMod" | "intNeg" | "intToNumber"
-  | "now" | "monotonicNow" | "delay" | "withAbort" | "withScopeAbort" | "errorMessage"
+  | "now" | "nonNull" | "monotonicNow" | "delay" | "withAbort" | "withScopeAbort" | "errorMessage"
   | "jsonDecode" | "jsonEncode" | "invoke" | "fetch" | "fetchText" | "fetchJson"
   | "queryOptions" | "infiniteQueryOptions" | "mutationOptions" | "newQueryClient" | "queryMethod";
 
@@ -63,6 +63,31 @@ export interface RecordField {
   type: LogicType;
   optional: boolean;
 }
+
+/** Ключ формы записи или объединения в `CloneShapes`: имя и аргументы типа. */
+export const cloneKey = (t: { id: string; typeArgs: LogicType[] }): string => `${t.id}<${JSON.stringify(t.typeArgs)}>`;
+
+/** Всё, что нужно цели для копии по типу: поля записей и варианты объединений. */
+export interface CloneShapes {
+  records: Record<string, { name: string; fields: { name: string; type: LogicType }[] }>;
+  unions: Record<string, { variants: LogicType[] }>;
+}
+
+/** Повторное вычисление не видно: нет вызовов и присваиваний, порядок с соседями не важен. */
+export function isPureExpr(e: LogicExpr): boolean {
+  switch (e.kind) {
+    case "numberLiteral": case "stringLiteral": case "booleanLiteral": case "nullLiteral": case "ident": case "arrowFn":
+      return true;
+    case "member": return isPureExpr(e.object);
+    case "call": return e.builtin === "nonNull" && isPureExpr(e.args[0]);
+    case "unary": return isPureExpr(e.operand);
+    case "binary": return isPureExpr(e.left) && isPureExpr(e.right);
+    case "spread": return isPureExpr(e.expr);
+    default: return false;
+  }
+}
+
+export type ObjectPart = { kind: "field"; name: string; value: LogicExpr } | { kind: "spread"; value: LogicExpr };
 
 export type LogicType =
   | { kind: "number" }
@@ -296,7 +321,8 @@ export type UnaryOp = "-" | "+" | "!";
 
 export type LogicalOp = "&&" | "||";
 
-export type AssignOp = "=" | "+=" | "-=" | "*=" | "/=" | "%=";
+/** `??=` бывает только у записи по ключу словаря. */
+export type AssignOp = "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "??=";
 
 export type LogicExpr =
   | { kind: "numberLiteral"; value: number; type: LogicType; span: Span }
@@ -320,6 +346,8 @@ export type LogicExpr =
       args: LogicExpr[];
       /** KILN-19a: идентификатор встроенной функции — JS-каталог (`JsBuiltinId`) или Kiln-вызов. */
       builtin?: JsBuiltinId | KilnBuiltinId;
+      /** Только у `structuredClone`. */
+      cloneShapes?: CloneShapes;
       method?: string;
       effects: CallEffects;
       type: LogicType;
@@ -332,7 +360,7 @@ export type LogicExpr =
       method: string;
       /** KILN-19a: ключ каталога для встроенных приёмников; у record/dict-получателей отсутствует. */
       builtin?: JsBuiltinId;
-      receiverKind: "array" | "map" | "set" | "string" | "abortController" | "abortSignal" | "record" | "dict";
+      receiverKind: "array" | "map" | "set" | "string" | "number" | "abortController" | "abortSignal" | "record" | "dict";
       args: LogicExpr[];
       effects: CallEffects;
       type: LogicType;
@@ -344,6 +372,8 @@ export type LogicExpr =
       property: string;
       optional: boolean;
       receiverKind: "array" | "map" | "set" | "string" | "record" | "union" | "abortController" | "abortSignal" | "error" | "dict";
+      /** Объединение, суженное по пути `a.b` до одного варианта: цели нужно приведение типа. */
+      narrowedRecordName?: string;
       type: LogicType;
       span: Span;
     }
@@ -352,6 +382,8 @@ export type LogicExpr =
       object: LogicExpr;
       index: LogicExpr;
       optional: boolean;
+      /** Отсутствие элемента проверяется: читать без исключения. `condition` — само значение стоит условием. */
+      safe?: "value" | "condition";
       type: LogicType;
       span: Span;
     }
@@ -360,8 +392,8 @@ export type LogicExpr =
       recordId: string;
       recordName: string;
       typeArgs: LogicType[];
-      spread?: LogicExpr;
-      fields: { name: string; value: LogicExpr }[];
+      /** Spread-ы и поля в порядке записи: вычисляются слева направо, поздний источник побеждает. */
+      parts: ObjectPart[];
       type: LogicType;
       span: Span;
     }
@@ -403,6 +435,8 @@ export interface LogicModule {
   symbols: LogicSymbol[];
   /** Line start offsets (UTF-16) of original source for source map generation */
   lineStarts: number[];
+  /** Правки исходника компонент-лесс `.tsx`, который веб копирует как есть. */
+  sourceEdits?: { start: number; end: number; text: string }[];
 }
 
 export interface LogicProjectIr {

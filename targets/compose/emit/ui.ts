@@ -1012,6 +1012,21 @@ export function emitComposeUi(
       return prop?.kind === "value" ? evalExpr(prop.expression, indent) : fallback;
     };
 
+    // Параметры обработчиков UI (core/api/index.d.ts) — под них подгоняется функция с меньшим числом параметров.
+    const HANDLERS: Record<string, LogicType[]> = {
+      onClick: [], onFocus: [], onBlur: [], onLoad: [], onError: [], onReset: [], onReachEnd: [],
+      onInput: [{ kind: "string" }], onSubmit: [{ kind: "string" }],
+      onAnchorChange: [{ kind: "string" }, { kind: "number" }],
+      onVisibleKeys: [{ kind: "array", element: { kind: "string" } }],
+    };
+    const readHandler = (node: Extract<UiNode, { kind: "tag" }>, name: string, indent: string): string => {
+      const prop = node.attributes[name];
+      if (prop?.kind !== "value") return "null";
+      const local = next("__kiln_e_");
+      line(indent, `val ${local} = ${writer.handler(prop.expression, HANDLERS[name])}`, prop.expression.span);
+      return local;
+    };
+
     /**
      * Builds the Kotlin expression for a parent-scope outer modifier (`weight`, `align`, `flex`,
      * `zIndex`, `offset`, `absolutePadding` for margin) for a flow child of `parentCtx`.
@@ -1778,7 +1793,9 @@ export function emitComposeUi(
         // allowed only in `@Composable` is computed before the call.
         const propType = targetComp?.props.find(prop => prop.name === name)?.type ?? attr.expression.type;
         if (isFunctionProp(propType)) {
-          args.push(`${ktIdent(name)} = ${writer.expression(attr.expression)}`);
+          const slotType = propType.kind === "nullable" ? propType.inner : propType;
+          const unit = slotType.kind === "function" && slotType.returnType.kind === "void" && !slotType.async;
+          args.push(`${ktIdent(name)} = ${unit ? writer.handler(attr.expression, slotType.params.map(p => p.type), true) : writer.expression(attr.expression)}`);
         } else if (needsComposableEvaluation(attr.expression)) {
           args.push(`${ktIdent(name)} = { ${evalExpr(attr.expression, indent)} }`);
         } else {
@@ -1899,7 +1916,7 @@ export function emitComposeUi(
         line(pad, "})");
       } else if (node.name === "Errored") {
         const errorProp = readAttr(node, "error", "null", pad);
-        const onReset = readAttr(node, "onReset", "null", pad);
+        const onReset = readHandler(node, "onReset", pad);
         const fbAttr = node.attributes.fallback;
         line(pad, `KilnErrored(error = ${errorProp}, onReset = ${onReset}, fallback = { __err, __reset ->`);
         if (fbAttr?.kind === "node" && fbAttr.node.kind === "callback") {
@@ -2323,13 +2340,17 @@ export function emitComposeUi(
       if (node.name === "Button") {
         const disabledExpr = prepared.disabled ?? readAttr(node, "disabled", "false", indent);
         const refExpr = readAttr(node, "ref", "null", indent);
-        const onFocusExpr = readAttr(node, "onFocus", "null", indent);
-        const onBlurExpr = readAttr(node, "onBlur", "null", indent);
+        const onFocusExpr = readHandler(node, "onFocus", indent);
+        const onBlurExpr = readHandler(node, "onBlur", indent);
         let onClickExpr = "null";
         const clickAttr = node.attributes.onClick;
         if (clickAttr?.kind === "value") {
           const expr = clickAttr.expression;
-          if (expr.type.kind === "function" && expr.type.async) {
+          if (expr.kind === "conditional" && expr.type.kind === "function" && expr.type.async) {
+            const cb = next("__kiln_async_");
+            line(indent, `val ${cb} = kilnUiAsyncHandler({ signal -> ${writer.asyncBranches(expr)} })`, expr.span);
+            onClickExpr = cb;
+          } else if (expr.type.kind === "function" && expr.type.async) {
             const cb = next("__kiln_async_");
             const fnExpr = writer.expression(expr);
             const handler = expr.kind === "arrowFn" ? fnExpr : `{ signal -> ${fnExpr}(${expr.type.params.length ? "signal" : ""}) }`;
@@ -2337,7 +2358,7 @@ export function emitComposeUi(
             line(indent, `val ${cb} = kilnUiAsyncHandler(${body})`, expr.span);
             onClickExpr = cb;
           } else {
-            onClickExpr = writer.expression(expr);
+            onClickExpr = writer.handler(expr, [], true);
           }
         }
         const btnArgs: string[] = [];
@@ -2461,8 +2482,8 @@ export function emitComposeUi(
       } else if (node.name === "Image") {
         const srcExpr = readAttr(node, "src", '""', bodyIndent);
         const altExpr = readAttr(node, "alt", "null", bodyIndent);
-        const onLoadExpr = readAttr(node, "onLoad", "null", bodyIndent);
-        const onErrorExpr = readAttr(node, "onError", "null", bodyIndent);
+        const onLoadExpr = readHandler(node, "onLoad", bodyIndent);
+        const onErrorExpr = readHandler(node, "onError", bodyIndent);
         const args = [
           `src = ${srcExpr}`,
           `alt = ${altExpr}`,
@@ -2476,8 +2497,8 @@ export function emitComposeUi(
         const valExpr = readAttr(node, "value", "null", bodyIndent);
         const phExpr = readAttr(node, "placeholder", "null", bodyIndent);
         const disExpr = prepared.disabled ?? `kilnUiTruthy(${readAttr(node, "disabled", "false", bodyIndent)})`;
-        const onInputExpr = readAttr(node, "onInput", "null", bodyIndent);
-        const onSubmitExpr = readAttr(node, "onSubmit", "null", bodyIndent);
+        const onInputExpr = readHandler(node, "onInput", bodyIndent);
+        const onSubmitExpr = readHandler(node, "onSubmit", bodyIndent);
         const args = [
           `value = ${valExpr}`,
           `onInput = ${onInputExpr}`,
@@ -3174,7 +3195,7 @@ export function emitComposeUi(
         `keyed = ${keyedExpr}`,
       ];
       for (const k of ["contentType", "direction", "itemSize", "estimatedItemSize", "overscan", "prefetch", "anchorKey", "onAnchorChange", "onReachEnd", "onVisibleKeys", "id"]) {
-        if (node.attributes[k]) args.push(`${k} = ${readAttr(node, k, "null", pad)}`);
+        if (node.attributes[k]) args.push(`${k} = ${HANDLERS[k] ? readHandler(node, k, pad) : readAttr(node, k, "null", pad)}`);
       }
       if (modifier !== "Modifier") args.push(`modifier = ${modifier}`);
       args.push(...optional("contentPadding", padding, "PaddingValues(0.dp)"));

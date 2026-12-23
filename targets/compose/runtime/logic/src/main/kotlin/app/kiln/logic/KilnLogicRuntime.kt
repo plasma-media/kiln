@@ -23,6 +23,9 @@ import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.coroutineContext
+import java.math.BigDecimal
+import java.math.BigInteger
+import java.math.RoundingMode
 import java.util.Collections
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -32,6 +35,7 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.math.abs
+import kotlin.random.Random
 import kotlin.math.ceil
 import kotlin.math.exp
 import kotlin.math.floor
@@ -46,9 +50,8 @@ import kotlin.math.truncate
 class KilnThrownException(val value: Any?) : RuntimeException(kilnErrorMessage(value))
 
 /** Profile representation of JS `new Error(message)`. */
-data class KilnError(val message: String) {
-    val name: String = "Error"
-    override fun toString(): String = "Error: $message"
+data class KilnError(val message: String, val name: String = "Error") {
+    override fun toString(): String = "$name: $message"
 }
 
 /** CancellationException raised when a KilnAbortSignal aborts. */
@@ -130,6 +133,20 @@ fun kilnIntToNumber(a: Int): Double = a.toDouble()
 
 fun kilnFormatNumber(n: Double): String = DoubleFormatter.toString(n)
 
+/** `a[i]`, где отсутствие проверяется: как в JS, элемента нет и при дробном индексе. */
+fun <T> kilnArrayGetOrNull(list: List<T>, index: Number): T? {
+    val at = index.toDouble()
+    return if (at >= 0 && at < list.size && at == kotlin.math.floor(at)) list[at.toInt()] else null
+}
+
+fun kilnConsoleLog(vararg parts: String) = println(parts.joinToString(" "))
+
+fun kilnConsoleError(vararg parts: String) = System.err.println(parts.joinToString(" "))
+
+/** Как `String([..])` в JS: пустые элементы дают пустую строку. */
+private fun kilnJoinElements(items: List<Any?>): String =
+    items.joinToString(",") { if (it == null) "" else kilnToString(it) }
+
 fun kilnToString(value: Any?): String = when (value) {
     null -> "null"
     is String -> value
@@ -137,7 +154,9 @@ fun kilnToString(value: Any?): String = when (value) {
     is Int -> value.toString()
     is Boolean -> if (value) "true" else "false"
     is KilnError -> value.toString()
-    is List<*> -> value.joinToString(",") { kilnToString(it) }
+    is List<*> -> kilnJoinElements(value)
+    is Pair<*, *> -> kilnJoinElements(listOf(value.first, value.second))
+    is Triple<*, *, *> -> kilnJoinElements(listOf(value.first, value.second, value.third))
     else -> value.toString()
 }
 
@@ -329,6 +348,39 @@ fun kilnMathMax(vararg values: Double): Double {
     }
     return acc
 }
+
+/** `n.toFixed(d)`: точное двоичное значение, половина — от нуля. */
+fun kilnToFixed(value: Double, digits: Double = 0.0): String {
+    val d = if (digits.isNaN()) 0.0 else truncate(digits)
+    if (d < 0.0 || d > 100.0) {
+        throw KilnThrownException(KilnError("RangeError: toFixed() digits argument must be between 0 and 100"))
+    }
+    if (!value.isFinite() || abs(value) >= 1e21) return kilnFormatNumber(value)
+    val text = BigDecimal(abs(value)).setScale(d.toInt(), RoundingMode.HALF_UP).toPlainString()
+    return if (value < 0.0) "-$text" else text
+}
+
+private val kilnRadixLiteral = Regex("0([xX][0-9a-fA-F]+|[bB][01]+|[oO][0-7]+)")
+private val kilnDecimalLiteral = Regex("[+-]?(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE][+-]?[0-9]+)?|Infinity)")
+
+/** `Number(string)` по правилам JS; `toDouble()` принимает `1f` и `1d`, поэтому сначала форма. */
+fun kilnNumber(value: String): Double {
+    val s = value.trim { isJsWhitespace(it) }
+    if (s.isEmpty()) return 0.0
+    if (kilnRadixLiteral.matches(s)) {
+        val radix = when (s[1]) { 'x', 'X' -> 16; 'b', 'B' -> 2; else -> 8 }
+        return BigInteger(s.substring(2), radix).toDouble()
+    }
+    return if (kilnDecimalLiteral.matches(s)) s.toDouble() else Double.NaN
+}
+
+fun kilnNumber(value: Double): Double = value
+fun kilnNumber(value: Int): Double = value.toDouble()
+fun kilnNumber(value: Boolean): Double = if (value) 1.0 else 0.0
+
+fun kilnMathRandom(): Double = Random.nextDouble()
+fun kilnMathSin(v: Double): Double = StrictMath.sin(v)
+fun kilnMathCos(v: Double): Double = StrictMath.cos(v)
 
 // ---------------------------------------------------------------------------
 // Clock API (injectable in tests)
@@ -783,6 +835,92 @@ fun <T> kilnArraySort(list: MutableList<T>, cmp: (T, T) -> Double): MutableList<
     return list
 }
 
+/** Индекс массива как в JS: NaN → 0, дробь усекается, отрицательный — от конца, выход обрезается. */
+private fun kilnRelativeIndex(value: Double, size: Int): Int {
+    val t = if (value.isNaN()) 0.0 else truncate(value)
+    return (if (t < 0.0) maxOf(size + t, 0.0) else minOf(t, size.toDouble())).toInt()
+}
+
+/** `items` — уже новый список: чтение того же массива в аргументах происходит до записи. */
+fun <T> kilnArraySplice(list: MutableList<T>, start: Double?, count: Double?, items: List<T>): MutableList<T> {
+    val from = kilnRelativeIndex(start ?: 0.0, list.size)
+    val wanted = if (count == null || count.isNaN()) 0.0 else truncate(count)
+    val removing = wanted.coerceIn(0.0, (list.size - from).toDouble()).toInt()
+    val range = list.subList(from, from + removing)
+    val removed = range.toMutableList()
+    range.clear()
+    list.addAll(from, items)
+    return removed
+}
+
+fun <T> kilnArrayUnshift(list: MutableList<T>, items: List<T>): Double {
+    list.addAll(0, items)
+    return list.size.toDouble()
+}
+
+fun <T> kilnArrayReverse(list: MutableList<T>): MutableList<T> {
+    list.reverse()
+    return list
+}
+
+fun <T> kilnArrayFill(list: MutableList<T>, value: T, start: Double? = null, end: Double? = null): MutableList<T> {
+    val from = kilnRelativeIndex(start ?: 0.0, list.size)
+    val to = if (end == null) list.size else kilnRelativeIndex(end, list.size)
+    for (i in from until to) list[i] = value
+    return list
+}
+
+/** Длина `Array.from({ length }, …)`: NaN и отрицательная → 0. Список растёт по мере вызовов. */
+inline fun <T> kilnArrayFrom(length: Double, map: (Int) -> T): MutableList<T> {
+    val t = if (length.isNaN() || length < 0.0) 0.0 else truncate(length)
+    if (t > 4294967295.0) throw KilnThrownException(KilnError("RangeError: Invalid array length"))
+    val result = ArrayList<T>()
+    var i = 0
+    val size = t.toLong()
+    while (i < size) {
+        result.add(map(i))
+        i++
+    }
+    return result
+}
+
+// Обход с индексом, как в JS: длина берётся на входе, ранний выход без лишних вызовов.
+inline fun <T> kilnArrayFindIndex(list: List<T>, test: (Int, T) -> Boolean): Int {
+    val size = list.size
+    var i = 0
+    while (i < size && i < list.size) {
+        if (test(i, list[i])) return i
+        i++
+    }
+    return -1
+}
+
+inline fun <T> kilnArrayFindLastIndex(list: List<T>, test: (Int, T) -> Boolean): Int {
+    var i = list.size - 1
+    while (i >= 0) {
+        if (i < list.size && test(i, list[i])) return i
+        i--
+    }
+    return -1
+}
+
+inline fun <T> kilnArrayFind(list: List<T>, test: (Int, T) -> Boolean): T? {
+    var found: T? = null
+    kilnArrayFindIndex(list) { i, item -> test(i, item).also { if (it) found = item } }
+    return found
+}
+
+inline fun <T> kilnArrayFindLast(list: List<T>, test: (Int, T) -> Boolean): T? {
+    var found: T? = null
+    kilnArrayFindLastIndex(list) { i, item -> test(i, item).also { if (it) found = item } }
+    return found
+}
+
+inline fun <T> kilnArraySome(list: List<T>, test: (Int, T) -> Boolean): Boolean = kilnArrayFindIndex(list, test) >= 0
+
+inline fun <T> kilnArrayEvery(list: List<T>, test: (Int, T) -> Boolean): Boolean =
+    kilnArrayFindIndex(list) { i, item -> !test(i, item) } < 0
+
 fun <T> kilnArraySlice(list: List<T>, start: Double? = null, end: Double? = null): MutableList<T> {
     val len = list.size
     val sRaw = start?.toInt() ?: 0
@@ -797,7 +935,7 @@ fun <T> kilnArrayJoin(list: List<T>, separator: String = ","): String =
 
 fun <K, V> kilnMapGet(map: Map<K, V>, key: K?): V? = if (key == null) null else map[kilnNormalizeKey(key)]
 
-fun <K, V> kilnMapSet(map: MutableMap<K, V>, key: K, value: V): MutableMap<K, V> {
+fun <K, V, M : MutableMap<K, V>> kilnMapSet(map: M, key: K, value: V): M {
     map[kilnNormalizeKey(key)] = value
     return map
 }
@@ -811,9 +949,26 @@ fun <K, V> kilnMapDelete(map: MutableMap<K, V>, key: K): Boolean {
     return had
 }
 
-fun <T> kilnSetAdd(set: MutableSet<T>, value: T): MutableSet<T> {
+fun <T, S : MutableSet<T>> kilnSetAdd(set: S, value: T): S {
     set.add(kilnNormalizeKey(value))
     return set
+}
+
+/** `new Map(pairs)`: повторный ключ остаётся на месте и получает новое значение. */
+fun <K, V> kilnMapOf(pairs: Iterable<Pair<K, V>>): LinkedHashMap<K, V> =
+    LinkedHashMap<K, V>().also { map -> for ((key, value) in pairs) map[kilnNormalizeKey(key)] = value }
+
+fun <T> kilnSetOf(values: Iterable<T>): LinkedHashSet<T> =
+    values.mapTo(LinkedHashSet()) { kilnNormalizeKey(it) }
+
+/** `new Set(text)`: элементы — кодовые точки, а не единицы UTF-16. */
+fun kilnSetOfString(text: String): LinkedHashSet<String> = LinkedHashSet<String>().also { set ->
+    var at = 0
+    while (at < text.length) {
+        val size = Character.charCount(text.codePointAt(at))
+        set.add(text.substring(at, at + size))
+        at += size
+    }
 }
 
 fun <T> kilnSetHas(set: Set<T>, value: T): Boolean = set.contains(kilnNormalizeKey(value))
@@ -953,9 +1108,105 @@ fun kilnStringAt(s: String, index: Double): String? {
 }
 
 fun kilnStringRepeat(s: String, count: Double): String {
-    if (count.isNaN() || count == 0.0) return ""
-    if (count < 0.0 || count.isInfinite()) throw KilnThrownException(KilnError("RangeError: Invalid count value"))
-    return s.repeat(count.toInt())
+    // Как в JS: счётчик сначала усекается (-0.5 — это ноль), в тексте ошибки — исходное число.
+    val whole = if (count.isNaN()) 0.0 else truncate(count)
+    if (whole < 0.0 || whole.isInfinite()) {
+        throw KilnThrownException(KilnError("Invalid count value: ${kilnFormatNumber(count)}", "RangeError"))
+    }
+    if (s.isEmpty() || whole == 0.0) return ""
+    // Предел длины строки V8.
+    if (whole * s.length > 536_870_888.0) throw KilnThrownException(KilnError("Invalid string length", "RangeError"))
+    return s.repeat(whole.toInt())
+}
+
+/** Индекс единицы UTF-16 как в JS; -1 — вне строки. */
+private fun kilnCharIndex(s: String, index: Double): Int {
+    val t = if (index.isNaN()) 0.0 else truncate(index)
+    return if (t >= 0.0 && t < s.length) t.toInt() else -1
+}
+
+fun kilnStringCharAt(s: String, index: Double = 0.0): String {
+    val i = kilnCharIndex(s, index)
+    return if (i < 0) "" else s[i].toString()
+}
+
+fun kilnStringCharCodeAt(s: String, index: Double = 0.0): Double {
+    val i = kilnCharIndex(s, index)
+    return if (i < 0) Double.NaN else s[i].code.toDouble()
+}
+
+/** `String.fromCharCode`: каждое число приводится к 16 битам (ToUint16). */
+fun kilnStringFromCharCode(vararg codes: Double): String =
+    String(CharArray(codes.size) { (kilnToUint32(codes[it]) and 0xFFFFL).toInt().toChar() })
+
+private fun kilnUriError(): Nothing = throw KilnThrownException(KilnError("URIError: URI malformed"))
+
+private const val KILN_URI_UNRESERVED = "-_.!~*'()"
+private const val KILN_HEX = "0123456789ABCDEF"
+
+/** `URLEncoder` не подходит: пробел там `+` и другой набор незакодированных знаков. */
+fun kilnEncodeURIComponent(value: String): String = buildString {
+    var i = 0
+    while (i < value.length) {
+        val ch = value[i]
+        if (ch in 'A'..'Z' || ch in 'a'..'z' || ch in '0'..'9' || ch in KILN_URI_UNRESERVED) {
+            append(ch)
+            i++
+            continue
+        }
+        if (ch.isLowSurrogate() || (ch.isHighSurrogate() && (i + 1 >= value.length || !value[i + 1].isLowSurrogate()))) kilnUriError()
+        val end = i + if (ch.isHighSurrogate()) 2 else 1
+        for (byte in value.substring(i, end).toByteArray(Charsets.UTF_8)) {
+            val v = byte.toInt() and 0xFF
+            append('%').append(KILN_HEX[v shr 4]).append(KILN_HEX[v and 15])
+        }
+        i = end
+    }
+}
+
+private fun kilnUriByte(s: String, at: Int): Int {
+    if (at + 2 >= s.length || s[at] != '%') kilnUriError()
+    fun hex(c: Char): Int = when (c) {
+        in '0'..'9' -> c - '0'
+        in 'a'..'f' -> c - 'a' + 10
+        in 'A'..'F' -> c - 'A' + 10
+        else -> kilnUriError()
+    }
+    return hex(s[at + 1]) * 16 + hex(s[at + 2])
+}
+
+/** `+` остаётся плюсом; неверный, избыточный или суррогатный UTF-8 — URIError. */
+fun kilnDecodeURIComponent(value: String): String = buildString {
+    var i = 0
+    while (i < value.length) {
+        if (value[i] != '%') {
+            append(value[i])
+            i++
+            continue
+        }
+        val first = kilnUriByte(value, i)
+        i += 3
+        if (first < 0x80) {
+            append(first.toChar())
+            continue
+        }
+        val extra = when (first) {
+            in 0xC2..0xDF -> 1
+            in 0xE0..0xEF -> 2
+            in 0xF0..0xF4 -> 3
+            else -> kilnUriError()
+        }
+        var code = first and (0x3F shr extra)
+        repeat(extra) {
+            val next = kilnUriByte(value, i)
+            if (next and 0xC0 != 0x80) kilnUriError()
+            code = (code shl 6) or (next and 0x3F)
+            i += 3
+        }
+        val minimum = when (extra) { 1 -> 0x80; 2 -> 0x800; else -> 0x10000 }
+        if (code < minimum || code > 0x10FFFF || code in 0xD800..0xDFFF) kilnUriError()
+        appendCodePoint(code)
+    }
 }
 
 fun kilnStringToLowerCase(s: String): String = s.lowercase(Locale.ROOT)
@@ -1289,7 +1540,11 @@ fun kilnJsonExpectLiteralBool(v: KilnJsonValue, expected: Boolean, path: String)
 
 fun kilnJsonQuoteString(s: String): String = buildString(s.length + 2) {
     append('"')
-    for (c in s) {
+    for ((i, c) in s.withIndex()) {
+        // Одиночный суррогат JS пишет экранированным, пару — как есть.
+        val lone = (c.isHighSurrogate() && s.getOrNull(i + 1)?.isLowSurrogate() != true) ||
+            (c.isLowSurrogate() && s.getOrNull(i - 1)?.isHighSurrogate() != true)
+        if (lone) { append("\\u%04x".format(Locale.ROOT, c.code)); continue }
         when (c) {
             '"' -> append("\\\"")
             '\\' -> append("\\\\")
