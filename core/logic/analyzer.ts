@@ -2936,6 +2936,22 @@ function analyzeSingleModule(
     }
   }
 
+  /** JS печатает объект как `[object …]`, а Kotlin — по-своему: в строку идут только скаляры и ошибки. */
+  function checkStringified(type: LogicType, node: ast.Node): void {
+    const kind = unwrapNullable(type).kind;
+    if (["record", "union", "dict", "array", "tuple", "map", "set", "settledResult", "jsonResult"].includes(kind)) {
+      report("KLOG0023", node, `Built-in String() and template substitutions do not accept ${kind}. Hint: JSON.stringify(x).`);
+    }
+  }
+
+  /** `join` печатает элементы так же, как JS, только пока внутри списков лежат скаляры и ошибки. */
+  function joinsObjects(type: LogicType): boolean {
+    const t = unwrapNullable(type);
+    if (t.kind === "array") return joinsObjects(t.element);
+    if (t.kind === "tuple") return t.elements.some(joinsObjects);
+    return ["record", "union", "dict", "map", "set", "settledResult", "jsonResult"].includes(t.kind);
+  }
+
   function lowerExpr(expr: ast.Expression): LogicExpr {
     const lowered = lowerExprNode(expr);
     checkTupleUse(expr, lowered);
@@ -3164,7 +3180,9 @@ function analyzeSingleModule(
       const quasis = [literalText(expr.head, source)];
       const expressions: LogicExpr[] = [];
       for (const sp of expr.templateSpans) {
-        expressions.push(lowerExpr(sp.expression));
+        const part = lowerExpr(sp.expression);
+        checkStringified(part.type, sp.expression);
+        expressions.push(part);
         quasis.push(literalText(sp.literal, source));
       }
       return { kind: "template", quasis, expressions, type: { kind: "string" }, span: spanOf(expr) };
@@ -3513,6 +3531,7 @@ function analyzeSingleModule(
             return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
           }
           const args = expr.arguments.map(a => lowerExpr(a));
+          checkStringified(args[0].type, expr.arguments[0]);
           return {
             kind: "call",
             callee: { kind: "ident", name: "String", type: { kind: "unknown" }, span: spanOf(expr.expression) },
@@ -4033,6 +4052,9 @@ function analyzeSingleModule(
           if (method === "splice" && expr.arguments.slice(0, 2).some(a => ast.isSpreadElement(a))) {
             report("KLOG0023", expr, "Built-in Array.splice() takes start and count as separate arguments; spread is supported in items only.");
             siteReported = true;
+          }
+          if (method === "join" && unwrapNullable(obj.type).kind === "array" && joinsObjects(obj.type)) {
+            report("KLOG0023", expr, "Built-in Array.join() does not accept records, Map or Set elements. Hint: map them to strings first, or JSON.stringify(x).");
           }
           if (!siteReported && checkMethodBuiltin(arrOwner, method, expr, expr.arguments.length, expr.arguments[0])) {
             return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };

@@ -475,9 +475,9 @@ const show = (r: Root): string => {
   return [
     String(four[i]), String(four[3]), String(a + b), one[0], String(tail[2]), String(tail.length), String(fixed[i]),
     String(none.length), String(pair.length), String(triple.length),
-    JSON.stringify(pair), JSON.stringify(pairs), JSON.stringify(four), String(pair), ` + "`${triple}`" + `, String(pairs),
+    JSON.stringify(pair), JSON.stringify(pairs), JSON.stringify(four), JSON.stringify(triple),
   ].join(";");`,
-    '3;4;3;a;7;3;10;0;2;3;[1,"x"];[[1,2]];[1,2,3,4];1,x;3,2,1;1,2'),
+    '3;4;3;a;7;3;10;0;2;3;[1,"x"];[[1,2]];[1,2,3,4];[3,2,1]'),
   body("lone_surrogate", `  const high: string = "\\uD800";
   const braced = "a\\u{DC00}b";
   const tpl = ` + "`x\\uDBFF${high}\\u{D801}\\r`" + `;
