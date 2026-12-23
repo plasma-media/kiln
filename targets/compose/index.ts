@@ -2,6 +2,7 @@ import { capabilities, type Capability, type KilnTarget, type SupportStatus, typ
 import { countNodes, serialize } from "@plasma-media/kiln-core/ir";
 import { emitComposeUi, identifier, uiPackage } from "./emit/ui.ts";
 import { emitKotlinModule } from "./emit/logic.ts";
+import { checkCompose } from "./check.ts";
 import { emitComposeRoutes } from "./emit/routes.ts";
 import { emitComposeTranslations } from "./emit/translations.ts";
 
@@ -34,7 +35,7 @@ export const compose: KilnTarget = {
   id: "compose",
   capabilities: Object.fromEntries(capabilities.map(capability => [capability, "implemented"])) as Record<Capability, SupportStatus>,
   cssSupport: () => "implemented",
-  check: () => [],
+  check: (input) => checkCompose(input),
   emit(input) {
     const outputs = new Map<string, string>();
     for (const view of input.views) {

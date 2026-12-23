@@ -4,7 +4,7 @@ import {
 } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
-import { analyze, contains, primitiveTypeUrls, readConfig, relativePath, type Diagnostic, type Manifest, type Target } from "@plasma-media/kiln-core/parse";
+import { analyze, contains, finalizeDiagnostics, primitiveTypeUrls, readConfig, relativePath, type Diagnostic, type Manifest, type Target } from "@plasma-media/kiln-core/parse";
 import { compareText, serialize } from "@plasma-media/kiln-core/ir";
 import { cssSpecUrls } from "@plasma-media/kiln-core/style";
 import type { KilnTarget, TargetInput } from "@plasma-media/kiln-core/target";
@@ -112,7 +112,7 @@ export function publish(out: string, outputs: ReadonlyMap<string, string>): void
 }
 
 export function build(options: BuildOptions): { diagnostics: Diagnostic[]; manifest?: Manifest } {
-  const { ir, diagnostics, inputFiles, css, cssSources, translations, routes, logic, logicSources, ui } = analyze(options.config);
+  const { ir, diagnostics, inputFiles, css, cssSources, translations, routes, logic, logicSources, ui, cssChecks } = analyze(options.config);
   if (diagnostics.some(diagnostic => diagnostic.level === "error")) return { diagnostics };
   const config = readConfig(options.config);
   const out = resolve(options.out);
@@ -124,8 +124,10 @@ export function build(options: BuildOptions): { diagnostics: Diagnostic[]; manif
   const target = targets[options.target];
   const input: TargetInput = {
     ir, css, cssSources, views: ui ?? [], logic, logicSources, translations, routes,
-    contractsPackage: config.contractsPackage,
+    contractsPackage: config.contractsPackage, cssChecks,
   };
+  const merged = finalizeDiagnostics([...diagnostics, ...target.check(input)]);
+  if (merged.some(diagnostic => diagnostic.level === "error")) return { diagnostics: merged };
   const outputs = new Map<string, string>([["ir.json", serialize(ir)]]);
   if (css) outputs.set("css-ir.json", serialize(css));
   if (routes?.length) outputs.set("routes.json", serialize(routes));
@@ -149,5 +151,5 @@ export function build(options: BuildOptions): { diagnostics: Diagnostic[]; manif
   };
   outputs.set("manifest.json", serialize(manifest));
   publish(out, outputs);
-  return { diagnostics, manifest };
+  return { diagnostics: merged, manifest };
 }
