@@ -398,7 +398,16 @@ export function VirtualList(props) {
 			if (pendingShift !== 0) {
 				const shift = pendingShift;
 				pendingShift = 0;
-				queueMicrotask(() => container && applyScrollOffset((horizontal ? container.scrollLeft : container.scrollTop) + shift));
+				queueMicrotask(() => {
+					if (!container) return;
+					const read = () => horizontal ? container.scrollLeft : container.scrollTop;
+					const goal = read() + shift;
+					applyScrollOffset(goal);
+					// The browser rounds the position: what it dropped goes with the next shift. More than
+					// a pixel means the end of the content, which is not a debt.
+					const rest = goal - read();
+					if (Math.abs(rest) < 1) pendingShift += rest;
+				});
 			}
 			if (current.anchorKey !== null) props.onAnchorChange?.(current.anchorKey, current.anchorOffset);
 			props.onVisibleKeys?.(current.mountedKeys);
