@@ -4,19 +4,18 @@ import {
 } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
-import { analyze, contains, primitiveTypeUrls, readConfig, relativePath, type Diagnostic, type FrontendResult } from "@plasma-media/kiln-core/parse";
-import { compareText, serialize, type JsxNode, type ProjectIr } from "@plasma-media/kiln-core/ir";
-import { cssSpecUrls, emitCssWithMap } from "@plasma-media/kiln-core/style";
-import { emitJsModule } from "@plasma-media/kiln-target-web/emit/logic";
-import { emitKotlinModule } from "@plasma-media/kiln-target-compose/emit/logic";
-import { emitComposeUi, identifier, uiPackage } from "@plasma-media/kiln-target-compose/emit/ui";
-import { domUiPath, emitDomUi } from "@plasma-media/kiln-target-web/emit/ui";
-import { emitRoutes } from "./routes.ts";
-import { emitTranslations } from "./translations.ts";
+import { analyze, contains, primitiveTypeUrls, readConfig, relativePath, type Diagnostic, type Manifest, type Target } from "@plasma-media/kiln-core/parse";
+import { compareText, serialize } from "@plasma-media/kiln-core/ir";
+import { cssSpecUrls } from "@plasma-media/kiln-core/style";
+import type { KilnTarget, TargetInput } from "@plasma-media/kiln-core/target";
+import { compose } from "@plasma-media/kiln-target-compose";
+import { dom } from "@plasma-media/kiln-target-web";
 import cliPackage from "../package.json" with { type: "json" };
-import type { Manifest, Target } from "@plasma-media/kiln-core/parse";
 
 export type { Target };
+
+/** Реестр целей: имя в --target → цель. Новая цель — папка в targets/ и строка здесь. */
+const targets: Record<Target, KilnTarget> = { compose, dom };
 
 interface BuildOptions {
   config: string;
@@ -27,71 +26,6 @@ interface BuildOptions {
 export function formatDiagnostic(diagnostic: Diagnostic): string {
   const { file, line, column, level, code, message } = diagnostic;
   return `${file}:${line}:${column}: ${level} ${code}: ${message}`;
-}
-
-function countNodes(roots: JsxNode[]): number {
-  return roots.reduce((count, node) => count + 1 + countNodes(node.children), 0);
-}
-
-function generate(ir: ProjectIr, target: Target, css?: FrontendResult["css"], sources?: FrontendResult["cssSources"],
-  views: NonNullable<FrontendResult["ui"]> = [], logicFiles = new Set<string>(), contractsPackage = "kiln.generated.contracts"): Map<string, string> {
-  const outputs = new Map<string, string>([["ir.json", serialize(ir)]]);
-  const imports: string[] = [];
-  if (css) {
-    outputs.set("css-ir.json", serialize(css));
-    if (target === "dom") {
-      const emitted = emitCssWithMap(css, sources);
-      outputs.set("styles.css", emitted.css + "/*# sourceMappingURL=styles.css.map */\n");
-      outputs.set("styles.css.map", serialize(emitted.map));
-      imports.push('import "./styles.css";');
-    }
-  }
-  const entries: string[] = [];
-  for (const view of views) {
-    if (target === "compose") emitComposeUi(view, views, css, logicFiles, outputs, contractsPackage);
-    else emitDomUi(view, css, outputs);
-  }
-  for (const module of ir.modules) {
-    for (const component of module.components) {
-      const compiled = views.find(view => view.file === module.file)?.components.find(item => item.name === component.name);
-      if (compiled) {
-        if (target === "dom") {
-          const binding = `screen${entries.length}`;
-          imports.push(`import { ${compiled.exportName ?? compiled.name} as ${binding} } from "./${domUiPath(module.file)}";`);
-          entries.push(`  ${JSON.stringify(`${module.file}#${component.name}`)}: ${binding},`);
-        }
-        continue;
-      }
-      const name = `Screen_${identifier(component.name)}`;
-      const namespace = module.file.split("/").map(segment => "m_" + identifier(segment));
-      const text = JSON.stringify(`${component.name} (${countNodes(component.roots)} IR nodes)`);
-      if (target === "compose") {
-        outputs.set(`compose/${namespace.join("/")}/${name}.kt`, [
-          `package kiln.generated.${namespace.join(".")}`,
-          "",
-          "import androidx.compose.material3.Text",
-          "import androidx.compose.runtime.Composable",
-          "",
-          "@Composable",
-          `fun ${name}() {`,
-          `    Text(${text.replaceAll("$", "\\$")})`,
-          "}",
-          "",
-        ].join("\n"));
-      } else {
-        const file = `dom/${namespace.join("/")}/${name}.tsx`;
-        outputs.set(file, `export default function ${name}() {\n  return <span>{${text}}</span>;\n}\n`);
-        const binding = `screen${entries.length}`;
-        imports.push(`import ${binding} from "./${file}";`);
-        entries.push(`  ${JSON.stringify(`${module.file}#${component.name}`)}: ${binding},`);
-      }
-    }
-  }
-  if (target === "dom") {
-    if (outputs.has("dom/ui-defaults.css")) imports.unshift('import "./dom/ui-defaults.css";');
-    outputs.set("index.tsx", [...imports, "", "export const screens = {", ...entries, "};", ""].join("\n"));
-  }
-  return outputs;
 }
 
 function priorOutputs(out: string): Set<string> {
@@ -187,37 +121,17 @@ export function build(options: BuildOptions): { diagnostics: Diagnostic[]; manif
     throw new Error("Kiln output overlaps project inputs.");
   }
 
-  const outputs = generate(ir, options.target, css, cssSources, ui, new Set(logic?.modules.map(module => module.file)), config.contractsPackage);
-  if (logic?.modules.length) {
-    outputs.set("logic-ir.json", serialize(logic));
-    for (const mod of logic.modules) {
-      if (options.target === "compose") {
-        const kt = emitKotlinModule(mod);
-        const dir = `compose/${kt.packageName.replaceAll(".", "/")}`;
-        outputs.set(`${dir}/${kt.fileName}`, kt.code);
-        outputs.set(`${dir}/${kt.fileName}.map.json`, serialize(kt.sourceMap));
-      } else {
-        const js = emitJsModule(mod, {
-          sourcePath: mod.file,
-          sourceContent: logicSources?.[mod.file],
-        });
-        const outPath = `dom/logic/${js.fileName}`;
-        outputs.set(outPath, js.code + `//# sourceMappingURL=${basename(js.fileName)}.map\n`);
-        outputs.set(`${outPath}.map`, serialize(js.sourceMap));
-      }
-    }
-  }
-  if (translations?.locales.length) emitTranslations(translations, options.target, outputs, config.contractsPackage);
-  if (routes?.length) emitRoutes(routes, options.target, outputs, component => {
-    const module = ir.modules.find(module => module.file === component.file);
-    const screen = module?.components.find(item => item.name === component.name);
-    if (!module || !screen) return undefined;
-    return `${uiPackage(module.file)}.Screen_${identifier(screen.name)}`;
-  }, config.contractsPackage);
-  if (options.target === "dom") {
-    if (translations?.locales.length) outputs.set("index.tsx", outputs.get("index.tsx")! + 'export * from "./translations.mjs";\n');
-    if (routes?.length) outputs.set("index.tsx", outputs.get("index.tsx")! + 'export * from "./routes.mjs";\nexport { RouteLink, RouteOutlet } from "./route-components.tsx";\n');
-  }
+  const target = targets[options.target];
+  const input: TargetInput = {
+    ir, css, cssSources, views: ui ?? [], logic, logicSources, translations, routes,
+    contractsPackage: config.contractsPackage,
+  };
+  const outputs = new Map<string, string>([["ir.json", serialize(ir)]]);
+  if (css) outputs.set("css-ir.json", serialize(css));
+  if (routes?.length) outputs.set("routes.json", serialize(routes));
+  if (logic?.modules.length) outputs.set("logic-ir.json", serialize(logic));
+  for (const [path, content] of target.emit(input)) outputs.set(path, content);
+
   const checkout = fileURLToPath(new URL("../../", import.meta.url));
   const manifest: Manifest = {
     version: 1,

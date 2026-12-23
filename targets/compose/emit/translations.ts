@@ -1,69 +1,21 @@
+import type { TranslationCatalog } from "@plasma-media/kiln-core/parse";
 import { serialize } from "@plasma-media/kiln-core/ir";
-import type { FrontendResult } from "@plasma-media/kiln-core/parse";
+import { kotlinIdentifier, kotlinString } from "./strings.ts";
 
-type Catalog = NonNullable<FrontendResult["translations"]>;
-
-export const kotlinString = (value: string) => JSON.stringify(value)
-  .replaceAll("$", "\\$").replace(/\\(?:\\|f)/g, escape => escape === "\\f" ? "\\u000c" : escape);
-// Every generated identifier starts with a letter and escapes punctuation, including underscores.
-export const kotlinIdentifier = (name: string) => Array.from(name, char => /[a-zA-Z0-9]/.test(char)
-  ? char : `_${char.codePointAt(0)!.toString(16)}_`).join("");
-
-export function emitTranslations(
-  catalog: Catalog, target: "compose" | "dom", outputs: Map<string, string>,
+export function emitComposeTranslations(
+  catalog: TranslationCatalog,
+  outputs: Map<string, string>,
   contractsPackage = "kiln.generated.contracts",
 ) {
   const entries = Object.entries(catalog.namespaces);
   const ktDir = contractsPackage === "kiln.generated.contracts" ? "compose/contracts" : `compose/${contractsPackage.replaceAll(".", "/")}`;
   outputs.set("translations.map.json", serialize({
-    output: target === "dom" ? "translations.mjs" : `${ktDir}/Translations.kt`,
+    output: `${ktDir}/Translations.kt`,
     sources: catalog.sources.map(item => ({
       ...item,
-      symbol: target === "dom" ? `useTranslation(${JSON.stringify(item.namespace)}).t(${JSON.stringify(item.key)})`
-        : `Namespace_${kotlinIdentifier(item.namespace)}.t_${kotlinIdentifier(item.key)}`,
+      symbol: `Namespace_${kotlinIdentifier(item.namespace)}.t_${kotlinIdentifier(item.key)}`,
     })),
   }));
-  if (target === "dom") {
-    outputs.set("translations.mjs", `import { createSignal } from "solid-js";
-
-const catalog = JSON.parse(${JSON.stringify(JSON.stringify({ locales: catalog.locales, namespaces: catalog.namespaces }))});
-const rules = new Map(catalog.locales.map(locale => [locale, new Intl.PluralRules(locale)]));
-const [locale, setLocaleSignal] = createSignal(catalog.locales[0]);
-
-export function setLocale(next) {
-  if (!rules.has(next)) throw new RangeError("Unknown translation locale");
-  setLocaleSignal(next);
-}
-
-export function useTranslation(namespace) {
-  if (!Object.hasOwn(catalog.namespaces, namespace)) throw new RangeError("Unknown translation namespace");
-  return { t(key, args = {}) {
-    const language = locale();
-    const messages = catalog.namespaces[namespace];
-    if (!Object.hasOwn(messages, key)) throw new RangeError("Unknown translation key");
-    const message = messages[key];
-    const texts = message.texts[language];
-    const category = message.plural
-      ? args.count === 0 && Object.hasOwn(texts, "zero") ? "zero" : rules.get(language).select(args.count)
-      : "";
-    return texts[category].replace(/\\{\\{\\s*([A-Za-z_][\\w]*)\\s*\\}\\}/g, (_, name) => String(args[name]));
-  } };
-}
-`);
-    const signatures = entries.map(([namespace, messages]) => `  ${JSON.stringify(namespace)}: {\n` +
-      Object.entries(messages).map(([key, message]) => `    t(key: ${JSON.stringify(key)}${message.parameters.length
-        ? ", args: { " + message.parameters.map(parameter =>
-          JSON.stringify(parameter) + ": " + (parameter === "count" && message.plural ? "number" : "string")).join("; ") + " }" : ""}): string;\n`).join("") +
-      "  };");
-    outputs.set("translations.d.mts", [
-      `export type Locale = ${catalog.locales.map(locale => JSON.stringify(locale)).join(" | ")};`,
-      "export interface Translators {", ...signatures, "}",
-      "export type Namespace = keyof Translators;",
-      "export function useTranslation<N extends Namespace>(namespace: N): Translators[N];",
-      "export function setLocale(locale: Locale): void;", "",
-    ].join("\n"));
-    return;
-  }
   const namespaces = entries.flatMap(([namespace, messages]) => {
     const name = "Namespace_" + kotlinIdentifier(namespace);
     const functions = Object.entries(messages).flatMap(([key, message]) => {

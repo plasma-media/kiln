@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    ".": "./index.ts",
     "./emit/ui": "./emit/ui.ts",
     "./emit/logic": "./emit/logic.ts"
   },

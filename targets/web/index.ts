@@ -1,0 +1,63 @@
+import { basename } from "node:path";
+import { capabilities, type Capability, type KilnTarget, type SupportStatus, type TargetInput } from "@plasma-media/kiln-core/target";
+import { countNodes, safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
+import { emitCssWithMap } from "@plasma-media/kiln-core/style";
+import { emitJsModule } from "./emit/logic.ts";
+import { domUiPath, emitDomUi } from "./emit/ui.ts";
+import { emitDomRoutes } from "./emit/routes.ts";
+import { emitDomTranslations } from "./emit/translations.ts";
+
+export const dom: KilnTarget = {
+  id: "dom",
+  capabilities: Object.fromEntries(capabilities.map(capability => [capability, "implemented"])) as Record<Capability, SupportStatus>,
+  cssSupport: () => "implemented",
+  check: () => [],
+  emit(input) {
+    const outputs = new Map<string, string>();
+    const imports: string[] = [];
+    if (input.css) {
+      const emitted = emitCssWithMap(input.css, input.cssSources);
+      outputs.set("styles.css", emitted.css + "/*# sourceMappingURL=styles.css.map */\n");
+      outputs.set("styles.css.map", serialize(emitted.map));
+      imports.push('import "./styles.css";');
+    }
+    const entries: string[] = [];
+    for (const view of input.views) emitDomUi(view, input.css, outputs);
+    for (const module of input.ir.modules) {
+      for (const component of module.components) {
+        const compiled = input.views.find(view => view.file === module.file)?.components.find(item => item.name === component.name);
+        if (compiled) {
+          const binding = `screen${entries.length}`;
+          imports.push(`import { ${compiled.exportName ?? compiled.name} as ${binding} } from "./${domUiPath(module.file)}";`);
+          entries.push(`  ${JSON.stringify(`${module.file}#${component.name}`)}: ${binding},`);
+          continue;
+        }
+        const name = `Screen_${safeIdentifier(component.name)}`;
+        const namespace = module.file.split("/").map(segment => "m_" + safeIdentifier(segment));
+        const text = JSON.stringify(`${component.name} (${countNodes(component.roots)} IR nodes)`);
+        const file = `dom/${namespace.join("/")}/${name}.tsx`;
+        outputs.set(file, `export default function ${name}() {\n  return <span>{${text}}</span>;\n}\n`);
+        const binding = `screen${entries.length}`;
+        imports.push(`import ${binding} from "./${file}";`);
+        entries.push(`  ${JSON.stringify(`${module.file}#${component.name}`)}: ${binding},`);
+      }
+    }
+    if (outputs.has("dom/ui-defaults.css")) imports.unshift('import "./dom/ui-defaults.css";');
+    outputs.set("index.tsx", [...imports, "", "export const screens = {", ...entries, "};", ""].join("\n"));
+    for (const mod of input.logic?.modules ?? []) {
+      const js = emitJsModule(mod, { sourcePath: mod.file, sourceContent: input.logicSources?.[mod.file] });
+      const outPath = `dom/logic/${js.fileName}`;
+      outputs.set(outPath, js.code + `//# sourceMappingURL=${basename(js.fileName)}.map\n`);
+      outputs.set(`${outPath}.map`, serialize(js.sourceMap));
+    }
+    if (input.translations?.locales.length) emitDomTranslations(input.translations, outputs);
+    if (input.routes?.length) emitDomRoutes(input.routes, outputs);
+    if (input.translations?.locales.length) {
+      outputs.set("index.tsx", outputs.get("index.tsx")! + 'export * from "./translations.mjs";\n');
+    }
+    if (input.routes?.length) {
+      outputs.set("index.tsx", outputs.get("index.tsx")! + 'export * from "./routes.mjs";\nexport { RouteLink, RouteOutlet } from "./route-components.tsx";\n');
+    }
+    return outputs;
+  },
+};
