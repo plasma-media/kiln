@@ -263,7 +263,10 @@ function parseLinearGradient(raw: string): ParsedLinearGradient | null {
   let startIdx = 0;
   const first = (args[0] ?? "").trim();
   if (first.endsWith("deg")) {
-    angle = Number.parseFloat(first.slice(0, -3)) || 180;
+    // KILN-17-FIX: `0deg` is a valid angle; `|| 180` would turn it into 180. Fall back to 180
+    // only when the value is unparseable (NaN), as before.
+    const parsed = Number.parseFloat(first.slice(0, -3));
+    angle = Number.isFinite(parsed) ? parsed : 180;
     startIdx = 1;
   } else if (first.startsWith("to ")) {
     const dirMap: Record<string, number> = {

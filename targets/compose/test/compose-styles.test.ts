@@ -6,6 +6,7 @@ import {
   ktComposeShape,
   ktEasing,
   ktShadowShape,
+  ktAxialGradientStrip,
   ktStockBackgroundBrush,
   ktStockDropShadowChain,
   ktStockInnerShadowChain,
@@ -129,6 +130,26 @@ test("compose-styles draws clean axial gradients as stretched bitmap strips", ()
   const angled = resolveDeclarations({ "background-image": "linear-gradient(135deg, #000000 0%, #ffffff 100%)" }, "Box");
   assert.doesNotMatch(ktPaintGroups(angled, {}).join(""), /kilnAxialGradient/);
   assert.match(ktPaintGroups(angled, {}).join(""), /kilnBackgroundLayers/);
+});
+
+test("compose-styles keeps 0deg distinct from 180deg (KILN-17-FIX parser fix)", () => {
+  const zero = resolveDeclarations({ "background-image": "linear-gradient(0deg, #000000 0%, #ffffff 100%)" }, "Box");
+  const toTop = resolveDeclarations({ "background-image": "linear-gradient(to top, #000000 0%, #ffffff 100%)" }, "Box");
+  // `0deg` and `to top` give identical output (both angle 0, gradient runs upward).
+  assert.deepEqual(zero.backgrounds, toTop.backgrounds);
+  assert.equal(ktPaintGroups(zero, {}).join(""), ktPaintGroups(toTop, {}).join(""));
+  // For kilnAxialGradient this means reverse = true (CSS 0 deg runs against the strip axis).
+  const strip = ktAxialGradientStrip(zero.backgrounds);
+  assert.equal(strip?.reverse, true);
+  assert.equal(strip?.horizontal, false);
+  // The stock brush path inverts the stops so the first stop lands at the bottom.
+  assert.equal(
+    ktStockBackgroundBrush(zero.backgrounds),
+    "Brush.verticalGradient(0f to Color(0xFFFFFFFF), 1f to Color(0xFF000000))",
+  );
+  // Unparseable angles still fall back to 180 as before.
+  const junk = resolveDeclarations({ "background-image": "linear-gradient(abcdeg, #000000 0%, #ffffff 100%)" }, "Box");
+  assert.equal(junk.backgrounds[0]?.angle, 180);
 });
 
 test("compose-styles composites clean Image alpha layers with ModulateAlpha", () => {
