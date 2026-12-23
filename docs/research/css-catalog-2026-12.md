@@ -248,6 +248,7 @@
 | `float` | left, right | 0 | 12† | — / L | CSS | текстовый flow | Отказ: не нужен для экранов и не воспроизведён |
 | `scroll-snap-type` | none, x mandatory, y mandatory | 0 | — | BringIntoViewSpec / M | CSS | только VirtualList и Scroll | Tier 1 |
 | `scroll-snap-align` | none, start, center, end; одно значение | 0 | — | BringIntoViewSpec / M | CSS | положение считает контейнер | Tier 1 |
+| `scroll-behavior` | auto, smooth | 0 | — | прокрутка к фокусу / M | CSS | только VirtualList и Scroll; добавлено KILN-24 | Tier 1 |
 | `scroll-padding` | auto, length ≥0; shorthand 1–4 | 0 | — | BringIntoViewSpec / M | CSS | только VirtualList и Scroll | Tier 1 |
 | `scroll-padding-top` | auto, length ≥0 | 0 | — | BringIntoViewSpec / M | CSS | только VirtualList и Scroll | Tier 1 |
 | `scroll-padding-right` | auto, length ≥0 | 0 | — | BringIntoViewSpec / M | CSS | только VirtualList и Scroll | Tier 1 |
