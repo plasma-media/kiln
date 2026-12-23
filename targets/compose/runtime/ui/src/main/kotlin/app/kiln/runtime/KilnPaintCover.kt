@@ -7,9 +7,6 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import android.util.LruCache
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -18,7 +15,6 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -67,6 +63,7 @@ import kotlinx.coroutines.withContext
  * running. A covered picture or fill is not drawn. Dimming layers are drawn once into a copy of
  * each picture, which is exact because source-over is affine in the colour below: the dimming of a
  * crossfade `a → b` equals the crossfade of the dimmed `a` and `b`, as long as both are opaque.
+ * The runtime starts no crossfade of its own: opacity comes from the screen.
  * All conditions are read in the draw phase, without recomposition.
  */
 
@@ -97,8 +94,8 @@ internal class KilnPicture(val original: Bitmap, val baked: Bitmap?, val opaque:
     val bytes get() = original.allocationByteCount + (baked?.allocationByteCount ?: 0)
 }
 
-/** A bitmap for `src`, decoded for `width`×`height`; `cached` skips the fade-in. */
-class KilnLoadedPicture(val bitmap: Bitmap, val cached: Boolean = false)
+/** A bitmap for `src`, decoded for `width`×`height`. */
+class KilnLoadedPicture(val bitmap: Bitmap)
 
 fun interface KilnPictureLoader {
     /** Null means that the picture cannot be loaded. */
@@ -195,12 +192,11 @@ internal class KilnPictureSlot(
 ) {
     var key: KilnPictureKey? = null
     var picture by mutableStateOf<KilnPicture?>(null)
-    var fade by mutableFloatStateOf(1f)
     var alpha: State<() -> Float>? = null
 
-    /** Covers everything below: loaded, without alpha, and no fade or transition still running. */
+    /** Covers everything below: loaded, without alpha, and drawn at full opacity. */
     val covering by derivedStateOf {
-        solid || (picture?.opaque == true && fade >= 1f && (alpha?.value?.invoke() ?: 1f) >= 1f)
+        solid || (picture?.opaque == true && (alpha?.value?.invoke() ?: 1f) >= 1f)
     }
 }
 
@@ -304,7 +300,6 @@ fun KilnPictureImage(
         if (wanted == key) return
         key = wanted
         picture = pipeline.cached(wanted)
-        fade = 1f
     }
 
     val slot = remember(group, src, pipeline, density) {
@@ -314,6 +309,12 @@ fun KilnPictureImage(
         }
     }
     Register(group, layer, slot)
+    // `onLoad` once per `src`, as `load` of an `<img>`: a new size only decodes again.
+    val announced = remember(src) { BooleanArray(1) }
+    fun announce() {
+        if (!announced[0]) loaded.value?.invoke()
+        announced[0] = true
+    }
 
     // Read in composition: the effect body runs later and must not see a newer size than its key.
     val at = measured.value
@@ -322,15 +323,12 @@ fun KilnPictureImage(
         if (at == IntSize.Zero) return@LaunchedEffect
         val key = slot.key ?: return@LaunchedEffect
         if (slot.picture != null) {
-            // A cache hit at layout, or a restart which interrupted the fade.
-            slot.fade = 1f
-            loaded.value?.invoke()
+            // A cache hit at layout.
+            announce()
             return@LaunchedEffect
         }
-        var cached = true
         val picture = try {
             pipeline.cached(key) ?: pipeline.loader.load(context, src, at.width, at.height)?.let {
-                cached = it.cached
                 pipeline.prepare(key, it.bitmap)
             }
         } catch (cancelled: CancellationException) {
@@ -342,11 +340,8 @@ fun KilnPictureImage(
             failed.value?.invoke()
             return@LaunchedEffect
         }
-        // The fade of the stock pipeline (`crossfade(150)`), skipped for a picture from memory.
-        if (!cached) slot.fade = 0f
         slot.picture = picture
-        loaded.value?.invoke()
-        if (!cached) Animatable(0f).animateTo(1f, tween(150, easing = LinearEasing)) { slot.fade = value }
+        announce()
     }
 
     var drawn = modifier.onSizeChanged {
@@ -375,7 +370,6 @@ fun KilnPictureImage(
                 image,
                 dstOffset = IntOffset(target.left, target.top),
                 dstSize = IntSize(target.width(), target.height()),
-                alpha = slot.fade,
                 filterQuality = if (baked != null) FilterQuality.None else FilterQuality.Low,
             )
         }

@@ -1,0 +1,104 @@
+// KILN-24 in Chromium: the screen describes how it moves, the runtime adds nothing. The same screens
+// run in Compose (CompiledBehaviourTest).
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+import { chromium } from "playwright";
+import { screens, writeBehaviourScreens } from "./scripts/behaviour-screens.mjs";
+
+const app = new URL("../fixtures/web-app/", import.meta.url);
+const require = createRequire(new URL("package.json", app));
+const load = async name => import(require.resolve(name));
+const { createServer, searchForWorkspaceRoot } = await load("vite");
+const { kiln } = await load("@plasma-media/kiln-vite-plugin");
+const solid = (await load("@solidjs/vite-plugin")).default;
+
+const root = fileURLToPath(new URL(".behaviour-generated/", app));
+const project = fileURLToPath(new URL(".behaviour-generated/", import.meta.url));
+for (const directory of [root, project]) rmSync(directory, { recursive: true, force: true });
+mkdirSync(root, { recursive: true });
+writeBehaviourScreens(project);
+writeFileSync(join(root, "index.html"), `<!doctype html><meta charset="utf-8">
+<style>body { margin: 0 }</style><div id="app"></div><script type="module" src="/main.tsx"></script>`);
+// Props are a store, so that a test changes them on a mounted screen.
+writeFileSync(join(root, "main.tsx"), `import { render } from "@solidjs/web";
+import { createStore, flush } from "solid-js";
+import { screens } from "virtual:kiln/screens";
+let dispose = () => {};
+(window as any).show = (name: string, initial: object) => {
+  dispose();
+  const app = document.getElementById("app")!;
+  app.innerHTML = "";
+  (window as any).seen = [];
+  const Screen = screens["screens/" + name + ".tsx#" + name] as any;
+  const [props, setProps] = createStore<any>({ ...initial, onLoaded: (value: string) => (window as any).seen.push(value) });
+  (window as any).set = (next: object) => { setProps((draft: any) => { Object.assign(draft, next); }); flush(); };
+  dispose = render(() => <Screen {...props} />, app);
+};
+`);
+
+const picture = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="6"><rect width="10" height="6" fill="#f00"/></svg>';
+const vite = await createServer({
+  root, configFile: false, logLevel: "error",
+  plugins: [kiln({ config: join(project, "kiln.config.json") }), solid()],
+  server: { host: "127.0.0.1", port: 0, fs: { allow: [searchForWorkspaceRoot(root)] } },
+});
+let browser;
+const failures = [];
+const expect = (ok, message) => { if (!ok) failures.push(message); };
+const only = process.env.KILN_BEHAVIOUR;
+const cases = {};
+try {
+  await vite.listen();
+  browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.route("**/fixture/*.svg", route => route.fulfill({
+    contentType: "image/svg+xml", body: picture, headers: { "cache-control": "max-age=600" },
+  }));
+  await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}`);
+  // The first load may find new dependencies and reload the page once.
+  await page.waitForLoadState("networkidle");
+  await page.waitForTimeout(2000);
+  await page.waitForFunction(() => window.show);
+  const frames = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  const show = async (name, props) => {
+    await page.evaluate(([name, props]) => window.show(name, props), [name, props]);
+    await page.waitForSelector("#root, [data-kiln-ui]", { state: "attached" });
+    await frames();
+  };
+  const set = async props => {
+    await page.evaluate(props => window.set(props), props);
+    await frames();
+  };
+  const seen = () => page.evaluate(() => window.seen);
+
+  cases.pictures = async () => {
+    await show("Pictures", { src: "/fixture/a.svg", shown: true });
+    await page.waitForFunction(() => window.seen.length === 1);
+    const style = await page.evaluate(() => getComputedStyle(document.querySelector("img")).opacity);
+    expect(style === "1", `pictures: opacity ${style}`);
+    await set({ src: "/fixture/b.svg" });
+    await page.waitForFunction(() => window.seen.length === 2);
+    await set({ shown: false });
+    await set({ shown: true });
+    await page.waitForTimeout(300);
+    const loads = await seen();
+    expect(loads.join() === "/fixture/a.svg,/fixture/b.svg,/fixture/b.svg", `pictures: onLoad ${loads}`);
+  };
+
+  for (const [name, run] of Object.entries(cases)) {
+    if (only && name !== only) continue;
+    await run();
+  }
+  assert.deepEqual(errors, []);
+} finally {
+  await browser?.close();
+  await vite.close();
+  for (const directory of [root, project]) rmSync(directory, { recursive: true, force: true });
+}
+assert.equal(failures.length, 0, failures.join("\n"));
+console.log("behaviour in Chromium: ok");
