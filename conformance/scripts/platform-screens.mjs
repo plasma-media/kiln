@@ -62,6 +62,7 @@ export function Forms() {
     </Switch>
     <Box class={[s.box, { [s.wide]: isAndroid, [s.tall]: on() }]} />
     <Show when={on() && p === "android"}><Box id="mk-signal-and" /></Show>
+    <Show when={on() && p === "web"}><Box id="mk-signal-foreign" /></Show>
     <Show when={on() || p === "android"} fallback={<Box id="mk-signal-off" />}><Box id="mk-signal-or" /></Show>
     <Button id="run" onClick={() => {
       if (p === "android") { logFrame("kiln", "mk-h-if-yes"); } else { logFrame("kiln", "mk-h-if-no"); }

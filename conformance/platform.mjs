@@ -64,6 +64,8 @@ try {
       await click("wide");
       for (const step of steps) {
         await page.setViewportSize({ width: step.width, height: 540 });
+        // `change` of a media query comes with a rendered frame: without the wait the old class would pass.
+        await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
         await has(`size-${step.class}`);
         await has("outer-hit");
         await has("narrow", step.wide === null);

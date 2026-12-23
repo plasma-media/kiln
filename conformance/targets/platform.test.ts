@@ -42,6 +42,7 @@ test("the Kotlin of a platform names no marker of another one", context => {
   assert.match(code, /on\(\) && false|on\(\) && true/);
   assert.match(code, /mk-signal-and/);
   assert.match(code, /mk-signal-off/);
+  assert.match(code, /mk-signal-foreign/);
   // `gone` is a root without `fallback`: nothing is left of it here.
   assert.match(code, /mk-gone-no/);
 });
@@ -73,6 +74,12 @@ test("the built Vite bundle of each web platform has the strings of its branches
       assert.equal(bundle.includes(`mk-${form}-${yes ? "yes" : "no"}`), true, `${platform}: live ${form}`);
     }
     assert.ok(bundle.includes("mk-signal-off"), platform);
+    // A signal on the left keeps the condition, although the platform alone would decide it here.
+    assert.ok(bundle.includes("mk-signal-and"), platform);
+    assert.ok(bundle.includes("mk-signal-foreign"), platform);
+    // The dead `case` is gone from the printed source too, not only after the minifier.
+    const printed = readFileSync(join(page, `kiln-${platform}`, "dom/ui/screens/Forms.tsx"), "utf8");
+    assert.equal(printed.includes(`mk-h-switch-${alive("tv", platform) ? "no" : "yes"}`), false, `${platform}: dead case`);
   }
 });
 
