@@ -11,6 +11,9 @@ import type { LogicExpr, LogicStmt } from "../logic/index.ts";
 
 /** Во что разбор понижает `usePlatform()`. */
 const platformCall = "kilnUi_usePlatform";
+const tvCall = "kilnUi_useTvMode";
+/** Вызовы, возвращающие аксессор: прочитать его ещё раз или не читать — без разницы. */
+const accessorCalls = new Set(["kilnUi_createMemo", tvCall, "kilnUi_useWindowClass"]);
 
 type Value = string | number | boolean | null;
 type Tag = Extract<UiNode, { kind: "tag" }>;
@@ -36,9 +39,16 @@ class Folder {
   private readonly statementStarts = new Set<number>();
   /** Операторы, оставшиеся от свёрнутого условия. */
   private readonly folded = new WeakSet<object>();
+  /** Убранный и заменённый текст: ссылки внутри него мертвы. */
+  readonly dead: { start: number; end: number }[] = [];
+  private readonly tvMode: boolean | undefined;
+  private readonly accessors = new Set<number>();
+  private readonly signals = new Set<number>();
+  private readonly tvAccessors = new Set<number>();
 
-  constructor(platform: string, view: UiModule) {
+  constructor(platform: string, view: UiModule, tvMode?: boolean) {
     this.platform = platform;
+    this.tvMode = tvMode;
     this.source = view.source;
     this.edits = [...view.edits];
   }
@@ -48,6 +58,7 @@ class Folder {
     this.edits = this.edits.filter(edit => !(edit.start >= start && edit.end <= end) ||
       edit.start === edit.end && (edit.start === start || edit.start === end));
     this.edits.push({ start, end, text });
+    if (end > start) this.dead.push({ start, end });
   }
 
   private constant(value: Value, span: Node["span"]): Node {
@@ -71,14 +82,51 @@ class Folder {
     return this.visit(expr) as LogicExpr;
   }
 
+  /** Значение условия, известное при сборке, хотя само выражение читает что-то ещё. */
+  private truth(expr: Node): boolean | undefined {
+    if (this.derived.has(expr)) return Boolean(literal(expr)!.value);
+    if (expr.kind === "unary" && expr.op === "!") {
+      const value = this.truth(expr.operand);
+      return value === undefined ? undefined : !value;
+    }
+    if (expr.kind !== "logical") return;
+    const left = this.truth(expr.left), right = this.truth(expr.right);
+    const decides = expr.op === "||";
+    if (left === decides || right === decides) return decides;
+    if (left !== undefined && right !== undefined) return !decides;
+  }
+
+  /** Выражение можно не вычислять: ни вызовов с действием, ни присваиваний. */
+  private effectFree(expr: Node): boolean {
+    switch (expr.kind) {
+      case "numberLiteral": case "stringLiteral": case "booleanLiteral": case "nullLiteral": case "ident": return true;
+      case "member": return this.effectFree(expr.object);
+      case "unary": return this.effectFree(expr.operand);
+      case "binary": case "logical": case "nullish": return this.effectFree(expr.left) && this.effectFree(expr.right);
+      case "call": return expr.args.length === 0 && expr.callee.kind === "ident" &&
+        (this.accessors.has(expr.callee.symbolId) || expr.callee.name.startsWith("__kiln_prop_"));
+    }
+    return false;
+  }
+
+  /** `flag() && false` в условии — это `false`, если `flag()` можно не вычислять. */
+  private decide<T extends Node>(expr: T): T {
+    if (this.derived.has(expr)) return expr;
+    const value = this.truth(expr);
+    return value === undefined || !this.effectFree(expr) ? expr : this.constant(value, expr.span) as T;
+  }
+
   statements(list: readonly LogicStmt[]): LogicStmt[] {
     const out: LogicStmt[] = [];
-    for (const stmt of list) {
+    for (const [index, stmt] of list.entries()) {
       if (stmt.kind === "expr") this.statementStarts.add(stmt.expr.span.start);
       const result = this.visit(stmt) as LogicStmt;
       out.push(result);
       // После свёрнутого `if (…) return` остаток недостижим: он тоже чужая ветка.
-      if (this.folded.has(result) && terminates(result)) break;
+      if (this.folded.has(result) && terminates(result)) {
+        if (index + 1 < list.length) this.replace(list[index + 1].span.start, list.at(-1)!.span.end, "");
+        break;
+      }
     }
     return out;
   }
@@ -109,6 +157,11 @@ class Folder {
       }
       case "call":
         if (node.callee.kind === "ident" && node.callee.name === platformCall) return this.constant(this.platform, node.span);
+        if (this.tvMode !== undefined && node.args.length === 0 &&
+            (node.callee.kind === "ident" && this.tvAccessors.has(node.callee.symbolId) ||
+             node.callee.kind === "call" && node.callee.callee.kind === "ident" && node.callee.callee.name === tvCall)) {
+          return this.constant(this.tvMode, node.span);
+        }
         break;
     }
     const out: Node = {};
@@ -122,6 +175,14 @@ class Folder {
       case "varDecl": {
         const init = literal(out.init);
         if (!node.mutable && init && this.derived.has(out.init)) this.constants.set(node.symbolId, init.value);
+        const callee = out.init.kind === "call" && out.init.callee.kind === "ident" ? out.init.callee.name : undefined;
+        if (callee === "kilnUi_createSignal") this.signals.add(node.symbolId);
+        if (callee && accessorCalls.has(callee)) this.accessors.add(node.symbolId);
+        if (callee === tvCall) this.tvAccessors.add(node.symbolId);
+        // `const [value, set] = createSignal()`: аксессор — нулевой элемент.
+        if (out.init.kind === "index" && this.signals.has(out.init.object.symbolId) && out.init.index.value === 0) {
+          this.accessors.add(node.symbolId);
+        }
         break;
       }
       case "objectLiteral":
@@ -161,6 +222,7 @@ class Folder {
         break;
       }
       case "conditional":
+        out.condition = this.decide(out.condition);
         if (this.derived.has(out.condition)) {
           return this.keep(node, literal(out.condition)!.value ? out.whenTrue : out.whenFalse);
         }
@@ -176,19 +238,29 @@ class Folder {
   }
 
   private ifStatement(node: Node): Node {
-    const condition = this.visit(node.condition) as Node;
-    if (this.derived.has(condition)) {
-      // Текст мёртвой ветки остаётся: `if (false)` убирает сборщик.
-      const live = literal(condition)!.value ? node.thenBranch : node.elseBranch;
-      if (!live) return this.empty(node.span);
-      const out = { ...this.visit(live) as Node };
-      this.folded.add(out);
-      return out;
+    const condition = this.decide(this.visit(node.condition) as Node);
+    const value = this.truth(condition);
+    if (value === undefined) {
+      return {
+        ...node, condition, thenBranch: this.visit(node.thenBranch),
+        ...(node.elseBranch ? { elseBranch: this.visit(node.elseBranch) } : {}),
+      };
     }
-    return {
-      ...node, condition, thenBranch: this.visit(node.thenBranch),
-      ...(node.elseBranch ? { elseBranch: this.visit(node.elseBranch) } : {}),
+    const live = value ? node.thenBranch : node.elseBranch;
+    // Условие с действием остаётся выражением перед живой веткой.
+    const effect = !this.derived.has(condition);
+    if (effect) {
+      this.replace(node.span.start, condition.span.start, "{ void (");
+      this.replace(condition.span.end, live ? live.span.start : node.span.end, live ? "); " : "); }");
+    } else this.replace(node.span.start, live ? live.span.start : node.span.end, live ? "{ " : "{}");
+    if (live) this.replace(live.span.end, node.span.end, " }");
+    const kept = live ? { ...this.visit(live) as Node } : undefined;
+    const out = !effect ? kept ?? this.empty(node.span) : {
+      ...this.empty(node.span),
+      statements: [{ kind: "expr", expr: condition, span: condition.span }, ...(kept ? [kept] : [])],
     };
+    this.folded.add(out);
+    return out;
   }
 
   private switchStatement(node: Node): Node {
@@ -217,10 +289,13 @@ class Folder {
       kind: "classes",
       entries: value.entries.flatMap(item => {
         if (!item.test) return [item];
-        const test = this.expr(item.test);
+        const test = this.decide(this.expr(item.test));
         if (!this.derived.has(test)) return [{ ...item, test }];
         const { test: _, ...rest } = item;
-        return literal(test)!.value ? [rest] : [];
+        if (literal(test)!.value) return [rest];
+        // `...null` в литерале объекта ничего не добавляет.
+        if (item.span) this.replace(item.span.start, item.span.end, "...null");
+        return [];
       }),
     };
   }
@@ -232,7 +307,7 @@ class Folder {
       case "slot": return node;
       case "callback": return { ...node, setup: this.statements(node.setup), body: this.node(node.body) };
       case "conditional": {
-        const test = this.expr(node.test);
+        const test = this.decide(this.expr(node.test));
         if (!this.derived.has(test)) return { ...node, test, yes: this.node(node.yes), no: this.node(node.no) };
         const live = literal(test)!.value ? node.yes : node.no;
         const out = this.node(live);
@@ -256,7 +331,10 @@ class Folder {
   private constantWhen(node: Tag): { truthy: boolean; when: UiValue } | undefined {
     const when = node.attributes.when;
     if (when?.kind !== "value") return;
-    const expression = this.expr(when.expression);
+    // Функции-потомку нужно само значение, а не только его истинность.
+    const takesValue = node.children.some(child => child.kind === "callback" && child.parameters.length);
+    const read = this.expr(when.expression);
+    const expression = takesValue ? read : this.decide(read);
     if (this.derived.has(expression)) return { truthy: Boolean(literal(expression)!.value), when: { kind: "value", expression } };
   }
 
@@ -324,18 +402,24 @@ class Folder {
   }
 }
 
-/** Подставляет платформу сборки и убирает ветки остальных. Формат дерева тот же. */
-export function foldPlatform(input: TargetInput, platform: string): TargetInput {
+/**
+ * Подставляет платформу сборки (и постоянный режим ТВ, если он задан) и убирает ветки
+ * остальных. Формат дерева тот же.
+ */
+export function foldPlatform(input: TargetInput, platform: string, tvMode?: boolean): TargetInput {
   let changed = false;
+  const dead: NonNullable<TargetInput["dead"]> = {};
   const views = input.views.map(view => {
-    if (!JSON.stringify(view.components).includes(`"${platformCall}"`)) return view;
+    const text = JSON.stringify(view.components);
+    if (!text.includes(`"${platformCall}"`) && !(tvMode !== undefined && text.includes(`"${tvCall}"`))) return view;
     changed = true;
-    const folder = new Folder(platform, view);
+    const folder = new Folder(platform, view, tvMode);
     const components = view.components.map(component => ({
       ...component, setup: folder.statements(component.setup), body: folder.node(component.body),
     }));
+    dead[view.file] = folder.dead;
     return { ...view, components, edits: folder.edits };
   });
   // Без `usePlatform` дерево — то же самое, объект за объектом.
-  return { ...input, views: changed ? views : input.views, platform };
+  return { ...input, views: changed ? views : input.views, platform, ...(changed ? { dead } : {}) };
 }

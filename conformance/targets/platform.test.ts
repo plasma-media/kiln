@@ -38,11 +38,11 @@ test("the Kotlin of a platform names no marker of another one", context => {
     assert.equal(code.includes(`mk-${form}-${yes ? "no" : "yes"}`), false, `dead ${form}`);
     assert.equal(code.includes(`mk-${form}-${yes ? "yes" : "no"}`), true, `live ${form}`);
   }
-  // What depends on a signal stays a condition.
-  assert.match(code, /on\(\) && false|on\(\) && true/);
+  // What depends on a signal stays a condition; `on() && false` is decided by the build.
+  assert.match(code, /on\(\) && true/);
   assert.match(code, /mk-signal-and/);
-  assert.match(code, /mk-signal-off/);
-  assert.match(code, /mk-signal-foreign/);
+  assert.match(code, /mk-signal-or/);
+  for (const dead of ["mk-signal-off", "mk-signal-foreign"]) assert.equal(code.includes(dead), false, dead);
   // `gone` is a root without `fallback`: nothing is left of it here.
   assert.match(code, /mk-gone-no/);
 });
@@ -73,10 +73,10 @@ test("the built Vite bundle of each web platform has the strings of its branches
       assert.equal(bundle.includes(`mk-${form}-${yes ? "no" : "yes"}`), false, `${platform}: dead ${form}`);
       assert.equal(bundle.includes(`mk-${form}-${yes ? "yes" : "no"}`), true, `${platform}: live ${form}`);
     }
-    assert.ok(bundle.includes("mk-signal-off"), platform);
-    // A signal on the left keeps the condition, although the platform alone would decide it here.
-    assert.ok(bundle.includes("mk-signal-and"), platform);
-    assert.ok(bundle.includes("mk-signal-foreign"), platform);
+    // `flag() && false` removes its branch, `flag() || false` keeps both.
+    assert.ok(bundle.includes("mk-signal-off") && bundle.includes("mk-signal-or"), platform);
+    assert.equal(bundle.includes("mk-signal-and"), false, platform);
+    assert.equal(bundle.includes("mk-signal-foreign"), platform === "web", platform);
     // The dead `case` is gone from the printed source too, not only after the minifier.
     const printed = readFileSync(join(page, `kiln-${platform}`, "dom/ui/screens/Forms.tsx"), "utf8");
     assert.equal(printed.includes(`mk-h-switch-${alive("tv", platform) ? "no" : "yes"}`), false, `${platform}: dead case`);
