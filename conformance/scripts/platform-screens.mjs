@@ -81,7 +81,35 @@ export function Forms() {
 
 const css = ".box { width: 10px; }\n.wide { width: 20px; }\n.tall { height: 20px; }\n";
 
-export const platformScreens = { Forms: forms };
+/** `useTvMode`, `useWindowClass` and `setTvMode`; the widths are in platform.cases.json. */
+const modes = `import { Box, Button, Show, createEffect, createSignal, logFrame, setTvMode, useTvMode, useWindowClass } from "@plasma-media/kiln";
+
+function Counter(props: { name: string }) {
+  const [count, setCount] = createSignal(0);
+  return <Button id={props.name} onClick={() => setCount(value => value + 1)}>
+    <Box id={count() > 0 ? props.name + "-hit" : props.name + "-fresh"} />
+  </Button>;
+}
+
+export function Modes() {
+  const tv = useTvMode();
+  const size = useWindowClass();
+  logFrame("kiln-body", "Modes");
+  createEffect(() => size(), value => { logFrame("kiln-effect", value); });
+  createEffect(() => tv(), value => { logFrame("kiln-effect", value ? "tv" : "no-tv"); });
+  return <Box>
+    <Box id={tv() ? "tv-yes" : "tv-no"} />
+    <Box id={size() === "compact" ? "size-compact" : size() === "medium" ? "size-medium" : "size-expanded"} />
+    <Counter name="outer" />
+    <Show when={size() !== "compact"} fallback={<Box id="narrow" />}><Counter name="wide" /></Show>
+    <Button id="force-tv" onClick={() => setTvMode(true)} />
+    <Button id="force-phone" onClick={() => setTvMode(false)} />
+    <Button id="force-auto" onClick={() => setTvMode(null)} />
+  </Box>;
+}
+`;
+
+export const platformScreens = { Forms: forms, Modes: modes };
 
 /** A whole Kiln project; the public types come from the CLI package, with the targets' platforms. */
 export function writePlatformProject(directory, screens = platformScreens) {

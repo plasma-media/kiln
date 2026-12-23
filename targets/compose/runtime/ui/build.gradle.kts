@@ -54,6 +54,7 @@ tasks.withType<Test>().configureEach {
     inputs.file(fixtureDir.file("ui-trace.json"))
     inputs.file(fixtureDir.file("variants.golden.json"))
     inputs.file(fixtureDir.file("scroll.cases.json"))
+    inputs.file(fixtureDir.file("platform.cases.json"))
     providers.systemProperty("kiln.variants.case").orNull?.let { systemProperty("kiln.variants.case", it) }
     inputs.dir(layout.projectDirectory.dir("../../../../docs/evidence/kiln-08b"))
     systemProperty("kiln.layout.fixtures", fixtureDir.asFile.absolutePath)

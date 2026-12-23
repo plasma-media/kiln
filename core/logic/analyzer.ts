@@ -293,6 +293,7 @@ function analyzeSingleModule(
   // Map tsrs Symbol.id -> our LogicSymbol.id
   const tsSymbolToLogicSymbol = new Map<number, number>();
   // Track kiln imported local names -> builtin key
+  const platformNames = new Set(["usePlatform", "useTvMode", "useWindowClass", "setTvMode"]);
   const kilnImportedNames = new Map<number, string>();
   // Track currently active type narrowing from `switch (x.tag)` or `if (x.tag === "...")`
   const narrowedSymbols = new Map<number, { recordId: string; recordName: string }>();
@@ -2241,12 +2242,22 @@ function analyzeSingleModule(
   function lowerExpr(expr: ast.Expression): LogicExpr {
     // KILN-19a/5: запрещённые конструкции в функциях верхнего уровня .tsx — до overrideExpression,
     // иначе kiln-хуки понижаются в kilnUi_* без ошибки.
+    // KILN-21: платформа и окно читаются только в компоненте — и в файлах без компонентов тоже.
+    if (!fragments && ast.isCallExpression(expr) && ast.isIdentifier(expr.expression)) {
+      const tsSym = checker.getSymbolAtLocation(expr.expression);
+      const symId = tsSym ? tsSymbolToLogicSymbol.get(tsSym.id) : undefined;
+      const kilnKey = symId !== undefined ? kilnImportedNames.get(symId) : undefined;
+      if (kilnKey && platformNames.has(kilnKey)) {
+        report("KLOG0023", expr, `Kiln hook ${kilnKey}() is not supported outside a component; call it in a component and pass the value as a parameter.`);
+        return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+      }
+    }
     if (topLevelFnDepth > 0 && ast.isCallExpression(expr) && ast.isIdentifier(expr.expression)) {
       const tsSym = checker.getSymbolAtLocation(expr.expression);
       const symId = tsSym ? tsSymbolToLogicSymbol.get(tsSym.id) : undefined;
       const kilnKey = symId !== undefined ? kilnImportedNames.get(symId) : undefined;
       const prohibitedReactive = new Set(["createSignal", "createMemo", "createEffect", "onCleanup"]);
-      if (kilnKey && (kilnKey.startsWith("use") || prohibitedReactive.has(kilnKey))) {
+      if (kilnKey && (kilnKey.startsWith("use") || prohibitedReactive.has(kilnKey) || platformNames.has(kilnKey))) {
         report("KLOG0023", expr, `Kiln hook ${kilnKey}() is not supported outside a component; call it in a component and pass the value as a parameter.`);
         return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
       }
