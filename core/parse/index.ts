@@ -226,7 +226,7 @@ const DEPRECATED_KILN_IMPORTS = new Set([
 ]);
 
 export interface Diagnostic {
-  code: "KFR0001" | "KFR0002" | "KFR0003" | "KFR0004" | "KFR0005" | "KFR0006" | "KFR0007" | "KTGT0001" | CssDiagnostic["code"] | TranslationCode | RouteCode | LogicDiagnostic["code"] | UiDiagnosticCode;
+  code: "KFR0001" | "KFR0002" | "KFR0003" | "KFR0004" | "KFR0005" | "KFR0006" | "KFR0007" | "KFR0008" | "KTGT0001" | CssDiagnostic["code"] | TranslationCode | RouteCode | LogicDiagnostic["code"] | UiDiagnosticCode;
   level: "error" | "warning";
   file: string;
   line: number;
@@ -831,7 +831,7 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
         const key = outputName(name).replace(/\.tsx?$/, "").replace(/[^A-Za-z0-9_/]/g, "_").toLowerCase();
         const other = outputKeys.get(key);
         if (other !== undefined && (name.startsWith("../") || other.startsWith("../"))) {
-          diagnostics.push({ code: "KFR0007", level: "error", file: name, line: 1, column: 1,
+          diagnostics.push({ code: "KFR0008", level: "error", file: name, line: 1, column: 1,
             message: `Modules ${other} and ${name} get the same output name; rename one of them.` });
         }
         outputKeys.set(key, name);

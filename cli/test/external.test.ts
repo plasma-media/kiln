@@ -125,7 +125,7 @@ test("an external module may not take the output name of another one", context =
   write("app/src/use.ts", 'export { own } from "./kilnext/up2/lib/suffix";\n');
   write("app/src/api/base.ts", 'import { own } from "../use";\nexport function base(): string { return own(); }\n');
   for (const target of targets) {
-    assert.ok(run(target).diagnostics.some(item => item.code === "KFR0007" && /same output name/.test(item.message)), target);
+    assert.ok(run(target).diagnostics.some(item => item.code === "KFR0008" && /same output name/.test(item.message)), target);
   }
 });
 

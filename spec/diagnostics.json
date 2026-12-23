@@ -458,6 +458,36 @@
         "en": "Import from @plasma-media/kiln-primitives is deprecated; use \"@plasma-media/kiln\"."
       }
     },
+    "KFR0007": {
+      "level": "error",
+      "message": {
+        "ru": "Для импорта {specifier} в выводе нет файла: {reason}. Если нужны только типы, используйте \"import type\".",
+        "en": "Import of {specifier} has no file in the output: {reason}. Use \"import type\" if only types are needed."
+      },
+      "example": {
+        "args": {
+          "specifier": "./data.json",
+          "reason": "only .ts, .tsx and *.module.css files are compiled"
+        },
+        "ru": "Для импорта ./data.json в выводе нет файла: only .ts, .tsx and *.module.css files are compiled. Если нужны только типы, используйте \"import type\".",
+        "en": "Import of ./data.json has no file in the output: only .ts, .tsx and *.module.css files are compiled. Use \"import type\" if only types are needed."
+      }
+    },
+    "KFR0008": {
+      "level": "error",
+      "message": {
+        "ru": "Модули {first} и {second} получают одно имя вывода; переименуйте один из них.",
+        "en": "Modules {first} and {second} get the same output name; rename one of them."
+      },
+      "example": {
+        "args": {
+          "first": "../lib/a.ts",
+          "second": "kilnext/up1/lib/a.ts"
+        },
+        "ru": "Модули ../lib/a.ts и kilnext/up1/lib/a.ts получают одно имя вывода; переименуйте один из них.",
+        "en": "Modules ../lib/a.ts and kilnext/up1/lib/a.ts get the same output name; rename one of them."
+      }
+    },
     "KI18N0001": {
       "level": "error",
       "message": {
