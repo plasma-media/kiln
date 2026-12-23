@@ -155,4 +155,5 @@ export const NEGATIVE_FIXTURES: NegativeFixture[] = [
   { id: "19b_field_value", source: `type P = { x: number; n: number; inner: { x: number } };\nexport function f(p: P) {\n  const y = (p.x = 3);\n  return p;\n}`, code: "KLOG0015", line: 3, column: 14 },
   { id: "19b_field_union", source: `type P = { kind: "a"; x: number } | { kind: "b" };\nexport function f(p: P) {\n  if (p.kind === "a") p.x = 1;\n  return p;\n}`, code: "KLOG0015", line: 3, column: 23 },
   { id: "19b_array_length", source: `type P = number[];\nexport function f(p: P) {\n  p.length = 0;\n  return p;\n}`, code: "KLOG0015", line: 3, column: 3 },
+  { id: "19b_nullish_assign_variable", source: `export function f(x: number | null) {\n  x ??= 1;\n  return x;\n}`, code: "KLOG0014", line: 2, column: 3 },
 ];

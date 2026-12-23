@@ -1152,6 +1152,30 @@ export function emitKotlinModule(
     return `(${code}?.let { ${item} -> ${convert(item)} } ?: ${empty})`;
   }
 
+  type DictTarget = Extract<LogicExpr, { kind: "index" }>;
+  const dictTarget = (target: LogicExpr): DictTarget | undefined =>
+    target.kind === "index" && unwrap(target.object.type).kind === "dict" ? target : undefined;
+
+  /**
+   * `d[k] op= v`, `d[k]++`, `d[k] ??= v`: словарь и ключ — по одному разу, отсутствующий ключ
+   * читается как `undefined` в JS (число — NaN, строка — "undefined").
+   */
+  function dictCompound(target: DictTarget, ctx: EmitCtx, body: (map: string, key: string) => string): string {
+    const map = `__map${++tempCounter}`;
+    const key = `__key${++tempCounter}`;
+    const object = emitExpr(target.object, { ...ctx, directAwait: false });
+    const index = emitExpr(target.index, { ...ctx, directAwait: false });
+    return `run { val ${map} = ${object}; val ${key} = ${index}; ${body(map, key)} }`;
+  }
+
+  /** Старое значение по ключу; у `Int` отсутствие не представить — исключение. */
+  const storedValue = (type: LogicType, read: string): string => {
+    const base = unwrap(type);
+    if (base.kind === "int") return `${read}!!`;
+    if (base.kind === "string") return `(${read} ?: "undefined")`;
+    return `(${read} ?: Double.NaN)`;
+  };
+
   function emitExpr(e: LogicExpr, ctx: EmitCtx): string {
     const code = emitExprCode(e, ctx);
     return options.fragments ? marked(code, e.span) : code;
@@ -1261,6 +1285,18 @@ export function emitKotlinModule(
         return `(if (${c}) (${t}) else (${f}))`;
       }
       case "assign": {
+        const compound = e.op === "=" ? undefined : dictTarget(e.target);
+        if (compound) {
+          return dictCompound(compound, ctx, (map, key) => {
+            const value = emitExpr(e.value, { ...ctx, directAwait: false });
+            const next = `__next${++tempCounter}`;
+            if (e.op === "??=") {
+              return `${map}[${key}] ?: run { val ${next} = ${value}; ${map}[${key}] = ${next}; ${next} }`;
+            }
+            const old = storedValue(e.target.type, `${map}[${key}]`);
+            return `val ${next} = ${old} ${e.op.slice(0, -1)} ${value}; ${map}[${key}] = ${next}; ${next}`;
+          });
+        }
         // Запись по ключу словаря: чтение `.get(k)` слева от `=` не компилируется.
         const dictKey = e.op === "=" && e.target.kind === "index" && unwrap(e.target.object.type).kind === "dict"
           ? `${emitExpr(e.target.object, ctx)}[${emitExpr(e.target.index, ctx)}]`
@@ -1282,6 +1318,17 @@ export function emitKotlinModule(
         return statementWrites.has(e) || written.startsWith("run {") ? written : `run { ${written} }`;
       }
       case "update": {
+        const stored = dictTarget(e.operand);
+        if (stored) {
+          return dictCompound(stored, ctx, (map, key) => {
+            const old = `__old${++tempCounter}`;
+            const next = e.isIntOp
+              ? `${e.op === "++" ? "kilnIntAdd" : "kilnIntSub"}(${old}, 1)`
+              : `${old} ${e.op === "++" ? "+" : "-"} 1.0`;
+            const read = storedValue(e.type, `${map}[${key}]`);
+            return `val ${old} = ${read}; val __new = ${next}; ${map}[${key}] = __new; ${e.prefix ? "__new" : old}`;
+          });
+        }
         return throughIndex(e.operand, undefined, ctx, opd => {
           if (e.isIntOp) {
             const fn = e.op === "++" ? "kilnIntAdd" : "kilnIntSub";

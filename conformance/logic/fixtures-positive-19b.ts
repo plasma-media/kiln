@@ -403,4 +403,39 @@ const show = (r: Root): string => {
   const none = new Set<number>([]);
   return [Array.from(a).join(","), Array.from(b).join(","), Array.from(chars).join(","), String(chars.size), String(pairs.size), Array.from(keys).join(""), String(none.size)].join("|");`,
     "2,1,0|2,1,0,5|a,😀|2|1|k|0"),
+  body("dict_compound", `  let calls = "";
+  const d: Record<string, number> = { a: 10, z: 1 };
+  const map = (): Record<string, number> => { calls += "d"; return d; };
+  const key = (k: string): string => { calls += "k"; return k; };
+  const num = (v: number): number => { calls += "v"; return v; };
+  map()[key("a")] += num(5);
+  map()[key("a")] -= num(1);
+  map()[key("a")] *= num(3);
+  map()[key("a")] /= num(2);
+  map()[key("a")] %= num(8);
+  map()[key("a")]++;
+  map()[key("a")]--;
+  map()[key("miss")] += num(1);
+  map()[key("gone")]++;
+  const post = map()[key("z")]++;
+  const pre = ++map()[key("z")];
+  const sum = map()[key("z")] += num(1);
+  const kept = map()[key("z")] ??= num(100);
+  const added = map()[key("n")] ??= num(7);
+  d.z += 1;
+  d.fresh ??= 2;
+  d.q = 3;
+  return calls + "|" + [d["a"] ?? -1, d["miss"] ?? -1, d["gone"] ?? -1, post, pre, sum, kept, added, d.z + 0, d.fresh + d.q].map((x) => String(x)).join(",") + "|" + Object.keys(d).join("");`,
+    "dkvdkvdkvdkvdkvdkdkdkvdkdkdkdkvdkdkv|5,NaN,NaN,1,3,4,4,7,5,5|azmissgonenfreshq"),
+  body("dict_compound_other", `  const names: Record<string, string> = { a: "x" };
+  names["a"] += "y";
+  names["b"] += "!";
+  const counts: Record<string, Int> = { a: int(1) };
+  counts["a"]++;
+  const before = counts["a"]--;
+  const holder: Record<string, number | null> = { a: null };
+  holder["a"] ??= 4;
+  holder["b"] ??= 5;
+  return [names["a"] ?? "", names["b"] ?? "", String(before), String(counts["a"] ?? 0), String(holder["a"] ?? 0), String(holder["b"] ?? 0)].join(",");`,
+    "xy,undefined!,2,1,4,5", 'import { int, type Int } from "@plasma-media/kiln";\n'),
 ];

@@ -937,10 +937,12 @@ function analyzeSingleModule(
 
   /** Что читается по индексу: у массива элемент может не найтись, у словаря ключ. */
   function indexedContainer(node: ast.Node): "array" | "dict" | undefined {
-    if (!ast.isElementAccessExpression(node)) return undefined;
+    const dotted = ast.isPropertyAccessExpression(node);
+    if (!dotted && !ast.isElementAccessExpression(node)) return undefined;
     const container = checker.getNonNullableType(checker.getTypeAtLocation(node.expression));
-    if (checker.isArrayType(container)) return "array";
-    if (checker.isTupleType(container) || isStringType(resolveType(container, node.expression))) return undefined;
+    if (checker.isArrayType(container)) return dotted ? undefined : "array";
+    // Флаги, а не `resolveType`: тот заодно объявляет записи.
+    if (checker.isTupleType(container) || container.flags & TypeFlags.StringLike) return undefined;
     return checker.getIndexInfosOfType(container).length > 0 ? "dict" : undefined;
   }
 
@@ -1076,7 +1078,7 @@ function analyzeSingleModule(
   }
 
   /** `a[i]`: проверяемое чтение не бросает, непроверяемое чтение словаря требует значение. */
-  function lowerIndexRead(expr: ast.ElementAccessExpression, object: LogicExpr, index: LogicExpr, optional: boolean, type: LogicType): LogicExpr {
+  function lowerIndexRead(expr: ast.ElementAccessExpression | ast.PropertyAccessExpression, object: LogicExpr, index: LogicExpr, optional: boolean, type: LogicType): LogicExpr {
     const container = indexedContainer(expr);
     const parent = expr.parent;
     const intoMaybe = (ast.isVariableDeclaration(parent) && parent.initializer === expr && isMaybeName(parent.name)) ||
@@ -3090,12 +3092,16 @@ function analyzeSingleModule(
         [ast.SyntaxKind.AsteriskEqualsToken]: "*=",
         [ast.SyntaxKind.SlashEqualsToken]: "/=",
         [ast.SyntaxKind.PercentEqualsToken]: "%=",
+        [ast.SyntaxKind.QuestionQuestionEqualsToken]: "??=",
       };
       const assignOp = assignOps[opKind];
       if (assignOp) {
         const target = lowerExpr(expr.left);
         const value = lowerExpr(expr.right);
         checkFieldWrite(target, expr.left);
+        if (assignOp === "??=" && !(target.kind === "index" && unwrapNullable(target.object.type).kind === "dict")) {
+          report("KLOG0014", expr, `Construct operator ??= is supported only for dictionary keys. Hint: ${snippetOf(expr.left)} = ${snippetOf(expr.left)} ?? value.`);
+        }
         const isInt = isIntType(target.type) && isIntType(value.type);
         if (assignOp === "+=" && isStringType(target.type) && !isStringType(value.type) && value.type.kind !== "unknown") {
           report("KLOG0005", expr, "Implicit type coercion is not supported: string += non-string.");
@@ -4028,6 +4034,10 @@ function analyzeSingleModule(
       const property = expr.name.text;
       const optional = isOptionalAccess(expr);
       const baseType = unwrapNullable(object.type);
+      if (baseType.kind === "dict") {
+        const key: LogicExpr = { kind: "stringLiteral", value: property, type: { kind: "string" }, span: spanOf(expr.name) };
+        return lowerIndexRead(expr, object, key, optional, resolveType(checker.getTypeAtLocation(expr), expr));
+      }
       if (baseType.kind === "record" && baseType.id === "KilnFetchResponse" &&
           !["status", "ok", "headers"].includes(property)) {
         report("KLOG0020", expr, "Only status, ok and headers are supported response properties.");

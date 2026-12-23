@@ -321,7 +321,8 @@ export type UnaryOp = "-" | "+" | "!";
 
 export type LogicalOp = "&&" | "||";
 
-export type AssignOp = "=" | "+=" | "-=" | "*=" | "/=" | "%=";
+/** `??=` бывает только у записи по ключу словаря. */
+export type AssignOp = "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "??=";
 
 export type LogicExpr =
   | { kind: "numberLiteral"; value: number; type: LogicType; span: Span }

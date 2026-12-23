@@ -308,7 +308,8 @@ export function emitJsModule(
       return body(place, place, value);
     }
     // Значения стоят аргументами, а не внутри стрелки: в них может быть `await`.
-    const read = `...((__list, __at) => [__list, __at, __list[__at]])(${emitExpr(target.object)}, ${emitExpr(target.index)})`;
+    const absent = target.object.type.kind === "dict" ? helper("kilnNonNull") : "";
+    const read = `...((__list, __at) => [__list, __at, ${absent}(__list[__at])])(${emitExpr(target.object)}, ${emitExpr(target.index)})`;
     return `((__list, __at, __old, __value) => ${body("__list[__at]", "__old", "__value")})(${read}${value ? `, ${value}` : ""})`;
   }
 
