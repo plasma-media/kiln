@@ -4,7 +4,9 @@ import type {
   LogicModule,
   LogicStmt,
 } from "@plasma-media/kiln-core/logic";
-import { buildSourceMapV3, offsetToLineCol, type LineMapping, type SourceMapV3 } from "@plasma-media/kiln-core/logic";
+
+type MethodCallNode = Extract<LogicExpr, { kind: "methodCall" }>;
+import { buildSourceMapV3, offsetToLineCol, type JsCallId, type JsMethodId, type LineMapping, type SourceMapV3 } from "@plasma-media/kiln-core/logic";
 
 export interface JsEmitResult {
   fileName: string;
@@ -161,6 +163,124 @@ export function emitJsModule(
     return name;
   }
 
+  /**
+   * KILN-19a: таблица вывода методов встроенных приёмников.
+   * Record<JsMethodId, …> — добавление имени в каталог уронит typecheck,
+   * пока цель не опишет вывод. Спецкейсы — механический перенос прежних
+   * условий; остальные методы — прежний общий путь `${obj}.${method}(…)`.
+   */
+  type MethodEmit = (e: MethodCallNode, obj: string, dot: string, args: string[]) => string;
+  const genericMethod: MethodEmit = (e, obj, dot, args) => `${obj}${dot}${e.method}(${args.join(", ")})`;
+  const asyncCallbackMethod: MethodEmit = (e, obj, dot, args) => {
+    const fnArg = e.args[0];
+    const isAsyncCallback =
+      (fnArg?.kind === "arrowFn" && fnArg.effects.async && !fnArg.params.some(p => p.rest)) ||
+      (fnArg && fnArg.kind !== "arrowFn" && fnArg.type.kind === "function" && (fnArg.type.async || fnArg.type.returnType.kind === "promise"));
+    if (!isAsyncCallback) return genericMethod(e, obj, dot, args);
+    const paramCount =
+      fnArg.kind === "arrowFn"
+        ? fnArg.params.length
+        : fnArg.type.kind === "function"
+          ? fnArg.type.params.length
+          : 1;
+    const ks = `__ks_${++tempCounter}`;
+    const parentSig = inAsyncFn ? "__kiln_signal" : "null";
+    const cbParams =
+      paramCount === 0
+        ? ""
+        : paramCount === 1
+          ? "__el"
+          : paramCount === 2
+            ? "__el, __idx"
+            : "__el, __idx, __arr";
+    const passArgs =
+      paramCount === 0
+        ? ks
+        : paramCount === 1
+          ? `__el, ${ks}`
+          : paramCount === 2
+            ? `__el, __idx, ${ks}`
+            : `__el, __idx, __arr, ${ks}`;
+    return `${obj}${dot}${e.method}((${cbParams}) => ${helper("kilnLaunch")}(${parentSig}, (${ks}) => (${args[0]})(${passArgs})))`;
+  };
+  const JS_METHOD_TABLE: Record<JsMethodId, MethodEmit> = {
+    "Array.map": asyncCallbackMethod,
+    "Array.flatMap": asyncCallbackMethod,
+    "Array.sort": (e, obj, dot, args) => `${helper("kilnArraySort")}(${obj}, ${args[0]})`,
+    "Array.toSorted": (e, obj, dot, args) => `${helper("kilnArrayToSorted")}(${obj}, ${args[0]})`,
+    "Array.find": (e, obj, dot, args) => `(${obj}${dot}${e.method}(${args.join(", ")}) ?? null)`,
+    "Array.findLast": (e, obj, dot, args) => `(${obj}${dot}${e.method}(${args.join(", ")}) ?? null)`,
+    "Array.at": (e, obj, dot, args) => `(${obj}${dot}${e.method}(${args.join(", ")}) ?? null)`,
+    "Array.pop": (e, obj, dot) => `(${obj}${dot}pop() ?? null)`,
+    "Map.get": (e, obj, dot, args) => `(${obj}${dot}get(${args[0]}) ?? null)`,
+    "Map.entries": (e, obj, dot) => `Array.from(${obj}${dot}entries())`,
+    "String.at": (e, obj, dot, args) => `(${obj}${dot}at(${args[0]}) ?? null)`,
+    "String.localeCompare": (e, obj, dot, args) => `${helper("kilnLocaleCompare")}(${obj}, ${args[0]})`,
+    "AbortSignal.throwIfAborted": (e, obj, dot) => `${helper("kilnThrowIfAborted")}(${obj})`,
+    "Array.push": genericMethod,
+    "Array.slice": genericMethod,
+    "Array.concat": genericMethod,
+    "Array.join": genericMethod,
+    "Array.indexOf": genericMethod,
+    "Array.lastIndexOf": genericMethod,
+    "Array.includes": genericMethod,
+    "Array.filter": genericMethod,
+    "Array.reduce": genericMethod,
+    "Array.findIndex": genericMethod,
+    "Array.findLastIndex": genericMethod,
+    "Array.toReversed": genericMethod,
+    "Array.some": genericMethod,
+    "Array.every": genericMethod,
+    "Array.forEach": genericMethod,
+    "Map.set": genericMethod,
+    "Map.has": genericMethod,
+    "Map.delete": genericMethod,
+    "Map.clear": genericMethod,
+    "Map.keys": genericMethod,
+    "Map.values": genericMethod,
+    "Set.add": genericMethod,
+    "Set.has": genericMethod,
+    "Set.delete": genericMethod,
+    "Set.clear": genericMethod,
+    "Set.values": genericMethod,
+    "String.trim": genericMethod,
+    "String.trimStart": genericMethod,
+    "String.trimEnd": genericMethod,
+    "String.toLowerCase": genericMethod,
+    "String.toUpperCase": genericMethod,
+    "String.startsWith": genericMethod,
+    "String.endsWith": genericMethod,
+    "String.includes": genericMethod,
+    "String.indexOf": genericMethod,
+    "String.lastIndexOf": genericMethod,
+    "String.slice": genericMethod,
+    "String.substring": genericMethod,
+    "String.split": genericMethod,
+    "String.replace": genericMethod,
+    "String.replaceAll": genericMethod,
+    "String.padStart": genericMethod,
+    "String.padEnd": genericMethod,
+    "String.repeat": genericMethod,
+    "AbortController.abort": genericMethod,
+  };
+
+  /**
+   * KILN-19a: карта обработанных ключей каталога (global/static/constructor).
+   * Добавление имени в каталог уронит typecheck, пока цель его не опишет.
+   */
+  const JS_CALL_HANDLED: Record<JsCallId, true> = {
+    "global.parseInt": true, "global.parseFloat": true, "global.String": true,
+    "global.setTimeout": true, "global.setInterval": true, "global.clearTimeout": true, "global.clearInterval": true,
+    "Promise.all": true, "Promise.race": true, "Promise.allSettled": true,
+    "Array.from": true,
+    "JSON.stringify": true,
+    "Object.keys": true, "Object.values": true, "Object.entries": true, "Object.fromEntries": true,
+    "Number.parseInt": true, "Number.parseFloat": true, "Number.isNaN": true, "Number.isFinite": true, "Number.isInteger": true,
+    "Math.floor": true, "Math.ceil": true, "Math.round": true, "Math.abs": true, "Math.trunc": true, "Math.sign": true,
+    "Math.sqrt": true, "Math.log": true, "Math.exp": true, "Math.clz32": true, "Math.pow": true, "Math.min": true, "Math.max": true,
+    "Map": true, "Set": true, "Error": true, "AbortController": true,
+  };
+
   function escapeTemplateQuasi(s: string): string {
     return s.replaceAll("\\", "\\\\").replaceAll("`", "\\`").replaceAll("${", "\\${");
   }
@@ -240,11 +360,13 @@ export function emitJsModule(
                   return `${helper("delay")}(${args[0]}, ${sigExpr})`;
                 }
                 return `${helper("delay")}(${args.join(", ")})`;
-              case "setTimeout":
-              case "setInterval":
-                return `${e.builtin}(${args[0]}, ${args.length > 1 ? `${helper("kilnTimerMs")}(${args[1]})` : "0"})`;
-              case "clearTimeout":
-              case "clearInterval":
+              case "global.setTimeout":
+              case "global.setInterval": {
+                const timerName = e.builtin === "global.setTimeout" ? "setTimeout" : "setInterval";
+                return `${timerName}(${args[0]}, ${args.length > 1 ? `${helper("kilnTimerMs")}(${args[1]})` : "0"})`;
+              }
+              case "global.clearTimeout":
+              case "global.clearInterval":
                 return `clearTimeout(${args.join(", ")})`;
               case "int":
               case "intAdd":
@@ -260,30 +382,32 @@ export function emitJsModule(
               case "withScopeAbort":
               case "errorMessage":
                 return `${helper(e.builtin)}(${args.join(", ")})`;
-              case "arrayFrom": return `Array.from(${args.join(", ")})`;
-              case "numberIsNaN": return `Number.isNaN(${args[0]})`;
-              case "numberIsFinite": return `Number.isFinite(${args[0]})`;
-              case "numberIsInteger": return `Number.isInteger(${args[0]})`;
-              case "parseInt": return `Number.parseInt(${args.join(", ")})`;
-              case "parseFloat": return `Number.parseFloat(${args[0]})`;
-              case "mathFloor": return `Math.floor(${args[0]})`;
-              case "mathCeil": return `Math.ceil(${args[0]})`;
-              case "mathRound": return `Math.round(${args[0]})`;
-              case "mathAbs": return `Math.abs(${args[0]})`;
-              case "mathTrunc": return `Math.trunc(${args[0]})`;
-              case "mathSign": return `Math.sign(${args[0]})`;
-              case "mathSqrt": return `Math.sqrt(${args[0]})`;
-              case "mathPow": return `Math.pow(${args[0]}, ${args[1]})`;
-              case "mathLog": return `Math.log(${args[0]})`;
-              case "mathExp": return `Math.exp(${args[0]})`;
-              case "mathClz32": return `Math.clz32(${args[0]})`;
-              case "mathMin": return `Math.min(${args.join(", ")})`;
-              case "mathMax": return `Math.max(${args.join(", ")})`;
-              case "stringFrom": return `String(${args[0]})`;
-              case "objectKeys": return `Object.keys(${args[0]})`;
-              case "objectValues": return `Object.values(${args[0]})`;
-              case "objectEntries": return `Object.entries(${args[0]})`;
-              case "objectFromEntries": return `Object.fromEntries(${args[0]})`;
+              case "Array.from": return `Array.from(${args.join(", ")})`;
+              case "Number.isNaN": return `Number.isNaN(${args[0]})`;
+              case "Number.isFinite": return `Number.isFinite(${args[0]})`;
+              case "Number.isInteger": return `Number.isInteger(${args[0]})`;
+              case "global.parseInt":
+              case "Number.parseInt": return `Number.parseInt(${args.join(", ")})`;
+              case "global.parseFloat":
+              case "Number.parseFloat": return `Number.parseFloat(${args[0]})`;
+              case "Math.floor": return `Math.floor(${args[0]})`;
+              case "Math.ceil": return `Math.ceil(${args[0]})`;
+              case "Math.round": return `Math.round(${args[0]})`;
+              case "Math.abs": return `Math.abs(${args[0]})`;
+              case "Math.trunc": return `Math.trunc(${args[0]})`;
+              case "Math.sign": return `Math.sign(${args[0]})`;
+              case "Math.sqrt": return `Math.sqrt(${args[0]})`;
+              case "Math.pow": return `Math.pow(${args[0]}, ${args[1]})`;
+              case "Math.log": return `Math.log(${args[0]})`;
+              case "Math.exp": return `Math.exp(${args[0]})`;
+              case "Math.clz32": return `Math.clz32(${args[0]})`;
+              case "Math.min": return `Math.min(${args.join(", ")})`;
+              case "Math.max": return `Math.max(${args.join(", ")})`;
+              case "global.String": return `String(${args[0]})`;
+              case "Object.keys": return `Object.keys(${args[0]})`;
+              case "Object.values": return `Object.values(${args[0]})`;
+              case "Object.entries": return `Object.entries(${args[0]})`;
+              case "Object.fromEntries": return `Object.fromEntries(${args[0]})`;
               case "newQueryClient": return `new ${helper("KilnQueryClient")}()`;
               case "queryOptions": case "infiniteQueryOptions": case "mutationOptions":
                 return args[0];
@@ -316,10 +440,12 @@ export function emitJsModule(
                 return `${helper("kilnJsonDecode")}(${args[0]}, (__jv) => ${emitJsJsonDecoder(targetTy, "__jv", '"$"')})`;
               }
               case "jsonEncode":
+              case "JSON.stringify":
+                // JSON.stringify() сегодня понижается через путь jsonEncode (см. анализатор).
                 return `${helper("kilnJsonEncode")}(${args[0]})`;
-              case "promiseAll": return `${helper("kilnPromiseAll")}(${args[0]})`;
-              case "promiseRace": return `${helper("kilnPromiseRace")}(${args[0]})`;
-              case "promiseAllSettled": return `${helper("kilnPromiseAllSettled")}(${args[0]})`;
+              case "Promise.all": return `${helper("kilnPromiseAll")}(${args[0]})`;
+              case "Promise.race": return `${helper("kilnPromiseRace")}(${args[0]})`;
+              case "Promise.allSettled": return `${helper("kilnPromiseAllSettled")}(${args[0]})`;
             }
           }
           if (sigExpr && e.type.kind === "promise") {
@@ -337,7 +463,7 @@ export function emitJsModule(
         };
 
         const isCombinator =
-          e.builtin === "promiseAll" || e.builtin === "promiseRace" || e.builtin === "promiseAllSettled";
+          e.builtin === "Promise.all" || e.builtin === "Promise.race" || e.builtin === "Promise.allSettled";
         if (e.type.kind === "promise" && !directAwait && !isCombinator) {
           const sigVar = `__ks_${++tempCounter}`;
           const parentSig = inAsyncFn ? "__kiln_signal" : "null";
@@ -349,6 +475,13 @@ export function emitJsModule(
         const obj = emitExpr(e.object);
         const dot = e.optional ? "?." : ".";
         const args = e.args.map(a => emitExpr(a));
+        // KILN-19a: встроенные приёмники — только через таблицу; молчаливый запасной путь запрещён.
+        if (e.builtin !== undefined) {
+          if (Object.hasOwn(JS_METHOD_TABLE, e.builtin)) {
+            return JS_METHOD_TABLE[e.builtin as JsMethodId](e, obj, dot, args);
+          }
+          throw new Error(`KILN-19a: встроенный ${e.builtin} не описан в таблице методов цели web`);
+        }
         if (e.receiverKind === "array" && (e.method === "map" || e.method === "flatMap")) {
           const fnArg = e.args[0];
           const isAsyncCallback =
@@ -408,6 +541,10 @@ export function emitJsModule(
         }
         if (e.receiverKind === "abortSignal" && e.method === "throwIfAborted") {
           return `${helper("kilnThrowIfAborted")}(${obj})`;
+        }
+        // KILN-19a: финальная строка для встроенных получателей — ошибка вместо молчаливого вывода.
+        if (e.receiverKind !== "record" && e.receiverKind !== "dict") {
+          throw new Error(`KILN-19a: метод ${e.method} встроенного приёмника (${e.receiverKind}) не описан`);
         }
         return `${obj}${dot}${e.method}(${args.join(", ")})`;
       }

@@ -1262,6 +1262,7 @@ function analyzeSingleModule(
             object: baseExpr,
             optional: false,
             method: "slice",
+            builtin: "Array.slice",
             receiverKind: "array",
             args: [{ kind: "numberLiteral", value: idx, type: { kind: "number" }, span: spanOf(el) }],
             effects: { async: false, canThrow: false, cancellable: false },
@@ -2411,7 +2412,7 @@ function analyzeSingleModule(
             return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
           }
           const args = expr.arguments.map(a => lowerExpr(a));
-          const builtin = name;
+          const builtin = name === "parseInt" ? "global.parseInt" : "global.parseFloat";
           return {
             kind: "call",
             callee: { kind: "ident", name: expr.expression.text, type: { kind: "unknown" }, span: spanOf(expr.expression) },
@@ -2453,7 +2454,7 @@ function analyzeSingleModule(
             callee: { kind: "ident", name, type: { kind: "unknown" }, span: spanOf(expr.expression) },
             typeArgs: [],
             args,
-            builtin: name,
+            builtin: `global.${name}`,
             effects: { async: false, canThrow: false, cancellable: false },
             type: isSetter ? { kind: "number" } : { kind: "void" },
             span: spanOf(expr),
@@ -2471,7 +2472,7 @@ function analyzeSingleModule(
             callee: { kind: "ident", name: "String", type: { kind: "unknown" }, span: spanOf(expr.expression) },
             typeArgs: [],
             args,
-            builtin: "stringFrom",
+            builtin: "global.String",
             effects: { async: false, canThrow: false, cancellable: false },
             type: { kind: "string" },
             span: spanOf(expr),
@@ -2582,10 +2583,10 @@ function analyzeSingleModule(
           return { kind: "numberLiteral", value: 0, type: { kind: "number" }, span: spanOf(expr) };
         }
         if (nsName === "Promise" && isGlobalSymbol(nsSym, "Promise")) {
-          const pMap: Record<string, "promiseAll" | "promiseRace" | "promiseAllSettled"> = {
-            all: "promiseAll",
-            race: "promiseRace",
-            allSettled: "promiseAllSettled",
+          const pMap: Record<string, JsBuiltinId> = {
+            all: "Promise.all",
+            race: "Promise.race",
+            allSettled: "Promise.allSettled",
           };
           const builtin = pMap[methodName];
           if (builtin) {
@@ -2596,7 +2597,7 @@ function analyzeSingleModule(
             const args = expr.arguments.map(a => lowerExpr(a));
             let retType = resolveType(checker.getTypeAtLocation(expr), expr);
             // Normalize homogeneous tuple result of Promise.all / Promise.allSettled to array
-            if ((builtin === "promiseAll" || builtin === "promiseAllSettled") && retType.kind === "promise" && retType.value.kind === "tuple" && retType.value.elements.length > 0) {
+            if ((builtin === "Promise.all" || builtin === "Promise.allSettled") && retType.kind === "promise" && retType.value.kind === "tuple" && retType.value.elements.length > 0) {
               const first = retType.value.elements[0];
               const allSame = retType.value.elements.every(el => JSON.stringify(el) === JSON.stringify(first));
               if (allSame) {
@@ -2630,7 +2631,7 @@ function analyzeSingleModule(
               callee: { kind: "ident", name: "Array.from", type: { kind: "unknown" }, span: spanOf(expr.expression) },
               typeArgs: [],
               args,
-              builtin: "arrayFrom",
+              builtin: "Array.from",
               effects: { async: false, canThrow: false, cancellable: false },
               type: retType,
               span: spanOf(expr),
@@ -2656,7 +2657,7 @@ function analyzeSingleModule(
               callee: { kind: "ident", name: "JSON.stringify", type: { kind: "unknown" }, span: spanOf(expr.expression) },
               typeArgs: args[0] ? [args[0].type] : [],
               args,
-              builtin: "jsonEncode",
+              builtin: "JSON.stringify",
               effects: { async: false, canThrow: false, cancellable: false },
               type: { kind: "string" },
               span: spanOf(expr),
@@ -2666,11 +2667,11 @@ function analyzeSingleModule(
           return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
         }
         if (nsName === "Object" && isGlobalSymbol(nsSym, "Object")) {
-          const objMap: Record<string, "objectKeys" | "objectValues" | "objectEntries" | "objectFromEntries"> = {
-            keys: "objectKeys",
-            values: "objectValues",
-            entries: "objectEntries",
-            fromEntries: "objectFromEntries",
+          const objMap: Record<string, JsBuiltinId> = {
+            keys: "Object.keys",
+            values: "Object.values",
+            entries: "Object.entries",
+            fromEntries: "Object.fromEntries",
           };
           const builtin = objMap[methodName];
           if (builtin) {
@@ -2680,7 +2681,7 @@ function analyzeSingleModule(
             }
             const args = expr.arguments.map(a => lowerExpr(a));
             let retType = resolveType(checker.getTypeAtLocation(expr), expr);
-            if (builtin === "objectFromEntries" && retType.kind === "record" && retType.fields.length === 0) {
+            if (builtin === "Object.fromEntries" && retType.kind === "record" && retType.fields.length === 0) {
               // Infer dict value type from entries argument
               const a0 = args[0]?.type;
               const valTy: LogicType =
@@ -2717,16 +2718,16 @@ function analyzeSingleModule(
               callee: { kind: "ident", name: `Number.${methodName}`, type: { kind: "unknown" }, span: spanOf(expr.expression) },
               typeArgs: [],
               args,
-              builtin: methodName,
+              builtin: `Number.${methodName}` as JsBuiltinId,
               effects: { async: false, canThrow: false, cancellable: false },
               type: { kind: "number" },
               span: spanOf(expr),
             };
           }
-          const map: Record<string, "numberIsNaN" | "numberIsFinite" | "numberIsInteger"> = {
-            isNaN: "numberIsNaN",
-            isFinite: "numberIsFinite",
-            isInteger: "numberIsInteger",
+          const map: Record<string, JsBuiltinId> = {
+            isNaN: "Number.isNaN",
+            isFinite: "Number.isFinite",
+            isInteger: "Number.isInteger",
           };
           const builtin = map[methodName];
           if (builtin) {
@@ -2751,20 +2752,20 @@ function analyzeSingleModule(
           return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
         }
         if (nsName === "Math" && isGlobalSymbol(nsSym, "Math")) {
-          const map: Record<string, "mathFloor" | "mathCeil" | "mathRound" | "mathAbs" | "mathMin" | "mathMax" | "mathTrunc" | "mathSign" | "mathSqrt" | "mathPow" | "mathLog" | "mathExp" | "mathClz32"> = {
-            floor: "mathFloor",
-            ceil: "mathCeil",
-            round: "mathRound",
-            abs: "mathAbs",
-            min: "mathMin",
-            max: "mathMax",
-            trunc: "mathTrunc",
-            sign: "mathSign",
-            sqrt: "mathSqrt",
-            pow: "mathPow",
-            log: "mathLog",
-            exp: "mathExp",
-            clz32: "mathClz32",
+          const map: Record<string, JsBuiltinId> = {
+            floor: "Math.floor",
+            ceil: "Math.ceil",
+            round: "Math.round",
+            abs: "Math.abs",
+            min: "Math.min",
+            max: "Math.max",
+            trunc: "Math.trunc",
+            sign: "Math.sign",
+            sqrt: "Math.sqrt",
+            pow: "Math.pow",
+            log: "Math.log",
+            exp: "Math.exp",
+            clz32: "Math.clz32",
           };
           const builtin = map[methodName];
           if (builtin) {
@@ -2863,17 +2864,16 @@ function analyzeSingleModule(
             report("KLOG0015", expr, "Operation reduce() without initial value is not supported for type Array.");
             siteReported = true;
           }
-          if (!siteReported) {
-            const arrOwner = memberSym && isDefaultLibSymbol(memberSym) ? builtinOwnerOfMember(memberSym) ?? "Array" : "Array";
-            if (checkMethodBuiltin(arrOwner, method, expr, expr.arguments.length, expr.arguments[0])) {
-              return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
-            }
+          const arrOwner = memberSym && isDefaultLibSymbol(memberSym) ? builtinOwnerOfMember(memberSym) ?? "Array" : "Array";
+          if (!siteReported && checkMethodBuiltin(arrOwner, method, expr, expr.arguments.length, expr.arguments[0])) {
+            return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
           }
           return {
             kind: "methodCall",
             object: obj,
             optional,
             method,
+            builtin: catalogId(`${arrOwner}.${method}`) ?? undefined,
             receiverKind: "array",
             args,
             effects: { async: false, canThrow: true, cancellable: false },
@@ -2903,6 +2903,7 @@ function analyzeSingleModule(
             object: obj,
             optional,
             method,
+            builtin: rkOwner !== null ? catalogId(`${rkOwner}.${method}`) ?? undefined : undefined,
             receiverKind,
             args,
             effects: { async: false, canThrow, cancellable: receiverKind === "abortSignal" },
@@ -3047,7 +3048,9 @@ function analyzeSingleModule(
               if (!checkMethodBuiltin(owner, name, callParent, callParent.arguments.length, callParent.arguments[0])) {
                 const elemReceiverKind = baseType.kind === "array" ? "array" : baseType.kind === "map" ? "map" : baseType.kind === "set" ? "set" : baseType.kind === "abortController" ? "abortController" : baseType.kind === "abortSignal" ? "abortSignal" : "string";
                 return {
-                  kind: "methodCall", object, optional, method: name, receiverKind: elemReceiverKind,
+                  kind: "methodCall", object, optional, method: name,
+                  builtin: catalogId(`${owner}.${name}`) ?? undefined,
+                  receiverKind: elemReceiverKind,
                   args: callParent.arguments.map(a => lowerExpr(a)),
                   effects: { async: false, canThrow: baseType.kind === "array", cancellable: baseType.kind === "abortSignal" },
                   type: callType, span: spanOf(expr),

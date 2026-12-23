@@ -24,6 +24,8 @@ const hookNames = new Set<string>([
   "useBackHandler", "useRouteParams", "useRouteContext", "logFrame",
 ]);
 const timerNames = new Set(["setTimeout", "setInterval", "clearTimeout", "clearInterval"]);
+// KILN-19a: в IR таймеры помечены ключами JS-каталога.
+const timerBuiltinNames = new Set(["global.setTimeout", "global.setInterval", "global.clearTimeout", "global.clearInterval"]);
 
 function lineColumn(source: string | undefined, start: number): { line: number; column: number } {
   if (source === undefined) return { line: 1, column: 1 };
@@ -151,7 +153,7 @@ function logicVisit(expr: LogicExpr, file: string, source: string | undefined, r
     : aliases.get(callee) ?? callee;
   const site = { ...lineColumn(source, expr.span.start), file, span: expr.span };
   if (name && hookNames.has(name)) record(name as Capability, site);
-  if ((expr.builtin && timerNames.has(expr.builtin)) || (name && timerNames.has(name))) record("timers", site);
+  if ((expr.builtin && timerBuiltinNames.has(expr.builtin)) || (name && timerNames.has(name))) record("timers", site);
 }
 
 /** Какие возможности и CSS-свойства использует проект и где первое место использования. */

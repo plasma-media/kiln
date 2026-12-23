@@ -156,6 +156,16 @@ export const JS_CATALOG = {
 
 export type JsBuiltinId = keyof typeof JS_CATALOG;
 
+/** Ключи каталога, которые доходят до вызова метода приёмника (таблицы целей). */
+export type JsMethodId = {
+  [K in JsBuiltinId]: (typeof JS_CATALOG)[K]["kind"] extends "method" ? K : never;
+}[JsBuiltinId];
+
+/** Ключи каталога, которые доходят до вызова/конструкции (карта обработанных в целях). */
+export type JsCallId = {
+  [K in JsBuiltinId]: (typeof JS_CATALOG)[K]["kind"] extends "global" | "static" | "constructor" ? K : never;
+}[JsBuiltinId];
+
 /**
  * Подсказки для частых имён вне каталога: KLOG0023 добавляет подсказку, если она есть.
  * Ключи — как в сообщении об ошибке (голые имена и квалифицированные формы).

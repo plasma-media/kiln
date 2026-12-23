@@ -9,7 +9,9 @@ import type {
   LogicUnionDecl,
   TypeParam,
 } from "@plasma-media/kiln-core/logic";
-import { offsetToLineCol } from "@plasma-media/kiln-core/logic";
+
+type MethodCallNode = Extract<LogicExpr, { kind: "methodCall" }>;
+import { offsetToLineCol, type JsCallId, type JsMethodId } from "@plasma-media/kiln-core/logic";
 import type { KotlinSourceMap, KotlinSourceMapEntry } from "./source-map.ts";
 
 const KT_KEYWORDS = new Set([
@@ -512,6 +514,130 @@ export function emitKotlinModule(
     applyLabel?: string;
   }
 
+  /**
+   * KILN-19a: таблица вывода методов встроенных приёмников.
+   * Record<JsMethodId, …> — добавление имени в каталог уронит typecheck,
+   * пока цель не опишет вывод. Тело — механический перенос прежнего
+   * переключателя по receiverKind+method; вывод побайтово тот же.
+   */
+  type MethodEmit = (e: MethodCallNode, obj: string, dot: string, args: string[], ctx: EmitCtx) => string;
+  const JS_METHOD_TABLE: Record<JsMethodId, MethodEmit> = {
+    "Array.map": (e, obj, dot, args, ctx) => {
+      const fnArg = e.args[0];
+      if (fnArg?.kind === "arrowFn" && fnArg.effects.async) {
+        const body = emitArrowBodyInline(fnArg, { ...ctx, directAwait: true });
+        if (fnArg.params.length === 2) {
+          const p0 = ktIdent(fnArg.params[0].name);
+          const p1 = ktIdent(fnArg.params[1].name);
+          return `${obj}${dot}mapIndexed { __idx, ${p0} -> val ${p1} = __idx.toDouble(); kilnLaunchDeferred { ${body} } }${dot}toMutableList()`;
+        }
+        const p0 = fnArg.params[0] ? ktIdent(fnArg.params[0].name) : "_";
+        return `${obj}${dot}map { ${p0} -> kilnLaunchDeferred { ${body} } }${dot}toMutableList()`;
+      }
+      if (fnArg?.kind === "arrowFn" && fnArg.params.length === 2) {
+        const p0 = ktIdent(fnArg.params[0].name);
+        const p1 = ktIdent(fnArg.params[1].name);
+        const body = emitArrowBodyInline(fnArg, ctx);
+        return `${obj}${dot}mapIndexed { __idx, ${p0} -> val ${p1} = __idx.toDouble(); ${body} }${dot}toMutableList()`;
+      }
+      return `${obj}${dot}map(${args[0]})${dot}toMutableList()`;
+    },
+    "Array.filter": (e, obj, dot, args, ctx) => {
+      const fnArg = e.args[0];
+      if (fnArg?.kind === "arrowFn" && fnArg.params.length === 2) {
+        const p0 = ktIdent(fnArg.params[0].name);
+        const p1 = ktIdent(fnArg.params[1].name);
+        const body = emitArrowBodyInline(fnArg, ctx);
+        return `${obj}${dot}filterIndexed { __idx, ${p0} -> val ${p1} = __idx.toDouble(); ${body} }${dot}toMutableList()`;
+      }
+      return `${obj}${dot}filter(${args[0]})${dot}toMutableList()`;
+    },
+    "Array.reduce": (e, obj, dot, args, ctx) => {
+      const fnArg = e.args[0];
+      if (fnArg?.kind === "arrowFn" && fnArg.params.length === 3) {
+        const p0 = ktIdent(fnArg.params[0].name);
+        const p1 = ktIdent(fnArg.params[1].name);
+        const p2 = ktIdent(fnArg.params[2].name);
+        const body = emitArrowBodyInline(fnArg, ctx);
+        return `${obj}${dot}foldIndexed(${args[1]}) { __idx, ${p0}, ${p1} -> val ${p2} = __idx.toDouble(); ${body} }`;
+      }
+      return `${obj}${dot}fold(${args[1]}, ${args[0]})`;
+    },
+    "Array.find": (e, obj, dot, args) => `${obj}${dot}firstOrNull(${args[0]})`,
+    "Array.findLast": (e, obj, dot, args) => `${obj}${dot}lastOrNull(${args[0]})`,
+    "Array.findIndex": (e, obj, dot, args) => `${obj}${dot}indexOfFirst(${args[0]}).toDouble()`,
+    "Array.findLastIndex": (e, obj, dot, args) => `${obj}${dot}indexOfLast(${args[0]}).toDouble()`,
+    "Array.at": (e, obj, dot, args) => `kilnArrayAt(${obj}, ${args[0]})`,
+    "Array.sort": (e, obj, dot, args) => `kilnArraySort(${obj}, ${args[0]})`,
+    "Array.toSorted": (e, obj, dot, args) => `kilnArrayToSorted(${obj}, ${args[0]})`,
+    "Array.toReversed": (e, obj, dot) => `${obj}${dot}asReversed()${dot}toMutableList()`,
+    "Array.some": (e, obj, dot, args) => `${obj}${dot}any(${args[0]})`,
+    "Array.every": (e, obj, dot, args) => `${obj}${dot}all(${args[0]})`,
+    "Array.includes": (e, obj, dot, args) => `kilnArrayIncludes(${obj}, ${args.join(", ")})`,
+    "Array.indexOf": (e, obj, dot, args) => `kilnArrayIndexOf(${obj}, ${args.join(", ")})`,
+    "Array.lastIndexOf": (e, obj, dot, args) => `kilnArrayLastIndexOf(${obj}, ${args.join(", ")})`,
+    "Array.push": (e, obj, dot, args) => `run { ${obj}.add(${args[0]}); ${obj}.size.toDouble() }`,
+    "Array.pop": (e, obj, dot) => `${obj}${dot}removeLastOrNull()`,
+    "Array.slice": (e, obj, dot, args) => `kilnArraySlice(${obj}${args.length ? ", " + args.join(", ") : ""})`,
+    "Array.concat": (e, obj, dot, args) => `kilnArrayConcat(${obj}${args.length ? ", " + args.join(", ") : ""})`,
+    "Array.join": (e, obj, dot, args) => `kilnArrayJoin(${obj}${args.length ? ", " + args[0] : ""})`,
+    "Array.forEach": (e, obj, dot, args) => `${obj}${dot}forEach(${args[0]})`,
+    "Array.flatMap": (e, obj, dot, args) => `${obj}${dot}flatMap(${args[0]})${dot}toMutableList()`,
+    "Map.get": (e, obj, dot, args) => `kilnMapGet(${obj}, ${args[0]})`,
+    "Map.set": (e, obj, dot, args) => `kilnMapSet(${obj}, ${args[0]}, ${args[1]})`,
+    "Map.has": (e, obj, dot, args) => `kilnMapHas(${obj}, ${args[0]})`,
+    "Map.delete": (e, obj, dot, args) => `kilnMapDelete(${obj}, ${args[0]})`,
+    "Map.clear": (e, obj, dot) => `${obj}${dot}clear()`,
+    "Map.keys": (e, obj, dot) => `${obj}${dot}keys.toMutableList()`,
+    "Map.values": (e, obj, dot) => `${obj}${dot}values.toMutableList()`,
+    "Map.entries": (e, obj, dot) => `${obj}${dot}entries.map { Pair(it.key, it.value) }.toMutableList()`,
+    "Set.add": (e, obj, dot, args) => `kilnSetAdd(${obj}, ${args[0]})`,
+    "Set.has": (e, obj, dot, args) => `kilnSetHas(${obj}, ${args[0]})`,
+    "Set.delete": (e, obj, dot, args) => `kilnSetDelete(${obj}, ${args[0]})`,
+    "Set.clear": (e, obj, dot) => `${obj}${dot}clear()`,
+    "Set.values": (e, obj, dot) => `${obj}${dot}toMutableList()`,
+    "String.trim": (e, obj, dot) => `kilnStringTrim(${obj})`,
+    "String.trimStart": (e, obj, dot) => `kilnStringTrimStart(${obj})`,
+    "String.trimEnd": (e, obj, dot) => `kilnStringTrimEnd(${obj})`,
+    "String.toLowerCase": (e, obj, dot) => `kilnStringToLowerCase(${obj})`,
+    "String.toUpperCase": (e, obj, dot) => `kilnStringToUpperCase(${obj})`,
+    "String.startsWith": (e, obj, dot, args) => `kilnStringStartsWith(${obj}, ${args.join(", ")})`,
+    "String.endsWith": (e, obj, dot, args) => `kilnStringEndsWith(${obj}, ${args.join(", ")})`,
+    "String.includes": (e, obj, dot, args) => `kilnStringIncludes(${obj}, ${args.join(", ")})`,
+    "String.indexOf": (e, obj, dot, args) => `kilnStringIndexOf(${obj}, ${args.join(", ")})`,
+    "String.lastIndexOf": (e, obj, dot, args) => `kilnStringLastIndexOf(${obj}, ${args.join(", ")})`,
+    "String.slice": (e, obj, dot, args) => `kilnStringSlice(${obj}${args.length ? ", " + args.join(", ") : ""})`,
+    "String.substring": (e, obj, dot, args) => `kilnStringSubstring(${obj}, ${args.join(", ")})`,
+    "String.split": (e, obj, dot, args) => `kilnStringSplit(${obj}, ${args.join(", ")})`,
+    "String.replace": (e, obj, dot, args) => `kilnStringReplace(${obj}, ${args[0]}, ${args[1]})`,
+    "String.replaceAll": (e, obj, dot, args) => `kilnStringReplaceAll(${obj}, ${args[0]}, ${args[1]})`,
+    "String.padStart": (e, obj, dot, args) => `kilnStringPadStart(${obj}, ${args.join(", ")})`,
+    "String.padEnd": (e, obj, dot, args) => `kilnStringPadEnd(${obj}, ${args.join(", ")})`,
+    "String.at": (e, obj, dot, args) => `kilnStringAt(${obj}, ${args[0]})`,
+    "String.repeat": (e, obj, dot, args) => `kilnStringRepeat(${obj}, ${args[0]})`,
+    "String.localeCompare": (e, obj, dot, args) => `kilnLocaleCompare(${obj}, ${args[0]})`,
+    "AbortController.abort": (e, obj, dot, args) => `${obj}${dot}abort(${args.join(", ")})`,
+    "AbortSignal.throwIfAborted": (e, obj, dot) => `${obj}${dot}throwIfAborted()`,
+  };
+
+  /**
+   * KILN-19a: карта обработанных ключей каталога (global/static/constructor).
+   * Добавление имени в каталог уронит typecheck, пока цель его не опишет
+   * (в переключателе вызовов или в пути `new`).
+   */
+  const JS_CALL_HANDLED: Record<JsCallId, true> = {
+    "global.parseInt": true, "global.parseFloat": true, "global.String": true,
+    "global.setTimeout": true, "global.setInterval": true, "global.clearTimeout": true, "global.clearInterval": true,
+    "Promise.all": true, "Promise.race": true, "Promise.allSettled": true,
+    "Array.from": true,
+    "JSON.stringify": true,
+    "Object.keys": true, "Object.values": true, "Object.entries": true, "Object.fromEntries": true,
+    "Number.parseInt": true, "Number.parseFloat": true, "Number.isNaN": true, "Number.isFinite": true, "Number.isInteger": true,
+    "Math.floor": true, "Math.ceil": true, "Math.round": true, "Math.abs": true, "Math.trunc": true, "Math.sign": true,
+    "Math.sqrt": true, "Math.log": true, "Math.exp": true, "Math.clz32": true, "Math.pow": true, "Math.min": true, "Math.max": true,
+    "Map": true, "Set": true, "Error": true, "AbortController": true,
+  };
+
   function coerceIntToNumber(expr: LogicExpr, expected: LogicType | undefined, rendered: string): string {
     if (!expected) return rendered;
     const expBase = expected.kind === "nullable" ? expected.inner : expected;
@@ -681,42 +807,45 @@ export function emitKotlinModule(
               case "now": return `kilnNow()`;
               case "monotonicNow": return `kilnMonotonicNow()`;
               case "delay": return `kilnDelay(${args.join(", ")})`;
-              case "setTimeout":
-              case "setInterval": {
+              case "global.setTimeout":
+              case "global.setInterval": {
                 const msArg = args.length > 1 ? `, ${args[1]}` : "";
+                const timerName = e.builtin === "global.setTimeout" ? "setTimeout" : "setInterval";
                 return options.fragments
-                  ? `__kiln_timers.${e.builtin}(${args[0]}${msArg})`
-                  : `kiln${e.builtin === "setTimeout" ? "SetTimeout" : "SetInterval"}(${args[0]}${msArg})`;
+                  ? `__kiln_timers.${timerName}(${args[0]}${msArg})`
+                  : `kiln${timerName === "setTimeout" ? "SetTimeout" : "SetInterval"}(${args[0]}${msArg})`;
               }
-              case "clearTimeout":
-              case "clearInterval":
+              case "global.clearTimeout":
+              case "global.clearInterval":
                 return options.fragments
                   ? `__kiln_timers.clear(${args.join(", ")})`
                   : `kilnClearTimer(${args.join(", ")})`;
               case "withAbort": return `kilnWithAbort(${args.join(", ")})`;
               case "withScopeAbort": return `kilnWithScopeAbort(${args.join(", ")})`;
               case "errorMessage": return `kilnErrorMessage(${args.join(", ")})`;
-              case "arrayFrom": return `(${args[0]}).toMutableList()`;
-              case "numberIsNaN": return `kilnNumberIsNaN(${args[0]})`;
-              case "numberIsFinite": return `kilnNumberIsFinite(${args[0]})`;
-              case "numberIsInteger": return `kilnNumberIsInteger(${args[0]})`;
-              case "parseInt": return `kilnParseInt(${args.join(", ")})`;
-              case "parseFloat": return `kilnParseFloat(${args[0]})`;
-              case "mathFloor": return `kilnMathFloor(${args[0]})`;
-              case "mathCeil": return `kilnMathCeil(${args[0]})`;
-              case "mathRound": return `kilnMathRound(${args[0]})`;
-              case "mathAbs": return `kilnMathAbs(${args[0]})`;
-              case "mathTrunc": return `kilnMathTrunc(${args[0]})`;
-              case "mathSign": return `kilnMathSign(${args[0]})`;
-              case "mathSqrt": return `kilnMathSqrt(${args[0]})`;
-              case "mathPow": return `kilnMathPow(${args[0]}, ${args[1]})`;
-              case "mathLog": return `kilnMathLog(${args[0]})`;
-              case "mathExp": return `kilnMathExp(${args[0]})`;
-              case "mathClz32": return `kilnMathClz32(${args[0]})`;
-              case "mathMin": return `kilnMathMin(${args.join(", ")})`;
-              case "mathMax": return `kilnMathMax(${args.join(", ")})`;
-              case "stringFrom": return `kilnToString(${args[0]})`;
-              case "objectKeys": {
+              case "Array.from": return `(${args[0]}).toMutableList()`;
+              case "Number.isNaN": return `kilnNumberIsNaN(${args[0]})`;
+              case "Number.isFinite": return `kilnNumberIsFinite(${args[0]})`;
+              case "Number.isInteger": return `kilnNumberIsInteger(${args[0]})`;
+              case "global.parseInt":
+              case "Number.parseInt": return `kilnParseInt(${args.join(", ")})`;
+              case "global.parseFloat":
+              case "Number.parseFloat": return `kilnParseFloat(${args[0]})`;
+              case "Math.floor": return `kilnMathFloor(${args[0]})`;
+              case "Math.ceil": return `kilnMathCeil(${args[0]})`;
+              case "Math.round": return `kilnMathRound(${args[0]})`;
+              case "Math.abs": return `kilnMathAbs(${args[0]})`;
+              case "Math.trunc": return `kilnMathTrunc(${args[0]})`;
+              case "Math.sign": return `kilnMathSign(${args[0]})`;
+              case "Math.sqrt": return `kilnMathSqrt(${args[0]})`;
+              case "Math.pow": return `kilnMathPow(${args[0]}, ${args[1]})`;
+              case "Math.log": return `kilnMathLog(${args[0]})`;
+              case "Math.exp": return `kilnMathExp(${args[0]})`;
+              case "Math.clz32": return `kilnMathClz32(${args[0]})`;
+              case "Math.min": return `kilnMathMin(${args.join(", ")})`;
+              case "Math.max": return `kilnMathMax(${args.join(", ")})`;
+              case "global.String": return `kilnToString(${args[0]})`;
+              case "Object.keys": {
                 const a0 = e.args[0];
                 const a0Ty = a0 ? (a0.type.kind === "nullable" ? a0.type.inner : a0.type) : undefined;
                 if (a0Ty?.kind === "dict") return `(${args[0]}).keys.toMutableList()`;
@@ -727,7 +856,7 @@ export function emitKotlinModule(
                 }
                 return `mutableListOf<String>()`;
               }
-              case "objectValues": {
+              case "Object.values": {
                 const a0 = e.args[0];
                 const a0Ty = a0 ? (a0.type.kind === "nullable" ? a0.type.inner : a0.type) : undefined;
                 if (a0Ty?.kind === "dict") return `(${args[0]}).values.toMutableList()`;
@@ -741,7 +870,7 @@ export function emitKotlinModule(
                 }
                 return `mutableListOf<Any?>()`;
               }
-              case "objectEntries": {
+              case "Object.entries": {
                 const a0 = e.args[0];
                 const a0Ty = a0 ? (a0.type.kind === "nullable" ? a0.type.inner : a0.type) : undefined;
                 if (a0Ty?.kind === "dict") return `(${args[0]}).entries.map { Pair(it.key, it.value) }.toMutableList()`;
@@ -754,7 +883,7 @@ export function emitKotlinModule(
                 }
                 return `mutableListOf()`;
               }
-              case "objectFromEntries":
+              case "Object.fromEntries":
                 return `kilnObjectFromEntries(${args[0]})`;
               case "newQueryClient": return "KilnQueryClient()";
               case "queryOptions": case "infiniteQueryOptions": case "mutationOptions":
@@ -807,28 +936,30 @@ export function emitKotlinModule(
                 const targetTy = e.typeArgs[0] ?? (e.type.kind === "jsonResult" ? e.type.value : { kind: "unknown" as const });
                 return `kilnJsonDecode(${args[0]}) { __jv -> ${emitKtJsonDecoder(targetTy, "__jv", '"$"')} }`;
               }
-              case "jsonEncode": {
+              case "jsonEncode":
+              case "JSON.stringify": {
+                // JSON.stringify() сегодня понижается через путь jsonEncode (см. анализатор).
                 const targetTy = e.typeArgs[0] ?? e.args[0]?.type ?? { kind: "unknown" as const };
                 return emitKtJsonEncoder(targetTy, args[0]);
               }
-              case "promiseAll":
-              case "promiseRace":
-              case "promiseAllSettled": {
+              case "Promise.all":
+              case "Promise.race":
+              case "Promise.allSettled": {
                 const ktFn =
-                  e.builtin === "promiseAll"
+                  e.builtin === "Promise.all"
                     ? "kilnPromiseAll"
-                    : e.builtin === "promiseRace"
+                    : e.builtin === "Promise.race"
                       ? "kilnPromiseRace"
                       : "kilnPromiseAllSettled";
                 const arg0 = e.args[0];
                 const taskElemType = (() => {
-                  if (e.builtin === "promiseAll" && e.type.kind === "promise" && e.type.value.kind === "array") {
+                  if (e.builtin === "Promise.all" && e.type.kind === "promise" && e.type.value.kind === "array") {
                     return emitType(e.type.value.element);
                   }
-                  if (e.builtin === "promiseRace" && e.type.kind === "promise") {
+                  if (e.builtin === "Promise.race" && e.type.kind === "promise") {
                     return emitType(e.type.value);
                   }
-                  if (e.builtin === "promiseAllSettled" && e.type.kind === "promise" && e.type.value.kind === "array" && e.type.value.element.kind === "settledResult") {
+                  if (e.builtin === "Promise.allSettled" && e.type.kind === "promise" && e.type.value.kind === "array" && e.type.value.element.kind === "settledResult") {
                     return emitType(e.type.value.element.value);
                   }
                   return "Any?";
@@ -885,6 +1016,14 @@ export function emitKotlinModule(
         const obj = emitExpr(e.object, { ...ctx, directAwait: false });
         const dot = e.optional ? "?." : ".";
         const args = e.args.map(a => emitExpr(a, { ...ctx, directAwait: false }));
+
+        // KILN-19a: встроенные приёмники — только через таблицу; молчаливый запасной путь запрещён.
+        if (e.builtin !== undefined) {
+          if (Object.hasOwn(JS_METHOD_TABLE, e.builtin)) {
+            return JS_METHOD_TABLE[e.builtin as JsMethodId](e, obj, dot, args, ctx);
+          }
+          throw new Error(`KILN-19a: встроенный ${e.builtin} не описан в таблице методов цели compose`);
+        }
 
         if (e.receiverKind === "array") {
           switch (e.method) {
@@ -1021,6 +1160,10 @@ export function emitKotlinModule(
         }
         if (e.receiverKind === "abortSignal" && e.method === "throwIfAborted") {
           return `${obj}${dot}throwIfAborted()`;
+        }
+        // KILN-19a: финальная строка для встроенных получателей — ошибка вместо молчаливого вывода.
+        if (e.receiverKind !== "record" && e.receiverKind !== "dict") {
+          throw new Error(`KILN-19a: метод ${e.method} встроенного приёмника (${e.receiverKind}) не описан`);
         }
         return `${obj}${dot}${ktIdent(e.method)}(${args.join(", ")})`;
       }

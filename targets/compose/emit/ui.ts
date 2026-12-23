@@ -395,7 +395,7 @@ const scrollCache = new WeakMap<UiModule[], Map<string, boolean>>();
  * Whether a subtree scrolls along `axis` without a size of its own. Compose rejects such a child
  * (`Scroll`, `VirtualList`) inside unbounded constraints, so no ancestor may lift its bound.
  */
-const TIMER_BUILTINS = new Set(["setTimeout", "setInterval", "clearTimeout", "clearInterval"]);
+const TIMER_BUILTINS = new Set(["global.setTimeout", "global.setInterval", "global.clearTimeout", "global.clearInterval"]);
 
 /** Whether the component's own IR (setup + body tree) contains a global timer call. */
 function componentUsesTimers(component: UiComponent): boolean {
