@@ -176,10 +176,10 @@ export type JsCallId = {
 export const JS_HINTS: Record<string, string> = {
   isNaN: "Number.isNaN(x)",
   isFinite: "Number.isFinite(x)",
-  toSpliced: "копия и splice",
+  toSpliced: "copy the array and use splice",
   "JSON.parse": "jsonDecode<T>(text)",
   "Boolean.toString": "String(x)",
-  queueMicrotask: "await или setTimeout",
+  queueMicrotask: "use await or setTimeout",
 };
 
 /** Нормализация имён-владельцев: обёртки и имена-конструкторы → базовое имя. */
