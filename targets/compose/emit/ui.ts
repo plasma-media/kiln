@@ -1629,14 +1629,20 @@ export function emitComposeUi(
     function emitTextValueExpr(children: UiNode[], indent: string): string {
       const flat = flattenChildren(children);
       if (flat.length === 0) return '""';
-      const parts = flat.map(ch => {
+      const part = (ch: UiNode): string => {
         if (ch.kind === "value") {
           const e = ch.expression;
           if (e.kind === "stringLiteral") return ktStr(e.value);
           return `kilnTextValue(${writer.expression(e)})`;
         }
+        // `{a ? b : c}` внутри текста — та же строка, что и без разбиения на ветви.
+        if (ch.kind === "conditional") {
+          return `(if (kilnUiTruthy(${writer.expression(ch.test)})) ${emitTextValueExpr([ch.yes], indent)} ` +
+            `else ${emitTextValueExpr([ch.no], indent)})`;
+        }
         return '""';
-      });
+      };
+      const parts = flat.map(part);
       if (parts.length === 1) return parts[0];
       return `buildString { ${parts.map(p => `append(${p})`).join("; ")} }`;
     }

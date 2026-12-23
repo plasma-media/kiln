@@ -170,3 +170,18 @@ export default function Home() {
 `);
   assert.ok(errors.some(d => d.code === "KLOG0014" && /useQuery\(\) of this value/.test(d.message)), JSON.stringify(errors.map(d => [d.code, d.message])));
 });
+
+test("a ternary inside Text is its text on Android, as on the web", context => {
+  const { config, out } = project(context, {
+    "src/screens/Home.tsx": `import { Box, Text, createSignal } from "@plasma-media/kiln";
+export default function Home() {
+  const [on] = createSignal(true);
+  return <Box><Text>{on() ? String(1) : String(2)}</Text></Box>;
+}
+`,
+  });
+  assert.deepEqual(build({ config, target: "compose", out }).diagnostics.filter(d => d.level === "error"), []);
+  const kotlin = readFileSync(join(out, "compose/m_screens/m_Home_2e_tsx/Screen_Home.kt"), "utf8");
+  assert.doesNotMatch(kotlin, /BasicText\(text = ""/);
+  assert.match(kotlin, /kilnUiTruthy\(on\(\)\)/);
+});
