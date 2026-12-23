@@ -310,6 +310,14 @@ class KilnQueryClient(
         ignoreQueryError { fetchQuery(options) }
     }
 
+    /** `UiQueryOptions` are good for the imperative calls too, as on the web. */
+    suspend fun <T> fetchQuery(options: KilnUiQueryOptions<T>): T = fetchQuery(options.imperative())
+
+    suspend fun <T> prefetchQuery(options: KilnUiQueryOptions<T>) = prefetchQuery(options.imperative())
+
+    private fun <T> KilnUiQueryOptions<T>.imperative() =
+        KilnQueryOptions(queryKey, { queryFn() }, staleTime, gcTime, enabled, retry, retryDelay)
+
     @Suppress("UNCHECKED_CAST")
     private fun <T, P> KilnInfiniteOptions<T, P>.request(next: Boolean): Request = Request(
         normalize(queryKey), staleTime, gcTime, enabled, retry, retryDelay,

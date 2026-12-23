@@ -817,7 +817,15 @@ export function lowerUi(
           const args = checker.getTypeArgumentsForResolvedSignature(checker.getResolvedSignature(node))
             .map(item => lowering.typeFor(item, node));
           const record = name === "useQuery" ? "KilnUiQueryResult" : "KilnUiInfiniteQueryResult";
-          return call(`kilnUi_${name}`, [lowering.expression(node.arguments[0])], {
+          const options = lowering.expression(node.arguments[0]);
+          const expected = name === "useQuery" ? "KilnUiQueryOptions" : "KilnUiInfiniteQueryOptions";
+          const given = options.type.kind === "nullable" ? options.type.inner : options.type;
+          if (given.kind !== "record" || given.id !== expected) {
+            report("KLOG0014", node.arguments[0], `Construct ${name}() of this value is not supported: it takes an object ` +
+              `literal or a value of Ui${expected.slice(6)}<…>. Hint: annotate the function or the variable with that type, ` +
+              "without fields of its own.");
+          }
+          return call(`kilnUi_${name}`, [options], {
             kind: "function", typeParams: [], params: [], async: false,
             returnType: { kind: "record", id: record, name: record, typeArgs: args, fields: [] },
           }, range);
@@ -880,7 +888,30 @@ export function kilnTypes(typeFiles: ReadonlySet<string>) {
     UiQueryResult: "KilnUiQueryResult", UiInfiniteQueryResult: "KilnUiInfiniteQueryResult",
     UiQueryOptions: "KilnUiQueryOptions", UiInfiniteQueryOptions: "KilnUiInfiniteQueryOptions", Context: "KilnContext",
   };
+  /**
+   * Безымянный объект с формой настроек запроса — это и есть `UiQueryOptions`: автор вправе не писать
+   * аннотацию у функции, переменной или литерала, а рантайму нужна запись с именем.
+   */
+  const queryShape = (type: Type, checker: Checker, resolve: (inner: Type) => LogicType): LogicType | undefined => {
+    const own = type.getSymbol();
+    if (type.getAliasSymbol() || !own || !(own.flags & (SymbolFlags.ObjectLiteral | SymbolFlags.TypeLiteral))) return;
+    const properties = new Map(checker.getPropertiesOfType(type).map(item => [item.name, item]));
+    if (!properties.has("queryKey") || !properties.has("queryFn")) return;
+    const infinite = properties.has("initialPageParam") && properties.has("getNextPageParam");
+    const allowed = ["queryKey", "queryFn", "staleTime", "gcTime", "enabled", "retry", "retryDelay",
+      ...(infinite ? ["initialPageParam", "getNextPageParam"] : [])];
+    if ([...properties.keys()].some(name => !allowed.includes(name))) return;
+    const load = checker.getTypeOfSymbol(properties.get("queryFn")!)?.getCallSignatures()[0];
+    const result = load && checker.getReturnTypeOfSignature(load);
+    const loaded = result && resolve(result);
+    if (loaded?.kind !== "promise") return;
+    const param = infinite ? checker.getTypeOfSymbol(properties.get("initialPageParam")!) : undefined;
+    const name = infinite ? "KilnUiInfiniteQueryOptions" : "KilnUiQueryOptions";
+    return { kind: "record", id: name, name, typeArgs: [loaded.value, ...(param ? [resolve(param)] : [])], fields: [] };
+  };
   return (type: Type, checker: Checker, resolve: (inner: Type) => LogicType): LogicType | undefined => {
+    const shaped = queryShape(type, checker, resolve);
+    if (shaped) return shaped;
     const alias = type.getAliasSymbol() ?? type.getSymbol();
     const fromPrims = alias && isKilnTypeFile(alias.declarations[0]?.resolve()?.getSourceFile().fileName ?? "", typeFiles);
     if (!fromPrims) return;

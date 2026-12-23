@@ -112,6 +112,11 @@ try {
   await is("summary", "ann 11/11");
   await click("reset");
   await is("two", "ann 0 1");
+  await click("kick");
+  await is("saved", "1");
+  await click("save");
+  await is("saved", "2");
+  await click("reset");
   await click("hide");
   await page.waitForSelector("#one", { state: "detached" });
   await click("visit");
@@ -180,6 +185,13 @@ try {
   await is("left", "items 2");
   await is("right", "items 2");
   assert.equal(await requests(), 3);
+  await open("Options", "#called");
+  await is("called", "plain 3");
+  await is("variable", "local");
+  await is("held", "plain 5");
+  await is("pages", "plain page 7");
+  await click("fetch");
+  await is("read", "plain 9");
   assert.deepEqual(errors, []);
   console.log("hooks: ok");
 } finally {

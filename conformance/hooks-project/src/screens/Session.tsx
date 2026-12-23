@@ -2,7 +2,7 @@ import { Button, Show, Text, createEffect, createSignal, delay, useQuery } from 
 import { useCounter } from "../state/counter";
 import { note } from "../state/log";
 import { reset, summary } from "../state/report";
-import { greeting, rename, setVisits, visit, visits } from "../state/session";
+import { greeting, rename, setVisits, visit, visits, kick, save, saved } from "../state/session";
 
 const [taps, setTaps] = createSignal(0);
 
@@ -29,6 +29,9 @@ export default function Session() {
     <Button id="set" onClick={() => setVisits(10)} />
     <Button id="rename" onClick={async () => { await rename("ann"); }} />
     <Button id="reset" onClick={() => reset()} />
+    <Text id="saved">{`${saved()}`}</Text>
+    <Button id="kick" onClick={() => kick()} />
+    <Button id="save" onClick={() => { save(); visit(); }} />
     <Button id="hide" onClick={() => setShown(false)} />
   </Box>;
 }

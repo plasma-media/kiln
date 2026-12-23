@@ -850,6 +850,17 @@ function analyzeSingleModule(
         if (recordId !== "__dict__" && hasLoneSurrogate(name)) {
           report("KLOG0014", initializer, "Construct unpaired surrogate in a field name is not supported. Hint: use a Record<string, …> dictionary.");
         }
+        // Без аннотации у элементов ключа нет общего типа: это `KilnQueryKeyPart`, как у аннотированного.
+        let key = initializer;
+        while (ast.isParenthesizedExpression(key)) key = key.expression;
+        if (name === "queryKey" && recordId.startsWith("KilnUi") && ast.isArrayLiteralExpression(key)) {
+          parts.push({ kind: "field", name, value: {
+            kind: "arrayLiteral", elements: key.elements.map(item => ast.isSpreadElement(item)
+              ? { value: lowerExpr(item.expression), spread: true } : { value: lowerExpr(item), spread: false }),
+            type: { kind: "array", element: { kind: "queryKeyPart" } }, span: spanOf(key),
+          } });
+          return;
+        }
         const value = lowerExpr(initializer);
         const prop = contextual && KILN_QUERY_RECORDS.has(recordId) ? contextual.getProperty(name) : undefined;
         const expected = prop ? resolveType(checker.getTypeOfSymbolAtLocation(prop, initializer), initializer) : undefined;
@@ -4457,6 +4468,19 @@ function analyzeSingleModule(
       const fnScope = pushScope("function");
       const { params, preamble } = lowerParams(expr.parameters);
       let queryCallback = false;
+      // Литерал настроек без аннотации: типы колбэкам берутся из его собственной формы.
+      if (ast.isPropertyAssignment(expr.parent) && ast.isObjectLiteralExpression(expr.parent.parent) &&
+          !checker.getContextualType(expr.parent.parent) && expr.parent.name.getText(source) === "getNextPageParam") {
+        const shape = resolveType(checker.getTypeAtLocation(expr.parent.parent), expr.parent.parent);
+        if (shape.kind === "record" && shape.id === "KilnUiInfiniteQueryOptions") {
+          queryCallback = true;
+          const [page, param] = shape.typeArgs;
+          const expected: LogicType[] = [page, { kind: "array", element: page }, param, { kind: "array", element: param }];
+          for (let i = params.length; i < expected.length; i++) {
+            params.push({ name: `__kiln_unused_${i}`, symbolId: -1, type: expected[i], optional: false, span: spanOf(expr) });
+          }
+        }
+      }
       if (ast.isPropertyAssignment(expr.parent) && ast.isObjectLiteralExpression(expr.parent.parent)) {
         const contextualRecord = checker.getContextualType(expr.parent.parent);
         const recordName = contextualRecord ? getSymbolName(contextualRecord) : undefined;

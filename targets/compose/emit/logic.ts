@@ -641,6 +641,8 @@ export function emitKotlinModule(
   interface EmitCtx {
     renames: ReadonlyMap<number, string>;
     inCoroutineScope: boolean;
+    /** Код внутри async-функции: вызов без `await` живёт у её владельца, иначе — сам по себе. */
+    suspending?: boolean;
     directAwait?: boolean;
     returnLabel?: string;
     expectedReturnType?: LogicType;
@@ -1627,7 +1629,7 @@ export function emitKotlinModule(
         })();
 
         if (e.type.kind === "promise" && !ctx.directAwait) {
-          return `kilnLaunchDeferred { ${callStr} }`;
+          return `${ctx.suspending ? "kilnLaunchDeferred" : "kilnLaunchDetached"} { ${callStr} }`;
         }
         return callStr;
       }
@@ -1826,13 +1828,14 @@ export function emitKotlinModule(
         const params = e.params.map(p => `${ktIdent(p.name)}: ${emitType(p.type)}`).join(", ");
         const header = e.params.length > 0 ? `${params} ->` : "";
         if (e.body.kind === "expr") {
-          return `{ ${header} ${emitExpr(e.body.expr, { ...ctx, directAwait: false })} }`;
+          return `{ ${header} ${emitExpr(e.body.expr, { ...ctx, directAwait: false, suspending: e.effects.async })} }`;
         }
         const label = `kilnFn_${++tempCounter}`;
         // KILN-15-R1: для лямбды с ожидаемым `Any?` (createEffect apply) запоминаем метку;
         // вложенным лямбдам флаг не достаётся — там голый `return` остаётся `return@…`.
         const bodyLines = emitBlockStmtsToString(e.body.statements, {
           ...ctx,
+          suspending: e.effects.async,
           returnLabel: label,
           applyLabel: ctx.expectAnyReturn ? label : undefined,
           expectAnyReturn: false,
@@ -1850,7 +1853,8 @@ export function emitKotlinModule(
     }
   }
 
-  function emitArrowBodyInline(fn: Extract<LogicExpr, { kind: "arrowFn" }>, ctx: EmitCtx): string {
+  function emitArrowBodyInline(fn: Extract<LogicExpr, { kind: "arrowFn" }>, outer: EmitCtx): string {
+    const ctx: EmitCtx = { ...outer, suspending: fn.effects.async };
     if (fn.body.kind === "expr") {
       if (fn.returnType.kind === "void") statementWrites.add(fn.body.expr);
       return emitExpr(fn.body.expr, ctx);
@@ -2241,7 +2245,7 @@ export function emitKotlinModule(
     for (const line of paramPrologue) pushLine(`    ${line}`);
     if (fn.timers) pushLine("    val __kiln_timers = rememberKilnTimers()");
     ownTimers = Boolean(fn.timers);
-    const ctx: EmitCtx = { renames: new Map(), inCoroutineScope: false, expectedReturnType: fn.returnType };
+    const ctx: EmitCtx = { renames: new Map(), inCoroutineScope: false, expectedReturnType: fn.returnType, suspending: fn.effects.async };
     for (const s of fn.body) emitStmt(s, ctx, "    ");
     ownTimers = false;
     pushLine("}");

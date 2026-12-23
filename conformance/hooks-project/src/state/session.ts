@@ -13,3 +13,15 @@ export async function rename(next: string): Promise<void> {
   setName(next);
   visit();
 }
+
+export const [saved, setSaved] = createSignal(0);
+
+export async function save(): Promise<void> {
+  await delay(10);
+  setSaved(value => value + 1);
+}
+
+/** A function which is not async starts one and does not wait. */
+export function kick(): void {
+  save();
+}

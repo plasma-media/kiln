@@ -159,3 +159,14 @@ test("a context with a default may be read in a condition and inside markup", co
   const source = contextScreen(`  if (flag) { const v = useContext(Optional); }\n  return <Box id={useContext(Optional)} />;`);
   assert.deepEqual(errorsOf(context, source, { "src/theme.ts": theme }), []);
 });
+
+test("useQuery of a value which is not query options is a build error", context => {
+  const errors = errorsOf(context, `import { Box, useQuery } from "@plasma-media/kiln";
+export default function Home() {
+  const options = { queryKey: ["a"], queryFn: async () => 1, label: "extra" };
+  const q = useQuery(options);
+  return <Box id={q().status} />;
+}
+`);
+  assert.ok(errors.some(d => d.code === "KLOG0014" && /useQuery\(\) of this value/.test(d.message)), JSON.stringify(errors.map(d => [d.code, d.message])));
+});

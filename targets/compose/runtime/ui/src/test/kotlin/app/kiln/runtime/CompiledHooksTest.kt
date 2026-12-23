@@ -20,6 +20,7 @@ import kiln.generated.m_screens.m_Recompose_2e_tsx.Screen_ViaHook
 import kiln.generated.m_screens.m_Session_2e_tsx.Screen_Session
 import org.junit.Assert.assertEquals
 import org.junit.Before
+import kiln.generated.m_screens.m_Options_2e_tsx.Screen_Options
 import kiln.generated.m_screens.m_Shared_2e_tsx.Screen_Shared
 import androidx.compose.runtime.CompositionLocalProvider
 import org.junit.Assert.assertTrue
@@ -161,7 +162,13 @@ class CompiledHooksTest {
         assertEquals("ann 11/11", text("summary"))
         click("reset")
         assertEquals("ann 0 1", text("two"))
-        assertEquals(listOf("one sees 0", "one sees 1", "one sees 2", "one sees 10", "one sees 11", "one sees 0"),
+        // Started and not awaited, from a function and from a handler which are not async.
+        click("kick")
+        await("saved", "1")
+        click("save")
+        await("saved", "2")
+        click("reset")
+        assertEquals(listOf("one sees 0", "one sees 1", "one sees 2", "one sees 10", "one sees 11", "one sees 0", "one sees 1", "one sees 0"),
             lines.filter { it.startsWith("one sees") })
         click("hide")
         val seen = lines.count { it.startsWith("one sees") }
@@ -290,5 +297,15 @@ class CompiledHooksTest {
         show { CompositionLocalProvider(LocalKilnQueryClient provides own) { Screen_Shared() } }
         click("cached")
         assertEquals("host true", text("read"))
+    }
+
+    @Test fun queryOptionsNeedNoAnnotation() {
+        show { Screen_Options() }
+        await("called", "plain 3")
+        await("variable", "local")
+        await("held", "plain 5")
+        await("pages", "plain page 7")
+        click("fetch")
+        await("read", "plain 9")
     }
 }

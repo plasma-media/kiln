@@ -72,3 +72,17 @@ export function useHeading() {
 export function usePulse(tag: string): void {
   setInterval(() => note(tag), 100);
 }
+
+// Options without a single annotation: a function, a literal in a variable, pages.
+export function plainOptions(id: number) {
+  return { queryKey: ["plain", id], queryFn: async () => "plain " + String(id), staleTime: 1000 };
+}
+
+export function plainPages(first: number) {
+  return {
+    queryKey: ["plain-pages", first],
+    initialPageParam: first,
+    queryFn: async (page: number) => "plain page " + String(page),
+    getNextPageParam: (last: string) => last.length > 0 ? null : 0,
+  };
+}

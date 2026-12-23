@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -586,6 +587,24 @@ suspend fun <T> kilnWithOwnerScope(block: suspend () -> T): T = supervisorScope 
     withContext(KilnOwnerScope(this)) {
         block()
     }
+}
+
+/**
+ * An async function called from a function or a handler which is not async: as in a browser it starts
+ * at once, on the main thread of Android, and nothing cancels it. A failure nobody awaits is printed.
+ */
+private val kilnDetached by lazy {
+    // A pure JVM has no main thread; there continuations stay where the awaited work ended.
+    val main = runCatching { Dispatchers.Main.immediate.also { it.isDispatchNeeded(EmptyCoroutineContext) } }
+    CoroutineScope(SupervisorJob() + main.getOrDefault(Dispatchers.Unconfined))
+}
+
+fun <T> kilnLaunchDetached(block: suspend () -> T): Deferred<T> {
+    val result = kilnDetached.async(start = CoroutineStart.UNDISPATCHED) { block() }
+    result.invokeOnCompletion { error ->
+        if (error != null && error !is kotlin.coroutines.cancellation.CancellationException) error.printStackTrace()
+    }
+    return result
 }
 
 suspend fun <T> kilnLaunchDeferred(block: suspend () -> T): Deferred<T> {
