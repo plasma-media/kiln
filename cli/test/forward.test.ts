@@ -104,3 +104,16 @@ test("KILN-33/4: the remote of the web is a module of its own, only for screens 
   const withGroup = compile(context, home(`<div><FocusGroup id="row" targets={["a"]} /><button id="a" /></div>`), "dom");
   assert.ok(withGroup.files.includes("dom/ui-focus.tsx"));
 });
+
+test("KILN-33/2: a remembered name declared ahead names the type of its holder", context => {
+  const { errors, kotlin } = compile(context, {
+    "src/use-later.ts": fixture("use-later.ts"),
+    "src/screens/Later.tsx": fixture("screens/Later.tsx"),
+  });
+  assert.deepEqual(errors, []);
+  // Without the type argument Kotlin finds no delegate in `by remember { … }`.
+  assert.doesNotMatch(kotlin, /by remember \{ KilnLater/);
+  for (const type of ["Double", "String", "String\\?", "MutableList<Double>"]) {
+    assert.match(kotlin, new RegExp(`by remember<KilnLater<${type}>> \\{ KilnLater\\(\\) \\}`), type);
+  }
+});

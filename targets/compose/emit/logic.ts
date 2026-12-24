@@ -1895,7 +1895,7 @@ export function emitKotlinModule(
       case "declare": {
         const ty = emitType(stmt.type);
         if (stmt.type.kind === "nullable") refSymbols.add(stmt.symbolId);
-        pushLine(`${indent}var ${ktIdent(stmt.name)}: ${ty} by ${stmt.once ? `remember { KilnLater<${ty}>() }` : `KilnLater<${ty}>()`}`, stmt.span);
+        pushLine(`${indent}var ${ktIdent(stmt.name)}: ${ty} by ${stmt.once ? `remember<KilnLater<${ty}>> { KilnLater() }` : `KilnLater<${ty}>()`}`, stmt.span);
         break;
       }
       case "varDecl": {
