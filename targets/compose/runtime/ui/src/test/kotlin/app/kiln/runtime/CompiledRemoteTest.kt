@@ -1,6 +1,8 @@
 package app.kiln.runtime
 
 import android.os.Looper
+import android.view.KeyEvent
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
@@ -50,7 +52,15 @@ class CompiledRemoteTest {
 
     private var screen by mutableStateOf<@Composable () -> Unit>({})
 
+    /** Back presses which no screen took. */
+    private var system = 0
+
     @Before fun start() {
+        compose.runOnUiThread {
+            compose.activity.onBackPressedDispatcher.addCallback(object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() { system++ }
+            })
+        }
         compose.setContent { screen() }
     }
 
@@ -85,6 +95,12 @@ class CompiledRemoteTest {
                 action.startsWith("type ") -> {
                     val (_, id, text) = action.split(" ")
                     compose.onNodeWithTag(id).performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(text)) }
+                }
+                // Through the activity, as the key of a remote comes: unhandled, it reaches the system.
+                action == "back" -> compose.runOnUiThread {
+                    for (kind in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+                        compose.activity.dispatchKeyEvent(KeyEvent(0L, 0L, kind, KeyEvent.KEYCODE_BACK, 0))
+                    }
                 }
                 else -> compose.onRoot().performKeyInput {
                     pressKey(when (action) {
@@ -126,5 +142,9 @@ class CompiledRemoteTest {
 
     @Test fun formAndDialog() = walk("form") { Screen_Profile() }
 
-    @Test fun removedTargetsReplacedScreensAndBack() = walk("paths") { Screen_Paths() }
+    @Test fun removedTargetsReplacedScreensAndBack() {
+        walk("paths") { Screen_Paths() }
+        // Only the Back over the dialog without a handler went past the screen.
+        assertEquals(1, system)
+    }
 }

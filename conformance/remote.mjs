@@ -28,17 +28,8 @@ writeFileSync(join(root, "index.html"), `<!doctype html><meta charset="utf-8">
 <div id="app"></div><script type="module" src="/main.tsx"></script>`);
 // No key handling here: whatever moves the focus came with the compiled screen.
 writeFileSync(join(root, "main.tsx"), `import { render } from "@solidjs/web";
-import { setKilnActiveRouter } from "@plasma-media/kiln-runtime-web";
 import { screens } from "virtual:kiln/screens";
 
-const handlers: (() => boolean)[] = [];
-setKilnActiveRouter({
-  current: { id: "screen", destination: { params: {} }, context: {} },
-  saveContext: () => {},
-  subscribe: () => () => {},
-  useBackHandler: (handler: () => boolean) => { handlers.push(handler); return () => handlers.splice(handlers.indexOf(handler), 1); },
-  back: () => handlers.some(handler => handler()),
-} as any);
 const rows = [..."abcdef"].map(row => ({ id: row, title: row,
   cards: Array.from({ length: 12 }, (_, i) => ({ id: row + (i + 1), title: row + (i + 1) })) }));
 const name = location.hash.slice(1);
@@ -71,7 +62,7 @@ try {
   };
   const settle = () => page.waitForTimeout(150);
   const focused = () => page.evaluate(() => document.activeElement === document.body ? "" : document.activeElement.id);
-  const keys = { left: "ArrowLeft", right: "ArrowRight", up: "ArrowUp", down: "ArrowDown", ok: "Enter" };
+  const keys = { left: "ArrowLeft", right: "ArrowRight", up: "ArrowUp", down: "ArrowDown", ok: "Enter", back: "Escape" };
   const press = async key => { await page.keyboard.press(key); await settle(); };
   const type = async (id, value) => {
     // Like `SetText` on Android, the text arrives without moving the focus.
@@ -107,6 +98,9 @@ try {
   await press("Escape");
   assert.equal(await page.locator("dialog").count(), 0);
   assert.equal(await focused(), "profile-save");
+  // With no dialog the handler refuses, and the browser keeps its Back.
+  assert.equal(await page.evaluate(() => document.activeElement.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))), true);
 
   // The browser keeps its own: the caret in a field, Tab, the mouse.
   await press("ArrowUp");

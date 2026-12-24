@@ -7,7 +7,7 @@ Android and web (`dom`) both drive the remote by themselves: the application wri
 - Arrows move between the controls listed in `FocusGroup` `targets`; OK activates; `initialFocus` takes focus when the screen opens.
 - A `<dialog>` keeps the focus inside, takes its own `initialFocus` and gives the focus back to the control which opened it.
 - A `button` or `input` with an `id` in a group follows the group rules. In a text field left, right and Enter edit the text; up and down leave the field.
-- Back runs `useBackHandler` handlers and history of the [router](routes.md). Without routes there is nothing to run them: close a dialog with a button of the dialog.
+- Back runs `useBackHandler` handlers, with or without the [router](routes.md). A Back nobody takes goes to the browser or the system; an open dialog keeps the focus.
 
 Web details: Tab, the mouse and native scrolling of a page without a `FocusGroup` are unchanged; `textarea` and `select` keep all their arrows. Back is `Escape`, `GoBack`, `BrowserBack` and the Tizen and webOS back keys. An application which calls `createDomFocus` itself keeps its own handling inside its root. On Android, controls outside every group use the standard Compose focus search; on web the arrows reach only controls listed in groups.
 
@@ -76,7 +76,7 @@ Style `:focus-visible`: it appears for remote and keyboard, not for touch. Keep 
 
 ## Back
 
-`useBackHandler(() => boolean)` ([routes](routes.md)): return `true` when you handled it (closed a dialog). Order: system input, top layer, screen handlers, history.
+`useBackHandler(() => boolean, depth?)`: return `true` when you handled it (closed a dialog); Back never closes a dialog by itself. With the [router](routes.md) the order is: system input, top layer, screen handlers, history. Without it: handlers of greater `depth` first, among equal depth the last registered first.
 
 ## Practice
 

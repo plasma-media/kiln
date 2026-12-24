@@ -21,7 +21,7 @@ var _tmpl$6 = /* @__PURE__ */ _$template(`<div>`);
 import "./ui-defaults.css";
 import { Errored as SolidErrored, For as SolidFor, Show, createEffect, createMemo, createSignal, omit, onCleanup, untrack } from "solid-js";
 import { Dynamic } from "@solidjs/web";
-import { VirtualListEngine, createKilnInfiniteQuerySubscription, createKilnQuerySubscription, getDomNestedFocus, getKilnActiveRouter, installKilnScroll, kilnInstantly, recordDomNestedFocus, registerDomVirtualList } from "@plasma-media/kiln-runtime-web";
+import { VirtualListEngine, createKilnInfiniteQuerySubscription, createKilnQuerySubscription, getDomNestedFocus, getKilnActiveRouter, installKilnScroll, kilnInstantly, recordDomNestedFocus, registerDomVirtualList, registerKilnBackHandler } from "@plasma-media/kiln-runtime-web";
 export function Button(props) {
 	const active = new Set();
 	onCleanup(() => {
@@ -641,8 +641,7 @@ export function useGoBack() {
 }
 export function useBackHandler(handler, depth = 0) {
 	const router = getKilnActiveRouter();
-	if (!router) return;
-	const dispose = router.useBackHandler(handler, depth);
+	const dispose = router ? router.useBackHandler(handler, depth) : registerKilnBackHandler(handler, depth);
 	if (typeof dispose === "function") onCleanup(dispose);
 }
 export function useRouteParams() {

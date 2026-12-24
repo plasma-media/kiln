@@ -2,6 +2,8 @@ package app.kiln.runtime
 
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.animateColor
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
@@ -719,6 +721,25 @@ fun KilnScope(content: @Composable () -> Unit) {
     content()
 }
 
+/** The handlers of a screen without a router, where a Back press and a Back gesture both arrive. */
+@Composable
+private fun KilnScreenBack(host: KilnUiFocus) {
+    val dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher ?: return
+    DisposableEffect(dispatcher, host) {
+        val callback = object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (host.handleBack()) return
+                // Nobody took it: the next in line, up to the system, does.
+                isEnabled = false
+                dispatcher.onBackPressed()
+                isEnabled = true
+            }
+        }
+        dispatcher.addCallback(callback)
+        onDispose { callback.remove() }
+    }
+}
+
 /**
  * Screen-level host providing shared focus controller, virtual list registry,
  * Inter 4.1 font family, and reduced-motion flag.
@@ -735,7 +756,7 @@ fun KilnScreenHost(content: @Composable () -> Unit) {
             LocalKilnFontFamily provides fontFamily,
             LocalKilnReducedMotion provides reduced,
         ) {
-            Box(Modifier.kilnFocusHost(existingHost.controller)) {
+            Box(Modifier.kilnFocusHost(existingHost.controller, back = { false })) {
                 content()
             }
         }
@@ -754,7 +775,10 @@ fun KilnScreenHost(content: @Composable () -> Unit) {
         LocalKilnFontFamily provides fontFamily,
         LocalKilnReducedMotion provides reduced,
     ) {
-        Box(Modifier.kilnFocusHost(host.controller)) {
+        // Back is not a focus key here: it goes on to the handlers and the system, and a layer leaves only
+        // with its dialog.
+        if (host.hasBackHandlers) KilnScreenBack(host)
+        Box(Modifier.kilnFocusHost(host.controller, back = { false })) {
             content()
         }
     }

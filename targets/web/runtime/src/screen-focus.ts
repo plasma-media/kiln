@@ -8,6 +8,7 @@ import { FocusController } from "./focus.ts";
 import type { Direction, FocusGroup, FocusRequest, FocusTarget, Rect } from "./focus.ts";
 import { getDomVirtualList } from "./virtual-list.ts";
 import { getKilnActiveRouter } from "./ui-hooks.ts";
+import { isKilnBackKey } from "./back.ts";
 
 export interface KilnFocusGroupProps {
   id?: string;
@@ -28,9 +29,6 @@ const directions: Readonly<Partial<Record<string, Direction>>> = {
   ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down",
 };
 const kinds = new Set(["shelf", "grid", "rail", "modal", "anchor", "spatial"]);
-/** Back of a keyboard and of TV remotes: by name, and the Tizen and webOS key codes. */
-const backKeys = new Set(["Escape", "GoBack", "BrowserBack"]);
-const backCodes = new Set([10009, 461]);
 /** Inputs where up and down have no meaning of their own: a remote leaves them that way. */
 const lineInputs = new Set(["", "text", "email", "password", "search", "tel", "url"]);
 const pressedInputs = new Set(["button", "submit", "reset", "checkbox"]);
@@ -262,7 +260,8 @@ class ScreenFocus {
     if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
     const target = event.target as HTMLElement | null;
     if (target?.closest?.("[data-kiln-focus-host]")) return;
-    if (backKeys.has(event.key) || backCodes.has(event.keyCode)) {
+    // Without a router the handlers of the screen take Back themselves.
+    if (isKilnBackKey(event)) {
       if (down && getKilnActiveRouter()?.back?.()) event.preventDefault();
       return;
     }

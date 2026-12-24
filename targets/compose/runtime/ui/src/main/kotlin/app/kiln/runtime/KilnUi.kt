@@ -2,6 +2,7 @@ package app.kiln.runtime
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.focus.FocusRequester
@@ -50,6 +51,18 @@ class KilnUiFocus(
     internal fun change(id: String, change: (FocusTarget) -> FocusTarget) {
         published[id]?.let { update(change(it)) }
     }
+    private class BackHandlerEntry(val depth: Int, val handle: () -> Boolean)
+    private val backHandlers = mutableStateListOf<BackHandlerEntry>()
+    internal val hasBackHandlers get() = backHandlers.isNotEmpty()
+    /** `useBackHandler` of a screen which has no router; the router keeps its own. */
+    internal fun addBackHandler(depth: Int, handle: () -> Boolean): () -> Unit {
+        val entry = BackHandlerEntry(depth, handle)
+        backHandlers.add(entry)
+        return { backHandlers.remove(entry) }
+    }
+    /** The last registered first, greater depth before it. */
+    internal fun handleBack(): Boolean = backHandlers.asReversed().sortedByDescending { it.depth }.any { it.handle() }
+
     internal val actions = mutableMapOf<String, () -> Unit>()
 
     val controller = KilnFocus(

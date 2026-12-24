@@ -2,6 +2,9 @@ package app.kiln.runtime
 
 import android.util.Log
 import android.view.Choreographer
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
@@ -215,7 +218,16 @@ fun kilnUi_useGoBack(): () -> Unit {
 
 @Composable
 fun kilnUi_useBackHandler(handler: () -> Boolean, depth: Double = 0.0) {
-    val router = LocalKilnRouter.current ?: return
+    val router = LocalKilnRouter.current
+    if (router == null) {
+        val host = LocalKilnUiFocus.current ?: return
+        val latest by rememberUpdatedState(handler)
+        DisposableEffect(host, depth) {
+            val remove = host.addBackHandler(depth.toInt()) { latest() }
+            onDispose(remove)
+        }
+        return
+    }
     val entry = LocalKilnRouteEntry.current ?: router.current
     useBackHandler(router, entry, depth.toInt(), handler)
 }

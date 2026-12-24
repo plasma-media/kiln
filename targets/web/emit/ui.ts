@@ -281,6 +281,7 @@ import {
   kilnInstantly,
   recordDomNestedFocus,
   registerDomVirtualList,
+  registerKilnBackHandler,
 } from "@plasma-media/kiln-runtime-web";
 
 export function Button(props) {
@@ -739,8 +740,7 @@ export function useGoBack() {
 }
 export function useBackHandler(handler, depth = 0) {
   const router = getKilnActiveRouter();
-  if (!router) return;
-  const dispose = router.useBackHandler(handler, depth);
+  const dispose = router ? router.useBackHandler(handler, depth) : registerKilnBackHandler(handler, depth);
   if (typeof dispose === "function") onCleanup(dispose);
 }
 export function useRouteParams() {

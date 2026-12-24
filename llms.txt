@@ -16,7 +16,7 @@ Read this file, then only the reference file for your task. Each file stands alo
 - CSS selectors: one class, one optional state (`.a:focus-visible`). No descendants, `!important`, grid, `sticky`, `float`, `::before`.
 - Lists of data: `VirtualList` (or `For`), never `.map()` in markup. `keyed` returns an id.
 - `FocusGroup` does not scroll. A row of cards is a horizontal `VirtualList`; for rows of cards copy the recipe "Rows of focusable cards" in [lists](docs/guide/reference/lists.md).
-- TV: give focusable controls an `id`, list the ids in a `FocusGroup` `targets`, style `:focus-visible`. Arrows, OK, `initialFocus` and dialogs work on Android and web with no focus code; Back runs `useBackHandler` when routes exist.
+- TV: give focusable controls an `id`, list the ids in a `FocusGroup` `targets`, style `:focus-visible`. Arrows, OK, `initialFocus` and dialogs work on Android and web with no focus code; Back runs `useBackHandler`, with or without routes, and never closes a dialog by itself.
 - Queries: `useQuery({ queryKey, queryFn: () => load() })`, errors by `throw`. Only `<button onClick>` takes an async handler.
 - Logic `.ts`: strict subset. No classes, `any`, `as`, `!`, `==`, `undefined`, `Date`, `RegExp`; no `"a" + 1` (use `String(1)`); `sort` needs a comparator.
 - The screen decides all motion (`transition`, `:leaving`, `@starting-style`).
