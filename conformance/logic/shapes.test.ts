@@ -1,6 +1,11 @@
 // KILN-34/3: the class of a record without a declared name is its shape, not its place.
 import assert from "node:assert/strict";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import { build } from "@plasma-media/kiln/cli";
 import { analyzeLogicSources } from "@plasma-media/kiln-core/logic";
 import { emitKotlinModule, emitShapes } from "@plasma-media/kiln-target-compose/emit/logic";
 
@@ -25,5 +30,17 @@ describe("shape classes", () => {
       ["Shape_h_w", "Shape_id_on"]);
     assert.equal(shapes([...sources].reverse()), text);
     assert.equal(shapes([sources[1], sources[2], sources[0]]), text);
+  });
+
+  it("stay with the contracts of a project which has its own package for them", context => {
+    const out = mkdtempSync(join(tmpdir(), "kiln-shapes-"));
+    context.after(() => rmSync(out, { recursive: true, force: true }));
+    const config = fileURLToPath(new URL("../hooks-project/kiln.config.json", import.meta.url));
+    assert.deepEqual(build({ config, target: "compose", out }).diagnostics.filter(item => item.level === "error"), []);
+    const files = readdirSync(join(out, "compose"), { recursive: true }).map(String).filter(file => file.endsWith(".kt"));
+    assert.deepEqual(files.filter(file => file.endsWith("Shapes.kt")), ["kiln/generated/hooks/contracts/shapes/Shapes.kt"]);
+    for (const file of files) {
+      assert.doesNotMatch(readFileSync(join(out, "compose", file), "utf8"), /kiln\.generated\.shapes\b/, file);
+    }
   });
 });

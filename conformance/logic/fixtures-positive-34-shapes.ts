@@ -74,10 +74,11 @@ export function run(): string {
 }`, "a1-nullxnull"),
   shape("optional_added_to_literal", `
 function read(v: { a: string; b?: string }): string { return v.a + (v.b ?? "-"); }
+function again(v: { b?: string; a: string }): string { return v.a; }
 export function run(): string {
   const xs = ["p", "q"].map(a => ({ a }));
-  return xs.map(read).join("");
-}`, "p-q-"),
+  return xs.map(read).join("") + xs.map(again).join("");
+}`, "p-q-pq"),
   shape("spread_to_declared", `
 interface N { a: number }
 function read(v: N): string { return String(v.a); }
