@@ -10,7 +10,7 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const outDir = resolve(process.argv[2] ?? join(repoRoot, "targets/compose/runtime/ui/build/generated/compiled-variants-tests"));
 
 /** A `Box` of a case is a flex container, as `div` is under the reset of the Chromium reference. */
-const tags = { Box: "div", Text: "span", Button: "button", Input: "input" };
+const tags = { Dialog: "dialog", Box: "div", Text: "span", Button: "button", Input: "input" };
 /** First in the sheet, so that any `display` of the case wins over it. */
 const flexBox = ".kbox { display: flex }\n";
 
@@ -19,7 +19,7 @@ const pascal = name => "Variant" + name.split("-").map(part => part[0].toUpperCa
 function source(testCase) {
   const name = pascal(testCase.name);
   const components = [];
-  const classes = (node, box = node.tag === "Box") => {
+  const classes = (node, box = node.tag === "Box" || node.tag === "Dialog") => {
     const fixed = [...(box ? ["kbox"] : []), ...node.classes].map(entry => `s.${entry}`);
     const toggled = (node.toggle ?? []).map(entry => `{ [s.${entry}]: props.on }`);
     const all = [...fixed, ...toggled];

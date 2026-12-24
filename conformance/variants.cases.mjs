@@ -96,6 +96,21 @@ const listCases = [
   listCase("slot", "", [box("a", ["c"], { wrap: 2, children: [mark, hList(["full"], { component: true }), after] })]),
 ];
 
+// KILN-34: the layer of a modal `dialog` is the screen, not the box of the root which holds it.
+const modal = `.page { width: 320px; flex-direction: column } .short { height: 40px; width: 100px }
+  .d { flex-direction: column; width: 200px; height: 240px; background-color: #112233 } .all { flex-direction: column; background-color: #112233 }
+  .in { width: 100px; height: 20px } .rel { position: relative; width: 150px; height: 60px } .deep { padding: 7px }`;
+const dialogCase = (name, root) => ({ name: `dialog-${name}`, css: modal, root, steps: still, probes: [] });
+const inside = () => [box("c", ["in"])];
+const dialogCases = [
+  dialogCase("taller", box("page", "page", { children: [box("s", "short"), { tag: "Dialog", id: "d", classes: ["d"], children: inside() }] })),
+  dialogCase("fills", box("page", "page", { children: [box("s", "short"), { tag: "Dialog", id: "d", classes: ["all"], children: inside() }] })),
+  dialogCase("nested", box("page", "page", { children: [box("s", "short"),
+    box("deep", "deep", { children: [box("s2", "short"), { tag: "Dialog", id: "d", classes: ["d"], children: inside() }] })] })),
+  dialogCase("positioned", box("page", "page", { children: [box("s", "short"),
+    box("rel", "rel", { children: [{ tag: "Dialog", id: "d", classes: ["d"], children: inside() }] })] })),
+];
+
 export const cases = [
   // KILN-25: an `absolute` child takes no part in the size of its parent.
   ...["center", "moved"].map(name => ({
@@ -1012,4 +1027,5 @@ export const cases = [
   },
   ...answerCases,
   ...listCases,
+  ...dialogCases,
 ];

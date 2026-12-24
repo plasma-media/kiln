@@ -1,5 +1,7 @@
 package app.kiln.runtime
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.positionInRoot
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import androidx.activity.OnBackPressedCallback
@@ -853,6 +855,26 @@ fun KilnFocusGroupHost(
             }
         }
     }
+}
+
+/**
+ * The containing block of a modal dialog which has no positioned ancestor: the screen. The layer is
+ * as large as the window and starts at its corner, wherever in the tree the dialog stands, and takes
+ * no room there.
+ */
+@Composable
+fun KilnScreenLayer(content: @Composable BoxScope.() -> Unit) {
+    val window = LocalWindowInfo.current.containerSize
+    Box(
+        modifier = Modifier.layout { measurable, constraints ->
+            val placeable = measurable.measure(Constraints.fixed(window.width, window.height))
+            layout(constraints.minWidth, constraints.minHeight) {
+                val at = coordinates?.positionInRoot() ?: Offset.Zero
+                placeable.place(-at.x.roundToInt(), -at.y.roundToInt())
+            }
+        },
+        content = content,
+    )
 }
 
 @Composable
