@@ -441,6 +441,18 @@ export function lowerUi(
     if (ast.isVariableStatement(stmt) && stmt.declarationList.declarations.length === 1) {
       const declaration = stmt.declarationList.declarations[0];
       const init = declaration.initializer;
+      // `const p = props` is the same live object under another name: its fields read the getters.
+      if (init && stmt.declarationList.flags & ast.NodeFlags.Const && ast.isIdentifier(declaration.name)) {
+        let value = init;
+        while (ast.isParenthesizedExpression(value) || ast.isNonNullExpression(value) || ast.isAsExpression(value) ||
+            ast.isSatisfiesExpression(value)) value = value.expression;
+        const fields = ast.isIdentifier(value) ? propsFields(checker.getSymbolAtLocation(value)?.id, span(value)) : undefined;
+        const binding = checker.getSymbolAtLocation(declaration.name);
+        if (fields && binding) {
+          projections.set(binding.id, fields);
+          return [];
+        }
+      }
       if (init && ast.isCallExpression(init) && ast.isIdentifier(declaration.name)) {
         const hook = symbol(init.expression);
         const name = hook?.name;
@@ -506,15 +518,34 @@ export function lowerUi(
     return lowered ? [lowered] : [];
   }
 
+  /** The getters of the component's props or of an earlier copy of them; nothing for any other value. */
+  function propsFields(binding: number | undefined, where: Span): Map<string, LogicExpr> | undefined {
+    if (binding === undefined) return;
+    const inherited = projections.get(binding);
+    if (inherited) return new Map(inherited);
+    if (binding !== propBinding) return;
+    return new Map(currentProps.filter(prop => prop.name !== "children").map(prop =>
+      [prop.name, call(`__kiln_prop_${prop.name}`, [], prop.type, where)]));
+  }
+
+  const reportedProps = new Set<number>();
+  /** `title(props)`, `[props]`, `{ ...props }`: on Android there is no such object. */
+  function checkWholeProps(node: ast.Identifier): void {
+    const shorthand = ast.isShorthandPropertyAssignment(node.parent) && node.parent.name === node;
+    const binding = (shorthand ? checker.getShorthandAssignmentValueSymbol(node.parent) : checker.getSymbolAtLocation(node))?.id;
+    if (binding === undefined || binding !== propBinding && !projections.has(binding)) return;
+    // `props.id` reads one field; the name of `x.props` is not a use.
+    if (ast.isPropertyAccessExpression(node.parent) && node.parent.expression === node) return;
+    const range = span(node);
+    if (reportedProps.has(range.start)) return;
+    reportedProps.add(range.start);
+    report("KLOG0014", node, `Construct ${node.text} used as a whole value is not supported: on Android every property is a getter of its own and there is no object to pass. Hint: read the fields, as in title({ id: ${node.text}.id }), or pass a getter () => ${node.text}.id to a hook or a context.`);
+  }
+
   function projectProps(init: ast.CallExpression, mode: "omit" | "merge", lowering: LogicLowering) {
     const [first, second] = init.arguments;
     const target = mode === "omit" ? first : second;
-    const binding = target && checker.getSymbolAtLocation(target)?.id;
-    const inherited = binding === undefined ? undefined : projections.get(binding);
-    const fields = inherited ? new Map(inherited) : binding !== undefined && binding === propBinding
-      ? new Map(currentProps.filter(prop => prop.name !== "children").map(prop =>
-        [prop.name, call(`__kiln_prop_${prop.name}`, [], prop.type, span(target))]))
-      : undefined;
+    const fields = target && propsFields(checker.getSymbolAtLocation(target)?.id, span(target));
     if (!fields) {
       report("K128", init, "Props projection needs the current component's props or an earlier projection.");
       return;
@@ -752,10 +783,15 @@ export function lowerUi(
       }
     }
     const range = span(node);
+    if (ast.isIdentifier(node)) checkWholeProps(node);
     if (ast.isPropertyAccessExpression(node)) {
       const binding = checker.getSymbolAtLocation(node.expression)?.id;
       const projected = binding === undefined ? undefined : projections.get(binding)?.get(node.name.text);
       if (projected) return { ...projected, span: range };
+      // `children` is markup of the component, a copy of the props does not carry it.
+      if (node.name.text === "children" && binding !== undefined && projections.has(binding)) {
+        report("KLOG0014", node, `Construct children of a copy of props is not supported. Hint: write props.children.`);
+      }
     }
     if (ast.isPropertyAccessExpression(node) && propBinding !== undefined &&
         checker.getSymbolAtLocation(node.expression)?.id === propBinding) {
