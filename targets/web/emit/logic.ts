@@ -8,7 +8,7 @@ import type {
 } from "@plasma-media/kiln-core/logic";
 
 type MethodCallNode = Extract<LogicExpr, { kind: "methodCall" }>;
-import { buildSourceMapV3, isPureExpr, offsetToLineCol, type JsCallId, type JsMethodId, type LineMapping, type SourceMapV3 } from "@plasma-media/kiln-core/logic";
+import { buildSourceMapV3, isPureExpr, offsetToLineCol, recordFields, type JsCallId, type JsMethodId, type LineMapping, type SourceMapV3 } from "@plasma-media/kiln-core/logic";
 
 export interface JsEmitResult {
   fileName: string;
@@ -132,7 +132,7 @@ export function emitJsModule(
       case "record": {
         const rec = recordById.get(t.id);
         const order = rec?.declFieldOrder ?? t.fields.map(f => f.name);
-        const fieldMap = new Map((rec?.fields ?? t.fields).map(f => [f.name, f]));
+        const fieldMap = new Map(recordFields(t, rec).map(f => [f.name, f]));
         const objVar = `__jo_${++tempCounter}`;
         const props = order.map(name => {
           const f = fieldMap.get(name)!;

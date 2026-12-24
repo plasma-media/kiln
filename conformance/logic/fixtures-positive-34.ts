@@ -228,3 +228,26 @@ export function run(): string {
   const made = [{ id: "c", title: "c", cards: [{ id: "x" }] }];
   return keys(tabs, key) + keys(made, (row: Row) => row.title);
 }`, "abc"));
+
+// KILN-34, round 2: a generic record keeps its arguments wherever it is named.
+POSITIVE_FIXTURES_34.push(typed("generic_record", `
+import { jsonDecode, jsonEncode } from "@plasma-media/kiln";
+export interface Page<T> { items: T[]; next: string | null }
+export type Box<T> = { value: T; label: string };
+export type Tree<T> = { value: T; kids: Tree<T>[] };
+export type Feed = { pages: Page<Row>[]; first: Box<Page<Row>> | null };
+export function pageOf<T>(items: T[]): Page<T> { return { items, next: null }; }
+export function size<T>(page: Page<T>): number { return page.items.length; }
+export function count<T>(tree: Tree<T>): number { return 1 + tree.kids.reduce((n, kid) => n + count(kid), 0); }
+export function run(): string {
+  const page: Page<Row> = pageOf(["a"].map(id => ({ id, title: id, cards: [] })));
+  const nested: Page<Page<Row>> = pageOf([page, pageOf<Row>([])]);
+  const box: Box<Page<Row>> = { value: page, label: "l" };
+  const feed: Feed = { pages: [page], first: box };
+  const tree: Tree<number> = { value: 1, kids: [{ value: 2, kids: [] }] };
+  const result = jsonDecode<Page<Row>>(jsonEncode<Page<Row>>(page));
+  const read: Page<Row> = result.ok ? result.value : pageOf<Row>([]);
+  const copy = structuredClone(page);
+  return show(read.items) + show(copy.items) + String(size(nested)) + String(nested.items[0].items.length)
+    + String(feed.pages.length) + (feed.first?.label ?? "") + String(count(tree));
+}`, "a/a:a/a:211l2"));

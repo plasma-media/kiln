@@ -478,3 +478,24 @@ export interface LogicProjectIr {
   version: typeof logicIrVersion;
   modules: LogicModule[];
 }
+
+/** `t` with the parameters of a generic record replaced by the arguments of this use. */
+export function substituteType(t: LogicType, bound: Map<string, LogicType | undefined>): LogicType {
+  const of = (type: LogicType) => substituteType(type, bound);
+  if (t.kind === "typeParam") return bound.get(t.name) ?? t;
+  if (t.kind === "nullable") return { ...t, inner: of(t.inner) };
+  if (t.kind === "array" || t.kind === "set") return { ...t, element: of(t.element) };
+  if (t.kind === "tuple") return { ...t, elements: t.elements.map(of) };
+  if (t.kind === "dict") return { ...t, value: of(t.value) };
+  if (t.kind === "map") return { ...t, key: of(t.key), value: of(t.value) };
+  if (t.kind === "record" || t.kind === "union") return { ...t, typeArgs: t.typeArgs.map(of) };
+  return t;
+}
+
+/** The fields of a record type: those of its declaration, with the arguments of this use. */
+export function recordFields(t: Extract<LogicType, { kind: "record" }>, decl: LogicRecordDecl | undefined): RecordField[] {
+  if (!decl) return t.fields;
+  if (!decl.typeParams.length) return decl.fields;
+  const bound = new Map(decl.typeParams.map((param, i) => [param.name, t.typeArgs[i]]));
+  return decl.fields.map(f => ({ ...f, type: substituteType(f.type, bound) }));
+}

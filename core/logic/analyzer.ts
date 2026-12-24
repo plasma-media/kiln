@@ -719,18 +719,6 @@ function analyzeSingleModule(
     };
   }
 
-  /** Подставить аргументы обобщённой записи в тип поля. */
-  function substituteType(t: LogicType, bound: Map<string, LogicType | undefined>): LogicType {
-    if (t.kind === "typeParam") return bound.get(t.name) ?? t;
-    if (t.kind === "nullable") return { ...t, inner: substituteType(t.inner, bound) };
-    if (t.kind === "array" || t.kind === "set") return { ...t, element: substituteType(t.element, bound) };
-    if (t.kind === "tuple") return { ...t, elements: t.elements.map(e => substituteType(e, bound)) };
-    if (t.kind === "dict") return { ...t, value: substituteType(t.value, bound) };
-    if (t.kind === "map") return { ...t, key: substituteType(t.key, bound), value: substituteType(t.value, bound) };
-    if (t.kind === "record" || t.kind === "union") return { ...t, typeArgs: t.typeArgs.map(a => substituteType(a, bound)) };
-    return t;
-  }
-
   /** Формы записей и объединений для копии по типу; строка — почему тип скопировать нельзя. */
   function cloneShapesOf(root: LogicType): CloneShapes | string {
     const shapes: CloneShapes = { records: {}, unions: {} };
@@ -750,8 +738,7 @@ function analyzeSingleModule(
           if (shapes.records[key]) return;
           const decl = recordById.get(t.id);
           if (!decl) { refused = t.name; return; }
-          const bound = new Map(decl.typeParams.map((param, i) => [param.name, t.typeArgs[i]]));
-          const fields = decl.fields.map(f => ({ name: f.name, type: substituteType(f.type, bound) }));
+          const fields = recordFields(t, decl).map(f => ({ name: f.name, type: f.type }));
           shapes.records[key] = { name: decl.name, fields };
           return fields.forEach(f => walk(f.type));
         }
@@ -889,7 +876,9 @@ function analyzeSingleModule(
         const value = lowerExpr(initializer);
         // `cards: []` alone is `never[]`; the class of the object names the element.
         if (value.kind === "arrayLiteral" && value.elements.length === 0) {
-          const field = recordById.get(recordId)?.fields.find(f => f.name === name)?.type;
+          const whole = contextual ? unwrapNullable(resolveType(contextual, initializer)) : undefined;
+          const fields = whole?.kind === "record" && whole.id === recordId ? whole.fields : recordById.get(recordId)?.fields;
+          const field = fields?.find(f => f.name === name)?.type;
           if (field && unwrapNullable(field).kind === "array") value.type = unwrapNullable(field);
         }
         const prop = contextual && KILN_QUERY_RECORDS.has(recordId) ? contextual.getProperty(name) : undefined;
@@ -1468,6 +1457,37 @@ function analyzeSingleModule(
     return decl;
   }
 
+  /** An `interface` or an alias of an object with type parameters, and the arguments of this use. */
+  function genericOf(tsType: TsType) {
+    if (!(tsType.flags & TypeFlags.Object)) return;
+    const symbol = tsType.getAliasSymbol() ?? tsType.getSymbol();
+    const decl = symbol?.declarations[0]?.resolve();
+    if (!symbol || !decl || !(ast.isInterfaceDeclaration(decl) || ast.isTypeAliasDeclaration(decl)) || !decl.typeParameters?.length) return;
+    if (decl.getSourceFile().fileName.endsWith(".d.ts") || decl.getSourceFile().fileName.includes("/node_modules/")) return;
+    const args = () => tsType.getAliasSymbol() ? tsType.getAliasTypeArguments()
+      : tsType.isTypeReference() ? checker.getTypeArguments(tsType as TypeReference) : [];
+    return { symbol, decl, args };
+  }
+
+  /**
+   * A use of a generic record (`Page<Movie>`). The record is registered once from its declaration,
+   * with the parameters; the use names it with arguments, as the Kotlin class requires.
+   */
+  function genericRecord(tsType: TsType, node: ast.Node, visiting: Set<number>): LogicType | undefined {
+    const generic = genericOf(tsType);
+    if (!generic) return;
+    const declared = checker.getDeclaredTypeOfSymbol(generic.symbol);
+    if (!declared) return;
+    const added = !visiting.has(declared.id);
+    visiting.add(declared.id);
+    const rec = registerRecord(declared, node, undefined, undefined, visiting);
+    if (added && declared.id !== tsType.id) visiting.delete(declared.id);
+    if (!rec.typeParams.length) rec.typeParams = lowerTypeParams(generic.decl.typeParameters);
+    const typeArgs = generic.args().map(a => resolveType(a, node, visiting));
+    const use: LogicType = { kind: "record", id: rec.id, name: rec.name, typeArgs, fields: [] };
+    return { ...use, fields: recordFields(use, rec) };
+  }
+
   function resolveType(tsType: TsType, node: ast.Node, visiting = new Set<number>()): LogicType {
     // What an object literal becomes (KILN-34): `map(id => ({ id }))` handed to `Row[]` is `Row[]`.
     const destination = flows.of(tsType);
@@ -1515,7 +1535,8 @@ function analyzeSingleModule(
 
     if (visiting.has(tsType.id) || visiting.size > 32) {
       const symName = getSymbolName(tsType) ?? "Recursive";
-      return { kind: "record", id: symName, name: symName, typeArgs: [], fields: [] };
+      const args = genericOf(tsType)?.args().map(a => resolveType(a, node, visiting));
+      return { kind: "record", id: symName, name: symName, typeArgs: args ?? [], fields: [] };
     }
     visiting.add(tsType.id);
     try {
@@ -1665,6 +1686,9 @@ function analyzeSingleModule(
             /(?:^|[\\/])lib\.dom(?:\.[\w.]+)?\.d\.ts$/.test(hostFile.fileName)) {
           return { kind: "unknown" };
         }
+
+        const generic = genericRecord(tsType, node, visiting);
+        if (generic) return generic;
 
         // Record / DTO
         const rec = registerRecord(tsType, node, undefined, undefined, visiting);

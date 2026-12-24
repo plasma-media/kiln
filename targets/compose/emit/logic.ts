@@ -13,7 +13,7 @@ import type {
 } from "@plasma-media/kiln-core/logic";
 
 type MethodCallNode = Extract<LogicExpr, { kind: "methodCall" }>;
-import { cloneKey, isPureExpr, offsetToLineCol, type CloneShapes, type JsCallId, type JsMethodId } from "@plasma-media/kiln-core/logic";
+import { cloneKey, recordFields, isPureExpr, offsetToLineCol, type CloneShapes, type JsCallId, type JsMethodId } from "@plasma-media/kiln-core/logic";
 import type { KotlinSourceMap, KotlinSourceMapEntry } from "./source-map.ts";
 
 const KT_KEYWORDS = new Set([
@@ -140,8 +140,7 @@ export function emitKotlinModule(
         return `kilnJsonExpectDict(${vExpr}, ${pathExpr}) { ${elVar}, ${pVar} -> ${emitKtJsonDecoder(t.value, elVar, pVar)} }`;
       }
       case "record": {
-        const rec = recordById.get(t.id);
-        const fields = rec?.fields ?? t.fields;
+        const fields = recordFields(t, recordById.get(t.id));
         const objVar = `__jo_${++tempCounter}`;
         const args = fields.map(f => {
           const fPath = `(${pathExpr} + ${escapeString("." + f.name)})`;
@@ -214,9 +213,8 @@ export function emitKotlinModule(
         return `run { val ${tmp} = ${vExpr}; "[" + listOf(${slots.join(", ")}).joinToString(",") + "]" }`;
       }
       case "record": {
-        const rec = recordById.get(t.id);
-        const order = rec?.declFieldOrder ?? t.fields.map(f => f.name);
-        const fieldMap = new Map((rec?.fields ?? t.fields).map(f => [f.name, f]));
+        const order = recordById.get(t.id)?.declFieldOrder ?? t.fields.map(f => f.name);
+        const fieldMap = new Map(recordFields(t, recordById.get(t.id)).map(f => [f.name, f]));
         const tmp = `__jer_${++tempCounter}`;
         const parts = order.map(name => {
           const f = fieldMap.get(name)!;
