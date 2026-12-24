@@ -1770,6 +1770,22 @@
     "list-style": "Решение 2026-12-21 исключает свойство из каталога.",
     "hyphens": "Решение 2026-12-21 исключает свойство из каталога."
   },
+  "deferredEn": {
+    "grid-template-columns": "Grid and cell alignment are postponed; use flex.",
+    "grid-template-rows": "Grid and cell alignment are postponed; use flex.",
+    "grid-column": "Grid and cell alignment are postponed; use flex.",
+    "justify-self": "Grid and cell alignment are postponed; use flex.",
+    "place-items": "Grid and cell alignment are postponed; use flex.",
+    "display:grid": "Grid and cell alignment are postponed; use flex."
+  },
+  "rejectedEn": {
+    "float": "Kiln does not support this way of positioning.",
+    "position:sticky": "Kiln does not support this way of positioning.",
+    "::before": "Use an explicit element.",
+    "::after": "Use an explicit element.",
+    "list-style": "The property is not in the catalog.",
+    "hyphens": "The property is not in the catalog."
+  },
   "inventoryTokens": [
     "--bg",
     "--surface1",

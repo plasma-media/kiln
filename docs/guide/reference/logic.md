@@ -1,0 +1,80 @@
+# Logic: the TypeScript subset
+
+`.ts` files compile to Kotlin and JavaScript with the same behaviour. A file enters the build when a screen or route imports it by value (or `"logic"` in `kiln.config.json`). Only own modules and `@plasma-media/kiln` can be imported. Built-in functions: [js](js.md).
+
+## Works
+
+`const`/`let`, destructuring, functions, closures, generics, records and `Record`, spread, discriminated unions with exhaustive `switch`, `for`/`while`/`for of`, `?.`, `??`, template strings, arrays, `Map`, `Set`, `async`/`await`, `Promise.all/race/allSettled`, `try`/`catch`, `throw`.
+
+```ts
+export type Shape = { kind: "circle"; r: number } | { kind: "square"; side: number };
+
+export function area(shape: Shape): number {
+  switch (shape.kind) {
+    case "circle": return 3.14 * shape.r * shape.r;
+    case "square": return shape.side * shape.side;
+  }
+}
+
+export function names(items: ReadonlyArray<{ name: string | null }>): string {
+  return items.map(item => item.name ?? "?").toSorted((a, b) => a.localeCompare(b)).join(", ");
+}
+
+export function last(values: number[]): number {
+  return values.toReversed().findLast(value => value > 0) ?? 0;
+}
+```
+
+## Does not
+
+No classes, `this`, getters, `==`, implicit coercion (`"a" + 1`, `if (text)`), `any`, unchecked `as` or `!`, `undefined`, `Date`, `RegExp`, `enum`, `var`, `for in`, `delete`, `.then`, `sort()` without comparator, `reduce` without seed, `JSON.parse`, npm packages.
+
+```ts error=KLOG0005
+export function label(count: number): string {
+  return "Items: " + count;
+}
+```
+
+Write `"Items: " + String(count)`.
+
+## Semantics to remember
+
+- `number` is a double on both targets. `Int` is explicit: `int`, `intAdd`, `intSub`, `intMul`, `intDiv`, `intMod`, `intNeg`, `intToNumber`; overflow throws.
+- Async calls start at once, like promises; cancellation travels automatically to `delay`, `fetch`, queries and `invoke`. Own cancellation: `withAbort(signal, fn)`, `withScopeAbort`.
+- An async function called without `await` from non-async code runs on and is not cancelled with the screen.
+- Time: `now()`, `monotonicNow()`, `delay(ms)` (`KilnClock` can be replaced in tests). Errors: `errorMessage(e)`.
+- JSON: `jsonDecode<T>(text)` validates the shape, `jsonEncode<T>(value)`.
+- Case mapping ignores the system locale.
+
+## Errors
+
+<!-- gen:codes-KLOG -->
+| code | message | do this |
+| --- | --- | --- |
+| `KLOG0001` | Classes and inheritance are not supported in the Kiln logic profile. | plain objects and functions |
+| `KLOG0002` | Using this is not supported in the Kiln logic profile. | pass the object as a parameter |
+| `KLOG0003` | Getters and setters are not supported in the Kiln logic profile. | use a function |
+| `KLOG0004` | Non-strict equality {operator} is not supported; use === or !==. | `===`, `!==` |
+| `KLOG0005` | Implicit type coercion is not supported: {reason}. | convert explicitly: `String(n)`, `n > 0`, `s !== ""` |
+| `KLOG0006` | The any type is not supported in the Kiln logic profile. | write the type |
+| `KLOG0007` | Unchecked type assertion {operator} is not supported. | narrow with a check instead of `as` or `!` |
+| `KLOG0008` | Proxy is not supported in the Kiln logic profile. | plain objects |
+| `KLOG0009` | Dynamic code evaluation ({name}) is not supported. | write the code |
+| `KLOG0010` | Dynamic import() is not supported. | static `import` |
+| `KLOG0011` | Importing external npm package {specifier} is not supported in the Kiln logic profile. | only own files and `@plasma-media/kiln`; native work goes through `invoke` |
+| `KLOG0012` | Union without a discriminant is not supported: {reason}. | add a literal `kind` field to every member |
+| `KLOG0013` | Date and Date.parse are not supported; use the Kiln time API. | `now()`, or parse dates in the host behind `invoke` |
+| `KLOG0014` | Construct {construct} is not supported in the Kiln logic profile. | rewrite without the construct; see logic |
+| `KLOG0015` | Operation {name} is not supported for type {type}. | see logic and js: comparator for `sort`, seed for `reduce`, `jsonDecode`, `await` |
+| `KLOG0016` | Switch over union {type} is not exhaustive. | handle every `case` |
+| `KLOG0017` | Return inside finally is not supported. | return after the `finally` |
+| `KLOG0018` | Type {type} is not supported in the Kiln logic profile: {reason}. | use `number`, `string`, records, arrays |
+| `KLOG0019` | Default value for a nullable type is not supported in the Kiln logic profile; use ?? {fallback}. | `value ?? fallback` in the body |
+| `KLOG0020` | Fetch operation is outside the Kiln profile. | see data: only method, headers, string body |
+| `KLOG0021` | invoke requires three JSON-compatible types. | `invoke<Args, Result, Error>(…)` with JSON types |
+| `KLOG0022` | Async call in {place} is not supported; use setTimeout or an async onClick handler. | start async work in `onClick` or `setTimeout` |
+| `KLOG0023` | Built-in function {name} is not supported by the Kiln profile. | use a function of the js list |
+| `KLOG0024` | Function {name} returns JSX but has a lowercase name: it is not a component. Make it a component — use an uppercase first letter. | name the component with a capital letter |
+| `KLOG0025` | Property {name} takes markup, and a component receives markup only as children. Pass it as children, or choose it at the call site with Show or Switch. | pass markup as `children` |
+| `KLOG0026` | {what} can not be called {place} | call hooks at the top of the component body; see state |
+<!-- /gen -->

@@ -51,7 +51,7 @@ export const compose: KilnTarget = {
   cssSupport(property: string) {
     return property in cssSupportCatalog
       ? "implemented"
-      : { unsupported: `свойство «${property}» не поддержано целью compose` };
+      : { unsupported: `property ${property} is not implemented by the compose target` };
   },
   check: (input) => checkCompose(input),
   emit(input) {
