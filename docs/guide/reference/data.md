@@ -90,7 +90,7 @@ export function Example() {
   });
   return <div>
     <For each={query().pages}>{page =>
-      <For each={page.items}>{(movie: Movie) => <span>{movie.title}</span>}</For>
+      <For each={page.items}>{(movie: Movie) => <p>{movie.title}</p>}</For>
     }</For>
     <button disabled={!query().hasNextPage} onClick={() => query().fetchNextPage()}
       aria-label={query().status} />

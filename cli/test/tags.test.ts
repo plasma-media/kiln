@@ -1,7 +1,7 @@
 /** KILN-26: the elements of a screen are HTML tags; what one means depends on its CSS. */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -320,4 +320,20 @@ test("a button wraps its text unless `white-space: nowrap`", context => {
   assert.doesNotMatch(run("<button>{props.rows[0]}</button>").read("Screen_Home.kt"), /softWrap = false|maxLines = 1/);
   assert.match(run("<button class={s.n}>{props.rows[0]}</button>", ".n { white-space: nowrap }").read("Screen_Home.kt"),
     /softWrap = false, maxLines = 1/);
+});
+
+test("the block rules hold in a project without a single CSS file", context => {
+  const root = mkdtempSync(join(tmpdir(), "kiln-nocss-"));
+  context.after(() => rmSync(root, { force: true, recursive: true }));
+  cpSync(fixture, root, { recursive: true });
+  rmSync(join(root, "src"), { force: true, recursive: true });
+  mkdirSync(join(root, "src"));
+  writeFileSync(join(root, "kiln.config.json"), JSON.stringify({ sourceRoot: "src" }));
+  for (const body of ["<p>{props.a}<span>{props.a}</span></p>", "<div><span>{props.a}</span><span>{props.a}</span></div>"]) {
+    writeFileSync(join(root, "src/Home.tsx"), `export function Home(props: { a: string }) { return ${body}; }\n`);
+    for (const target of ["compose", "dom"]) {
+      const result = build({ config: join(root, "kiln.config.json"), target, out: join(root, `out-${target}`) });
+      assert.ok(result.diagnostics.some(d => d.code === "KCSS0027"), `${target} ${body}: ${JSON.stringify(result.diagnostics)}`);
+    }
+  }
 });

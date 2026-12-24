@@ -964,10 +964,13 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
   } finally {
     api.close();
   }
-  if (cssInputs.size) {
+  // The rules of blocks and scrolling hold without any CSS file too: a `div` is a block anyway.
+  if (cssInputs.size || result.ui?.length) {
     const compiled = compileCss([...cssInputs.values()], theme);
-    result.css = compiled.ir;
-    result.cssSources = Object.fromEntries([...cssInputs].map(([file, input]) => [file, input.source]));
+    if (cssInputs.size) {
+      result.css = compiled.ir;
+      result.cssSources = Object.fromEntries([...cssInputs].map(([file, input]) => [file, input.source]));
+    }
     diagnostics.push(...compiled.diagnostics);
     const modules = new Map(compiled.ir.modules.map(module => [module.file, module]));
     const invalidModules = new Set(compiled.diagnostics.filter(item => item.level === "error").map(item => item.file));
@@ -1081,7 +1084,7 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
     }
 
 
-    result.cssChecks = {
+    if (cssInputs.size) result.cssChecks = {
       ir: compiled.ir,
       sources: result.cssSources!,
       parents: [...directChildren.keys()].filter(node => node.kind === "primitive"),

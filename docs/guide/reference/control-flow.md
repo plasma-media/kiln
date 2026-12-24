@@ -34,9 +34,9 @@ import { Match, Show, Switch } from "@plasma-media/kiln";
 
 export function Example(props: { name: string | null; state: "a" | "b" }) {
   return <div>
-    <Show when={props.name}>{name => <span>{name()}</span>}</Show>
+    <Show when={props.name}>{name => <p>{name()}</p>}</Show>
     <Switch>
-      <Match when={props.state === "a"}><span>{props.state}</span></Match>
+      <Match when={props.state === "a"}><p>{props.state}</p></Match>
       <Match when={props.state === "b"}><div /></Match>
     </Switch>
   </div>;
@@ -70,7 +70,7 @@ import { For } from "@plasma-media/kiln";
 export function Example(props: { rows: { id: string; title: string }[] }) {
   return <div>
     <For each={props.rows} keyed={(row: { id: string; title: string }) => row.id}>
-      {(row, index) => <span>{row().title + String(index())}</span>}
+      {(row, index) => <p>{row().title + String(index())}</p>}
     </For>
   </div>;
 }

@@ -84,13 +84,13 @@ import type { Children } from "@plasma-media/kiln";
 
 function Card(props: { title: string; children?: Children }) {
   return <div>
-    <span>{props.title}</span>
+    <h2>{props.title}</h2>
     {props.children}
   </div>;
 }
 
 export function Example(props: { name: string }) {
-  return <Card title={props.name}><span>{props.name}</span></Card>;
+  return <Card title={props.name}><p>{props.name}</p></Card>;
 }
 ```
 
