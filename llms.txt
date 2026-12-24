@@ -1,0 +1,84 @@
+# Kiln
+
+> Kiln compiles screens written in a restricted TSX dialect (Solid 2 style signals, HTML tags, CSS modules) to Jetpack Compose (Android TV/phone) and Solid/DOM (web, Tizen, webOS). It is not React and not full HTML/CSS. Anything it cannot do the same on both targets is a build error with a code.
+
+Read this file, then only the reference file for your task. Each file stands alone.
+
+## Rules
+
+- A screen is an exported function in a `.tsx` file; styles in a `*.module.css` next to it (`class={styles.x}`); no `style` attribute.
+- Tags: `div section nav header main span p h1-h6 img button input dialog`. No `ul li a label svg article`. No `onChange`, `onKeyDown`, `key`, `className`, `title`.
+- Import from `@plasma-media/kiln` only: `createSignal createMemo createEffect onCleanup For Show Switch Match Loading Errored FocusGroup VirtualList useQuery useTranslation …`. No npm packages, no React or `solid-js` imports.
+- Components run once. Signals are functions: `count()`. No `useState`, no dependency arrays.
+- **No literal text in markup** (also `aria-label`, `placeholder`, string branches). Use `const { t } = useTranslation("app")` with `strings/en/app.json`, or data. `alt=""` is fine.
+- **A `div` without `display` is a block.** For rows, `gap`, `align-items`, `flex: 1`, write `display: flex` (column: `flex-direction: column`). Put `display: flex; flex-direction: column` on screen containers.
+- CSS selectors: one class, one optional state (`.a:focus-visible`). No descendants, `!important`, grid, `sticky`, `float`, `::before`.
+- Lists of data: `VirtualList` (or `For`), never `.map()` in markup. `keyed` returns an id.
+- TV: give focusable controls an `id`, list the ids in a `FocusGroup` `targets`, style `:focus-visible`. Web arrow keys need host setup.
+- Queries: `useQuery<Type>` / `useInfiniteQuery<Page, Param>` with type arguments, `queryFn: async () => await load()`, errors by `throw`.
+- Logic `.ts`: strict subset. No classes, `any`, `as`, `!`, `==`, `undefined`, `Date`, `RegExp`; no `"a" + 1` (use `String(1)`); `sort` needs a comparator.
+- The screen decides all motion (`transition`, `:leaving`, `@starting-style`).
+
+## Minimal screen
+
+```json file=strings/en/app.json
+{ "title": "Movies", "play": "Play" }
+```
+
+```css
+.screen { display: flex; flex-direction: column; row-gap: 16px; padding: 48px; }
+.row { display: flex; column-gap: 12px; }
+.card { width: 160px; height: 90px; border: 2px solid transparent; }
+.card:focus-visible { border-color: white; }
+```
+
+```tsx
+import { FocusGroup, For, useTranslation } from "@plasma-media/kiln";
+import styles from "./Example.module.css";
+
+export function Example(props: { ids: string[] }) {
+  const { t } = useTranslation("app");
+  return <div class={styles.screen}>
+    <h1>{t("title")}</h1>
+    <FocusGroup id="row" class={styles.row} targets={props.ids} initialFocus={props.ids[0]}>
+      <For each={props.ids} keyed={(id: string) => id}>
+        {id => <button id={id()} class={styles.card} aria-label={t("play")} />}
+      </For>
+    </FocusGroup>
+  </div>;
+}
+```
+
+## Frequent errors
+
+| code | cause | fix |
+| --- | --- | --- |
+| `KI18N0008` | literal text in markup | `t("key")` |
+| `KCSS0027` | flex properties on a block; `img`/`span` siblings in a block; element inside `p`/`span` | `display: flex` on the parent |
+| `KCSS0026` | two-axis or conditional scrolling | one `overflow-x` or `overflow-y: auto` |
+| `KCSS0001`/`0002` | CSS not in the list | see css |
+| `K126` | unknown tag or attribute | see elements |
+| `KLOG0005` | implicit conversion | `String(x)`, `x !== ""` |
+| `KLOG0023` | built-in not supported | see js |
+| `K401` | generated Kotlin failed | add query type arguments, `async` `queryFn` |
+
+## Task → file
+
+- [Tags, attributes, components](docs/guide/reference/elements.md): elements, `children`, `dialog`, `input`
+- [Layout](docs/guide/reference/layout.md): flex, block, scrolling, positioning
+- [CSS properties](docs/guide/reference/css.md): every property and value
+- [States and motion](docs/guide/reference/styling.md): `:focus-visible`, transitions, CSS error codes
+- [Focus and remote](docs/guide/reference/focus.md): `FocusGroup`, TV navigation, Back
+- [Lists](docs/guide/reference/lists.md): `VirtualList`, rows of rows, paging
+- [Show, For, Loading, Errored](docs/guide/reference/control-flow.md)
+- [State, hooks, context](docs/guide/reference/state.md)
+- [Data](docs/guide/reference/data.md): `useQuery`, `fetch`, `invoke`
+- [Routes and translations](docs/guide/reference/routes.md)
+- [Platform, TV mode, window size](docs/guide/reference/platform.md)
+- [Logic TypeScript](docs/guide/reference/logic.md): supported subset, `KLOG` codes
+- [Built-in functions](docs/guide/reference/js.md)
+- [Other error codes](docs/guide/reference/errors.md)
+
+## Optional
+
+- [Guide for people](docs/guide/README.md)
