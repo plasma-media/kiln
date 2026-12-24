@@ -1,4 +1,4 @@
-import { Errored, FocusGroup, For, Loading, Show, VirtualList, createEffect, createMemo, createSignal, logFrame, useQuery, useTranslation } from "@plasma-media/kiln";
+import { Errored, FocusGroup, For, Loading, Show, VirtualList, createEffect, createMemo, createSignal, logFrame, untrack, useQuery, useTranslation } from "@plasma-media/kiln";
 import {
   RAIL_ITEMS,
   RAIL_TARGET_IDS,
@@ -61,7 +61,7 @@ export function Home(props: HomeProps) {
   const [heroLoaded, setHeroLoaded] = createSignal(false);
 
   const query = useQuery<FixtureData>({
-    queryKey: ["fixture", baseUrl()],
+    queryKey: ["fixture", untrack(() => baseUrl())],
     queryFn: async () => await loadFixture(baseUrl()),
     staleTime: 3600000,
     retry: 1,

@@ -19,6 +19,7 @@ import { buildGraph, type ProjectGraph } from "./graph.ts";
 import { readTranslations, type TranslationCatalog, type TranslationCode } from "./translations.ts";
 
 import { findHooks } from "./hooks.ts";
+import { findUntrackedReads } from "./reactivity.ts";
 import { kilnTypes, lowerUi, type ComponentDecl, type UiDiagnosticCode, type UiModule, type UiNode } from "./ui.ts";
 export { contains, readConfig, relativePath };
 export * from "./ui.ts";
@@ -535,11 +536,13 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
       }
       // KILN-32: свои хуки и значения уровня модуля — до разбора модулей: им нужен весь проект.
       const hooks = findHooks(checker, new Map(compiledFiles.map(file => [file, applicationFiles.get(file)!])), typeFiles);
-      for (const problem of hooks.problems) {
+      const reactive = findUntrackedReads(checker, new Map(compiledFiles.map(file => [file, applicationFiles.get(file)!])),
+        typeFiles, hooks).map(problem => ({ ...problem, code: "KLOG0027" as const }));
+      for (const problem of [...hooks.problems.map(problem => ({ ...problem, code: "KLOG0026" as const })), ...reactive]) {
         const source = applicationFiles.get(problem.file)!;
         const where = { file: fileName(problem.file), start: problem.node.getStart(source), end: problem.node.getEnd() };
         const { line, character } = source.getLineAndCharacterOfPosition(where.start);
-        diagnostics.push({ code: "KLOG0026", level: "error", file: where.file, line: line + 1, column: character + 1,
+        diagnostics.push({ code: problem.code, level: "error", file: where.file, line: line + 1, column: character + 1,
           message: problem.message, span: where });
       }
       for (const file of compiledFiles) {

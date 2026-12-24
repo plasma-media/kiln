@@ -7,8 +7,9 @@ The API follows Solid 2.0. Exports: `createSignal`, `createMemo`, `createEffect`
 A component, a slot and a custom hook run once per instance; only markup and functions stay live. On Android the compiler remembers setup values to keep this rule.
 
 - Live: expressions inside markup, `createMemo`, functions (`const label = () => props.id`).
-- Not live: `const x = props.id` in the body, hook arguments (also the `queryKey` of `useQuery`), a ternary as the root of the component.
-- To change them, remount: `<Show keyed>` or a keyed `For`.
+- Not live: a read in the body (`const x = count()`, `const { id } = props`), hook arguments, a ternary or a value returned as the root. A build error `KLOG0027`, also through your functions and hooks.
+- Deliberate one-time value: `untrack(() => …)`. Allowed without it: `createSignal(props.x)` and props named `initial*`, `default*`, `static*`.
+- Hook arguments (the `queryKey` of `useQuery`) may read props and route parameters, not signals. To change them, remount: `<Show keyed>` or a keyed `For`.
 
 ```tsx
 import { createMemo, createSignal } from "@plasma-media/kiln";

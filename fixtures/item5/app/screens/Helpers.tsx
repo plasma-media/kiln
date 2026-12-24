@@ -10,6 +10,6 @@ export function doubleValue(value: number): number {
 }
 
 export function HelpersPanel(props: { value: number }) {
-  const score = computeScore(props.value);
-  return <span>{String(score)}</span>;
+  const score = () => computeScore(props.value);
+  return <span>{String(score())}</span>;
 }

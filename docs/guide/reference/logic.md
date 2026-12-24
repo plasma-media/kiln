@@ -77,4 +77,5 @@ Write `"Items: " + String(count)`.
 | `KLOG0024` | Function {name} returns JSX but has a lowercase name: it is not a component. Make it a component — use an uppercase first letter. | name the component with a capital letter |
 | `KLOG0025` | Property {name} takes markup, and a component receives markup only as children. Pass it as children, or choose it at the call site with Show or Switch. | pass markup as `children` |
 | `KLOG0026` | {what} can not be called {place} | call hooks at the top of the component body; see state |
+| `KLOG0027` | {what} is read once here: {place} runs its body one time, so the value never updates (Solid warns STRICT_READ_UNTRACKED). Hint: read it in markup, wrap it in createMemo(() => …) or a function; for a deliberate one-time value write untrack(() => …). | read in markup or `createMemo`; `untrack` for a one-time value; see state |
 <!-- /gen -->

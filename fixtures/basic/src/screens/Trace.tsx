@@ -11,7 +11,7 @@ interface TraceProps {
 export function Trace(props: TraceProps) {
   const merged = merge({ label: "" }, props);
   const branchProps = omit(merged, "label");
-  const log = props.record;
+  const log = untrack(() => props.record);
   const [value, setValue] = createSignal<number>(0);
   const [effect, setEffect] = createSignal<number>(0);
   const [branch, setBranch] = createSignal<number>(0);
@@ -54,14 +54,14 @@ export function Trace(props: TraceProps) {
 }
 
 export function TraceBranch(props: { record: TraceProps["record"]; value: number }) {
-  const log = props.record;
-  const value = props.value;
+  const log = untrack(() => props.record);
+  const value = untrack(() => props.value);
   onCleanup(() => log("branch", value));
   return <span>{props.value}</span>;
 }
 
 function TraceRow(props: { keyValue: number; record: TraceProps["record"] }) {
-  const log = props.record;
+  const log = untrack(() => props.record);
   const [clicks, setClicks] = createSignal<number>(0);
   return <button id={String(props.keyValue)} class={styles.row} onClick={() => {
     setClicks(value => value + 1);

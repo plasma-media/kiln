@@ -37,6 +37,7 @@ export type LogicDiagnosticCode =
   | "KLOG0024"
   | "KLOG0025"
   | "KLOG0026"
+  | "KLOG0027"
   | "KFR0006";
 
 export interface LogicDiagnostic {

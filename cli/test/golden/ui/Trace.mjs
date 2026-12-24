@@ -15,7 +15,7 @@ const styles = { "row": "kiln_c_4c8b92c3ea8c6376d3c3ff94" };
 export function Trace(props            ) {
 	const merged = merge({ label: "" }, props);
 	const branchProps = omit(merged, "label");
-	const log = props.record;
+	const log = untrack(() => props.record);
 	const [value, setValue] = createSignal        (0);
 	const [effect, setEffect] = createSignal        (0);
 	const [branch, setBranch] = createSignal        (0);
@@ -128,8 +128,8 @@ export function TraceBranch(props
 
 
  ) {
-	const log = props.record;
-	const value = props.value;
+	const log = untrack(() => props.record);
+	const value = untrack(() => props.value);
 	onCleanup(() => log("branch", value));
 	var _el$ = _tmpl$();
 	_$insert(_el$, () => {
@@ -141,7 +141,7 @@ function TraceRow(props
 
 
  ) {
-	const log = props.record;
+	const log = untrack(() => props.record);
 	const [clicks, setClicks] = createSignal        (0);
 	return _$createComponent(__kilnButton, {
 		get id() {

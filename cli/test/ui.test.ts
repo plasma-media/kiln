@@ -101,9 +101,9 @@ test("KILN-08a-R1 regressions: F2 conditional onCleanup, F4 multiline span, F5 n
 
   // F2: conditional onCleanup in component body wraps setup with kilnUiOwner().withActive.
   writeFileSync(source, [
-    'import { onCleanup } from "@plasma-media/kiln";',
+    'import { onCleanup, untrack } from "@plasma-media/kiln";',
     'export function Home(props: { active: boolean }) {',
-    '  if (props.active) { onCleanup(() => {}); }',
+    '  if (untrack(() => props.active)) { onCleanup(() => {}); }',
     '  return <div />;',
     '}',
   ].join("\n"));
