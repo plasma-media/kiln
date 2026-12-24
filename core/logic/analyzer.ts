@@ -2951,7 +2951,11 @@ function analyzeSingleModule(
     const type: LogicType = {
       kind: "function",
       typeParams: [],
-      params: params.map(p => ({ name: p.name, type: p.type, optional: p.optional })),
+      // As in a function type: a parameter which may be left out is passed `null` by a native target.
+      params: params.map(p => {
+        const optional = p.optional || p.defaultValue !== undefined;
+        return { name: p.name, type: optional && p.type.kind !== "nullable" ? { kind: "nullable" as const, inner: p.type } : p.type, optional };
+      }),
       returnType,
       async: isAsync,
     };
@@ -2972,6 +2976,7 @@ function analyzeSingleModule(
       mutable: false,
       type,
       ...(generic.length ? { generic } : {}),
+      ...(ast.isFunctionDeclaration(node) ? { declared: true as const } : {}),
       init: { kind: "arrowFn", params, returnType, effects, scopeId, body: { kind: "block", statements: body }, type, span: spanOf(declaration) },
       span: spanOf(declaration),
     };

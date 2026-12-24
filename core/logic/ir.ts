@@ -260,6 +260,8 @@ export type LogicStmt =
       span: Span;
       /** KILN-35: `const f = <T>…` или вложенная `function f<T>`: у нативной цели это `fun`, а не значение. */
       generic?: TypeParam[];
+      /** KILN-35: написана как вложенная `function`: в JS такое имя поднимается к началу блока. */
+      declared?: true;
       /** KILN-33: объявлено выше как `declare`, здесь только присваивание. */
       assign?: true;
     }

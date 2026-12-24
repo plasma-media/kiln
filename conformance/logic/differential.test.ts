@@ -1,5 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { stripTypeScriptTypes } from "node:module";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { SourceMap } from "node:module";
@@ -115,6 +116,12 @@ describe("logic compiler differential suite", () => {
           if (fx.console) actual += `|out:${printed.out}|err:${printed.err}`;
           nodeResults[fx.id] = actual;
           assert.equal(actual, fx.expected, `Node fixture ${fx.id} mismatch`);
+          // Order of names: the source itself, as JavaScript runs it, says the same.
+          if (fx.id.startsWith("35_order_")) {
+            const code = stripTypeScriptTypes(fx.source);
+            const source = await import(`data:text/javascript,${encodeURIComponent(code)}`) as { run(): string | Promise<string> };
+            assert.equal(await source.run(), fx.expected, `Source fixture ${fx.id} mismatch`);
+          }
         }
       } finally {
         unregister();

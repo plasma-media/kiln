@@ -2,7 +2,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serialize } from "@plasma-media/kiln-core/ir";
-import { analyzeLogicSources } from "@plasma-media/kiln-core/logic";
+import { analyzeLogicSources, declareForward } from "@plasma-media/kiln-core/logic";
 import { emitJsModule } from "@plasma-media/kiln-target-web/emit/logic";
 import { emitKotlinModule, emitShapes, SHAPES_PACKAGE } from "@plasma-media/kiln-target-compose/emit/logic";
 import { POSITIVE_FIXTURES } from "./fixtures-positive.ts";
@@ -58,7 +58,8 @@ export function generateDifferentialArtifacts(options: { jsOut?: string; ktOut: 
 
   for (const mod of result.ir.modules) {
     const id = mod.file.replace(/\.ts$/, "");
-    const kt = emitKotlinModule(mod, { basePackage: "app.kiln.logic.diff" });
+    // The same step as in the Compose build: names used above their place are declared ahead.
+    const kt = emitKotlinModule(declareForward(mod, mod), { basePackage: "app.kiln.logic.diff" });
     const ktDir = join(options.ktOut, ...kt.packageName.split("."));
     mkdirSync(ktDir, { recursive: true });
     writeFileSync(join(ktDir, kt.fileName), kt.code, "utf8");
