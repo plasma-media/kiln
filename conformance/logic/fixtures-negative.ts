@@ -199,4 +199,11 @@ export const NEGATIVE_FIXTURES: NegativeFixture[] = [
   // KILN-34/r2-3: a class is not a subtype of the constraint of a type parameter by its fields.
   { id: "34_bound_fields", source: `type Movie = { id: string; year: number };\nfunction key<T extends { id: string }>(x: T): string { return x.id; }\nexport function f(m: Movie) {\n  return key(m);\n}`, code: "KLOG0014", line: 4, column: 10, only: true },
   { id: "34_bound_array", source: `interface Item { id: string }\ntype Movie = { id: string; year: number };\nfunction ids<T extends Item>(xs: T[]): string[] { return xs.map(x => x.id); }\nexport function f(m: Movie) {\n  return ids([m]);\n}`, code: "KLOG0014", line: 5, column: 10, only: true },
+  // KILN-34/3: objects with different field names are different classes, whatever TypeScript allows.
+  { id: "34_shape_extra_return", source: `const make = () => ({ a: 1, b: 2 });\nexport function f(): { a: number } { const v = make(); return v; }`, code: "KLOG0014", line: 2, column: 63, only: true },
+  { id: "34_shape_extra_argument", source: `function h(v: { a: number }) { return v.a; }\nexport function f(v: { a: number; b: number }) {\n  return h(v);\n}`, code: "KLOG0014", line: 3, column: 12, only: true },
+  { id: "34_shape_missing_field", source: `function h(v: { a: string; b?: string }) { return v.a; }\nexport function f(v: { a: string }) {\n  return h(v);\n}`, code: "KLOG0014", line: 3, column: 12, only: true },
+  { id: "34_shape_extra_literal", source: `export function f(ids: string[]): { id: string }[] {\n  const xs = ids.map(id => ({ id, n: 1 }));\n  return xs;\n}`, code: "KLOG0014", line: 3, column: 10, only: true },
+  { id: "34_shape_to_declared", source: `interface N { a: number }\nfunction h(v: N) { return v.a; }\nexport function f(v: { a: number }) {\n  return h(v);\n}`, code: "KLOG0014", line: 4, column: 12, only: true },
+  { id: "34_shape_from_declared", source: `interface N { a: number }\nfunction h(v: { a: number }) { return v.a; }\nexport function f(v: N) {\n  return h(v);\n}`, code: "KLOG0014", line: 4, column: 12, only: true },
 ];

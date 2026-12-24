@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { serialize } from "@plasma-media/kiln-core/ir";
 import { analyzeLogicSources } from "@plasma-media/kiln-core/logic";
 import { emitJsModule } from "@plasma-media/kiln-target-web/emit/logic";
-import { emitKotlinModule } from "@plasma-media/kiln-target-compose/emit/logic";
+import { emitKotlinModule, emitShapes, SHAPES_PACKAGE } from "@plasma-media/kiln-target-compose/emit/logic";
 import { POSITIVE_FIXTURES } from "./fixtures-positive.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -53,6 +53,7 @@ export function generateDifferentialArtifacts(options: { jsOut?: string; ktOut: 
 
   const ktMaps: Record<string, string> = {};
   const runnerImports: string[] = [];
+  const kotlin: string[] = [];
   const runnerEntries: string[] = [];
 
   for (const mod of result.ir.modules) {
@@ -64,6 +65,7 @@ export function generateDifferentialArtifacts(options: { jsOut?: string; ktOut: 
     const mapJson = serialize(kt.sourceMap);
     writeFileSync(join(ktDir, `${kt.fileName}.map.json`), mapJson, "utf8");
     ktMaps[kt.fileName] = mapJson;
+    kotlin.push(kt.code);
 
     if (options.jsOut) {
       const js = emitJsModule(mod, {
@@ -82,6 +84,13 @@ export function generateDifferentialArtifacts(options: { jsOut?: string; ktOut: 
         `        FixtureEntry(${JSON.stringify(id)}, ${JSON.stringify(fx.expected)}) { baseUrl -> ${fx.console ? "captured { " : ""}run_${id}(${fx.http ? "baseUrl" : ""})${fx.console ? " }" : ""} }`,
       );
     }
+  }
+
+  const shapes = emitShapes(result.ir.modules, kotlin);
+  if (shapes) {
+    const dir = join(options.ktOut, ...SHAPES_PACKAGE.split("."));
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "Shapes.kt"), shapes, "utf8");
   }
 
   const runnerKt = [

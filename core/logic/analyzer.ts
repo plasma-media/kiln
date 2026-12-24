@@ -401,7 +401,7 @@ function analyzeSingleModule(
   function reportMismatches(): void {
     for (const { node, from, to } of flows.mismatches) {
       if (node.getSourceFile().fileName !== source.fileName) continue;
-      report("KLOG0014", node, `Construct ${from} used as ${to} is not supported: on Android they are two classes. Hint: build ${to} field by field, e.g. { id: value.id }.`);
+      report("KLOG0014", node, `Construct ${from} used as ${to} is not supported: on Android they are two classes. Hint: build ${to} field by field, e.g. { id: value.id }${to.startsWith("{") || from.startsWith("{") || from.includes("without a name") ? ", or declare one type and use it on both sides" : ""}.`);
     }
   }
 

@@ -499,7 +499,8 @@ export function emitKotlinModule(
         return t.name;
       case "record":
         return t.typeArgs.length > 0
-          ? `${ktIdent(t.name)}<${t.typeArgs.map(a => emitType(a)).join(", ")}>`
+          // A shape class is covariant: `Nothing?` of a `null` field fits whatever the other place holds there.
+          ? `${ktIdent(t.name)}<${t.typeArgs.map(a => a.kind === "null" && t.id.startsWith("Shape_") ? "Nothing?" : emitType(a)).join(", ")}>`
           : ktIdent(t.name);
       case "union":
         return t.typeArgs.length > 0

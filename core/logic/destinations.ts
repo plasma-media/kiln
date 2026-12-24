@@ -78,6 +78,20 @@ function collect(program: Program, checker: Checker): Destinations {
     .filter(p => !(p.flags & SymbolFlags.Optional && checker.getTypeOfSymbolAtLocation(p, node).flags & TypeFlags.Undefined))
     .map(p => [p.name, { symbol: p, type: () => checker.getTypeOfSymbolAtLocation(p, node) }]));
 
+  /**
+   * The property names of an object type without a declared name, which make its class (KILN-34);
+   * nothing for declared types, arrays, functions, dictionaries and objects of libraries.
+   */
+  function shapeOf(type: TsType, node: ast.Node): string[] | undefined {
+    if (!(type.flags & TypeFlags.Object) || declaredOf(type)?.inline === false) return;
+    const declared = declarationOf(type.getSymbol());
+    if (declared && !ast.isObjectLiteralExpression(declared) && !ast.isTypeLiteralNode(declared) && !ast.isMappedTypeNode(declared)) return;
+    if (checker.getSignaturesOfType(type, 0).length || checker.getSignaturesOfType(type, 1).length) return;
+    if (checker.getIndexInfosOfType(type).length) return;
+    const names = [...propertiesOf(type, node).keys()];
+    return names.length ? names : undefined;
+  }
+
   /** The member of a union which an object with these properties is: the one its tag names. */
   function variantFor(source: TsType, candidates: TsType[], node: ast.Node): TsType | undefined {
     if (candidates.length === 1) return candidates[0];
@@ -120,16 +134,45 @@ function collect(program: Program, checker: Checker): Destinations {
     if (!goal || goal === source) return;
     const literal = literalOf(source);
     const to = declaredOf(goal);
-    if (literal && to && !to.inline) {
-      const theirs = propertiesOf(goal, node);
-      // A property the target lacks would be lost: the literal keeps its own class.
-      if ([...propertiesOf(source, node).keys()].every(name => theirs.has(name))) choose(literal, goal, node);
-      else mismatches.push({ node, from: "an object with more fields", to: to.name });
-    } else if (!literal && to) {
+    if (to && !to.inline) {
+      if (literal) {
+        const theirs = propertiesOf(goal, node);
+        // A property the target lacks would be lost: the literal keeps its own class.
+        if ([...propertiesOf(source, node).keys()].every(name => theirs.has(name))) choose(literal, goal, node);
+        else mismatches.push({ node, from: "an object with more fields", to: to.name });
+      } else {
+        const from = declaredOf(source);
+        const other = from && !from.inline ? from.symbol?.id !== to.symbol?.id && from.name
+          : shapeOf(source, node) && "an object type without a name";
+        if (other) {
+          mismatches.push({ node, from: other, to: to.name });
+          return;
+        }
+      }
+    } else {
+      // A target without a name: its class is the set of its field names, and a literal is built with them.
+      const theirs = shapeOf(goal, node);
       const from = declaredOf(source);
-      if (from && !from.inline && from.symbol?.id !== to.symbol?.id) {
-        mismatches.push({ node, from: from.name, to: to.name });
-        return;
+      if (theirs && from && !from.inline) {
+        // A declared class is not the class of the shape, even with the same fields.
+        if (source.flags & TypeFlags.Object && !checker.getSignaturesOfType(source, 0).length &&
+          !checker.getIndexInfosOfType(source).length && checker.getPropertiesOfType(source).length) {
+          mismatches.push({ node, from: from.name, to: describe(theirs) });
+          return;
+        }
+      } else if (theirs) {
+        const mine = shapeOf(source, node);
+        if (mine) {
+          const same = mine.length === theirs.length && mine.every(name => theirs.includes(name));
+          const properties = propertiesOf(goal, node);
+          const fits = mine.every(name => theirs.includes(name)) &&
+            theirs.every(name => mine.includes(name) || properties.get(name)!.symbol.flags & SymbolFlags.Optional);
+          if (!same && literal && fits) choose(literal, goal, node);
+          else if (!same) {
+            mismatches.push({ node, from: describe(mine), to: describe(theirs) });
+            return;
+          }
+        }
       }
     }
     structure(source, goal, node);
@@ -169,12 +212,18 @@ function collect(program: Program, checker: Checker): Destinations {
     }
   }
 
+  const describe = (names: string[]) => `{ ${[...names].sort().join(", ")} }`;
+  const sameShape = (a: TsType, b: TsType, node: ast.Node) => {
+    const [mine, theirs] = [shapeOf(a, node), shapeOf(b, node)];
+    return Boolean(mine && theirs && describe(mine) === describe(theirs));
+  };
+
   function choose(literal: ast.Node, type: TsType, node: ast.Node): void {
     const key = keyOf(literal);
     const before = chosen.get(key);
     const symbol = (t: TsType) => (t.getAliasSymbol() ?? t.getSymbol())?.id;
     if (!before) chosen.set(key, type);
-    else if (symbol(before) !== symbol(type)) {
+    else if (symbol(before) !== symbol(type) && !sameShape(before, type, node)) {
       mismatches.push({ node, from: declaredOf(before)?.name ?? "one type", to: declaredOf(type)?.name ?? "another" });
     }
   }
@@ -201,7 +250,9 @@ function collect(program: Program, checker: Checker): Destinations {
 
   function walk(node: ast.Node): void {
     if (ast.isTypeNode(node)) return;
-    if (node.parent && handsOver(node)) {
+    // `const { n } = row`: the pattern only reads, the type TypeScript infers from it is not a target.
+    const pattern = node.parent && ast.isVariableDeclaration(node.parent) && !node.parent.type && !ast.isIdentifier(node.parent.name);
+    if (node.parent && !pattern && handsOver(node)) {
       const contextual = checker.getContextualType(node);
       const expected = contextual && valueExpected(checker, contextual, node);
       if (expected && !(expected.flags & (TypeFlags.Any | TypeFlags.Unknown | TypeFlags.TypeParameter))) {

@@ -103,7 +103,7 @@ const good: [name: string, body: string][] = [
   ["a callback call", `  props.on();\n  return <div />;`],
   ["a call of a function prop which takes a parameter", `  const x = props.fmt();\n  return <span>{x}</span>;`],
   ["a plain context", `  const theme = useContext(Theme);\n  return <span>{theme()}</span>;`],
-  ["query options from props and the route", `  const params = useRouteParams();\n  const query = useQuery({ queryKey: ["a", props.id, params().id ?? ""], enabled: props.id !== "", queryFn: async () => title(props) });\n  return <span>{query().status}</span>;`],
+  ["query options from props and the route", `  const params = useRouteParams();\n  const query = useQuery({ queryKey: ["a", props.id, params().id ?? ""], enabled: props.id !== "", queryFn: async () => title({ id: props.id }) });\n  return <span>{query().status}</span>;`],
   ["a function given to a hook", `  return <span>{String(counter.count())}</span>;`],
   ["children as the root", `  return <>{count()}</>;`],
 ];
