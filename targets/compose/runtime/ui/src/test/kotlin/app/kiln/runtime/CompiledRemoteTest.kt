@@ -27,6 +27,7 @@ import kiln.generated.remote.m_screens.m_Example_2e_tsx.Card
 import kiln.generated.remote.m_screens.m_Example_2e_tsx.Row
 import kiln.generated.remote.m_screens.m_Example_2e_tsx.Screen_Example
 import org.json.JSONObject
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
@@ -50,6 +51,12 @@ class CompiledRemoteTest {
 
     @Before fun start() {
         compose.setContent { screen() }
+    }
+
+    /** A text field left focused stays with the input method, which outlives the test in this process. */
+    @After fun leave() {
+        screen = {}
+        settle()
     }
 
     private fun settle() {
