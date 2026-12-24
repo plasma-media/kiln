@@ -2541,8 +2541,9 @@ export function emitComposeUi(
           } else if (expr.type.kind === "function" && expr.type.async) {
             const cb = next("__kiln_async_");
             const fnExpr = writer.expression(expr);
-            const handler = expr.kind === "arrowFn" ? fnExpr : `{ signal -> ${fnExpr}(${expr.type.params.length ? "signal" : ""}) }`;
-            const body = expr.type.params.length ? handler : `{ _ -> val invoke: suspend () -> Unit = ${handler}; invoke() }`;
+            const takesSignal = expr.type.params.length > 0;
+            const body = expr.kind !== "arrowFn" ? (takesSignal ? `{ signal -> ${fnExpr}(signal) }` : `{ _ -> ${fnExpr}() }`)
+              : takesSignal ? fnExpr : `{ _ -> val invoke: suspend () -> Unit = ${fnExpr}; invoke() }`;
             line(indent, `val ${cb} = kilnUiAsyncHandler(${body})`, expr.span);
             onClickExpr = cb;
           } else {

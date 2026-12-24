@@ -621,6 +621,38 @@ export function lowerUi(
     return found;
   }
 
+  /** Ждёт промис только `onClick` у `<button>`; в остальных синхронных местах приложение не соберётся. */
+  function checkSynchronousSlot(node: ast.Expression): void {
+    const literal = ast.isArrowFunction(node) || ast.isFunctionExpression(node);
+    if (!literal && !ast.isIdentifier(node) && !ast.isPropertyAccessExpression(node)) return;
+    if (!ast.isJsxExpression(node.parent) || !ast.isJsxAttribute(node.parent.parent)) return;
+    const attribute = node.parent.parent;
+    const name = original(attribute.name);
+    const element = attribute.parent.parent as ast.JsxOpeningElement;
+    if (asyncAttrNames.has(name) || name === "onClick" && element.tagName.getText() === "button") return;
+    const isAsync = literal ? node.modifiers?.some(m => m.kind === ast.SyntaxKind.AsyncKeyword)
+      : checker.getTypeAtLocation(node).getCallSignatures().some(signature => isPromiseLikeType(checker.getReturnTypeOfSignature(signature)));
+    if (!isAsync) return;
+    const slot = checker.getContextualType(node);
+    const returns = slot && checker.getNonNullableType(slot).getCallSignatures()[0];
+    if (!returns || isPromiseLikeType(checker.getReturnTypeOfSignature(returns))) return;
+    report("KLOG0022", node, `Async function in ${name} is not supported: this handler is synchronous. Only <button onClick> awaits it; a component prop that receives it must return Promise<void>.`);
+  }
+
+  /** Типы данных `useQuery({…})`: написанные или выведенные; без них у данных не было бы типа. */
+  function queryTypes(node: ast.CallExpression, lowering: LogicLowering): LogicType[] {
+    const written = node.typeArguments;
+    const types = written?.length
+      ? written.map(item => lowering.typeFor(checker.getTypeFromTypeNode(item), item))
+      : checker.getTypeArgumentsForResolvedSignature(checker.getResolvedSignature(node)).map(item => {
+        if (!(item.flags & (TypeFlags.Unknown | TypeFlags.Any | TypeFlags.Never))) return lowering.typeFor(item, node);
+        report("KLOG0014", node, `The data type of ${node.expression.getText()} cannot be inferred. ` +
+          "Hint: write the type arguments, as in useQuery<Movie[]>({…}) or useInfiniteQuery<Page, number>({…}).");
+        return unknown;
+      });
+    return types;
+  }
+
   const lowerViews = (lowering: LogicLowering) => {
     for (const { name, exported, exportName, declaration } of declarations) lowering.scope(() => {
       componentDepth++;
@@ -699,6 +731,7 @@ export function lowerUi(
         if (offender) report("KLOG0022", offender, `Async call in ${original(attr.name)} is not supported; use setTimeout or an async onClick handler.`);
       }
     }
+    checkSynchronousSlot(node);
     // KILN-15-R1 P2-4: `onFocus={ref}` — ссылка на async-функцию (пропуск).
     if (ast.isIdentifier(node) && ast.isJsxExpression(node.parent) && ast.isJsxAttribute(node.parent.parent)) {
       const attr = node.parent.parent;
@@ -811,7 +844,7 @@ export function lowerUi(
                 span: span(fields.get("queryKey")!),
               }
             : getField("queryKey");
-          const tArg: LogicType = node.typeArguments?.[0] ? lowering.typeFor(checker.getTypeFromTypeNode(node.typeArguments[0]), node.typeArguments[0]) : unknown;
+          const [tArg] = queryTypes(node, lowering);
           const retType: LogicType = {
             kind: "function", typeParams: [], params: [], async: false,
             returnType: { kind: "record", id: "KilnUiQueryResult", name: "KilnUiQueryResult", typeArgs: [tArg], fields: [] },
@@ -842,8 +875,7 @@ export function lowerUi(
                 span: span(fields.get("queryKey")!),
               }
             : getField("queryKey");
-          const tArg: LogicType = node.typeArguments?.[0] ? lowering.typeFor(checker.getTypeFromTypeNode(node.typeArguments[0]), node.typeArguments[0]) : unknown;
-          const pArg: LogicType = node.typeArguments?.[1] ? lowering.typeFor(checker.getTypeFromTypeNode(node.typeArguments[1]), node.typeArguments[1]) : unknown;
+          const [tArg, pArg] = queryTypes(node, lowering);
           const retType: LogicType = {
             kind: "function", typeParams: [], params: [], async: false,
             returnType: { kind: "record", id: "KilnUiInfiniteQueryResult", name: "KilnUiInfiniteQueryResult", typeArgs: [tArg, pArg], fields: [] },

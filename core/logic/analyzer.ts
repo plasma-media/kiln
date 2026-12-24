@@ -1316,6 +1316,14 @@ function analyzeSingleModule(
     return decl.getSourceFile().fileName === absoluteFile;
   }
 
+  /** Где объявлен тип другого файла проекта: цель импортирует его явно. */
+  const typeOrigins = new Map<string, string>();
+  function noteOrigin(name: string, tsType: TsType): void {
+    const declared = (tsType.getAliasSymbol() ?? tsType.getSymbol())?.declarations[0]?.resolve()?.getSourceFile().fileName;
+    if (!declared || declared === absoluteFile || /\.d(?:\.[\w-]+)?\.[cm]?ts$/.test(declared) || declared.includes("/node_modules/")) return;
+    typeOrigins.set(name, fileNameForPath(declared));
+  }
+
   /** Ожидаемый тип выражения; в async-функции это `T | PromiseLike<T>`, а значение — `T`. */
   function contextualType(node: ast.Expression): TsType | undefined {
     const expected = checker.getContextualType(node);
@@ -1390,6 +1398,7 @@ function analyzeSingleModule(
       };
       recordById.set(id, decl);
       if (!isExternal) records.push(decl);
+      else if (!extra?.unionId) noteOrigin(decl.name, tsType);
       return decl;
     }
 
@@ -1859,6 +1868,7 @@ function analyzeSingleModule(
             };
             unionById.set(unionId, decl);
             if (!isExternalUnion) unions.push(decl);
+            else for (const name of [unionName, ...variants.map(v => v.recordName)]) noteOrigin(name, unionTs);
           }
           const aliasArgs = unionTs.getAliasTypeArguments().map(a => resolveType(a, node, visiting));
           const uType: LogicType = {
@@ -2341,7 +2351,14 @@ function analyzeSingleModule(
       if (inFinallyDepth > 0) {
         report("KLOG0017", stmt, "Return inside finally is not supported.");
       }
-      const value = stmt.expression ? lowerExpr(stmt.expression) : undefined;
+      let value = stmt.expression ? lowerExpr(stmt.expression) : undefined;
+      // JS возвращает из async-функции значение промиса, а не сам промис.
+      if (value?.type.kind === "promise" && returnsFromAsync(stmt)) {
+        if (value.kind !== "await" && insideTry(stmt)) {
+          report("KLOG0017", stmt, "Returning a promise inside try is not supported; write return await.");
+        }
+        value = settled(value);
+      }
       return { kind: "return", ...(value ? { value } : {}), span: spanOf(stmt) };
     }
 
@@ -2714,10 +2731,10 @@ function analyzeSingleModule(
       if (!stmt.name || !stmt.body) return null;
       const fnScope = pushScope("function");
       const { params, preamble } = lowerParams(stmt.parameters);
-      const isAsync = Boolean(stmt.modifiers?.some(m => m.kind === ast.SyntaxKind.AsyncKeyword));
       const sig = checker.getSignaturesOfType(checker.getTypeAtLocation(stmt), 0)[0];
       const retTs = sig ? checker.getReturnTypeOfSignature(sig) : checker.getVoidType();
       const rawRet = resolveType(retTs, stmt);
+      const isAsync = promises(stmt, rawRet);
       const returnType = isAsync && rawRet.kind === "promise" ? rawRet.value : rawRet;
       const hasAbortParam = isAsync && params.some(p => unwrapNullable(p.type).kind === "abortSignal");
       if (hasAbortParam) abortScopeDepth++;
@@ -2833,7 +2850,6 @@ function analyzeSingleModule(
         return;
       }
       const isExported = Boolean(stmt.modifiers?.some(m => m.kind === ast.SyntaxKind.ExportKeyword));
-      const isAsync = Boolean(stmt.modifiers?.some(m => m.kind === ast.SyntaxKind.AsyncKeyword));
       const typeParams = lowerTypeParams(stmt.typeParameters);
       checkTypeNode(stmt.type);
       const fnScope = pushScope("function");
@@ -2841,6 +2857,7 @@ function analyzeSingleModule(
       const sig = checker.getSignaturesOfType(checker.getTypeAtLocation(stmt), 0)[0];
       const retTs = sig ? checker.getReturnTypeOfSignature(sig) : checker.getVoidType();
       const rawRet = resolveType(retTs, stmt);
+      const isAsync = promises(stmt, rawRet);
       const returnType = isAsync && rawRet.kind === "promise" ? rawRet.value : rawRet;
       const hasAbortParam = isAsync && params.some(p => unwrapNullable(p.type).kind === "abortSignal");
       if (hasAbortParam) abortScopeDepth++;
@@ -4518,7 +4535,10 @@ function analyzeSingleModule(
       const sig = fnTsType.getCallSignatures()[0];
       const retTs = sig ? checker.getReturnTypeOfSignature(sig) : checker.getVoidType();
       const rawRet = resolveType(retTs, expr);
-      const isAsync = explicitAsync || (queryCallback && rawRet.kind === "promise" && !ast.isBlock(expr.body));
+      // Колбэк запроса и именованная стрелка с промисом ждут его и без `async`.
+      const named = ast.isVariableDeclaration(expr.parent) ||
+        ast.isPropertyAssignment(expr.parent) && expr.parent.name.getText(source) === "queryFn";
+      const isAsync = queryCallback || named ? promises(expr, rawRet) : explicitAsync;
       const returnType = isAsync && rawRet.kind === "promise" ? rawRet.value : rawRet;
 
       const hasAbortParam = isAsync && params.some(p => unwrapNullable(p.type).kind === "abortSignal");
@@ -4530,9 +4550,7 @@ function analyzeSingleModule(
         body = { kind: "block", statements: bodyStmts };
       } else {
         const lowered = lowerExpr(expr.body);
-        const bodyExpr: LogicExpr = queryCallback && isAsync && lowered.type.kind === "promise"
-          ? { kind: "await", expr: lowered, type: lowered.type.value, span: lowered.span }
-          : lowered;
+        const bodyExpr = isAsync ? settled(lowered) : lowered;
         if (preamble.length > 0) {
           bodyStmts = [...preamble, { kind: "return", value: bodyExpr, span: bodyExpr.span }];
           body = { kind: "block", statements: bodyStmts };
@@ -4556,6 +4574,34 @@ function analyzeSingleModule(
 
     report("KLOG0014", expr, `Construct ${ast.SyntaxKind[expr.kind]} is not supported in the Kiln logic profile.`);
     return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+  }
+
+  /** Колбэки запроса без `async`, которые всё равно ждут свой промис. */
+  const implicitAsync = new Set<ast.Node>();
+  /** `async` или функция, отдающая промис: обе приостанавливаемые и сразу дают значение. */
+  function promises(node: ast.ArrowFunction | ast.FunctionExpression | ast.FunctionDeclaration, result: LogicType): boolean {
+    if (node.modifiers?.some(m => m.kind === ast.SyntaxKind.AsyncKeyword)) return true;
+    if (result.kind !== "promise") return false;
+    implicitAsync.add(node);
+    return true;
+  }
+  function settled(value: LogicExpr): LogicExpr {
+    return value.type.kind === "promise" ? { kind: "await", expr: value, type: value.type.value, span: value.span } : value;
+  }
+  function returnsFromAsync(node: ast.Node): boolean {
+    for (let owner = node.parent; owner; owner = owner.parent) {
+      if (ast.isArrowFunction(owner) || ast.isFunctionExpression(owner) || ast.isFunctionDeclaration(owner)) {
+        return implicitAsync.has(owner) || Boolean(owner.modifiers?.some(m => m.kind === ast.SyntaxKind.AsyncKeyword));
+      }
+      if (ast.isMethodDeclaration(owner)) return Boolean(owner.modifiers?.some(m => m.kind === ast.SyntaxKind.AsyncKeyword));
+    }
+    return false;
+  }
+  function insideTry(node: ast.Node): boolean {
+    for (let owner = node.parent; owner && !ast.isArrowFunction(owner) && !ast.isFunctionDeclaration(owner) && !ast.isFunctionExpression(owner); owner = owner.parent) {
+      if (ast.isTryStatement(owner)) return true;
+    }
+    return false;
   }
 
   function computeEffects(isAsync: boolean, params: LogicParam[], stmts: LogicStmt[], expr?: LogicExpr): CallEffects {
@@ -4963,7 +5009,12 @@ function analyzeSingleModule(
 
   function finish(): LogicModule {
     const sourceEdits = file.endsWith(".tsx") && !fragments?.lower ? sourceRewrites(source) : [];
-    return { file, imports, exports, records, unions, vars, functions, scopes, symbols, lineStarts,
+    const ownUnions = new Set(unions.map(u => u.id));
+    const foreignUnions = [...unionById.values()].filter(u => !ownUnions.has(u.id));
+    const foreignIds = new Set(foreignUnions.flatMap(u => u.variants.map(v => v.recordId)));
+    const types = [...typeOrigins].map(([name, origin]) => ({ name, file: origin }));
+    const foreign = { records: [...recordById.values()].filter(r => foreignIds.has(r.id)), unions: foreignUnions, types };
+    return { file, imports, exports, records, unions, ...(foreignUnions.length || types.length ? { foreign } : {}), vars, functions, scopes, symbols, lineStarts,
       ...(sourceEdits.length ? { sourceEdits } : {}) };
   }
 }
