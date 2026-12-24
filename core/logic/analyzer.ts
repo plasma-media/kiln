@@ -395,6 +395,8 @@ function analyzeSingleModule(
   let insideHook = false;
   // KILN-19a: узлы, уже получившие KLOG0023 — для подавления каскада (одна причина, одна ошибка).
   const builtinMissNodes = new Set<ast.Node>();
+  const restErrors = new Map<ast.ParameterDeclaration, LogicDiagnostic>();
+  const excusedRest = new Set<ast.ParameterDeclaration>();
 
   /** KILN-34: values which TypeScript accepts by shape and a native target keeps as two classes. */
   function reportMismatches(): void {
@@ -585,7 +587,7 @@ function analyzeSingleModule(
     if (ast.isArrowFunction(node) || ast.isFunctionExpression(node)) {
       return {
         params: node.parameters.length,
-        rest: node.parameters.some(p => p.dotDotDotToken !== undefined),
+        rest: node.parameters.filter(p => p.dotDotDotToken !== undefined).map(p => excusedRest.add(p)).length > 0,
         async: Boolean(node.modifiers?.some(m => m.kind === ast.SyntaxKind.AsyncKeyword)),
         returns,
       };
@@ -593,7 +595,7 @@ function analyzeSingleModule(
     let rest = false;
     for (const sig of sigs) {
       const decl = sig.declaration?.resolve() as { parameters?: readonly ast.ParameterDeclaration[] } | undefined;
-      if (decl?.parameters?.some(p => p.dotDotDotToken !== undefined)) rest = true;
+      for (const p of decl?.parameters ?? []) if (p.dotDotDotToken !== undefined) { rest = true; excusedRest.add(p); }
     }
     return {
       params: Math.max(0, ...sigs.map(sig => sig.parameters.length)),
@@ -1954,6 +1956,14 @@ function analyzeSingleModule(
   function checkRest(p: ast.ParameterDeclaration): void {
     if (p.dotDotDotToken) {
       report("KLOG0014", p, "Construct rest parameter of a function value is not supported. Hint: take an array parameter, or declare a function at the top of the file.");
+      restErrors.set(p, diagnostics[diagnostics.length - 1]);
+    }
+  }
+
+  /** A callback of a built-in with `...rest` has its own error (KLOG0023): one mistake, one message. */
+  function dropExcusedRestErrors(): void {
+    for (const [param, diagnostic] of restErrors) {
+      if (excusedRest.has(param)) diagnostics.splice(diagnostics.indexOf(diagnostic), 1);
     }
   }
 
@@ -5069,6 +5079,7 @@ function analyzeSingleModule(
   return finish();
 
   function finish(): LogicModule {
+    dropExcusedRestErrors();
     const sourceEdits = file.endsWith(".tsx") && !fragments?.lower ? sourceRewrites(source) : [];
     const ownUnions = new Set(unions.map(u => u.id));
     const foreignUnions = [...unionById.values()].filter(u => !ownUnions.has(u.id));
