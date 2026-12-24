@@ -27,7 +27,7 @@ export function useCounter() {
 const screen = (body: string, top = "") => `import { For, Show, createEffect, createMemo, createSignal, merge, omit, onCleanup, untrack, useContext, useInfiniteQuery, useQuery, useRouteParams, type Accessor } from "@plasma-media/kiln";
 import { Plain, Theme, current, format, title, total, twice, useCounter } from "../state";
 ${top}
-export default function Home(props: { id: string; initialPage: number; on: () => void }) {
+export default function Home(props: { id: string; initialPage: number; on: () => void; fmt: (value?: number) => string }) {
   const [count, setCount] = createSignal(0);
   const counter = useCounter();
 ${body}
@@ -101,6 +101,7 @@ const good: [name: string, body: string][] = [
   ["an initial value", `  const [a] = createSignal(props.id);\n  const [b] = createSignal(count() + 1);\n  return <span>{[a(), String(b())].join(" ")}</span>;`],
   ["an initial prop", `  const page = props.initialPage;\n  return <span>{page}</span>;`],
   ["a callback call", `  props.on();\n  return <div />;`],
+  ["a call of a function prop which takes a parameter", `  const x = props.fmt();\n  return <span>{x}</span>;`],
   ["a plain context", `  const theme = useContext(Theme);\n  return <span>{theme()}</span>;`],
   ["query options from props and the route", `  const params = useRouteParams();\n  const query = useQuery({ queryKey: ["a", props.id, params().id ?? ""], enabled: props.id !== "", queryFn: async () => title(props) });\n  return <span>{query().status}</span>;`],
   ["a function given to a hook", `  return <span>{String(counter.count())}</span>;`],

@@ -107,7 +107,7 @@ export function findUntrackedReads(checker: Checker, files: ReadonlyMap<string, 
   /** Функция без параметров, возвращающая значение. */
   const isGetterType = (type: TsType): boolean => type.getNonNullableType().getCallSignatures().some(signature => {
     const result = checker.getReturnTypeOfSignature(signature);
-    return signature.getParameters.length === 0 && Boolean(result) && !(result!.flags & (TypeFlags.Void | TypeFlags.Undefined)) &&
+    return signature.getParameters().length === 0 && Boolean(result) && !(result!.flags & (TypeFlags.Void | TypeFlags.Undefined)) &&
       !checker.getPropertiesOfType(result!).some(member => member.name === "then");
   });
 
