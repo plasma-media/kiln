@@ -72,6 +72,18 @@ const KILN_QUERY_METHODS = new Set([
   "invalidateQueries", "getQueryData", "setQueryData", "executeMutation", "close",
 ]);
 
+/**
+ * Kiln calls which are not lowered here: hooks are checked by `findHooks` (KLOG0026) and lowered by the parser of the
+ * interface, `setTvMode` has its own message.
+ */
+const KILN_ELSEWHERE = new Set([...[...KILN_REACTIVE].filter(name => name !== "untrack" && name !== "flush"), "setTvMode"]);
+
+const kilnCallError = (name: string): string =>
+  name === "omit" || name === "merge"
+    ? `Construct ${name}() outside the setup of a component is not supported. Hint: build the object with a spread, as in ` +
+      "{ ...defaults, ...value }, and name the fields to keep one by one."
+    : `Construct ${name}() is not supported in this place. Hint: call it in a component.`;
+
 const KILN_BUILTINS: Record<
   string,
   {
@@ -81,6 +93,9 @@ const KILN_BUILTINS: Record<
     cancellable?: boolean;
   }
 > = {
+  untrack: { builtin: "untrack" },
+  flush: { builtin: "flush" },
+  logFrame: { builtin: "logFrame" },
   int: { builtin: "int", canThrow: true },
   intAdd: { builtin: "intAdd", canThrow: true },
   intSub: { builtin: "intSub", canThrow: true },
@@ -4005,6 +4020,16 @@ function analyzeSingleModule(
           isGlobalSymbol(tsSym, "fetch") ||
           tsSym?.declarations.some(d => d.resolve()?.getSourceFile().fileName.endsWith("/kiln-logic.d.ts"))
         );
+        // Nothing below imports a name of the API into the output: what is not a built-in cannot be printed.
+        if (kilnKey && !Object.hasOwn(KILN_BUILTINS, kilnKey) && !KILN_ELSEWHERE.has(kilnKey)) {
+          report("KLOG0014", expr, kilnCallError(kilnKey));
+          return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+        }
+        if (kilnKey === "untrack" && expr.arguments[0] &&
+            checker.getTypeAtLocation(expr.arguments[0]).getCallSignatures()
+              .some(signature => resolveType(checker.getReturnTypeOfSignature(signature), expr).kind === "promise")) {
+          report("KLOG0014", expr, "Construct untrack() of an async callback is not supported. Hint: call untrack() around the reads inside the async function.");
+        }
         if (globalFetch || (kilnKey && Object.hasOwn(KILN_BUILTINS, kilnKey))) {
           const info = KILN_BUILTINS[globalFetch ? "fetch" : kilnKey!];
           if (info.builtin === "fetch") {
@@ -5010,8 +5035,75 @@ function analyzeSingleModule(
     inTopLevelFunction: () => topLevelFnDepth > 0,
   };
 
+  /**
+   * The Kiln API is called by its name where it is written: there is no value to pass on. A reference which is not a
+   * call would be printed as `flush` or `::flush` with nothing to import it from.
+   */
+  function checkKilnReferences(): void {
+    const imported = new Map<string, { symbol: number; name: string }>();
+    const fail = (node: ast.Node, message: string) => report("KLOG0014", node, message);
+    const reference = (node: ast.Node, name: string) =>
+      fail(node, `Construct reference to ${name} without calling it is not supported: the Kiln API is called where it is written. Hint: () => ${name}(…).`);
+    for (const stmt of source.statements) {
+      if (ast.isImportDeclaration(stmt) && ast.isStringLiteral(stmt.moduleSpecifier) && ALLOWED_KILN_IMPORTS.has(stmt.moduleSpecifier.text)) {
+        const clause = stmt.importClause;
+        if (!clause || clause.phaseModifier === ast.SyntaxKind.TypeKeyword) continue;
+        const bindings = clause.namedBindings;
+        if (clause.name || bindings && ast.isNamespaceImport(bindings)) {
+          fail(clause.name ?? (bindings as ast.NamespaceImport).name,
+            'Construct namespace or default import of @plasma-media/kiln is not supported. Hint: import { name } from "@plasma-media/kiln".');
+        }
+        if (bindings && ast.isNamedImports(bindings)) {
+          for (const el of bindings.elements) {
+            const symbol = el.isTypeOnly ? undefined : checker.getSymbolAtLocation(el.name);
+            if (symbol) imported.set(el.name.text, { symbol: symbol.id, name: (el.propertyName ?? el.name).text });
+          }
+        }
+      }
+    }
+    for (const stmt of source.statements) {
+      if (!ast.isExportDeclaration(stmt) || stmt.isTypeOnly) continue;
+      const from = stmt.moduleSpecifier && ast.isStringLiteral(stmt.moduleSpecifier) ? stmt.moduleSpecifier.text : undefined;
+      if (from !== undefined && !ALLOWED_KILN_IMPORTS.has(from)) continue;
+      if (!stmt.exportClause || !ast.isNamedExports(stmt.exportClause)) {
+        if (from !== undefined) fail(stmt, "Construct export * of @plasma-media/kiln is not supported. Hint: import from @plasma-media/kiln where it is used.");
+        continue;
+      }
+      for (const el of stmt.exportClause.elements) {
+        const local = (el.propertyName ?? el.name).text;
+        const name = from !== undefined ? local : imported.get(local)?.name;
+        if (name === undefined || el.isTypeOnly) continue;
+        const target = checker.getSymbolAtLocation(el.propertyName ?? el.name);
+        if (target && unalias(target).flags & SymbolFlags.Value) reference(el.propertyName ?? el.name, name);
+      }
+    }
+    if (imported.size === 0) return;
+    const walk = (node: ast.Node): void => {
+      // Types name the API without calling it; a JSX tag is how a component of the API is used.
+      if (ast.isImportDeclaration(node) || ast.isExportDeclaration(node) || ast.isTypeAliasDeclaration(node) ||
+          ast.isInterfaceDeclaration(node) || ast.isTypeNode(node) && !ast.isExpressionWithTypeArguments(node)) return;
+      if (ast.isJsxOpeningElement(node) || ast.isJsxSelfClosingElement(node)) { node.attributes.forEachChild(walk); return; }
+      if (ast.isJsxClosingElement(node)) return;
+      if (ast.isIdentifier(node)) {
+        const entry = imported.get(node.text);
+        if (!entry) return;
+        const parent = node.parent;
+        const shorthand = ast.isShorthandPropertyAssignment(parent) && parent.name === node;
+        const symbol = shorthand ? checker.getShorthandAssignmentValueSymbol(parent) : checker.getSymbolAtLocation(node);
+        if (symbol?.id !== entry.symbol) return;
+        const called = ast.isCallExpression(parent) && parent.expression === node ||
+          entry.name === "QueryClient" && ast.isNewExpression(parent) && parent.expression === node;
+        if (!called) reference(node, entry.name);
+        return;
+      }
+      node.forEachChild(walk);
+    };
+    source.forEachChild(walk);
+  }
+
   // Module scope
   pushScope("module");
+  checkKilnReferences();
   reportMismatches();
   if (fragments?.lower) {
     // Kiln-импорты объявляем (тип unknown, без resolveType и без диагностики) до понижения

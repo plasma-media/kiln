@@ -942,6 +942,12 @@ export function lowerUi(
         if (name === "useNavigate") {
           return call("kilnUi_useNavigate", [], { kind: "record", id: "KilnUiNavigator", name: "KilnUiNavigator", typeArgs: [], fields: [] }, range);
         }
+        // A projection of props is lowered by the setup; anywhere else there is no function to call.
+        if (name === "omit" || name === "merge") {
+          report("K128", node, `${name}() is supported only for the props of a component, in a statement of its setup. ` +
+            "Hint: build the object with a spread, as in { ...defaults, ...value }.");
+          return nullExpr();
+        }
         // Вне установки компонента остаётся только значение уровня модуля (остальное — KLOG0026).
         const prefix = componentDepth === 0 && (name === "createSignal" || name === "createMemo") ? "kilnModule_" : "kilnUi_";
         return call(prefix + name, node.arguments.map(lowering.expression), lowering.type(node), range);

@@ -72,6 +72,8 @@ export function emitJsModule(
   mod: LogicModule,
   options: {
     runtimeImport?: string;
+    /** Where `untrack` and `flush` come from; `solid-js` of the application. */
+    solidImport?: string;
     fileName?: string;
     sourcePath?: string;
     sourceContent?: string;
@@ -85,6 +87,13 @@ export function emitJsModule(
   const lines: string[] = [];
   const mappings: LineMapping[] = [];
   const usedHelpers = new Set<string>();
+  // Aliased: the module may have a function of its own named `untrack` or `flush`.
+  const usedSolid = new Set<string>();
+  const solid = (name: "untrack" | "flush"): string => {
+    const local = `__kiln${name[0].toUpperCase()}${name.slice(1)}`;
+    usedSolid.add(`${name} as ${local}`);
+    return local;
+  };
   const recordById = new Map(mod.records.map(r => [r.id, r]));
   const unionById = new Map(mod.unions.map(u => [u.id, u]));
   const fnInfoByName = new Map(
@@ -470,6 +479,12 @@ export function emitJsModule(
               case "withScopeAbort":
               case "errorMessage":
                 return `${helper(e.builtin)}(${args.join(", ")})`;
+              case "untrack":
+              case "flush":
+                return `${solid(e.builtin)}(${args.join(", ")})`;
+              case "logFrame":
+                usedHelpers.add("logFrame as __kilnLogFrame");
+                return `__kilnLogFrame(${args.join(", ")})`;
               case "Array.from":
                 return args.length > 1
                   ? `${helper("kilnArrayFrom")}(${args[0]}, ${args[1]})`
@@ -913,6 +928,9 @@ export function emitJsModule(
   if (usedHelpers.size > 0) {
     const sorted = [...usedHelpers].sort();
     headerLines.push(`import { ${sorted.join(", ")} } from ${JSON.stringify(runtimeImport)};`);
+  }
+  if (usedSolid.size > 0) {
+    headerLines.push(`import { ${[...usedSolid].sort().join(", ")} } from ${JSON.stringify(options.solidImport ?? "solid-js")};`);
   }
   for (const imp of mod.imports) {
     if (imp.kind === "local") {

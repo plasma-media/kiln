@@ -1549,6 +1549,9 @@ export function emitKotlinModule(
               case "withAbort": return `kilnWithAbort(${args.join(", ")})`;
               case "withScopeAbort": return `kilnWithScopeAbort(${args.join(", ")})`;
               case "errorMessage": return `kilnErrorMessage(${args.join(", ")})`;
+              case "untrack": return `kilnUntrack(${args.join(", ")})`;
+              case "flush": return "kilnFlush()";
+              case "logFrame": return `kilnLogFrame(${args.join(", ")})`;
               case "Array.from": return e.args.length > 1 ? emitArrayFrom(e, args, ctx) : `(${args[0]}).toMutableList()`;
               case "Number.isNaN": return `kilnNumberIsNaN(${args[0]})`;
               case "Number.isFinite": return `kilnNumberIsFinite(${args[0]})`;

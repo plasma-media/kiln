@@ -11,6 +11,9 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../..");
 const runtimeWebLogic = resolve(repoRoot, "targets/web/runtime/src/index.ts");
 
+// The build of the browser: outside a bundler Node would take the one of the server.
+const solidBrowser = resolve(repoRoot, "fixtures/web-app/node_modules/solid-js/dist/solid.js");
+
 export const STACK_PROBE_SOURCE = `export function boom(x: number): number {
   if (x > 0) {
     throw new Error("probe-failure");
@@ -71,6 +74,7 @@ export function generateDifferentialArtifacts(options: { jsOut?: string; ktOut: 
     if (options.jsOut) {
       const js = emitJsModule(mod, {
         runtimeImport: runtimeWebLogic,
+        solidImport: solidBrowser,
         sourcePath: mod.file,
         sourceContent: files[mod.file],
       });

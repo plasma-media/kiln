@@ -507,3 +507,10 @@ export function kilnJsonExpectLiteral<T extends string | number | boolean>(v: un
 export function kilnJsonEncode(value: unknown): string {
   return JSON.stringify(value);
 }
+
+/** A line of the log of the frame: written with the next frame, at once where there are no frames. */
+export function logFrame(tag: string, message: string): void {
+  const emit = () => console.info(`[${tag}] ${message}`);
+  if (typeof requestAnimationFrame === "function") requestAnimationFrame(emit);
+  else emit();
+}

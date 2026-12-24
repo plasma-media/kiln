@@ -8,7 +8,8 @@ export type KilnBuiltinId =
   | "int" | "intAdd" | "intSub" | "intMul" | "intDiv" | "intMod" | "intNeg" | "intToNumber"
   | "now" | "nonNull" | "monotonicNow" | "delay" | "withAbort" | "withScopeAbort" | "errorMessage"
   | "jsonDecode" | "jsonEncode" | "invoke" | "fetch" | "fetchText" | "fetchJson"
-  | "queryOptions" | "infiniteQueryOptions" | "mutationOptions" | "newQueryClient" | "queryMethod";
+  | "queryOptions" | "infiniteQueryOptions" | "mutationOptions" | "newQueryClient" | "queryMethod"
+  | "untrack" | "flush" | "logFrame";
 
 export type LogicDiagnosticCode =
   | "KLOG0001"

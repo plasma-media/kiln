@@ -18,6 +18,9 @@ export const KILN_LOGIC_DTS = `declare module "@plasma-media/kiln" {
   export function withAbort<T>(signal: AbortSignal, fn: () => Promise<T>): Promise<T>;
   export function withScopeAbort<T>(fn: (signal: AbortSignal) => Promise<T>): Promise<T>;
   export function errorMessage(value: unknown): string;
+  export function untrack<T>(compute: () => T): T;
+  export function flush(): void;
+  export function logFrame(tag: string, message: string): void;
   export type JsonResult<T> =
     | { ok: true; value: T }
     | { ok: false; error: string };
