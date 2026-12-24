@@ -38,7 +38,7 @@
 
 | Команда | Код | Время |
 | --- | --- | --- |
-| `K=$PWD bash .orchestration/checks.sh` на `0ba3585` (после слияния `main` с KILN-27; дальше менялся только этот отчёт) | 0, все 21 шаг с кодом 0 | ≈4 мин |
+| `K=$PWD bash .orchestration/checks.sh` на `24d70e0` (после слияния `main` с KILN-27; дальше менялся только этот отчёт) | 0, все 21 шаг с кодом 0 | ≈4 мин |
 | `KILN_UPDATE_UI_GOLDENS=1 node --test cli/test/ui.test.ts` (golden после слияния и правки `VirtualList`) | 0, 12/12 | — |
 
 Шаги: install, typecheck, nodetest, h-golden, h-variants, h-focus, h-contracts, h-ui, h-scenario, webapp, rt-logic, rt-compose, gplugin, androidapp, kilnhome, testdiff, plasma, why-ts, why-lcss, spec, privacy. Первый полный прогон упал только на `spec` (свойства не было в таблице каталога и фикстурах) — исправлено, прогон повторён целиком.
@@ -62,7 +62,7 @@
 
 ## 4. Снимок генерации
 
-`base24.json` устарел после KILN-27, поэтому база снята заново с `main` (`74eba01`). Отличается 61 из 447 записей, ошибок сборки нет:
+`base24.json` устарел после KILN-27, поэтому база снята заново с `main` (`59a0aa8`). Отличается 61 из 447 записей, ошибок сборки нет:
 - `Screen_Controls.kt`: `.kilnScroll(horizontal = …)` вместо `horizontalScroll`/`verticalScroll`.
 - `Screen_Home.kt` (`basic`, `kiln-home`) и карты: убран аргумент `reducedMotion`, добавлен `smoothScroll`.
 - `dom/ui-primitives.tsx`: позиция `VirtualList`, `kilnInstantly`.

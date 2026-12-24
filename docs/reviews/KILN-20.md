@@ -140,7 +140,7 @@
 
 Node 26.15.0, pnpm 12.5.1, Kotlin 2.4.21, Compose 1.13.1, Playwright 1.58.2 (Chromium 1208).
 
-Изменённые файлы: `git diff --stat 1cc7b56..HEAD`. Главные: `KilnFocusScroll.kt`, `KilnRuntimeV2.kt`, `targets/compose/emit/{ui,snap-check}.ts`, `targets/web/{emit/ui.ts,runtime/src/scroll-snap.ts}`, `core/{parse,style}/index.ts`, `spec/`, `conformance/{scroll.cases.json,scroll.mjs,scripts/}`.
+Изменённые файлы: `git diff --stat 59e5a20..HEAD`. Главные: `KilnFocusScroll.kt`, `KilnRuntimeV2.kt`, `targets/compose/emit/{ui,snap-check}.ts`, `targets/web/{emit/ui.ts,runtime/src/scroll-snap.ts}`, `core/{parse,style}/index.ts`, `spec/`, `conformance/{scroll.cases.json,scroll.mjs,scripts/}`.
 
 ### Снимок сгенерированного кода
 

@@ -7,16 +7,16 @@
 
 ## Пункты
 
-1. **Пропы компонентов как функции чтения `() -> T`** — коммит `5e08aa2`.
+1. **Пропы компонентов как функции чтения `() -> T`** — коммит `3e9722b`.
    Вызов `Ui_X` получает выражения пропа в лямбдах, скоуп вызывающего не подписывается на сигнал; хендлеры (тип-функция) — значениями; выражения с composable-only вызовами и локациями композиции вычисляются до вызова. Внутри `Ui_X` пропы через `rememberUpdatedState` + стабильный геттер — memo/effect/handler видят свежее значение.
    **Мутация:** фикстура `prop-lazy` (20 карточек, сигнал читает только фокусированная): старый эмиттер — 20 перекомпонований на смену фокуса, новый — `[btn:c7]`; тест `LazyPropsTest` на старом эмиттере падает, то есть ловит регрессию.
    Тесты: `LazyPropsTest` (runtime/ui, Robolectric), ассерты в `conformance/compose/compose-layout.test.ts`, обновлённые golden `cli/test/golden/ui/` (только пункт 1).
-2. **`CompositingStrategy.ModulateAlpha`** — коммит `b023ee6`.
+2. **`CompositingStrategy.ModulateAlpha`** — коммит `1c4862d`.
    Ставится только у `Image`, если `graphicsLayer` начинается с `.graphicsLayer { `, других групп покраски нет, альфа присутствует и нет `visibility: hidden`. Тесты: `targets/compose/test/compose-styles.test.ts`.
-3. **Аксиальный градиент полосой битмапа** — коммит `bfbe093`.
+3. **Аксиальный градиент полосой битмапа** — коммит `8ae6699`.
    `Modifier.kilnAxialGradient(listOf(...), horizontal, reverse)` в `targets/compose/runtime/ui/.../KilnAxialGradient.kt`: `drawWithCache` рендерит полос 1×H / W×1 один раз в точном размере элемента, `drawImage` растягивает строки один-в-один. SDK 37 не имеет 6-аргументного `LinearGradient` — используется 7-аргументный с явными позициями. Пропускаются скругления и дубли позиций (остаются на штатном `Brush`).
    Проверка: юнит-тесты эмиттера (`compose-styles.test.ts`), сборка `kiln-home` с 5 применениями (exit 0). Попиксельный паритет с штатным `Brush` замерен в KILN-17-FIX без физического ТВ: Robolectric NATIVE на голом `Canvas` (без `ComposeView`), 24 комбинаций (1232×720, 144×1080, 37×11 × два направления × reverse × полупрозрачный/трёхцветный), максимум канала Δ=0 ≤ 2/255.
-4. **`-webkit-line-clamp` → `TextOverflow.Ellipsis`** — коммит `f30273a`.
+4. **`-webkit-line-clamp` → `TextOverflow.Ellipsis`** — коммит `ad0c0f4`.
    В `resolveDeclarations` `ellipsis` при `resolvedMaxLines !== null`. Голый `overflow: hidden` остаётся `Clip` без многоточия.
    Тесты: юнит (`compose-styles.test.ts`) и сквозной (`compose-layout.test.ts`: кламп → `maxLines = 3` + `Ellipsis`; `overflow: hidden` → `Clip`, без `maxLines`).
 

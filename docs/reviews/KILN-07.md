@@ -20,7 +20,7 @@
 
 Версии и лицензии проверены по POM Maven Central для `com.soil-kt.soil:query-core-jvm:1.0.0-alpha15` и `query-core-android:1.0.0-alpha15` (Apache-2.0), LICENSE в npm-архивах `@tanstack/solid-query@5.108.9`, `@tanstack/query-core@5.108.9`, `solid-js@1.9.21`, `seroval@1.6.12` и `seroval-plugins@1.6.12` (MIT). Для HTTP по POM проверены `okhttp-coroutines:5.5.1`, `okhttp-jvm:5.5.1`, `mockwebserver3:5.5.1`, `okio-jvm:3.18.1` и транзитивная зависимость Soil `kotlinx-coroutines-swing:1.11.0` (Apache-2.0). В архиве исходников `okhttp-coroutines:5.5.1` проверен `ExecuteAsync.kt`: обработчик отмены вызывает `Call.cancel()`, а callback отмены при возобновлении закрывает ответ через `closeQuietly()`.
 
-Проба R8 в отдельном checkout. В базовой сборке включён `isMinifyEnabled`. В пробе Activity вызывала `SwrCache.prefetchQuery`, `updateQueryData`, `invalidateQueriesBy` и `gc(High)` для одного ключа каталога. Для повтора добавьте `implementation("com.soil-kt.soil:query-core:1.0.0-alpha15")` в зависимости APK и в `onCreate` после `super.onCreate` выполните фрагмент ниже. Это замер достижимого кода пробы на базе `8a44d90`.
+Проба R8 в отдельном checkout. В базовой сборке включён `isMinifyEnabled`. В пробе Activity вызывала `SwrCache.prefetchQuery`, `updateQueryData`, `invalidateQueriesBy` и `gc(High)` для одного ключа каталога. Для повтора добавьте `implementation("com.soil-kt.soil:query-core:1.0.0-alpha15")` в зависимости APK и в `onCreate` после `super.onCreate` выполните фрагмент ниже. Это замер достижимого кода пробы на базе `d7c4d30`.
 
 ```kt
 val cache = soil.query.SwrCache(soil.query.SwrCacheScope())

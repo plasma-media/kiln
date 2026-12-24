@@ -1,8 +1,8 @@
 # KILN-07-R1 — ревью `fetch`, запросов на Soil и моста `invoke`
 
-> **Объект:** слияние `345f958` (`git diff 345f958^1 345f958`), задание `.orchestration/queue/KILN-07.md`, отчёт `docs/reviews/KILN-07.md`, документация `docs/dev/data.md`.
+> **Объект:** слияние `dd6706c` (`git diff dd6706c^1 dd6706c`), задание `.orchestration/queue/KILN-07.md`, отчёт `docs/reviews/KILN-07.md`, документация `docs/dev/data.md`.
 > **Дата:** 2026-12-22
-> **Доказывающие пробы:** коммит `2794766` (`packages/logic/test/review-kiln-07-r1.ts`, `packages/runtime-web/test/review-kiln-07-r1.ts`, `packages/runtime-logic/test/review-kiln-07-r1.kt`).
+> **Доказывающие пробы:** коммит `dd19e9a` (`packages/logic/test/review-kiln-07-r1.ts`, `packages/runtime-web/test/review-kiln-07-r1.ts`, `packages/runtime-logic/test/review-kiln-07-r1.kt`).
 
 ## 1. Вердикт
 
@@ -109,7 +109,7 @@
 | --- | --- |
 | 152 позитивные, 72 негативные фикстуры; 69 тестов `pnpm test`; 55 диагностик | Подтверждено точно |
 | Лицензии: `soil:query-core:1.0.0-alpha15` и `okhttp-coroutines:5.5.1` — Apache-2.0; `@tanstack/solid-query@5.108.9`, `solid-js@1.9.21` — MIT; версии зафиксированы в `build.gradle.kts` / `package.json` / `pnpm-lock.yaml` | Подтверждено по POM в кэше Gradle и `package.json`/LICENSE в `node_modules` |
-| Финальный release APK: `2 556 079` байт; Smoke Activity только в debug | Подтверждено байт-в-байт (`2 556 079` байт). Прирост +64 КиБ из пробы на `8a44d90` не пересобирался на базовом коммите, но порядок величины правдоподобен и далёк от порога 300 КиБ |
+| Финальный release APK: `2 556 079` байт; Smoke Activity только в debug | Подтверждено байт-в-байт (`2 556 079` байт). Прирост +64 КиБ из пробы на `d7c4d30` не пересобирался на базовом коммите, но порядок величины правдоподобен и далёк от порога 300 КиБ |
 | Smoke на `tv36x64` (`emulator-5580`) — `KILN_DATA_SMOKE_OK` за 6 с | Подтверждено: `KILN_DATA_SMOKE_OK` за 5,02 с |
 | «Паритет: ошибка обновления истории — совпадает» (`KilnDataTest`) | **Расхождение (F1):** тест проверял, что `fetchQuery` с `staleTime` возвращает старое значение после ошибки, но в TanStack Query v5 такой запрос перезагружается |
 | «Мутация дожидается `onSuccess`» | **Недоказано тестами (M8):** мутация со снятым `await` на `onSuccess` в `query.ts` выжила на Node |
@@ -124,5 +124,5 @@
 ## 9. Что не проверено
 
 - Физические ТВ-устройства (запрещено правилами без явного разрешения).
-- Повторная сборка базового коммита `8a44d90` с временным фрагментом `SwrCache` для перепроверки дельты `+65 536` байт (воспроизведён финальный release APK `2 556 079` байт).
+- Повторная сборка базового коммита `d7c4d30` с временным фрагментом `SwrCache` для перепроверки дельты `+65 536` байт (воспроизведён финальный release APK `2 556 079` байт).
 - Отдельный прогон `golden --check` и `focus` в `packages/test-harness` (не входили в обязательный список команд ревью; прогнан `contracts`).

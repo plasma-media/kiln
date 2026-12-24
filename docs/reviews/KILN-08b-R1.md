@@ -1,6 +1,6 @@
 # KILN-08b-R1 — ревью эмиттеров и исправлений 08a-R1
 
-Объект — `4a5ef3a`, дифф `4a5ef3a^1..4a5ef3a`. Контракт — KILN-08b, архитектура §6–7 и решение от 2026-12-22 о `flush` и props. Авторский отчёт — [KILN-08b](KILN-08b.md). Воспроизводящие пробы приложены отдельным коммитом. [Примитивы DOM](../../packages/test-harness/review-kiln-08b-r1.mjs), [сценарий Chromium](../../packages/test-harness/review-kiln-08b-r1.scenario.mjs), [Compose](../../packages/runtime-compose/test/review-kiln-08b-r1.kt).
+Объект — `e6610bd`, дифф `e6610bd^1..e6610bd`. Контракт — KILN-08b, архитектура §6–7 и решение от 2026-12-22 о `flush` и props. Авторский отчёт — [KILN-08b](KILN-08b.md). Воспроизводящие пробы приложены отдельным коммитом. [Примитивы DOM](../../packages/test-harness/review-kiln-08b-r1.mjs), [сценарий Chromium](../../packages/test-harness/review-kiln-08b-r1.scenario.mjs), [Compose](../../packages/runtime-compose/test/review-kiln-08b-r1.kt).
 
 ## 1. Вердикт
 

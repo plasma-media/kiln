@@ -6,18 +6,18 @@
 
 ## 1. Выполнено и закоммичено
 
-1. **Единый импорт `@plasma-media/kiln` и диагностика `KFR0006`** (`5b380ab`): все экраны, фикстуры, `bench/ui-proto/kiln-home`, тесты и документация переведены; старые импорты диагностируются.
+1. **Единый импорт `@plasma-media/kiln` и диагностика `KFR0006`** (`0bfe516`): все экраны, фикстуры, `bench/ui-proto/kiln-home`, тесты и документация переведены; старые импорты диагностируются.
 2. **Ограничения CSS, утверждённые владельцем**:
-   - `KCSS0002` (`position: absolute` требует прямого `relative|absolute` родителя, `015d11f`).
-   - `KCSS0014` (`error`, `#5` multi-grow + max/min), `KCSS0015` (`warning`, `#13` `overflow: hidden` shrink без `basis: 0`), `KCSS0016` (`error`, `#46` вложенный контейнер с детьми в `baseline`), `KCSS0017` (`error`, `#58` `z-index < 0` за фоном родителя) — добавлены в `spec/diagnostics.json`, `core/parse/index.ts` и `core/test/parse/frontend.test.ts` (каждая с падающим и проходящим тестом, `64f1cee`).
-3. **Штатные API Compose 1.13.1 вместо собственного рантайма** (`db738f7` + текущее слияние `KILN-11`):
+   - `KCSS0002` (`position: absolute` требует прямого `relative|absolute` родителя, `428984a`).
+   - `KCSS0014` (`error`, `#5` multi-grow + max/min), `KCSS0015` (`warning`, `#13` `overflow: hidden` shrink без `basis: 0`), `KCSS0016` (`error`, `#46` вложенный контейнер с детьми в `baseline`), `KCSS0017` (`error`, `#58` `z-index < 0` за фоном родителя) — добавлены в `spec/diagnostics.json`, `core/parse/index.ts` и `core/test/parse/frontend.test.ts` (каждая с падающим и проходящим тестом, `3eef3f1`).
+3. **Штатные API Compose 1.13.1 вместо собственного рантайма** (`c1d6aa6` + текущее слияние `KILN-11`):
    - `KilnFlex.kt` удалён.
    - Тени: `Modifier.dropShadow` / `Modifier.innerShadow` + `KilnCornersShape` (`KilnPaint.kt`, `StockShadowAndTextParityTest.kt` — Δ=0/0/1 на 3 фикстурах).
    - Текст: `BasicText` + `KilnDefaultPlatformTextStyle` + `KilnDefaultLineHeightStyle` (`StockShadowAndTextParityTest.kt` — 12/12 ≤ 3 dp; 10/12 в 0 dp, 2 ненулевых: `text-hero-title` 1.00 dp, `text-detail-title` 3.00 dp).
    - Анимации: `KilnMotionV2.kt` поверх `Animatable`/`TargetBasedAnimation`/`tween`/`CubicBezierEasing` с сохранением CSS reversing shortening и `fill-mode: backwards` при `delay` (`MotionV2ParityTest.kt` — 14/14 фикстур `motion.fixtures.json`).
    - `VirtualList`: `KilnVirtualList` переведён на `LazyRow(..., cacheWindow = ...)` / `LazyColumn(..., cacheWindow = ...)` Compose 1.13.1.
    - `Input`: `KilnInput` переведён на `BasicTextField(state: TextFieldState)` с очередью эха и очисткой отклонённых значений (`KilnInputTest.kt` — 7 тестов).
-4. **Статический Compose-эмиттер v2 (символьное правило A/B/C)** (`64f1cee` + обновление 1.13.1):
+4. **Статический Compose-эмиттер v2 (символьное правило A/B/C)** (`3eef3f1` + обновление 1.13.1):
    - `targets/compose/emit/styles/layout.ts`, `targets/compose/emit/styles/styles.ts`, `targets/compose/emit/ui.ts`.
    - Прямые вызовы `Box`/`Row`/`Column`/`FlexBox`/`BasicText`/`KilnImageContent`/`KilnInput`/`KilnVirtualList`, `Ui_*` с прямыми параметрами и `modifier: Modifier = Modifier`, без `LayoutNode`/`KilnLayout`/`KilnUiRule`/`kilnUiNode`/`FlexLayout`, без `@OptIn(ExperimentalFlexBoxApi::class)`.
    - `#24` (`baseline` с `margin-bottom`) понижается в штатный `FlexBox` `alignSelf { it.measuredHeight - marginBottomPx }`.

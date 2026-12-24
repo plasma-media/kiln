@@ -500,7 +500,7 @@ Box(modifier = Modifier.align(Alignment.Top).width((80.0).dp).wrapContentWidth(A
 
 Не покрыто и не замерялось: признак заданного размера не передаётся компоненту, который переезжает между потоком и `absolute` по `@media`; корень компонента с `__kilnParent` и зажимом `max-*` в `FlexBox` не получает обёртку; проценты в `padding` корня компонента по-прежнему отбрасываются; `activeLeaving` (`ThreadLocal`) в `KilnBoundaries.kt` нигде не устанавливается.
 
-`PERF-RECOMP totalEvents=6` в `HomePerformanceRegressionTest` (в handoff — 4) получается и со старым рантаймом из `01563db`, то есть изменился до этой задачи.
+`PERF-RECOMP totalEvents=6` в `HomePerformanceRegressionTest` (в handoff — 4) получается и со старым рантаймом из `6d4be4a`, то есть изменился до этой задачи.
 
 ### 9.8 Прогоны на финальном коде
 

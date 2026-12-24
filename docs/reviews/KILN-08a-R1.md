@@ -1,7 +1,7 @@
 # KILN-08a-R1 — ревью эмиттеров UI
 
-> **Объект:** слияние `82d6118` (`git diff 82d6118^1 82d6118`), задание `.orchestration/queue/KILN-08a.md`, отчёт `docs/reviews/KILN-08a.md`, `docs/dev/ui.md`.
-> **Доказывающие пробы:** `packages/cli/test/review-kiln-08a-r1.ts` (коммит `ea630e1`).
+> **Объект:** слияние `c7ba1f8` (`git diff c7ba1f8^1 c7ba1f8`), задание `.orchestration/queue/KILN-08a.md`, отчёт `docs/reviews/KILN-08a.md`, `docs/dev/ui.md`.
+> **Доказывающие пробы:** `packages/cli/test/review-kiln-08a-r1.ts` (коммит `2b7ef60`).
 
 ## 1. Вердикт
 

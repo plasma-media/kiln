@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Проверка личных данных в отслеживаемом дереве.
+"""Проверка личных данных в отслеживаемом дереве и в коммитах текущей ветки.
 
 Шаблоны лежат вне git (по умолчанию `local/privacy-patterns.txt`): по одному
 регулярному выражению на строку, регистр не важен, `#` — комментарий.
-Вывод содержит только `путь:строка: pattern #N` — номер шаблона, не совпавший
-текст. Exit 1 при находках, иначе `privacy: 0 hits` и exit 0.
+В коммитах проверяются сообщения, авторы и отправители; `user.name` и `user.email`
+репозитория в подписи допустимы.
+Вывод содержит только `путь:строка: pattern #N` или `commit <хэш>: pattern #N` —
+номер шаблона, не совпавший текст. Exit 1 при находках, иначе `privacy: 0 hits` и exit 0.
 """
 
 import argparse
@@ -43,6 +45,30 @@ def tracked_files(repo_root: Path) -> list[str]:
         check=True,
     )
     return result.stdout.splitlines()
+
+
+def git_output(repo_root: Path, *args: str) -> str:
+    result = subprocess.run(
+        ["git", *args], cwd=repo_root, capture_output=True, text=True, errors="replace"
+    )
+    return result.stdout
+
+
+def commit_hits(repo_root: Path, patterns: list[re.Pattern]) -> int:
+    allowed = {
+        git_output(repo_root, "config", key).strip() for key in ("user.name", "user.email")
+    }
+    log = git_output(repo_root, "log", "-z", "--format=%h%n%an%n%ae%n%cn%n%ce%n%B", "HEAD")
+    hits = 0
+    for record in filter(None, log.split("\0")):
+        short, *rest = record.split("\n")
+        identity = [value for value in rest[:4] if value not in allowed]
+        text = "\n".join(identity + rest[4:])
+        for n, regex in enumerate(patterns, start=1):
+            if regex.search(text):
+                print(f"commit {short}: pattern #{n}")
+                hits += 1
+    return hits
 
 
 def main() -> int:
@@ -88,6 +114,8 @@ def main() -> int:
                 line_no = text.count("\n", 0, match.start()) + 1
                 print(f"{rel}:{line_no}: pattern #{n}")
                 hits += 1
+
+    hits += commit_hits(repo_root, patterns)
 
     if hits:
         return 1

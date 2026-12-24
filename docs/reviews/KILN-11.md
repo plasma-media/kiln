@@ -2,7 +2,7 @@
 
 > **Дата:** 2026-12-22
 > **Решение:** `docs/decisions.md` (запись от 2026-12-22 об обновлении на Compose 1.13.1 и `compileSdk` 37.1)
-> **Коммиты:** `4007137` (обновление версий и правки устареваний), `73a1d47` (обход b/568935367 в `KilnFocusPivot`)
+> **Коммиты:** `7bffbe6` (обновление версий и правки устареваний), `84af0ee` (обход b/568935367 в `KilnFocusPivot`)
 
 ## 1. Версии до и после
 
@@ -27,7 +27,7 @@
 
 ## 2. Правки и заметки для KILN-10
 
-### Исправленные предупреждения об устаревании (коммит `4007137`)
+### Исправленные предупреждения об устаревании (коммит `7bffbe6`)
 1. `packages/runtime-compose/src/main/kotlin/app/kiln/runtime/KilnText.kt:94-169`:
    - `TextMeasurer(...)` без `defaultLocaleList` и `ParagraphIntrinsics(...)` без `defaultLocaleList` устарели в Compose 1.13.1.
    - `LocaleList.current` также помечен `@Deprecated` в `@Composable` (рекомендуется `LocalLocaleList.current`).
@@ -43,7 +43,7 @@
   - `LazyListStateKt.rememberLazyListState(..., prefetchStrategy: LazyListPrefetchStrategy)` устарел (`@Deprecated("Providing `LazyLayoutCacheWindow` via `LazyColumn` or `LazyRow` composables should be preferred over using `LazyListPrefetchStrategy` here.")`).
   - В `LazyDslKt` у `LazyColumn` и `LazyRow` появились перегрузки с параметром `cacheWindow: LazyLayoutCacheWindow` напрямую.
 
-### Обход b/568935367 в `KilnFocusScroll.kt` (коммит `73a1d47`)
+### Обход b/568935367 в `KilnFocusScroll.kt` (коммит `84af0ee`)
 - `KilnFocusPivot.calculateScrollDistance` возвращал ненулевой субпиксельный сдвиг (`|distance| <= 0.5f`), например при дробном `leadingPixels` или `offset`.
 - Добавлен тест `packages/runtime-compose/src/test/kotlin/app/kiln/runtime/KilnFocusPivotTest.kt`: до правки оба тестовых метода падали (`exit=1`).
 - В `packages/runtime-compose/src/main/kotlin/app/kiln/runtime/KilnFocusScroll.kt:31-34` возвращается `0f` при `abs(distance) <= 0.5f`; после правки тест проходит (`exit=0`).
@@ -81,7 +81,7 @@
 
 ## 6. Прогоны проверок
 
-| Команда | Базовая линия (1.12.1) | Финал (1.13.1, коммит `73a1d47`) |
+| Команда | Базовая линия (1.12.1) | Финал (1.13.1, коммит `84af0ee`) |
 | --- | --- | --- |
 | `pnpm install --frozen-lockfile` | exit `0`, `2.9s` | exit `0`, `0.4s` |
 | `pnpm typecheck` | exit `0`, `1.3s` | exit `0`, `2.8s` |
@@ -107,5 +107,5 @@
 
 ## 8. Доработка `Input` в `KilnUi.kt` (задержка эха `onInput`)
 - Исправлен дефект синхронизации `BasicTextField(state: TextFieldState)` в ветке `"Input"` файла `packages/runtime-compose/src/main/kotlin/app/kiln/runtime/KilnUi.kt`: введена очередь ожидаемых эхо-значений (`pendingEchoes`) и `SideEffect` по изменению `externalText`. Задержанное эхо уже отправленного `onInput` больше не перезаписывает более свежий ввод; реальное внешнее изменение (программная очистка до `""`, подстановка или трансформация `uppercase`) заменяет текст без повторного `onInput`; неизменённый `value` после `onInput` сохраняет введённый текст, как в DOM (`packages/cli/src/ui-dom.ts`).
-- Добавлен `packages/runtime-compose/src/test/kotlin/app/kiln/runtime/KilnInputTest.kt` (6 тестов: быстрый ввод с задержанным эхом падал на `863cf37`, программная очистка, трансформация `uppercase`, `onSubmit` до эха, отсутствие `onInput` при программной смене, неизменённый `value` по паритету с DOM).
+- Добавлен `packages/runtime-compose/src/test/kotlin/app/kiln/runtime/KilnInputTest.kt` (6 тестов: быстрый ввод с задержанным эхом падал на `3cba83a`, программная очистка, трансформация `uppercase`, `onSubmit` до эха, отсутствие `onInput` при программной смене, неизменённый `value` по паритету с DOM).
 - Проверки после правки: `./gradlew -p packages/runtime-compose test --no-daemon` (exit `0`, `23.0s`), `PLAYWRIGHT_BROWSERS_PATH=/tmp/kiln04b-playwright pnpm --dir packages/test-harness ui` (`0`, `2.0s`), `contracts` (`0`, `2.3s`), `scenario` (`0`, `2.5s`), `python3 tools/check-privacy.py` (`0`).

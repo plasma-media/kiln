@@ -5,7 +5,7 @@
 > **Обновлено:** 2026-12-24
 > **Связанные:** [расхождения CSS и Compose](../dev/compose-differences.md), [списки](../guide/reference/lists.md), [логика](../guide/reference/logic.md)
 
-База `d19d4e6`. `spec/` не менялся. ТВ и эмулятор не использовались.
+База `d35bcdd`. `spec/` не менялся. ТВ и эмулятор не использовались.
 
 ## Итог по пунктам
 
@@ -82,7 +82,7 @@
 
 Снимок (`node .orchestration/snapshot.mjs . /tmp/k34-snap.json`): 477 записей, ошибок сборки 0, отличий от `base34.json` 20, все в `logic-ir.json` — у параметров с `?` стало `"optional": true`. Сгенерированный Kotlin и JS этих проектов совпадает с базой.
 
-Полный прогон `K=<worktree> bash .orchestration/checks.sh` (`PLAYWRIGHT_BROWSERS_PATH=/tmp/kiln04b-playwright`), код `1c989d7`:
+Полный прогон `K=<worktree> bash .orchestration/checks.sh` (`PLAYWRIGHT_BROWSERS_PATH=/tmp/kiln04b-playwright`), код `88610c4`:
 
 | Шаг | exit | с |
 | --- | --- | --- |
@@ -140,7 +140,7 @@
 
 Снимок против `base34.json`: 477 записей, ошибок сборки 0, отличий 26 — `logic-ir.json` (`optional`, круг 1) и `Screen_Catalog.kt` с картой: его модальный `dialog` обёрнут в `KilnScreenLayer`.
 
-Полный прогон `K=<worktree> bash .orchestration/checks.sh` (`PLAYWRIGHT_BROWSERS_PATH=/tmp/kiln04b-playwright`), код `ac12c3b`: 19 из 21 шага exit 0 (nodetest 426/426, `rt-logic`, `rt-compose`, `testdiff`, `h-variants` и остальные). Два провала под нагрузкой, оба при повторе на том же коде — exit 0:
+Полный прогон `K=<worktree> bash .orchestration/checks.sh` (`PLAYWRIGHT_BROWSERS_PATH=/tmp/kiln04b-playwright`), код `b7cc7bf`: 19 из 21 шага exit 0 (nodetest 426/426, `rt-logic`, `rt-compose`, `testdiff`, `h-variants` и остальные). Два провала под нагрузкой, оба при повторе на том же коде — exit 0:
 
 | Шаг | Что было | Повтор |
 | --- | --- | --- |
@@ -162,8 +162,8 @@
 
 ### Что изменилось для пользователя
 
-- Ошибкой стало то, что TypeScript разрешает по ширине: `{ a, b }` туда, где `{ a }`. Проверенные случаи на `e244733` не собирались в Kotlin.
-- Тест `KLOG0027: query options from props and the route` передавал `props` целиком в `title(props: { id })`; теперь передаёт `{ id: props.id }`. На `e244733` такой вызов давал Kotlin с неразрешённым `props`.
+- Ошибкой стало то, что TypeScript разрешает по ширине: `{ a, b }` туда, где `{ a }`. Проверенные случаи на `1c3d027` не собирались в Kotlin.
+- Тест `KLOG0027: query options from props and the route` передавал `props` целиком в `title(props: { id })`; теперь передаёт `{ id: props.id }`. На `1c3d027` такой вызов давал Kotlin с неразрешённым `props`.
 - Из вывода исчезли неиспользуемые классы результатов `jsonDecode` (`Rec_1`, `Rec_2`); эталон `GoldenLogic.kt` короче на 21 строку.
 - Обобщённый хук с безымянной записью больше не `KLOG0014`.
 
@@ -175,9 +175,9 @@
 
 ### Замеры и снимок
 
-`kiln build --target compose` на `bench/ui-proto/kiln-plasma`, 11 прогонов вперемешку `e244733`/после: медиана 0,598 с и 0,598 с; Kotlin 47479 → 47346 байт.
+`kiln build --target compose` на `bench/ui-proto/kiln-plasma`, 11 прогонов вперемешку `1c3d027`/после: медиана 0,598 с и 0,598 с; Kotlin 47479 → 47346 байт.
 
-Отличия круга 3 от `e244733` на проверенных проектах (`kiln-plasma`, `fixtures/basic` scenario) двух классов: из `*Logic.kt` исчезли два неиспользуемых `Rec_N`; в `logic-ir.json` у записей без имени другие `id`, `name`, `typeArgs`, появилось `order`. Против `base34.json`: 477 записей, ошибок сборки 0, отличий 44 — эти два класса (с картами) плюс прежние из кругов 1–2 (`optional`, `KilnScreenLayer` в `Screen_Catalog`).
+Отличия круга 3 от `1c3d027` на проверенных проектах (`kiln-plasma`, `fixtures/basic` scenario) двух классов: из `*Logic.kt` исчезли два неиспользуемых `Rec_N`; в `logic-ir.json` у записей без имени другие `id`, `name`, `typeArgs`, появилось `order`. Против `base34.json`: 477 записей, ошибок сборки 0, отличий 44 — эти два класса (с картами) плюс прежние из кругов 1–2 (`optional`, `KilnScreenLayer` в `Screen_Catalog`).
 
 ### Проверки круга 3
 
@@ -185,4 +185,4 @@
 
 Мутации, все 9 пойманы: имя по месту, ошибка разных наборов, построение литерала формой, безымянное в объявленное, объявленное в безымянное, пропуск деструктуризации, две цели одной формы, `Nothing?`, пакет контрактов.
 
-Полный прогон `K=<worktree> bash .orchestration/checks.sh` (`PLAYWRIGHT_BROWSERS_PATH=/tmp/kiln04b-playwright`), код `89cfd8d`, один, без параллельной нагрузки: 21 из 21 шага exit 0 (`plasma` 140 с, `h-ui` 184 с, `rt-compose` 121 с, `rt-logic` 110 с, `nodetest` 117 с).
+Полный прогон `K=<worktree> bash .orchestration/checks.sh` (`PLAYWRIGHT_BROWSERS_PATH=/tmp/kiln04b-playwright`), код `256468e`, один, без параллельной нагрузки: 21 из 21 шага exit 0 (`plasma` 140 с, `h-ui` 184 с, `rt-compose` 121 с, `rt-logic` 110 с, `nodetest` 117 с).

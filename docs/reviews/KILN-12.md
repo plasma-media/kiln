@@ -8,13 +8,13 @@
 
 ## 1. Что сделано
 
-- `KilnFlex.kt` возвращён из черновика `7518a26` и сокращён: **486 строк** вместо 1196 ([код](../../packages/runtime-compose/src/main/kotlin/app/kiln/runtime/KilnFlex.kt)). Только дети в потоке; размер контейнера, `padding`, фон и `position: absolute` — модификаторы эмиттера, как у `FlexBox`.
+- `KilnFlex.kt` возвращён из черновика `3af3e55` и сокращён: **486 строк** вместо 1196 ([код](../../packages/runtime-compose/src/main/kotlin/app/kiln/runtime/KilnFlex.kt)). Только дети в потоке; размер контейнера, `padding`, фон и `position: absolute` — модификаторы эмиттера, как у `FlexBox`.
 - Переключатель `KILN_FLEX_CONTAINER=flexbox|kiln|kiln-margins`, по умолчанию `flexbox`. Переменная объявлена входом задач генерации в `packages/gradle-plugin` и `packages/runtime-compose`.
 - `kiln` меняет только ветку `FlexBox`, с одним исключением: контейнер, который родитель выравнивает по baseline, тоже становится `KilnFlex` (штатные `Row`/`Column`/`Box` не отдают baseline по правилу CSS; без этого #46 расходится на 28 dp).
 - `kiln-margins` — третье значение, которого не было в задании: дополнительно отдаёт `KilnFlex` те `Row`/`Column`, у чьих детей есть отрицательный `margin`. Нужно для пункта 2.4 «что даст выбор `KilnFlex`».
 - KCSS0014, 0015, 0016 в режимах `kiln*` пропускаются (временно, `packages/frontend/src/index.ts`).
 
-Вывод обычного режима совпадает с `HEAD` (`b53be0b`) байт в байт: parity 65 файлов `.kt`, variants 100, `kiln-home` 4, `ui` 6, `scenario` 5, `contracts` 7.
+Вывод обычного режима совпадает с `HEAD` (`25ba75d`) байт в байт: parity 65 файлов `.kt`, variants 100, `kiln-home` 4, `ui` 6, `scenario` 5, `contracts` 7.
 
 ## 2. Совпадения с Chromium (Robolectric)
 

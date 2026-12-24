@@ -5,7 +5,7 @@
 > **Обновлено:** 2026-12-24
 > **Связанные:** [контракт фокуса](../../spec/focus/contract.md), [логика](../dev/logic.md), [фокус](../dev/focus.md)
 
-Ветка `kiln-33`, база `62f3418`. `spec/focus` не менялся.
+Ветка `kiln-33`, база `e0d4856`. `spec/focus` не менялся.
 
 ## Что сделано
 
@@ -41,7 +41,7 @@ Android: сверка показала, что форму из `fixtures/eval28`
 
 ## Прогоны
 
-`K=<worktree> bash .orchestration/checks.sh` (на коде `13c5a51`):
+`K=<worktree> bash .orchestration/checks.sh` (на коде `68f264b`):
 
 | шаг | exit | с |
 | --- | --- | --- |
@@ -87,7 +87,7 @@ Android: сверка показала, что форму из `fixtures/eval28`
 
 ## Круг 2
 
-Полный прогон координатора на `b4c1463` — 21/21; пробы нашли шесть дефектов.
+Полный прогон координатора на `f84884c` — 21/21; пробы нашли шесть дефектов.
 
 1. `core/parse/reactivity.ts`: вместо `getParameters().length` читалась арность метода, вызов проп-функции с параметром давал ложный `KLOG0027`.
 2. Android: имя раньше объявления в теле компонента и хуке давало `remember { KilnLater<T>() }`, Kotlin не выводил делегат. Теперь `remember<KilnLater<T>> { KilnLater() }`; все виды имён — `fixtures/kiln33` (`Later.tsx`, `use-later.ts`), их компилирует `android-app`.
@@ -105,7 +105,7 @@ Android: сверка показала, что форму из `fixtures/eval28`
 | веб: нет `released` | `targets/web/runtime/test/focus.test.ts` (страница `paths` её не ловит) |
 | Android: группа не на месте; нет `released`; `initialFocus` не следит за живыми группами; нет `depth`; нет порядка; Back снимает слой диалога; слой группы читается живым | `CompiledRemoteTest` |
 
-Прогоны круга 2: `K=<worktree> bash .orchestration/checks.sh` на коде `b83109b` — 21/21, exit 0 (`pnpm test` 425/425; `rt-compose` 106 с, `h-ui` 159 с, `nodetest` 116 с).
+Прогоны круга 2: `K=<worktree> bash .orchestration/checks.sh` на коде `b8ce0e2` — 21/21, exit 0 (`pnpm test` 425/425; `rt-compose` 106 с, `h-ui` 159 с, `nodetest` 116 с).
 
 Падение `h-ui` у координатора (`page.reload: net::ERR_ABORTED`): плагин Vite слал `full-reload` из `buildStart`, когда клиентов нет, Vite отдавал его первой странице, и та перезагружала себя наперегонки с `reload()`. Оптимизация зависимостей ни при чём. Стартовая сборка больше не шлёт `full-reload`; `remote.mjs` берёт холодный `cacheDir` внутри `.remote-generated`. Без правки на холодном кэше упали 2 прогона из 3, с правкой — 10/10 (5 под gradle), `h-ui` целиком exit 0.
 
@@ -117,4 +117,4 @@ Android: сверка показала, что форму из `fixtures/eval28`
 
 ## Версии и файлы
 
-Node v26.15.0, Chromium 145 (Playwright 1.58.2), Robolectric 4.16.1. Изменено 67 файлов: `git diff --stat 62f3418..HEAD`.
+Node v26.15.0, Chromium 145 (Playwright 1.58.2), Robolectric 4.16.1. Изменено 67 файлов: `git diff --stat e0d4856..HEAD`.
