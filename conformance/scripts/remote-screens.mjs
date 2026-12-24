@@ -59,6 +59,15 @@ export function Paths() {
     </Show>
   </div>;
 }
+
+/** A group with nothing to focus: the arrows stay with the browser. */
+export function Idle() {
+  return <div class={styles.screen}>
+    <FocusGroup id="idle" kind="shelf" targets={["q1"]} class={styles.row}>
+      <button id="q1" class={styles.cell} disabled={true} />
+    </FocusGroup>
+  </div>;
+}
 `;
 const pathsCss = `.screen { display: flex; flex-direction: column; row-gap: 12px; }
 .row { display: flex; flex-direction: row; column-gap: 12px; height: 60px; }

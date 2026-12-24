@@ -116,6 +116,12 @@ try {
   await settle();
   assert.equal(await focused(), "profile-name");
 
+  // Groups with nothing usable in them leave the arrows to the browser.
+  await open("screens/Paths.tsx#Idle");
+  assert.equal(await page.locator("#q1").count(), 1);
+  assert.deepEqual(await page.evaluate(() => ["ArrowDown", "ArrowRight"].filter(key =>
+    !document.body.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })))), []);
+
   // A page without a single group is left alone.
   await open("plain");
   const prevented = await page.evaluate(() => ["ArrowDown", "Enter", "Escape"].filter(key =>
