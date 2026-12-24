@@ -806,7 +806,11 @@ fun KilnFocusGroupHost(
     }
     // Leaving is one thing, new data of the same group another: the second keeps its place and memory.
     DisposableEffect(focusHost, id, route) {
-        onDispose { focusHost.unregisterGroup(id) }
+        focusHost.liveGroups += layer
+        onDispose {
+            focusHost.liveGroups -= layer
+            focusHost.unregisterGroup(id)
+        }
     }
     DisposableEffect(focusHost, id, route, focusKind, targets, edges, entry, binding) {
         val scope = layer[0] ?: (focusHost.controller.scope ?: "page").also { layer[0] = it }

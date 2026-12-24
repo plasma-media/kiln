@@ -8,21 +8,28 @@ import { fileURLToPath } from "node:url";
  * The paths of KILN-33/4 round 2: targets which go away or turn off under the focus, a whole screen
  * replaced, Back without routes.
  */
-const paths = `import { createSignal, FocusGroup, For } from "@plasma-media/kiln";
+const paths = `import { createSignal, FocusGroup, For, Show } from "@plasma-media/kiln";
 import styles from "./Paths.module.css";
 
 export function Paths() {
   const [list, setList] = createSignal(["x1", "x2", "x3", "x4"]);
   const [off, setOff] = createSignal(false);
+  const [second, setSecond] = createSignal(false);
   return <div class={styles.screen}>
+    <Show when={!second()} fallback={<FocusGroup id="s2" kind="shelf" targets={["n1", "n2"]} initialFocus="n2" class={styles.row}>
+      <button id="n1" class={styles.cell} onClick={() => setSecond(false)} />
+      <button id="n2" class={styles.cell} />
+    </FocusGroup>}>
     <FocusGroup id="g1" kind="shelf" targets={list()} down="g2" initialFocus="x1" class={styles.row}>
       <For each={list()}>{x => <button id={x} class={styles.cell} onClick={() => setList(list().filter(other => other !== x))} />}</For>
     </FocusGroup>
-    <FocusGroup id="g2" kind="shelf" targets={["y1", "y2", "y3"]} up="g1" class={styles.row}>
+    <FocusGroup id="g2" kind="shelf" targets={["y1", "y2", "y3", "y4"]} up="g1" class={styles.row}>
       <button id="y1" class={styles.cell} />
       <button id="y2" class={styles.cell} disabled={off()} onClick={() => setOff(true)} />
       <button id="y3" class={styles.cell} onClick={() => setList([...list(), "x9"])} />
+      <button id="y4" class={styles.cell} onClick={() => setSecond(true)} />
     </FocusGroup>
+    </Show>
   </div>;
 }
 `;

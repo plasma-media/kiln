@@ -86,6 +86,10 @@
     ["right", "y2"],
     ["ok", "y1"],
     ["right", "y3"],
-    ["left", "y1"]
+    ["left", "y1"],
+    ["right", "y3"],
+    ["right", "y4"],
+    ["ok", "n2"],
+    ["left", "n1"]
   ]
 }
