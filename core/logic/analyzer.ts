@@ -10,6 +10,7 @@ import {
   type UnionType,
 } from "tsrs/sync";
 import * as ast from "tsrs/ast";
+import { destinations } from "./destinations.ts";
 import { compareText, type Span } from "../ir/index.ts";
 import { hasLoneSurrogate, literalText } from "../parse/literal-text.ts";
 import {
@@ -356,6 +357,7 @@ function analyzeSingleModule(
   const fullText = source.getFullText();
   const lineStarts = computeLineStarts(fullText);
 
+  const flows = destinations(program, checker);
   const scopes: LogicScope[] = [];
   const symbols: LogicSymbol[] = [];
   const forwardSymbols: number[] = [];
@@ -393,6 +395,14 @@ function analyzeSingleModule(
   let insideHook = false;
   // KILN-19a: узлы, уже получившие KLOG0023 — для подавления каскада (одна причина, одна ошибка).
   const builtinMissNodes = new Set<ast.Node>();
+
+  /** KILN-34: values which TypeScript accepts by shape and a native target keeps as two classes. */
+  function reportMismatches(): void {
+    for (const { node, from, to } of flows.mismatches) {
+      if (node.getSourceFile().fileName !== source.fileName) continue;
+      report("KLOG0014", node, `Construct ${from} used as ${to} is not supported: on Android they are two classes. Hint: build ${to} field by field, e.g. { id: value.id }.`);
+    }
+  }
 
   function freshTemp(prefix: string): string {
     return `__kiln_${prefix}_${++tempCounter}`;
@@ -795,7 +805,7 @@ function analyzeSingleModule(
       }
 
       // Resolve contextual type first (e.g. a named record or discriminated union variant)
-      const contextual = contextualType(expr);
+      const contextual = flows.of(literal) ?? contextualType(expr);
       const exprType = checker.getTypeAtLocation(expr);
       const spreadNodes = [
         ...literal.properties.filter(ast.isSpreadAssignment).map(p => p.expression),
@@ -875,6 +885,11 @@ function analyzeSingleModule(
           return;
         }
         const value = lowerExpr(initializer);
+        // `cards: []` alone is `never[]`; the class of the object names the element.
+        if (value.kind === "arrayLiteral" && value.elements.length === 0) {
+          const field = recordById.get(recordId)?.fields.find(f => f.name === name)?.type;
+          if (field && unwrapNullable(field).kind === "array") value.type = unwrapNullable(field);
+        }
         const prop = contextual && KILN_QUERY_RECORDS.has(recordId) ? contextual.getProperty(name) : undefined;
         const expected = prop ? resolveType(checker.getTypeOfSymbolAtLocation(prop, initializer), initializer) : undefined;
         parts.push({ kind: "field", name, value: expected ? adaptQueryCallback(value, expected) : value });
@@ -1451,6 +1466,13 @@ function analyzeSingleModule(
   }
 
   function resolveType(tsType: TsType, node: ast.Node, visiting = new Set<number>()): LogicType {
+    // What an object literal becomes (KILN-34): `map(id => ({ id }))` handed to `Row[]` is `Row[]`.
+    const destination = flows.of(tsType);
+    if (destination) {
+      const resolved = resolveType(destination, node, visiting);
+      const absent = tsType.isUnionType() && tsType.getTypes().some(t => t.flags & (TypeFlags.Null | TypeFlags.Undefined));
+      return absent && resolved.kind !== "nullable" ? { kind: "nullable", inner: resolved } : resolved;
+    }
     const overridden = fragments?.overrideType?.(tsType, checker, inner => resolveType(inner, node, visiting));
     if (overridden) return overridden;
     if (tsType.getAliasSymbol()?.name === "KilnQueryKeyPart" && !isDeclaredInCurrentFile(tsType)) {
@@ -4777,6 +4799,7 @@ function analyzeSingleModule(
 
   // Module scope
   pushScope("module");
+  reportMismatches();
   if (fragments?.lower) {
     // Kiln-импорты объявляем (тип unknown, без resolveType и без диагностики) до понижения
     // компонентов: иначе `delay()`, `now()`, `int()` в них не узнаются как встроенные.

@@ -342,13 +342,20 @@ export function emitKotlinModule(
         if (source.kind !== "record") continue;
         const own = (recordById.get(source.id)?.fields ?? source.fields).find(f => f.name === field.name);
         if (!own) continue;
-        const read = `${name}${nullable ? "?." : "."}${ktIdent(field.name)}`;
+        const read = widened(`${name}${nullable ? "?." : "."}${ktIdent(field.name)}`, own.type, field.type);
         current = current !== undefined && (nullable || own.optional) ? `(${read} ?: ${current})` : read;
       }
       if (current !== undefined) args.push(`${ktIdent(field.name)} = ${current}`);
       else if (rec?.discriminantField !== field.name) args.push(`${ktIdent(field.name)} = null`);
     }
     return `run { ${temps.map(t => t.declaration).join("; ")}; ${ktIdent(rec?.name ?? e.recordName)}(${args.join(", ")}) }`;
+  }
+
+  /** A field read out of a spread source: an empty `[]` there is `never[]`, the same list as `T[]`. */
+  function widened(read: string, own: LogicType | undefined, wanted: LogicType): string {
+    if (!own || own.kind !== "array" || own.element.kind !== "never") return read;
+    const list = unwrap(wanted);
+    return list.kind === "array" && list.element.kind !== "never" ? `(${read} as ${emitType(wanted)})` : read;
   }
 
   for (const sc of mod.scopes) {
@@ -1761,11 +1768,11 @@ export function emitKotlinModule(
           // KILN-19a: поле не в литерале — сохраняем значение из источника, если источник его
           // имеет; null ставится только если поля нет ни в источнике, ни в литерале.
           const srcRec = baseType.kind === "record" ? recordById.get(baseType.id) : undefined;
-          const srcFieldNames = new Set((srcRec?.fields ?? []).map(sf => sf.name));
+          const srcFields = new Map((srcRec?.fields ?? []).map(sf => [sf.name, sf.type]));
           const args: string[] = [];
           for (const f of rec?.fields ?? []) {
             if (overrideMap.has(f.name)) args.push(`${ktIdent(f.name)} = ${overrideMap.get(f.name)}`);
-            else if (srcFieldNames.has(f.name)) args.push(`${ktIdent(f.name)} = ${srcTmp}.${ktIdent(f.name)}`);
+            else if (srcFields.has(f.name)) args.push(`${ktIdent(f.name)} = ${widened(`${srcTmp}.${ktIdent(f.name)}`, srcFields.get(f.name), f.type)}`);
             else if (f.optional) args.push(`${ktIdent(f.name)} = null`);
             else args.push(`${ktIdent(f.name)} = ${srcTmp}.${ktIdent(f.name)}`);
           }

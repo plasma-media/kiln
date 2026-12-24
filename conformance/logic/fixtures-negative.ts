@@ -186,4 +186,10 @@ export const NEGATIVE_FIXTURES: NegativeFixture[] = [
   { id: "19b_template_nullable", source: `export function f(o: { a: number } | null) {\n  return \`v=\${o}\`;\n}`, code: "KLOG0023", line: 2, column: 15, only: true },
   { id: "19b_join_records", source: `export function f(o: { a: number }[]) {\n  return o.join(",");\n}`, code: "KLOG0023", line: 2, column: 10, only: true },
   { id: "19b_join_nested_maps", source: `export function f(o: Map<string, number>[][]) {\n  return o.join();\n}`, code: "KLOG0023", line: 2, column: 10, only: true },
+  // KILN-34/2: two classes on Android although TypeScript accepts the value by shape.
+  { id: "34_named_as_named", source: `type A = { id: string };\ntype B = { id: string };\nexport function f(a: A): B {\n  return a;\n}`, code: "KLOG0014", line: 4, column: 10, only: true },
+  { id: "34_named_list", source: `type A = { id: string };\ntype B = { id: string };\nexport function f(a: A[]): B[] {\n  return a;\n}`, code: "KLOG0014", line: 4, column: 10, only: true },
+  { id: "34_named_argument", source: `type A = { id: string; x: number };\ntype B = { id: string };\nexport function g(b: B): string { return b.id; }\nexport function f(a: A): string {\n  return g(a);\n}`, code: "KLOG0014", line: 5, column: 12, only: true },
+  { id: "34_literal_two_types", source: `type A = { id: string };\ntype B = { id: string };\nexport function f(): string {\n  const made = ["a"].map(id => ({ id }));\n  const a: A[] = made;\n  const b: B[] = made;\n  return String(a.length + b.length);\n}`, code: "KLOG0014", line: 6, column: 18, only: true },
+  { id: "34_extra_fields", source: `type A = { id: string };\nexport function f(): A[] {\n  const made = ["a"].map(id => ({ id, extra: id }));\n  return made;\n}`, code: "KLOG0014", line: 4, column: 10, only: true },
 ];

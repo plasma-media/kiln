@@ -1,0 +1,148 @@
+// KILN-34/2: the declared type reaches every object literal which becomes such a value.
+export interface Positive34Fixture {
+  id: string;
+  source: string;
+  extraFiles?: Record<string, string>;
+  expected: string;
+  async?: boolean;
+}
+
+const HEAD = `
+type Card = { id: string; note?: string };
+type Row = { id: string; title: string; cards: Card[] };
+export function show(rows: Row[]): string {
+  return rows.map(r => r.id + "/" + r.title + ":" + r.cards.map(c => c.id + (c.note ?? "")).join(",")).join(";");
+}
+`;
+
+const typed = (id: string, body: string, expected: string, async = false): Positive34Fixture => ({
+  id: `34_${id}`, source: `${HEAD}${body}`, expected, async,
+});
+
+export const POSITIVE_FIXTURES_34: Positive34Fixture[] = [
+  typed("map", `
+export function run(): string {
+  const rows: Row[] = ["a", "b"].map(id => ({ id, title: id, cards: [] }));
+  return show(rows);
+}`, "a/a:;b/b:"),
+  typed("map_annotated_callback", `
+export function run(): string {
+  const rows = ["a"].map((id): Row => ({ id, title: id, cards: [] }));
+  const more = ["b"].map((id: string): Row => { return { id, title: id, cards: [] }; });
+  return show(rows) + show(more);
+}`, "a/a:b/b:"),
+  typed("map_nested", `
+export function run(): string {
+  const rows: Row[] = ["a"].map(id => ({ id, title: id, cards: [1, 2].map(n => ({ id: id + String(n) })) }));
+  return show(rows);
+}`, "a/a:a1,a2"),
+  typed("flatmap", `
+export function run(): string {
+  const rows: Row[] = ["a"].flatMap(id => [{ id, title: id, cards: [] }, { id: id + "2", title: id, cards: [{ id }] }]);
+  return show(rows);
+}`, "a/a:;a2/a:a"),
+  typed("filter_map", `
+export function run(): string {
+  const rows: Row[] = ["a", "b"].filter(id => id !== "a").map(id => ({ id, title: id, cards: [] }));
+  return show(rows);
+}`, "b/b:"),
+  typed("reduce", `
+export function run(): string {
+  const rows: Row[] = ["a", "b"].reduce((all: Row[], id) => [...all, { id, title: id, cards: [] }], []);
+  const last: Row = ["c"].reduce((_row, id) => ({ id, title: id, cards: [] }), { id: "z", title: "z", cards: [] });
+  return show(rows) + show([last]);
+}`, "a/a:;b/b:c/c:"),
+  typed("ternary_nullish", `
+export function pick(flag: boolean, other: Row | null): Row {
+  const a: Row = flag ? { id: "t", title: "t", cards: [] } : { id: "f", title: "f", cards: [] };
+  return other ?? (flag ? a : { id: "n", title: a.title, cards: [] });
+}
+export function run(): string {
+  return show([pick(true, null), pick(false, null)]);
+}`, "t/t:;n/f:"),
+  typed("function_returns", `
+export function declared(id: string): Row { return { id, title: id, cards: [] }; }
+export function inferred(id: string) { return { id, title: id, cards: [] }; }
+export function run(): string {
+  const make = (id: string): Row => ({ id, title: id, cards: [] });
+  const loose = (id: string) => ({ id, title: id, cards: [{ id }] });
+  const rows: Row[] = [declared("a"), inferred("b"), make("c"), loose("d")];
+  const mapped: Row[] = ["e"].map(inferred);
+  const viaLoose: Row[] = ["f"].map(loose);
+  return show(rows) + show(mapped) + show(viaLoose);
+}`, "a/a:;b/b:;c/c:;d/d:de/e:f/f:f"),
+  typed("async", `
+export async function load(id: string): Promise<Row> { return { id, title: id, cards: [] }; }
+export async function many(): Promise<Row[]> { return ["a", "b"].map(id => ({ id, title: id, cards: [] })); }
+export async function run(): Promise<string> {
+  const rows: Row[] = await Promise.all(["c"].map(async id => ({ id, title: id, cards: [] })));
+  return show([await load("z")]) + show(await many()) + show(rows);
+}`, "z/z:a/a:;b/b:c/c:", true),
+  typed("spread", `
+export function run(): string {
+  const base: Row = { id: "a", title: "a", cards: [] };
+  const rows: Row[] = ["x"].map(title => ({ ...base, title }));
+  const extra = { id: "b", cards: [] };
+  const merged: Row = { ...extra, title: "m" };
+  return show(rows) + show([merged]);
+}`, "a/x:b/m:"),
+  typed("containers", `
+export function run(): string {
+  const byId = new Map<string, Row>(["a"].map(id => [id, { id, title: id, cards: [] }]));
+  byId.set("b", { id: "b", title: "b", cards: [] });
+  const set = new Set<Card>([{ id: "s" }]);
+  const nested: Row[][] = [["c"].map(id => ({ id, title: id, cards: [] }))];
+  const dict: Record<string, Row> = { d: { id: "d", title: "d", cards: [] } };
+  return show(Array.from(byId.values())) + show(nested[0]) + show(Object.values(dict)) + Array.from(set).map(c => c.id).join("");
+}`, "a/a:;b/b:c/c:d/d:s"),
+  typed("nullable_and_args", `
+export function count(rows: Row[] | null, one: Row | null): number { return (rows?.length ?? 0) + (one === null ? 0 : 1); }
+export function run(): string {
+  let current: Row | null = null;
+  current = ["a"].map(id => ({ id, title: id, cards: [] }))[0] ?? null;
+  return String(count(["a", "b"].map(id => ({ id, title: id, cards: [] })), { id: "o", title: "o", cards: [] })) + show(current === null ? [] : [current]);
+}`, "3a/a:"),
+  typed("generic_project_function", `
+export function wrap<T>(items: T[]): T[] { return items; }
+export function first<T>(item: T): T[] { return [item]; }
+export function apply<T, U>(item: T, make: (value: T) => U): U { return make(item); }
+export function run(): string {
+  const rows: Row[] = wrap(["a"].map(id => ({ id, title: id, cards: [] })));
+  const one: Row[] = first({ id: "b", title: "b", cards: [] });
+  const made: Row = apply("c", id => ({ id, title: id, cards: [] }));
+  return show(rows) + show(one) + show([made]);
+}`, "a/a:b/b:c/c:"),
+  typed("push_and_fields", `
+type Page = { rows: Row[]; next: Row | null };
+export function run(): string {
+  const rows: Row[] = [];
+  rows.push(...["a"].map(id => ({ id, title: id, cards: [] })));
+  const page: Page = { rows: ["b"].map(id => ({ id, title: id, cards: [] })), next: null };
+  const next: Page = { ...page, next: ["c"].map(id => ({ id, title: id, cards: [] }))[0] ?? null };
+  const from = Array.from({ length: 1 }, (_, i) => ({ id: String(i), title: "f", cards: [] }));
+  const all: Row[] = from;
+  return show(rows) + show(page.rows) + show(next.next === null ? [] : [next.next]) + show(all);
+}`, "a/a:b/b:c/c:0/f:"),
+  typed("unions_and_optional", `
+type Shape = { kind: "card"; card: Card } | { kind: "row"; row: Row };
+export function name(s: Shape): string { return s.kind === "card" ? s.card.id + (s.card.note ?? "") : s.row.id; }
+export function run(): string {
+  const shapes: Shape[] = ["a", "b"].map(id => id === "a" ? { kind: "card", card: { id } } : { kind: "row", row: { id, title: id, cards: [] } });
+  const cards: Card[] = ["c"].map(id => ({ id, note: "!" }));
+  return shapes.map(name).join("") + cards.map(c => c.id + (c.note ?? "")).join("");
+}`, "abc!"),
+  {
+    id: "34_other_file",
+    extraFiles: { "34_types.ts": `export type Row = { id: string; title: string };
+export function show(rows: Row[]): string { return rows.map(r => r.id + r.title).join(""); }` },
+    source: `
+import { show } from "./34_types";
+import type { Row } from "./34_types";
+export function run(): string {
+  const rows: Row[] = ["a"].map(id => ({ id, title: id }));
+  const one = (id: string): Row => ({ id, title: id });
+  return show(rows) + show([one("b")]);
+}`,
+    expected: "aabb",
+  },
+];
