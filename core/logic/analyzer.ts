@@ -10,9 +10,10 @@ import {
   type UnionType,
 } from "tsrs/sync";
 import * as ast from "tsrs/ast";
+import { destinations, valueExpected } from "./destinations.ts";
 import { compareText, type Span } from "../ir/index.ts";
 import { hasLoneSurrogate, literalText } from "../parse/literal-text.ts";
-import {
+import { recordFields, shapeName, substituteType,
   logicIrVersion,
   type AssignOp,
   type BinaryOp,
@@ -356,6 +357,7 @@ function analyzeSingleModule(
   const fullText = source.getFullText();
   const lineStarts = computeLineStarts(fullText);
 
+  const flows = destinations(program, checker);
   const scopes: LogicScope[] = [];
   const symbols: LogicSymbol[] = [];
   const forwardSymbols: number[] = [];
@@ -371,8 +373,6 @@ function analyzeSingleModule(
   const recordById = new Map<string, LogicRecordDecl>();
   const unionById = new Map<string, LogicUnionDecl>();
   const unionByComposition = new Map<string, string>();
-  const anonRecordByShape = new Map<string, LogicRecordDecl>();
-  let anonRecordCounter = 0;
 
   // Map tsrs Symbol.id -> our LogicSymbol.id
   const tsSymbolToLogicSymbol = new Map<number, number>();
@@ -393,6 +393,17 @@ function analyzeSingleModule(
   let insideHook = false;
   // KILN-19a: узлы, уже получившие KLOG0023 — для подавления каскада (одна причина, одна ошибка).
   const builtinMissNodes = new Set<ast.Node>();
+  const restErrors = new Map<ast.ParameterDeclaration, LogicDiagnostic>();
+  const excusedRest = new Set<ast.ParameterDeclaration>();
+  const constraintErrors = new Set<string>();
+
+  /** KILN-34: values which TypeScript accepts by shape and a native target keeps as two classes. */
+  function reportMismatches(): void {
+    for (const { node, from, to } of flows.mismatches) {
+      if (node.getSourceFile().fileName !== source.fileName) continue;
+      report("KLOG0014", node, `Construct ${from} used as ${to} is not supported: on Android they are two classes. Hint: build ${to} field by field, e.g. { id: value.id }${to.startsWith("{") || from.startsWith("{") || from.includes("without a name") ? ", or declare one type and use it on both sides" : ""}.`);
+    }
+  }
 
   function freshTemp(prefix: string): string {
     return `__kiln_${prefix}_${++tempCounter}`;
@@ -575,7 +586,7 @@ function analyzeSingleModule(
     if (ast.isArrowFunction(node) || ast.isFunctionExpression(node)) {
       return {
         params: node.parameters.length,
-        rest: node.parameters.some(p => p.dotDotDotToken !== undefined),
+        rest: node.parameters.filter(p => p.dotDotDotToken !== undefined).map(p => excusedRest.add(p)).length > 0,
         async: Boolean(node.modifiers?.some(m => m.kind === ast.SyntaxKind.AsyncKeyword)),
         returns,
       };
@@ -583,7 +594,7 @@ function analyzeSingleModule(
     let rest = false;
     for (const sig of sigs) {
       const decl = sig.declaration?.resolve() as { parameters?: readonly ast.ParameterDeclaration[] } | undefined;
-      if (decl?.parameters?.some(p => p.dotDotDotToken !== undefined)) rest = true;
+      for (const p of decl?.parameters ?? []) if (p.dotDotDotToken !== undefined) { rest = true; excusedRest.add(p); }
     }
     return {
       params: Math.max(0, ...sigs.map(sig => sig.parameters.length)),
@@ -707,18 +718,6 @@ function analyzeSingleModule(
     };
   }
 
-  /** Подставить аргументы обобщённой записи в тип поля. */
-  function substituteType(t: LogicType, bound: Map<string, LogicType | undefined>): LogicType {
-    if (t.kind === "typeParam") return bound.get(t.name) ?? t;
-    if (t.kind === "nullable") return { ...t, inner: substituteType(t.inner, bound) };
-    if (t.kind === "array" || t.kind === "set") return { ...t, element: substituteType(t.element, bound) };
-    if (t.kind === "tuple") return { ...t, elements: t.elements.map(e => substituteType(e, bound)) };
-    if (t.kind === "dict") return { ...t, value: substituteType(t.value, bound) };
-    if (t.kind === "map") return { ...t, key: substituteType(t.key, bound), value: substituteType(t.value, bound) };
-    if (t.kind === "record" || t.kind === "union") return { ...t, typeArgs: t.typeArgs.map(a => substituteType(a, bound)) };
-    return t;
-  }
-
   /** Формы записей и объединений для копии по типу; строка — почему тип скопировать нельзя. */
   function cloneShapesOf(root: LogicType): CloneShapes | string {
     const shapes: CloneShapes = { records: {}, unions: {} };
@@ -738,8 +737,7 @@ function analyzeSingleModule(
           if (shapes.records[key]) return;
           const decl = recordById.get(t.id);
           if (!decl) { refused = t.name; return; }
-          const bound = new Map(decl.typeParams.map((param, i) => [param.name, t.typeArgs[i]]));
-          const fields = decl.fields.map(f => ({ name: f.name, type: substituteType(f.type, bound) }));
+          const fields = recordFields(t, decl).map(f => ({ name: f.name, type: f.type }));
           shapes.records[key] = { name: decl.name, fields };
           return fields.forEach(f => walk(f.type));
         }
@@ -789,13 +787,11 @@ function analyzeSingleModule(
           report("KLOG0003", prop, "Getters and setters are not supported in the Kiln logic profile.");
         } else if (ast.isMethodDeclaration(prop)) {
           report("KLOG0014", prop, "Construct object method shorthand is not supported in the Kiln logic profile.");
-        } else if (ast.isPropertyAssignment(prop) && ast.isComputedPropertyName(prop.name)) {
-          report("KLOG0014", prop.name, "Construct computed property key is not supported in the Kiln logic profile.");
         }
       }
 
       // Resolve contextual type first (e.g. a named record or discriminated union variant)
-      const contextual = contextualType(expr);
+      const contextual = flows.of(literal) ?? contextualType(expr);
       const exprType = checker.getTypeAtLocation(expr);
       const spreadNodes = [
         ...literal.properties.filter(ast.isSpreadAssignment).map(p => p.expression),
@@ -850,7 +846,8 @@ function analyzeSingleModule(
         const rec = registerRecord(exprType, expr);
         recordId = rec.id;
         recordName = rec.name;
-        resolved = { kind: "record", id: rec.id, name: rec.name, typeArgs: [], fields: rec.fields };
+        resolved = recordType(rec);
+        typeArgs = resolved.kind === "record" ? resolved.typeArgs : [];
       }
 
       const parts: ObjectPart[] = [];
@@ -875,6 +872,13 @@ function analyzeSingleModule(
           return;
         }
         const value = lowerExpr(initializer);
+        // `cards: []` alone is `never[]`; the class of the object names the element.
+        if (value.kind === "arrayLiteral" && value.elements.length === 0) {
+          const whole = contextual ? unwrapNullable(resolveType(contextual, initializer)) : undefined;
+          const fields = whole?.kind === "record" && whole.id === recordId ? whole.fields : recordById.get(recordId)?.fields;
+          const field = fields?.find(f => f.name === name)?.type;
+          if (field && unwrapNullable(field).kind === "array") value.type = unwrapNullable(field);
+        }
         const prop = contextual && KILN_QUERY_RECORDS.has(recordId) ? contextual.getProperty(name) : undefined;
         const expected = prop ? resolveType(checker.getTypeOfSymbolAtLocation(prop, initializer), initializer) : undefined;
         parts.push({ kind: "field", name, value: expected ? adaptQueryCallback(value, expected) : value });
@@ -886,6 +890,16 @@ function analyzeSingleModule(
           addField(literalText(prop.name, source), prop.initializer);
         } else if (ast.isShorthandPropertyAssignment(prop) && ast.isIdentifier(prop.name)) {
           addField(prop.name.text, prop.name);
+        } else if (ast.isPropertyAssignment(prop) && ast.isComputedPropertyName(prop.name)) {
+          // A key known only at run time names an entry of a dictionary; a class has no such field.
+          const key = lowerExpr(prop.name.expression);
+          const type = unwrapNullable(key.type);
+          const text = type.kind === "string" || (type.kind === "literal" && typeof type.value === "string") ||
+            (type.kind === "literalUnion" && type.base === "string");
+          if (recordId !== "__dict__" || !text || key.type.kind === "nullable") {
+            report("KLOG0014", prop.name, "Construct computed property key is supported only in a Record<string, …> with a string key. Hint: type the object as a Record, or name the field.");
+          }
+          parts.push({ kind: "entry", key, value: lowerExpr(prop.initializer) });
         }
       }
       sources.forEach(addSpread);
@@ -909,6 +923,7 @@ function analyzeSingleModule(
     const provided = new Set<string>();
     let next = 0;
     for (const part of parts) {
+      if (part.kind === "entry") continue;
       if (part.kind === "field") {
         provided.add(part.name);
         continue;
@@ -1337,38 +1352,17 @@ function analyzeSingleModule(
 
   /** Ожидаемый тип выражения; в async-функции это `T | PromiseLike<T>`, а значение — `T`. */
   function contextualType(node: ast.Expression): TsType | undefined {
-    const expected = checker.getContextualType(node);
+    const contextual = checker.getContextualType(node);
+    const expected = contextual && valueExpected(checker, contextual, node);
     if (!expected?.isUnionType()) return expected;
     const like = expected.getTypes().find(member => member.getSymbol()?.name === "PromiseLike" && member.isTypeReference());
     return like ? checker.getTypeArguments(like as TypeReference)[0] : expected;
   }
 
-  /**
-   * Безымянный объект, объявленный в своём хуке: имя по месту объявления, чтобы хук и его
-   * вызывающие в других модулях называли одну и ту же запись.
-   */
-  function hookSite(tsType: TsType): { id: string; external: boolean; generic: boolean } | undefined {
-    const hooks = fragments?.hooks;
-    const declared = hooks && tsType.getSymbol()?.declarations[0]?.resolve();
-    if (!declared) return;
-    let owner: ast.Node | undefined = declared.parent;
-    while (owner && !hooks.is(owner)) owner = owner.parent;
-    if (!owner) return;
-    const context = ast.isVariableDeclaration(owner) && ast.isIdentifier(owner.name) ? owner.name.text : undefined;
-    const name = context ?? (ast.isFunctionDeclaration(owner) && owner.name ? owner.name.text
-      : ast.isVariableDeclaration(owner.parent) && ast.isIdentifier(owner.parent.name) ? owner.parent.name.text : "hook");
-    let index = 0;
-    let found = 0;
-    const walk = (item: ast.Node): void => {
-      if (ast.isObjectLiteralExpression(item) || ast.isTypeLiteralNode(item)) {
-        index++;
-        if (item.pos === declared.pos && item.kind === declared.kind) found = index;
-      }
-      item.forEachChild(walk);
-    };
-    walk(owner);
-    const generic = Boolean((owner as ast.FunctionDeclaration).typeParameters?.length);
-    return { id: `${name}_${context ? "Value" : "Result"}${found > 1 ? found : ""}`, external: declared.getSourceFile().fileName !== absoluteFile, generic };
+  /** A record type as a use names it; the class of a shape takes the types of the fields as arguments. */
+  function recordType(rec: LogicRecordDecl, typeArgs: LogicType[] = []): Extract<LogicType, { kind: "record" }> {
+    const order = rec.shape && rec.declFieldOrder?.some((name, i) => name !== rec.fields[i].name) ? { order: rec.declFieldOrder } : {};
+    return { kind: "record", id: rec.id, name: rec.name, typeArgs: rec.shape ? rec.fields.map(f => f.type) : typeArgs, fields: rec.fields, ...order };
   }
 
   function registerRecord(
@@ -1391,7 +1385,7 @@ function analyzeSingleModule(
     const declFieldOrder = fields.map(f => f.name);
     fields.sort((a, b) => compareText(a.name, b.name));
 
-    const symName = overrideName ?? getSymbolName(tsType);
+    const symName = overrideName ?? getSymbolName(tsType) ;
     if (symName) {
       const id = extra?.unionId ? `${extra.unionId}__${String(extra.discriminantValue)}` : symName;
       const existing = recordById.get(id);
@@ -1413,44 +1407,85 @@ function analyzeSingleModule(
       return decl;
     }
 
-    const site = hookSite(tsType);
-    if (site) {
-      const found = recordById.get(site.id);
-      if (found) return found;
-      const decl: LogicRecordDecl = {
-        id: site.id, name: site.id, exported: false, typeParams: [], fields, declFieldOrder, span: spanOf(node),
-      };
-      recordById.set(site.id, decl);
-      if (!site.external) {
-        if (site.generic && fields.some(f => JSON.stringify(f.type).includes('"typeParam"'))) {
-          report("KLOG0014", node, "Construct anonymous object with a type parameter in a generic hook is not supported. Hint: declare a named type for the result.");
-        }
-        records.push(decl);
-      }
-      return decl;
+    // No declared name: the class is the shape, shared by the whole project (KILN-34). What is
+    // returned describes this use; what is stored is the generic class.
+    const id = shapeName(fields.map(f => f.name));
+    if (!recordById.has(id)) {
+      const params = fields.map((_, i) => `T${i}`);
+      recordById.set(id, {
+        id, name: id, shape: true, exported: true, typeParams: params.map(name => ({ name })),
+        fields: fields.map((f, i) => ({ name: f.name, type: { kind: "typeParam", name: params[i] }, optional: false })),
+        declFieldOrder: fields.map(f => f.name), span: spanOf(node),
+      });
     }
+    const used = fields.map(f => f.optional && f.type.kind !== "nullable" && f.type.kind !== "null"
+      ? { ...f, type: { kind: "nullable" as const, inner: f.type } } : f);
+    return { id, name: id, shape: true, exported: false, typeParams: [], fields: used, declFieldOrder, span: spanOf(node) };
+  }
 
-    const shapeKey = fields.map(f => `${f.name}:${JSON.stringify(f.type)}:${f.optional}`).join("|");
-    const existing = anonRecordByShape.get(shapeKey);
-    if (existing) return existing;
-    anonRecordCounter++;
-    const id = `Rec_${anonRecordCounter}`;
-    const decl: LogicRecordDecl = {
-      id,
-      name: id,
-      exported: false,
-      typeParams: [],
-      fields,
-      declFieldOrder,
-      span: spanOf(node),
-    };
-    anonRecordByShape.set(shapeKey, decl);
-    recordById.set(id, decl);
-    records.push(decl);
-    return decl;
+  /**
+   * `T extends { id: string }` is a nominal bound on a native target, and a class with the same fields is not its
+   * subtype. Only the constraint type itself may be the argument; anything else is an error here
+   * instead of one of the native compiler. Making such classes implement an interface of the
+   * constraint would change every record declaration, across modules.
+   */
+  function checkConstraints(params: readonly ast.TypeParameterDeclaration[] | undefined, args: readonly LogicType[], node: ast.Node): void {
+    params?.forEach((param, i) => {
+      const file = param.getSourceFile().fileName;
+      if (!param.constraint || !args[i] || file.endsWith(".d.ts") || file.includes("/node_modules/")) return;
+      const bound = unwrapNullable(resolveType(checker.getTypeFromTypeNode(param.constraint), param.constraint));
+      const arg = unwrapNullable(args[i]);
+      if (bound.kind !== "record" || arg.kind === "typeParam" || arg.kind === "never" || arg.kind === "unknown") return;
+      if (arg.kind === "record" && arg.id === bound.id) return;
+      const given = arg.kind === "record" || arg.kind === "union" ? arg.name : arg.kind;
+      // One type is resolved more than once: the same place says it once.
+      const place = `${node.getSourceFile().fileName}:${node.pos}:${i}:${given}`;
+      if (constraintErrors.has(place)) return;
+      constraintErrors.add(place);
+      report("KLOG0014", node, `Construct ${given} as ${param.name.text} of a type parameter with an object constraint is not supported: on Android a class is not a subtype by its fields. Hint: drop the constraint and pass what you read as a function, (item: ${param.name.text}) => string, or use the constraint type itself for the values.`);
+    });
+  }
+
+  /** An `interface` or an alias of an object with type parameters, and the arguments of this use. */
+  function genericOf(tsType: TsType) {
+    if (!(tsType.flags & TypeFlags.Object)) return;
+    const symbol = tsType.getAliasSymbol() ?? tsType.getSymbol();
+    const decl = symbol?.declarations[0]?.resolve();
+    if (!symbol || !decl || !(ast.isInterfaceDeclaration(decl) || ast.isTypeAliasDeclaration(decl)) || !decl.typeParameters?.length) return;
+    if (decl.getSourceFile().fileName.endsWith(".d.ts") || decl.getSourceFile().fileName.includes("/node_modules/")) return;
+    const args = () => tsType.getAliasSymbol() ? tsType.getAliasTypeArguments()
+      : tsType.isTypeReference() ? checker.getTypeArguments(tsType as TypeReference) : [];
+    return { symbol, decl, args };
+  }
+
+  /**
+   * A use of a generic record (`Page<Movie>`). The record is registered once from its declaration,
+   * with the parameters; the use names it with arguments, as a nominal generic class requires.
+   */
+  function genericRecord(tsType: TsType, node: ast.Node, visiting: Set<number>): LogicType | undefined {
+    const generic = genericOf(tsType);
+    if (!generic) return;
+    const declared = checker.getDeclaredTypeOfSymbol(generic.symbol);
+    if (!declared) return;
+    const added = !visiting.has(declared.id);
+    visiting.add(declared.id);
+    const rec = registerRecord(declared, node, undefined, undefined, visiting);
+    if (added && declared.id !== tsType.id) visiting.delete(declared.id);
+    if (!rec.typeParams.length) rec.typeParams = lowerTypeParams(generic.decl.typeParameters);
+    const typeArgs = generic.args().map(a => resolveType(a, node, visiting));
+    if (declared.id !== tsType.id) checkConstraints(generic.decl.typeParameters, typeArgs, node);
+    const use: LogicType = { kind: "record", id: rec.id, name: rec.name, typeArgs, fields: [] };
+    return { ...use, fields: recordFields(use, rec) };
   }
 
   function resolveType(tsType: TsType, node: ast.Node, visiting = new Set<number>()): LogicType {
+    // What an object literal becomes (KILN-34): `map(id => ({ id }))` handed to `Row[]` is `Row[]`.
+    const destination = flows.of(tsType);
+    if (destination) {
+      const resolved = resolveType(destination, node, visiting);
+      const absent = tsType.isUnionType() && tsType.getTypes().some(t => t.flags & (TypeFlags.Null | TypeFlags.Undefined));
+      return absent && resolved.kind !== "nullable" ? { kind: "nullable", inner: resolved } : resolved;
+    }
     const overridden = fragments?.overrideType?.(tsType, checker, inner => resolveType(inner, node, visiting));
     if (overridden) return overridden;
     if (tsType.getAliasSymbol()?.name === "KilnQueryKeyPart" && !isDeclaredInCurrentFile(tsType)) {
@@ -1490,7 +1525,8 @@ function analyzeSingleModule(
 
     if (visiting.has(tsType.id) || visiting.size > 32) {
       const symName = getSymbolName(tsType) ?? "Recursive";
-      return { kind: "record", id: symName, name: symName, typeArgs: [], fields: [] };
+      const args = genericOf(tsType)?.args().map(a => resolveType(a, node, visiting));
+      return { kind: "record", id: symName, name: symName, typeArgs: args ?? [], fields: [] };
     }
     visiting.add(tsType.id);
     try {
@@ -1503,7 +1539,7 @@ function analyzeSingleModule(
         const parts = tsType.getTypes();
         if (parts.every(isObjectLikeTsType)) {
           const rec = registerRecord(tsType, node, undefined, undefined, visiting);
-          return { kind: "record", id: rec.id, name: rec.name, typeArgs: [], fields: rec.fields };
+          return recordType(rec);
         }
         report("KLOG0018", node, "Type intersection is not supported in the Kiln logic profile.");
         return { kind: "unknown" };
@@ -1605,11 +1641,18 @@ function analyzeSingleModule(
           const retTs = checker.getReturnTypeOfSignature(sig);
           const ret = resolveType(retTs, node, visiting);
           const isAsync = ret.kind === "promise";
-          const params = sig.getParameters().map(p => ({
-            name: p.name,
-            type: resolveType(checker.getTypeOfSymbolAtLocation(p, node), node, visiting),
-            optional: Boolean(p.flags & SymbolFlags.Optional),
-          }));
+          const params = sig.getParameters().map(p => {
+            const declared = p.declarations[0]?.resolve();
+            // `(n = 5) => …` and `(n?: number) => …` are called without `n`: a native target passes null.
+            const optional = Boolean(p.flags & SymbolFlags.Optional) || Boolean(declared &&
+              ast.isParameterDeclaration(declared) && (declared.questionToken || declared.initializer));
+            const type = resolveType(checker.getTypeOfSymbolAtLocation(p, node), node, visiting);
+            return {
+              name: p.name,
+              type: optional && type.kind !== "nullable" ? { kind: "nullable" as const, inner: type } : type,
+              optional,
+            };
+          });
           return {
             kind: "function",
             typeParams: [],
@@ -1634,10 +1677,13 @@ function analyzeSingleModule(
           return { kind: "unknown" };
         }
 
+        const generic = genericRecord(tsType, node, visiting);
+        if (generic) return generic;
+
         // Record / DTO
         const rec = registerRecord(tsType, node, undefined, undefined, visiting);
         const aliasArgs = tsType.getAliasTypeArguments().map(a => resolveType(a, node, visiting));
-        return { kind: "record", id: rec.id, name: rec.name, typeArgs: aliasArgs, fields: rec.fields };
+        return recordType(rec, aliasArgs);
       }
 
       return { kind: "unknown" };
@@ -1913,9 +1959,27 @@ function analyzeSingleModule(
         report("KLOG0008", typeNode, "Proxy is not supported in the Kiln logic profile.");
       }
     }
+    if (ast.isFunctionTypeNode(typeNode)) typeNode.parameters.forEach(checkRest);
     typeNode.forEachChild(child => {
       if (ast.isTypeNode(child)) checkTypeNode(child);
+      // A field of an object type and a parameter of a function type hold types of their own.
+      else if (ast.isPropertySignatureDeclaration(child) || ast.isParameterDeclaration(child)) checkTypeNode(child.type);
     });
+  }
+
+  /** Only a declared function takes `...rest`: a function value of a native target has a fixed list. */
+  function checkRest(p: ast.ParameterDeclaration): void {
+    if (p.dotDotDotToken) {
+      report("KLOG0014", p, "Construct rest parameter of a function value is not supported. Hint: take an array parameter, or declare a function at the top of the file.");
+      restErrors.set(p, diagnostics[diagnostics.length - 1]);
+    }
+  }
+
+  /** A callback of a built-in with `...rest` has its own error (KLOG0023): one mistake, one message. */
+  function dropExcusedRestErrors(): void {
+    for (const [param, diagnostic] of restErrors) {
+      if (excusedRest.has(param)) diagnostics.splice(diagnostics.indexOf(diagnostic), 1);
+    }
   }
 
   function lowerTypeParams(params?: readonly ast.TypeParameterDeclaration[]): TypeParam[] {
@@ -2171,6 +2235,7 @@ function analyzeSingleModule(
     for (const p of params) {
       checkTypeNode(p.type);
       const isRest = Boolean(p.dotDotDotToken);
+      if (!(ast.isFunctionDeclaration(p.parent) && ast.isSourceFile(p.parent.parent))) checkRest(p);
       const tsType = checker.getTypeAtLocation(p);
       const type = resolveType(tsType, p.type ?? p);
       if (p.initializer) {
@@ -4192,6 +4257,7 @@ function analyzeSingleModule(
           const retType = resolveType(checker.getTypeAtLocation(expr), expr);
           return {
             kind: "methodCall", object: obj, optional, method, receiverKind: "record", args,
+            ...(expr.questionDotToken ? { optionalCall: true } : {}),
             effects: { async: false, canThrow: false, cancellable: false }, type: retType, span: spanOf(expr),
           };
         }
@@ -4311,10 +4377,15 @@ function analyzeSingleModule(
       // KILN-19a/б: b["push"](x) — элемент-доступ со строковым литералом уже понижен в
       // methodCall с аргументами (см. ElementAccessExpression); не оборачивать в call, иначе
       // аргументы дублируются и цель не компилируется.
-      if (callee.kind === "methodCall" && callee.builtin !== undefined) return callee;
+      let named: ast.Expression = expr.expression;
+      while (ast.isParenthesizedExpression(named)) named = named.expression;
+      // `map.get(key)(x)` calls what the method returned, so it stays a call of its own.
+      if (ast.isElementAccessExpression(named) && callee.kind === "methodCall" && callee.builtin !== undefined) return callee;
       const args = expr.arguments.map(a => lowerExpr(a));
       const sig = checker.getResolvedSignature(expr);
       const inferredTypeArgs = checker.getTypeArgumentsForResolvedSignature(sig).map(t => resolveType(t, expr));
+      const signatureDecl = sig.declaration?.resolve() as { typeParameters?: readonly ast.TypeParameterDeclaration[] } | undefined;
+      checkConstraints(signatureDecl?.typeParameters, inferredTypeArgs, expr);
       const retType = resolveType(checker.getTypeAtLocation(expr), expr);
       const isAsync = retType.kind === "promise";
       const cancellable = args.some(a => unwrapNullable(a.type).kind === "abortSignal");
@@ -4325,6 +4396,7 @@ function analyzeSingleModule(
         typeArgs: inferredTypeArgs,
         args,
         ...(omitted ? { omitted } : {}),
+        ...(expr.questionDotToken ? { optionalCall: true } : {}),
         effects: { async: isAsync, canThrow: true, cancellable },
         type: retType,
         span: spanOf(expr),
@@ -4671,7 +4743,7 @@ function analyzeSingleModule(
           walkExpr(e.index);
           break;
         case "objectLiteral":
-          e.parts.forEach(p => walkExpr(p.value));
+          e.parts.forEach(p => { if (p.kind === "entry") walkExpr(p.key); walkExpr(p.value); });
           break;
         case "arrayLiteral":
           e.elements.forEach(el => walkExpr(el.value));
@@ -4777,6 +4849,7 @@ function analyzeSingleModule(
 
   // Module scope
   pushScope("module");
+  reportMismatches();
   if (fragments?.lower) {
     // Kiln-импорты объявляем (тип unknown, без resolveType и без диагностики) до понижения
     // компонентов: иначе `delay()`, `now()`, `int()` в них не узнаются как встроенные.
@@ -5023,17 +5096,18 @@ function analyzeSingleModule(
   return finish();
 
   function finish(): LogicModule {
+    dropExcusedRestErrors();
     const sourceEdits = file.endsWith(".tsx") && !fragments?.lower ? sourceRewrites(source) : [];
     const ownUnions = new Set(unions.map(u => u.id));
     const foreignUnions = [...unionById.values()].filter(u => !ownUnions.has(u.id));
     const foreignIds = new Set(foreignUnions.flatMap(u => u.variants.map(v => v.recordId)));
     const types = [...typeOrigins].map(([name, origin]) => ({ name, file: origin }));
-    const foreign = { records: [...recordById.values()].filter(r => foreignIds.has(r.id)), unions: foreignUnions, types };
+    const foreign = { records: [...recordById.values()].filter(r => foreignIds.has(r.id) || r.shape), unions: foreignUnions, types };
     for (const [ident, tsId] of pendingIdents) {
       const id = tsSymbolToLogicSymbol.get(tsId);
       if (id !== undefined && forwardSymbols.includes(id)) ident.symbolId = id;
     }
-    return { file, imports, exports, records, unions, ...(foreignUnions.length || types.length ? { foreign } : {}), vars, functions, scopes, symbols, lineStarts,
+    return { file, imports, exports, records, unions, ...(foreign.records.length || foreignUnions.length || types.length ? { foreign } : {}), vars, functions, scopes, symbols, lineStarts,
       ...(forwardSymbols.length ? { forward: forwardSymbols } : {}), ...(hoistedSymbols.length ? { hoisted: hoistedSymbols } : {}),
       ...(sourceEdits.length ? { sourceEdits } : {}) };
   }

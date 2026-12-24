@@ -12,6 +12,7 @@ const reset = `html, body { margin: 0; padding: 0; background: #ffffff }
 :where(div, button) { display: flex; box-sizing: border-box; margin: 0; padding: 0; outline: none; font-family: Inter }
 :where(input) { box-sizing: border-box; margin: 0; padding: 0; border: none; outline: none; background: none }
 :where(p) { display: block; box-sizing: border-box; margin: 0; padding: 0; font-family: Inter }
+:where(dialog) { display: flex; box-sizing: border-box; position: absolute; inset: 0; width: auto; height: auto; max-width: none; max-height: none; margin: 0; border: none; padding: 0; background: transparent; color: inherit; overflow: visible; }
 :where(button) { font: inherit; color: inherit; background: none; border: none; text-align: left; appearance: none }`;
 
 const fonts = (await Promise.all(["regular", "bold"].map(async (name, index) => {
@@ -32,8 +33,8 @@ function html(node) {
   }
   if (node.each) return [0, 1, 2].map(i => html({ ...node, each: false, id: `i${i}` })).join("");
   if (node.tag === "Input") return `<input id="${node.id}" class="${node.classes.join(" ")}">`;
-  const tag = node.tag === "Button" ? "button" : node.tag === "Text" ? "p" : "div";
-  const attributes = [node.id ? `id="${node.id}"` : "", `class="${node.classes.join(" ")}"`,
+  const tag = node.tag === "Dialog" ? "dialog" : node.tag === "Button" ? "button" : node.tag === "Text" ? "p" : "div";
+  const attributes = [node.id ? `id="${node.id}"` : "", `class="${node.classes.join(" ")}"`, node.tag === "Dialog" ? "open" : "",
     node.toggle ? `data-toggle="${node.toggle.join(" ")}"` : "",
     node.leaveWhenOn ? `data-leave="1"` : "",
     node.disabled ? "data-disabled" : ""].join(" ");

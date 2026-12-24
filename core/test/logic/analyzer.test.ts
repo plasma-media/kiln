@@ -80,3 +80,18 @@ export async function waitAndCount(n: Int, signal: AbortSignal): Promise<Int> {
     }
   });
 });
+
+describe("KILN-34: one class passed as another", () => {
+  it("names every place which does it, not only the first of a pair of types", () => {
+    const res = analyzeLogicSources({
+      "m.ts": `interface Item { id: string }
+interface Movie { id: string }
+export function a(x: Item) { return x.id; }
+export function one(m: Movie) { return a(m); }
+export function two(m: Movie) { return a(m); }
+export function three(ms: Movie[]): Item[] { return ms; }
+`,
+    });
+    assert.deepEqual(res.diagnostics.map(d => `${d.code} ${d.line}`), ["KLOG0014 4", "KLOG0014 5", "KLOG0014 6"]);
+  });
+});

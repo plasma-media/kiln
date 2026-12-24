@@ -34,7 +34,8 @@
 
 ## Rules
 
-- Give the list a size in CSS. A list in an unbounded parent cannot virtualise.
+- Give the list a size in CSS (`height`, `flex: 1`, `max-height`). Without a limit along the scrolling axis it is as long as its items and nothing is virtualised.
+- A list without a size across the scrolling axis takes it from its items, as in the browser.
 - `keyed` returns a stable id, never the index.
 - `children` receives functions: `item().title`, `index()`.
 - Space between items: `column-gap`/`row-gap` on the list class. Padding of the list is content padding.

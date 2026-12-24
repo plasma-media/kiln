@@ -2346,7 +2346,22 @@ export function emitComposeUi(
       return name;
     }
 
+    /** Elements above this one, in the same component, which are containing blocks for `position: absolute`. */
+    let positionedAbove = 0;
+
     function emitElement(node: Tag, prepared: Prepared, indent: string, parentCtx: Ctx, opts: PrimitiveOpts) {
+      const positioned = prepared.rules.variants(whereOf(styles, node)).all()
+        .some(s => s.position === "relative" || s.position === "absolute");
+      // A dialog is `position: absolute; inset: 0`: with no positioned ancestor its block is the screen.
+      const onScreen = node.name === "Overlay" && Boolean(node.attributes.modal) && positionedAbove === 0;
+      if (onScreen) line(indent, "KilnScreenLayer {", node.span);
+      if (positioned) positionedAbove++;
+      emitBoxed(node, prepared, onScreen ? indent + "    " : indent, parentCtx, opts);
+      if (positioned) positionedAbove--;
+      if (onScreen) line(indent, "}");
+    }
+
+    function emitBoxed(node: Tag, prepared: Prepared, indent: string, parentCtx: Ctx, opts: PrimitiveOpts) {
       const { rules } = prepared;
       const where = whereOf(styles, node);
       const isComponentRoot = Boolean(opts.isComponentRoot);
@@ -2596,6 +2611,13 @@ export function emitComposeUi(
         !boxMod.includes(".flex {") &&
         !boxMod.includes("matchParentSize(") &&
         boxMod !== "Modifier";
+      // A given size of a dialog is not limited by its containing block: it overflows, as in the browser.
+      if (node.name === "Overlay" && node.attributes.modal) {
+        boxMod = boxMod.replace(".width(", ".wrapContentWidth(Alignment.Start, unbounded = true).width(")
+          .replace(".height(", ".wrapContentHeight(Alignment.Top, unbounded = true).height(");
+      }
+      // A list does not know its size before it is measured; a stock bound would hide that answer.
+      if (isVirtualList) boxMod = boxMod.replace(/\.(width|height)In\(/g, (_, axis) => `.kilnList${axis === "width" ? "Width" : "Height"}In(`);
       if (isPureStaticMod) {
         boxMod = hoist("mod", boxMod);
       }

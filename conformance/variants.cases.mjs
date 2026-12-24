@@ -39,6 +39,78 @@ const overlap = (name, css, children, probes, extra = {}) => ({
 });
 const triple = (middle = {}) => [box("a", ["p", "r"]), box("c", ["m", "g", "n"], middle), box("e", ["p", "b"])];
 
+// KILN-34: a list inside a container which asks the sizes of its content (flex items, stretch).
+const lists = `.page { width: 320px; height: 200px; flex-direction: column; align-items: start }
+  .hi { width: 60px; height: 40px; flex-shrink: 0 } .vi { width: 80px; height: 100px; flex-shrink: 0 }
+  .t { width: 100px; height: 30px; flex-shrink: 0 } .c { flex-direction: column } .r { flex-direction: row }
+  .g { column-gap: 8px; row-gap: 8px } .one { flex: 1 } .stretch { align-items: stretch } .center { align-items: center }
+  .full { width: 300px } .tall { height: 150px } .w { width: 120px } .h { height: 60px } .pad { padding: 6px 10px }
+  .red { background-color: #ff0000 } .sy { overflow-y: auto } .sx { overflow-x: auto }`;
+const hList = (classes = [], extra = {}) => ({ tag: "VirtualList", id: "l", classes: ["g", ...classes], item: "hi", count: 3, ...extra });
+const vList = (classes = [], extra = {}) => hList(classes, { item: "vi", direction: "vertical", ...extra });
+const mark = box("m", ["t", "red"]);
+const after = box("z", ["t", "red"]);
+// `skipRects`: items beyond the viewport, which only the DOM reference has.
+const listCase = (name, page, children, extra = {}, css = "") => ({
+  name: `list-${name}`, css: `${lists} ${css}`, root: box("page", ["page", ...[page].flat().filter(Boolean)], { children }), steps: still, probes: [], ...extra,
+});
+// `div` with `overflow: auto`, what replaces `Scroll`.
+const scroll = (id, classes, extra = {}) => box(id, [...[classes].flat(), extra.horizontal ? "sx" : "sy"], extra);
+const beyond = { skipRects: ["i2"] };
+const listCases = [
+  listCase("max-height", "", [mark, hList(["full", "mh"]), after], {}, ".mh { max-height: 150px; }"),
+  listCase("max-height-measured", "", [mark, vList([], { itemSize: null, classes: ["g", "full", "mh"] }), after], { skipRects: ["i2"] }, ".mh { max-height: 150px; }"),
+  listCase("max-width", "stretch", [box("lr", "r", { children: [mark, vList(["tall", "mw"]), after] })], { skipRects: ["i2"] }, ".mw { max-width: 150px; }"),
+  listCase("percent-sibling", "", [mark, box("w", ["pw"], { children: [box("half", ["ph"], { children: [box("q", ["pq","red"])] }), hList(["full"])] }), after], {}, ".pw { background-color: #111111; } .ph { background-color: #222222; } .pq { width: 50%; height: 10px; }"),
+  // The list across the direction of its parent: its size there comes from its items.
+  listCase("row-in-column", "", [mark, hList(["full"]), after]),
+  listCase("row-in-column-stretch", "stretch", [mark, hList(), after]),
+  listCase("row-in-column-center", "center", [mark, hList(["full"]), after]),
+  listCase("row-nested", "", [box("a", ["c"], { children: [box("b", ["c"], { children: [mark, hList(["full", "pad"])] })] }), after]),
+  listCase("row-nested-row", "", [box("a", ["r"], { children: [box("b", ["c"], { children: [hList(["w"])] }), mark] }), after], beyond),
+  // The list along the direction of its parent: all its items, shrunk to the room.
+  listCase("column-shrinks", "", [mark, vList(["w"]), after], beyond),
+  listCase("column-grows", "", [mark, vList(["w", "one"]), after], beyond),
+  listCase("column-sized", "", [mark, vList(["w", "h"]), after], { skipRects: ["i1", "i2"] }),
+  listCase("column-pad", "", [mark, vList(["w", "pad"]), after], beyond),
+  listCase("column-center", "center", [mark, vList(), after], beyond),
+  listCase("column-nested", "stretch", [box("a", ["c"], { children: [box("b", ["c"], { children: [mark, vList()] })] }), after], beyond),
+  listCase("row-shrinks", "", [box("a", ["r", "full"], { children: [mark, hList(), box("y", ["t", "red"])] }), after], beyond),
+  listCase("row-grows", "", [box("a", ["r", "full"], { children: [mark, hList(["one"])] }), after]),
+  listCase("row-center-height", "", [box("a", ["r", "full", "center"], { children: [mark, hList(["w"])] }), after], beyond),
+  listCase("row-stretched-height", "", [box("a", ["r", "full", "tall", "stretch"], { children: [mark, vList(["w"])] })], beyond),
+  listCase("row-lists-of-rows", "stretch", [mark, { tag: "VirtualList", id: "l", classes: ["g", "tall"], item: "row", count: 1, direction: "vertical",
+    itemChildren: [{ tag: "VirtualList", id: "n", classes: ["g"], item: "hi", count: 3 }] }], { skipRects: ["i0", "i1", "i2"] },
+    ".row { flex-direction: column; width: 300px; height: 100px; flex-shrink: 0 }"),
+  // Without `itemSize` only a measurement knows the size.
+  listCase("measured-short", "", [mark, vList(["w"], { itemSize: null, count: 1 }), after]),
+  listCase("measured-long", "", [mark, vList(["w"], { itemSize: null }), after], beyond),
+  listCase("measured-row", "center", [box("a", ["r"], { children: [hList([], { itemSize: null, count: 1 }), mark] }), after]),
+  // Without a limit along the list it grows to all its items, as in a browser.
+  listCase("in-scroll", "", [scroll("a", ["c", "full", "tall"], { children: [mark, vList(["w"]), after] })], { skipRects: ["i1", "i2"] }),
+  listCase("in-scroll-measured", "", [scroll("a", ["c", "full", "tall"], { children: [mark, vList(["w"], { itemSize: null }), after] })], { skipRects: ["i1", "i2"] }),
+  listCase("in-scroll-nested", "", [scroll("a", ["c", "full", "tall"], { children: [box("b", ["c"], { children: [mark, hList(["full"]), vList(["w"], { id: "n" })] })] })], { skipRects: ["i0", "i1", "i2"] }),
+  listCase("beside-horizontal-scroll", "", [scroll("a", ["r", "full"], { horizontal: true, children: [hList(), mark] }), after]),
+  listCase("scroll-instead", "stretch", [mark, scroll("a", ["c"], { children: [box("b", ["vi"]), box("d", ["vi"]), box("e", ["vi"])] }), after]),
+  listCase("show-and-component", "", [box("a", ["c"], { component: true, children: [mark, hList(["full"], { leaveWhenOn: true }), after] })]),
+  listCase("slot", "", [box("a", ["c"], { wrap: 2, children: [mark, hList(["full"], { component: true }), after] })]),
+];
+
+// KILN-34: the layer of a modal `dialog` is the screen, not the box of the root which holds it.
+const modal = `.page { width: 320px; flex-direction: column } .short { height: 40px; width: 100px }
+  .d { flex-direction: column; width: 200px; height: 240px; background-color: #112233 } .all { flex-direction: column; background-color: #112233 }
+  .in { width: 100px; height: 20px } .rel { position: relative; width: 150px; height: 60px } .deep { padding: 7px }`;
+const dialogCase = (name, root) => ({ name: `dialog-${name}`, css: modal, root, steps: still, probes: [] });
+const inside = () => [box("c", ["in"])];
+const dialogCases = [
+  dialogCase("taller", box("page", "page", { children: [box("s", "short"), { tag: "Dialog", id: "d", classes: ["d"], children: inside() }] })),
+  dialogCase("fills", box("page", "page", { children: [box("s", "short"), { tag: "Dialog", id: "d", classes: ["all"], children: inside() }] })),
+  dialogCase("nested", box("page", "page", { children: [box("s", "short"),
+    box("deep", "deep", { children: [box("s2", "short"), { tag: "Dialog", id: "d", classes: ["d"], children: inside() }] })] })),
+  dialogCase("positioned", box("page", "page", { children: [box("s", "short"),
+    box("rel", "rel", { children: [{ tag: "Dialog", id: "d", classes: ["d"], children: inside() }] })] })),
+];
+
 export const cases = [
   // KILN-25: an `absolute` child takes no part in the size of its parent.
   ...["center", "moved"].map(name => ({
@@ -954,4 +1026,6 @@ export const cases = [
     steps: still, probes: [],
   },
   ...answerCases,
+  ...listCases,
+  ...dialogCases,
 ];

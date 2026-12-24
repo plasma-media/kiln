@@ -47,6 +47,13 @@ Write `"Items: " + String(count)`.
 - Case mapping ignores the system locale.
 - Inside a function you may name what is declared below, as in JavaScript. A call which reads a `const` before its line is `KLOG0028`.
 - A file may hold types and code. Named only with `import type`, it gives its types; its code is not built.
+- An object literal becomes the type which is declared for the place it goes to, also through `map`, `?:`, `??`, returns, arguments and generics. Two declared types with the same fields are two classes on Android: passing one as the other, or one literal into both, is `KLOG0014`. Build the second field by field.
+- A record without a declared name (a literal with no declared destination, `{ … }` written inside a type, an inferred type) is one class per set of field names in the whole project: field types, `null` and `?` may differ. Another set of names is another class, so `{ a, b }` where `{ a }` is expected is `KLOG0014`, and so is a declared record given where an unnamed one is expected, or the reverse. A literal is built with all the fields of the place it goes to.
+- `JSON.stringify` and `Object.keys`/`values`/`entries` of a record follow the order of the fields in its type at that place. On the web the order is the one the object was created with, so write literals in the order of the type when the order matters.
+- A call may leave out optional parameters (`fn?: (n?: number) => string`, `(n = 1) => …`) and `fn?.()` works. A `...rest` parameter is supported only by a declared top-level function.
+- A computed key (`{ ...counts, [id]: n }`) writes an entry of a `Record<string, …>`; a record with declared fields has no computed field.
+- A type parameter with an object constraint (`<T extends Item>`) takes that type only: another record with the same fields is `KLOG0014`, because on Android it is another class. Take what you read as a function: `(item: T) => string`.
+- `toSorted`, `toReversed`, `findLast` need `"lib": ["ES2023", "DOM"]` in `tsconfig.json`.
 
 ## Errors
 

@@ -26,27 +26,6 @@ data class PageMeta(
     val title: String
 )
 
-data class Rec_1(
-    val kind: String,
-    val r: Double
-)
-
-data class Rec_2(
-    val h: Double,
-    val kind: String,
-    val w: Double
-)
-
-data class Rec_3(
-    val ok: Boolean,
-    val value: PageMeta
-)
-
-data class Rec_4(
-    val error: String,
-    val ok: Boolean
-)
-
 fun area(s: Shape): Double {
     when (s) {
         is Shape_circle -> {

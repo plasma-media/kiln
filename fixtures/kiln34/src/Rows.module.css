@@ -1,0 +1,6 @@
+.screen { display: flex; flex-direction: column; }
+.rows { height: 320px; }
+.row { display: flex; flex-direction: column; row-gap: 8px; height: 160px; }
+.cards { column-gap: 12px; }
+.card { width: 120px; height: 100px; flex-shrink: 0; border: 2px solid transparent; }
+.card:focus-visible { border-color: #ffffff; }

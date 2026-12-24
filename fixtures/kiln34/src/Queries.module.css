@@ -1,0 +1,3 @@
+.screen { display: flex; flex-direction: column; row-gap: 8px; }
+.list { column-gap: 8px; }
+.card { width: 100px; height: 60px; flex-shrink: 0; }

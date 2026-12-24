@@ -53,6 +53,7 @@ tasks.withType<Test>().configureEach {
     inputs.file(fixtureDir.file("focus/paint.json"))
     inputs.file(fixtureDir.file("ui-trace.json"))
     inputs.file(fixtureDir.file("remote.expected.json"))
+    inputs.file(fixtureDir.file("kiln34.golden.json"))
     inputs.file(fixtureDir.file("variants.golden.json"))
     inputs.file(fixtureDir.file("scroll.cases.json"))
     inputs.file(fixtureDir.file("platform.cases.json"))
@@ -215,6 +216,18 @@ val generateCompiledRemoteTestSources = tasks.register<GenerateContracts>("gener
         compiledRemoteOutput.get().asFile)
 }
 
+// KILN-34: screens as a person writes them from llms.txt; Chromium shows the same ones in conformance/kiln34.mjs.
+val compiledKiln34Output = layout.buildDirectory.dir("generated/compiled-kiln34-tests")
+val generateCompiledKiln34TestSources = tasks.register<GenerateContracts>("generateCompiledKiln34TestSources") {
+    inputs.file(layout.projectDirectory.file("../../../../conformance/scripts/generate-compiled-kiln34.mjs"))
+    inputs.file(layout.projectDirectory.file("../../../../conformance/scripts/kiln34-project.mjs"))
+    inputs.dir(layout.projectDirectory.dir("../../../../fixtures/kiln34"))
+    inputs.files(compilerSources)
+    destination.set(compiledKiln34Output)
+    commandLine("node", layout.projectDirectory.file("../../../../conformance/scripts/generate-compiled-kiln34.mjs").asFile,
+        compiledKiln34Output.get().asFile)
+}
+
 val homeFixture = layout.projectDirectory.dir("../../../../bench/ui-proto/kiln-home")
 val homeOutput = layout.buildDirectory.dir("generated/home-tests")
 val generateHomeTestSources = tasks.register<GenerateContracts>("generateHomeTestSources") {
@@ -290,5 +303,6 @@ androidComponents.onVariants { variant ->
         kt.addGeneratedSourceDirectory(generateCompiledPlatformTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generatePaintCoverTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledRemoteTestSources, GenerateContracts::destination)
+        kt.addGeneratedSourceDirectory(generateCompiledKiln34TestSources, GenerateContracts::destination)
     }
 }

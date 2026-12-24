@@ -8,7 +8,7 @@ import type {
 } from "@plasma-media/kiln-core/logic";
 
 type MethodCallNode = Extract<LogicExpr, { kind: "methodCall" }>;
-import { buildSourceMapV3, isPureExpr, offsetToLineCol, type JsCallId, type JsMethodId, type LineMapping, type SourceMapV3 } from "@plasma-media/kiln-core/logic";
+import { buildSourceMapV3, isPureExpr, offsetToLineCol, fieldOrder, recordFields, type JsCallId, type JsMethodId, type LineMapping, type SourceMapV3 } from "@plasma-media/kiln-core/logic";
 
 export interface JsEmitResult {
   fileName: string;
@@ -131,8 +131,8 @@ export function emitJsModule(
       }
       case "record": {
         const rec = recordById.get(t.id);
-        const order = rec?.declFieldOrder ?? t.fields.map(f => f.name);
-        const fieldMap = new Map((rec?.fields ?? t.fields).map(f => [f.name, f]));
+        const order = fieldOrder(t, rec);
+        const fieldMap = new Map(recordFields(t, rec).map(f => [f.name, f]));
         const objVar = `__jo_${++tempCounter}`;
         const props = order.map(name => {
           const f = fieldMap.get(name)!;
@@ -567,7 +567,7 @@ export function emitJsModule(
               return `${emitExpr(e.callee)}(${padded.join(", ")})`;
             }
           }
-          return `${emitExpr(e.callee)}(${args.join(", ")})`;
+          return `${emitExpr(e.callee)}${e.optionalCall ? "?." : ""}(${args.join(", ")})`;
         };
 
         const isCombinator =
@@ -610,7 +610,7 @@ export function emitJsModule(
         if (e.receiverKind !== "record" && e.receiverKind !== "dict") {
           throw new Error(`KILN-19a: метод ${e.method} встроенного приёмника (${e.receiverKind}) не описан`);
         }
-        return `${obj}${dot}${e.method}(${args.join(", ")})`;
+        return `${obj}${dot}${e.method}${e.optionalCall ? "?." : ""}(${args.join(", ")})`;
       }
       case "member": {
         const obj = emitExpr(e.object);
@@ -628,6 +628,7 @@ export function emitJsModule(
       case "objectLiteral": {
         const parts = e.parts.map(p => p.kind === "spread"
           ? `...${emitExpr(p.value)}`
+          : p.kind === "entry" ? `[${emitExpr(p.key)}]: ${emitExpr(p.value)}`
           : `${JSON.stringify(p.name)}: ${emitExpr(p.value)}`);
         const value = `({ ${parts.join(", ")} })`;
         const option = e.recordId === "KilnQueryOptions" ? "kilnQueryOptions"

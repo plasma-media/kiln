@@ -60,7 +60,8 @@ export const NEGATIVE_FIXTURES: NegativeFixture[] = [
   { id: "49_cyclic_import", extraFiles: { "cyc_b.ts": `import { a } from "./49_cyclic_import";\nexport function b(): number { return a(); }` }, source: `import { b } from "./cyc_b";\nexport function a(): number { return b(); }`, code: "KLOG0014", line: 1, column: 1 },
   { id: "50_star_reexport", extraFiles: { "star_base.ts": "export const x = 1;" }, source: `export * from "./star_base";`, code: "KLOG0014", line: 1, column: 1 },
   { id: "51_enum_decl", source: `export enum Color {\n  Red,\n  Blue,\n}`, code: "KLOG0014", line: 1, column: 1 },
-  { id: "52_computed_prop_key", source: `export function f(k: string) {\n  return { [k]: 1 };\n}`, code: "KLOG0014", line: 2, column: 12 },
+  // A key known only at run time is an entry of a dictionary (KILN-34); a record has no such field.
+  { id: "52_computed_prop_key", source: `export function f() {\n  const k = "a";\n  return { [k]: 1 };\n}`, code: "KLOG0014", line: 3, column: 12 },
   { id: "53_object_method_shorthand", source: `export const obj = {\n  foo() { return 1; }\n};`, code: "KLOG0014", line: 2, column: 3 },
   { id: "54_arguments_ident", source: `export function f(): number {\n  return arguments.length;\n}`, code: "KLOG0014", line: 2, column: 10 },
   { id: "55_non_exhaustive_literal_union", source: `type Mode = "a" | "b" | "c";\nexport function f(m: Mode): number {\n  switch (m) {\n    case "a": return 1;\n    case "b": return 2;\n  }\n  return 0;\n}`, code: "KLOG0016", line: 3, column: 3 },
@@ -186,4 +187,23 @@ export const NEGATIVE_FIXTURES: NegativeFixture[] = [
   { id: "19b_template_nullable", source: `export function f(o: { a: number } | null) {\n  return \`v=\${o}\`;\n}`, code: "KLOG0023", line: 2, column: 15, only: true },
   { id: "19b_join_records", source: `export function f(o: { a: number }[]) {\n  return o.join(",");\n}`, code: "KLOG0023", line: 2, column: 10, only: true },
   { id: "19b_join_nested_maps", source: `export function f(o: Map<string, number>[][]) {\n  return o.join();\n}`, code: "KLOG0023", line: 2, column: 10, only: true },
+  // KILN-34/2: two classes on Android although TypeScript accepts the value by shape.
+  { id: "34_named_as_named", source: `type A = { id: string };\ntype B = { id: string };\nexport function f(a: A): B {\n  return a;\n}`, code: "KLOG0014", line: 4, column: 10, only: true },
+  { id: "34_named_list", source: `type A = { id: string };\ntype B = { id: string };\nexport function f(a: A[]): B[] {\n  return a;\n}`, code: "KLOG0014", line: 4, column: 10, only: true },
+  { id: "34_named_argument", source: `type A = { id: string; x: number };\ntype B = { id: string };\nexport function g(b: B): string { return b.id; }\nexport function f(a: A): string {\n  return g(a);\n}`, code: "KLOG0014", line: 5, column: 12, only: true },
+  { id: "34_literal_two_types", source: `type A = { id: string };\ntype B = { id: string };\nexport function f(): string {\n  const made = ["a"].map(id => ({ id }));\n  const a: A[] = made;\n  const b: B[] = made;\n  return String(a.length + b.length);\n}`, code: "KLOG0014", line: 6, column: 18, only: true },
+  { id: "34_extra_fields", source: `type A = { id: string };\nexport function f(): A[] {\n  const made = ["a"].map(id => ({ id, extra: id }));\n  return made;\n}`, code: "KLOG0014", line: 4, column: 10, only: true },
+  // KILN-34/3: a function value takes a fixed list of parameters.
+  { id: "34_rest_arrow", source: `export function f() {\n  const g = (...a: number[]) => a.length;\n  return g();\n}`, code: "KLOG0014", line: 2, column: 14, only: true },
+  { id: "34_rest_type", source: `export function f(g: (...a: number[]) => number) {\n  return g();\n}`, code: "KLOG0014", line: 1, column: 23, only: true },
+  // KILN-34/r2-3: a class is not a subtype of the constraint of a type parameter by its fields.
+  { id: "34_bound_fields", source: `type Movie = { id: string; year: number };\nfunction key<T extends { id: string }>(x: T): string { return x.id; }\nexport function f(m: Movie) {\n  return key(m);\n}`, code: "KLOG0014", line: 4, column: 10, only: true },
+  { id: "34_bound_array", source: `interface Item { id: string }\ntype Movie = { id: string; year: number };\nfunction ids<T extends Item>(xs: T[]): string[] { return xs.map(x => x.id); }\nexport function f(m: Movie) {\n  return ids([m]);\n}`, code: "KLOG0014", line: 5, column: 10, only: true },
+  // KILN-34/3: objects with different field names are different classes, whatever TypeScript allows.
+  { id: "34_shape_extra_return", source: `const make = () => ({ a: 1, b: 2 });\nexport function f(): { a: number } { const v = make(); return v; }`, code: "KLOG0014", line: 2, column: 63, only: true },
+  { id: "34_shape_extra_argument", source: `function h(v: { a: number }) { return v.a; }\nexport function f(v: { a: number; b: number }) {\n  return h(v);\n}`, code: "KLOG0014", line: 3, column: 12, only: true },
+  { id: "34_shape_missing_field", source: `function h(v: { a: string; b?: string }) { return v.a; }\nexport function f(v: { a: string }) {\n  return h(v);\n}`, code: "KLOG0014", line: 3, column: 12, only: true },
+  { id: "34_shape_extra_literal", source: `export function f(ids: string[]): { id: string }[] {\n  const xs = ids.map(id => ({ id, n: 1 }));\n  return xs;\n}`, code: "KLOG0014", line: 3, column: 10, only: true },
+  { id: "34_shape_to_declared", source: `interface N { a: number }\nfunction h(v: N) { return v.a; }\nexport function f(v: { a: number }) {\n  return h(v);\n}`, code: "KLOG0014", line: 4, column: 12, only: true },
+  { id: "34_shape_from_declared", source: `interface N { a: number }\nfunction h(v: { a: number }) { return v.a; }\nexport function f(v: N) {\n  return h(v);\n}`, code: "KLOG0014", line: 4, column: 12, only: true },
 ];

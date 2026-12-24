@@ -10,7 +10,7 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const outDir = resolve(process.argv[2] ?? join(repoRoot, "targets/compose/runtime/ui/build/generated/compiled-variants-tests"));
 
 /** A `Box` of a case is a flex container, as `div` is under the reset of the Chromium reference. */
-const tags = { Box: "div", Text: "span", Button: "button", Input: "input" };
+const tags = { Dialog: "dialog", Box: "div", Text: "span", Button: "button", Input: "input" };
 /** First in the sheet, so that any `display` of the case wins over it. */
 const flexBox = ".kbox { display: flex }\n";
 
@@ -19,7 +19,7 @@ const pascal = name => "Variant" + name.split("-").map(part => part[0].toUpperCa
 function source(testCase) {
   const name = pascal(testCase.name);
   const components = [];
-  const classes = (node, box = node.tag === "Box") => {
+  const classes = (node, box = node.tag === "Box" || node.tag === "Dialog") => {
     const fixed = [...(box ? ["kbox"] : []), ...node.classes].map(entry => `s.${entry}`);
     const toggled = (node.toggle ?? []).map(entry => `{ [s.${entry}]: props.on }`);
     const all = [...fixed, ...toggled];
@@ -31,7 +31,7 @@ function source(testCase) {
       const inner = (node.itemChildren ?? []).map(place).join("");
       const item = inner ? `<div id={x()} class={[s.kbox, s.${node.item}]}>${inner}</div>` : `<div id={x()} class={[s.kbox, s.${node.item}]} />`;
       return `<VirtualList id="${node.id}" ${classes(node)} items={${node.count === 1 ? "props.items.slice(0, 1)" : "props.items"}} keyed={(x: string) => x} ` +
-        `direction="${vertical ? "vertical" : "horizontal"}" itemSize={${vertical ? 100 : 60}}>{(x) => ${item}}</VirtualList>`;
+        `direction="${vertical ? "vertical" : "horizontal"}"${node.itemSize === null ? "" : ` itemSize={${vertical ? 100 : 60}}`}>{(x) => ${item}}</VirtualList>`;
     }
     if (node.each) return `<For each={props.items}>{(x) => <div id={x} ${classes(node, true)} />}</For>`;
     const attributes = [node.id ? `id="${node.id}"` : "", classes(node),
@@ -58,8 +58,10 @@ function source(testCase) {
   const place = node => {
     if (node.component) {
       const component = `Part${components.length}`;
-      components.push(`function ${component}(props: { on: boolean; word: string }) {\n  return ${element(node)};\n}`);
-      return `<${component} on={props.on} word={props.word} />`;
+      const body = element(node);
+      const items = body.includes("props.items") ? ["; items: string[]", " items={props.items}"] : ["", ""];
+      components.push(`function ${component}(props: { on: boolean; word: string${items[0]} }) {\n  return ${body};\n}`);
+      return `<${component} on={props.on} word={props.word}${items[1]} />`;
     }
     return node.leaveWhenOn ? `<Show when={!props.on}>${element(node)}</Show>` : element(node);
   };

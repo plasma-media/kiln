@@ -3,7 +3,7 @@ import { declareForward } from "@plasma-media/kiln-core/logic";
 import cssSupportCatalog from "./css-support.json" with { type: "json" };
 import { countNodes, outputName, safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
 import { emitComposeUi, uiPackage } from "./emit/ui.ts";
-import { emitKotlinModule, kotlinPackageForModule } from "./emit/logic.ts";
+import { emitKotlinModule, emitShapes, kotlinPackageForModule, SHAPES_PACKAGE } from "./emit/logic.ts";
 import { checkCompose } from "./check.ts";
 import { emitComposeRoutes } from "./emit/routes.ts";
 import { emitComposeTranslations } from "./emit/translations.ts";
@@ -80,6 +80,16 @@ export const compose: KilnTarget = {
         : `compose/${kt.packageName.replaceAll(".", "/")}`;
       outputs.set(`${dir}/${kt.fileName}`, kt.code);
       outputs.set(`${dir}/${kt.fileName}.map.json`, serialize(kt.sourceMap));
+    }
+    const shapes = emitShapes([...views.map(view => view.logic), ...(input.logic?.modules ?? [])],
+      [...outputs].filter(([path]) => path.endsWith(".kt")).map(([, code]) => code));
+    if (shapes) {
+      // A project with its own package for contracts is one of several in an application: its shapes go there too.
+      const own = input.contractsPackage ? `${input.contractsPackage}.shapes` : SHAPES_PACKAGE;
+      outputs.set(`compose/${own.replaceAll(".", "/")}/Shapes.kt`, shapes);
+      for (const [path, code] of outputs) if (path.endsWith(".kt")) {
+        outputs.set(path, code.replace(/^(package |import )kiln\.generated\.shapes\b/gm, `$1${own}`));
+      }
     }
     if (input.translations?.locales.length) emitComposeTranslations(input.translations, outputs, input.contractsPackage);
     if (input.routes?.length) emitComposeRoutes(input.routes, outputs, component => {

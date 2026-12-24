@@ -1,0 +1,3 @@
+.screen { display: flex; flex-direction: column; align-items: center; row-gap: 8px; height: 300px; }
+.tabs { column-gap: 8px; }
+.tab { width: 80px; height: 32px; flex-shrink: 0; }

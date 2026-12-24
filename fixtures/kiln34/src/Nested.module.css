@@ -1,0 +1,6 @@
+.screen { display: flex; flex-direction: column; row-gap: 8px; height: 360px; }
+.panel { display: flex; flex-direction: column; }
+.wide { display: flex; column-gap: 8px; }
+.tags { column-gap: 4px; }
+.tag { width: 60px; height: 24px; flex-shrink: 0; }
+.line { height: 24px; flex-shrink: 0; }

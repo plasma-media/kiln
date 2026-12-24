@@ -91,7 +91,9 @@ export function isPureExpr(e: LogicExpr): boolean {
   }
 }
 
-export type ObjectPart = { kind: "field"; name: string; value: LogicExpr } | { kind: "spread"; value: LogicExpr };
+export type ObjectPart = { kind: "field"; name: string; value: LogicExpr } | { kind: "spread"; value: LogicExpr }
+  /** `[key]: value` in the literal of a dictionary. */
+  | { kind: "entry"; key: LogicExpr; value: LogicExpr };
 
 export type LogicType =
   | { kind: "number" }
@@ -117,7 +119,8 @@ export type LogicType =
   | { kind: "jsonResult"; value: LogicType }
   | { kind: "promise"; value: LogicType }
   | { kind: "typeParam"; name: string }
-  | { kind: "record"; id: string; name: string; typeArgs: LogicType[]; fields: RecordField[] }
+  /** `order`: the written order of the fields of a shape, when it differs from the order of `fields`. */
+  | { kind: "record"; id: string; name: string; typeArgs: LogicType[]; fields: RecordField[]; order?: string[] }
   | { kind: "union"; id: string; name: string; typeArgs: LogicType[]; discriminant: string; variants: string[] }
   | { kind: "literalUnion"; base: "string" | "number" | "boolean"; values: (string | number | boolean)[] }
   | {
@@ -154,6 +157,8 @@ export interface LogicRecordDecl {
   fields: RecordField[];
   /** Original declaration order of field names (for Object.keys/values/entries) */
   declFieldOrder?: string[];
+  /** A record without a declared type: one class per set of field names, with a type parameter per field. */
+  shape?: true;
   unionId?: string;
   discriminantField?: string;
   discriminantValue?: string | number | boolean;
@@ -376,11 +381,15 @@ export type LogicExpr = { once?: true } & (
        * которая передаёт сигнал отмены следующим аргументом: он не должен занять параметр автора.
        */
       omitted?: number | "rest";
+      /** `f?.()`: nothing is called, and no argument computed, when the function is absent. */
+      optionalCall?: boolean;
     }
   | {
       kind: "methodCall";
       object: LogicExpr;
       optional: boolean;
+      /** `a.f?.()` on a function field: the field may be absent. */
+      optionalCall?: boolean;
       method: string;
       /** KILN-19a: ключ каталога для встроенных приёмников; у record/dict-получателей отсутствует. */
       builtin?: JsBuiltinId;
@@ -473,4 +482,43 @@ export interface LogicModule {
 export interface LogicProjectIr {
   version: typeof logicIrVersion;
   modules: LogicModule[];
+}
+
+/** `t` with the parameters of a generic record replaced by the arguments of this use. */
+export function substituteType(t: LogicType, bound: Map<string, LogicType | undefined>): LogicType {
+  const of = (type: LogicType) => substituteType(type, bound);
+  if (t.kind === "typeParam") return bound.get(t.name) ?? t;
+  if (t.kind === "nullable") return { ...t, inner: of(t.inner) };
+  if (t.kind === "array" || t.kind === "set") return { ...t, element: of(t.element) };
+  if (t.kind === "tuple") return { ...t, elements: t.elements.map(of) };
+  if (t.kind === "dict") return { ...t, value: of(t.value) };
+  if (t.kind === "map") return { ...t, key: of(t.key), value: of(t.value) };
+  if (t.kind === "record" || t.kind === "union") return { ...t, typeArgs: t.typeArgs.map(of) };
+  return t;
+}
+
+/** The fields of a record type: those of its declaration, with the arguments of this use. */
+export function recordFields(t: Extract<LogicType, { kind: "record" }>, decl: LogicRecordDecl | undefined): RecordField[] {
+  // The class of a shape is generic over every field: what a use holds is in the use itself.
+  if (!decl || decl.shape) return t.fields;
+  if (!decl.typeParams.length) return decl.fields;
+  const bound = new Map(decl.typeParams.map((param, i) => [param.name, t.typeArgs[i]]));
+  return decl.fields.map(f => ({ ...f, type: substituteType(f.type, bound) }));
+}
+
+/**
+ * The name of the class of a shape. It depends on the set of field names only, so it is the same in
+ * every module and every build; the hash tells `{ a_b }` from `{ a, b }` and long names apart.
+ */
+export function shapeName(names: readonly string[]): string {
+  const sorted = [...names].sort();
+  let hash = 0x811c9dc5;
+  for (const char of JSON.stringify(sorted)) hash = Math.imul(hash ^ char.codePointAt(0)!, 0x01000193) >>> 0;
+  const readable = sorted.join("_").replace(/[^A-Za-z0-9_]/g, "").slice(0, 40);
+  return `Shape_${readable}_${hash.toString(16).padStart(8, "0")}`;
+}
+
+/** The order of the fields of a value of this type, as `JSON` and `Object.keys` of JavaScript give it. */
+export function fieldOrder(t: Extract<LogicType, { kind: "record" }>, decl: LogicRecordDecl | undefined): string[] {
+  return t.order ?? (decl && !decl.shape ? decl.declFieldOrder : undefined) ?? t.fields.map(f => f.name);
 }

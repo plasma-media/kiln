@@ -28,4 +28,6 @@ fixtures/web-app/.plasma-row-generated/
 conformance/.behaviour-generated/
 fixtures/web-app/.behaviour-generated/
 conformance/.remote-generated/
+conformance/.kiln34-generated/
 fixtures/web-app/.remote-generated/
+fixtures/web-app/.kiln34-generated/

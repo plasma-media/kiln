@@ -1,5 +1,7 @@
 package app.kiln.runtime
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.positionInRoot
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import androidx.activity.OnBackPressedCallback
@@ -20,6 +22,7 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.offset
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.input.pointer.pointerInput
@@ -854,6 +857,26 @@ fun KilnFocusGroupHost(
     }
 }
 
+/**
+ * The containing block of a modal dialog which has no positioned ancestor: the screen. The layer is
+ * as large as the window and starts at its corner, wherever in the tree the dialog stands, and takes
+ * no room there.
+ */
+@Composable
+fun KilnScreenLayer(content: @Composable BoxScope.() -> Unit) {
+    val window = LocalWindowInfo.current.containerSize
+    Box(
+        modifier = Modifier.layout { measurable, constraints ->
+            val placeable = measurable.measure(Constraints.fixed(window.width, window.height))
+            layout(constraints.minWidth, constraints.minHeight) {
+                val at = coordinates?.positionInRoot() ?: Offset.Zero
+                placeable.place(-at.x.roundToInt(), -at.y.roundToInt())
+            }
+        },
+        content = content,
+    )
+}
+
 @Composable
 fun KilnModalOverlayEffect(id: String?, modal: Boolean) {
     if (!modal || LocalKilnLeaving.current) return
@@ -1230,7 +1253,13 @@ fun <T> KilnVirtualList(
         val scroller = LocalKilnScroller.current!!
         scroller.state = listState
         scroller.endPadding = { listState.layoutInfo.afterContentPadding }
+        val direction = LocalLayoutDirection.current
+        val ends = with(contentPadding) {
+            if (horizontal) calculateLeftPadding(direction) + calculateRightPadding(direction)
+            else calculateTopPadding() + calculateBottomPadding()
+        }
         val listModifier = taggedModifier.onPlaced { scroller.viewport = it }
+            .then(KilnListSizes(horizontal, list.size, itemSize?.takeIf { it > 0 }, itemSpacing, ends))
         if (horizontal) {
             LazyRow(
                 state = listState,
