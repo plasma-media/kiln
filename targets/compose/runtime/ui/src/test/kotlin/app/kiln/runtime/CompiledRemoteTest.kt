@@ -109,5 +109,19 @@ class CompiledRemoteTest {
 
     @Test fun rowsOfCards() = walk("rows") { Screen_Example(rows) }
 
+    @Test fun aTextFieldKeepsItsCaret() {
+        screen = { KilnScreenHost { Screen_Profile() } }
+        settle()
+        val name = compose.onNodeWithTag("profile-name")
+        name.performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString("Ann")) }
+        settle()
+        fun caret() = name.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange].start
+        val before = caret()
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionLeft) }
+        settle()
+        assertEquals(before - 1, caret())
+        assertEquals("profile-name", focused())
+    }
+
     @Test fun formAndDialog() = walk("form") { Screen_Profile() }
 }
