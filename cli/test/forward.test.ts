@@ -10,7 +10,7 @@ import { build } from "../src/index.ts";
 const repo = fileURLToPath(new URL("../../", import.meta.url));
 const fixture = (name: string) => readFileSync(join(repo, "fixtures/kiln33/src", name), "utf8");
 
-function compile(context: TestContext, files: Record<string, string>) {
+function compile(context: TestContext, files: Record<string, string>, target: "compose" | "dom" = "compose") {
   const root = mkdtempSync(join(tmpdir(), "kiln-forward-"));
   context.after(() => rmSync(root, { force: true, recursive: true }));
   mkdirSync(join(root, "node_modules/@plasma-media"), { recursive: true });
@@ -25,10 +25,10 @@ function compile(context: TestContext, files: Record<string, string>) {
     writeFileSync(join(root, name), text);
   }
   const out = join(root, "out");
-  const result = build({ config: join(root, "kiln.config.json"), target: "compose", out });
+  const result = build({ config: join(root, "kiln.config.json"), target, out });
   const kotlin = result.manifest ? (readdirSync(out, { recursive: true }) as string[])
-    .filter(file => file.endsWith(".kt")).map(file => readFileSync(join(out, file), "utf8")).join("\n") : "";
-  return { errors: result.diagnostics.filter(d => d.level === "error"), kotlin };
+    .filter(file => /\.(kt|tsx)$/.test(file)).map(file => readFileSync(join(out, file), "utf8")).join("\n") : "";
+  return { errors: result.diagnostics.filter(d => d.level === "error"), kotlin, files: result.manifest?.outputs ?? [] };
 }
 
 test("KILN-33/2: component, hook and function declare a name before its first use", context => {
@@ -89,4 +89,16 @@ test("KILN-33/3: a file named only with import type gives its types and no code"
   assert.deepEqual(errors, []);
   for (const declaration of [/data class Movie\(/, /data class Shelf\(/, /data class Tag\(/]) assert.match(kotlin, declaration);
   assert.doesNotMatch(kotlin, /notCompiled|alsoNotCompiled|window\.location/);
+});
+
+test("KILN-33/4: the remote of the web is a module of its own, only for screens which declare a FocusGroup", context => {
+  const home = (body: string) => ({
+    "src/screens/Home.tsx": `import { FocusGroup } from "@plasma-media/kiln";\nexport default function Home() { return ${body}; }\n`,
+  });
+  const without = compile(context, home(`<button id="a" />`), "dom");
+  assert.deepEqual(without.errors, []);
+  assert.ok(!without.files.includes("dom/ui-focus.tsx"));
+  assert.doesNotMatch(without.kotlin, /registerKilnFocusGroup/);
+  const withGroup = compile(context, home(`<div><FocusGroup id="row" targets={["a"]} /><button id="a" /></div>`), "dom");
+  assert.ok(withGroup.files.includes("dom/ui-focus.tsx"));
 });

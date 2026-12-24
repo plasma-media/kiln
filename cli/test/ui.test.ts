@@ -180,7 +180,7 @@ test("UI golden Kotlin and Oxc/Solid JavaScript compile from the same fixture", 
     const paths = manifest!.outputs.filter(file => target === "compose"
       ? file.startsWith("compose/m_screens/") && file.endsWith(".kt")
       : file.startsWith("dom/") && file.endsWith(".tsx"));
-    assert.equal(paths.length, target === "compose" ? 4 : 5);
+    assert.equal(paths.length, target === "compose" ? 4 : 6);
     for (const path of paths) {
       const source = readFileSync(join(out, path), "utf8");
       const file = path.split("/").at(-1)!;
