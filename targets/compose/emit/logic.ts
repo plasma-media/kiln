@@ -13,7 +13,7 @@ import type {
 } from "@plasma-media/kiln-core/logic";
 
 type MethodCallNode = Extract<LogicExpr, { kind: "methodCall" }>;
-import { cloneKey, recordFields, isPureExpr, offsetToLineCol, type CloneShapes, type JsCallId, type JsMethodId } from "@plasma-media/kiln-core/logic";
+import { cloneKey, fieldOrder, recordFields, isPureExpr, offsetToLineCol, type CloneShapes, type JsCallId, type JsMethodId } from "@plasma-media/kiln-core/logic";
 import type { KotlinSourceMap, KotlinSourceMapEntry } from "./source-map.ts";
 
 const KT_KEYWORDS = new Set([
@@ -73,6 +73,28 @@ export interface KotlinFragments {
     asyncBranches(expr: LogicExpr): string;
     statement(stmt: LogicStmt, indent: string): void;
   }): void;
+}
+
+/** The classes of records without a declared type (KILN-34): one module of the project. */
+export const SHAPES_PACKAGE = "kiln.generated.shapes";
+const shapeNames = /\bShape_[A-Za-z0-9_]*_[0-9a-f]{8}\b/g;
+
+/** The module of shapes: the classes which the other modules name, and no more. */
+export function emitShapes(modules: readonly LogicModule[], code: Iterable<string>): string | undefined {
+  const used = new Set([...code].flatMap(text => text.match(shapeNames) ?? []));
+  if (!used.size) return;
+  const declarations = new Map(modules.flatMap(mod => mod.foreign?.records ?? []).filter(r => r.shape).map(r => [r.name, r]));
+  const classes = [...used].sort().map(name => {
+    const shape = declarations.get(name)!;
+    if (!shape.fields.length) {
+      return `class ${name} {\n    override fun equals(other: Any?): Boolean = other is ${name}\n    override fun hashCode(): Int = 0\n}`;
+    }
+    // `out`: `{ a: string }` given where `{ a: string | null }` is expected is the same object.
+    const params = shape.typeParams.map(p => `out ${p.name}`).join(", ");
+    const fields = shape.fields.map((f, i) => `    val ${ktIdent(f.name)}: ${shape.typeParams[i].name},`).join("\n");
+    return `data class ${name}<${params}>(\n${fields}\n)`;
+  });
+  return [`package ${SHAPES_PACKAGE}`, "", classes.join("\n\n"), ""].join("\n");
 }
 
 export function emitKotlinModule(
@@ -213,7 +235,7 @@ export function emitKotlinModule(
         return `run { val ${tmp} = ${vExpr}; "[" + listOf(${slots.join(", ")}).joinToString(",") + "]" }`;
       }
       case "record": {
-        const order = recordById.get(t.id)?.declFieldOrder ?? t.fields.map(f => f.name);
+        const order = fieldOrder(t, recordById.get(t.id));
         const fieldMap = new Map(recordFields(t, recordById.get(t.id)).map(f => [f.name, f]));
         const tmp = `__jer_${++tempCounter}`;
         const parts = order.map(name => {
@@ -318,9 +340,21 @@ export function emitKotlinModule(
     return `run { val ${out} = LinkedHashMap<String, ${valueType}>(); ${steps.join("; ")}; ${out} }`;
   }
 
+  /**
+   * The record a literal builds. The class of a shape has no defaults, so a literal writes every
+   * field, and its declaration here carries the types of this use.
+   */
+  function builtOf(type: LogicType, id: string): LogicRecordDecl | undefined {
+    const decl = recordById.get(id);
+    const used = unwrap(type);
+    if (!decl?.shape || used.kind !== "record") return decl;
+    const order = fieldOrder(used, decl);
+    return { ...decl, fields: used.fields.map(f => ({ ...f, optional: false })), declFieldOrder: order };
+  }
+
   /** Запись из нескольких источников: каждая часть — в переменную по порядку, поле берёт последний источник. */
   function emitRecordParts(e: Extract<LogicExpr, { kind: "objectLiteral" }>, ctx: EmitCtx): string {
-    const rec = recordById.get(e.recordId);
+    const rec = builtOf(e.type, e.recordId);
     const temps = e.parts.map(part => {
       const name = `__part${++tempCounter}`;
       const rendered = emitExpr(part.value, { ...ctx, directAwait: false });
@@ -340,7 +374,7 @@ export function emitKotlinModule(
         const nullable = part.value.type.kind === "nullable";
         const source = part.value.type.kind === "nullable" ? part.value.type.inner : part.value.type;
         if (source.kind !== "record") continue;
-        const own = (recordById.get(source.id)?.fields ?? source.fields).find(f => f.name === field.name);
+        const own = recordFields(source, recordById.get(source.id)).find(f => f.name === field.name);
         if (!own) continue;
         const read = widened(`${name}${nullable ? "?." : "."}${ktIdent(field.name)}`, own.type, field.type);
         current = current !== undefined && (nullable || own.optional) ? `(${read} ?: ${current})` : read;
@@ -1504,7 +1538,7 @@ export function emitKotlinModule(
                 if (a0Ty?.kind === "dict") return `(${args[0]}).keys.toMutableList()`;
                 if (a0Ty?.kind === "record") {
                   const rec = recordById.get(a0Ty.id);
-                  const order = rec?.declFieldOrder ?? a0Ty.fields.map(f => f.name);
+                  const order = fieldOrder(a0Ty, rec);
                   const keys = `mutableListOf<String>(${order.map(k => escapeString(k)).join(", ")})`;
                   return isPureExpr(a0!) ? keys : `run { ${args[0]}; ${keys} }`;
                 }
@@ -1516,7 +1550,7 @@ export function emitKotlinModule(
                 if (a0Ty?.kind === "dict") return `(${args[0]}).values.toMutableList()`;
                 if (a0Ty?.kind === "record") {
                   const rec = recordById.get(a0Ty.id);
-                  const order = rec?.declFieldOrder ?? a0Ty.fields.map(f => f.name);
+                  const order = fieldOrder(a0Ty, rec);
                   const elemTy = e.type.kind === "array" ? emitType(e.type.element) : "Any?";
                   const tmp = `__ov_${++tempCounter}`;
                   const vals = order.map(k => `${tmp}.${ktIdent(k)}`).join(", ");
@@ -1530,7 +1564,7 @@ export function emitKotlinModule(
                 if (a0Ty?.kind === "dict") return `(${args[0]}).entries.map { Pair(it.key, it.value) }.toMutableList()`;
                 if (a0Ty?.kind === "record") {
                   const rec = recordById.get(a0Ty.id);
-                  const order = rec?.declFieldOrder ?? a0Ty.fields.map(f => f.name);
+                  const order = fieldOrder(a0Ty, rec);
                   const tmp = `__oe_${++tempCounter}`;
                   const pairs = order.map(k => `Pair(${escapeString(k)}, ${tmp}.${ktIdent(k)})`).join(", ");
                   return `run { val ${tmp} = ${args[0]}; mutableListOf(${pairs}) }`;
@@ -1699,7 +1733,7 @@ export function emitKotlinModule(
         // Метод записи — поле-функция: аргументы приводятся к типам его параметров.
         const owner = unwrap(e.object.type);
         const field = owner.kind === "record"
-          ? (recordById.get(owner.id)?.fields ?? owner.fields).find(f => f.name === e.method)
+          ? recordFields(owner, recordById.get(owner.id)).find(f => f.name === e.method)
           : undefined;
         const method = field ? unwrap(field.type) : undefined;
         const passed = e.args.map((a, i) => {
@@ -1773,7 +1807,7 @@ export function emitKotlinModule(
           const pairs = fields.map(f => `${escapeString(f.name)} to ${emitExpr(f.value, { ...ctx, directAwait: false })}`);
           return `linkedMapOf<String, ${valTy}>(${pairs.join(", ")})`;
         }
-        const rec = recordById.get(e.recordId);
+        const rec = builtOf(e.type, e.recordId);
         const sameRecord = spread && (spread.type.kind !== "record" || objType.kind !== "record" || spread.type.id === objType.id);
         // Конструктор другой записи читает значения в порядке полей: годится только для одного значения.
         if (general || (spread && !sameRecord && fields.length > 1)) return emitRecordParts(e, ctx);
@@ -1795,8 +1829,7 @@ export function emitKotlinModule(
           const overrideMap = new Map(fields.map(f => [f.name, emitExpr(f.value, { ...ctx, directAwait: false })]));
           // KILN-19a: поле не в литерале — сохраняем значение из источника, если источник его
           // имеет; null ставится только если поля нет ни в источнике, ни в литерале.
-          const srcRec = baseType.kind === "record" ? recordById.get(baseType.id) : undefined;
-          const srcFields = new Map((srcRec?.fields ?? []).map(sf => [sf.name, sf.type]));
+                    const srcFields = new Map((baseType.kind === "record" ? recordFields(baseType, recordById.get(baseType.id)) : []).map(sf => [sf.name, sf.type]));
           const args: string[] = [];
           for (const f of rec?.fields ?? []) {
             if (overrideMap.has(f.name)) args.push(`${ktIdent(f.name)} = ${overrideMap.get(f.name)}`);
@@ -2325,6 +2358,7 @@ export function emitKotlinModule(
   function importForeignTypes(code: string): string {
     const needed = (mod.foreign?.types ?? []).filter(t => new RegExp(`\\b${t.name}\\b`).test(code))
       .map(t => `import ${t.file.endsWith(".tsx") ? importPackage(t.file) : kotlinPackageForModule(t.file, options.basePackage)}.${ktIdent(t.name)}`).sort();
+    for (const name of new Set(code.match(shapeNames) ?? [])) needed.push(`import ${SHAPES_PACKAGE}.${name}`);
     const output = code.split("\n");
     const added = [...new Set(needed)].filter(line => !output.includes(line));
     if (!added.length) return code;

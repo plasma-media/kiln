@@ -10,10 +10,10 @@ import {
   type UnionType,
 } from "tsrs/sync";
 import * as ast from "tsrs/ast";
-import { destinations, inlineName, valueExpected } from "./destinations.ts";
+import { destinations, valueExpected } from "./destinations.ts";
 import { compareText, type Span } from "../ir/index.ts";
 import { hasLoneSurrogate, literalText } from "../parse/literal-text.ts";
-import { recordFields, substituteType,
+import { recordFields, shapeName, substituteType,
   logicIrVersion,
   type AssignOp,
   type BinaryOp,
@@ -373,8 +373,6 @@ function analyzeSingleModule(
   const recordById = new Map<string, LogicRecordDecl>();
   const unionById = new Map<string, LogicUnionDecl>();
   const unionByComposition = new Map<string, string>();
-  const anonRecordByShape = new Map<string, LogicRecordDecl>();
-  let anonRecordCounter = 0;
 
   // Map tsrs Symbol.id -> our LogicSymbol.id
   const tsSymbolToLogicSymbol = new Map<number, number>();
@@ -848,7 +846,8 @@ function analyzeSingleModule(
         const rec = registerRecord(exprType, expr);
         recordId = rec.id;
         recordName = rec.name;
-        resolved = { kind: "record", id: rec.id, name: rec.name, typeArgs: [], fields: rec.fields };
+        resolved = recordType(rec);
+        typeArgs = resolved.kind === "record" ? resolved.typeArgs : [];
       }
 
       const parts: ObjectPart[] = [];
@@ -1360,32 +1359,10 @@ function analyzeSingleModule(
     return like ? checker.getTypeArguments(like as TypeReference)[0] : expected;
   }
 
-  /**
-   * Безымянный объект, объявленный в своём хуке: имя по месту объявления, чтобы хук и его
-   * вызывающие в других модулях называли одну и ту же запись.
-   */
-  function hookSite(tsType: TsType): { id: string; external: boolean; generic: boolean } | undefined {
-    const hooks = fragments?.hooks;
-    const declared = hooks && tsType.getSymbol()?.declarations[0]?.resolve();
-    if (!declared) return;
-    let owner: ast.Node | undefined = declared.parent;
-    while (owner && !hooks.is(owner)) owner = owner.parent;
-    if (!owner) return;
-    const context = ast.isVariableDeclaration(owner) && ast.isIdentifier(owner.name) ? owner.name.text : undefined;
-    const name = context ?? (ast.isFunctionDeclaration(owner) && owner.name ? owner.name.text
-      : ast.isVariableDeclaration(owner.parent) && ast.isIdentifier(owner.parent.name) ? owner.parent.name.text : "hook");
-    let index = 0;
-    let found = 0;
-    const walk = (item: ast.Node): void => {
-      if (ast.isObjectLiteralExpression(item) || ast.isTypeLiteralNode(item)) {
-        index++;
-        if (item.pos === declared.pos && item.kind === declared.kind) found = index;
-      }
-      item.forEachChild(walk);
-    };
-    walk(owner);
-    const generic = Boolean((owner as ast.FunctionDeclaration).typeParameters?.length);
-    return { id: `${name}_${context ? "Value" : "Result"}${found > 1 ? found : ""}`, external: declared.getSourceFile().fileName !== absoluteFile, generic };
+  /** A record type as a use names it; the class of a shape takes the types of the fields as arguments. */
+  function recordType(rec: LogicRecordDecl, typeArgs: LogicType[] = []): Extract<LogicType, { kind: "record" }> {
+    const order = rec.shape && rec.declFieldOrder?.some((name, i) => name !== rec.fields[i].name) ? { order: rec.declFieldOrder } : {};
+    return { kind: "record", id: rec.id, name: rec.name, typeArgs: rec.shape ? rec.fields.map(f => f.type) : typeArgs, fields: rec.fields, ...order };
   }
 
   function registerRecord(
@@ -1408,7 +1385,7 @@ function analyzeSingleModule(
     const declFieldOrder = fields.map(f => f.name);
     fields.sort((a, b) => compareText(a.name, b.name));
 
-    const symName = overrideName ?? getSymbolName(tsType) ?? inlineName(tsType);
+    const symName = overrideName ?? getSymbolName(tsType) ;
     if (symName) {
       const id = extra?.unionId ? `${extra.unionId}__${String(extra.discriminantValue)}` : symName;
       const existing = recordById.get(id);
@@ -1430,41 +1407,20 @@ function analyzeSingleModule(
       return decl;
     }
 
-    const site = hookSite(tsType);
-    if (site) {
-      const found = recordById.get(site.id);
-      if (found) return found;
-      const decl: LogicRecordDecl = {
-        id: site.id, name: site.id, exported: false, typeParams: [], fields, declFieldOrder, span: spanOf(node),
-      };
-      recordById.set(site.id, decl);
-      if (!site.external) {
-        if (site.generic && fields.some(f => JSON.stringify(f.type).includes('"typeParam"'))) {
-          report("KLOG0014", node, "Construct anonymous object with a type parameter in a generic hook is not supported. Hint: declare a named type for the result.");
-        }
-        records.push(decl);
-      }
-      return decl;
+    // No declared name: the class is the shape, shared by the whole project (KILN-34). What is
+    // returned describes this use; what is stored is the generic class.
+    const id = shapeName(fields.map(f => f.name));
+    if (!recordById.has(id)) {
+      const params = fields.map((_, i) => `T${i}`);
+      recordById.set(id, {
+        id, name: id, shape: true, exported: true, typeParams: params.map(name => ({ name })),
+        fields: fields.map((f, i) => ({ name: f.name, type: { kind: "typeParam", name: params[i] }, optional: false })),
+        declFieldOrder: fields.map(f => f.name), span: spanOf(node),
+      });
     }
-
-    const shapeKey = fields.map(f => `${f.name}:${JSON.stringify(f.type)}:${f.optional}`).join("|");
-    const existing = anonRecordByShape.get(shapeKey);
-    if (existing) return existing;
-    anonRecordCounter++;
-    const id = `Rec_${anonRecordCounter}`;
-    const decl: LogicRecordDecl = {
-      id,
-      name: id,
-      exported: false,
-      typeParams: [],
-      fields,
-      declFieldOrder,
-      span: spanOf(node),
-    };
-    anonRecordByShape.set(shapeKey, decl);
-    recordById.set(id, decl);
-    records.push(decl);
-    return decl;
+    const used = fields.map(f => f.optional && f.type.kind !== "nullable" && f.type.kind !== "null"
+      ? { ...f, type: { kind: "nullable" as const, inner: f.type } } : f);
+    return { id, name: id, shape: true, exported: false, typeParams: [], fields: used, declFieldOrder, span: spanOf(node) };
   }
 
   /**
@@ -1583,7 +1539,7 @@ function analyzeSingleModule(
         const parts = tsType.getTypes();
         if (parts.every(isObjectLikeTsType)) {
           const rec = registerRecord(tsType, node, undefined, undefined, visiting);
-          return { kind: "record", id: rec.id, name: rec.name, typeArgs: [], fields: rec.fields };
+          return recordType(rec);
         }
         report("KLOG0018", node, "Type intersection is not supported in the Kiln logic profile.");
         return { kind: "unknown" };
@@ -1727,7 +1683,7 @@ function analyzeSingleModule(
         // Record / DTO
         const rec = registerRecord(tsType, node, undefined, undefined, visiting);
         const aliasArgs = tsType.getAliasTypeArguments().map(a => resolveType(a, node, visiting));
-        return { kind: "record", id: rec.id, name: rec.name, typeArgs: aliasArgs, fields: rec.fields };
+        return recordType(rec, aliasArgs);
       }
 
       return { kind: "unknown" };
@@ -5146,12 +5102,12 @@ function analyzeSingleModule(
     const foreignUnions = [...unionById.values()].filter(u => !ownUnions.has(u.id));
     const foreignIds = new Set(foreignUnions.flatMap(u => u.variants.map(v => v.recordId)));
     const types = [...typeOrigins].map(([name, origin]) => ({ name, file: origin }));
-    const foreign = { records: [...recordById.values()].filter(r => foreignIds.has(r.id)), unions: foreignUnions, types };
+    const foreign = { records: [...recordById.values()].filter(r => foreignIds.has(r.id) || r.shape), unions: foreignUnions, types };
     for (const [ident, tsId] of pendingIdents) {
       const id = tsSymbolToLogicSymbol.get(tsId);
       if (id !== undefined && forwardSymbols.includes(id)) ident.symbolId = id;
     }
-    return { file, imports, exports, records, unions, ...(foreignUnions.length || types.length ? { foreign } : {}), vars, functions, scopes, symbols, lineStarts,
+    return { file, imports, exports, records, unions, ...(foreign.records.length || foreignUnions.length || types.length ? { foreign } : {}), vars, functions, scopes, symbols, lineStarts,
       ...(forwardSymbols.length ? { forward: forwardSymbols } : {}), ...(hoistedSymbols.length ? { hoisted: hoistedSymbols } : {}),
       ...(sourceEdits.length ? { sourceEdits } : {}) };
   }

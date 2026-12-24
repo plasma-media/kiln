@@ -31,6 +31,7 @@ import kiln.generated.kiln34.m_Profile_2e_tsx.Screen_Profile
 import kiln.generated.kiln34.m_Filter_2e_tsx.Screen_Filter
 import kiln.generated.kiln34.m_Feed_2e_tsx.Screen_Feed
 import kiln.generated.kiln34.m_Cart_2e_tsx.Screen_Cart
+import kiln.generated.kiln34.m_Mix_2e_tsx.Screen_Mix
 import kotlin.math.abs
 import org.json.JSONArray
 import org.json.JSONObject
@@ -88,6 +89,7 @@ class CompiledKiln34Test {
             "Data" to { Screen_Data() }, "Lists" to { Screen_Lists() }, "Scrolls" to { Screen_Scrolls() },
             "Edit" to { Screen_Edit() }, "Todo" to { Screen_Todo() }, "Profile" to { Screen_Profile() },
             "Filter" to { Screen_Filter() }, "Feed" to { Screen_Feed() }, "Cart" to { Screen_Cart() },
+            "Mix" to { Screen_Mix() },
         )
         compose.setContent { screen() }
         val failures = mutableListOf<String>()
@@ -127,7 +129,7 @@ class CompiledKiln34Test {
         /** `CLICKS` of `conformance/scripts/kiln34-project.mjs`. */
         val CLICKS = mapOf(
             "Edit" to listOf("fill"), "Todo" to listOf("add", "toggle", "bump", "remove"), "Profile" to listOf("fill", "save"),
-            "Filter" to listOf("sort", "hide"), "Feed" to listOf("more", "pick"), "Cart" to listOf("tea", "milk", "tea"),
+            "Filter" to listOf("sort", "hide"), "Feed" to listOf("more", "pick"), "Cart" to listOf("tea", "milk", "tea"), "Mix" to listOf("go"),
         )
     }
 }

@@ -1,5 +1,5 @@
 // Compiles the screens of platform-screens.mjs with the real Kiln CLI for CompiledPlatformTest.
-import { cpSync, rmSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "@plasma-media/kiln/cli";
@@ -16,7 +16,14 @@ function compile(out) {
     console.error(JSON.stringify(result.diagnostics, null, 2));
     process.exit(1);
   }
-  cpSync(join(work, out, "compose"), join(outDir, "compose"), { recursive: true });
+  // Two builds land in one source set, and hooks-tests sits next to it: each keeps its shape classes apart.
+  const compose = join(work, out, "compose");
+  for (const file of readdirSync(compose, { recursive: true }).filter(name => name.endsWith(".kt"))) {
+    const code = readFileSync(join(compose, file), "utf8").replaceAll("kiln.generated.shapes", `kiln.generated.platform_${out}.shapes`);
+    const to = join(outDir, "compose", file.replace("kiln/generated/shapes", `kiln/generated/platform_${out}/shapes`));
+    mkdirSync(dirname(to), { recursive: true });
+    writeFileSync(to, code);
+  }
 }
 writePlatformProject(work);
 compile("out");
