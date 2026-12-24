@@ -40,17 +40,37 @@ function names(checker: Checker, root: ast.Node, name: string, symbol: number): 
   return found;
 }
 
+/**
+ * Функции-объявления блока, вызванные раньше своего места: только их приходится поднимать. Названная
+ * поднятой функцией, стоящей ниже, тоже вызвана раньше.
+ */
+function raised(checker: Checker, statements: ReadonlyArray<ast.Statement>): Set<number> {
+  const found = new Set<number>();
+  for (let grew = true; grew;) {
+    grew = false;
+    statements.forEach((statement, own) => {
+      if (found.has(own) || !ast.isFunctionDeclaration(statement) || !statement.name) return;
+      const symbol = checker.getSymbolAtLocation(statement.name);
+      if (!symbol || !statements.some((other, index) => (index < own || found.has(index)) && index !== own &&
+          names(checker, other, symbol.name, symbol.id))) return;
+      found.add(own);
+      grew = true;
+    });
+  }
+  return found;
+}
+
 export function forwardUse(checker: Checker, node: ast.Node, symbol: TsSymbol): { forward: boolean; hoisted: boolean } {
   const no = { forward: false, hoisted: false };
   const place = blockDeclaration(node);
   if (!place) return no;
-  const hoisted = ast.isFunctionDeclaration(place.statement);
   const statements = place.block.statements;
   const own = statements.indexOf(place.statement);
+  const moved = raised(checker, statements);
+  const hoisted = moved.has(own);
   const forward = statements.some((statement, index) => {
-    // Функции-объявления поднимаются: для остального они стоят раньше всего.
-    const early = hoisted ? ast.isFunctionDeclaration(statement) && index <= own
-      : ast.isFunctionDeclaration(statement) || index <= own;
+    // Поднятые функции стоят раньше всего остального, между собой — в порядке кода.
+    const early = hoisted ? moved.has(index) && index <= own : moved.has(index) || index <= own;
     return early && names(checker, statement, symbol.name, symbol.id);
   });
   return { forward, hoisted };
