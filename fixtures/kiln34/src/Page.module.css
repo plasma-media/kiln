@@ -1,0 +1,4 @@
+.page { display: flex; flex-direction: column; height: 300px; overflow-y: auto; }
+.intro { height: 100px; flex-shrink: 0; }
+.list { row-gap: 4px; }
+.item { height: 30px; flex-shrink: 0; }

@@ -4,6 +4,7 @@ import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writ
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { build as kiln, formatDiagnostic } from "../../cli/src/index.ts";
+import { writeKiln34Project } from "../../conformance/scripts/kiln34-project.mjs";
 import { documents } from "../../tools/docs.mjs";
 import { examples, writeExample } from "../../tools/docs-examples.mjs";
 
@@ -46,6 +47,13 @@ temporary(directory => {
   writeFileSync(join(directory, "kiln.config.json"), JSON.stringify({ sourceRoot: "src" }));
   writeFileSync(join(directory, "tsconfig.json"), JSON.stringify({ extends: "@plasma-media/kiln/tsconfig", include: ["src"] }));
   compile("kiln33", join(directory, "kiln.config.json"), join(directory, "out"));
+});
+
+// KILN-34: screens as a person writes them from llms.txt.
+temporary(directory => {
+  writeKiln34Project(directory);
+  cpSync(join(root, "fixtures/basic/node_modules"), join(directory, "node_modules"), { recursive: true });
+  compile("kiln34", join(directory, "kiln.config.json"), join(directory, "out"));
 });
 
 // Screens which a model wrote from the documents alone (KILN-28): sources without a package.

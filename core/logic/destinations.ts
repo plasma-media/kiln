@@ -137,6 +137,11 @@ function collect(program: Program, checker: Checker): Destinations {
     const [theirs] = checker.getSignaturesOfType(target, 0);
     if (mine && theirs) {
       flow(checker.getReturnTypeOfSignature(mine), checker.getReturnTypeOfSignature(theirs), node);
+      // Arguments go the other way: `keyed={(row: Row) => row.id}` receives the items.
+      const own = mine.getParameters();
+      theirs.getParameters().forEach((parameter, i) => {
+        if (own[i]) flow(checker.getTypeOfSymbolAtLocation(parameter, node), checker.getTypeOfSymbolAtLocation(own[i], node), node);
+      });
       return;
     }
     const wanted = propertiesOf(target, node);

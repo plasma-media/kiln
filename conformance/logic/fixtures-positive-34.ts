@@ -218,3 +218,13 @@ export function each(items: string[], f: (item: string, at?: number) => string):
 }
 export function run(): string { return each(["a"], (item, at) => item + String(at ?? 9)); }`, "a0a9"),
 ];
+
+// Found by the screens of fixtures/kiln34: the type arrives through the parameter of a callback.
+POSITIVE_FIXTURES_34.push(typed("callback_parameter", `
+export function key(row: Row): string { return row.id; }
+export function keys<T>(items: T[], keyed: (item: T) => string): string { return items.map(keyed).join(""); }
+export function run(): string {
+  const tabs = ["a", "b"].map(id => ({ id, title: id, cards: [] }));
+  const made = [{ id: "c", title: "c", cards: [{ id: "x" }] }];
+  return keys(tabs, key) + keys(made, (row: Row) => row.title);
+}`, "abc"));
