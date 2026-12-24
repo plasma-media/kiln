@@ -35,7 +35,7 @@ export function Example(props: { first: string; second: string; third: string })
 
 ## Where it works
 
-On Android this works out of the box. **On web, Tizen and webOS the compiler does not create the arrow-key controller: the host app must call `createDomFocus`** with the same groups. Without it the page has only native focus.
+Android, web, Tizen and webOS: the compiled screen handles arrows, OK and Back itself. Details and limits: [reference](reference/focus.md).
 
 ## Habits
 
