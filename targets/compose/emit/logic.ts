@@ -1699,7 +1699,8 @@ export function emitKotlinModule(
           const passed = declared || calleeType.kind !== "function" ? args : withAbsent(args, calleeType);
           // `label@{ … }()` Kotlin разбирает как метку на вызове, а не на лямбде.
           const target = e.callee.kind === "arrowFn" ? `(${calleeStr})` : calleeStr;
-          return `${target}${e.optionalCall ? "?.invoke" : ""}(${passed.join(", ")})`;
+          const types = e.explicitTypes ? `<${e.typeArgs.map(t => emitType(t)).join(", ")}>` : "";
+          return `${target}${e.optionalCall ? "?.invoke" : ""}${types}(${passed.join(", ")})`;
         })();
 
         if (e.type.kind === "promise" && !ctx.directAwait) {
@@ -1967,6 +1968,12 @@ export function emitKotlinModule(
         break;
       }
       case "varDecl": {
+        if (stmt.generic && stmt.init.kind === "arrowFn" && stmt.init.body.kind === "block") {
+          const { params, returnType, effects, body, scopeId } = stmt.init;
+          emitFunction({ name: stmt.name, symbolId: stmt.symbolId, exported: false, typeParams: stmt.generic, params,
+            returnType, effects, scopeId, body: body.statements, span: stmt.span }, { outer: ctx, indent });
+          break;
+        }
         if (stmt.assign) {
           const assigned = coerce(stmt.init, stmt.type, emitExpr(stmt.init, { ...ctx, directAwait: false }), ctx);
           pushLine(stmt.once ? `${indent}remember { ${ktIdent(stmt.name)} = kilnUi_untrack { ${assigned} }; Unit }`
@@ -2304,7 +2311,8 @@ export function emitKotlinModule(
     pushLine(`)${superClause}`);
   }
 
-  function emitFunction(fn: LogicFunctionDecl): void {
+  function emitFunction(fn: LogicFunctionDecl, local?: { outer: EmitCtx; indent: string }): void {
+    const indent = local?.indent ?? "";
     const suspendKw = fn.effects.async ? "suspend " : "";
     const tps = emitTypeParams(fn.typeParams);
     const tpSpace = tps ? `${tps} ` : "";
@@ -2321,7 +2329,7 @@ export function emitKotlinModule(
           const ty = emitType(p.type);
           const nullTy = ty.endsWith("?") ? ty : `${ty}?`;
           const rawName = `__p_${ktSafeSuffix(p.name)}`;
-          const defExpr = emitExpr(p.defaultValue, { renames: new Map(), inCoroutineScope: false });
+          const defExpr = emitExpr(p.defaultValue, { renames: local?.outer.renames ?? new Map(), inCoroutineScope: false });
           paramPrologue.push(`var ${ktIdent(p.name)}: ${ty} = ${rawName} ?: (${defExpr})`);
           return `${rawName}: ${nullTy} = null`;
         }
@@ -2332,17 +2340,18 @@ export function emitKotlinModule(
       .join(", ");
     const retType = emitType(fn.returnType, true);
     // KILN-19a/5: функции верхнего уровня .tsx без export — private (рядом с экраном).
-    const visibility = mod.file.endsWith(".tsx") && !fn.exported ? "private " : "";
+    const visibility = !local && mod.file.endsWith(".tsx") && !fn.exported ? "private " : "";
     // Хук без результата был бы пропускаемым composable со своей областью пересборки, а не частью компонента.
     if (fn.composable) pushLine(fn.returnType.kind === "void" ? "@Composable\n@NonRestartableComposable" : "@Composable");
-    pushLine(`${visibility}${suspendKw}fun ${tpSpace}${ktIdent(fn.name)}(${params}): ${retType} {`, fn.span);
-    for (const line of paramPrologue) pushLine(`    ${line}`);
+    pushLine(`${indent}${visibility}${suspendKw}fun ${tpSpace}${ktIdent(fn.name)}(${params}): ${retType} {`, fn.span);
+    for (const line of paramPrologue) pushLine(`${indent}    ${line}`);
     if (fn.timers) pushLine("    val __kiln_timers = rememberKilnTimers()");
-    ownTimers = Boolean(fn.timers);
-    const ctx: EmitCtx = { renames: new Map(), inCoroutineScope: false, expectedReturnType: fn.returnType, suspending: fn.effects.async };
-    for (const s of fn.body) emitStmt(s, ctx, "    ");
-    ownTimers = false;
-    pushLine("}");
+    if (!local) ownTimers = Boolean(fn.timers);
+    const ctx: EmitCtx = { renames: local?.outer.renames ?? new Map(), inCoroutineScope: false, expectedReturnType: fn.returnType,
+      suspending: fn.effects.async };
+    for (const s of fn.body) emitStmt(s, ctx, `${indent}    `);
+    if (!local) ownTimers = false;
+    pushLine(`${indent}}`);
   }
 
   const fragmentContext: EmitCtx = { renames: new Map(), inCoroutineScope: false };

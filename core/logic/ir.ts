@@ -258,6 +258,8 @@ export type LogicStmt =
       type: LogicType;
       init: LogicExpr;
       span: Span;
+      /** KILN-35: `const f = <T>…` или вложенная `function f<T>`: у Kotlin это `fun`, а не значение. */
+      generic?: TypeParam[];
       /** KILN-33: объявлено выше как `declare`, здесь только присваивание. */
       assign?: true;
     }
@@ -381,6 +383,8 @@ export type LogicExpr = { once?: true } & (
        * которая передаёт сигнал отмены следующим аргументом: он не должен занять параметр автора.
        */
       omitted?: number | "rest";
+      /** KILN-35: параметр типа называют только пропущенные аргументы — нативная цель пишет `<…>` сама. */
+      explicitTypes?: true;
       /** `f?.()`: nothing is called, and no argument computed, when the function is absent. */
       optionalCall?: boolean;
     }

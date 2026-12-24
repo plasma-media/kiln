@@ -206,4 +206,18 @@ export const NEGATIVE_FIXTURES: NegativeFixture[] = [
   { id: "34_shape_extra_literal", source: `export function f(ids: string[]): { id: string }[] {\n  const xs = ids.map(id => ({ id, n: 1 }));\n  return xs;\n}`, code: "KLOG0014", line: 3, column: 10, only: true },
   { id: "34_shape_to_declared", source: `interface N { a: number }\nfunction h(v: N) { return v.a; }\nexport function f(v: { a: number }) {\n  return h(v);\n}`, code: "KLOG0014", line: 4, column: 12, only: true },
   { id: "34_shape_from_declared", source: `interface N { a: number }\nfunction h(v: { a: number }) { return v.a; }\nexport function f(v: N) {\n  return h(v);\n}`, code: "KLOG0014", line: 4, column: 12, only: true },
+  // KILN-35/1: a generic function value has no Kotlin type.
+  { id: "35_value_inferred", source: `const same = <T,>(a: T): T => a;\nexport function f() {\n  const g = same;\n  return g(1);\n}`, code: "KLOG0014", line: 3, column: 13, only: true },
+  { id: "35_value_generic_slot", source: `function same<T>(a: T): T { return a; }\nexport function f(g: <T>(x: T) => T) { return 1; }`, code: "KLOG0014", line: 2, column: 22, only: true },
+  { id: "35_value_record", source: `const same = <T,>(a: T): T => a;\nexport function f() {\n  const r = { same };\n  return 1;\n}`, code: "KLOG0014", line: 3, column: 15, only: true },
+  { id: "35_value_array", source: `function same<T>(a: T): T { return a; }\nexport function f() {\n  return [same].length;\n}`, code: "KLOG0014", line: 3, column: 11, only: true },
+  { id: "35_value_unknown", source: `const same = <T,>(a: T): T => a;\nfunction take<U>(g: (x: U) => U): number { return 1; }\nexport function f() {\n  return take(same);\n}`, code: "KLOG0014", line: 4, column: 15, only: true },
+  { id: "35_inline_arrow", source: `export function f(xs: string[]): string[] {\n  return xs.map(<T,>(a: T) => a);\n}`, code: "KLOG0014", line: 2, column: 17, only: true },
+  { id: "35_let_arrow", source: `let same = <T,>(a: T): T => a;\nexport function f() { return 1; }`, code: "KLOG0014", line: 1, column: 12, only: true },
+  { id: "35_method_type", source: `export function f(o: { g<T>(x: T): T }) { return 1; }`, code: "KLOG0014", line: 1, column: 24, only: true },
+  { id: "35_used_above", source: `export function f(): string {\n  const get = () => late("a");\n  const late = <T,>(a: T): T => a;\n  return get();\n}`, code: "KLOG0014", line: 3, column: 9, only: true },
+  { id: "35_constraint_value", source: `type M = { id: string; y: number };\nconst key = <T extends { id: string }>(x: T): string => x.id;\nexport function f(m: M[]) {\n  return m.map(key);\n}`, code: "KLOG0014", line: 4, column: 16, only: true },
+  { id: "35_typeof_type", source: `const same = <T,>(a: T): T => a;\nexport function f(g: typeof same) { return 1; }`, code: "KLOG0014", line: 2, column: 22, only: true },
+  { id: "35_typeof_value", source: `const same = <T,>(a: T): T => a;\nexport function f() {\n  const h: typeof same = same;\n  return h(1);\n}`, code: "KLOG0014", line: 3, column: 26 },
+  { id: "35_value_void_slot", source: `const same = <T,>(a: T): T => a;\nexport function f() {\n  const g: (s: string) => void = same;\n  g("a");\n}`, code: "KLOG0014", line: 3, column: 34, only: true },
 ];

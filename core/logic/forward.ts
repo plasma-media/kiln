@@ -24,7 +24,7 @@ export function blockDeclaration(node: ast.Node):
 }
 
 /** Называет ли поддерево этот символ (не в типе и не в самом объявлении имени). */
-function names(checker: Checker, root: ast.Node, name: string, symbol: number): boolean {
+export function names(checker: Checker, root: ast.Node, name: string, symbol: number): boolean {
   if (ast.isTypeNode(root)) return false;
   if (ast.isIdentifier(root)) {
     if (root.text !== name) return false;
