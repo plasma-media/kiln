@@ -256,7 +256,7 @@ export type LogicStmt =
       /** KILN-33: объявлено выше как `declare`, здесь только присваивание. */
       assign?: true;
     }
-  /** KILN-33: имя, которое используют раньше, чем объявляют (только в эмиттере Compose). */
+  /** KILN-33: имя, которое используют раньше, чем объявляют (добавляет эмиттер нативной цели). */
   | { kind: "declare"; name: string; symbolId: number; type: LogicType; span: Span; once?: true }
   /** `once` — оператор установки компонента или хука выполняется один раз на экземпляр, как в Solid. */
   | { kind: "expr"; expr: LogicExpr; span: Span; once?: true }

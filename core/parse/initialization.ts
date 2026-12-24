@@ -1,7 +1,7 @@
 /**
  * KILN-33: вызов функции, которая читает `const` до его инициализации. TypeScript видит только
  * прямое чтение; через функцию это остаётся на выполнение, где JavaScript бросает
- * `ReferenceError`, а Kotlin не должен молча повести себя иначе.
+ * `ReferenceError`, а нативная сборка не должна молча повести себя иначе.
  */
 import { SymbolFlags, type Checker } from "tsrs/sync";
 import * as ast from "tsrs/ast";
