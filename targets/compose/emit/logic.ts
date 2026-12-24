@@ -856,9 +856,31 @@ export function emitKotlinModule(
 
   const needsIntWidening = (from: LogicType, to: LogicType): boolean => from.kind === "int" && unwrap(to).kind === "number";
 
+  /** A call of a function value which leaves optional parameters out: JS passes `undefined`, Kotlin `null`. */
+  function withAbsent(args: string[], fn: FunctionType): string[] {
+    const missing = fn.params.length - args.length;
+    return missing > 0 ? [...args, ...Array<string>(missing).fill("null")] : args;
+  }
+
+  /** `(n = 5) => …`: the lambda takes an absent value and reads the default, as a declared function does. */
+  const hasDefault = (fn: Extract<LogicExpr, { kind: "arrowFn" }>) => fn.params.some(p => p.defaultValue);
+  function lambdaParams(fn: Extract<LogicExpr, { kind: "arrowFn" }>, ctx: EmitCtx): { header: string; prologue: string } {
+    let prologue = "";
+    const header = fn.params.map(p => {
+      const type = emitType(p.type);
+      if (!p.defaultValue) return `${ktIdent(p.name)}: ${type}`;
+      const raw = `__p_${ktSafeSuffix(p.name)}`;
+      const value = emitExpr(p.defaultValue, { ...ctx, directAwait: false });
+      prologue += `var ${ktIdent(p.name)}: ${type} = ${raw} ?: (${value}); `;
+      return `${raw}: ${type.endsWith("?") ? type : type.includes("->") ? `(${type})?` : `${type}?`}`;
+    }).join(", ");
+    return { header: fn.params.length ? `${header} ->` : "", prologue };
+  }
+
   /** Стрелка, чьи параметры ровно те, что передаёт приёмник: печатается как есть. */
   function isFullArrow(fn: Extract<LogicExpr, { kind: "arrowFn" }>, passed: LogicType[]): boolean {
-    return fn.params.length === passed.length && fn.params.every((p, i) => !needsIntWidening(passed[i], p.type));
+    return fn.params.length === passed.length && !hasDefault(fn) &&
+      fn.params.every((p, i) => !needsIntWidening(passed[i], p.type));
   }
 
   /** Лямбда и то, что надо вычислить до неё (`val …; `). */
@@ -1635,10 +1657,14 @@ export function emitKotlinModule(
               }
             }
           }
-          const callee = e.callee.kind === "ident" && e.callee.topFunction ? { ...e.callee, topFunction: false } : e.callee;
+          const declared = e.callee.kind === "ident" && e.callee.topFunction;
+          const callee = e.callee.kind === "ident" && declared ? { ...e.callee, topFunction: false } : e.callee;
           const calleeStr = emitExpr(callee, { ...ctx, directAwait: false });
+          // A declared function has Kotlin defaults; a function value takes every argument.
+          const passed = declared || calleeType.kind !== "function" ? args : withAbsent(args, calleeType);
           // `label@{ … }()` Kotlin разбирает как метку на вызове, а не на лямбде.
-          return `${e.callee.kind === "arrowFn" ? `(${calleeStr})` : calleeStr}(${args.join(", ")})`;
+          const target = e.callee.kind === "arrowFn" ? `(${calleeStr})` : calleeStr;
+          return `${target}${e.optionalCall ? "?.invoke" : ""}(${passed.join(", ")})`;
         })();
 
         if (e.type.kind === "promise" && !ctx.directAwait) {
@@ -1680,7 +1706,8 @@ export function emitKotlinModule(
           const expected = method?.kind === "function" ? method.params[i]?.type : undefined;
           return expected ? coerce(a, expected, args[i], ctx) : args[i];
         });
-        return `${obj}${dot}${ktIdent(e.method)}(${passed.join(", ")})`;
+        const all = method?.kind === "function" ? withAbsent(passed, method) : passed;
+        return `${obj}${dot}${ktIdent(e.method)}${e.optionalCall ? "?.invoke" : ""}(${all.join(", ")})`;
       }
       case "member": {
         const obj = emitExpr(e.object, { ...ctx, directAwait: false });
@@ -1838,10 +1865,9 @@ export function emitKotlinModule(
         return parts.length ? `(${parts.join(" + ")})` : '""';
       }
       case "arrowFn": {
-        const params = e.params.map(p => `${ktIdent(p.name)}: ${emitType(p.type)}`).join(", ");
-        const header = e.params.length > 0 ? `${params} ->` : "";
+        const { header, prologue } = lambdaParams(e, ctx);
         if (e.body.kind === "expr") {
-          return `{ ${header} ${emitExpr(e.body.expr, { ...ctx, directAwait: false, suspending: e.effects.async })} }`;
+          return `{ ${header} ${prologue}${emitExpr(e.body.expr, { ...ctx, directAwait: false, suspending: e.effects.async })} }`;
         }
         const label = `kilnFn_${++tempCounter}`;
         // KILN-15-R1: для лямбды с ожидаемым `Any?` (createEffect apply) запоминаем метку;
@@ -1853,7 +1879,7 @@ export function emitKotlinModule(
           applyLabel: ctx.expectAnyReturn ? label : undefined,
           expectAnyReturn: false,
         }, "    ");
-        return `${label}@{ ${header}\n${bodyLines}\n}`;
+        return `${label}@{ ${header} ${prologue}\n${bodyLines}\n}`;
       }
       case "newMap":
         return emitCollection("Map", `${emitType(e.keyType)}, ${emitType(e.valueType)}`, e.entries, ctx);

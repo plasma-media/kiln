@@ -1627,11 +1627,18 @@ function analyzeSingleModule(
           const retTs = checker.getReturnTypeOfSignature(sig);
           const ret = resolveType(retTs, node, visiting);
           const isAsync = ret.kind === "promise";
-          const params = sig.getParameters().map(p => ({
-            name: p.name,
-            type: resolveType(checker.getTypeOfSymbolAtLocation(p, node), node, visiting),
-            optional: Boolean(p.flags & SymbolFlags.Optional),
-          }));
+          const params = sig.getParameters().map(p => {
+            const declared = p.declarations[0]?.resolve();
+            // `(n = 5) => …` and `(n?: number) => …` are called without `n`: a native target passes null.
+            const optional = Boolean(p.flags & SymbolFlags.Optional) || Boolean(declared &&
+              ast.isParameterDeclaration(declared) && (declared.questionToken || declared.initializer));
+            const type = resolveType(checker.getTypeOfSymbolAtLocation(p, node), node, visiting);
+            return {
+              name: p.name,
+              type: optional && type.kind !== "nullable" ? { kind: "nullable" as const, inner: type } : type,
+              optional,
+            };
+          });
           return {
             kind: "function",
             typeParams: [],
@@ -1935,9 +1942,19 @@ function analyzeSingleModule(
         report("KLOG0008", typeNode, "Proxy is not supported in the Kiln logic profile.");
       }
     }
+    if (ast.isFunctionTypeNode(typeNode)) typeNode.parameters.forEach(checkRest);
     typeNode.forEachChild(child => {
       if (ast.isTypeNode(child)) checkTypeNode(child);
+      // A field of an object type and a parameter of a function type hold types of their own.
+      else if (ast.isPropertySignatureDeclaration(child) || ast.isParameterDeclaration(child)) checkTypeNode(child.type);
     });
+  }
+
+  /** Only a declared function takes `...rest`: a function value of a native target has a fixed list. */
+  function checkRest(p: ast.ParameterDeclaration): void {
+    if (p.dotDotDotToken) {
+      report("KLOG0014", p, "Construct rest parameter of a function value is not supported. Hint: take an array parameter, or declare a function at the top of the file.");
+    }
   }
 
   function lowerTypeParams(params?: readonly ast.TypeParameterDeclaration[]): TypeParam[] {
@@ -2193,6 +2210,7 @@ function analyzeSingleModule(
     for (const p of params) {
       checkTypeNode(p.type);
       const isRest = Boolean(p.dotDotDotToken);
+      if (!(ast.isFunctionDeclaration(p.parent) && ast.isSourceFile(p.parent.parent))) checkRest(p);
       const tsType = checker.getTypeAtLocation(p);
       const type = resolveType(tsType, p.type ?? p);
       if (p.initializer) {
@@ -4214,6 +4232,7 @@ function analyzeSingleModule(
           const retType = resolveType(checker.getTypeAtLocation(expr), expr);
           return {
             kind: "methodCall", object: obj, optional, method, receiverKind: "record", args,
+            ...(expr.questionDotToken ? { optionalCall: true } : {}),
             effects: { async: false, canThrow: false, cancellable: false }, type: retType, span: spanOf(expr),
           };
         }
@@ -4333,7 +4352,10 @@ function analyzeSingleModule(
       // KILN-19a/б: b["push"](x) — элемент-доступ со строковым литералом уже понижен в
       // methodCall с аргументами (см. ElementAccessExpression); не оборачивать в call, иначе
       // аргументы дублируются и цель не компилируется.
-      if (callee.kind === "methodCall" && callee.builtin !== undefined) return callee;
+      let named: ast.Expression = expr.expression;
+      while (ast.isParenthesizedExpression(named)) named = named.expression;
+      // `map.get(key)(x)` calls what the method returned, so it stays a call of its own.
+      if (ast.isElementAccessExpression(named) && callee.kind === "methodCall" && callee.builtin !== undefined) return callee;
       const args = expr.arguments.map(a => lowerExpr(a));
       const sig = checker.getResolvedSignature(expr);
       const inferredTypeArgs = checker.getTypeArgumentsForResolvedSignature(sig).map(t => resolveType(t, expr));
@@ -4347,6 +4369,7 @@ function analyzeSingleModule(
         typeArgs: inferredTypeArgs,
         args,
         ...(omitted ? { omitted } : {}),
+        ...(expr.questionDotToken ? { optionalCall: true } : {}),
         effects: { async: isAsync, canThrow: true, cancellable },
         type: retType,
         span: spanOf(expr),

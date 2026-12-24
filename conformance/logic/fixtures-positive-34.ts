@@ -146,3 +146,75 @@ export function run(): string {
     expected: "aabb",
   },
 ];
+
+// KILN-34/3: a call may leave out an optional parameter wherever the function came from.
+const call = (id: string, body: string, expected: string, async = false): Positive34Fixture => ({
+  id: `34_call_${id}`, source: body, expected, async,
+});
+
+export const POSITIVE_FIXTURES_34_CALLS: Positive34Fixture[] = [
+  call("param", `
+export function use(fmt: (n?: number) => string): string { return fmt() + fmt(2); }
+export function run(): string { return use(n => String(n ?? 0)); }`, "02"),
+  call("local_arrow", `
+export function run(): string {
+  const f = (n?: number) => String(n ?? 1);
+  const g = (n = 5) => String(n);
+  const h = (a: string, b?: number, c: number = 3) => a + String(b ?? 2) + String(c);
+  return f() + f(4) + g() + g(6) + h("x") + h("y", 7) + h("z", 8, 9);
+}`, "1456x23y73z89"),
+  call("module_function", `
+export function f(n?: number): string { return String(n ?? 1); }
+export function g(n = 5, m: number = n + 1): string { return String(n) + String(m); }
+export function run(): string { return f() + f(2) + g() + g(1) + g(1, 9); }`, "12561219"),
+  call("record_field", `
+type Api = { fmt: (n?: number) => string; join: (a: string, b?: string) => string };
+export function use(api: Api): string { return api.fmt() + api.join("a") + api.join("a", "b"); }
+export function run(): string {
+  return use({ fmt: n => String(n ?? 0), join: (a, b) => a + (b ?? "-") });
+}`, "0a-ab"),
+  call("optional_call", `
+export function use(f: ((n?: number) => string) | null, api: { g?: (n?: number) => string }): string {
+  return (f?.() ?? "none") + (api.g?.() ?? "none");
+}
+export function run(): string { return use(n => String(n ?? 1), {}) + use(null, { g: n => String(n ?? 2) }); }`, "1nonenone2"),
+  call("fewer_parameters", `
+export function use(f: (a: number, b?: string) => string): string { return f(1) + f(2, "x"); }
+export function one(a: number): string { return String(a); }
+export function none(): string { return "n"; }
+export function run(): string {
+  const local = (a: number) => String(a * 2);
+  return use(one) + use(none) + use(local) + use(() => "z") + use(a => String(a));
+}`, "12nn24zz12"),
+  call("optional_passed_where_required", `
+export function use(f: (a: number) => string): string { return f(3); }
+export function opt(a: number, b?: string): string { return String(a) + (b ?? "-"); }
+export function dflt(a = 9): string { return String(a); }
+export function run(): string {
+  const local = (a?: number) => String(a ?? 0);
+  return use(opt) + use(dflt) + use(local) + ["a"].map(x => dflt()).join("") + [1, 2].map(dflt).join("");
+}`, "3-33912"),
+  call("returned_and_stored", `
+export function make(): (n?: number) => string { return n => String(n ?? 7); }
+export function run(): string {
+  const f = make();
+  const list: ((n?: number) => string)[] = [f, make()];
+  const map = new Map<string, (n?: number) => string>([["a", f]]);
+  return f() + list.map(g => g()).join("") + (map.get("a")?.() ?? "") + make()() + make()(8);
+}`, "7777" + "78"),
+  call("union_and_types", `
+export function use(f: (a?: string | null, b?: boolean) => string): string { return f() + f(null) + f("s", true); }
+export function run(): string { return use((a, b) => (a ?? "-") + (b === true ? "!" : "")); }`, "--s!"),
+  call("async", `
+export async function load(id?: string): Promise<string> { return id ?? "d"; }
+export async function use(f: (id?: string) => Promise<string>): Promise<string> { return (await f()) + (await f("e")); }
+export async function run(): Promise<string> {
+  const g = async (n = 2) => String(n);
+  return (await use(load)) + (await load()) + (await g()) + (await g(3));
+}`, "ded23", true),
+  call("callback_of_project_function", `
+export function each(items: string[], f: (item: string, at?: number) => string): string {
+  return items.map((item, i) => f(item, i)).join("") + items.map(item => f(item)).join("");
+}
+export function run(): string { return each(["a"], (item, at) => item + String(at ?? 9)); }`, "a0a9"),
+];

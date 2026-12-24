@@ -567,7 +567,7 @@ export function emitJsModule(
               return `${emitExpr(e.callee)}(${padded.join(", ")})`;
             }
           }
-          return `${emitExpr(e.callee)}(${args.join(", ")})`;
+          return `${emitExpr(e.callee)}${e.optionalCall ? "?." : ""}(${args.join(", ")})`;
         };
 
         const isCombinator =
@@ -610,7 +610,7 @@ export function emitJsModule(
         if (e.receiverKind !== "record" && e.receiverKind !== "dict") {
           throw new Error(`KILN-19a: метод ${e.method} встроенного приёмника (${e.receiverKind}) не описан`);
         }
-        return `${obj}${dot}${e.method}(${args.join(", ")})`;
+        return `${obj}${dot}${e.method}${e.optionalCall ? "?." : ""}(${args.join(", ")})`;
       }
       case "member": {
         const obj = emitExpr(e.object);

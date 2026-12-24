@@ -376,11 +376,15 @@ export type LogicExpr = { once?: true } & (
        * которая передаёт сигнал отмены следующим аргументом: он не должен занять параметр автора.
        */
       omitted?: number | "rest";
+      /** `f?.()`: nothing is called, and no argument computed, when the function is absent. */
+      optionalCall?: boolean;
     }
   | {
       kind: "methodCall";
       object: LogicExpr;
       optional: boolean;
+      /** `a.f?.()` on a function field: the field may be absent. */
+      optionalCall?: boolean;
       method: string;
       /** KILN-19a: ключ каталога для встроенных приёмников; у record/dict-получателей отсутствует. */
       builtin?: JsBuiltinId;
