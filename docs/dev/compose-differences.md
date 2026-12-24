@@ -180,7 +180,7 @@ KILN-27: оба обхода ниже больше не нужны и удале
 ```css
 .page { width: 320px; flex-direction: column; align-items: start }
 .wrap { row-gap: 0px }  /* flex-ряд без своей ширины */
-.half { width: 50%; row-gap: 0px }
+.half { width: 50% }
 .q { width: 100px; height: 30px }
 ```
 
