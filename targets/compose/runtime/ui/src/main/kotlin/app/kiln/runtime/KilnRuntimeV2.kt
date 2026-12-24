@@ -804,11 +804,15 @@ fun KilnFocusGroupHost(
     val binding = remember(listId, outerListId, outerKey) {
         if (listId != null || outerListId != null) FocusGroupScrollBinding(listId, outerListId, outerKey) else null
     }
+    // Leaving is one thing, new data of the same group another: the second keeps its place and memory.
+    DisposableEffect(focusHost, id, route) {
+        onDispose { focusHost.unregisterGroup(id) }
+    }
     DisposableEffect(focusHost, id, route, focusKind, targets, edges, entry, binding) {
         val scope = layer[0] ?: (focusHost.controller.scope ?: "page").also { layer[0] = it }
         focusHost.registerGroup(id, FocusGroup(route = route, scope = scope, kind = focusKind,
             targets = targets, edges = edges, entry = entry), binding)
-        onDispose { focusHost.unregisterGroup(id) }
+        onDispose {}
     }
     if (initialFocus != null) {
         LaunchedEffect(focusHost, initialFocus, targets) {

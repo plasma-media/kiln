@@ -85,27 +85,25 @@ class KilnUiFocus(
         binding: FocusGroupScrollBinding?,
     ) {
         if (binding != null) zoneBindings[id] = binding else zoneBindings.remove(id)
-        controller.registerGroup(id, group)
+        // First, so that a target which comes back to the focus is already known to the host.
         for (targetId in group.targets) {
-            if (targetId !in targets) {
-                val ft = FocusTarget(targetId, id)
-                targets[targetId] = ft
-                published[targetId] = ft
+            val known = targets[targetId]
+            if (known == null || known.zone != id) {
+                val target = known?.copy(zone = id) ?: FocusTarget(targetId, id)
+                targets[targetId] = target
+                published[targetId] = target
             }
         }
+        controller.registerGroup(id, group)
     }
 
     internal fun unregisterGroup(id: String) {
         zoneBindings.remove(id)
-        val old = controller.groups[id]
         controller.unregisterGroup(id)
-        if (old != null) {
-            for (targetId in old.targets) {
-                if (targets[targetId]?.zone == id) {
-                    targets.remove(targetId)
-                    published.remove(targetId)
-                }
-            }
+        // Also the targets which left the list of the group while it lived.
+        targets.entries.filter { it.value.zone == id }.map { it.key }.forEach {
+            targets.remove(it)
+            published.remove(it)
         }
     }
 

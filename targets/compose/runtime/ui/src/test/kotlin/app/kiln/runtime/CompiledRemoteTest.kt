@@ -26,6 +26,7 @@ import kiln.generated.remote.m_Profile_2e_tsx.Screen_Profile
 import kiln.generated.remote.m_screens.m_Example_2e_tsx.Card
 import kiln.generated.remote.m_screens.m_Example_2e_tsx.Row
 import kiln.generated.remote.m_screens.m_Example_2e_tsx.Screen_Example
+import kiln.generated.remote.m_screens.m_Paths_2e_tsx.Screen_Paths
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -124,4 +125,6 @@ class CompiledRemoteTest {
     }
 
     @Test fun formAndDialog() = walk("form") { Screen_Profile() }
+
+    @Test fun removedTargetsReplacedScreensAndBack() = walk("paths") { Screen_Paths() }
 }

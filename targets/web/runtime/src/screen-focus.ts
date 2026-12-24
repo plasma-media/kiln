@@ -163,7 +163,8 @@ class ScreenFocus {
       if (before?.signature === signature) continue;
       const edges: FocusGroup["edges"] = {};
       for (const side of ["left", "right", "up", "down"] as const) if (props[side]) edges[side] = props[side];
-      if (before) controller.unregisterGroup(id);
+      // The same group in the same layer is updated in place.
+      if (before && controller.groups[id]?.scope !== scope) controller.unregisterGroup(id);
       controller.registerGroup(id, {
         route, scope, edges, entry: props.entry,
         kind: (kinds.has(props.kind ?? "") ? props.kind : "shelf") as FocusGroup["kind"],

@@ -72,6 +72,8 @@ export class FocusController {
   private readonly content = new Map<string, Position>();
   private generation = 0;
   private direction: Direction | null = null;
+  /** Where the focus was when the element under it went away, until something takes it again. */
+  private released: Position | null = null;
   private pressSource: Modality | null = null;
   private okHeld = false;
 
@@ -171,12 +173,12 @@ export class FocusController {
   }
 
   private first(anchor: boolean) {
-    return [...this.targets.keys()].find(id =>
+    return [...this.rows.values()].flat().find(id =>
       (this.group(id)?.kind === "anchor") === anchor && this.usable(id, anchor));
   }
 
   private firstContent() {
-    return [...this.targets.keys()].find(id => {
+    return [...this.rows.values()].flat().find(id => {
       const kind = this.group(id)?.kind;
       return kind !== "anchor" && kind !== "rail" && this.usable(id, false);
     });
@@ -239,6 +241,8 @@ export class FocusController {
 
   confirm(id: string | null): void {
     if (id && !this.usable(id, true)) return;
+    if (id) this.released = null;
+    else if (this.focus) this.released = this.position(this.focus);
     if (this.focus !== id) {
       this.cancelPress();
       this.explicitVisible = null;
@@ -445,14 +449,34 @@ export class FocusController {
   updateTarget(id: string, change: Partial<Pick<FocusTarget, "leaving" | "disabled" | "hidden" | "rect">>) {
     const target = this.targets.get(id);
     if (!target) throw new Error(`Unknown focus target: ${id}`);
-    const old = this.position(id);
+    const dropped = !this.focus && !this.pending && this.released?.id === id ? this.released : null;
+    const old = dropped ?? this.position(id);
     this.targets.set(id, { ...target, ...change });
     if (this.active === id && !this.usable(id, true)) this.cancelPress();
-    if ((this.focus === id || this.pending?.target === id) && !this.usable(id)) this.request(this.resolve(old), true);
+    if ((this.focus === id || this.pending?.target === id || dropped) && !this.usable(id)) this.request(this.resolve(old), true);
+    else this.host.changed?.();
+  }
+
+  /**
+   * The same group with other data: its place among the groups and what it remembers stay. When the
+   * focused target is no longer in it, the focus goes to the one now standing at its index.
+   */
+  private updateGroup(id: string, group: FocusGroup) {
+    const current = this.focus ?? this.pending?.target ?? this.released?.id;
+    const old = this.waitingPosition ?? this.position(this.focus) ?? this.released;
+    this.groups[id] = group;
+    this.rows.set(id, group.targets);
+    for (const targetId of group.targets) {
+      const target = this.targets.get(targetId);
+      if (!target || target.zone !== id) this.targets.set(targetId, { rect: [0, 0, 0, 0], ...target, id: targetId, zone: id });
+    }
+    if (current && old && this.targets.get(current)?.zone === id && group.route === this.route &&
+        group.scope === this.scope && !this.usable(current)) this.request(this.resolve(old), true);
     else this.host.changed?.();
   }
 
   registerGroup(id: string, group: FocusGroup) {
+    if (this.groups[id]) return this.updateGroup(id, group);
     this.groups[id] = group;
     this.rows.set(id, group.targets);
     for (const targetId of group.targets) {
@@ -464,13 +488,11 @@ export class FocusController {
   }
 
   unregisterGroup(id: string) {
-    const old = this.groups[id];
-    if (!old) return;
+    if (!this.groups[id]) return;
     delete this.groups[id];
     this.rows.delete(id);
-    for (const targetId of old.targets) {
-      if (this.targets.get(targetId)?.zone === id) this.targets.delete(targetId);
-    }
+    // Also the targets which left the list of the group while it lived.
+    for (const [targetId, target] of this.targets) if (target.zone === id) this.targets.delete(targetId);
     this.host.changed?.();
   }
 }

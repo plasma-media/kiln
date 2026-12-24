@@ -121,6 +121,9 @@ class KilnFocus(
         }
     }
 
+    /** Where the focus was when the element under it went away, until something takes it again. */
+    private var released: FocusPosition? = null
+
     internal fun initialize(modality: FocusModality, scope: String?, epoch: Int, revision: Int) {
         this.modality = modality
         this.scope = scope
@@ -159,7 +162,7 @@ class KilnFocus(
         return ids.firstOrNull { usable(it) }
     }
 
-    private fun first(anchor: Boolean): String? = targets.keys.firstOrNull {
+    private fun first(anchor: Boolean): String? = rows.values.asSequence().flatten().firstOrNull {
         (group(it)?.kind == FocusKind.Anchor) == anchor && usable(it, live = anchor)
     }
 
@@ -220,6 +223,7 @@ class KilnFocus(
     fun confirm(id: String?) {
         if (id != null && !usable(id, true)) return
         if (id != null) restoring = false
+        if (id != null) released = null else if (focus != null) released = position(focus)
         if (focus != id) {
             cancelPress()
             explicitVisible = null
@@ -424,16 +428,38 @@ class KilnFocus(
     }
 
     fun updateTarget(target: FocusTarget) {
-        val old = position(target.id) ?: error("Unknown focus target: ${target.id}")
+        var old = position(target.id) ?: error("Unknown focus target: ${target.id}")
+        val dropped = released?.takeIf { focus == null && pending == null && it.id == target.id }
+        if (dropped != null) old = dropped
         targets[target.id] = target
         availability++
         if (active == target.id && !usable(target.id, true)) cancelPress()
-        if ((focus == target.id || pending?.target == target.id) && !usable(target.id)) {
+        if ((focus == target.id || pending?.target == target.id || dropped != null) && !usable(target.id)) {
             request(resolve(old), rescue = true)
         }
     }
 
+    /**
+     * The same group with other data: its place among the groups and what it remembers stay. When the
+     * focused target is no longer in it, the focus goes to the one now standing at its index.
+     */
+    private fun updateGroup(id: String, group: FocusGroup) {
+        val current = focus ?: pending?.target ?: released?.id
+        val old = waitingPosition ?: position(focus) ?: released
+        groups[id] = group
+        rows[id] = group.targets
+        for (targetId in group.targets) {
+            val target = targets[targetId]
+            if (target == null || target.zone != id) targets[targetId] = target?.copy(zone = id) ?: FocusTarget(targetId, id)
+        }
+        availability++
+        if (current != null && old != null && targets[current]?.zone == id && group.route == route &&
+            group.scope == scope && !usable(current)
+        ) request(resolve(old), rescue = true)
+    }
+
     fun registerGroup(id: String, group: FocusGroup) {
+        if (id in groups) return updateGroup(id, group)
         groups[id] = group
         rows[id] = group.targets
         for (targetId in group.targets) {
@@ -445,9 +471,7 @@ class KilnFocus(
     fun unregisterGroup(id: String) {
         val old = groups.remove(id) ?: return
         rows.remove(id)
-        for (targetId in old.targets) {
-            if (targets[targetId]?.zone == id) targets.remove(targetId)
-        }
+        targets.entries.removeAll { it.value.zone == id }
         availability++
     }
 }

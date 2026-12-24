@@ -64,5 +64,28 @@
     ["right", "confirm-confirm"],
     ["ok", "profile-save"],
     ["up", "profile-email"]
+  ],
+  "paths": [
+    ["open", "x1"],
+    ["right", "x2"],
+    ["ok", "x3"],
+    ["right", "x4"],
+    ["ok", "x3"],
+    ["down", "y1"],
+    ["right", "y2"],
+    ["right", "y3"],
+    ["ok", "y3"],
+    ["left", "y2"],
+    ["left", "y1"],
+    ["up", "x3"],
+    ["left", "x1"],
+    ["right", "x3"],
+    ["ok", "x9"],
+    ["ok", "x1"],
+    ["ok", "y1"],
+    ["right", "y2"],
+    ["ok", "y1"],
+    ["right", "y3"],
+    ["left", "y1"]
   ]
 }

@@ -84,7 +84,7 @@ try {
   };
 
   const expected = JSON.parse(readFileSync(new URL("remote.expected.json", import.meta.url), "utf8"));
-  for (const [name, hash] of [["rows", "screens/Example.tsx#Example"], ["form", "Profile.tsx#Profile"]]) {
+  for (const [name, hash] of [["rows", "screens/Example.tsx#Example"], ["form", "Profile.tsx#Profile"], ["paths", "screens/Paths.tsx#Paths"]]) {
     await open(hash);
     const seen = [];
     for (const [action] of expected[name]) {

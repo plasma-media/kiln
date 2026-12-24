@@ -4,6 +4,34 @@ import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+/**
+ * The paths of KILN-33/4 round 2: targets which go away or turn off under the focus, a whole screen
+ * replaced, Back without routes.
+ */
+const paths = `import { createSignal, FocusGroup, For } from "@plasma-media/kiln";
+import styles from "./Paths.module.css";
+
+export function Paths() {
+  const [list, setList] = createSignal(["x1", "x2", "x3", "x4"]);
+  const [off, setOff] = createSignal(false);
+  return <div class={styles.screen}>
+    <FocusGroup id="g1" kind="shelf" targets={list()} down="g2" initialFocus="x1" class={styles.row}>
+      <For each={list()}>{x => <button id={x} class={styles.cell} onClick={() => setList(list().filter(other => other !== x))} />}</For>
+    </FocusGroup>
+    <FocusGroup id="g2" kind="shelf" targets={["y1", "y2", "y3"]} up="g1" class={styles.row}>
+      <button id="y1" class={styles.cell} />
+      <button id="y2" class={styles.cell} disabled={off()} onClick={() => setOff(true)} />
+      <button id="y3" class={styles.cell} onClick={() => setList([...list(), "x9"])} />
+    </FocusGroup>
+  </div>;
+}
+`;
+const pathsCss = `.screen { display: flex; flex-direction: column; row-gap: 12px; }
+.row { display: flex; flex-direction: row; column-gap: 12px; height: 60px; }
+.cell { width: 80px; height: 40px; border: 2px solid transparent; }
+.cell:focus-visible { border-color: #ffffff; }
+`;
+
 const repo = resolve(fileURLToPath(new URL(".", import.meta.url)), "../..");
 
 export function writeRemoteProject(directory) {
@@ -15,6 +43,8 @@ export function writeRemoteProject(directory) {
   mkdirSync(join(directory, "src/screens"), { recursive: true });
   writeFileSync(join(directory, "src/screens/Example.module.css"), block("css"));
   writeFileSync(join(directory, "src/screens/Example.tsx"), block("tsx"));
+  writeFileSync(join(directory, "src/screens/Paths.tsx"), paths);
+  writeFileSync(join(directory, "src/screens/Paths.module.css"), pathsCss);
   writeFileSync(join(directory, "tsconfig.json"), JSON.stringify({
     compilerOptions: {
       target: "ES2022", module: "ESNext", moduleResolution: "bundler", jsx: "preserve", jsxImportSource: "@plasma-media/kiln", strict: true, noEmit: true,
