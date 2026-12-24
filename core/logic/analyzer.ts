@@ -2543,7 +2543,7 @@ function analyzeSingleModule(
 
   /**
    * A function written in the initializer or the update keeps the variable of its own iteration in JavaScript;
-   * the loop of Kotlin has one variable there, and the function would see its later values.
+   * a native loop has one variable there, and the function would see its later values.
    */
   function checkLoopHeader(list: ast.VariableDeclarationList, incrementor: ast.Expression | undefined): void {
     if (!(list.flags & ast.NodeFlags.Let)) return;
