@@ -1,0 +1,82 @@
+// KILN-33: имя, которое используют выше строки с его значением, и вызов до инициализации.
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import test, { type TestContext } from "node:test";
+import { fileURLToPath } from "node:url";
+import { build } from "../src/index.ts";
+
+const repo = fileURLToPath(new URL("../../", import.meta.url));
+const fixture = (name: string) => readFileSync(join(repo, "fixtures/kiln33/src", name), "utf8");
+
+function compile(context: TestContext, files: Record<string, string>) {
+  const root = mkdtempSync(join(tmpdir(), "kiln-forward-"));
+  context.after(() => rmSync(root, { force: true, recursive: true }));
+  mkdirSync(join(root, "node_modules/@plasma-media"), { recursive: true });
+  symlinkSync(join(repo, "cli"), join(root, "node_modules/@plasma-media/kiln"), "dir");
+  const all = {
+    "kiln.config.json": JSON.stringify({ sourceRoot: "src", tsconfig: "tsconfig.json" }),
+    "tsconfig.json": readFileSync(join(repo, "conformance/hooks-project/tsconfig.json"), "utf8"),
+    ...files,
+  };
+  for (const [name, text] of Object.entries(all)) {
+    mkdirSync(dirname(join(root, name)), { recursive: true });
+    writeFileSync(join(root, name), text);
+  }
+  const out = join(root, "out");
+  const result = build({ config: join(root, "kiln.config.json"), target: "compose", out });
+  const kotlin = result.manifest ? (readdirSync(out, { recursive: true }) as string[])
+    .filter(file => file.endsWith(".kt")).map(file => readFileSync(join(out, file), "utf8")).join("\n") : "";
+  return { errors: result.diagnostics.filter(d => d.level === "error"), kotlin };
+}
+
+test("KILN-33/2: component, hook and function declare a name before its first use", context => {
+  const { errors, kotlin } = compile(context, {
+    "src/order.ts": fixture("order.ts"),
+    "src/use-toggle.ts": fixture("use-toggle.ts"),
+    "src/screens/Forward.tsx": fixture("screens/Forward.tsx"),
+  });
+  assert.deepEqual(errors, []);
+  for (const name of ["second", "odd", "self", "limit", "hoisted", "name", "write", "wait", "doubled", "state", "setCount"]) {
+    const declared = kotlin.indexOf(`var ${name}: `);
+    assert.ok(declared >= 0 && new RegExp(`var ${name}: .* by .*KilnLater`).test(kotlin), name);
+    assert.ok(kotlin.indexOf(`${name} = `, declared + name.length + 8) > declared, `${name} is assigned later`);
+  }
+  // Функция-объявление поднята: присваивается раньше своего первого вызова.
+  assert.ok(kotlin.indexOf("val later") >= 0 && kotlin.indexOf("hoisted = ") < kotlin.indexOf("val total"));
+  assert.match(kotlin, /else \(name!!\)/);
+  assert.doesNotMatch(kotlin, /var even: |var first: /);
+});
+
+const early: [string, string][] = [
+  ["a call through a function", `  const load = () => limit;\n  const first = load();\n  const limit = 3;\n  return first;`],
+  ["mutual recursion started too early", `  const a = (n: number): number => n > 0 ? b(n - 1) : 0;\n  a(2);\n  const b = (n: number): number => a(n);\n  return 0;`],
+  ["a hoisted function reading a later constant", `  const first = read();\n  const limit = 3;\n  function read() { return limit; }\n  return first;`],
+  ["an array callback", `  const load = (x: number) => x + limit;\n  const all = [1].map(load);\n  const limit = 3;\n  return all.length;`],
+];
+
+for (const [name, body] of early) {
+  test(`KLOG0028: ${name}`, context => {
+    const { errors } = compile(context, {
+      "src/model.ts": `export function run(): number {\n${body}\n}\n`,
+      "src/screens/Home.tsx": `import { run } from "../model";\nexport default function Home() { return <span>{run()}</span>; }\n`,
+    });
+    assert.deepEqual([...new Set(errors.map(d => d.code))], ["KLOG0028"], JSON.stringify(errors));
+    assert.match(errors[0].message, /runs before \w+ is initialized.*ReferenceError/);
+  });
+}
+
+test("KLOG0028: a function which is only passed on, or called below, is fine", context => {
+  const { errors } = compile(context, {
+    "src/model.ts": `export function run(): number {
+  const load = () => limit;
+  const later = [load];
+  const limit = 3;
+  return load() + later.length;
+}
+`,
+    "src/screens/Home.tsx": `import { run } from "../model";\nexport default function Home() { return <span>{run()}</span>; }\n`,
+  });
+  assert.deepEqual(errors, []);
+});

@@ -1064,6 +1064,18 @@
         "en": "count() is read once here: the component Home runs its body one time, so the value never updates (Solid warns STRICT_READ_UNTRACKED). Hint: read it in markup, wrap it in createMemo(() => …) or a function; for a deliberate one-time value write untrack(() => …)."
       }
     },
+    "KLOG0028": {
+      "level": "error",
+      "message": {
+        "ru": "{call} выполняется раньше, чем инициализирован {name}: в JavaScript здесь ReferenceError. Перенесите строку ниже объявления {name}.",
+        "en": "{call} runs before {name} is initialized: JavaScript throws ReferenceError here. Hint: move this line below the declaration of {name}."
+      },
+      "example": {
+        "args": { "call": "load()", "name": "limit" },
+        "ru": "load() выполняется раньше, чем инициализирован limit: в JavaScript здесь ReferenceError. Перенесите строку ниже объявления limit.",
+        "en": "load() runs before limit is initialized: JavaScript throws ReferenceError here. Hint: move this line below the declaration of limit."
+      }
+    },
     "KTGT0001": {
       "level": "error",
       "message": {

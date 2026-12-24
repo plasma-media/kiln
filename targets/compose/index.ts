@@ -1,4 +1,5 @@
 import type { KilnTarget, TargetInput } from "@plasma-media/kiln-core/target";
+import { declareForward } from "@plasma-media/kiln-core/logic";
 import cssSupportCatalog from "./css-support.json" with { type: "json" };
 import { countNodes, outputName, safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
 import { emitComposeUi, uiPackage } from "./emit/ui.ts";
@@ -56,14 +57,17 @@ export const compose: KilnTarget = {
   check: (input) => checkCompose(input),
   emit(input) {
     const outputs = new Map<string, string>();
-    for (const view of input.views) {
+    // KILN-33: имена, которые используют раньше объявления.
+    const views = input.views.map(view => declareForward(view, view.logic));
+    for (const view of views) {
       // Модуль без компонентов с хуками печатается ниже как модуль логики.
       if (view.logic.reactive) continue;
-      emitComposeUi(view, input.views, input.css,
+      emitComposeUi(view, views, input.css,
         input.logic?.modules ?? [], outputs, input.contractsPackage);
     }
     screenStubs(input, outputs);
-    for (const mod of input.logic?.modules ?? []) {
+    for (const source of input.logic?.modules ?? []) {
+      const mod = declareForward(source, source);
       // KILN-19a/1: компонент-лесс .tsx, импортируемый экраном, эмитится в пакет экрана
       // (uiPackage), чтобы кросс-.tsx импорт в Screen_*.kt ссылался на существующий пакет.
       const isTsx = mod.file.endsWith(".tsx");
