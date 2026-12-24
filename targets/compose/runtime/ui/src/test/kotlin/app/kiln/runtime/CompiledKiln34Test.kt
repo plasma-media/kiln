@@ -6,6 +6,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -20,7 +22,12 @@ import kiln.generated.kiln34.m_Page_2e_tsx.Screen_Page
 import kiln.generated.kiln34.m_Queries_2e_tsx.Screen_Queries
 import kiln.generated.kiln34.m_Rows_2e_tsx.Screen_Rows
 import kiln.generated.kiln34.m_Tabs_2e_tsx.Screen_Tabs
+import kiln.generated.kiln34.m_Data_2e_tsx.Screen_Data
+import kiln.generated.kiln34.m_Lists_2e_tsx.Screen_Lists
+import kiln.generated.kiln34.m_Scrolls_2e_tsx.Screen_Scrolls
+import kiln.generated.kiln34.m_Edit_2e_tsx.Screen_Edit
 import kotlin.math.abs
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -73,6 +80,8 @@ class CompiledKiln34Test {
             "Rows" to { Screen_Rows() }, "Details" to { Screen_Details() }, "Form" to { Screen_Form() },
             "Queries" to { Screen_Queries() }, "Nested" to { Screen_Nested() }, "Fill" to { Screen_Fill() },
             "Page" to { Screen_Page() }, "Tabs" to { Screen_Tabs() },
+            "Data" to { Screen_Data() }, "Lists" to { Screen_Lists() }, "Scrolls" to { Screen_Scrolls() },
+            "Edit" to { Screen_Edit() },
         )
         compose.setContent { screen() }
         val failures = mutableListOf<String>()
@@ -81,8 +90,18 @@ class CompiledKiln34Test {
             settle()
             screen = { KilnScreenHost(content) }
             settle()
+            compare(name, golden.getJSONArray(name), failures)
+            CLICKS[name]?.let { ids ->
+                for (id in ids) compose.onNodeWithTag(id, useUnmergedTree = true).performClick()
+                settle()
+                compare("$name!", golden.getJSONArray("$name!"), failures)
+            }
+        }
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    private fun compare(name: String, expected: JSONArray, failures: MutableList<String>) {
             val shown = texts()
-            val expected = golden.getJSONArray(name)
             for (index in 0 until expected.length()) {
                 val item = expected.getJSONArray(index)
                 val text = item.getString(0)
@@ -93,11 +112,11 @@ class CompiledKiln34Test {
                 if (!found) failures += "$name: \"$text\" at ($x, $y), Android has " +
                     shown.filter { it.text == text }.map { "(${it.x}, ${it.y})" }
             }
-        }
-        assertTrue(failures.joinToString("\n"), failures.isEmpty())
     }
 
     private companion object {
         const val TOLERANCE = 6f
+        /** `CLICKS` of `conformance/scripts/kiln34-project.mjs`. */
+        val CLICKS = mapOf("Edit" to listOf("fill"))
     }
 }

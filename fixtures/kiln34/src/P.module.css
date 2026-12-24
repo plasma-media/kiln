@@ -1,0 +1,13 @@
+.col { display: flex; flex-direction: column; row-gap: 4px; }
+.line { height: 20px; display: flex; flex-shrink: 0; }
+.row { display: flex; column-gap: 8px; align-items: center; }
+.center { display: flex; justify-content: center; padding: 5px 9px; }
+.block { padding: 3px; }
+.wrap { display: flex; flex-wrap: wrap; gap: 6px; }
+.box { position: relative; height: 40px; }
+.abs { position: absolute; left: 30px; top: 5px; display: flex; }
+.fit { display: flex; align-self: flex-start; border: 2px solid #ffffff; }
+.strip { column-gap: 5px; }
+.card { width: 70px; height: 24px; flex-shrink: 0; }
+.scroll { display: flex; flex-direction: column; height: 200px; overflow-y: auto; }
+.vert { row-gap: 2px; }

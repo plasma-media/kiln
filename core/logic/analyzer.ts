@@ -10,10 +10,10 @@ import {
   type UnionType,
 } from "tsrs/sync";
 import * as ast from "tsrs/ast";
-import { destinations } from "./destinations.ts";
+import { destinations, valueExpected } from "./destinations.ts";
 import { compareText, type Span } from "../ir/index.ts";
 import { hasLoneSurrogate, literalText } from "../parse/literal-text.ts";
-import {
+import { recordFields, substituteType,
   logicIrVersion,
   type AssignOp,
   type BinaryOp,
@@ -1354,7 +1354,8 @@ function analyzeSingleModule(
 
   /** Ожидаемый тип выражения; в async-функции это `T | PromiseLike<T>`, а значение — `T`. */
   function contextualType(node: ast.Expression): TsType | undefined {
-    const expected = checker.getContextualType(node);
+    const contextual = checker.getContextualType(node);
+    const expected = contextual && valueExpected(checker, contextual, node);
     if (!expected?.isUnionType()) return expected;
     const like = expected.getTypes().find(member => member.getSymbol()?.name === "PromiseLike" && member.isTypeReference());
     return like ? checker.getTypeArguments(like as TypeReference)[0] : expected;

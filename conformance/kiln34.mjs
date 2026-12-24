@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { chromium } from "playwright";
-import { SCREENS, writeKiln34Project } from "./scripts/kiln34-project.mjs";
+import { CLICKS, SCREENS, writeKiln34Project } from "./scripts/kiln34-project.mjs";
 
 const app = new URL("../fixtures/web-app/", import.meta.url);
 const require = createRequire(new URL("package.json", app));
@@ -64,7 +64,7 @@ try {
     await page.waitForLoadState("networkidle");
     await page.waitForTimeout(300);
     // Every text which is at least partly on screen, with the top left corner of its element.
-    found[name] = await page.evaluate(() => [...document.querySelectorAll("span, p, h1, h2")].flatMap(element => {
+    const read = () => page.evaluate(() => [...document.querySelectorAll("span, p, h1, h2")].flatMap(element => {
       const rect = element.getBoundingClientRect();
       if (!element.textContent || !rect.width) return [];
       let [left, top, right, bottom] = [rect.left, rect.top, rect.right, rect.bottom];
@@ -76,6 +76,12 @@ try {
       return right > left && bottom > top && left < 960 && top < 540
         ? [[element.textContent, Math.round(rect.left), Math.round(rect.top)]] : [];
     }));
+    found[name] = await read();
+    if (CLICKS[name]) {
+      for (const id of CLICKS[name]) await page.click(`#${id}`);
+      await page.waitForTimeout(100);
+      found[name + "!"] = await read();
+    }
     assert.ok(found[name].length, `${name} shows nothing; ${errors.join("; ")}`);
   }
   assert.deepEqual(errors, []);

@@ -22,6 +22,20 @@ export interface Destinations {
   mismatches: Mismatch[];
 }
 
+/**
+ * `setMovie(value)` of Solid expects `T | ((prev: T) => T)`: a value given there becomes `T`, which
+ * the updater returns, with its alias and its `null`. Anything else stays as it is.
+ */
+export function valueExpected(checker: Checker, expected: TsType, value: ast.Node): TsType {
+  if (!expected.isUnionType() || ast.isArrowFunction(value) || ast.isFunctionExpression(value)) return expected;
+  const members = expected.getTypes();
+  const updaters = members.filter(member => checker.getSignaturesOfType(member, 0).length > 0);
+  if (updaters.length !== 1) return expected;
+  const result = checker.getReturnTypeOfSignature(checker.getSignaturesOfType(updaters[0], 0)[0]);
+  const values = new Set((result.isUnionType() ? result.getTypes() : [result]).map(type => type.id));
+  return members.every(member => member === updaters[0] || values.has(member.id)) ? result : expected;
+}
+
 const cache = new WeakMap<Program, Destinations>();
 
 const isLibrary = (file: string) => file.endsWith(".d.ts") || file.includes("/node_modules/");
@@ -187,7 +201,8 @@ function collect(program: Program, checker: Checker): Destinations {
   function walk(node: ast.Node): void {
     if (ast.isTypeNode(node)) return;
     if (node.parent && handsOver(node)) {
-      const expected = checker.getContextualType(node);
+      const contextual = checker.getContextualType(node);
+      const expected = contextual && valueExpected(checker, contextual, node);
       if (expected && !(expected.flags & (TypeFlags.Any | TypeFlags.Unknown | TypeFlags.TypeParameter))) {
         flow(checker.getTypeAtLocation(node), expected, node);
       }
