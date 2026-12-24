@@ -46,6 +46,12 @@
 - **Умолчания и `null` (решение владельца 2026-12-22):** в профиле нет `undefined`, поэтому умолчание в деструктуризации (объекта или массива) и в параметрах функций для поля/элемента/параметра, тип которого допускает `null`, запрещено с диагностикой `KLOG0019` и подсказкой `?? <default>`. Для типов без `null` умолчание разрешено.
 - **Многофайловость:** поддерживаются импорты значений и типов (`import`, `import type`, `import { type T }`), алиасы (`as`), именованный реэкспорт (`export { a as b } from "./mod"`), generic DTO из других файлов (`Page<T>`, `Result<T, E>`). Циклические импорты значений и `export * from` запрещены с диагностикой `KLOG0014`; импорты значений через `.d.ts`-заглушки или `node_modules` запрещены с `KLOG0011`. Идентификаторы Kotlin экранируются взаимно однозначно (`$` → `__d1`, `__d` → `__d0`, ключевые слова Kotlin в обратных кавычках), исключая коллизии.
 
+### Область `let` у `for`
+
+Несколько объявлений или выражений в заголовке — прозрачный блок в `init`, `update` в IR — список; всё нижесказанное действует на каждую переменную. Функция в инициализаторе или обновлении, читающая `let` цикла, — `KLOG0014`: в JS она держит переменную своей итерации, а в Kotlin видела бы последнее значение. Запятая вне заголовка `for` — `KLOG0014`.
+
+`var` переменной цикла попадает в окружающий блок Kotlin. Когда то же имя есть ещё где-то в функции или вокруг неё, цикл печатается внутри `run { … }`; без конфликта код прежний. Замыкание получает копию на итерацию; если тело присваивает переменную цикла, копия возвращается в неё в `finally` (иначе `continue` терял бы изменение). У `for … of` с изменяемой переменной тело, объявляющее то же имя, заворачивается в `run`.
+
 ### Пример понижения
 
 Исходник (`golden.ts`):
@@ -188,6 +194,8 @@ Async-функция, вызванная без `await` из кода, кото�
 - **Android/JVM (pure-JVM модуль `targets/compose/runtime/logic`):** [`targets/compose/runtime/logic/src/main/kotlin/app/kiln/logic/KilnLogicRuntime.kt`](../../targets/compose/runtime/logic/src/main/kotlin/app/kiln/logic/KilnLogicRuntime.kt) (Gradle-артефакт `app.kiln:kiln-runtime-logic:0.1.0`, пакет `app.kiln.logic`).
   - **Модуль без Android и Compose (Q1 KILN-06 закрыт):** `targets/compose/runtime/logic` собирается плагином `org.jetbrains.kotlin.jvm` (Kotlin 2.4.21, `kotlinx-coroutines-core:1.11.0`, JUnit 4), без Android SDK, Compose и Robolectric. `targets/compose/runtime/ui` подключает его через `includeBuild("../logic")` и `api("app.kiln:kiln-runtime-logic:0.1.0")`.
   - **Двусторонняя отмена:** `kilnWithAbort(signal)` отменяет корутину при `controller.abort()`; `kilnWithScopeAbort` привязывает `KilnAbortController` к родительскому `Job` через `invokeOnCompletion`.
+- **`untrack`, `flush`, `logFrame` в логике:** веб берёт `untrack`/`flush` из `solid-js` приложения, `logFrame` из `runtime-web`. На Android `kilnUntrack`/`kilnFlush`/`kilnLogFrame` (`KilnHost.kt`) обращаются к хосту, который `ServiceLoader` находит по классам приложения: рантайм интерфейса регистрирует `KilnUiHost`, без него `untrack` просто выполняет функцию, `flush` ничего не делает, `logFrame` печатает в stdout. `runtime/logic` от `runtime/ui` не зависит.
+- **Имена API Kiln в выводе:** эмиттер логики печатает вызов только для встроенных из `KILN_BUILTINS`; прочий вызов и любая ссылка на функцию API без вызова — `KLOG0014`. Список экспортов перебирает `cli/test/kiln-api-logic.test.ts`: новая функция без записи в нём роняет тест.
 - **Таймеры (`setTimeout`/`setInterval`/`clearTimeout`/`clearInterval`):** в экранах `.tsx` таймеры принадлежат компоненту (`rememberKilnTimers` + `onCleanup(clearAll)` при размонтировании). Таймер, созданный в `.ts`-функции логики, уходит в общий экземпляр модуля и **не снимается при уходе с экрана** — его снимают сами (`clearTimeout`/`clearInterval`). Правила задержки общие для обеих целей: не конечное число (NaN/±Infinity), отрицательное или > 2147483647 → 0, дробная часть усекается; минимальный период интервала — 4 мс (нулевой/отрицательный интервал не голодает диспетчер). Id уникальны на весь процесс, `clear(id)` чужого экземпляра — no-op.
 
 ## 5. Карты исходников

@@ -8,7 +8,8 @@ export type KilnBuiltinId =
   | "int" | "intAdd" | "intSub" | "intMul" | "intDiv" | "intMod" | "intNeg" | "intToNumber"
   | "now" | "nonNull" | "monotonicNow" | "delay" | "withAbort" | "withScopeAbort" | "errorMessage"
   | "jsonDecode" | "jsonEncode" | "invoke" | "fetch" | "fetchText" | "fetchJson"
-  | "queryOptions" | "infiniteQueryOptions" | "mutationOptions" | "newQueryClient" | "queryMethod";
+  | "queryOptions" | "infiniteQueryOptions" | "mutationOptions" | "newQueryClient" | "queryMethod"
+  | "untrack" | "flush" | "logFrame";
 
 export type LogicDiagnosticCode =
   | "KLOG0001"
@@ -296,9 +297,11 @@ export type LogicStmt =
   | { kind: "while"; condition: LogicExpr; body: LogicStmt; scopeId: number; label?: string; span: Span }
   | {
       kind: "for";
+      /** Several declarators or expressions are a transparent block. */
       init?: LogicStmt;
       condition?: LogicExpr;
-      update?: LogicExpr;
+      /** The expressions of `i += 1, j -= 1`, in order. */
+      update?: LogicExpr[];
       body: LogicStmt;
       scopeId: number;
       label?: string;

@@ -49,6 +49,9 @@ describe("logic compiler negative profile fixtures", () => {
   });
 });
 
+const solidBrowser = resolve(import.meta.dirname, "../../fixtures/web-app/node_modules/solid-js/dist/solid.js");
+const runtimeLogic = resolve(import.meta.dirname, "../../targets/web/runtime/src/logic.ts");
+
 describe("logic compiler differential suite", () => {
   it("executes all fixtures in Node and matches expected outputs", async () => {
     assert.ok(POSITIVE_FIXTURES.length >= 149);
@@ -117,8 +120,13 @@ describe("logic compiler differential suite", () => {
           nodeResults[fx.id] = actual;
           assert.equal(actual, fx.expected, `Node fixture ${fx.id} mismatch`);
           // Order of names and targets of `break`: the source itself, as JavaScript runs it, says the same.
-          if (/^35_(order|switch)_/.test(fx.id)) {
-            const code = stripTypeScriptTypes(fx.source);
+          if (/^(35_(order|switch)|36_(api|scope))_/.test(fx.id)) {
+            // What Solid would run: its own `untrack` and `flush`, the `logFrame` of the web runtime.
+            const code = stripTypeScriptTypes(fx.source).replace(/^import \{([^}]*)\} from "@plasma-media\/kiln";$/m,
+              (_line, names: string) => names.split(",").map(name => {
+                const module = /^\s*(logFrame|delay)\b/.test(name) ? runtimeLogic : solidBrowser;
+                return `import {${name}} from ${JSON.stringify(pathToFileURL(module).href)};`;
+              }).join("\n"));
             const source = await import(`data:text/javascript,${encodeURIComponent(code)}`) as { run(): string | Promise<string> };
             assert.equal(await source.run(), fx.expected, `Source fixture ${fx.id} mismatch`);
           }

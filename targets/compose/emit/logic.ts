@@ -49,6 +49,16 @@ function nestedStatements(stmt: LogicStmt): LogicStmt[][] {
 
 const isLoop = (stmt: LogicStmt): boolean => stmt.kind === "while" || stmt.kind === "for" || stmt.kind === "forOf";
 
+/** Whether the statements assign the symbol, in a function inside them too. */
+function assigns(node: unknown, symbolId: number): boolean {
+  if (!node || typeof node !== "object") return false;
+  if (Array.isArray(node)) return node.some(item => assigns(item, symbolId));
+  const { kind, target, operand } = node as { kind?: string; target?: LogicExpr; operand?: LogicExpr };
+  const written = kind === "assign" ? target : kind === "update" ? operand : undefined;
+  if (written?.kind === "ident" && written.symbolId === symbolId) return true;
+  return Object.values(node).some(item => assigns(item, symbolId));
+}
+
 /**
  * Whether a `break` of this switch is left in a branch: a bare one which no inner loop or switch takes, or
  * one with the name of the switch anywhere inside.
@@ -709,7 +719,7 @@ export function emitKotlinModule(
         case "for":
           if (s.init) walkStmt(s.init);
           if (s.condition) walkExpr(s.condition, false);
-          if (s.update) walkExpr(s.update, false);
+          s.update?.forEach(item => walkExpr(item, false));
           walkStmt(s.body);
           break;
         case "forOf":
@@ -1549,6 +1559,9 @@ export function emitKotlinModule(
               case "withAbort": return `kilnWithAbort(${args.join(", ")})`;
               case "withScopeAbort": return `kilnWithScopeAbort(${args.join(", ")})`;
               case "errorMessage": return `kilnErrorMessage(${args.join(", ")})`;
+              case "untrack": return `kilnUntrack(${args.join(", ")})`;
+              case "flush": return "kilnFlush()";
+              case "logFrame": return `kilnLogFrame(${args.join(", ")})`;
               case "Array.from": return e.args.length > 1 ? emitArrayFrom(e, args, ctx) : `(${args[0]}).toMutableList()`;
               case "Number.isNaN": return `kilnNumberIsNaN(${args[0]})`;
               case "Number.isFinite": return `kilnNumberIsFinite(${args[0]})`;
@@ -2146,6 +2159,15 @@ export function emitKotlinModule(
       }
       case "for": {
         const id = ++tempCounter;
+        // JS gives `let` of a `for` a scope of its own; Kotlin needs a block when the name is taken around it.
+        const outer = indent;
+        const inits = !stmt.init ? [] : stmt.init.kind === "block" ? stmt.init.statements : [stmt.init];
+        const declared = inits.flatMap(item => item.kind === "varDecl" ? [item] : []);
+        const block = declared.some(d => nameTaken(d.symbolId));
+        if (block) {
+          pushLine(`${outer}run {`, stmt.span);
+          indent = `${outer}    `;
+        }
         const firstFlag = `__first_${id}`;
         if (stmt.init) emitStmt(stmt.init, ctx, indent);
         pushLine(`${indent}var ${firstFlag} = true`, stmt.span);
@@ -2153,24 +2175,31 @@ export function emitKotlinModule(
         const lbl = loop ? `${loop}@ ` : "";
         pushLine(`${indent}${lbl}while (true) {`, stmt.span);
         if (stmt.update) {
-          statementWrites.add(stmt.update);
-          pushLine(`${indent}    if (!${firstFlag}) { ${emitExpr(stmt.update, { ...ctx, directAwait: false })} }`);
+          for (const item of stmt.update) statementWrites.add(item);
+          pushLine(`${indent}    if (!${firstFlag}) { ${stmt.update.map(item => emitExpr(item, { ...ctx, directAwait: false })).join("; ")} }`);
         }
         pushLine(`${indent}    ${firstFlag} = false`);
         if (stmt.condition) {
           pushLine(`${indent}    if (!(${emitExpr(stmt.condition, { ...ctx, directAwait: false })})) break`);
         }
         let bodyCtx = ctx;
-        if (stmt.init && stmt.init.kind === "varDecl" && capturedSymbols.has(stmt.init.symbolId)) {
+        // The copy of the iteration goes back to the variable of the loop, however the body is left.
+        const copyBack: string[] = [];
+        const renames = new Map(ctx.renames);
+        for (const d of declared.filter(item => capturedSymbols.has(item.symbolId))) {
           // Per-iteration closure binding matching JS `for (let i = ...)`
-          const iterVar = `__iter_${ktSafeSuffix(stmt.init.name)}_${id}`;
-          pushLine(`${indent}    var ${iterVar}: ${emitType(stmt.init.type)} = ${ktIdent(stmt.init.name)}`);
-          const nextRenames = new Map(ctx.renames);
-          nextRenames.set(stmt.init.symbolId, iterVar);
-          bodyCtx = { ...ctx, renames: nextRenames };
+          const iterVar = `__iter_${ktSafeSuffix(d.name)}_${id}`;
+          pushLine(`${indent}    var ${iterVar}: ${emitType(d.type)} = ${ktIdent(d.name)}`);
+          renames.set(d.symbolId, iterVar);
+          bodyCtx = { ...ctx, renames };
+          if (assigns(stmt.body, d.symbolId)) copyBack.push(`${ktIdent(d.name)} = ${iterVar}`);
         }
-        emitStmtBody(stmt.body, loopContext(bodyCtx, loop), indent + "    ");
+        const restore = copyBack.length > 0;
+        if (restore) pushLine(`${indent}    try {`);
+        emitStmtBody(stmt.body, loopContext(bodyCtx, loop), indent + (restore ? "        " : "    "));
+        if (restore) pushLine(`${indent}    } finally { ${copyBack.join("; ")} }`);
         pushLine(`${indent}}`);
+        if (block) pushLine(`${outer}}`);
         break;
       }
       case "forOf": {
@@ -2191,7 +2220,11 @@ export function emitKotlinModule(
             stmt.span,
           );
         }
-        emitStmtBody(stmt.body, loopContext(ctx, loop), indent + "    ");
+        // A mutable binding is a `var` of the body, which may declare the same name again.
+        const redeclared = stmt.binding.kind === "ident" && stmt.binding.mutable && declares(stmt.body, stmt.binding.name);
+        if (redeclared) pushLine(`${indent}    run {`);
+        emitStmtBody(stmt.body, loopContext(ctx, loop), indent + (redeclared ? "        " : "    "));
+        if (redeclared) pushLine(`${indent}    }`);
         pushLine(`${indent}}`);
         break;
       }
@@ -2231,6 +2264,28 @@ export function emitKotlinModule(
         break;
       }
     }
+  }
+
+  /** Whether the block of a body declares the name itself, not in a block inside it. */
+  function declares(body: LogicStmt, name: string): boolean {
+    return body.kind === "block" && body.statements.some(s => s.kind === "block" && s.transparent
+      ? declares(s, name)
+      : (s.kind === "varDecl" || s.kind === "declare") && s.name === name);
+  }
+
+  /**
+   * Whether another declaration of this name is in the function of the symbol or around it: a `var` of Kotlin
+   * would clash with it or hide it from the code after the loop.
+   */
+  function nameTaken(symbolId: number): boolean {
+    const own = mod.symbols[symbolId];
+    if (!own) return false;
+    const parent = (id: number): number | null => mod.scopes[id]?.parentId ?? null;
+    const path = (id: number | null): number[] => id === null ? [] : [id, ...path(parent(id))];
+    const around = path(own.scopeId);
+    const fn = around.find(id => mod.scopes[id].kind === "function") ?? own.scopeId;
+    return mod.symbols.some(other => other.id !== symbolId && other.name === own.name &&
+      (around.includes(other.scopeId) || path(other.scopeId).includes(fn)));
   }
 
   /** A loop needs a name of its own when a `continue` for it stands inside the loop of a `switch`. */

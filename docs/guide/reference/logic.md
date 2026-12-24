@@ -44,7 +44,10 @@ Write `"Items: " + String(count)`.
 - An async function called without `await` from non-async code runs on and is not cancelled with the screen.
 - Time: `now()`, `monotonicNow()`, `delay(ms)` (`KilnClock` can be replaced in tests). Errors: `errorMessage(e)`.
 - JSON: `jsonDecode<T>(text)` validates the shape, `jsonEncode<T>(value)`.
+- `untrack`, `flush` and `logFrame(tag, message)` work in any function of a `.ts` module, as in Solid; `untrack` takes a synchronous callback.
+- The rest of the API is not for logic: hooks and reactive primitives make a function a hook (`KLOG0026`), `omit` and `merge` take the props of a component in its setup (elsewhere write `{ ...defaults, ...value }`), `createFileRoute` belongs to a route. A function of the API is called where it is named: `const f = int` or `items.map(int)` is `KLOG0014`, write `x => int(x)`. `import * as` and re-exports of `@plasma-media/kiln` are `KLOG0014`.
 - Case mapping ignores the system locale.
+- The header of a `for` takes several declarations and lists (`for (let i = 0, j = 3; i < j; i += 1, j -= 1)`); a function written in its initializer or update must not read the loop's `let`. Elsewhere the comma operator is `KLOG0014`.
 - Inside a function you may name what is declared below, as in JavaScript. A call which reads a `const` before its line is `KLOG0028`.
 - A file may hold types and code. Named only with `import type`, it gives its types; its code is not built.
 - An object literal becomes the type which is declared for the place it goes to, also through `map`, `?:`, `??`, returns, arguments and generics. Two declared types with the same fields are two classes on Android: passing one as the other, or one literal into both, is `KLOG0014`. Build the second field by field.
