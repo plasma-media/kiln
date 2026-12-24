@@ -20,13 +20,14 @@ A TV has no pointer: focus is the cursor. Read the [focus reference](reference/f
 import { FocusGroup } from "@plasma-media/kiln";
 import styles from "./Example.module.css";
 
-export function Example() {
+export function Example(props: { first: string; second: string; third: string }) {
   return <div>
     <FocusGroup id="top" class={styles.row} kind="shelf" targets={["a", "b"]} down="bottom" initialFocus="a">
-      <button id="a" class={styles.card} aria-label="" /><button id="b" class={styles.card} aria-label="" />
+      <button id="a" class={styles.card}><span>{props.first}</span></button>
+      <button id="b" class={styles.card}><span>{props.second}</span></button>
     </FocusGroup>
     <FocusGroup id="bottom" class={styles.row} kind="shelf" targets={["c"]} up="top">
-      <button id="c" class={styles.card} aria-label="" />
+      <button id="c" class={styles.card}><span>{props.third}</span></button>
     </FocusGroup>
   </div>;
 }

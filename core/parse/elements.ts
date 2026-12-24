@@ -115,7 +115,11 @@ export function resolveElements(views: UiModule[], css: CssIr, report: ElementRe
     const cause = worlds[at].declarations[`overflow-${axis[0]}`];
     const element = node.tag ? `<${node.tag}>` : node.name;
     if (node.name !== "Box" && node.name !== "Scroll" || !node.tag) {
-      failAt("KCSS0026", `${element} cannot scroll: put overflow-${axis[0]}: auto on a <div> around it`, found, cause);
+      const advice = node.name === "FocusGroup"
+        ? 'make the row a <VirtualList direction="horizontal"> and keep the FocusGroup as an empty declaration next to it; ' +
+          'recipe "Rows of focusable cards" in docs/guide/reference/lists.md'
+        : `put overflow-${axis[0]}: auto on a <div> around it`;
+      failAt("KCSS0026", `${element} cannot scroll: ${advice}`, found, cause);
     } else if (axes.includes("xy")) {
       failAt("KCSS0026", "an element scrolls along one axis: keep overflow-x: auto or overflow-y: auto", found,
         worlds[axes.indexOf("xy")].declarations["overflow-y"]);

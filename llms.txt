@@ -14,6 +14,7 @@ Read this file, then only the reference file for your task. Each file stands alo
 - **A `div` without `display` is a block.** For rows, `gap`, `align-items`, `flex: 1`, write `display: flex` (column: `flex-direction: column`). Put `display: flex; flex-direction: column` on screen containers.
 - CSS selectors: one class, one optional state (`.a:focus-visible`). No descendants, `!important`, grid, `sticky`, `float`, `::before`.
 - Lists of data: `VirtualList` (or `For`), never `.map()` in markup. `keyed` returns an id.
+- `FocusGroup` does not scroll. A row of cards is a horizontal `VirtualList`; for rows of cards copy the recipe "Rows of focusable cards" in [lists](docs/guide/reference/lists.md).
 - TV: give focusable controls an `id`, list the ids in a `FocusGroup` `targets`, style `:focus-visible`. Web arrow keys need host setup.
 - Queries: `useQuery({ queryKey, queryFn: () => load() })`, errors by `throw`. Only `<button onClick>` takes an async handler.
 - Logic `.ts`: strict subset. No classes, `any`, `as`, `!`, `==`, `undefined`, `Date`, `RegExp`; no `"a" + 1` (use `String(1)`); `sort` needs a comparator.
@@ -69,7 +70,7 @@ export function Example(props: { ids: string[] }) {
 - [CSS properties](docs/guide/reference/css.md): every property and value
 - [States and motion](docs/guide/reference/styling.md): `:focus-visible`, transitions, CSS error codes
 - [Focus and remote](docs/guide/reference/focus.md): `FocusGroup`, TV navigation, Back
-- [Lists](docs/guide/reference/lists.md): `VirtualList`, rows of rows, paging
+- [Lists](docs/guide/reference/lists.md): `VirtualList`, rows of focusable cards, paging
 - [Show, For, Loading, Errored](docs/guide/reference/control-flow.md)
 - [State, hooks, context](docs/guide/reference/state.md)
 - [Data](docs/guide/reference/data.md): `useQuery`, `fetch`, `invoke`

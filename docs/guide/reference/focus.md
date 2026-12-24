@@ -39,6 +39,8 @@
 | `modal` | own focus layer with an initial target |
 | `anchor` | system placeholder while a target loads; arrows and OK skip it |
 
+A group does not scroll: for a row of cards use a horizontal `VirtualList`, recipe in [lists](lists.md#rows-of-focusable-cards).
+
 A group needs `id` and `targets`; without them it has no effect. A group may be an empty declaration next to a list:
 
 ```tsx
