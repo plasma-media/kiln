@@ -102,7 +102,7 @@ export function Example(props: { rows: { id: string; title: string }[] }) {
 import { Errored, Loading, useQuery } from "@plasma-media/kiln";
 
 export function Example() {
-  const query = useQuery({ queryKey: ["name"], queryFn: async () => "Kiln" });
+  const query = useQuery<string>({ queryKey: ["name"], queryFn: async () => "Kiln" });
   return <Errored error={query().error} onReset={() => query().refetch()}
     fallback={(message, reset) => <button onClick={reset}><span>{message}</span></button>}>
     <Loading when={query().isLoading} fallback={<div />}>
