@@ -98,7 +98,8 @@ function collect(program: Program, checker: Checker): Destinations {
 
   function flow(source: TsType, target: TsType, node: ast.Node): void {
     if (source.id === target.id) return;
-    const key = `${source.id}>${target.id}`;
+    // Per place: every place which passes the pair gets its own message; the key still ends recursion.
+    const key = `${keyOf(node)}:${source.id}>${target.id}`;
     if (seen.has(key)) return;
     seen.add(key);
 
