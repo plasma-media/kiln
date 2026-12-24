@@ -1879,7 +1879,7 @@ export function emitKotlinModule(
           applyLabel: ctx.expectAnyReturn ? label : undefined,
           expectAnyReturn: false,
         }, "    ");
-        return `${label}@{ ${header} ${prologue}\n${bodyLines}\n}`;
+        return `${label}@{ ${header}${prologue && ` ${prologue}`}\n${bodyLines}\n}`;
       }
       case "newMap":
         return emitCollection("Map", `${emitType(e.keyType)}, ${emitType(e.valueType)}`, e.entries, ctx);
