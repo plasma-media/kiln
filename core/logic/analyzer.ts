@@ -1990,7 +1990,7 @@ function analyzeSingleModule(
       ? value : undefined;
   }
 
-  /** The declaration which becomes a generic Kotlin `fun`: written with `function` or as `const f = <T>…`. */
+  /** The declaration which becomes a generic `fun` of the native target: written with `function` or as `const f = <T>…`. */
   function genericFunction(tsSym: TsSymbol | undefined):
       { typeParams: readonly ast.TypeParameterDeclaration[]; local: boolean; arrow: boolean } | undefined {
     for (const handle of tsSym ? unalias(tsSym).declarations : []) {
@@ -2007,8 +2007,8 @@ function analyzeSingleModule(
   }
 
   /**
-   * A generic function passed around is `::f` in Kotlin, which needs one concrete function type at this
-   * place. Returns that type; without it the value has no Kotlin form.
+   * A generic function passed around is `::f` on a native target, which needs one concrete function type at this
+   * place. Returns that type; without it the value has no native form.
    */
   function genericValueType(node: ast.Identifier, typeParams: readonly ast.TypeParameterDeclaration[]): LogicType | undefined {
     let place: ast.Expression = node;
@@ -2020,7 +2020,7 @@ function analyzeSingleModule(
     const open = (declared as { typeParameters?: readonly ast.TypeParameterDeclaration[] } | undefined)?.typeParameters?.length &&
       !declared!.getSourceFile().fileName.endsWith(".d.ts");
     const args = signatures.length === 1 && !open ? signatures[0].getParameters().map(p => checker.getTypeOfSymbolAtLocation(p, place)) : undefined;
-    // Kotlin does not infer `T` of `::f` when the slot drops the result.
+    // A native target does not infer `T` of `::f` when the slot drops the result.
     const dropped = args &&
       checker.getReturnTypeOfSignature(signatures[0]).flags & TypeFlags.Void;
     if (!args || dropped || args.some(type => type.flags & (TypeFlags.Unknown | TypeFlags.Any))) {
@@ -2054,7 +2054,7 @@ function analyzeSingleModule(
   }
 
   /**
-   * `pick<A, B>(a: A, b?: B)` called as `pick("a")`: TypeScript settles `B` by itself, Kotlin asks for it,
+   * `pick<A, B>(a: A, b?: B)` called as `pick("a")`: TypeScript settles `B` by itself, a native target asks for it,
    * so the call writes its type arguments.
    */
   function unnamedByArguments(signature: ReturnType<Checker["getResolvedSignature"]>, passed: number): boolean {
@@ -2920,7 +2920,7 @@ function analyzeSingleModule(
 
   type FunctionNode = ast.FunctionDeclaration | ast.ArrowFunction | ast.FunctionExpression;
 
-  /** Parameters, result and body of a function which Kotlin declares with `fun` (or a local value of it). */
+  /** Parameters, result and body of a function which a native target declares with `fun` (or a local value of it). */
   function functionParts(node: FunctionNode, declaration: ast.Node) {
     const scopeId = pushScope("function");
     const { params, preamble } = lowerParams(node.parameters);

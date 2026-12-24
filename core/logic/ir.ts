@@ -258,7 +258,7 @@ export type LogicStmt =
       type: LogicType;
       init: LogicExpr;
       span: Span;
-      /** KILN-35: `const f = <T>…` или вложенная `function f<T>`: у Kotlin это `fun`, а не значение. */
+      /** KILN-35: `const f = <T>…` или вложенная `function f<T>`: у нативной цели это `fun`, а не значение. */
       generic?: TypeParam[];
       /** KILN-33: объявлено выше как `declare`, здесь только присваивание. */
       assign?: true;
