@@ -1,0 +1,20 @@
+.screen { display: flex; flex-direction: column; height: 100%; padding: 24px; row-gap: 16px; }
+.title { font-size: 24px; font-weight: bold; }
+.list { flex-grow: 1; min-height: 240px; row-gap: 12px; }
+.row { display: flex; column-gap: 16px; align-items: center; width: 100%; height: 64px; padding: 0 16px; border: 2px solid transparent; border-radius: 8px; background-color: #1f1f1f; }
+.row:focus-visible { border-color: white; }
+.rowTitle { flex-grow: 1; font-size: 16px; overflow-wrap: anywhere; }
+.rowYear { font-size: 14px; color: #aaaaaa; }
+.skeletons { display: flex; flex-direction: column; row-gap: 12px; }
+.skeleton { height: 64px; border-radius: 8px; background-color: #2a2a2a; animation: pulse 900ms ease-in-out infinite alternate; }
+.empty { padding: 24px; font-size: 16px; color: #aaaaaa; }
+.errorBox { display: flex; flex-direction: column; row-gap: 12px; padding: 24px; }
+.errorMessage { font-size: 16px; color: #ff6b6b; }
+.retryButton { width: 160px; height: 48px; border: 2px solid transparent; border-radius: 8px; }
+.retryButton:focus-visible { border-color: white; }
+.footer { display: flex; }
+.moreButton { width: 200px; height: 48px; border: 2px solid transparent; border-radius: 8px; }
+.moreButton:focus-visible { border-color: white; }
+.loadingMore { font-size: 14px; color: #aaaaaa; }
+.end { font-size: 14px; color: #777777; }
+@keyframes pulse { from { opacity: 0.35; } to { opacity: 0.9; } }

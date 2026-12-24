@@ -1,0 +1,14 @@
+{
+  "title": "Profile",
+  "fieldName": "Name",
+  "emailField": "Email",
+  "save": "Save",
+  "saved": "Profile saved with id {{id}}",
+  "saveFailed": "Saving failed: {{message}}",
+  "confirmTitle": "Save profile?",
+  "confirmBody": "Confirm to save this profile.",
+  "confirmName": "Name: {{name}}",
+  "confirmEmail": "Email: {{email}}",
+  "confirm": "Confirm",
+  "cancel": "Cancel"
+}

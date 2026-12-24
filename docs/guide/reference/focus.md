@@ -1,0 +1,111 @@
+# Focus and remote control
+
+## Android and web work differently
+
+- **Android:** every generated screen has a focus host. Arrows, OK and Back work. A `button` or `input` with an `id` listed in a `FocusGroup` follows the group rules; other controls use the standard Compose focus search.
+- **Web (`dom`):** elements render with native focus (Tab, pointer). **Arrow keys between groups work only if the host app creates a focus controller** (`createDomFocus` from the web runtime with the same groups and targets). Generated screens do not create it. Treat D-pad behaviour on web, Tizen and webOS as host work, not done by the compiler.
+
+## FocusGroup
+
+<!-- gen:props-FocusGroup -->
+| name | type | default | meaning |
+| --- | --- | --- | --- |
+| `id` | `string` | — | name of the group; other groups point to it |
+| `class` | `Class` | — | layout of the group, as for `div` |
+| `aria-label` | `string` | — | label for screen readers |
+| `ref` | `(element: ElementRef) => void` | — | `{ focus() }` of the element |
+| `children` | `Children` | — | content; may be empty (a group is only a declaration) |
+| `onFocus` | `() => void` | — | not for groups: put it on the control |
+| `onBlur` | `() => void` | — | not for groups: put it on the control |
+| `kind` | `"shelf" \| "grid" \| "rail" \| "modal" \| "anchor" \| "spatial"` | `"shelf"` | rules of movement, table below |
+| `targets` | `readonly string[]` | — | `id`s of the controls of the group, in order; without `id` and `targets` the group does nothing |
+| `left` | `string` | — | `id` of the group to go to at the left edge |
+| `right` | `string` | — | the same, right edge |
+| `up` | `string` | — | the same, top edge |
+| `down` | `string` | — | the same, bottom edge |
+| `entry` | `string` | first usable target | target of the first entry |
+| `initialFocus` | `string` | — | target which takes focus when the screen opens |
+| `listId` | `string` | — | `VirtualList` which holds the targets; focus scrolls it first |
+| `outerListId` | `string` | — | outer list which holds that list |
+| `outerKey` | `string` | — | key of the row in the outer list |
+<!-- /gen -->
+
+| kind | movement |
+| --- | --- |
+| `shelf` | one row; first entry goes to `entry` or the first usable target, later entries restore the last one |
+| `grid` | moving up/down keeps the column |
+| `rail` | vertical menu; right returns to the last content position |
+| `spatial` | nearest element by position |
+| `modal` | own focus layer with an initial target |
+| `anchor` | system placeholder while a target loads; arrows and OK skip it |
+
+A group does not scroll: for a row of cards use a horizontal `VirtualList`, recipe in [lists](lists.md#rows-of-focusable-cards).
+
+A group needs `id` and `targets`; without them it has no effect. A group may be an empty declaration next to a list:
+
+```tsx
+import { FocusGroup, VirtualList } from "@plasma-media/kiln";
+
+export function Example(props: { ids: string[] }) {
+  return <div>
+    <FocusGroup id="row" kind="shelf" targets={props.ids} listId="list" initialFocus={props.ids[0]} />
+    <VirtualList id="list" direction="horizontal" items={props.ids} keyed={(id: string) => id}>
+      {id => <button id={id()} aria-label={id()} />}
+    </VirtualList>
+  </div>;
+}
+```
+
+## Targets and ids
+
+- A target is a control with `id`. `id` must be unique on the screen (`KFOC0001`).
+- Keep list ids stable and equal to the `keyed` value or derived from it.
+- The element keeps focus while data around it changes, if keys stay.
+- `ref={el => …}` gives `{ focus() }` for focus from code.
+- `onFocus`/`onBlur` are synchronous: no `await`, no async calls (`KLOG0022`). Delay work with `setTimeout`.
+
+## Look
+
+Style `:focus-visible`: it appears for remote and keyboard, not for touch. Keep the indicator inside the element or with room around it: a scrolling container clips. Scrolling to the focused element follows `scroll-snap-align` and `scroll-padding`.
+
+## Back
+
+`useBackHandler(() => boolean)` ([routes](routes.md)): return `true` when you handled it (closed a dialog). Order: system input, top layer, screen handlers, history.
+
+## Practice
+
+- One `FocusGroup` per visual row or column.
+- Set `initialFocus` once per screen.
+- React to focus with a delay before loading heavy content:
+
+```tsx
+import { createEffect, createSignal } from "@plasma-media/kiln";
+
+export function Example(props: { ids: string[] }) {
+  const [focused, setFocused] = createSignal("");
+  const [shown, setShown] = createSignal("");
+  createEffect(() => focused(), id => {
+    const timer = setTimeout(() => setShown(id), 700);
+    return () => clearTimeout(timer);
+  });
+  return <div>
+    <span>{shown()}</span>
+    <button id={props.ids[0]} aria-label={props.ids[0]} onFocus={() => setFocused(props.ids[0])} />
+  </div>;
+}
+```
+
+## Status
+
+Focus scenarios are tested on Robolectric and headless Chromium. Hardware: Google TV, 4K HDR for Android runs; web on a physical TV is not verified.
+
+## Errors
+
+<!-- gen:codes-KFOC -->
+| code | message | do this |
+| --- | --- | --- |
+| `KFOC0001` | Duplicate focus target ID {id}. | give every control its own `id` |
+| `KFOC0002` | Zone {zone} is unreachable from {source} in the current scope. | point the edge to a group of the same layer |
+| `KFOC0003` | Initial target of zone {zone} is missing. | put the `initialFocus`/`entry` id in `targets` |
+| `KFOC0004` | Focus targets in list {list} require a stable key. | give list items stable ids from `keyed` |
+<!-- /gen -->

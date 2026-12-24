@@ -440,10 +440,22 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
       const isProjectCode = (file: string) => applicationFiles.has(file) && /\.tsx?$/.test(file) &&
         !/\.d(?:\.[\w-]+)?\.[cm]?ts$/.test(file) && !isKilnTypeFile(file, typeFiles) && !isPackageFile(file);
 
+      /** Файл только с типами: кода в нём нет, но цель берёт из него объявления типов. */
+      const typesOnly = (file: string) => {
+        const source = applicationFiles.get(file);
+        return Boolean(source && isProjectCode(file)) && source!.statements.every(statement =>
+          ast.isTypeAliasDeclaration(statement) || ast.isInterfaceDeclaration(statement) ||
+          ast.isImportDeclaration(statement) || ast.isExportDeclaration(statement) && statement.isTypeOnly);
+      };
       /** Импорты и переэкспорты файла, от которых в выводе что-то должно остаться. */
       function valueReferences(source: ast.SourceFile) {
         const found: { specifier: ast.StringLiteral; names: ast.Identifier[] | undefined }[] = [];
         source.forEachChild(node => {
+          if ((ast.isImportDeclaration(node) || ast.isExportDeclaration(node)) && node.moduleSpecifier &&
+              ast.isStringLiteral(node.moduleSpecifier)) {
+            const target = importedFile(node.moduleSpecifier, source.fileName);
+            if (target && typesOnly(target)) return void found.push({ specifier: node.moduleSpecifier, names: [] });
+          }
           if (ast.isImportDeclaration(node) && ast.isStringLiteral(node.moduleSpecifier)) {
             const clause = node.importClause;
             if (clause?.phaseModifier === ast.SyntaxKind.TypeKeyword) return;
@@ -964,10 +976,13 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
   } finally {
     api.close();
   }
-  if (cssInputs.size) {
+  // The rules of blocks and scrolling hold without any CSS file too: a `div` is a block anyway.
+  if (cssInputs.size || result.ui?.length) {
     const compiled = compileCss([...cssInputs.values()], theme);
-    result.css = compiled.ir;
-    result.cssSources = Object.fromEntries([...cssInputs].map(([file, input]) => [file, input.source]));
+    if (cssInputs.size) {
+      result.css = compiled.ir;
+      result.cssSources = Object.fromEntries([...cssInputs].map(([file, input]) => [file, input.source]));
+    }
     diagnostics.push(...compiled.diagnostics);
     const modules = new Map(compiled.ir.modules.map(module => [module.file, module]));
     const invalidModules = new Set(compiled.diagnostics.filter(item => item.level === "error").map(item => item.file));
@@ -1081,7 +1096,7 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
     }
 
 
-    result.cssChecks = {
+    if (cssInputs.size) result.cssChecks = {
       ir: compiled.ir,
       sources: result.cssSources!,
       parents: [...directChildren.keys()].filter(node => node.kind === "primitive"),

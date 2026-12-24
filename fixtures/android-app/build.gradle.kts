@@ -66,6 +66,9 @@ val generateScenarioSources = tasks.register<GenerateScenario>("generateScenario
 val generateFixtureSources = tasks.register<GenerateScenario>("generateFixtureSources") {
     inputs.files(fileTree("..") { include("item5/**", "item19a-r2/**", "item19a-r3/**", "item19b/**"); exclude("**/node_modules/**") })
     inputs.files("generate-fixtures.mjs", compilerSources)
+    inputs.files(fileTree("../eval28"), fileTree("../basic") { include("package.json") })
+    inputs.files(fileTree("../../docs/guide"), "../../README.md", "../../llms.txt")
+    inputs.files("../../tools/docs.mjs", "../../tools/docs-examples.mjs", "../../tools/docs-fixes.json")
     destination.set(layout.buildDirectory.dir("generated/kiln-fixtures"))
     commandLine("node", file("generate-fixtures.mjs"), layout.buildDirectory.dir("generated/kiln-fixtures").get().asFile)
 }

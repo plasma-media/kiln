@@ -35,7 +35,7 @@ export const dom: KilnTarget = {
   cssSupport(property: string) {
     return catalogKeys.has(property)
       ? "implemented"
-      : { unsupported: `свойство «${property}» не в каталоге CSS` };
+      : { unsupported: `property ${property} is not in the CSS catalog` };
   },
   check: () => [],
   emit(input) {

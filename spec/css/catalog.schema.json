@@ -10,6 +10,8 @@
     "internalLonghands",
     "deferred",
     "rejected",
+    "deferredEn",
+    "rejectedEn",
     "inventoryTokens",
     "dialect",
     "vendorRules"
@@ -255,6 +257,24 @@
       }
     },
     "rejected": {
+      "type": "object",
+      "required": [],
+      "properties": {},
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "deferredEn": {
+      "type": "object",
+      "required": [],
+      "properties": {},
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "rejectedEn": {
       "type": "object",
       "required": [],
       "properties": {},

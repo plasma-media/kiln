@@ -22,7 +22,7 @@ function prepare(context: TestContext, screen: string) {
   // неподдержанными; тесту нужен чистый проект из Box и Text.
   for (const name of ["Controls", "Trace", "Label"]) rmSync(join(root, `src/screens/${name}.tsx`));
   writeFileSync(join(root, "src/screens/Home.tsx"), screen);
-  writeFileSync(join(root, "src/screens/Home.module.css"), ".root { width: 100px; }\n");
+  writeFileSync(join(root, "src/screens/Home.module.css"), ".root { display: flex; width: 100px; }\n");
   const result = analyze(configPath);
   assert.deepEqual(result.diagnostics.filter(d => d.level === "error"), []);
   const input: TargetInput = {
@@ -52,10 +52,10 @@ test("цель outline печатает дерево Box и Text", context => {
 
 test("цель outline объявляет Image неподдержанным и даёт KTGT0001 с верной строкой", context => {
   const screen = [
-    '',
+    'import s from "./Home.module.css";',
     "export function Home() {",
     '  const poster = "/poster.png";',
-    "  return <div>",
+    "  return <div class={s.root}>",
     "    <img src={poster} />",
     "  </div>;",
     "}",

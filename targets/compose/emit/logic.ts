@@ -89,12 +89,12 @@ export function emitKotlinModule(
   const mappings: KotlinSourceMapEntry[] = [];
   let tempCounter = 0;
 
-  const recordById = new Map<string, LogicRecordDecl>(mod.records.map(r => [r.id, r]));
+  const recordById = new Map<string, LogicRecordDecl>([...(mod.foreign?.records ?? []), ...mod.records].map(r => [r.id, r]));
   /** KILN-32: печатается хук со своими таймерами — они принадлежат вызвавшему компоненту. */
   let ownTimers = false;
   /** KILN-32: `let` установки, живущие в `KilnRef`. */
   const refSymbols = new Set<number>();
-  const unionById = new Map<string, LogicUnionDecl>(mod.unions.map(u => [u.id, u]));
+  const unionById = new Map<string, LogicUnionDecl>([...(mod.foreign?.unions ?? []), ...mod.unions].map(u => [u.id, u]));
   const capturedSymbols = new Set<number>();
 
   function emitKtJsonDecoder(t: LogicType, vExpr: string, pathExpr: string): string {
@@ -2275,10 +2275,28 @@ export function emitKotlinModule(
     statement: (stmt, indent) => emitStmt(stmt, fragmentContext, indent),
   });
 
+  /** Типы, выведенные из чужих функций, файл не импортирует, а Kotlin должен знать их пакет. */
+  function importForeignTypes(code: string): string {
+    const needed = (mod.foreign?.types ?? []).filter(t => new RegExp(`\\b${t.name}\\b`).test(code))
+      .map(t => `import ${t.file.endsWith(".tsx") ? importPackage(t.file) : kotlinPackageForModule(t.file, options.basePackage)}.${ktIdent(t.name)}`).sort();
+    const output = code.split("\n");
+    const added = [...new Set(needed)].filter(line => !output.includes(line));
+    if (!added.length) return code;
+    const at = output.findLastIndex(line => line.startsWith("import ")) + 1 || 1;
+    output.splice(at, 0, ...added);
+    for (const mapping of mappings) {
+      if (mapping.kotlinLine <= at) continue;
+      mapping.kotlinLine += added.length;
+      if (mapping.kotlinEndLine !== undefined) mapping.kotlinEndLine += added.length;
+    }
+    return output.join("\n");
+  }
+
+  const code = importForeignTypes(finishCode());
   return {
     fileName,
     packageName,
-    code: finishCode(),
+    code,
     sourceMap: {
       version: 1,
       packageName,

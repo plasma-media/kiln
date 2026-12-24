@@ -447,6 +447,8 @@ export interface LogicModule {
   exports: LogicExportDecl[];
   records: LogicRecordDecl[];
   unions: LogicUnionDecl[];
+  /** Объединения других файлов и их варианты: не печатаются, нужны для доступа к полям варианта. */
+  foreign?: { records: LogicRecordDecl[]; unions: LogicUnionDecl[]; types: { name: string; file: string }[] };
   vars: LogicTopVarDecl[];
   functions: LogicFunctionDecl[];
   scopes: LogicScope[];

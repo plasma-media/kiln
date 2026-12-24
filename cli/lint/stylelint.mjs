@@ -10,7 +10,7 @@ import { dom } from "@plasma-media/kiln-target-web";
 
 const allTargets = { compose, dom };
 /** Words of `rejected` and `deferred` of the catalog, for the hint of a message. */
-const reasons = { ...catalogFile.rejected, ...catalogFile.deferred };
+const reasons = { ...catalogFile.rejectedEn, ...catalogFile.deferredEn };
 const hintOf = name => typeof reasons[name] === "string" ? ` ${reasons[name]}` : "";
 const escape = text => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 

@@ -10,60 +10,8 @@
 
 ## Подключение
 
-Инструменты — зависимости разработки приложения (проверены эти версии):
-
-```sh
-pnpm add -D oxlint@1.99.0 oxfmt@0.84.0 stylelint@18.2.0
-```
-
-Три файла в корне приложения:
-
-```js
-// oxlint.config.ts
-import kiln from "@plasma-media/kiln/oxlint";
-export default { extends: [kiln] };
-```
-
-```js
-// oxfmt.config.mjs
-import kiln from "@plasma-media/kiln/oxfmt";
-export default kiln;
-```
-
-```js
-// stylelint.config.mjs
-export default { extends: ["@plasma-media/kiln/stylelint"] };
-```
-
-`oxfmt` не умеет `extends`, поэтому настройки экспортируются объектом. Если
-приложение собирает не все цели, список свойств можно расширить:
-
-```js
-import { kilnStylelint } from "@plasma-media/kiln/stylelint";
-export default kilnStylelint({ targets: ["compose"] });
-```
-
-Типы — отдельно: [`tsconfig` пакета](ui.md). Незнакомый тег и атрибут подчёркивают
-уже они, `oxlint` добавляет понятное сообщение.
-
-Запуск — по папке экранов, а не по всему приложению: оболочке веба Solid и DOM
-разрешены.
-
-```sh
-pnpm exec oxlint -c oxlint.config.ts src/screens
-pnpm exec oxfmt -c oxfmt.config.mjs --check src/screens
-pnpm exec stylelint 'src/**/*.module.css'
-```
-
-## Редакторы
-
-Ставятся официальные расширения, настройки они берут из тех же файлов:
-
-- VS Code: `oxc.oxc-vscode` (oxlint и oxfmt), `stylelint.vscode-stylelint`;
-- JetBrains: плагин Oxc; Stylelint встроен
-  (Settings → Languages & Frameworks → Style Sheets → Stylelint).
-
-В редакторах это руками не проверялось, проверен запуск из командной строки.
+Установка, три файла настроек, команды и расширения редакторов — [руководство](../guide/editor.md).
+Типы — [`tsconfig` пакета](ui.md). Проверены `oxlint` 1.99.0, `oxfmt` 0.84.0, `stylelint` 18.2.0.
 
 ## Что видит только сборка
 

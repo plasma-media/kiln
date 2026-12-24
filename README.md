@@ -1,13 +1,53 @@
 # Kiln
 
-Declarative UI written in a restricted TypeScript/TSX dialect and compiled at build time to native targets:
-Jetpack Compose (Android TV, Android) and DOM (web). No JavaScript engine ships with the app.
+Write screens once in a restricted TypeScript/TSX dialect — Solid-style signals, HTML tags, a CSS subset — and compile them at build time to Jetpack Compose (Android TV, phone, tablet: one APK) and to Solid/DOM (web, Tizen, webOS). No JavaScript engine ships with the app.
 
-Status: design stage. The proof of concept is in `poc/tsx-ui-compiler` (moved from the Plasma app repository); it is reference only, the tool is rebuilt from scratch.
+```json file=strings/en/app.json
+{ "play": "Play", "like": "Like", "liked": "Liked" }
+```
 
-Planned scope:
+```css
+.row { display: flex; column-gap: 12px; padding: 48px; }
+.button { padding: 8px 16px; border: 2px solid transparent; border-radius: 8px; justify-content: center; }
+.button:focus-visible { border-color: white; }
+```
 
-- Fully declarative markup with a CSS-like property subset, interpreted per platform.
-- One navigation and input model with adapters for D-pad, mouse and touch.
-- Frontend on the oxc toolchain and tsrs for types and diagnostics; no legacy TypeScript compiler.
-- Source maps and golden tests for every emitter.
+```tsx
+import { FocusGroup, createSignal, useTranslation } from "@plasma-media/kiln";
+import styles from "./Example.module.css";
+
+export function Example() {
+  const { t } = useTranslation("app");
+  const [liked, setLiked] = createSignal(false);
+  return <FocusGroup id="actions" class={styles.row} targets={["play", "like"]} initialFocus="play">
+    <button id="play" class={styles.button}>{t("play")}</button>
+    <button id="like" class={styles.button} onClick={() => setLiked(!liked())}>
+      {liked() ? t("liked") : t("like")}
+    </button>
+  </FocusGroup>;
+}
+```
+
+## Quick start
+
+Needs Node (see `.nvmrc`), pnpm 12.5.1, and for Android JDK 21 with the Android SDK.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm typecheck && pnpm test
+node cli/bin/kiln.mjs build --config fixtures/basic/kiln.config.json --target compose --out build/kiln/compose
+node cli/bin/kiln.mjs build --config fixtures/basic/kiln.config.json --target dom --out build/kiln/dom
+./gradlew -p fixtures/android-app assembleDebug
+pnpm --dir fixtures/web-app dev
+```
+
+## Documentation
+
+- [Guide](docs/guide/README.md): first screen, layout, focus, lists, motion, data, routes, speed, editor.
+- [Reference](docs/guide/README.md#reference): tags, CSS, components, hooks, errors.
+- [llms.txt](llms.txt): the short entry for an LLM writing screens.
+- Compiler internals and decisions: `docs/dev/`, `docs/decisions.md` (Russian).
+
+## Status
+
+Under development; the API may change. Not published as a package. Tested with Robolectric and headless Chromium; hardware runs on a Google TV, 4K HDR. Known gaps: arrow-key navigation on web needs the host app ([focus](docs/guide/reference/focus.md)); grid and `sticky` are not supported. The first proof of concept, `poc/tsx-ui-compiler`, is kept for reference only.
