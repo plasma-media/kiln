@@ -139,3 +139,10 @@
 Мутации, все 8 пойманы: сведение сеттера, обобщённая запись, проверка ограничения, ключ «по месту», `KilnScreenLayer`, `wrapContentHeight`, вычисляемый ключ, имя вложенного типа.
 
 Снимок против `base34.json`: 477 записей, ошибок сборки 0, отличий 26 — `logic-ir.json` (`optional`, круг 1) и `Screen_Catalog.kt` с картой: его модальный `dialog` обёрнут в `KilnScreenLayer`.
+
+Полный прогон `K=<worktree> bash .orchestration/checks.sh` (`PLAYWRIGHT_BROWSERS_PATH=/tmp/kiln04b-playwright`), код `ac12c3b`: 19 из 21 шага exit 0 (nodetest 426/426, `rt-logic`, `rt-compose`, `testdiff`, `h-variants` и остальные). Два провала под нагрузкой, оба при повторе на том же коде — exit 0:
+
+| Шаг | Что было | Повтор |
+| --- | --- | --- |
+| `plasma` (55 с) | `lintVitalAnalyzeRelease`: `zip END header not found` — jar читался во время параллельной сборки | `./gradlew -p bench/ui-proto/kiln-plasma assembleRelease --no-daemon`: exit 0 |
+| `h-ui` (125 с) | `plasma-row.mjs`: замер анимации «right: not monotonic» | `node plasma-row.mjs` три раза и `pnpm --dir conformance ui`: exit 0 |
