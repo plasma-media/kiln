@@ -67,6 +67,7 @@ export function Example(props: { poster: string }) {
 
 - A block (`div`, `section`, `nav`, `header`, `main`, `dialog` without `display`) stacks children in a column. A row is `display: flex`. Anything a browser would lay out differently is error `KCSS0027`: see [layout](layout.md).
 - `span`, `p`, `h1`…`h6` are one string of text each. No element, `Show`, `For` or `{props.children}` inside (`KCSS0027`). Styles inside a line are not supported. Put parts side by side in a `div` with `display: flex`.
+- Spaces between expressions (`{a} {b}`) are part of the text, by the JSX rules.
 - `p` and `h1`…`h6` have no browser margins or font size; CSS sets them.
 - `button` is a flex container: children in a row, stretched, packed at the start. Center with `justify-content` and `align-items`. A long label wraps; keep one line with `white-space: nowrap`.
 - `input` is controlled: it shows `value`; `onInput` gets the new string.

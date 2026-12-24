@@ -35,6 +35,8 @@ Where the browser would lay out a block differently from a column, the build fai
 - `button`, `img` or `input` without `width` when it is the root of a component or the parent block depends on a condition;
 - two text expressions next to each other directly in a `div` or `button` (a browser joins them).
 
+A lone `span` that only sets colour or weight is allowed. Margins are kept inside a parent only by its `padding`, `border`, `overflow: hidden` or `position: absolute`, in every variant of the parent. Neighbours are counted over all cases: two ternary branches or `Show` and its `fallback` are never neighbours; `For` copies are.
+
 The fix is almost always `display: flex` (plus `flex-direction: column`) on the parent.
 
 ```css
