@@ -61,13 +61,20 @@ export function declareForward<T>(root: T, module: { forward?: number[]; hoisted
   const forward = new Set(module.forward);
   const hoisted = new Set(module.hoisted);
   if (!forward.size && !hoisted.size) return root;
+  const moved = (item: unknown): boolean => (item as LogicStmt | null)?.kind === "varDecl" &&
+    (forward.has((item as { symbolId: number }).symbolId) || hoisted.has((item as { symbolId: number }).symbolId));
+  // Деструктуризация — прозрачный блок: её объявления принадлежат блоку вокруг, туда и встаёт имя.
+  const open = (item: unknown): unknown[] => {
+    const block = item as (LogicStmt & { kind: "block" }) | null;
+    return block?.kind === "block" && block.transparent && block.statements.some(moved) ? block.statements : [item];
+  };
   const walk = (value: unknown): unknown => {
     if (Array.isArray(value)) {
-      const items = value.map(walk);
+      const items = value.flatMap(open).map(walk);
       const declared = items.filter((item): item is LogicStmt & { kind: "varDecl" } =>
         (item as LogicStmt | null)?.kind === "varDecl" &&
         (forward.has((item as { symbolId: number }).symbolId) || hoisted.has((item as { symbolId: number }).symbolId)));
-      if (!declared.length) return items.every((item, i) => item === value[i]) ? value : items;
+      if (!declared.length) return items.length === value.length && items.every((item, i) => item === value[i]) ? value : items;
       const first = items.filter(item => declared.includes(item as never) && hoisted.has((item as { symbolId: number }).symbolId));
       const rest = items.filter(item => !first.includes(item));
       const holders: LogicStmt[] = declared.filter(item => forward.has(item.symbolId)).map(item => ({

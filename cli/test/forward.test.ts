@@ -47,6 +47,8 @@ test("KILN-33/2: component, hook and function declare a name before its first us
   assert.ok(kotlin.indexOf("val later") >= 0 && kotlin.indexOf("hoisted = ") < kotlin.indexOf("val total"));
   assert.match(kotlin, /else \(name!!\)/);
   assert.doesNotMatch(kotlin, /var even: |var first: /);
+  // A hoisted function names a setter taken apart above it: the setter is declared before the function is.
+  assert.ok(kotlin.indexOf("var setPicked: ") >= 0 && kotlin.indexOf("var setPicked: ") < kotlin.indexOf("val pick: "));
 });
 
 const early: [string, string][] = [

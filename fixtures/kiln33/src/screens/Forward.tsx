@@ -12,5 +12,11 @@ export default function Forward(props: { seed: number; initialName?: string }) {
   const doubled = createMemo(() => count() * 2);
   const state = { title: labelOf(props.initialName ?? null) };
   const seed = untrack(() => props.seed);
-  return <button onClick={load}><span>{describe()}</span><span>{seed}</span><span>{String(toggle.on())}</span></button>;
+  // A hoisted function declaration, named above itself, writing a signal taken apart above it.
+  const [picked, setPicked] = createSignal("");
+  const run = () => pick("a");
+  function pick(id: string) {
+    setPicked(id);
+  }
+  return <button onClick={() => { load(); run(); }}><span>{picked()}</span><span>{describe()}</span><span>{seed}</span><span>{String(toggle.on())}</span></button>;
 }
