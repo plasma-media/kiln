@@ -1,25 +1,62 @@
 // Kotlin фикстур компилятора в одном модуле: пакеты у фикстур совпадают, поэтому у каждой свой корень.
 // node generate-fixtures.mjs <выходной каталог>
-import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { build as kiln, formatDiagnostic } from "../../cli/src/index.ts";
+import { documents } from "../../tools/docs.mjs";
+import { examples, writeExample } from "../../tools/docs-examples.mjs";
 
 export const FIXTURES = ["item5", "item19a-r2", "item19a-r3", "item19b"];
 
 const root = resolve(import.meta.dirname, "../..");
 const out = resolve(process.argv[2]);
 rmSync(out, { recursive: true, force: true });
-for (const fixture of FIXTURES) {
-  const build = mkdtempSync(join(tmpdir(), "kiln-fixture-"));
-  const result = spawnSync(process.execPath, [join(root, "cli/bin/kiln.mjs"), "build",
-    "--config", join(root, "fixtures", fixture, "kiln.config.json"), "--target", "compose", "--out", build], { stdio: "inherit" });
-  if (result.status !== 0) process.exit(result.status ?? 1);
-  const id = `fx_${fixture.replaceAll("-", "_")}`;
+/** Kotlin of one built project under the package `kiln.generated.<id>`. */
+function collect(id, build) {
   const files = readdirSync(build, { recursive: true }).filter(file => file.endsWith(".kt"));
-  if (files.length === 0) throw new Error(`${fixture}: нет Kotlin в выводе`);
   mkdirSync(join(out, id), { recursive: true });
   files.forEach((file, index) => writeFileSync(join(out, id, `${index}_${file.split("/").pop()}`),
     readFileSync(join(build, file), "utf8").replace(/\bkiln\.generated\b/g, `kiln.generated.${id}`)));
-  rmSync(build, { recursive: true, force: true });
+  return files.length;
+}
+
+function compile(id, config, build) {
+  const result = kiln({ config, target: "compose", out: build });
+  const errors = result.diagnostics.filter(item => item.level === "error");
+  if (errors.length) throw new Error(`${id}:\n${errors.map(formatDiagnostic).join("\n")}`);
+  return collect(id, build);
+}
+
+function temporary(run) {
+  const directory = mkdtempSync(join(tmpdir(), "kiln-fixture-"));
+  try { return run(directory); } finally { rmSync(directory, { recursive: true, force: true }); }
+}
+
+for (const fixture of FIXTURES) {
+  const count = temporary(directory =>
+    compile(`fx_${fixture.replaceAll("-", "_")}`, join(root, "fixtures", fixture, "kiln.config.json"), directory));
+  if (count === 0) throw new Error(`${fixture}: нет Kotlin в выводе`);
+}
+
+// Screens which a model wrote from the documents alone (KILN-28): sources without a package.
+for (const name of readdirSync(join(root, "fixtures/eval28"))) {
+  temporary(directory => {
+    cpSync(join(root, "fixtures/basic/node_modules"), join(directory, "node_modules"), { recursive: true });
+    cpSync(join(root, "fixtures/eval28", name), directory, { recursive: true });
+    writeFileSync(join(directory, "kiln.config.json"),
+      JSON.stringify({ sourceRoot: "src", translations: { root: "strings", locales: ["en"] } }));
+    writeFileSync(join(directory, "tsconfig.json"),
+      JSON.stringify({ extends: "@plasma-media/kiln/tsconfig", include: ["src"] }));
+    compile(`eval_${name}`, join(directory, "kiln.config.json"), join(directory, "out"));
+  });
+}
+
+// Every positive example of the documents: what the documents show must compile as Kotlin.
+for (const file of documents()) {
+  for (const example of examples(readFileSync(join(root, file), "utf8"))) {
+    if (example.main.meta.error) continue;
+    const id = `doc_${file.replace(/^docs\/guide\/|\.(md|txt)$/g, "").replace(/\W+/g, "_")}_${example.main.line}`;
+    temporary(directory => compile(id, writeExample(example, directory), join(directory, "out")));
+  }
 }

@@ -4,10 +4,11 @@
  * files for LLMs stay small.
  */
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
+import { examples, writeExample, type Example } from "../../tools/docs-examples.mjs";
 import { api, documents, generators, render, root } from "../../tools/docs.mjs";
 import { build } from "../src/index.ts";
 
@@ -52,72 +53,10 @@ test("the files an LLM reads stay small", context => {
   }
 });
 
-interface Block { lang: string; meta: Record<string, string>; text: string; line: number }
-interface Example { main: Block; extra: Block[] }
-
-function blocks(text: string): Block[] {
-  const out: Block[] = [];
-  const lines = text.split("\n");
-  for (let at = 0; at < lines.length; at++) {
-    const open = /^```(\w+)(.*)$/.exec(lines[at]);
-    if (!open) continue;
-    const from = at + 1;
-    while (++at < lines.length && lines[at] !== "```");
-    const meta = Object.fromEntries(open[2].trim().split(/\s+/).filter(Boolean)
-      .map(word => [word.split("=")[0], word.split("=")[1] ?? ""]));
-    out.push({ lang: open[1], meta, text: lines.slice(from, at).join("\n") + "\n", line: from });
-  }
-  return out;
-}
-
-/** CSS, JSON and `file=` blocks belong to the next `tsx` or `ts` block without `file=`. */
-function examples(text: string): Example[] {
-  const out: Example[] = [];
-  let extra: Block[] = [];
-  for (const block of blocks(text)) {
-    const code = block.lang === "tsx" || block.lang === "ts";
-    if (code && !("file" in block.meta) && !("config" in block.meta)) {
-      out.push({ main: block, extra });
-      extra = [];
-    } else if (code && "file" in block.meta || block.lang === "css" || block.lang === "json" && "file" in block.meta) {
-      extra.push(block);
-    }
-  }
-  return out;
-}
-
-const fixture = join(root, "fixtures/basic");
-
-function compile({ main, extra }: Example, directory: string) {
-  cpSync(join(fixture, "node_modules"), join(directory, "node_modules"), { recursive: true });
-  const write = (name: string, text: string) => {
-    mkdirSync(dirname(join(directory, name)), { recursive: true });
-    writeFileSync(join(directory, name), text);
-  };
-  const config: Record<string, unknown> = { sourceRoot: "src" };
-  const route = main.meta.route;
-  const name = route ? `pages/${route}` : main.lang === "tsx" ? "Example.tsx" : "example.ts";
-  if (route) config.routeRoot = "src/pages";
-  else if (main.lang === "ts") config.logic = [name];
-  write(`src/${name}`, main.text);
-  const imported = /from "\.\/([\w-]+\.module\.css)"/.exec(main.text)?.[1];
-  for (const block of extra) {
-    if (block.lang === "css") {
-      const file = block.meta.file ?? imported;
-      assert.ok(file, "a css block needs file= or an import in the next example");
-      write(`src/${file}`, block.text);
-    } else if (block.lang === "json") {
-      config.translations = { root: "strings", locales: ["en"] };
-      write(block.meta.file, block.text);
-    } else {
-      write(`src/${block.meta.file}`, block.text);
-      if (block.meta.file.startsWith("pages/")) config.routeRoot = "src/pages";
-    }
-  }
-  write("kiln.config.json", JSON.stringify(config));
-  write("tsconfig.json", JSON.stringify({ extends: "@plasma-media/kiln/tsconfig", include: ["src"] }));
+function compile(example: Example, directory: string) {
+  const config = writeExample(example, directory);
   return (["compose", "dom"] as const).map(target => {
-    const result = build({ config: join(directory, "kiln.config.json"), target, out: join(directory, `out/${target}`) });
+    const result = build({ config, target, out: join(directory, `out/${target}`) });
     return { target, ok: result.manifest !== undefined, diagnostics: result.diagnostics };
   });
 }
