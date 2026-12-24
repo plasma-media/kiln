@@ -1,6 +1,7 @@
 {
   "name": "@plasma-media/kiln-layout-parity",
   "private": true,
+  "license": "Apache-2.0",
   "type": "module",
   "exports": {
     "./variants.cases": "./variants.cases.mjs"

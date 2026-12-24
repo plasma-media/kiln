@@ -51,3 +51,7 @@ pnpm --dir fixtures/web-app dev
 ## Status
 
 Under development; the API may change. Not published as a package. Tested with Robolectric and headless Chromium; hardware runs on a Google TV, 4K HDR. Known gaps: arrow-key navigation on web needs the host app ([focus](docs/guide/reference/focus.md)); grid and `sticky` are not supported. The first proof of concept, `poc/tsx-ui-compiler`, is kept for reference only.
+
+## License
+
+[Apache-2.0](LICENSE). Third-party components: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); the bundled Inter font is under the [SIL OFL 1.1](targets/compose/runtime/ui/src/main/assets/inter/OFL.txt). The benchmark in `bench/ui-proto` contains code from the Plasma app, is under [GPL-3.0](bench/ui-proto/LICENSE), and is not part of the library.

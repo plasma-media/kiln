@@ -1,0 +1,5 @@
+Kiln
+Copyright 2026 alternativniy
+
+Third-party components and their licenses are listed in THIRD_PARTY_NOTICES.md.
+The directory bench/ui-proto is a separate benchmark under GPL-3.0; it is not part of Kiln.
