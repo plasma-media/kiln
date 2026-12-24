@@ -20,6 +20,7 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.offset
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.input.pointer.pointerInput
@@ -1230,7 +1231,13 @@ fun <T> KilnVirtualList(
         val scroller = LocalKilnScroller.current!!
         scroller.state = listState
         scroller.endPadding = { listState.layoutInfo.afterContentPadding }
+        val direction = LocalLayoutDirection.current
+        val ends = with(contentPadding) {
+            if (horizontal) calculateLeftPadding(direction) + calculateRightPadding(direction)
+            else calculateTopPadding() + calculateBottomPadding()
+        }
         val listModifier = taggedModifier.onPlaced { scroller.viewport = it }
+            .then(KilnListSizes(horizontal, list.size, itemSize?.takeIf { it > 0 }, itemSpacing, ends))
         if (horizontal) {
             LazyRow(
                 state = listState,

@@ -161,6 +161,8 @@ private data class KilnFlexPolicy(val style: KilnFlexStyle) : MeasurePolicy {
         if (automaticMinDone) return
         automaticMinDone = true
         val content = node.mainIntrinsic(crossHint(crossMax), minimum = true)
+        // A lazy list inside: nothing to hold the item at.
+        if (content >= KILN_UNKNOWN_SIZE && size == null) return
         min = min(min(content, size ?: content), max)
     }
 
@@ -267,7 +269,7 @@ private data class KilnFlexPolicy(val style: KilnFlexStyle) : MeasurePolicy {
         val flexible = highMain != Float.POSITIVE_INFINITY &&
             (style.wrap || items.any { it.data.grow > 0.0 || it.data.shrink > 0.0 })
 
-        fun Item.measureNow(mainLow: Float, mainHigh: Float, crossTarget: Float?) {
+        fun Item.measureNow(mainLow: Float, mainHigh: Float, crossTarget: Float?, crossFloor: Float = 0f) {
             val low: Float
             val high: Float
             if (crossTarget != null) {
@@ -276,7 +278,7 @@ private data class KilnFlexPolicy(val style: KilnFlexStyle) : MeasurePolicy {
             } else {
                 // A row never limits the height of its items, except one which scrolls or clips.
                 val room = if (!row || data.clips) max(0f, highCross - crossMargins) else Float.POSITIVE_INFINITY
-                low = crossMin
+                low = clampCross(max(crossMin, crossFloor))
                 high = max(low, clampCross(crossSize ?: room))
             }
             val mainFrom = mainLow.toLimit()
@@ -296,16 +298,47 @@ private data class KilnFlexPolicy(val style: KilnFlexStyle) : MeasurePolicy {
         }
 
         // Flex base sizes. An item which cannot flex and does not wait for its line is measured at once.
+        var unknown: ArrayList<Item>? = null
+        // A scrolling container of a definite size measures its content with that size as the
+        // minimum and without a limit along the scroll.
+        val definiteScroller = highMain == Float.POSITIVE_INFINITY && lowMain > 0f
         for (item in items) {
             val basis = item.data.basis
             if (basis != null) {
                 item.base = (basis * density).toFloat().roundToInt().toFloat()
+            } else if (definiteScroller && item.data.clips && item.data.shrink > 0.0 && item.size == null) {
+                // CSS shrinks it to the room of this scroller; measured last, it takes just that.
+                (unknown ?: ArrayList<Item>().also { unknown = it }) += item
             } else if (!flexible && (!item.stretches || crossFixed && !style.wrap)) {
                 val target = if (item.stretches) item.clampCross(highCross - item.crossMargins) else null
                 item.measureNow(item.min, item.max, target)
                 item.base = item.main
             } else {
                 item.base = item.node.mainIntrinsic(item.crossHint(highCross), minimum = false)
+                if (item.base >= KILN_UNKNOWN_SIZE) (unknown ?: ArrayList<Item>().also { unknown = it }) += item
+            }
+        }
+
+        // An item which only a measurement can size (a lazy list inside) is measured once, in the
+        // room the others leave: it takes its content, no more than that. A sibling which scrolls
+        // or clips gives its room up, as its automatic minimum is zero.
+        unknown?.let { waiting ->
+            var room = (if (definiteScroller) lowMain else highMain) - gap * (items.size - 1)
+            for (item in items) {
+                room -= item.margins
+                if (item !in waiting && !(item.data.clips && item.data.shrink > 0.0)) room -= item.clampMain(item.base)
+            }
+            for (item in waiting) {
+                val left = max(0f, room)
+                val grows = item.data.grow > 0.0 && left != Float.POSITIVE_INFINITY
+                val target = if (item.stretches && crossFixed && !style.wrap) {
+                    item.clampCross(highCross - item.crossMargins)
+                } else null
+                item.measureNow(if (grows) item.clampMain(left) else item.min, min(item.max, left), target)
+                item.base = item.main
+                item.min = item.main
+                item.automaticMinDone = true
+                room -= item.main
             }
         }
 
@@ -319,10 +352,25 @@ private data class KilnFlexPolicy(val style: KilnFlexStyle) : MeasurePolicy {
             lines[0].cross = highCross
         } else if (estimate) {
             for (line in lines) {
+                var measure: ArrayList<Item>? = null
                 for (item in line.items) {
-                    val natural = if (item.placeable != null) item.cross
-                    else item.clampCross(item.crossSize ?: item.node.crossIntrinsic(item.main))
+                    var natural = item.cross
+                    if (item.placeable == null) {
+                        val asked = item.crossSize ?: item.node.crossIntrinsic(item.main)
+                        if (asked >= KILN_UNKNOWN_SIZE) {
+                            (measure ?: ArrayList<Item>().also { measure = it }) += item
+                            continue
+                        }
+                        natural = item.clampCross(asked)
+                    }
                     line.cross = max(line.cross, natural + item.crossMargins)
+                }
+                // Measured after the others are known, so that a stretched one still reaches them.
+                measure?.forEach { item ->
+                    val main = item.main.roundToInt().toFloat()
+                    val floor = if (item.stretches) max(0f, line.cross - item.crossMargins) else 0f
+                    item.measureNow(main, main, null, floor)
+                    line.cross = max(line.cross, item.cross + item.crossMargins)
                 }
                 if (!style.wrap) line.cross = max(lowCross, min(line.cross, highCross))
             }
@@ -453,6 +501,7 @@ private data class KilnFlexPolicy(val style: KilnFlexStyle) : MeasurePolicy {
             for (item in items) {
                 item.base = item.data.basis?.let { (it * density).toFloat() }
                     ?: item.node.mainIntrinsic(item.crossHint(Float.POSITIVE_INFINITY), minimum = false)
+                        .let { if (it >= KILN_UNKNOWN_SIZE) 0f else it }
             }
             solve(items, 0f, limit, Float.POSITIVE_INFINITY, gap(main = true)).first
         }
