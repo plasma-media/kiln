@@ -2,7 +2,7 @@
 
 > **Цель:** отчёт исполнителя по KILN-36.
 > **Статус:** действует
-> **Обновлено:** 2026-12-24
+> **Обновлено:** 2026-12-25
 > **Связанные:** [логика](../guide/reference/logic.md), [компилятор логики](../dev/logic.md), [отчёт KILN-35](KILN-35.md)
 
 ТВ и эмулятор не использовались, на GitHub ничего не отправлено.
@@ -48,6 +48,8 @@
 
 ## Снимок
 
+После доделки из раздела 3 — тоже 0 отличий.
+
 Против `.orchestration/base36.json`: 0 отличий из 477 записей — в снимке нет ни таких вызовов, ни конфликтующих циклов. Эталон `conformance/kiln34.golden.json` изменился только добавлением экрана `Frame`.
 
 ## 3. Несколько объявлений в заголовке `for` (доделка)
@@ -61,28 +63,28 @@
 
 ## Проверки
 
-CHECKS_HEAD, ничего тяжёлого параллельно (после него — только этот отчёт):
+`.orchestration/checks.sh` на `8dfd7ae` (после влития `main`), ничего тяжёлого параллельно (после него — только этот отчёт):
 
 ```
 install exit=0 0s
 typecheck exit=0 0s
 rt-logic exit=0 64s
-nodetest exit=0 104s
+nodetest exit=0 90s
 h-golden exit=0 6s
-rt-compose exit=0 119s
-h-variants exit=0 99s
+rt-compose exit=0 108s
+gplugin exit=0 4s
+h-variants exit=0 97s
 h-focus exit=0 1s
-h-contracts exit=0 2s
-gplugin exit=0 96s
-androidapp exit=0 54s
-kilnhome exit=0 68s
-h-ui exit=0 191s
-h-scenario exit=0 4s
-webapp exit=0 1s
-plasma exit=0 48s
-testdiff exit=0 36s
-why-ts exit=0 0s
+h-contracts exit=0 3s
+androidapp exit=0 39s
+kilnhome exit=0 9s
+plasma exit=0 10s
+testdiff exit=0 34s
+h-ui exit=0 178s
+h-scenario exit=0 3s
+webapp exit=0 0s
+why-ts exit=0 1s
 why-lcss exit=0 0s
-spec exit=0 1s
+spec exit=0 0s
 privacy exit=0 0s
 ```
