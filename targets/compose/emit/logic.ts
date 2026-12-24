@@ -309,6 +309,8 @@ export function emitKotlinModule(
   function emitDictParts(valueType: string, parts: ObjectPart[], ctx: EmitCtx): string {
     const out = `__dict${++tempCounter}`;
     const steps = parts.map(p => {
+      // Kotlin evaluates the index before the value, as JavaScript does.
+      if (p.kind === "entry") return `${out}[${emitExpr(p.key, { ...ctx, directAwait: false })}] = ${emitExpr(p.value, { ...ctx, directAwait: false })}`;
       const value = emitExpr(p.value, { ...ctx, directAwait: false });
       if (p.kind === "field") return `${out}[${escapeString(p.name)}] = ${value}`;
       return p.value.type.kind === "nullable" ? `${value}?.let { ${out}.putAll(it) }` : `${out}.putAll(${value})`;
@@ -570,7 +572,7 @@ export function emitKotlinModule(
           walkExpr(e.index, false);
           break;
         case "objectLiteral":
-          e.parts.forEach(p => walkExpr(p.value, false));
+          e.parts.forEach(p => { if (p.kind === "entry") walkExpr(p.key, false); walkExpr(p.value, false); });
           break;
         case "arrayLiteral":
           e.elements.forEach(el => walkExpr(el.value, false));
@@ -1757,7 +1759,8 @@ export function emitKotlinModule(
         const spread = spreads.length === 1 && e.parts[0].kind === "spread" && spreads[0].type.kind !== "nullable"
           ? spreads[0]
           : undefined;
-        const general = spreads.length > 0 && !spread;
+        // A computed key is only written by the part-by-part form.
+        const general = spreads.length > 0 && !spread || e.parts.some(p => p.kind === "entry");
         if (objType.kind === "dict") {
           const valTy = emitType(objType.value);
           if (general) return emitDictParts(valTy, e.parts, ctx);

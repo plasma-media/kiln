@@ -251,3 +251,13 @@ export function run(): string {
   return show(read.items) + show(copy.items) + String(size(nested)) + String(nested.items[0].items.length)
     + String(feed.pages.length) + (feed.first?.label ?? "") + String(count(tree));
 }`, "a/a:a/a:211l2"));
+
+// KILN-34, round 2: a computed key in the literal of a dictionary.
+POSITIVE_FIXTURES_34.push(typed("computed_key", `
+export function one(k: string) { return { [k]: 1 }; }
+export function run(): string {
+  const counts: Record<string, number> = { a: 1 };
+  const next: Record<string, number> = { ...counts, ["b" + "c"]: 2, d: 3 };
+  const again: Record<string, number> = { ...next, ["a"]: (next["a"] ?? 0) + 5 };
+  return String(again["a"] ?? 0) + String(again["bc"] ?? 0) + String(again["d"] ?? 0) + String(one("z")["z"] ?? 0);
+}`, "6231"));

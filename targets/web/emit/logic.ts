@@ -628,6 +628,7 @@ export function emitJsModule(
       case "objectLiteral": {
         const parts = e.parts.map(p => p.kind === "spread"
           ? `...${emitExpr(p.value)}`
+          : p.kind === "entry" ? `[${emitExpr(p.key)}]: ${emitExpr(p.value)}`
           : `${JSON.stringify(p.name)}: ${emitExpr(p.value)}`);
         const value = `({ ${parts.join(", ")} })`;
         const option = e.recordId === "KilnQueryOptions" ? "kilnQueryOptions"

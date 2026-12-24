@@ -789,8 +789,6 @@ function analyzeSingleModule(
           report("KLOG0003", prop, "Getters and setters are not supported in the Kiln logic profile.");
         } else if (ast.isMethodDeclaration(prop)) {
           report("KLOG0014", prop, "Construct object method shorthand is not supported in the Kiln logic profile.");
-        } else if (ast.isPropertyAssignment(prop) && ast.isComputedPropertyName(prop.name)) {
-          report("KLOG0014", prop.name, "Construct computed property key is not supported in the Kiln logic profile.");
         }
       }
 
@@ -893,6 +891,16 @@ function analyzeSingleModule(
           addField(literalText(prop.name, source), prop.initializer);
         } else if (ast.isShorthandPropertyAssignment(prop) && ast.isIdentifier(prop.name)) {
           addField(prop.name.text, prop.name);
+        } else if (ast.isPropertyAssignment(prop) && ast.isComputedPropertyName(prop.name)) {
+          // A key known only at run time names an entry of a dictionary; a class has no such field.
+          const key = lowerExpr(prop.name.expression);
+          const type = unwrapNullable(key.type);
+          const text = type.kind === "string" || (type.kind === "literal" && typeof type.value === "string") ||
+            (type.kind === "literalUnion" && type.base === "string");
+          if (recordId !== "__dict__" || !text || key.type.kind === "nullable") {
+            report("KLOG0014", prop.name, "Construct computed property key is supported only in a Record<string, …> with a string key. Hint: type the object as a Record, or name the field.");
+          }
+          parts.push({ kind: "entry", key, value: lowerExpr(prop.initializer) });
         }
       }
       sources.forEach(addSpread);
@@ -916,6 +924,7 @@ function analyzeSingleModule(
     const provided = new Set<string>();
     let next = 0;
     for (const part of parts) {
+      if (part.kind === "entry") continue;
       if (part.kind === "field") {
         provided.add(part.name);
         continue;
@@ -4778,7 +4787,7 @@ function analyzeSingleModule(
           walkExpr(e.index);
           break;
         case "objectLiteral":
-          e.parts.forEach(p => walkExpr(p.value));
+          e.parts.forEach(p => { if (p.kind === "entry") walkExpr(p.key); walkExpr(p.value); });
           break;
         case "arrayLiteral":
           e.elements.forEach(el => walkExpr(el.value));

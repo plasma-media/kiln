@@ -91,7 +91,9 @@ export function isPureExpr(e: LogicExpr): boolean {
   }
 }
 
-export type ObjectPart = { kind: "field"; name: string; value: LogicExpr } | { kind: "spread"; value: LogicExpr };
+export type ObjectPart = { kind: "field"; name: string; value: LogicExpr } | { kind: "spread"; value: LogicExpr }
+  /** `[key]: value` in the literal of a dictionary. */
+  | { kind: "entry"; key: LogicExpr; value: LogicExpr };
 
 export type LogicType =
   | { kind: "number" }

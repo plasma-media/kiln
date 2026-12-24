@@ -60,7 +60,8 @@ export const NEGATIVE_FIXTURES: NegativeFixture[] = [
   { id: "49_cyclic_import", extraFiles: { "cyc_b.ts": `import { a } from "./49_cyclic_import";\nexport function b(): number { return a(); }` }, source: `import { b } from "./cyc_b";\nexport function a(): number { return b(); }`, code: "KLOG0014", line: 1, column: 1 },
   { id: "50_star_reexport", extraFiles: { "star_base.ts": "export const x = 1;" }, source: `export * from "./star_base";`, code: "KLOG0014", line: 1, column: 1 },
   { id: "51_enum_decl", source: `export enum Color {\n  Red,\n  Blue,\n}`, code: "KLOG0014", line: 1, column: 1 },
-  { id: "52_computed_prop_key", source: `export function f(k: string) {\n  return { [k]: 1 };\n}`, code: "KLOG0014", line: 2, column: 12 },
+  // A key known only at run time is an entry of a dictionary (KILN-34); a record has no such field.
+  { id: "52_computed_prop_key", source: `export function f() {\n  const k = "a";\n  return { [k]: 1 };\n}`, code: "KLOG0014", line: 3, column: 12 },
   { id: "53_object_method_shorthand", source: `export const obj = {\n  foo() { return 1; }\n};`, code: "KLOG0014", line: 2, column: 3 },
   { id: "54_arguments_ident", source: `export function f(): number {\n  return arguments.length;\n}`, code: "KLOG0014", line: 2, column: 10 },
   { id: "55_non_exhaustive_literal_union", source: `type Mode = "a" | "b" | "c";\nexport function f(m: Mode): number {\n  switch (m) {\n    case "a": return 1;\n    case "b": return 2;\n  }\n  return 0;\n}`, code: "KLOG0016", line: 3, column: 3 },
