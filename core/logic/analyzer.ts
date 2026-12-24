@@ -397,6 +397,7 @@ function analyzeSingleModule(
   const builtinMissNodes = new Set<ast.Node>();
   const restErrors = new Map<ast.ParameterDeclaration, LogicDiagnostic>();
   const excusedRest = new Set<ast.ParameterDeclaration>();
+  const constraintErrors = new Set<string>();
 
   /** KILN-34: values which TypeScript accepts by shape and a native target keeps as two classes. */
   function reportMismatches(): void {
@@ -1457,6 +1458,29 @@ function analyzeSingleModule(
     return decl;
   }
 
+  /**
+   * `T extends { id: string }` is `T : Rec_1` in Kotlin, and a class with the same fields is not its
+   * subtype. Only the constraint type itself may be the argument; anything else is an error here
+   * instead of one of the Kotlin compiler. Making such classes implement an interface of the
+   * constraint would change every record declaration, across modules.
+   */
+  function checkConstraints(params: readonly ast.TypeParameterDeclaration[] | undefined, args: readonly LogicType[], node: ast.Node): void {
+    params?.forEach((param, i) => {
+      const file = param.getSourceFile().fileName;
+      if (!param.constraint || !args[i] || file.endsWith(".d.ts") || file.includes("/node_modules/")) return;
+      const bound = unwrapNullable(resolveType(checker.getTypeFromTypeNode(param.constraint), param.constraint));
+      const arg = unwrapNullable(args[i]);
+      if (bound.kind !== "record" || arg.kind === "typeParam" || arg.kind === "never" || arg.kind === "unknown") return;
+      if (arg.kind === "record" && arg.id === bound.id) return;
+      const given = arg.kind === "record" || arg.kind === "union" ? arg.name : arg.kind;
+      // One type is resolved more than once: the same place says it once.
+      const place = `${node.getSourceFile().fileName}:${node.pos}:${i}:${given}`;
+      if (constraintErrors.has(place)) return;
+      constraintErrors.add(place);
+      report("KLOG0014", node, `Construct ${given} as ${param.name.text} of a type parameter with an object constraint is not supported: on Android a class is not a subtype by its fields. Hint: drop the constraint and pass what you read as a function, (item: ${param.name.text}) => string, or use the constraint type itself for the values.`);
+    });
+  }
+
   /** An `interface` or an alias of an object with type parameters, and the arguments of this use. */
   function genericOf(tsType: TsType) {
     if (!(tsType.flags & TypeFlags.Object)) return;
@@ -1484,6 +1508,7 @@ function analyzeSingleModule(
     if (added && declared.id !== tsType.id) visiting.delete(declared.id);
     if (!rec.typeParams.length) rec.typeParams = lowerTypeParams(generic.decl.typeParameters);
     const typeArgs = generic.args().map(a => resolveType(a, node, visiting));
+    if (declared.id !== tsType.id) checkConstraints(generic.decl.typeParameters, typeArgs, node);
     const use: LogicType = { kind: "record", id: rec.id, name: rec.name, typeArgs, fields: [] };
     return { ...use, fields: recordFields(use, rec) };
   }
@@ -4394,6 +4419,8 @@ function analyzeSingleModule(
       const args = expr.arguments.map(a => lowerExpr(a));
       const sig = checker.getResolvedSignature(expr);
       const inferredTypeArgs = checker.getTypeArgumentsForResolvedSignature(sig).map(t => resolveType(t, expr));
+      const signatureDecl = sig.declaration?.resolve() as { typeParameters?: readonly ast.TypeParameterDeclaration[] } | undefined;
+      checkConstraints(signatureDecl?.typeParameters, inferredTypeArgs, expr);
       const retType = resolveType(checker.getTypeAtLocation(expr), expr);
       const isAsync = retType.kind === "promise";
       const cancellable = args.some(a => unwrapNullable(a.type).kind === "abortSignal");

@@ -195,4 +195,7 @@ export const NEGATIVE_FIXTURES: NegativeFixture[] = [
   // KILN-34/3: a function value takes a fixed list of parameters.
   { id: "34_rest_arrow", source: `export function f() {\n  const g = (...a: number[]) => a.length;\n  return g();\n}`, code: "KLOG0014", line: 2, column: 14, only: true },
   { id: "34_rest_type", source: `export function f(g: (...a: number[]) => number) {\n  return g();\n}`, code: "KLOG0014", line: 1, column: 23, only: true },
+  // KILN-34/r2-3: a class is not a subtype of the constraint of a type parameter by its fields.
+  { id: "34_bound_fields", source: `type Movie = { id: string; year: number };\nfunction key<T extends { id: string }>(x: T): string { return x.id; }\nexport function f(m: Movie) {\n  return key(m);\n}`, code: "KLOG0014", line: 4, column: 10, only: true },
+  { id: "34_bound_array", source: `interface Item { id: string }\ntype Movie = { id: string; year: number };\nfunction ids<T extends Item>(xs: T[]): string[] { return xs.map(x => x.id); }\nexport function f(m: Movie) {\n  return ids([m]);\n}`, code: "KLOG0014", line: 5, column: 10, only: true },
 ];
