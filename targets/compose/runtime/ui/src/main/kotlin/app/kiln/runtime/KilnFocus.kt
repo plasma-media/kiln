@@ -61,6 +61,8 @@ class KilnFocus(
         private set
     var focus by mutableStateOf<String?>(null)
         private set
+    /** A text field has the system focus: its own keys are not navigation. */
+    var editing = false
     var modality by mutableStateOf(FocusModality.Dpad)
         private set
     var pending by mutableStateOf<FocusRequest?>(null)

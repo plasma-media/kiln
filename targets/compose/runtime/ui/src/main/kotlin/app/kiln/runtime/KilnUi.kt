@@ -35,9 +35,15 @@ class KilnUiFocus(
     }
     private val published = targets.associateBy { it.id }.toMutableMap()
     private val zoneBindings = mutableMapOf<String, FocusGroupScrollBinding>()
-    private var initialFocusClaimed = false
+    /** Layers which have had their initial focus: the screen once, a dialog once each time it opens. */
+    private val initialFocusClaimed = mutableSetOf<String>()
+    internal fun forgetInitialFocus(scope: String) { initialFocusClaimed.remove(scope) }
     internal fun update(target: FocusTarget) {
         if (published.put(target.id, target) != target) controller.updateTarget(target)
+    }
+    /** Changes what is published about a target; the controller keeps its own copy. */
+    internal fun change(id: String, change: (FocusTarget) -> FocusTarget) {
+        published[id]?.let { update(change(it)) }
     }
     internal val actions = mutableMapOf<String, () -> Unit>()
 
@@ -104,11 +110,12 @@ class KilnUiFocus(
     }
 
     internal fun claimInitialFocus(targetId: String): Boolean {
-        if (initialFocusClaimed) return true
+        val layer = controller.scope ?: "page"
+        if (layer in initialFocusClaimed) return true
         if (!controller.usable(targetId, live = true)) return false
         controller.request(targetId)
         if (controller.focus == targetId) {
-            initialFocusClaimed = true
+            initialFocusClaimed += layer
             return true
         }
         return false

@@ -52,6 +52,7 @@ tasks.withType<Test>().configureEach {
     inputs.dir(layout.projectDirectory.dir("../../../../spec/focus/scenarios"))
     inputs.file(fixtureDir.file("focus/paint.json"))
     inputs.file(fixtureDir.file("ui-trace.json"))
+    inputs.file(fixtureDir.file("remote.expected.json"))
     inputs.file(fixtureDir.file("variants.golden.json"))
     inputs.file(fixtureDir.file("scroll.cases.json"))
     inputs.file(fixtureDir.file("platform.cases.json"))
@@ -201,6 +202,19 @@ val generateCompiledPlatformTestSources = tasks.register<GenerateContracts>("gen
         compiledPlatformOutput.get().asFile)
 }
 
+// KILN-33: the recipe of rows of cards and the form with a dialog, walked by the remote; Chromium walks them in conformance/remote.mjs.
+val compiledRemoteOutput = layout.buildDirectory.dir("generated/compiled-remote-tests")
+val generateCompiledRemoteTestSources = tasks.register<GenerateContracts>("generateCompiledRemoteTestSources") {
+    inputs.file(layout.projectDirectory.file("../../../../conformance/scripts/generate-compiled-remote.mjs"))
+    inputs.file(layout.projectDirectory.file("../../../../conformance/scripts/remote-screens.mjs"))
+    inputs.file(layout.projectDirectory.file("../../../../docs/guide/reference/lists.md"))
+    inputs.dir(layout.projectDirectory.dir("../../../../fixtures/eval28/profile"))
+    inputs.files(compilerSources)
+    destination.set(compiledRemoteOutput)
+    commandLine("node", layout.projectDirectory.file("../../../../conformance/scripts/generate-compiled-remote.mjs").asFile,
+        compiledRemoteOutput.get().asFile)
+}
+
 val homeFixture = layout.projectDirectory.dir("../../../../bench/ui-proto/kiln-home")
 val homeOutput = layout.buildDirectory.dir("generated/home-tests")
 val generateHomeTestSources = tasks.register<GenerateContracts>("generateHomeTestSources") {
@@ -275,5 +289,6 @@ androidComponents.onVariants { variant ->
         kt.addGeneratedSourceDirectory(generateCompiledBehaviourTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledPlatformTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generatePaintCoverTestSources, GenerateContracts::destination)
+        kt.addGeneratedSourceDirectory(generateCompiledRemoteTestSources, GenerateContracts::destination)
     }
 }

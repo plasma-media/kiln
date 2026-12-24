@@ -387,6 +387,15 @@ fun KilnInput(
     var mod = if (id != null) modifier.testTag(id) else modifier
     if (onFocusChange != null) mod = mod.onFocusChanged { latestOnFocusChange?.invoke(it.hasFocus) }
     if (interactionSource != null && interactive) mod = mod.hoverable(interactionSource)
+    val focusHost = LocalKilnUiFocus.current
+    val target = if (!leaving && id != null) focusHost?.targets?.get(id) else null
+    if (focusHost != null) mod = mod.kilnFocusEditor(focusHost.controller, target?.id)
+    if (focusHost != null && target != null) {
+        mod = mod.kilnFocusPlace(focusHost, target.id)
+        SideEffect {
+            focusHost.change(target.id) { it.copy(disabled = !interactive, leaving = false) }
+        }
+    }
     val externalText = value.orEmpty()
     val textFieldState = rememberTextFieldState(initialText = externalText)
     val sync = remember(textFieldState) {
@@ -788,21 +797,17 @@ fun KilnFocusGroupHost(
             down?.let { put(FocusDirection.Down, it) }
         }
     }
-    val group = remember(focusHost.controller.route, focusHost.controller.scope, focusKind, targets, edges, entry) {
-        FocusGroup(
-            route = focusHost.controller.route,
-            scope = focusHost.controller.scope ?: "page",
-            kind = focusKind,
-            targets = targets,
-            edges = edges,
-            entry = entry,
-        )
-    }
+    // A group stays in the layer it appeared in: a dialog opened above must not take the groups below.
+    // Read in the effect, which runs after the effect of the dialog around it has opened its layer.
+    val layer = remember { arrayOfNulls<String>(1) }
+    val route = focusHost.controller.route
     val binding = remember(listId, outerListId, outerKey) {
         if (listId != null || outerListId != null) FocusGroupScrollBinding(listId, outerListId, outerKey) else null
     }
-    DisposableEffect(focusHost, id, group, binding) {
-        focusHost.registerGroup(id, group, binding)
+    DisposableEffect(focusHost, id, route, focusKind, targets, edges, entry, binding) {
+        val scope = layer[0] ?: (focusHost.controller.scope ?: "page").also { layer[0] = it }
+        focusHost.registerGroup(id, FocusGroup(route = route, scope = scope, kind = focusKind,
+            targets = targets, edges = edges, entry = entry), binding)
         onDispose { focusHost.unregisterGroup(id) }
     }
     if (initialFocus != null) {
@@ -824,7 +829,10 @@ fun KilnModalOverlayEffect(id: String?, modal: Boolean) {
     val modalScope = id ?: remember { "modal-${Any().hashCode()}" }
     DisposableEffect(focusHost, modalScope) {
         focusHost.controller.open(modalScope, null)
-        onDispose { focusHost.controller.back() }
+        onDispose {
+            focusHost.forgetInitialFocus(modalScope)
+            focusHost.controller.back()
+        }
     }
 }
 
@@ -913,14 +921,15 @@ fun Modifier.kilnButton(
 
     return if (focusHost != null && target != null) {
         SideEffect {
-            focusHost.update(target.copy(disabled = disabled, leaving = false))
+            focusHost.change(target.id) { it.copy(disabled = disabled, leaving = false) }
             val click = latestOnClick.value
             if (click == null) focusHost.actions.remove(target.id) else focusHost.actions[target.id] = click
         }
         DisposableEffect(focusHost, target.id) { onDispose { focusHost.actions.remove(target.id) } }
         // Before the focus target: its own gesture detector must see the pointer first.
         val pressed = if (interactionSource != null && !disabled) mod.kilnPressSource(interaction) else mod
-        pressed.kilnFocusTarget(focusHost.controller, target.id, requester).semantics {
+        pressed.kilnFocusPlace(focusHost, target.id)
+            .kilnFocusTarget(focusHost.controller, target.id, requester).semantics {
             role = Role.Button
             onClick { if (disabled) false else { focusHost.actions[target.id]?.invoke(); true } }
         }
