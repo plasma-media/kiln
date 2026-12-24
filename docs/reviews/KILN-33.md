@@ -107,6 +107,8 @@ Android: сверка показала, что форму из `fixtures/eval28`
 
 Прогоны круга 2: `K=<worktree> bash .orchestration/checks.sh` на коде `b83109b` — 21/21, exit 0 (`pnpm test` 425/425; `rt-compose` 106 с, `h-ui` 159 с, `nodetest` 116 с).
 
+Падение `h-ui` у координатора (`page.reload: net::ERR_ABORTED`): плагин Vite слал `full-reload` из `buildStart`, когда клиентов нет, Vite отдавал его первой странице, и та перезагружала себя наперегонки с `reload()`. Оптимизация зависимостей ни при чём. Стартовая сборка больше не шлёт `full-reload`; `remote.mjs` берёт холодный `cacheDir` внутри `.remote-generated`. Без правки на холодном кэше упали 2 прогона из 3, с правкой — 10/10 (5 под gradle), `h-ui` целиком exit 0.
+
 Не проверено в круге 2: жест «назад» и кнопка Back на устройстве (в тесте — `dispatchKeyEvent` в Robolectric), коды Tizen/webOS.
 
 ## Не проверено

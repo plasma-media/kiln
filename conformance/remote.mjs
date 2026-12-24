@@ -39,7 +39,8 @@ else document.getElementById("app")!.innerHTML = '<div style="height: 2000px"><i
 `);
 
 const vite = await createServer({
-  root, configFile: false, logLevel: "error",
+  // Removed with `root` above: every run starts from a cold cache.
+  root, configFile: false, logLevel: "error", cacheDir: join(root, ".vite"),
   plugins: [kiln({ config: join(project, "kiln.config.json"), out: "kiln-web", platform: "web" }), solid()],
   server: { host: "127.0.0.1", port: 0, fs: { allow: [searchForWorkspaceRoot(root), project] } },
 });
