@@ -58,6 +58,10 @@ const listCase = (name, page, children, extra = {}, css = "") => ({
 const scroll = (id, classes, extra = {}) => box(id, [...[classes].flat(), extra.horizontal ? "sx" : "sy"], extra);
 const beyond = { skipRects: ["i2"] };
 const listCases = [
+  listCase("max-height", "", [mark, hList(["full", "mh"]), after], {}, ".mh { max-height: 150px; }"),
+  listCase("max-height-measured", "", [mark, vList([], { itemSize: null, classes: ["g", "full", "mh"] }), after], { skipRects: ["i2"] }, ".mh { max-height: 150px; }"),
+  listCase("max-width", "stretch", [box("lr", "r", { children: [mark, vList(["tall", "mw"]), after] })], { skipRects: ["i2"] }, ".mw { max-width: 150px; }"),
+  listCase("percent-sibling", "", [mark, box("w", ["pw"], { children: [box("half", ["ph"], { children: [box("q", ["pq","red"])] }), hList(["full"])] }), after], {}, ".pw { background-color: #111111; } .ph { background-color: #222222; } .pq { width: 50%; height: 10px; }"),
   // The list across the direction of its parent: its size there comes from its items.
   listCase("row-in-column", "", [mark, hList(["full"]), after]),
   listCase("row-in-column-stretch", "stretch", [mark, hList(), after]),

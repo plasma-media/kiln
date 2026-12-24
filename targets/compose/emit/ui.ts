@@ -2596,6 +2596,8 @@ export function emitComposeUi(
         !boxMod.includes(".flex {") &&
         !boxMod.includes("matchParentSize(") &&
         boxMod !== "Modifier";
+      // A list does not know its size before it is measured; a stock bound would hide that answer.
+      if (isVirtualList) boxMod = boxMod.replace(/\.(width|height)In\(/g, (_, axis) => `.kilnList${axis === "width" ? "Width" : "Height"}In(`);
       if (isPureStaticMod) {
         boxMod = hoist("mod", boxMod);
       }
