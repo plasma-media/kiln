@@ -49,6 +49,16 @@ function nestedStatements(stmt: LogicStmt): LogicStmt[][] {
 
 const isLoop = (stmt: LogicStmt): boolean => stmt.kind === "while" || stmt.kind === "for" || stmt.kind === "forOf";
 
+/** Whether the statements assign the symbol, in a function inside them too. */
+function assigns(node: unknown, symbolId: number): boolean {
+  if (!node || typeof node !== "object") return false;
+  if (Array.isArray(node)) return node.some(item => assigns(item, symbolId));
+  const { kind, target, operand } = node as { kind?: string; target?: LogicExpr; operand?: LogicExpr };
+  const written = kind === "assign" ? target : kind === "update" ? operand : undefined;
+  if (written?.kind === "ident" && written.symbolId === symbolId) return true;
+  return Object.values(node).some(item => assigns(item, symbolId));
+}
+
 /**
  * Whether a `break` of this switch is left in a branch: a bare one which no inner loop or switch takes, or
  * one with the name of the switch anywhere inside.
@@ -2149,6 +2159,13 @@ export function emitKotlinModule(
       }
       case "for": {
         const id = ++tempCounter;
+        // JS gives `let` of a `for` a scope of its own; Kotlin needs a block when the name is taken around it.
+        const outer = indent;
+        const block = stmt.init?.kind === "varDecl" && nameTaken(stmt.init.symbolId);
+        if (block) {
+          pushLine(`${outer}run {`, stmt.span);
+          indent = `${outer}    `;
+        }
         const firstFlag = `__first_${id}`;
         if (stmt.init) emitStmt(stmt.init, ctx, indent);
         pushLine(`${indent}var ${firstFlag} = true`, stmt.span);
@@ -2164,6 +2181,8 @@ export function emitKotlinModule(
           pushLine(`${indent}    if (!(${emitExpr(stmt.condition, { ...ctx, directAwait: false })})) break`);
         }
         let bodyCtx = ctx;
+        // The copy of the iteration goes back to the variable of the loop, however the body is left.
+        let copyBack: string | undefined;
         if (stmt.init && stmt.init.kind === "varDecl" && capturedSymbols.has(stmt.init.symbolId)) {
           // Per-iteration closure binding matching JS `for (let i = ...)`
           const iterVar = `__iter_${ktSafeSuffix(stmt.init.name)}_${id}`;
@@ -2171,9 +2190,13 @@ export function emitKotlinModule(
           const nextRenames = new Map(ctx.renames);
           nextRenames.set(stmt.init.symbolId, iterVar);
           bodyCtx = { ...ctx, renames: nextRenames };
+          if (assigns(stmt.body, stmt.init.symbolId)) copyBack = `${ktIdent(stmt.init.name)} = ${iterVar}`;
         }
-        emitStmtBody(stmt.body, loopContext(bodyCtx, loop), indent + "    ");
+        if (copyBack) pushLine(`${indent}    try {`);
+        emitStmtBody(stmt.body, loopContext(bodyCtx, loop), indent + (copyBack ? "        " : "    "));
+        if (copyBack) pushLine(`${indent}    } finally { ${copyBack} }`);
         pushLine(`${indent}}`);
+        if (block) pushLine(`${outer}}`);
         break;
       }
       case "forOf": {
@@ -2194,7 +2217,11 @@ export function emitKotlinModule(
             stmt.span,
           );
         }
-        emitStmtBody(stmt.body, loopContext(ctx, loop), indent + "    ");
+        // A mutable binding is a `var` of the body, which may declare the same name again.
+        const redeclared = stmt.binding.kind === "ident" && stmt.binding.mutable && declares(stmt.body, stmt.binding.name);
+        if (redeclared) pushLine(`${indent}    run {`);
+        emitStmtBody(stmt.body, loopContext(ctx, loop), indent + (redeclared ? "        " : "    "));
+        if (redeclared) pushLine(`${indent}    }`);
         pushLine(`${indent}}`);
         break;
       }
@@ -2234,6 +2261,28 @@ export function emitKotlinModule(
         break;
       }
     }
+  }
+
+  /** Whether the block of a body declares the name itself, not in a block inside it. */
+  function declares(body: LogicStmt, name: string): boolean {
+    return body.kind === "block" && body.statements.some(s => s.kind === "block" && s.transparent
+      ? declares(s, name)
+      : (s.kind === "varDecl" || s.kind === "declare") && s.name === name);
+  }
+
+  /**
+   * Whether another declaration of this name is in the function of the symbol or around it: a `var` of Kotlin
+   * would clash with it or hide it from the code after the loop.
+   */
+  function nameTaken(symbolId: number): boolean {
+    const own = mod.symbols[symbolId];
+    if (!own) return false;
+    const parent = (id: number): number | null => mod.scopes[id]?.parentId ?? null;
+    const path = (id: number | null): number[] => id === null ? [] : [id, ...path(parent(id))];
+    const around = path(own.scopeId);
+    const fn = around.find(id => mod.scopes[id].kind === "function") ?? own.scopeId;
+    return mod.symbols.some(other => other.id !== symbolId && other.name === own.name &&
+      (around.includes(other.scopeId) || path(other.scopeId).includes(fn)));
   }
 
   /** A loop needs a name of its own when a `continue` for it stands inside the loop of a `switch`. */

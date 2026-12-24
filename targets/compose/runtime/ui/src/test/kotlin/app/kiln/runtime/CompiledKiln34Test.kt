@@ -133,7 +133,7 @@ class CompiledKiln34Test {
         val CLICKS = mapOf(
             "Edit" to listOf("fill"), "Todo" to listOf("add", "toggle", "bump", "remove"), "Profile" to listOf("fill", "save"),
             "Filter" to listOf("sort", "hide"), "Feed" to listOf("more", "pick"), "Cart" to listOf("tea", "milk", "tea"), "Mix" to listOf("go"), "Shapes" to listOf("go"),
-            "Frame" to listOf("commit", "bump"),
+            "Frame" to listOf("commit", "bump", "loop", "later"),
         )
     }
 }

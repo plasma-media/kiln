@@ -10,7 +10,7 @@ export const SCREENS = ["Rows", "Details", "Form", "Queries", "Nested", "Fill", 
 /** Buttons pressed after the first look; the screen is read again as `Name!`. */
 export const CLICKS = {
   Edit: ["fill"], Todo: ["add", "toggle", "bump", "remove"], Profile: ["fill", "save"], Filter: ["sort", "hide"],
-  Feed: ["more", "pick"], Cart: ["tea", "milk", "tea"], Mix: ["go"], Shapes: ["go"], Frame: ["commit", "bump"],
+  Feed: ["more", "pick"], Cart: ["tea", "milk", "tea"], Mix: ["go"], Shapes: ["go"], Frame: ["commit", "bump", "loop", "later"],
 };
 
 export function writeKiln34Project(directory) {
