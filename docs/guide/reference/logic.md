@@ -49,6 +49,9 @@ Write `"Items: " + String(count)`.
 - A file may hold types and code. Named only with `import type`, it gives its types; its code is not built.
 - An object literal becomes the type which is declared for the place it goes to, also through `map`, `?:`, `??`, returns, arguments and generics. Two declared types with the same fields are two classes on Android: passing one as the other, or one literal into both, is `KLOG0014`. Build the second field by field.
 - A call may leave out optional parameters (`fn?: (n?: number) => string`, `(n = 1) => …`) and `fn?.()` works. A `...rest` parameter is supported only by a declared top-level function.
+- A computed key (`{ ...counts, [id]: n }`) writes an entry of a `Record<string, …>`; a record with declared fields has no computed field.
+- A type parameter with an object constraint (`<T extends Item>`) takes that type only: another record with the same fields is `KLOG0014`, because on Android it is another class. Take what you read as a function: `(item: T) => string`.
+- `toSorted`, `toReversed`, `findLast` need `"lib": ["ES2023", "DOM"]` in `tsconfig.json`.
 
 ## Errors
 
