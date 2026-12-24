@@ -2,6 +2,7 @@ package app.kiln.runtime
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.focus.FocusRequester
@@ -35,10 +36,33 @@ class KilnUiFocus(
     }
     private val published = targets.associateBy { it.id }.toMutableMap()
     private val zoneBindings = mutableMapOf<String, FocusGroupScrollBinding>()
-    private var initialFocusClaimed = false
+    /**
+     * Layers which have had their initial focus, with the groups of that time: the screen once, a dialog
+     * once each time it opens, and again when none of those groups is left — that is another screen.
+     */
+    private val initialFocusClaimed = mutableMapOf<String, Set<Any>>()
+    /** One entry for each `FocusGroup` which is on the screen now. */
+    internal val liveGroups = mutableSetOf<Any>()
+    internal fun forgetInitialFocus(scope: String) { initialFocusClaimed.remove(scope) }
     internal fun update(target: FocusTarget) {
         if (published.put(target.id, target) != target) controller.updateTarget(target)
     }
+    /** Changes what is published about a target; the controller keeps its own copy. */
+    internal fun change(id: String, change: (FocusTarget) -> FocusTarget) {
+        published[id]?.let { update(change(it)) }
+    }
+    private class BackHandlerEntry(val depth: Int, val handle: () -> Boolean)
+    private val backHandlers = mutableStateListOf<BackHandlerEntry>()
+    internal val hasBackHandlers get() = backHandlers.isNotEmpty()
+    /** `useBackHandler` of a screen which has no router; the router keeps its own. */
+    internal fun addBackHandler(depth: Int, handle: () -> Boolean): () -> Unit {
+        val entry = BackHandlerEntry(depth, handle)
+        backHandlers.add(entry)
+        return { backHandlers.remove(entry) }
+    }
+    /** The last registered first, greater depth before it. */
+    internal fun handleBack(): Boolean = backHandlers.asReversed().sortedByDescending { it.depth }.any { it.handle() }
+
     internal val actions = mutableMapOf<String, () -> Unit>()
 
     val controller = KilnFocus(
@@ -79,36 +103,35 @@ class KilnUiFocus(
         binding: FocusGroupScrollBinding?,
     ) {
         if (binding != null) zoneBindings[id] = binding else zoneBindings.remove(id)
-        controller.registerGroup(id, group)
+        // First, so that a target which comes back to the focus is already known to the host.
         for (targetId in group.targets) {
-            if (targetId !in targets) {
-                val ft = FocusTarget(targetId, id)
-                targets[targetId] = ft
-                published[targetId] = ft
+            val known = targets[targetId]
+            if (known == null || known.zone != id) {
+                val target = known?.copy(zone = id) ?: FocusTarget(targetId, id)
+                targets[targetId] = target
+                published[targetId] = target
             }
         }
+        controller.registerGroup(id, group)
     }
 
     internal fun unregisterGroup(id: String) {
         zoneBindings.remove(id)
-        val old = controller.groups[id]
         controller.unregisterGroup(id)
-        if (old != null) {
-            for (targetId in old.targets) {
-                if (targets[targetId]?.zone == id) {
-                    targets.remove(targetId)
-                    published.remove(targetId)
-                }
-            }
+        // Also the targets which left the list of the group while it lived.
+        targets.entries.filter { it.value.zone == id }.map { it.key }.forEach {
+            targets.remove(it)
+            published.remove(it)
         }
     }
 
     internal fun claimInitialFocus(targetId: String): Boolean {
-        if (initialFocusClaimed) return true
+        val layer = controller.scope ?: "page"
+        if (initialFocusClaimed[layer]?.any { it in liveGroups } == true) return true
         if (!controller.usable(targetId, live = true)) return false
         controller.request(targetId)
         if (controller.focus == targetId) {
-            initialFocusClaimed = true
+            initialFocusClaimed[layer] = liveGroups.toSet()
             return true
         }
         return false

@@ -59,12 +59,15 @@ export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map
   const used = new Set(edits.map(edit => edit.text));
   const customFlow = ["For", "Loading", "Errored"];
   const bindings = [...elementKinds, ...customFlow].filter(name => edits.some(edit => edit.text === `__kiln${name}` || edit.text.startsWith(`__kiln${name} `)));
+  const focusGroups = bindings.includes("FocusGroup");
+  const primitiveBindings = bindings.filter(name => name !== "FocusGroup");
   const flow = flowTags.filter(name => !customFlow.includes(name) && used.has(`__kiln${name}`));
   // Свёртка могла убрать все вызовы, а объявление `__kiln_timers` остаётся.
   const usesTimers = module.edits.some(edit => edit.text.includes("__kiln_timers"));
   const hasOnCleanup = module.imports.some(entry => entry.names.some(name => name.imported === "onCleanup" && !name.typeOnly));
   const imports = [
-    bindings.length ? `import { ${bindings.map(name => `${name} as __kiln${name}`).join(", ")} } from ${JSON.stringify(relativeImport(file, "dom/ui-primitives.tsx"))};` : "",
+    primitiveBindings.length ? `import { ${primitiveBindings.map(name => `${name} as __kiln${name}`).join(", ")} } from ${JSON.stringify(relativeImport(file, "dom/ui-primitives.tsx"))};` : "",
+    focusGroups ? `import { FocusGroup as __kilnFocusGroup } from ${JSON.stringify(relativeImport(file, "dom/ui-focus.tsx"))};` : "",
     flow.length ? `import { ${flow.map(name => `${name} as __kiln${name}`).join(", ")} } from "solid-js";` : "",
     presence ? `import { Presence as __kilnPresence } from ${JSON.stringify(relativeImport(file, "dom/ui-presence.tsx"))};` : "",
     usesTimers ? `import { createKilnTimers } from "@plasma-media/kiln-runtime-web";` : "",
@@ -78,7 +81,8 @@ export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map
   const usesUiHooks = module.imports.some(entry => entry.specifier === "@plasma-media/kiln" &&
     entry.names.some(name => !name.typeOnly && uiHookNames.includes(name.imported) && !["useTranslation", "useQueryClient"].includes(name.imported)));
   if (presence) outputs.set("dom/ui-presence.tsx", domPresence);
-  if (bindings.length || usesUiHooks) outputs.set("dom/ui-primitives.tsx", domPrimitives(platform));
+  if (primitiveBindings.length || usesUiHooks) outputs.set("dom/ui-primitives.tsx", domPrimitives(platform));
+  if (focusGroups) outputs.set("dom/ui-focus.tsx", domFocusGroup);
   if (bindings.length || usesUiHooks || module.components.length) outputs.set("dom/ui-defaults.css", uiDefaults);
 }
 
@@ -244,6 +248,26 @@ const uiDefaults = `@layer kiln-ui-defaults {
 }
 `;
 
+const domFocusGroup = `import { createEffect, omit, onCleanup } from "solid-js";
+import { registerKilnFocusGroup } from "@plasma-media/kiln-runtime-web";
+
+export function FocusGroup(props) {
+  let group;
+  onCleanup(() => group?.dispose());
+  // Applied after the element is made. Every prop is read here, so the group stays as the screen has it now.
+  createEffect(() => ({
+    id: props.id, kind: props.kind, targets: props.targets && [...props.targets],
+    left: props.left, right: props.right, up: props.up, down: props.down, entry: props.entry,
+    initialFocus: props.initialFocus, listId: props.listId, outerListId: props.outerListId, outerKey: props.outerKey,
+  }), data => group?.set(data));
+  return <div data-kiln-ui="focus" role="group"
+    data-kiln-focus-zone={props.id}
+    data-kiln-focus-kind={props.kind}
+    {...omit(props, "kind", "targets", "left", "right", "up", "down", "entry", "initialFocus", "listId", "outerListId", "outerKey")}
+    ref={element => { group = registerKilnFocusGroup(element); }} />;
+}
+`;
+
 const domPrimitives = (platform: string) => `import "./ui-defaults.css";
 import { Errored as SolidErrored, For as SolidFor, Show, createEffect, createMemo, createSignal, omit, onCleanup, untrack } from "solid-js";
 import { Dynamic } from "@solidjs/web";
@@ -257,6 +281,7 @@ import {
   kilnInstantly,
   recordDomNestedFocus,
   registerDomVirtualList,
+  registerKilnBackHandler,
 } from "@plasma-media/kiln-runtime-web";
 
 export function Button(props) {
@@ -302,12 +327,6 @@ export function Scroll(props) {
       installKilnScroll(document);
       untrack(() => props.ref?.(element));
     }} style={{ "overflow-x": horizontal ? "auto" : "hidden", "overflow-y": horizontal ? "hidden" : "auto" }} />;
-}
-export function FocusGroup(props) {
-  return <div data-kiln-ui="focus" role="group"
-    data-kiln-focus-zone={props.id}
-    data-kiln-focus-kind={props.kind}
-    {...omit(props, "kind", "targets", "left", "right", "up", "down", "entry", "initialFocus", "listId", "outerListId", "outerKey")} />;
 }
 export function For(props) {
   const each = createMemo(() => {
@@ -721,8 +740,7 @@ export function useGoBack() {
 }
 export function useBackHandler(handler, depth = 0) {
   const router = getKilnActiveRouter();
-  if (!router) return;
-  const dispose = router.useBackHandler(handler, depth);
+  const dispose = router ? router.useBackHandler(handler, depth) : registerKilnBackHandler(handler, depth);
   if (typeof dispose === "function") onCleanup(dispose);
 }
 export function useRouteParams() {

@@ -109,3 +109,25 @@ test("registerGroup adds dynamic rail and shelf zones with column memory", () =>
   controller.arrow("down");
   assert.equal(controller.focus, "r0i0");
 });
+
+test("KILN-33/4: a target dropped by the screen before its group changes hands the focus to its neighbour", () => {
+  const row = { route: "home", scope: "page", kind: "shelf" as const, targets: ["x1", "x2", "x3"], edges: {} };
+  const controller = new FocusController({}, [], "home", {
+    request: id => controller.confirm(id),
+    clear: () => controller.confirm(null),
+  });
+  controller.scope = "page";
+  controller.registerGroup("row", row);
+  for (const id of row.targets) controller.mount(id);
+  controller.request("x2");
+
+  // The element goes first, the list of the group after it.
+  controller.confirm(null);
+  controller.registerGroup("row", { ...row, targets: ["x1", "x3"] });
+  assert.equal(controller.focus, "x3");
+
+  // The same when the element was turned off.
+  controller.confirm(null);
+  controller.updateTarget("x3", { disabled: true });
+  assert.equal(controller.focus, "x1");
+});

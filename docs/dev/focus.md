@@ -2,7 +2,7 @@
 
 > **Цель:** подключить адаптеры фокуса и проверить их по общей трассе.
 > **Статус:** действует
-> **Обновлено:** 2026-12-21 · **Решения:** 2026-12-19, 2026-12-20, 2026-12-21
+> **Обновлено:** 2026-12-24 · **Решения:** 2026-12-19, 2026-12-20, 2026-12-21
 > **Связанные:** [контракт](../../spec/focus/contract.md), [CSS](css.md), [раскладка](layout.md), [отрисовка](paint.md)
 
 ID цели формируется через `focusId(routeInstance, zone, itemKey, controlId)`. Каждый компонент непустой и не содержит `/`. Повторное открытие экрана получает новый ID записи, Back использует прежний. Виртуальный список сохраняет ключ при перемещении элемента. Два живых узла с одним ID приводят к `KFOC0001`.
@@ -16,7 +16,15 @@ ID цели формируется через `focusId(routeInstance, zone, item
 | `modal` / `Modal` | Слой задаёт свой scope, начальную цель и fallback. |
 | `anchor` / `Anchor` | Служебный системный фокус при ожидании цели. Его пропускают стрелки и OK. |
 
-## Compose
+## Сгенерированный экран
+
+Приложение кода фокуса не пишет. На Android хост создаёт `KilnScreenHost`. В веб-выводе `FocusGroup` лежит в отдельном модуле `dom/ui-focus.tsx` (только для экранов с группами) и сообщает свои свойства контроллеру `screen-focus.ts`, одному на документ: цели ищутся по `id`, группы и цели обновляются по `MutationObserver` и перед каждой стрелкой. Диалог (`aria-modal`) открывает слой и при закрытии возвращает фокус; у каждого слоя свой `initialFocus`. Переход в ряд вне окна `VirtualList` прокручивает списки по `listId`/`outerListId`/`outerKey`. Контроллер не трогает Tab, мышь, `textarea`, `select`, каретку в поле ввода и страницу без групп. Группы внутри корня `createDomFocus` он пропускает.
+
+Поле ввода с `id` из группы — тоже цель (Android: `kilnFocusEditor`): left, right, Enter и пробел остаются редактору, up и down уходят контроллеру. Для `spatial` Android публикует центры целей. Группа остаётся в слое, где появилась.
+
+Общая проверка: `conformance/remote.mjs` (Chromium) и `CompiledRemoteTest` (Robolectric) идут по одному файлу `conformance/remote.expected.json`: рецепт рядов из справочника и форма с диалогом из `fixtures/eval28/profile`.
+
+## Compose вручную
 
 Создайте `KilnFocus` для хоста, передайте очистку через `FocusManager.clearFocus` и обработчик активации. На хосте используйте `Modifier.kilnFocusHost`, на контейнере группы — `Modifier.kilnFocusGroup`, на каждом контроле — `Modifier.kilnFocusTarget`. Последний ставит наблюдатель раньше `FocusRequester` и `focusable`, оборачивает `requestFocus()` в `runCatching` (неподтверждённый запрос остаётся `pending`), выставляет hover на `Enter` и принимает нажатия только от основной кнопки мыши / primary pointer. При применении через `KilnLayout` модификатор размещается на собственном боксе узла.
 
@@ -24,7 +32,7 @@ ID цели формируется через `focusId(routeInstance, zone, item
 
 В адаптере стиля `KilnAnimatedStyle.updateFocus` передайте функцию разрешения CSS IR для `focused` и `visible` и текущее время кадра. Следующие кадры берутся через `sample` на той же шкале времени.
 
-## DOM и Solid
+## DOM вручную
 
 Создайте `createDomFocus(root, groups, targets, route, options)` при монтировании хоста Solid. Передайте DOM ref в `register(id, element)` и вызовите возвращённую функцию из `onCleanup`. Очистка хоста вызывает `dispose`. Адаптер обновляет roving `tabindex`, проставляет `data-kiln-leaving` и `pointer-events: none` на уходящем узле (исключая его из hit-test) и проверяет `activeElement` прежде, чем подтвердить фокус.
 

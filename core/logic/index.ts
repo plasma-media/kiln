@@ -7,3 +7,4 @@ export * from "./source-map.ts";
 
 
 
+export { declareForward } from "./forward.ts";

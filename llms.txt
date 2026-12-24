@@ -9,14 +9,14 @@ Read this file, then only the reference file for your task. Each file stands alo
 - A screen is an exported function in a `.tsx` file; styles in a `*.module.css` next to it (`class={styles.x}`); no `style` attribute.
 - Tags: `div section nav header main span p h1-h6 img button input dialog`. No `ul li a label svg article`. No `onChange`, `onKeyDown`, `key`, `className`, `title`.
 - Import from `@plasma-media/kiln` only: `createSignal createMemo createEffect onCleanup For Show Switch Match Loading Errored FocusGroup VirtualList useQuery useTranslation …`. No npm packages, no React or `solid-js` imports.
-- Components run once. Signals are functions: `count()`. No `useState`, no dependency arrays. `const items = query().pages` in the body is read once and never updates: write `createMemo(() => query().pages)` or read it in the markup.
+- Components run once. Signals are functions: `count()`. No `useState`, no dependency arrays. `const items = query().pages` in the body is a build error (`KLOG0027`): write `createMemo(() => query().pages)`, read it in the markup, or `untrack` for a one-time value.
 - `VirtualList`, keyed `For` and `Show` pass functions to their child: `{movie => <p>{movie().title}</p>}`. Do not annotate the parameter with the item type. `<Show when={x !== ""}>` passes a boolean; to use the value write `when={x}`.
 - **No literal text in markup** (also `aria-label`, `placeholder`, string branches). Use `const { t } = useTranslation("app")` with `strings/en/app.json`, or data. `alt=""` is fine.
 - **A `div` without `display` is a block.** For rows, `gap`, `align-items`, `flex: 1`, write `display: flex` (column: `flex-direction: column`). Put `display: flex; flex-direction: column` on screen containers.
 - CSS selectors: one class, one optional state (`.a:focus-visible`). No descendants, `!important`, grid, `sticky`, `float`, `::before`.
 - Lists of data: `VirtualList` (or `For`), never `.map()` in markup. `keyed` returns an id.
 - `FocusGroup` does not scroll. A row of cards is a horizontal `VirtualList`; for rows of cards copy the recipe "Rows of focusable cards" in [lists](docs/guide/reference/lists.md).
-- TV: give focusable controls an `id`, list the ids in a `FocusGroup` `targets`, style `:focus-visible`. Web arrow keys need host setup.
+- TV: give focusable controls an `id`, list the ids in a `FocusGroup` `targets`, style `:focus-visible`. Arrows, OK, `initialFocus` and dialogs work on Android and web with no focus code; Back runs `useBackHandler`, with or without routes, and never closes a dialog by itself.
 - Queries: `useQuery({ queryKey, queryFn: () => load() })`, errors by `throw`. Only `<button onClick>` takes an async handler.
 - Logic `.ts`: strict subset. No classes, `any`, `as`, `!`, `==`, `undefined`, `Date`, `RegExp`; no `"a" + 1` (use `String(1)`); `sort` needs a comparator.
 - The screen decides all motion (`transition`, `:leaving`, `@starting-style`).

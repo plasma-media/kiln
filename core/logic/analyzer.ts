@@ -41,6 +41,7 @@ import {
 } from "./ir.ts";
 import { JS_CATALOG, OWNER_NORMALIZATION, hintFor, type JsBuiltinId, type JsBuiltinSpec } from "./js-catalog.ts";
 import { isPackageFile } from "../parse/project-files.ts";
+import { forwardUse } from "./forward.ts";
 
 const ALLOWED_KILN_IMPORTS = new Set([
   "@plasma-media/kiln",
@@ -106,6 +107,8 @@ export interface LogicSourceInput {
   file: string; // relative path (POSIX)
   absoluteFile: string;
   source: ast.SourceFile;
+  /** KILN-33: на файл ссылаются только за типами — понижаются объявления типов, код не берётся. */
+  typesOnly?: true;
 }
 
 export interface LogicAnalysisResult {
@@ -355,6 +358,9 @@ function analyzeSingleModule(
 
   const scopes: LogicScope[] = [];
   const symbols: LogicSymbol[] = [];
+  const forwardSymbols: number[] = [];
+  const hoistedSymbols: number[] = [];
+  const pendingIdents: [LogicExpr & { kind: "ident" }, number][] = [];
   const records: LogicRecordDecl[] = [];
   const unions: LogicUnionDecl[] = [];
   const imports: LogicImportDecl[] = [];
@@ -433,7 +439,12 @@ function analyzeSingleModule(
     const id = symbols.length;
     symbols.push({ id, name, kind, mutable, type, scopeId: currentScopeId, span: spanOf(node) });
     scopes[currentScopeId].symbols.push(id);
-    if (tsSym) tsSymbolToLogicSymbol.set(tsSym.id, id);
+    if (tsSym) {
+      tsSymbolToLogicSymbol.set(tsSym.id, id);
+      const early = forwardUse(checker, node, tsSym);
+      if (early.forward) forwardSymbols.push(id);
+      if (early.hoisted) hoistedSymbols.push(id);
+    }
     return id;
   }
 
@@ -3341,6 +3352,8 @@ function analyzeSingleModule(
         type,
         span: spanOf(expr),
       };
+      // KILN-33: имя объявлено ниже — номер символа появится позже.
+      if (symId === undefined && tsSym && ident.kind === "ident") pendingIdents.push([ident, tsSym.id]);
       return tsSym && maybeSymbols().has(tsSym.id) ? maybeUse(expr, ident, unwrapNullable(type)) : ident;
     }
 
@@ -4915,6 +4928,7 @@ function analyzeSingleModule(
           const local = el.name.text;
           const isTypeOnly = Boolean(clause.phaseModifier === ast.SyntaxKind.TypeKeyword || el.isTypeOnly);
           const tsSym = checker.getSymbolAtLocation(el.name);
+          if (input.typesOnly && !isTypeOnly && (!tsSym || unalias(tsSym).flags & SymbolFlags.Value)) continue;
           if (!isKiln && tsSym) {
             const targetSym = unalias(tsSym);
             const targetDecl = targetSym.declarations[0]?.resolve();
@@ -4944,6 +4958,7 @@ function analyzeSingleModule(
         report("KLOG0011", spec, `Importing external npm package ${specifier} is not supported in the Kiln logic profile.`);
         continue;
       }
+      if (input.typesOnly && !names.length) continue;
       imports.push({
         specifier,
         resolvedFile: isKiln ? null : (resolved ? fileNameForPath(resolved.resolvedFileName) : null),
@@ -4989,14 +5004,14 @@ function analyzeSingleModule(
           if (stmt.typeParameters?.length) rec.typeParams = lowerTypeParams(stmt.typeParameters);
         }
       }
-    } else if (ast.isFunctionDeclaration(stmt) && stmt.name) {
+    } else if (ast.isFunctionDeclaration(stmt) && stmt.name && !input.typesOnly) {
       const tsSym = checker.getSymbolAtLocation(stmt.name);
       declareSymbol(stmt.name.text, "function", false, { kind: "unknown" }, stmt, tsSym);
     }
   }
 
   // Pass 2: Top-level declarations (functions, vars, forbidden statements)
-  for (const stmt of source.statements) {
+  for (const stmt of input.typesOnly ? [] : source.statements) {
     if (ast.isImportDeclaration(stmt) || ast.isTypeAliasDeclaration(stmt) || ast.isInterfaceDeclaration(stmt)) {
       continue;
     }
@@ -5014,7 +5029,12 @@ function analyzeSingleModule(
     const foreignIds = new Set(foreignUnions.flatMap(u => u.variants.map(v => v.recordId)));
     const types = [...typeOrigins].map(([name, origin]) => ({ name, file: origin }));
     const foreign = { records: [...recordById.values()].filter(r => foreignIds.has(r.id)), unions: foreignUnions, types };
+    for (const [ident, tsId] of pendingIdents) {
+      const id = tsSymbolToLogicSymbol.get(tsId);
+      if (id !== undefined && forwardSymbols.includes(id)) ident.symbolId = id;
+    }
     return { file, imports, exports, records, unions, ...(foreignUnions.length || types.length ? { foreign } : {}), vars, functions, scopes, symbols, lineStarts,
+      ...(forwardSymbols.length ? { forward: forwardSymbols } : {}), ...(hoistedSymbols.length ? { hoisted: hoistedSymbols } : {}),
       ...(sourceEdits.length ? { sourceEdits } : {}) };
   }
 }

@@ -18,6 +18,11 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -32,13 +37,52 @@ import androidx.compose.ui.platform.LocalWindowInfo
 
 fun Modifier.kilnFocusGroup(): Modifier = focusRestorer().focusGroup()
 
+/** A spatial group finds the next target by where targets are; other groups go by their order. */
+internal fun Modifier.kilnFocusPlace(host: KilnUiFocus, id: String): Modifier {
+    val zone = host.targets[id]?.zone
+    if (host.controller.groups[zone]?.kind != FocusKind.Spatial) return this
+    return onGloballyPositioned { coordinates ->
+        val center = coordinates.boundsInRoot().center
+        host.change(id) { it.copy(centerX = center.x.toDouble(), centerY = center.y.toDouble()) }
+    }
+}
+
+/** What a single-line editor needs itself: the caret, typing a space and submitting. */
+private val editorKeys = setOf(Key.DirectionLeft, Key.DirectionRight, Key.Enter, Key.NumPadEnter, Key.Spacebar, Key.DirectionCenter)
+
+/**
+ * A text field: it takes focus by itself, so it only tells the controller about it. [id] is its target
+ * in a group, or null for a field outside every group.
+ */
+@Composable
+internal fun Modifier.kilnFocusEditor(focus: KilnFocus, id: String?): Modifier {
+    val requester = remember { FocusRequester() }
+    var focused by remember { mutableStateOf(false) }
+    DisposableEffect(focus) { onDispose { if (focused) focus.editing = false } }
+    if (id != null) {
+        DisposableEffect(focus, id) {
+            val unmount = focus.mount(id) { runCatching { requester.requestFocus() } }
+            onDispose(unmount)
+        }
+    }
+    return onFocusChanged { state ->
+        if (state.isFocused != focused) {
+            focused = state.isFocused
+            focus.editing = focused
+        }
+        if (id != null) {
+            if (state.isFocused) focus.confirm(id) else if (focus.focus == id) focus.confirm(null)
+        }
+    }.focusRequester(requester)
+}
+
 fun Modifier.kilnFocusKeys(
     focus: KilnFocus,
     back: () -> Boolean = { focus.back() },
     ownsKey: (KeyEvent) -> Boolean = { false },
     longOk: (String) -> Boolean = { false },
 ): Modifier = onPreviewKeyEvent { event ->
-    if (ownsKey(event)) return@onPreviewKeyEvent false
+    if (ownsKey(event) || focus.editing && event.key in editorKeys) return@onPreviewKeyEvent false
     val down = event.type == KeyEventType.KeyDown
     val repeat = event.nativeKeyEvent.repeatCount > 0
     val direction = when (event.key) {

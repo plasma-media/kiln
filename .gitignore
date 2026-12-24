@@ -27,3 +27,5 @@ conformance/.plasma-row-generated/
 fixtures/web-app/.plasma-row-generated/
 conformance/.behaviour-generated/
 fixtures/web-app/.behaviour-generated/
+conformance/.remote-generated/
+fixtures/web-app/.remote-generated/

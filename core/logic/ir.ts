@@ -37,6 +37,8 @@ export type LogicDiagnosticCode =
   | "KLOG0024"
   | "KLOG0025"
   | "KLOG0026"
+  | "KLOG0027"
+  | "KLOG0028"
   | "KFR0006";
 
 export interface LogicDiagnostic {
@@ -251,7 +253,11 @@ export type LogicStmt =
       type: LogicType;
       init: LogicExpr;
       span: Span;
+      /** KILN-33: объявлено выше как `declare`, здесь только присваивание. */
+      assign?: true;
     }
+  /** KILN-33: имя, которое используют раньше, чем объявляют (добавляет эмиттер нативной цели). */
+  | { kind: "declare"; name: string; symbolId: number; type: LogicType; span: Span; once?: true }
   /** `once` — оператор установки компонента или хука выполняется один раз на экземпляр, как в Solid. */
   | { kind: "expr"; expr: LogicExpr; span: Span; once?: true }
   | { kind: "return"; value?: LogicExpr; span: Span }
@@ -453,6 +459,9 @@ export interface LogicModule {
   functions: LogicFunctionDecl[];
   scopes: LogicScope[];
   symbols: LogicSymbol[];
+  /** Символы, которые используют раньше объявления, и функции, которые JS поднимает в начало блока. */
+  forward?: number[];
+  hoisted?: number[];
   /** Line start offsets (UTF-16) of original source for source map generation */
   lineStarts: number[];
   /** Правки исходника компонент-лесс `.tsx`, который веб копирует как есть. */

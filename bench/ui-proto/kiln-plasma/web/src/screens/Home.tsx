@@ -102,7 +102,7 @@ export function Home(props: HomeProps) {
   const [lastBackdrop, setLastBackdrop] = createSignal("");
 
   const query = useQuery<FixtureData>({
-    queryKey: ["fixture", baseUrl()],
+    queryKey: ["fixture", untrack(() => baseUrl())],
     queryFn: async () => await loadFixture(baseUrl()),
     staleTime: 3600000,
     retry: 1,

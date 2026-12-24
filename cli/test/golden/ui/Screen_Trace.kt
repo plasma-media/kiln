@@ -55,7 +55,7 @@ internal fun Ui_Trace(label: () -> String? = { null }, record: (String, Double) 
     val __kiln_prop_record = remember(__kiln_state_record) { { __kiln_state_record.value } }
     val __kiln_owner_1 = kilnUiOwner()
     val __kiln_prev_2 = __kiln_owner_1.enter()
-    val log: (String, Double) -> Unit = remember { kilnUi_untrack { __kiln_prop_record() } }
+    val log: (String, Double) -> Unit = remember { kilnUi_untrack { kilnUi_untrack({  __kiln_prop_record() }) } }
     val __kiln_destr_1: Pair<() -> Double, (Any?) -> Unit> = kilnUi_createSignal(0.0)
     val value: () -> Double = __kiln_destr_1.first
     val setValue: (Any?) -> Unit = __kiln_destr_1.second
@@ -173,8 +173,8 @@ internal fun Ui_TraceBranch(record: (String, Double) -> Unit, value: () -> Doubl
     val __kiln_prop_value = remember(__kiln_state_value) { { __kiln_state_value.value() } }
     val __kiln_owner_17 = kilnUiOwner()
     val __kiln_prev_18 = __kiln_owner_17.enter()
-    val log: (String, Double) -> Unit = remember { kilnUi_untrack { __kiln_prop_record() } }
-    val value: Double = remember { kilnUi_untrack { __kiln_prop_value() } }
+    val log: (String, Double) -> Unit = remember { kilnUi_untrack { kilnUi_untrack({  __kiln_prop_record() }) } }
+    val value: Double = remember { kilnUi_untrack { kilnUi_untrack({  __kiln_prop_value() }) } }
     kilnUi_onCleanup({  log("branch", value) })
     __kiln_owner_17.leave(__kiln_prev_18)
     BasicText(text = kilnCollapseWhitespace(kilnTextValue(__kiln_prop_value()), preLine = false, uppercase = false), modifier = modifier.kilnWholeWords(), style = kilnMergeTextStyle(__kiln_text_2, declared = 0))
@@ -185,7 +185,7 @@ internal fun Ui_TraceRow(keyValue: () -> Double, record: (String, Double) -> Uni
     val __kiln_prop_keyValue = remember(__kiln_state_keyValue) { { __kiln_state_keyValue.value() } }
     val __kiln_state_record = rememberUpdatedState(record)
     val __kiln_prop_record = remember(__kiln_state_record) { { __kiln_state_record.value } }
-    val log: (String, Double) -> Unit = remember { kilnUi_untrack { __kiln_prop_record() } }
+    val log: (String, Double) -> Unit = remember { kilnUi_untrack { kilnUi_untrack({  __kiln_prop_record() }) } }
     val __kiln_destr_5: Pair<() -> Double, (Any?) -> Unit> = kilnUi_createSignal(0.0)
     val clicks: () -> Double = __kiln_destr_5.first
     val setClicks: (Any?) -> Unit = __kiln_destr_5.second

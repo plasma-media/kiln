@@ -1586,3 +1586,19 @@ fun kilnJsonEncodePrimitive(v: Any?): String = when (v) {
     is Double -> if (v.isFinite()) kilnFormatNumber(v) else "null"
     else -> kilnJsonQuoteString(kilnToString(v))
 }
+
+/** A name which code uses before the line that gives it a value: JavaScript allows that in a function. */
+class KilnLater<T> {
+    private var value: Any? = Unset
+    private object Unset
+
+    @Suppress("UNCHECKED_CAST")
+    operator fun getValue(owner: Any?, property: kotlin.reflect.KProperty<*>): T {
+        check(value !== Unset) { "${property.name} is used before it is initialized" }
+        return value as T
+    }
+
+    operator fun setValue(owner: Any?, property: kotlin.reflect.KProperty<*>, next: T) {
+        value = next
+    }
+}

@@ -7,7 +7,8 @@ import { effect as _$effect } from "@solidjs/web";
 import { setAttribute as _$setAttribute } from "@solidjs/web";
 var _tmpl$ = /* @__PURE__ */ _$template(`<span data-kiln-ui>`);
 var _tmpl$2 = /* @__PURE__ */ _$template(`<div data-kiln-ui><img data-kiln-ui>`);
-import { Button as __kilnButton, Input as __kilnInput, Scroll as __kilnScroll, FocusGroup as __kilnFocusGroup, For as __kilnFor } from "../../ui-primitives.tsx";
+import { Button as __kilnButton, Input as __kilnInput, Scroll as __kilnScroll, For as __kilnFor } from "../../ui-primitives.tsx";
+import { FocusGroup as __kilnFocusGroup } from "../../ui-focus.tsx";
 import { Show as __kilnShow, Switch as __kilnSwitch, Match as __kilnMatch } from "solid-js";
 const styles = {
 	"layer": "kiln_c_0736c326cb407a8cf9da9e1e",

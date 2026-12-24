@@ -1892,7 +1892,19 @@ export function emitKotlinModule(
           pushLine(`${indent}}`);
         }
         break;
+      case "declare": {
+        const ty = emitType(stmt.type);
+        if (stmt.type.kind === "nullable") refSymbols.add(stmt.symbolId);
+        pushLine(`${indent}var ${ktIdent(stmt.name)}: ${ty} by ${stmt.once ? `remember<KilnLater<${ty}>> { KilnLater() }` : `KilnLater<${ty}>()`}`, stmt.span);
+        break;
+      }
       case "varDecl": {
+        if (stmt.assign) {
+          const assigned = coerce(stmt.init, stmt.type, emitExpr(stmt.init, { ...ctx, directAwait: false }), ctx);
+          pushLine(stmt.once ? `${indent}remember { ${ktIdent(stmt.name)} = kilnUi_untrack { ${assigned} }; Unit }`
+            : `${indent}${ktIdent(stmt.name)} = ${assigned}`, stmt.span);
+          break;
+        }
         const kw = stmt.mutable ? "var" : "val";
         const ty = emitType(stmt.type);
         const init = coerce(stmt.init, stmt.type, emitExpr(stmt.init, { ...ctx, directAwait: false }), ctx);

@@ -60,13 +60,13 @@ export function kiln(options: KilnOptions): Plugin {
     server?.ws.send({ type: "error", err: { message: error.message, stack: "", plugin: "kiln" } });
   }
 
-  function rebuild() {
+  function rebuild(reload = true) {
     try {
       build();
       failure = undefined;
       if (server) {
         server.environments.client.moduleGraph.invalidateAll();
-        server.ws.send({ type: "full-reload" });
+        if (reload) server.ws.send({ type: "full-reload" });
       }
     } catch (error) {
       failure = error as Error;
@@ -103,7 +103,8 @@ export function kiln(options: KilnOptions): Plugin {
     },
     buildStart() {
       if (vite.command === "build") build();
-      else rebuild();
+      // No client yet: Vite would keep the full-reload for the first one, which then reloads itself while loading.
+      else rebuild(false);
     },
     resolveId(id) {
       // Return a physical .tsx id so the Solid transform and Vite maps see it.

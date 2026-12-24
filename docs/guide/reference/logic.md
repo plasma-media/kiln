@@ -45,6 +45,8 @@ Write `"Items: " + String(count)`.
 - Time: `now()`, `monotonicNow()`, `delay(ms)` (`KilnClock` can be replaced in tests). Errors: `errorMessage(e)`.
 - JSON: `jsonDecode<T>(text)` validates the shape, `jsonEncode<T>(value)`.
 - Case mapping ignores the system locale.
+- Inside a function you may name what is declared below, as in JavaScript. A call which reads a `const` before its line is `KLOG0028`.
+- A file may hold types and code. Named only with `import type`, it gives its types; its code is not built.
 
 ## Errors
 
@@ -77,4 +79,6 @@ Write `"Items: " + String(count)`.
 | `KLOG0024` | Function {name} returns JSX but has a lowercase name: it is not a component. Make it a component — use an uppercase first letter. | name the component with a capital letter |
 | `KLOG0025` | Property {name} takes markup, and a component receives markup only as children. Pass it as children, or choose it at the call site with Show or Switch. | pass markup as `children` |
 | `KLOG0026` | {what} can not be called {place} | call hooks at the top of the component body; see state |
+| `KLOG0027` | {what} is read once here: {place} runs its body one time, so the value never updates (Solid warns STRICT_READ_UNTRACKED). Hint: read it in markup, wrap it in createMemo(() => …) or a function; for a deliberate one-time value write untrack(() => …). | read in markup or `createMemo`; `untrack` for a one-time value; see state |
+| `KLOG0028` | {call} runs before {name} is initialized: JavaScript throws ReferenceError here. Hint: move this line below the declaration of {name}. | call the function below the declarations it uses |
 <!-- /gen -->

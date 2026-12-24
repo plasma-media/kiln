@@ -21,6 +21,8 @@ export function createDomFocus(
   const document = root.ownerDocument;
   const elements = new Map<string, HTMLElement>();
   const ids = new Map<HTMLElement, string>();
+  // The screen's own remote stands down inside: this application drives the focus itself.
+  root.setAttribute("data-kiln-focus-host", "");
   const events = new AbortController();
   const listeners = { signal: events.signal };
   let pointer: { id: number; x: number; y: number; source: "pointer" | "touch" } | null = null;
@@ -168,6 +170,7 @@ export function createDomFocus(
       };
     },
     dispose() {
+      root.removeAttribute("data-kiln-focus-host");
       events.abort();
       cancel();
     },

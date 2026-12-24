@@ -1,9 +1,15 @@
 # Focus and remote control
 
-## Android and web work differently
+## What a generated screen does
 
-- **Android:** every generated screen has a focus host. Arrows, OK and Back work. A `button` or `input` with an `id` listed in a `FocusGroup` follows the group rules; other controls use the standard Compose focus search.
-- **Web (`dom`):** elements render with native focus (Tab, pointer). **Arrow keys between groups work only if the host app creates a focus controller** (`createDomFocus` from the web runtime with the same groups and targets). Generated screens do not create it. Treat D-pad behaviour on web, Tizen and webOS as host work, not done by the compiler.
+Android and web (`dom`) both drive the remote by themselves: the application writes no focus code.
+
+- Arrows move between the controls listed in `FocusGroup` `targets`; OK activates; `initialFocus` takes focus when the screen opens.
+- A `<dialog>` keeps the focus inside, takes its own `initialFocus` and gives the focus back to the control which opened it.
+- A `button` or `input` with an `id` in a group follows the group rules. In a text field left, right and Enter edit the text; up and down leave the field.
+- Back runs `useBackHandler` handlers, with or without the [router](routes.md). A Back nobody takes goes to the browser or the system; an open dialog keeps the focus.
+
+Web details: Tab, the mouse and native scrolling of a page without a `FocusGroup` are unchanged; `textarea` and `select` keep all their arrows. Back is `Escape`, `GoBack`, `BrowserBack` and the Tizen and webOS back keys. An application which calls `createDomFocus` itself keeps its own handling inside its root. On Android, controls outside every group use the standard Compose focus search; on web the arrows reach only controls listed in groups.
 
 ## FocusGroup
 
@@ -70,7 +76,7 @@ Style `:focus-visible`: it appears for remote and keyboard, not for touch. Keep 
 
 ## Back
 
-`useBackHandler(() => boolean)` ([routes](routes.md)): return `true` when you handled it (closed a dialog). Order: system input, top layer, screen handlers, history.
+`useBackHandler(() => boolean, depth?)`: return `true` when you handled it (closed a dialog); Back never closes a dialog by itself. With the [router](routes.md) the order is: system input, top layer, screen handlers, history. Without it: handlers of greater `depth` first, among equal depth the last registered first.
 
 ## Practice
 
@@ -97,7 +103,7 @@ export function Example(props: { ids: string[] }) {
 
 ## Status
 
-Focus scenarios are tested on Robolectric and headless Chromium. Hardware: Google TV, 4K HDR for Android runs; web on a physical TV is not verified.
+Focus scenarios, and the screens of a form with a dialog and of rows of cards, are tested on Robolectric and headless Chromium. Hardware: Google TV, 4K HDR for Android runs; web on a physical TV is not verified.
 
 ## Errors
 

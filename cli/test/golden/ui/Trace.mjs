@@ -3,7 +3,8 @@ import { insert as _$insert } from "@solidjs/web";
 import { createComponent as _$createComponent } from "@solidjs/web";
 import { mergeProps as _$mergeProps } from "@solidjs/web";
 var _tmpl$ = /* @__PURE__ */ _$template(`<span data-kiln-ui>`);
-import { Button as __kilnButton, FocusGroup as __kilnFocusGroup, For as __kilnFor } from "../../ui-primitives.tsx";
+import { Button as __kilnButton, For as __kilnFor } from "../../ui-primitives.tsx";
+import { FocusGroup as __kilnFocusGroup } from "../../ui-focus.tsx";
 import { Show as __kilnShow } from "solid-js";
 import { createEffect, createMemo, createSignal, flush, merge, omit, onCleanup, untrack } from "solid-js";
 import { pending } from "../../logic/model/pending.mjs";
@@ -15,7 +16,7 @@ const styles = { "row": "kiln_c_4c8b92c3ea8c6376d3c3ff94" };
 export function Trace(props            ) {
 	const merged = merge({ label: "" }, props);
 	const branchProps = omit(merged, "label");
-	const log = props.record;
+	const log = untrack(() => props.record);
 	const [value, setValue] = createSignal        (0);
 	const [effect, setEffect] = createSignal        (0);
 	const [branch, setBranch] = createSignal        (0);
@@ -128,8 +129,8 @@ export function TraceBranch(props
 
 
  ) {
-	const log = props.record;
-	const value = props.value;
+	const log = untrack(() => props.record);
+	const value = untrack(() => props.value);
 	onCleanup(() => log("branch", value));
 	var _el$ = _tmpl$();
 	_$insert(_el$, () => {
@@ -141,7 +142,7 @@ function TraceRow(props
 
 
  ) {
-	const log = props.record;
+	const log = untrack(() => props.record);
 	const [clicks, setClicks] = createSignal        (0);
 	return _$createComponent(__kilnButton, {
 		get id() {

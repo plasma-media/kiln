@@ -101,9 +101,9 @@ test("KILN-08a-R1 regressions: F2 conditional onCleanup, F4 multiline span, F5 n
 
   // F2: conditional onCleanup in component body wraps setup with kilnUiOwner().withActive.
   writeFileSync(source, [
-    'import { onCleanup } from "@plasma-media/kiln";',
+    'import { onCleanup, untrack } from "@plasma-media/kiln";',
     'export function Home(props: { active: boolean }) {',
-    '  if (props.active) { onCleanup(() => {}); }',
+    '  if (untrack(() => props.active)) { onCleanup(() => {}); }',
     '  return <div />;',
     '}',
   ].join("\n"));
@@ -180,7 +180,7 @@ test("UI golden Kotlin and Oxc/Solid JavaScript compile from the same fixture", 
     const paths = manifest!.outputs.filter(file => target === "compose"
       ? file.startsWith("compose/m_screens/") && file.endsWith(".kt")
       : file.startsWith("dom/") && file.endsWith(".tsx"));
-    assert.equal(paths.length, target === "compose" ? 4 : 5);
+    assert.equal(paths.length, target === "compose" ? 4 : 6);
     for (const path of paths) {
       const source = readFileSync(join(out, path), "utf8");
       const file = path.split("/").at(-1)!;

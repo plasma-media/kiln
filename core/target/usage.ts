@@ -103,7 +103,7 @@ function walkStmt(stmt: LogicStmt, visit: (expr: LogicExpr) => void): void {
       stmt.finallyBlock?.forEach(statement => walkStmt(statement, visit));
       break;
     case "throw": walkExpr(stmt.value, visit); break;
-    case "break": case "continue": break;
+    case "break": case "continue": case "declare": break;
     default: assertNever(stmt);
   }
 }

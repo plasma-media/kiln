@@ -39,6 +39,15 @@ for (const fixture of FIXTURES) {
   if (count === 0) throw new Error(`${fixture}: нет Kotlin в выводе`);
 }
 
+// KILN-33: имена раньше объявления и код под `import type`.
+temporary(directory => {
+  cpSync(join(root, "fixtures/basic/node_modules"), join(directory, "node_modules"), { recursive: true });
+  cpSync(join(root, "fixtures/kiln33"), directory, { recursive: true });
+  writeFileSync(join(directory, "kiln.config.json"), JSON.stringify({ sourceRoot: "src" }));
+  writeFileSync(join(directory, "tsconfig.json"), JSON.stringify({ extends: "@plasma-media/kiln/tsconfig", include: ["src"] }));
+  compile("kiln33", join(directory, "kiln.config.json"), join(directory, "out"));
+});
+
 // Screens which a model wrote from the documents alone (KILN-28): sources without a package.
 for (const name of readdirSync(join(root, "fixtures/eval28"))) {
   temporary(directory => {

@@ -14,14 +14,14 @@ import { setAttribute as _$setAttribute } from "@solidjs/web";
 import { delegateEvents as _$delegateEvents } from "@solidjs/web";
 var _tmpl$ = /* @__PURE__ */ _$template(`<button>`);
 var _tmpl$2 = /* @__PURE__ */ _$template(`<input>`);
-var _tmpl$3 = /* @__PURE__ */ _$template(`<div>`);
-var _tmpl$4 = /* @__PURE__ */ _$template(`<div data-kiln-ui=virtual-list style=position:relative;display:flex;overflow-anchor:none>`);
-var _tmpl$5 = /* @__PURE__ */ _$template(`<div data-kiln-spacer=before>`);
-var _tmpl$6 = /* @__PURE__ */ _$template(`<div data-kiln-spacer=after>`);
+var _tmpl$3 = /* @__PURE__ */ _$template(`<div data-kiln-ui=virtual-list style=position:relative;display:flex;overflow-anchor:none>`);
+var _tmpl$4 = /* @__PURE__ */ _$template(`<div data-kiln-spacer=before>`);
+var _tmpl$5 = /* @__PURE__ */ _$template(`<div data-kiln-spacer=after>`);
+var _tmpl$6 = /* @__PURE__ */ _$template(`<div>`);
 import "./ui-defaults.css";
 import { Errored as SolidErrored, For as SolidFor, Show, createEffect, createMemo, createSignal, omit, onCleanup, untrack } from "solid-js";
 import { Dynamic } from "@solidjs/web";
-import { VirtualListEngine, createKilnInfiniteQuerySubscription, createKilnQuerySubscription, getDomNestedFocus, getKilnActiveRouter, installKilnScroll, kilnInstantly, recordDomNestedFocus, registerDomVirtualList } from "@plasma-media/kiln-runtime-web";
+import { VirtualListEngine, createKilnInfiniteQuerySubscription, createKilnQuerySubscription, getDomNestedFocus, getKilnActiveRouter, installKilnScroll, kilnInstantly, recordDomNestedFocus, registerDomVirtualList, registerKilnBackHandler } from "@plasma-media/kiln-runtime-web";
 export function Button(props) {
 	const active = new Set();
 	onCleanup(() => {
@@ -109,22 +109,6 @@ export function Scroll(props) {
 			"overflow-y": horizontal ? "hidden" : "auto"
 		}
 	}));
-}
-export function FocusGroup(props) {
-	var _el$3 = _tmpl$3();
-	_$spread(_el$3, [{
-		"data-kiln-ui": "focus",
-		role: "group",
-		get "data-kiln-focus-zone"() {
-			return props.id;
-		},
-		get "data-kiln-focus-kind"() {
-			return props.kind;
-		}
-	}, () => {
-		return omit(props, "kind", "targets", "left", "right", "up", "down", "entry", "initialFocus", "listId", "outerListId", "outerKey");
-	}], false);
-	return _el$3;
 }
 export function For(props) {
 	const each = createMemo(() => {
@@ -452,22 +436,22 @@ export function VirtualList(props) {
 		};
 	};
 	const slot = untrack(() => props.children);
-	var _el$4 = _tmpl$4();
-	_$setAttribute(_el$4, "data-kiln-scroll", horizontal ? "x" : "y");
-	_$setStyleProperty(_el$4, "overflow-x", horizontal ? "auto" : "hidden");
-	_$setStyleProperty(_el$4, "overflow-y", horizontal ? "hidden" : "auto");
-	_$setStyleProperty(_el$4, "flex-direction", horizontal ? "row" : "column");
+	var _el$3 = _tmpl$3();
+	_$setAttribute(_el$3, "data-kiln-scroll", horizontal ? "x" : "y");
+	_$setStyleProperty(_el$3, "overflow-x", horizontal ? "auto" : "hidden");
+	_$setStyleProperty(_el$3, "overflow-y", horizontal ? "hidden" : "auto");
+	_$setStyleProperty(_el$3, "flex-direction", horizontal ? "row" : "column");
 	_$ref(() => {
 		return mount;
-	}, _el$4);
-	_$insert(_el$4, (() => {
+	}, _el$3);
+	_$insert(_el$3, (() => {
 		var _c$ = _$memo(() => {
 			return !!(!snap().duplicateKey && snap().items.length > 0);
 		});
 		return () => {
 			return _c$() ? [
 				(() => {
-					var _el$5 = _tmpl$5();
+					var _el$4 = _tmpl$4();
 					_$effect(() => _$readShallow(horizontal ? {
 						"display": snap().beforeSpacer > 0 ? "block" : "none",
 						"min-width": snap().beforeSpacer + "px",
@@ -477,9 +461,9 @@ export function VirtualList(props) {
 						"min-height": snap().beforeSpacer + "px",
 						"flex-shrink": "0"
 					}), (_v$, _$p) => {
-						_$style(_el$5, _v$, _$p);
+						_$style(_el$4, _v$, _$p);
 					});
-					return _el$5;
+					return _el$4;
 				})(),
 				_$createComponent(SolidFor, {
 					get each() {
@@ -520,9 +504,9 @@ export function VirtualList(props) {
 								"left": "0px"
 							};
 						};
-						var _el$7 = _tmpl$3();
-						_el$7._$$focusin = () => engine.setFocusRetention(key);
-						_$setAttribute(_el$7, "data-kiln-item-key", key);
+						var _el$6 = _tmpl$6();
+						_el$6._$$focusin = () => engine.setFocusRetention(key);
+						_$setAttribute(_el$6, "data-kiln-item-key", key);
 						_$ref(() => {
 							return (node) => {
 								if (fixedItemSize !== undefined) return;
@@ -539,8 +523,8 @@ export function VirtualList(props) {
 									itemRo.observe(node);
 								}
 							};
-						}, _el$7);
-						_$insert(_el$7, () => {
+						}, _el$6);
+						_$insert(_el$6, () => {
 							return slot(item, index);
 						});
 						_$effect(() => {
@@ -550,15 +534,15 @@ export function VirtualList(props) {
 								a: _$readShallow(itemStyle())
 							};
 						}, ({ e, t, a }, _p$) => {
-							e !== _p$?.e && _$setAttribute(_el$7, "data-kiln-content-type", e);
-							t !== _p$?.t && _$setAttribute(_el$7, "data-kiln-retained", t);
-							_$style(_el$7, a, _p$?.a);
+							e !== _p$?.e && _$setAttribute(_el$6, "data-kiln-content-type", e);
+							t !== _p$?.t && _$setAttribute(_el$6, "data-kiln-retained", t);
+							_$style(_el$6, a, _p$?.a);
 						});
-						return _el$7;
+						return _el$6;
 					}
 				}),
 				(() => {
-					var _el$6 = _tmpl$6();
+					var _el$5 = _tmpl$5();
 					_$effect(() => _$readShallow(horizontal ? {
 						"display": snap().afterSpacer > 0 ? "block" : "none",
 						"min-width": snap().afterSpacer + "px",
@@ -568,9 +552,9 @@ export function VirtualList(props) {
 						"min-height": snap().afterSpacer + "px",
 						"flex-shrink": "0"
 					}), (_v$, _$p) => {
-						_$style(_el$6, _v$, _$p);
+						_$style(_el$5, _v$, _$p);
 					});
-					return _el$6;
+					return _el$5;
 				})()
 			] : props.fallback;
 		};
@@ -581,10 +565,10 @@ export function VirtualList(props) {
 			t: _$readShallow(props.class)
 		};
 	}, ({ e, t }, _p$) => {
-		e !== _p$?.e && _$setAttribute(_el$4, "id", e);
-		_$className(_el$4, t, _p$?.t);
+		e !== _p$?.e && _$setAttribute(_el$3, "id", e);
+		_$className(_el$3, t, _p$?.t);
 	});
-	return _el$4;
+	return _el$3;
 }
 export function useQuery(options) {
 	const readOptions = () => ({
@@ -657,8 +641,7 @@ export function useGoBack() {
 }
 export function useBackHandler(handler, depth = 0) {
 	const router = getKilnActiveRouter();
-	if (!router) return;
-	const dispose = router.useBackHandler(handler, depth);
+	const dispose = router ? router.useBackHandler(handler, depth) : registerKilnBackHandler(handler, depth);
 	if (typeof dispose === "function") onCleanup(dispose);
 }
 export function useRouteParams() {
