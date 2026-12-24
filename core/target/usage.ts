@@ -93,7 +93,7 @@ function walkStmt(stmt: LogicStmt, visit: (expr: LogicExpr) => void): void {
     case "for":
       if (stmt.init) walkStmt(stmt.init, visit);
       if (stmt.condition) walkExpr(stmt.condition, visit);
-      if (stmt.update) walkExpr(stmt.update, visit);
+      stmt.update?.forEach(item => walkExpr(item, visit));
       walkStmt(stmt.body, visit);
       break;
     case "forOf": walkExpr(stmt.iterable, visit); walkStmt(stmt.body, visit); break;

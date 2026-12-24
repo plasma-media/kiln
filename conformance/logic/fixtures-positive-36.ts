@@ -174,4 +174,28 @@ export async function run(): Promise<string> {
   done: for (let i = 0; i < 3; i += 1) {
     for (let i = 0; i < 3; i += 1) { if (i === 1) break done; o += String(i); }
   }`, "0000"),
+  scope("many", `for (let i = 0, j = 3; i < j; i += 1, j -= 1) o += String(i) + String(j);
+  for (const a = 1, b = 2; o.length < a + b + 4; ) o += "c";`, "0312ccc"),
+  scope("many_outer", `let i = 7;
+  const j = 100;
+  for (let i = 0, j = 3; i < j; i++, j--) o += String(i) + String(j);
+  for (let k = 0, j = k + 2; k < j; k += 1) o += String(k);
+  o += "|" + String(i) + "|" + String(j);`, "031201|7|100"),
+  scope("many_captured", `const out: (() => string)[] = [];
+  for (let i = 0, j = 10; i < 3; i += 1, j -= 1) out.push(() => String(i) + ":" + String(j));
+  for (let i = 0, j = 10; i < 6; i += 1) { out.push(() => String(i) + ":" + String(j)); i += 1; j += 5; }
+  for (let i = 0, j = 0; i < 4; i += 1) { out.push(() => String(j)); if (i < 2) { j += 2; continue; } i += 1; }
+  o = out.map(read => read()).join(" ");`, "0:10 1:9 2:8 1:15 3:20 5:25 2 4 4"),
+  scope("many_assigned", `let i = 9;
+  let j = 9;
+  for (i = 0, j = 3; i < j; i += 1, j -= 1) o += String(i) + String(j);
+  o += "|" + String(i) + String(j);
+  for (i = 0; i < 2; (i += 1, j += 1)) o += "x";
+  o += String(j);`, "0312|21xx3"),
+  scope("many_destructured", `const pair: [number, number] = [1, 4];
+  for (let [a, b] = pair; a < b; a += 1, b -= 1) o += String(a) + String(b);`, "1423"),
+  scope("statements", `let a = 1, b = 2;
+  const c = a + b, d = c * 2;
+  a += 10;
+  o += String(a) + String(b) + String(c) + String(d);`, "11236"),
 ];

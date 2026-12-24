@@ -297,9 +297,11 @@ export type LogicStmt =
   | { kind: "while"; condition: LogicExpr; body: LogicStmt; scopeId: number; label?: string; span: Span }
   | {
       kind: "for";
+      /** Several declarators or expressions are a transparent block. */
       init?: LogicStmt;
       condition?: LogicExpr;
-      update?: LogicExpr;
+      /** The expressions of `i += 1, j -= 1`, in order. */
+      update?: LogicExpr[];
       body: LogicStmt;
       scopeId: number;
       label?: string;

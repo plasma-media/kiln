@@ -2486,58 +2486,101 @@ function analyzeSingleModule(
     };
   }
 
+  /** Every declarator of a list, in order; a list of several is a block which opens no scope. */
+  function lowerDeclarations(list: ast.VariableDeclarationList, at: ast.Node): LogicStmt {
+    const isConst = Boolean(list.flags & ast.NodeFlags.Const);
+    const isLet = Boolean(list.flags & ast.NodeFlags.Let);
+    if (!isConst && !isLet) {
+      report("KLOG0014", list, "Construct var is not supported in the Kiln logic profile.");
+    }
+    const decls: LogicStmt[] = [];
+    for (const d of list.declarations) {
+      checkTypeNode(d.type);
+      if (!d.initializer) {
+        report("KLOG0014", d, "Construct uninitialized variable is not supported in the Kiln logic profile.");
+        continue;
+      }
+      const generic = isConst && ast.isIdentifier(d.name) && !d.type ? genericArrow(d.initializer) : undefined;
+      if (generic) {
+        decls.push(localFunction(d.name as ast.Identifier, generic, d));
+        continue;
+      }
+      const init = lowerExpr(d.initializer);
+      if (!ast.isIdentifier(d.name)) {
+        lowerBindingPattern(d.name, init, !isConst, decls);
+        continue;
+      }
+      const tsType = d.type ? checker.getTypeFromTypeNode(d.type) : checker.getTypeAtLocation(d.name);
+      let type = resolveType(tsType, d.type ?? d);
+      if (!d.type && init.type.kind === "array" && type.kind === "tuple") {
+        type = init.type;
+      }
+      if (!d.type && init.kind === "member" && init.narrowedRecordName) type = init.type;
+      const tsSym = checker.getSymbolAtLocation(d.name);
+      if (tsSym && maybeSymbols().has(tsSym.id)) type = nullableOf(type);
+      const symbolId = declareSymbol(d.name.text, isConst ? "const" : "let", !isConst, type, d, tsSym);
+      decls.push({
+        kind: "varDecl",
+        name: d.name.text,
+        symbolId,
+        mutable: !isConst,
+        type,
+        init,
+        span: spanOf(d),
+      });
+    }
+    if (decls.length === 1) return decls[0];
+    return { kind: "block", scopeId: currentScopeId, statements: decls, transparent: true, span: spanOf(at) };
+  }
+
+  /** The parts of `a, b, c`: only the header of a `for` takes a list of expressions. */
+  function commaParts(expr: ast.Expression): ast.Expression[] {
+    let inner = expr;
+    while (ast.isParenthesizedExpression(inner)) inner = inner.expression;
+    return ast.isBinaryExpression(inner) && inner.operatorToken.kind === ast.SyntaxKind.CommaToken
+      ? [...commaParts(inner.left), ...commaParts(inner.right)] : [expr];
+  }
+
+  /**
+   * A function written in the initializer or the update keeps the variable of its own iteration in JavaScript;
+   * the loop of Kotlin has one variable there, and the function would see its later values.
+   */
+  function checkLoopHeader(list: ast.VariableDeclarationList, incrementor: ast.Expression | undefined): void {
+    if (!(list.flags & ast.NodeFlags.Let)) return;
+    const own = new Set<number>();
+    const names = new Set<string>();
+    const collect = (name: ast.Node): void => {
+      if (ast.isIdentifier(name)) {
+        const symbol = checker.getSymbolAtLocation(name);
+        if (symbol) { own.add(symbol.id); names.add(name.text); }
+      } else name.forEachChild(collect);
+    };
+    for (const d of list.declarations) collect(d.name);
+    const reads = (node: ast.Node): boolean => {
+      if (ast.isIdentifier(node)) return names.has(node.text) && own.has(checker.getSymbolAtLocation(node)?.id ?? -1);
+      let found = false;
+      node.forEachChild(child => { if (!found) found = reads(child); });
+      return found;
+    };
+    const walk = (node: ast.Node): void => {
+      if ((ast.isArrowFunction(node) || ast.isFunctionExpression(node)) && reads(node)) {
+        report("KLOG0014", node, "Construct function in the header of a for which reads its let variable is not supported. " +
+          "Hint: create it in the body of the loop.");
+        return;
+      }
+      node.forEachChild(walk);
+    };
+    for (const d of list.declarations) if (d.initializer) walk(d.initializer);
+    if (incrementor) walk(incrementor);
+  }
+
   function lowerStmt(stmt: ast.Statement): LogicStmt | null {
     if (ast.isBlock(stmt)) {
       const { scopeId, statements } = lowerBlock(stmt, "block");
       return { kind: "block", scopeId, statements, span: spanOf(stmt) };
     }
 
-    if (ast.isVariableStatement(stmt)) {
-      const list = stmt.declarationList;
-      const isConst = Boolean(list.flags & ast.NodeFlags.Const);
-      const isLet = Boolean(list.flags & ast.NodeFlags.Let);
-      if (!isConst && !isLet) {
-        report("KLOG0014", list, "Construct var is not supported in the Kiln logic profile.");
-      }
-      const decls: LogicStmt[] = [];
-      for (const d of list.declarations) {
-        checkTypeNode(d.type);
-        if (!d.initializer) {
-          report("KLOG0014", d, "Construct uninitialized variable is not supported in the Kiln logic profile.");
-          continue;
-        }
-        const generic = isConst && ast.isIdentifier(d.name) && !d.type ? genericArrow(d.initializer) : undefined;
-        if (generic) {
-          decls.push(localFunction(d.name as ast.Identifier, generic, d));
-          continue;
-        }
-        const init = lowerExpr(d.initializer);
-        if (!ast.isIdentifier(d.name)) {
-          lowerBindingPattern(d.name, init, !isConst, decls);
-          continue;
-        }
-        const tsType = d.type ? checker.getTypeFromTypeNode(d.type) : checker.getTypeAtLocation(d.name);
-        let type = resolveType(tsType, d.type ?? d);
-        if (!d.type && init.type.kind === "array" && type.kind === "tuple") {
-          type = init.type;
-        }
-        if (!d.type && init.kind === "member" && init.narrowedRecordName) type = init.type;
-        const tsSym = checker.getSymbolAtLocation(d.name);
-        if (tsSym && maybeSymbols().has(tsSym.id)) type = nullableOf(type);
-        const symbolId = declareSymbol(d.name.text, isConst ? "const" : "let", !isConst, type, d, tsSym);
-        decls.push({
-          kind: "varDecl",
-          name: d.name.text,
-          symbolId,
-          mutable: !isConst,
-          type,
-          init,
-          span: spanOf(d),
-        });
-      }
-      if (decls.length === 1) return decls[0];
-      return { kind: "block", scopeId: currentScopeId, statements: decls, transparent: true, span: spanOf(stmt) };
-    }
+    if (ast.isVariableStatement(stmt)) return lowerDeclarations(stmt.declarationList, stmt);
 
     if (ast.isExpressionStatement(stmt)) {
       const lowered = lowerExpr(stmt.expression);
@@ -2745,29 +2788,17 @@ function analyzeSingleModule(
       let init: LogicStmt | undefined;
       if (stmt.initializer) {
         if (ast.isVariableDeclarationList(stmt.initializer)) {
-          const isConst = Boolean(stmt.initializer.flags & ast.NodeFlags.Const);
-          const isLet = Boolean(stmt.initializer.flags & ast.NodeFlags.Let);
-          if (!isConst && !isLet) {
-            report("KLOG0014", stmt.initializer, "Construct var is not supported in the Kiln logic profile.");
-          }
-          const d = stmt.initializer.declarations[0];
-          if (d && ast.isIdentifier(d.name) && d.initializer) {
-            checkTypeNode(d.type);
-            const tsType = d.type ? checker.getTypeFromTypeNode(d.type) : checker.getTypeAtLocation(d.name);
-            let type = resolveType(tsType, d);
-            const initExpr = lowerExpr(d.initializer);
-            const tsSym = checker.getSymbolAtLocation(d.name);
-            if (tsSym && maybeSymbols().has(tsSym.id)) type = nullableOf(type);
-            const symbolId = declareSymbol(d.name.text, isConst ? "const" : "let", !isConst, type, d, tsSym);
-            init = { kind: "varDecl", name: d.name.text, symbolId, mutable: !isConst, type, init: initExpr, span: spanOf(d) };
-          }
+          checkLoopHeader(stmt.initializer, stmt.incrementor);
+          init = lowerDeclarations(stmt.initializer, stmt.initializer);
         } else {
-          init = { kind: "expr", expr: lowerExpr(stmt.initializer), span: spanOf(stmt.initializer) };
+          const statements = commaParts(stmt.initializer).map((part): LogicStmt => ({ kind: "expr", expr: lowerExpr(part), span: spanOf(part) }));
+          init = statements.length === 1 ? statements[0]
+            : { kind: "block", scopeId, statements, transparent: true, span: spanOf(stmt.initializer) };
         }
       }
       const condition = stmt.condition ? lowerExpr(stmt.condition) : undefined;
       if (condition && stmt.condition) checkBooleanCondition(condition, stmt.condition, "for");
-      const update = stmt.incrementor ? lowerExpr(stmt.incrementor) : undefined;
+      const update = stmt.incrementor ? commaParts(stmt.incrementor).map(lowerExpr) : undefined;
       const body = lowerStmt(stmt.statement) ?? { kind: "block", scopeId, statements: [], span: spanOf(stmt.statement) };
       popScope();
       return {
@@ -3716,7 +3747,8 @@ function analyzeSingleModule(
       };
       const op = binOps[opKind];
       if (!op) {
-        report("KLOG0014", expr.operatorToken, `Construct operator ${expr.operatorToken.getText(source)} is not supported in the Kiln logic profile.`);
+        const hint = opKind === ast.SyntaxKind.CommaToken ? " Hint: write each expression as its own statement; only the header of a for takes a list." : "";
+        report("KLOG0014", expr.operatorToken, `Construct operator ${expr.operatorToken.getText(source)} is not supported in the Kiln logic profile.${hint}`);
         return lowerExpr(expr.left);
       }
 
@@ -5000,7 +5032,7 @@ function analyzeSingleModule(
         case "for":
           if (s.init) walkStmt(s.init);
           if (s.condition) walkExpr(s.condition);
-          if (s.update) walkExpr(s.update);
+          s.update?.forEach(walkExpr);
           walkStmt(s.body);
           break;
         case "forOf":

@@ -719,7 +719,7 @@ export function emitKotlinModule(
         case "for":
           if (s.init) walkStmt(s.init);
           if (s.condition) walkExpr(s.condition, false);
-          if (s.update) walkExpr(s.update, false);
+          s.update?.forEach(item => walkExpr(item, false));
           walkStmt(s.body);
           break;
         case "forOf":
@@ -2161,7 +2161,9 @@ export function emitKotlinModule(
         const id = ++tempCounter;
         // JS gives `let` of a `for` a scope of its own; Kotlin needs a block when the name is taken around it.
         const outer = indent;
-        const block = stmt.init?.kind === "varDecl" && nameTaken(stmt.init.symbolId);
+        const inits = !stmt.init ? [] : stmt.init.kind === "block" ? stmt.init.statements : [stmt.init];
+        const declared = inits.flatMap(item => item.kind === "varDecl" ? [item] : []);
+        const block = declared.some(d => nameTaken(d.symbolId));
         if (block) {
           pushLine(`${outer}run {`, stmt.span);
           indent = `${outer}    `;
@@ -2173,8 +2175,8 @@ export function emitKotlinModule(
         const lbl = loop ? `${loop}@ ` : "";
         pushLine(`${indent}${lbl}while (true) {`, stmt.span);
         if (stmt.update) {
-          statementWrites.add(stmt.update);
-          pushLine(`${indent}    if (!${firstFlag}) { ${emitExpr(stmt.update, { ...ctx, directAwait: false })} }`);
+          for (const item of stmt.update) statementWrites.add(item);
+          pushLine(`${indent}    if (!${firstFlag}) { ${stmt.update.map(item => emitExpr(item, { ...ctx, directAwait: false })).join("; ")} }`);
         }
         pushLine(`${indent}    ${firstFlag} = false`);
         if (stmt.condition) {
@@ -2182,19 +2184,20 @@ export function emitKotlinModule(
         }
         let bodyCtx = ctx;
         // The copy of the iteration goes back to the variable of the loop, however the body is left.
-        let copyBack: string | undefined;
-        if (stmt.init && stmt.init.kind === "varDecl" && capturedSymbols.has(stmt.init.symbolId)) {
+        const copyBack: string[] = [];
+        const renames = new Map(ctx.renames);
+        for (const d of declared.filter(item => capturedSymbols.has(item.symbolId))) {
           // Per-iteration closure binding matching JS `for (let i = ...)`
-          const iterVar = `__iter_${ktSafeSuffix(stmt.init.name)}_${id}`;
-          pushLine(`${indent}    var ${iterVar}: ${emitType(stmt.init.type)} = ${ktIdent(stmt.init.name)}`);
-          const nextRenames = new Map(ctx.renames);
-          nextRenames.set(stmt.init.symbolId, iterVar);
-          bodyCtx = { ...ctx, renames: nextRenames };
-          if (assigns(stmt.body, stmt.init.symbolId)) copyBack = `${ktIdent(stmt.init.name)} = ${iterVar}`;
+          const iterVar = `__iter_${ktSafeSuffix(d.name)}_${id}`;
+          pushLine(`${indent}    var ${iterVar}: ${emitType(d.type)} = ${ktIdent(d.name)}`);
+          renames.set(d.symbolId, iterVar);
+          bodyCtx = { ...ctx, renames };
+          if (assigns(stmt.body, d.symbolId)) copyBack.push(`${ktIdent(d.name)} = ${iterVar}`);
         }
-        if (copyBack) pushLine(`${indent}    try {`);
-        emitStmtBody(stmt.body, loopContext(bodyCtx, loop), indent + (copyBack ? "        " : "    "));
-        if (copyBack) pushLine(`${indent}    } finally { ${copyBack} }`);
+        const restore = copyBack.length > 0;
+        if (restore) pushLine(`${indent}    try {`);
+        emitStmtBody(stmt.body, loopContext(bodyCtx, loop), indent + (restore ? "        " : "    "));
+        if (restore) pushLine(`${indent}    } finally { ${copyBack.join("; ")} }`);
         pushLine(`${indent}}`);
         if (block) pushLine(`${outer}}`);
         break;

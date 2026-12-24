@@ -20,11 +20,13 @@ export function Frame() {
   let setup = "";
   for (let i = 0; i < 2; i += 1) setup += String(i);
   for (let i = 0; i < 3; i += 1) setup += String(i);
+  // Several names in the header, each a scope of its own.
+  for (let i = 0, j = 3; i < j; i += 1, j -= 1) setup += String(j);
   const later = async () => {
     const i = 9;
     let o = "";
     for (let i = 0; i < 2; i += 1) { await delay(0); o += String(i); }
-    for (let i = 0; i < 2; i += 1) o += String(i);
+    for (let i = 0, j = 5; i < 2; i += 1, j += 1) { await delay(0); o += String(j); }
     setLoops(value => value + " " + o + String(i));
   };
   return <div class={s.col}>
@@ -34,7 +36,9 @@ export function Frame() {
       let o = "";
       const i = 7;
       for (let i = 0; i < 2; i += 1) o += String(i);
-      for (let i = 0; i < 2; i += 1) o += String(i);
+      const reads: (() => number)[] = [];
+      for (let i = 0, j = 8; i < 2; i += 1, j -= 1) reads.push(() => j);
+      for (const read of reads) o += String(read());
       setLoops(o + String(i));
     }}><span>{row("press", "loop")}</span></button>
     <button id="later" class={s.line} onClick={later}><span>{row("press", "later")}</span></button>

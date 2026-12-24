@@ -804,15 +804,14 @@ export function emitJsModule(
         break;
       }
       case "for": {
-        const initStr = stmt.init
-          ? stmt.init.kind === "varDecl"
-            ? `${stmt.init.mutable ? "let" : "const"} ${stmt.init.name} = ${emitExpr(stmt.init.init)}`
-            : stmt.init.kind === "expr"
-              ? emitExpr(stmt.init.expr)
-              : ""
-          : "";
+        const inits = !stmt.init ? [] : stmt.init.kind === "block" ? stmt.init.statements : [stmt.init];
+        const declared = inits.flatMap(item => item.kind === "varDecl" ? [item] : []);
+        // One list, one keyword: the temporary of a destructuring is never assigned, so `let` fits it too.
+        const initStr = declared.length
+          ? `${declared.some(d => d.mutable) ? "let" : "const"} ${declared.map(d => `${d.name} = ${emitExpr(d.init)}`).join(", ")}`
+          : inits.flatMap(item => item.kind === "expr" ? [emitExpr(item.expr)] : []).join(", ");
         const condStr = stmt.condition ? emitExpr(stmt.condition) : "";
-        const updStr = stmt.update ? emitExpr(stmt.update) : "";
+        const updStr = stmt.update?.map(item => emitExpr(item)).join(", ") ?? "";
         const lbl = stmt.label ? `${stmt.label}: ` : "";
         pushLine(`${indent}${lbl}for (${initStr}; ${condStr}; ${updStr}) {`, stmt.span);
         emitStmtBody(stmt.body, indent + "  ");
