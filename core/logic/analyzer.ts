@@ -107,6 +107,8 @@ export interface LogicSourceInput {
   file: string; // relative path (POSIX)
   absoluteFile: string;
   source: ast.SourceFile;
+  /** KILN-33: на файл ссылаются только за типами — понижаются объявления типов, код не берётся. */
+  typesOnly?: true;
 }
 
 export interface LogicAnalysisResult {
@@ -4926,6 +4928,7 @@ function analyzeSingleModule(
           const local = el.name.text;
           const isTypeOnly = Boolean(clause.phaseModifier === ast.SyntaxKind.TypeKeyword || el.isTypeOnly);
           const tsSym = checker.getSymbolAtLocation(el.name);
+          if (input.typesOnly && !isTypeOnly && (!tsSym || unalias(tsSym).flags & SymbolFlags.Value)) continue;
           if (!isKiln && tsSym) {
             const targetSym = unalias(tsSym);
             const targetDecl = targetSym.declarations[0]?.resolve();
@@ -4955,6 +4958,7 @@ function analyzeSingleModule(
         report("KLOG0011", spec, `Importing external npm package ${specifier} is not supported in the Kiln logic profile.`);
         continue;
       }
+      if (input.typesOnly && !names.length) continue;
       imports.push({
         specifier,
         resolvedFile: isKiln ? null : (resolved ? fileNameForPath(resolved.resolvedFileName) : null),
@@ -5000,14 +5004,14 @@ function analyzeSingleModule(
           if (stmt.typeParameters?.length) rec.typeParams = lowerTypeParams(stmt.typeParameters);
         }
       }
-    } else if (ast.isFunctionDeclaration(stmt) && stmt.name) {
+    } else if (ast.isFunctionDeclaration(stmt) && stmt.name && !input.typesOnly) {
       const tsSym = checker.getSymbolAtLocation(stmt.name);
       declareSymbol(stmt.name.text, "function", false, { kind: "unknown" }, stmt, tsSym);
     }
   }
 
   // Pass 2: Top-level declarations (functions, vars, forbidden statements)
-  for (const stmt of source.statements) {
+  for (const stmt of input.typesOnly ? [] : source.statements) {
     if (ast.isImportDeclaration(stmt) || ast.isTypeAliasDeclaration(stmt) || ast.isInterfaceDeclaration(stmt)) {
       continue;
     }

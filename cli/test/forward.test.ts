@@ -80,3 +80,11 @@ test("KLOG0028: a function which is only passed on, or called below, is fine", c
   });
   assert.deepEqual(errors, []);
 });
+
+test("KILN-33/3: a file named only with import type gives its types and no code", context => {
+  const { errors, kotlin } = compile(context, Object.fromEntries(
+    ["shapes.ts", "tags.ts", "shelf.ts", "screens/Types.tsx"].map(name => [`src/${name}`, fixture(name)])));
+  assert.deepEqual(errors, []);
+  for (const declaration of [/data class Movie\(/, /data class Shelf\(/, /data class Tag\(/]) assert.match(kotlin, declaration);
+  assert.doesNotMatch(kotlin, /notCompiled|alsoNotCompiled|window\.location/);
+});

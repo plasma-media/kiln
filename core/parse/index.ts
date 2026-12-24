@@ -896,6 +896,33 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
       }
       while (logicQueue.length > 0) collectValueImports(logicQueue.shift()!);
 
+      // KILN-33: файл с типами и кодом, на который ссылаются только за типами (`import type`,
+      // `export type`, `import("…")`): в вывод идут объявления типов, код — нет.
+      const typeSelected = new Set<string>();
+      const specifiers = (source: ast.SourceFile) => {
+        const found: ast.StringLiteral[] = [];
+        const walk = (node: ast.Node): void => {
+          const specifier = ast.isImportDeclaration(node) || ast.isExportDeclaration(node) ? node.moduleSpecifier
+            : ast.isImportTypeNode(node) && ast.isLiteralTypeNode(node.argument) ? node.argument.literal : undefined;
+          if (specifier && ast.isStringLiteral(specifier)) found.push(specifier);
+          node.forEachChild(walk);
+        };
+        walk(source);
+        return found;
+      };
+      const typeQueue = compiledFiles.filter(file => file.endsWith(".tsx") || logicSelected.has(file) ||
+        Boolean(routeRoot && contains(routeRoot, file)));
+      for (const file of typeQueue) {
+        for (const specifier of specifiers(applicationFiles.get(file)!)) {
+          const target = importedFile(specifier, file);
+          if (!target || typeSelected.has(target) || logicSelected.has(target) || componentAbsFiles.has(target) ||
+              !isProjectCode(target) || Boolean(routeRoot && contains(routeRoot, target))) continue;
+          typeSelected.add(target);
+          typeQueue.push(target);
+          if (!compiled.has(target)) { compiled.add(target); compiledFiles.push(target); }
+        }
+      }
+
       // Один модуль вывода на файл: имена внешней папки не должны лечь на чужие.
       const outputKeys = new Map<string, string>();
       for (const file of compiledFiles) {
@@ -953,13 +980,14 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
         result.graph = buildGraph(program, checker, projectFiles, fileName, importedFile, cssPath);
       }
 
-      if (logicSelected.size > 0) {
-        const logicInputs: LogicSourceInput[] = [...logicSelected]
+      if (logicSelected.size > 0 || typeSelected.size > 0) {
+        const logicInputs: LogicSourceInput[] = [...logicSelected, ...typeSelected]
           .sort((a, b) => compareText(fileName(a), fileName(b)))
           .map(absFile => ({
             file: fileName(absFile),
             absoluteFile: absFile,
             source: applicationFiles.get(absFile)!,
+            ...(typeSelected.has(absFile) ? { typesOnly: true as const } : {}),
           }));
         const lowered = new Map<string, LogicModule>();
         for (const absFile of logicSelected) {

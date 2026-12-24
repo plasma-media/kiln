@@ -46,6 +46,7 @@ Write `"Items: " + String(count)`.
 - JSON: `jsonDecode<T>(text)` validates the shape, `jsonEncode<T>(value)`.
 - Case mapping ignores the system locale.
 - Inside a function you may name what is declared below, as in JavaScript. A call which reads a `const` before its line is `KLOG0028`.
+- A file may hold types and code. Named only with `import type`, it gives its types; its code is not built.
 
 ## Errors
 
