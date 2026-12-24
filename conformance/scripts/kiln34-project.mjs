@@ -5,12 +5,12 @@ import { fileURLToPath } from "node:url";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
-export const SCREENS = ["Rows", "Details", "Form", "Queries", "Nested", "Fill", "Page", "Tabs", "Data", "Lists", "Scrolls", "Edit", "Todo", "Profile", "Filter", "Feed", "Cart", "Mix"];
+export const SCREENS = ["Rows", "Details", "Form", "Queries", "Nested", "Fill", "Page", "Tabs", "Data", "Lists", "Scrolls", "Edit", "Todo", "Profile", "Filter", "Feed", "Cart", "Mix", "Shapes"];
 
 /** Buttons pressed after the first look; the screen is read again as `Name!`. */
 export const CLICKS = {
   Edit: ["fill"], Todo: ["add", "toggle", "bump", "remove"], Profile: ["fill", "save"], Filter: ["sort", "hide"],
-  Feed: ["more", "pick"], Cart: ["tea", "milk", "tea"], Mix: ["go"],
+  Feed: ["more", "pick"], Cart: ["tea", "milk", "tea"], Mix: ["go"], Shapes: ["go"],
 };
 
 export function writeKiln34Project(directory) {
