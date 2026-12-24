@@ -42,7 +42,7 @@ import { recordFields, shapeName, substituteType,
 } from "./ir.ts";
 import { JS_CATALOG, OWNER_NORMALIZATION, hintFor, type JsBuiltinId, type JsBuiltinSpec } from "./js-catalog.ts";
 import { isPackageFile } from "../parse/project-files.ts";
-import { forwardUse } from "./forward.ts";
+import { blockDeclaration, forwardUse, names as namesSymbol } from "./forward.ts";
 
 const ALLOWED_KILN_IMPORTS = new Set([
   "@plasma-media/kiln",
@@ -1959,12 +1959,113 @@ function analyzeSingleModule(
         report("KLOG0008", typeNode, "Proxy is not supported in the Kiln logic profile.");
       }
     }
-    if (ast.isFunctionTypeNode(typeNode)) typeNode.parameters.forEach(checkRest);
+    // `typeof f` of a generic function is a generic function type.
+    if (typeNode.kind === ast.SyntaxKind.TypeQuery) {
+      const name = (typeNode as ast.TypeQueryNode).exprName;
+      if (genericFunction(checker.getSymbolAtLocation(name))) reportGenericType(typeNode);
+    }
+    if (ast.isFunctionTypeNode(typeNode)) {
+      typeNode.parameters.forEach(checkRest);
+      if (typeNode.typeParameters?.length) reportGenericType(typeNode);
+    }
     typeNode.forEachChild(child => {
+      if (child.kind === ast.SyntaxKind.MethodSignature && (child as ast.MethodSignatureDeclaration).typeParameters?.length) {
+        reportGenericType(child);
+      }
       if (ast.isTypeNode(child)) checkTypeNode(child);
       // A field of an object type and a parameter of a function type hold types of their own.
       else if (ast.isPropertySignatureDeclaration(child) || ast.isParameterDeclaration(child)) checkTypeNode(child.type);
     });
+  }
+
+  function reportGenericType(node: ast.Node): void {
+    report("KLOG0014", node, "Construct generic function type is not supported: on Android a function value has no type parameters. Hint: name the concrete type, e.g. (x: string) => string, or call a declared function.");
+  }
+
+  /** `<T>(a: T) => …`: a lambda of a native target has no type parameters. */
+  function genericArrow(node: ast.Expression | undefined): ast.ArrowFunction | ast.FunctionExpression | undefined {
+    let value = node;
+    while (value && ast.isParenthesizedExpression(value)) value = value.expression;
+    return value && (ast.isArrowFunction(value) || ast.isFunctionExpression(value)) && value.typeParameters?.length
+      ? value : undefined;
+  }
+
+  /** The declaration which becomes a generic `fun` of the native target: written with `function` or as `const f = <T>…`. */
+  function genericFunction(tsSym: TsSymbol | undefined):
+      { typeParams: readonly ast.TypeParameterDeclaration[]; local: boolean; arrow: boolean } | undefined {
+    for (const handle of tsSym ? unalias(tsSym).declarations : []) {
+      const decl = handle.resolve();
+      if (!decl || decl.getSourceFile().fileName.endsWith(".d.ts") || decl.getSourceFile().fileName.includes("/node_modules/")) continue;
+      if (ast.isFunctionDeclaration(decl) && decl.typeParameters?.length) {
+        return { typeParams: [...decl.typeParameters], local: !ast.isSourceFile(decl.parent), arrow: false };
+      }
+      if (ast.isVariableDeclaration(decl) && ast.isVariableDeclarationList(decl.parent) && decl.parent.flags & ast.NodeFlags.Const) {
+        const arrow = genericArrow(decl.initializer);
+        if (arrow) return { typeParams: [...arrow.typeParameters!], local: !ast.isSourceFile(decl.parent.parent.parent), arrow: true };
+      }
+    }
+  }
+
+  /**
+   * A generic function passed around is `::f` on a native target, which needs one concrete function type at this
+   * place. Returns that type; without it the value has no native form.
+   */
+  function genericValueType(node: ast.Identifier, typeParams: readonly ast.TypeParameterDeclaration[]): LogicType | undefined {
+    let place: ast.Expression = node;
+    while (ast.isParenthesizedExpression(place.parent) || ast.isNonNullExpression(place.parent)) place = place.parent;
+    const contextual = checker.getContextualType(place);
+    const expected = contextual && checker.getNonNullableType(contextual);
+    const signatures = expected?.getCallSignatures() ?? [];
+    const declared = signatures.length === 1 ? signatures[0].declaration?.resolve() : undefined;
+    const open = (declared as { typeParameters?: readonly ast.TypeParameterDeclaration[] } | undefined)?.typeParameters?.length &&
+      !declared!.getSourceFile().fileName.endsWith(".d.ts");
+    const args = signatures.length === 1 && !open ? signatures[0].getParameters().map(p => checker.getTypeOfSymbolAtLocation(p, place)) : undefined;
+    // A native target does not infer `T` of `::f` when the slot drops the result.
+    const dropped = args &&
+      checker.getReturnTypeOfSignature(signatures[0]).flags & TypeFlags.Void;
+    if (!args || dropped || args.some(type => type.flags & (TypeFlags.Unknown | TypeFlags.Any))) {
+      report("KLOG0014", node, `Construct generic function ${node.text} used as a value is not supported: on Android a function value has no type parameters. Hint: pass x => ${node.text}(x) where the parameter type is known, or remove the type parameter.`);
+      return;
+    }
+    // A class is not a subtype of the constraint by its fields: the same rule as for a call.
+    if (typeParams.some(param => param.constraint)) {
+      const signature = checker.getSignaturesOfType(checker.getTypeAtLocation(node), 0)[0];
+      const own = signature?.getParameters().map(p => p.declarations[0]?.resolve()) ?? [];
+      const bound: (LogicType | undefined)[] = typeParams.map(param => {
+        for (let i = 0; i < own.length && i < args.length; i++) {
+          let written = (own[i] as ast.ParameterDeclaration | undefined)?.type;
+          let given: TsType | undefined = args[i];
+          if (written && ast.isArrayTypeNode(written)) {
+            written = written.elementType;
+            given = checker.getTypeArguments(given as TypeReference)[0];
+          }
+          if (given && written && ast.isTypeReferenceNode(written) && written.typeName.getText() === param.name.text) {
+            return resolveType(given, node);
+          }
+        }
+      });
+      if (typeParams.some((param, i) => param.constraint && !bound[i])) {
+        report("KLOG0014", node, `Construct generic function ${node.text} with a constrained type parameter used as a value is not supported here. Hint: pass x => ${node.text}(x).`);
+        return;
+      }
+      checkConstraints(typeParams, bound as LogicType[], node);
+    }
+    return resolveType(expected!, node);
+  }
+
+  /**
+   * `pick<A, B>(a: A, b?: B)` called as `pick("a")`: TypeScript settles `B` by itself, a native target asks for it,
+   * so the call writes its type arguments.
+   */
+  function unnamedByArguments(signature: ReturnType<Checker["getResolvedSignature"]>, passed: number): boolean {
+    const declaration = signature.declaration?.resolve() as ast.FunctionDeclaration | undefined;
+    const file = declaration?.getSourceFile().fileName;
+    if (!declaration?.typeParameters?.length || file!.endsWith(".d.ts") || file!.includes("/node_modules/")) return false;
+    const mentions = (node: ast.Node, name: string): boolean => ast.isIdentifier(node) ? node.text === name
+      : Boolean(node.forEachChild(child => mentions(child, name) || undefined));
+    const written = (from: number, to: number, name: string) => declaration.parameters.slice(from, to)
+      .some(param => param.type !== undefined && mentions(param.type, name));
+    return declaration.typeParameters.some(tp => !written(0, passed, tp.name.text) && written(passed, declaration.parameters.length, tp.name.text));
   }
 
   /** Only a declared function takes `...rest`: a function value of a native target has a fixed list. */
@@ -2390,6 +2491,11 @@ function analyzeSingleModule(
           report("KLOG0014", d, "Construct uninitialized variable is not supported in the Kiln logic profile.");
           continue;
         }
+        const generic = isConst && ast.isIdentifier(d.name) && !d.type ? genericArrow(d.initializer) : undefined;
+        if (generic) {
+          decls.push(localFunction(d.name as ast.Identifier, generic, d));
+          continue;
+        }
         const init = lowerExpr(d.initializer);
         if (!ast.isIdentifier(d.name)) {
           lowerBindingPattern(d.name, init, !isConst, decls);
@@ -2550,7 +2656,11 @@ function analyzeSingleModule(
             coveredLiterals.add(`${typeof litVal}:${String(litVal)}`);
           }
           const prev = switchTargetSymId !== undefined ? narrowedSymbols.get(switchTargetSymId) : undefined;
-          if (switchTargetSymId !== undefined && variantRecordId && variantRecordName) {
+          // A body shared with another `case` or with `default` is not of one variant.
+          let first = ci;
+          while (first > 0 && clauses[first - 1].statements.length === 0) first--;
+          const shared = first < ci || clause.statements.length === 0 && ci < clauses.length - 1;
+          if (switchTargetSymId !== undefined && variantRecordId && variantRecordName && !shared) {
             narrowedSymbols.set(switchTargetSymId, { recordId: variantRecordId, recordName: variantRecordName });
           }
           const stmts = clause.statements.map(s => lowerStmt(s)).filter((s): s is LogicStmt => s !== null);
@@ -2773,7 +2883,7 @@ function analyzeSingleModule(
 
     if (ast.isLabeledStatement(stmt)) {
       const inner = lowerStmt(stmt.statement);
-      if (inner && (inner.kind === "for" || inner.kind === "forOf" || inner.kind === "while")) {
+      if (inner && (inner.kind === "for" || inner.kind === "forOf" || inner.kind === "while" || inner.kind === "switch")) {
         return { ...inner, label: stmt.label.text };
       }
       report("KLOG0014", stmt, "Construct labeled non-loop statement is not supported in the Kiln logic profile.");
@@ -2805,50 +2915,75 @@ function analyzeSingleModule(
     if (ast.isFunctionDeclaration(stmt)) {
       // Nested function declaration → lower as local const arrowFn
       if (!stmt.name || !stmt.body) return null;
-      const fnScope = pushScope("function");
-      const { params, preamble } = lowerParams(stmt.parameters);
-      const sig = checker.getSignaturesOfType(checker.getTypeAtLocation(stmt), 0)[0];
-      const retTs = sig ? checker.getReturnTypeOfSignature(sig) : checker.getVoidType();
-      const rawRet = resolveType(retTs, stmt);
-      const isAsync = promises(stmt, rawRet);
-      const returnType = isAsync && rawRet.kind === "promise" ? rawRet.value : rawRet;
-      const hasAbortParam = isAsync && params.some(p => unwrapNullable(p.type).kind === "abortSignal");
-      if (hasAbortParam) abortScopeDepth++;
-      const bodyStmts = [...preamble, ...stmt.body.statements.map(s => lowerStmt(s)).filter((s): s is LogicStmt => s !== null)];
-      if (hasAbortParam) abortScopeDepth--;
-      popScope();
-      const effects = computeEffects(isAsync, params, bodyStmts);
-      const fnType: LogicType = {
-        kind: "function",
-        typeParams: [],
-        params: params.map(p => ({ name: p.name, type: p.type, optional: p.optional })),
-        returnType,
-        async: isAsync,
-      };
-      const tsSym = checker.getSymbolAtLocation(stmt.name);
-      const symbolId = declareSymbol(stmt.name.text, "const", false, fnType, stmt, tsSym);
-      return {
-        kind: "varDecl",
-        name: stmt.name.text,
-        symbolId,
-        mutable: false,
-        type: fnType,
-        init: {
-          kind: "arrowFn",
-          params,
-          returnType,
-          effects,
-          scopeId: fnScope,
-          body: { kind: "block", statements: bodyStmts },
-          type: fnType,
-          span: spanOf(stmt),
-        },
-        span: spanOf(stmt),
-      };
+      return localFunction(stmt.name, stmt, stmt);
     }
 
     report("KLOG0014", stmt, `Construct ${ast.SyntaxKind[stmt.kind]} is not supported in the Kiln logic profile.`);
     return null;
+  }
+
+  type FunctionNode = ast.FunctionDeclaration | ast.ArrowFunction | ast.FunctionExpression;
+
+  /** Parameters, result and body of a function which a native target declares with `fun` (or a local value of it). */
+  function functionParts(node: FunctionNode, declaration: ast.Node) {
+    const scopeId = pushScope("function");
+    const { params, preamble } = lowerParams(node.parameters);
+    const sig = checker.getSignaturesOfType(checker.getTypeAtLocation(node), 0)[0];
+    const retTs = sig ? checker.getReturnTypeOfSignature(sig) : checker.getVoidType();
+    const rawRet = resolveType(retTs, declaration);
+    const isAsync = promises(node, rawRet);
+    const returnType = isAsync && rawRet.kind === "promise" ? rawRet.value : rawRet;
+    const hasAbortParam = isAsync && params.some(p => unwrapNullable(p.type).kind === "abortSignal");
+    if (hasAbortParam) abortScopeDepth++;
+    let body: LogicStmt[];
+    if (ast.isBlock(node.body!)) {
+      body = [...preamble, ...node.body.statements.map(s => lowerStmt(s)).filter((s): s is LogicStmt => s !== null)];
+    } else {
+      const lowered = lowerExpr(node.body!);
+      const value = isAsync ? settled(lowered) : lowered;
+      body = [...preamble, returnType.kind === "void" ? { kind: "expr", expr: value, span: value.span }
+        : { kind: "return", value, span: value.span }];
+    }
+    if (hasAbortParam) abortScopeDepth--;
+    popScope();
+    return { params, returnType, isAsync, scopeId, body, effects: computeEffects(isAsync, params, body) };
+  }
+
+  function localFunction(name: ast.Identifier, node: FunctionNode, declaration: ast.Node): LogicStmt {
+    const generic = lowerTypeParams(node.typeParameters);
+    const { params, returnType, isAsync, scopeId, body, effects } = functionParts(node, declaration);
+    const type: LogicType = {
+      kind: "function",
+      typeParams: [],
+      // As in a function type: a parameter which may be left out is passed `null` by a native target.
+      params: params.map(p => {
+        const optional = p.optional || p.defaultValue !== undefined;
+        return { name: p.name, type: optional && p.type.kind !== "nullable" ? { kind: "nullable" as const, inner: p.type } : p.type, optional };
+      }),
+      returnType,
+      async: isAsync,
+    };
+    const tsSym = checker.getSymbolAtLocation(name);
+    const symbolId = declareSymbol(name.text, "const", false, type, declaration, tsSym);
+    // A local `fun` sees itself, but not a name written below it: nothing declares it ahead.
+    if (generic.length && forwardSymbols.includes(symbolId)) {
+      forwardSymbols.splice(forwardSymbols.indexOf(symbolId), 1);
+      const place = blockDeclaration(declaration);
+      const early = place && !hoistedSymbols.includes(symbolId) && tsSym && place.block.statements
+        .slice(0, place.block.statements.indexOf(place.statement)).some(other => namesSymbol(checker, other, tsSym.name, tsSym.id));
+      if (early) report("KLOG0014", name, `Construct generic function ${name.text} used above its declaration is not supported inside a function. Hint: declare it above, or at the top of the file.`);
+    }
+    return {
+      kind: "varDecl",
+      name: name.text,
+      symbolId,
+      mutable: false,
+      type,
+      ...(generic.length ? { generic } : {}),
+      ...(ast.isFunctionDeclaration(node) ? { declared: true as const } : {}),
+      init: { kind: "arrowFn", params, returnType, effects, scopeId, body: { kind: "block", statements: body }, type, span: spanOf(declaration) },
+      span: spanOf(declaration),
+    };
   }
 
   /** Тело своего хука: операторы установки, как у компонента; хуки Kiln в нём разрешены. */
@@ -2982,6 +3117,17 @@ function analyzeSingleModule(
           lowerHookArrow(d.name, value, isExported, d);
           continue;
         }
+        const generic = isConst && ast.isIdentifier(d.name) && !d.type ? genericArrow(d.initializer) : undefined;
+        if (generic) {
+          const typeParams = lowerTypeParams(generic.typeParameters);
+          const { params, returnType, scopeId, body, effects } = functionParts(generic, d);
+          const tsSym = checker.getSymbolAtLocation(d.name);
+          functions.push({
+            name: (d.name as ast.Identifier).text, symbolId: (tsSym && tsSymbolToLogicSymbol.get(tsSym.id)) ?? -1,
+            exported: isExported, typeParams, params, returnType, effects, scopeId, body, span: spanOf(d),
+          });
+          continue;
+        }
         if (!ast.isIdentifier(d.name)) {
           if (!d.initializer) continue; // ошибка TS
           // Деструктуризация: каждое имя (и временная переменная) — переменная модуля.
@@ -3065,13 +3211,13 @@ function analyzeSingleModule(
             } else {
               const tsType = checker.getTypeOfSymbolAtLocation(targetSym, el);
               const sigs = tsType.getCallSignatures();
-              if (sigs.length > 0 && (targetSym.flags & SymbolFlags.Function || decl && ast.isFunctionDeclaration(decl))) {
+              if (sigs.length > 0 && (targetSym.flags & SymbolFlags.Function || decl && ast.isFunctionDeclaration(decl) || genericFunction(targetSym))) {
                 targetKind = "function";
                 const sig = sigs[0];
                 const retTs = checker.getReturnTypeOfSignature(sig);
                 const rawRet = resolveType(retTs, el);
                 const isAsync = rawRet.kind === "promise";
-                const sigTps = decl && ast.isFunctionDeclaration(decl) ? lowerTypeParams(decl.typeParameters) : [];
+                const sigTps = lowerTypeParams(genericFunction(targetSym)?.typeParams);
                 const sigParams = sig.getParameters().map(p => ({
                   name: p.name,
                   type: resolveType(checker.getTypeOfSymbolAtLocation(p, el), el),
@@ -3360,7 +3506,15 @@ function analyzeSingleModule(
       }
       const symId = tsSym ? tsSymbolToLogicSymbol.get(tsSym.id) : undefined;
       if (symId !== undefined) recordCapture(symId);
-      const topFunction = tsSym !== undefined && unalias(tsSym).declarations.some(handle => {
+      const written = ast.isShorthandPropertyAssignment(expr.parent) && expr.parent.name === expr
+        ? checker.getShorthandAssignmentValueSymbol(expr.parent) : tsSym;
+      const generic = genericFunction(written);
+      let callee: ast.Node = expr;
+      while (ast.isParenthesizedExpression(callee.parent) || ast.isNonNullExpression(callee.parent)) callee = callee.parent;
+      const called = ast.isCallExpression(callee.parent) && callee.parent.expression === callee;
+      const passedAs = generic && !called ? genericValueType(expr, generic.typeParams) : undefined;
+      // A generic local `fun` is referred to as `::f`, like a function of the file.
+      const topFunction = generic !== undefined || tsSym !== undefined && unalias(tsSym).declarations.some(handle => {
         const decl = handle.resolve();
         return decl !== undefined && ast.isFunctionDeclaration(decl) && ast.isSourceFile(decl.parent);
       });
@@ -3379,6 +3533,11 @@ function analyzeSingleModule(
       }
       if (symId !== undefined && symbols[symId].type.kind === "array" && type.kind === "tuple") {
         type = symbols[symId].type;
+      }
+      // The concrete types of this place with the parameters of the function itself: `map` passes only those.
+      if (passedAs?.kind === "function" && type.kind === "function") {
+        type = { ...type, returnType: passedAs.returnType,
+          params: type.params.map((param, i) => ({ ...param, type: passedAs.params[i]?.type ?? param.type })) };
       }
       if (!narrowed && symId !== undefined) {
         const declared = unwrapNullable(symbols[symId].type);
@@ -4395,6 +4554,7 @@ function analyzeSingleModule(
         callee,
         typeArgs: inferredTypeArgs,
         args,
+        ...(unnamedByArguments(sig, expr.arguments.length) ? { explicitTypes: true as const } : {}),
         ...(omitted ? { omitted } : {}),
         ...(expr.questionDotToken ? { optionalCall: true } : {}),
         effects: { async: isAsync, canThrow: true, cancellable },
@@ -4580,6 +4740,9 @@ function analyzeSingleModule(
     }
 
     if (ast.isArrowFunction(expr) || ast.isFunctionExpression(expr)) {
+      if (expr.typeParameters?.length) {
+        report("KLOG0014", expr, "Construct generic function value is not supported: on Android a function value has no type parameters. Hint: declare it with function and pass x => f(x), or remove the type parameter.");
+      }
       const fnScope = pushScope("function");
       const { params, preamble } = lowerParams(expr.parameters);
       let queryCallback = false;
@@ -5066,6 +5229,7 @@ function analyzeSingleModule(
           report("KLOG0003", m, "Getters and setters are not supported in the Kiln logic profile.");
         }
         if (m.kind === ast.SyntaxKind.PropertySignature) checkTypeNode((m as { type?: ast.TypeNode }).type);
+        if (m.kind === ast.SyntaxKind.MethodSignature && (m as ast.MethodSignatureDeclaration).typeParameters?.length) reportGenericType(m);
       }
       const isExported = Boolean(stmt.modifiers?.some(m => m.kind === ast.SyntaxKind.ExportKeyword));
       const tsType = checker.getTypeAtLocation(stmt.name);
@@ -5080,6 +5244,12 @@ function analyzeSingleModule(
     } else if (ast.isFunctionDeclaration(stmt) && stmt.name && !input.typesOnly) {
       const tsSym = checker.getSymbolAtLocation(stmt.name);
       declareSymbol(stmt.name.text, "function", false, { kind: "unknown" }, stmt, tsSym);
+    } else if (ast.isVariableStatement(stmt) && stmt.declarationList.flags & ast.NodeFlags.Const && !input.typesOnly) {
+      for (const d of stmt.declarationList.declarations) {
+        if (ast.isIdentifier(d.name) && !d.type && genericArrow(d.initializer)) {
+          declareSymbol(d.name.text, "function", false, { kind: "unknown" }, d, checker.getSymbolAtLocation(d.name));
+        }
+      }
     }
   }
 

@@ -656,51 +656,8 @@ export function emitJsModule(
         }
         return out + "`";
       }
-      case "arrowFn": {
-        const asyncKw = e.effects.async ? "async " : "";
-        const hasRest = e.params.some(p => p.rest);
-        const prologue: string[] = [];
-        const paramList = e.params.map(p => {
-          if (p.rest) return `...${p.name}`;
-          if (p.defaultValue) {
-            prologue.push(`${p.name} = (${p.name} ?? (${emitExpr(p.defaultValue)}));`);
-            return `${p.name} = null`;
-          }
-          if (p.optional) return `${p.name} = null`;
-          return p.name;
-        });
-        if (e.effects.async && !hasRest) {
-          paramList.push("__kiln_signal = null");
-        }
-        const params = paramList.join(", ");
-        const prevAsync = inAsyncFn;
-        inAsyncFn = e.effects.async && !hasRest;
-        try {
-          if (e.body.kind === "expr" && prologue.length === 0) {
-            return `(${asyncKw}(${params}) => (${emitExpr(e.body.expr)}))`;
-          }
-          if (e.body.kind === "expr") {
-            return `(${asyncKw}(${params}) => {\n  ${prologue.join("\n  ")}\n  return (${emitExpr(e.body.expr)});\n})`;
-          }
-          const savedLines = lines.length;
-          const savedMappings = mappings.length;
-          for (const pl of prologue) pushLine(`  ${pl}`);
-          for (const s of e.body.statements) emitStmt(s, "  ");
-          const bodySlice = lines.splice(savedLines);
-          const bodyMappings = mappings.splice(savedMappings).map(m => ({
-            ...m,
-            genLine: m.genLine - savedLines,
-          }));
-          if (bodySlice.length === 0) {
-            return `(${asyncKw}(${params}) => {\n})`;
-          }
-          const blockId = ++mlCounter;
-          mlBlocks.set(blockId, bodyMappings);
-          return `(${asyncKw}(${params}) => {\n\u0000KML:${blockId}\u0000${bodySlice.join("\n")}\n})`;
-        } finally {
-          inAsyncFn = prevAsync;
-        }
-      }
+      case "arrowFn":
+        return emitFunctionValue(e);
       case "newMap":
         return e.entries ? `new Map(${emitExpr(e.entries)})` : "new Map()";
       case "newSet":
@@ -709,6 +666,56 @@ export function emitJsModule(
         return "new AbortController()";
       case "newError":
         return `new Error(${emitExpr(e.message)})`;
+    }
+  }
+
+  /** An arrow, or with a name the `function` declaration it was written as. */
+  function emitFunctionValue(e: Extract<LogicExpr, { kind: "arrowFn" }>, name?: string): string {
+    const asyncKw = e.effects.async ? "async " : "";
+    const hasRest = e.params.some(p => p.rest);
+    const prologue: string[] = [];
+    const paramList = e.params.map(p => {
+      if (p.rest) return `...${p.name}`;
+      if (p.defaultValue) {
+        prologue.push(`${p.name} = (${p.name} ?? (${emitExpr(p.defaultValue)}));`);
+        return `${p.name} = null`;
+      }
+      if (p.optional) return `${p.name} = null`;
+      return p.name;
+    });
+    if (e.effects.async && !hasRest) {
+      paramList.push("__kiln_signal = null");
+    }
+    const params = paramList.join(", ");
+    // A declared function keeps its form: its name is raised to the top of the block, as in the source.
+    const open = name ? `${asyncKw}function ${name}(${params})` : `${asyncKw}(${params})`;
+    const prevAsync = inAsyncFn;
+    inAsyncFn = e.effects.async && !hasRest;
+    try {
+      if (e.body.kind === "expr" && prologue.length === 0 && !name) {
+        return `(${asyncKw}(${params}) => (${emitExpr(e.body.expr)}))`;
+      }
+      if (e.body.kind === "expr") {
+        return `(${asyncKw}(${params}) => {\n  ${prologue.join("\n  ")}\n  return (${emitExpr(e.body.expr)});\n})`;
+      }
+      const savedLines = lines.length;
+      const savedMappings = mappings.length;
+      for (const pl of prologue) pushLine(`  ${pl}`);
+      for (const s of e.body.statements) emitStmt(s, "  ");
+      const bodySlice = lines.splice(savedLines);
+      const bodyMappings = mappings.splice(savedMappings).map(m => ({
+        ...m,
+        genLine: m.genLine - savedLines,
+      }));
+      if (bodySlice.length === 0) {
+        return name ? `${open} {\n}` : `(${open} => {\n})`;
+      }
+      const blockId = ++mlCounter;
+      mlBlocks.set(blockId, bodyMappings);
+      const code = `\n\u0000KML:${blockId}\u0000${bodySlice.join("\n")}\n}`;
+      return name ? `${open} {${code}` : `(${open} => {${code})`;
+    } finally {
+      inAsyncFn = prevAsync;
     }
   }
 
@@ -724,6 +731,10 @@ export function emitJsModule(
         }
         break;
       case "varDecl": {
+        if (stmt.declared && stmt.init.kind === "arrowFn") {
+          pushLine(`${indent}${emitFunctionValue(stmt.init, stmt.name)}`, stmt.span);
+          break;
+        }
         const kw = stmt.mutable ? "let" : "const";
         if (inAsyncFn && stmt.init.kind === "await") {
           pushLine(`${indent}${kw} ${stmt.name} = (await ${emitExpr(stmt.init.expr, stmt.init.expr.kind === "call")});`, stmt.span);
@@ -761,7 +772,7 @@ export function emitJsModule(
         pushLine(`${indent}}`);
         break;
       case "switch":
-        pushLine(`${indent}switch (${emitExpr(stmt.discriminant)}) {`, stmt.span);
+        pushLine(`${indent}${stmt.label ? `${stmt.label}: ` : ""}switch (${emitExpr(stmt.discriminant)}) {`, stmt.span);
         for (const c of stmt.cases) {
           if (c.test === null) pushLine(`${indent}  default: {`, c.span);
           else pushLine(`${indent}  case ${emitExpr(c.test)}: {`, c.span);

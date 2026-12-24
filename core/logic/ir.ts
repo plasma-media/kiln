@@ -258,6 +258,10 @@ export type LogicStmt =
       type: LogicType;
       init: LogicExpr;
       span: Span;
+      /** KILN-35: `const f = <T>…` или вложенная `function f<T>`: у нативной цели это `fun`, а не значение. */
+      generic?: TypeParam[];
+      /** KILN-35: написана как вложенная `function`: в JS такое имя поднимается к началу блока. */
+      declared?: true;
       /** KILN-33: объявлено выше как `declare`, здесь только присваивание. */
       assign?: true;
     }
@@ -285,6 +289,8 @@ export type LogicStmt =
         span: Span;
       }[];
       exhaustive: boolean;
+      /** KILN-35: `name: switch (…)`, целью `break name` является сам switch. */
+      label?: string;
       span: Span;
     }
   | { kind: "while"; condition: LogicExpr; body: LogicStmt; scopeId: number; label?: string; span: Span }
@@ -381,6 +387,8 @@ export type LogicExpr = { once?: true } & (
        * которая передаёт сигнал отмены следующим аргументом: он не должен занять параметр автора.
        */
       omitted?: number | "rest";
+      /** KILN-35: параметр типа называют только пропущенные аргументы — нативная цель пишет `<…>` сама. */
+      explicitTypes?: true;
       /** `f?.()`: nothing is called, and no argument computed, when the function is absent. */
       optionalCall?: boolean;
     }
