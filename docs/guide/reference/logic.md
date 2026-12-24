@@ -67,12 +67,12 @@ Write `"Items: " + String(count)`.
 | `KLOG0014` | Construct {construct} is not supported in the Kiln logic profile. | rewrite without the construct; see logic |
 | `KLOG0015` | Operation {name} is not supported for type {type}. | see logic and js: comparator for `sort`, seed for `reduce`, `jsonDecode`, `await` |
 | `KLOG0016` | Switch over union {type} is not exhaustive. | handle every `case` |
-| `KLOG0017` | Return inside finally is not supported. | return after the `finally` |
+| `KLOG0017` | Return inside finally is not supported. | return after the `finally`; inside `try` write `return await` |
 | `KLOG0018` | Type {type} is not supported in the Kiln logic profile: {reason}. | use `number`, `string`, records, arrays |
 | `KLOG0019` | Default value for a nullable type is not supported in the Kiln logic profile; use ?? {fallback}. | `value ?? fallback` in the body |
 | `KLOG0020` | Fetch operation is outside the Kiln profile. | see data: only method, headers, string body |
 | `KLOG0021` | invoke requires three JSON-compatible types. | `invoke<Args, Result, Error>(…)` with JSON types |
-| `KLOG0022` | Async call in {place} is not supported; use setTimeout or an async onClick handler. | start async work in `onClick` or `setTimeout` |
+| `KLOG0022` | Async call in {place} is not supported; use setTimeout or an async onClick handler. | start async work from `<button onClick>`; a component prop that takes it returns `Promise<void>` |
 | `KLOG0023` | Built-in function {name} is not supported by the Kiln profile. | use a function of the js list |
 | `KLOG0024` | Function {name} returns JSX but has a lowercase name: it is not a component. Make it a component — use an uppercase first letter. | name the component with a capital letter |
 | `KLOG0025` | Property {name} takes markup, and a component receives markup only as children. Pass it as children, or choose it at the call site with Show or Switch. | pass markup as `children` |

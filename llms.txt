@@ -15,7 +15,7 @@ Read this file, then only the reference file for your task. Each file stands alo
 - CSS selectors: one class, one optional state (`.a:focus-visible`). No descendants, `!important`, grid, `sticky`, `float`, `::before`.
 - Lists of data: `VirtualList` (or `For`), never `.map()` in markup. `keyed` returns an id.
 - TV: give focusable controls an `id`, list the ids in a `FocusGroup` `targets`, style `:focus-visible`. Web arrow keys need host setup.
-- Queries: `useQuery<Type>` / `useInfiniteQuery<Page, Param>` with type arguments, `queryFn: async () => await load()`, errors by `throw`.
+- Queries: `useQuery({ queryKey, queryFn: () => load() })`, errors by `throw`. Only `<button onClick>` takes an async handler.
 - Logic `.ts`: strict subset. No classes, `any`, `as`, `!`, `==`, `undefined`, `Date`, `RegExp`; no `"a" + 1` (use `String(1)`); `sort` needs a comparator.
 - The screen decides all motion (`transition`, `:leaving`, `@starting-style`).
 
@@ -60,7 +60,7 @@ export function Example(props: { ids: string[] }) {
 | `K126` | unknown tag or attribute | see elements |
 | `KLOG0005` | implicit conversion | `String(x)`, `x !== ""` |
 | `KLOG0023` | built-in not supported | see js |
-| `K401` | generated Kotlin failed | add query type arguments, `async` `queryFn` |
+| `KLOG0022` | async function in a synchronous handler | start it from `<button onClick>` |
 
 ## Task → file
 

@@ -16,7 +16,7 @@ Network and cache go through `@plasma-media/kiln`. Query data lives in one app-w
 | `retryDelay` | `number` | library default | ms between retries |
 <!-- /gen -->
 
-Result: call it, `query().data`. **Always write the type arguments**: `useQuery<Movie>({…})`, `useInfiniteQuery<Page, number>({…})`. Without them an inline options object gives untyped data on Android: reading a field passes Kiln and fails in Gradle (`K401`).
+Result: call it, `query().data`. The data type comes from `queryFn`. If it cannot be inferred, Kiln stops with `KLOG0014`: write `useQuery<Movie>({…})` or `useInfiniteQuery<Page, number>({…})`.
 
 <!-- gen:type-UiQueryResult -->
 | name | type | default | meaning |
@@ -29,7 +29,7 @@ Result: call it, `query().data`. **Always write the type arguments**: `useQuery<
 | `refetch` * | `() => void` | — | load again |
 <!-- /gen -->
 
-`queryFn` must be an `async` arrow that awaits (`async () => await load()`): a plain arrow returning a promise passes Kiln but the generated Kotlin does not compile (`K401`). The options are read once per component instance: a new key needs a remount (`<Show keyed>`, route change). Readers of one key share one load.
+`queryFn` returns a promise, with or without `async`. The options are read once per component instance: a new key needs a remount (`<Show keyed>`, route change). Readers of one key share one load.
 
 ```ts file=api.ts
 import { fetch } from "@plasma-media/kiln";

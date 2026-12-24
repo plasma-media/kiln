@@ -49,7 +49,6 @@ export function Example() {
 
 Three states to design: loading (`Loading`), error (`Errored`), empty (`For` `fallback`).
 
-- Write `useQuery<T>` and an `async` `queryFn`, or Android gets untyped data.
 - Put everything the answer depends on into the key (language, profile, page).
 - Work the app already does in Kotlin or the host page goes through `invoke`, not a second copy in TypeScript.
 
