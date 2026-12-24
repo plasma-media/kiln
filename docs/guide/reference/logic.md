@@ -47,6 +47,8 @@ Write `"Items: " + String(count)`.
 - Case mapping ignores the system locale.
 - Inside a function you may name what is declared below, as in JavaScript. A call which reads a `const` before its line is `KLOG0028`.
 - A file may hold types and code. Named only with `import type`, it gives its types; its code is not built.
+- An object literal becomes the type which is declared for the place it goes to, also through `map`, `?:`, `??`, returns, arguments and generics. Two declared types with the same fields are two classes on Android: passing one as the other, or one literal into both, is `KLOG0014`. Build the second field by field.
+- A call may leave out optional parameters (`fn?: (n?: number) => string`, `(n = 1) => …`) and `fn?.()` works. A `...rest` parameter is supported only by a declared top-level function.
 
 ## Errors
 
