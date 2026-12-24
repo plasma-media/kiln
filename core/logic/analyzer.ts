@@ -2656,7 +2656,11 @@ function analyzeSingleModule(
             coveredLiterals.add(`${typeof litVal}:${String(litVal)}`);
           }
           const prev = switchTargetSymId !== undefined ? narrowedSymbols.get(switchTargetSymId) : undefined;
-          if (switchTargetSymId !== undefined && variantRecordId && variantRecordName) {
+          // A body shared with another `case` or with `default` is not of one variant.
+          let first = ci;
+          while (first > 0 && clauses[first - 1].statements.length === 0) first--;
+          const shared = first < ci || clause.statements.length === 0 && ci < clauses.length - 1;
+          if (switchTargetSymId !== undefined && variantRecordId && variantRecordName && !shared) {
             narrowedSymbols.set(switchTargetSymId, { recordId: variantRecordId, recordName: variantRecordName });
           }
           const stmts = clause.statements.map(s => lowerStmt(s)).filter((s): s is LogicStmt => s !== null);
@@ -2879,7 +2883,7 @@ function analyzeSingleModule(
 
     if (ast.isLabeledStatement(stmt)) {
       const inner = lowerStmt(stmt.statement);
-      if (inner && (inner.kind === "for" || inner.kind === "forOf" || inner.kind === "while")) {
+      if (inner && (inner.kind === "for" || inner.kind === "forOf" || inner.kind === "while" || inner.kind === "switch")) {
         return { ...inner, label: stmt.label.text };
       }
       report("KLOG0014", stmt, "Construct labeled non-loop statement is not supported in the Kiln logic profile.");

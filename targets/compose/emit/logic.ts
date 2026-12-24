@@ -35,6 +35,56 @@ function ktSafeSuffix(name: string): string {
   return name.replace(/[^A-Za-z0-9_]/g, "_");
 }
 
+/** Statements which hold other statements of the same function, and the lists they hold. */
+function nestedStatements(stmt: LogicStmt): LogicStmt[][] {
+  switch (stmt.kind) {
+    case "block": return [stmt.statements];
+    case "if": return [[stmt.thenBranch], ...(stmt.elseBranch ? [[stmt.elseBranch]] : [])];
+    case "try": return [stmt.tryBlock, stmt.catchClause?.body ?? [], stmt.finallyBlock ?? []];
+    case "switch": return stmt.cases.map(c => c.statements);
+    case "while": case "for": case "forOf": return [[stmt.body]];
+    default: return [];
+  }
+}
+
+const isLoop = (stmt: LogicStmt): boolean => stmt.kind === "while" || stmt.kind === "for" || stmt.kind === "forOf";
+
+/**
+ * Whether a `break` of this switch is left in a branch: a bare one which no inner loop or switch takes, or
+ * one with the name of the switch anywhere inside.
+ */
+function breaksSwitch(statements: readonly LogicStmt[], label: string | undefined, inner: boolean): boolean {
+  return statements.some(stmt => stmt.kind === "break"
+    ? (stmt.label === undefined ? !inner : stmt.label === label)
+    : nestedStatements(stmt).some(list => breaksSwitch(list, label, inner || isLoop(stmt) || stmt.kind === "switch")));
+}
+
+/** A `break` of the switch after which the branch has nothing left to run is what `when` does by itself. */
+function withoutTailBreaks(statements: readonly LogicStmt[], label: string | undefined, tail: boolean): LogicStmt[] {
+  return statements.flatMap((stmt, index): LogicStmt[] => {
+    const last = tail && index === statements.length - 1;
+    const one = (item: LogicStmt): LogicStmt => withoutTailBreaks([item], label, last)[0] ??
+      { kind: "block", scopeId: -1, statements: [], transparent: true, span: item.span };
+    if (!last) return [stmt];
+    if (stmt.kind === "break") return stmt.label === undefined || stmt.label === label ? [] : [stmt];
+    if (stmt.kind === "block") return [{ ...stmt, statements: withoutTailBreaks(stmt.statements, label, true) }];
+    if (stmt.kind === "if") {
+      return [{ ...stmt, thenBranch: one(stmt.thenBranch), ...(stmt.elseBranch ? { elseBranch: one(stmt.elseBranch) } : {}) }];
+    }
+    if (stmt.kind === "try") {
+      return [{ ...stmt, tryBlock: withoutTailBreaks(stmt.tryBlock, label, true), ...(stmt.catchClause
+        ? { catchClause: { ...stmt.catchClause, body: withoutTailBreaks(stmt.catchClause.body, label, true) } } : {}) }];
+    }
+    return [stmt];
+  });
+}
+
+/** A bare `continue` of the loop which holds these statements, written inside a `switch` of theirs. */
+function continuesThroughSwitch(statements: readonly LogicStmt[], inSwitch: boolean): boolean {
+  return statements.some(stmt => stmt.kind === "continue" ? inSwitch && stmt.label === undefined
+    : !isLoop(stmt) && nestedStatements(stmt).some(list => continuesThroughSwitch(list, inSwitch || stmt.kind === "switch")));
+}
+
 export function kotlinPackageForModule(file: string, basePackage = "kiln.generated.logic"): string {
   const noExt = outputName(file).replace(/\.(?:[cm]?ts|tsx)$/, "");
   const segments = noExt
@@ -689,6 +739,10 @@ export function emitKotlinModule(
     suspending?: boolean;
     directAwait?: boolean;
     returnLabel?: string;
+    /** KILN-35: куда уходит `break` без метки из середины `switch`; имя цикла и признак, что `continue` его требует. */
+    switchExit?: string;
+    loopLabel?: string;
+    inSwitchLoop?: boolean;
     expectedReturnType?: LogicType;
     /** KILN-15-R1: аргумент-лямбда с ожидаемым `Any?` (createEffect apply). */
     expectAnyReturn?: boolean;
@@ -2030,12 +2084,22 @@ export function emitKotlinModule(
         const targetStr = stmt.unionSwitch
           ? emitExpr(stmt.unionSwitch.targetExpr, { ...ctx, directAwait: false })
           : emitExpr(stmt.discriminant, { ...ctx, directAwait: false });
+        // `when` is not a target of `break`: a jump out of the middle of a branch needs a loop of one pass.
+        const cases = stmt.cases.map(c => ({ ...c, statements: withoutTailBreaks(c.statements, stmt.label, true) }));
+        const exit = cases.some(c => breaksSwitch(c.statements, stmt.label, false))
+          ? stmt.label ?? `__switch${++tempCounter}` : undefined;
+        const branchCtx: EmitCtx = exit ? { ...ctx, switchExit: exit, inSwitchLoop: true } : ctx;
+        const outer = indent;
+        if (exit) {
+          pushLine(`${outer}${exit}@ do {`, stmt.span);
+          indent = `${outer}    `;
+        }
         pushLine(`${indent}when (${targetStr}) {`, stmt.span);
+        const branches: { header: string; statements: LogicStmt[]; span: typeof stmt.span }[] = [];
         const pendingPatterns: string[] = [];
         let pendingHasDefault = false;
-        for (let ci = 0; ci < stmt.cases.length; ci++) {
-          const c = stmt.cases[ci];
-          const stmtsNoBreak = c.statements.filter(s => s.kind !== "break");
+        for (let ci = 0; ci < cases.length; ci++) {
+          const c = cases[ci];
           if (c.test === null) {
             pendingHasDefault = true;
           } else if (stmt.unionSwitch && c.variantRecordName) {
@@ -2051,27 +2115,32 @@ export function emitKotlinModule(
             pendingPatterns.push(emitExpr(c.test, { ...ctx, directAwait: false }));
           }
           // Group consecutive empty cases into a single Kotlin `when` branch
-          if (c.statements.length === 0 && ci < stmt.cases.length - 1) {
+          if (stmt.cases[ci].statements.length === 0 && ci < cases.length - 1) {
             continue;
           }
-          const branchHeader = pendingHasDefault ? "else" : pendingPatterns.join(", ");
-          pushLine(`${indent}    ${branchHeader} -> {`, c.span);
-          for (const s of stmtsNoBreak) emitStmt(s, ctx, indent + "        ");
-          pushLine(`${indent}    }`);
+          branches.push({ header: pendingHasDefault ? "else" : pendingPatterns.join(", "), statements: c.statements, span: c.span });
           pendingPatterns.length = 0;
           pendingHasDefault = false;
+        }
+        // Kotlin wants `else` last; JS tries every `case` before `default` wherever it is written.
+        for (const branch of [...branches].sort((x, y) => Number(x.header === "else") - Number(y.header === "else"))) {
+          pushLine(`${indent}    ${branch.header} -> {`, branch.span);
+          for (const s of branch.statements) emitStmt(s, branchCtx, indent + "        ");
+          pushLine(`${indent}    }`);
         }
         if (!stmt.unionSwitch && stmt.exhaustive && !stmt.cases.some(c => c.test === null)) {
           pushLine(`${indent}    else -> throw IllegalStateException("Exhaustive switch fell through")`);
         }
         pushLine(`${indent}}`);
+        if (exit) pushLine(`${outer}} while (false)`);
         break;
       }
       case "while": {
         const cond = emitExpr(stmt.condition, { ...ctx, directAwait: false });
-        const lbl = stmt.label ? `${stmt.label}@ ` : "";
+        const loop = loopLabel(stmt);
+        const lbl = loop ? `${loop}@ ` : "";
         pushLine(`${indent}${lbl}while (${cond}) {`, stmt.span);
-        emitStmtBody(stmt.body, ctx, indent + "    ");
+        emitStmtBody(stmt.body, loopContext(ctx, loop), indent + "    ");
         pushLine(`${indent}}`);
         break;
       }
@@ -2080,7 +2149,8 @@ export function emitKotlinModule(
         const firstFlag = `__first_${id}`;
         if (stmt.init) emitStmt(stmt.init, ctx, indent);
         pushLine(`${indent}var ${firstFlag} = true`, stmt.span);
-        const lbl = stmt.label ? `${stmt.label}@ ` : "";
+        const loop = loopLabel(stmt);
+        const lbl = loop ? `${loop}@ ` : "";
         pushLine(`${indent}${lbl}while (true) {`, stmt.span);
         if (stmt.update) {
           statementWrites.add(stmt.update);
@@ -2099,13 +2169,14 @@ export function emitKotlinModule(
           nextRenames.set(stmt.init.symbolId, iterVar);
           bodyCtx = { ...ctx, renames: nextRenames };
         }
-        emitStmtBody(stmt.body, bodyCtx, indent + "    ");
+        emitStmtBody(stmt.body, loopContext(bodyCtx, loop), indent + "    ");
         pushLine(`${indent}}`);
         break;
       }
       case "forOf": {
         const iter = emitExpr(stmt.iterable, { ...ctx, directAwait: false });
-        const lbl = stmt.label ? `${stmt.label}@ ` : "";
+        const loop = loopLabel(stmt);
+        const lbl = loop ? `${loop}@ ` : "";
         if (stmt.binding.kind === "ident") {
           if (stmt.binding.mutable) {
             const rawVar = `__raw_${ktSafeSuffix(stmt.binding.name)}_${++tempCounter}`;
@@ -2120,7 +2191,7 @@ export function emitKotlinModule(
             stmt.span,
           );
         }
-        emitStmtBody(stmt.body, ctx, indent + "    ");
+        emitStmtBody(stmt.body, loopContext(ctx, loop), indent + "    ");
         pushLine(`${indent}}`);
         break;
       }
@@ -2148,14 +2219,27 @@ export function emitKotlinModule(
       case "throw":
         pushLine(`${indent}throw KilnThrownException(${emitExpr(stmt.value, { ...ctx, directAwait: false })})`, stmt.span);
         break;
-      case "break":
-        pushLine(stmt.label ? `${indent}break@${stmt.label}` : `${indent}break`, stmt.span);
+      case "break": {
+        const target = stmt.label ?? ctx.switchExit;
+        pushLine(target ? `${indent}break@${target}` : `${indent}break`, stmt.span);
         break;
-      case "continue":
-        pushLine(stmt.label ? `${indent}continue@${stmt.label}` : `${indent}continue`, stmt.span);
+      }
+      case "continue": {
+        // Inside the loop of a `switch` a bare `continue` would leave the switch, not turn the loop.
+        const target = stmt.label ?? (ctx.inSwitchLoop ? ctx.loopLabel : undefined);
+        pushLine(target ? `${indent}continue@${target}` : `${indent}continue`, stmt.span);
         break;
+      }
     }
   }
+
+  /** A loop needs a name of its own when a `continue` for it stands inside the loop of a `switch`. */
+  function loopLabel(loop: Extract<LogicStmt, { kind: "while" | "for" | "forOf" }>): string | undefined {
+    return loop.label ?? (continuesThroughSwitch([loop.body], false) ? `__loop${++tempCounter}` : undefined);
+  }
+
+  const loopContext = (ctx: EmitCtx, label: string | undefined): EmitCtx =>
+    ({ ...ctx, loopLabel: label, switchExit: undefined, inSwitchLoop: false });
 
   function emitStmtBody(stmt: LogicStmt, ctx: EmitCtx, indent: string): void {
     if (stmt.kind === "block") {

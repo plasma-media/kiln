@@ -772,7 +772,7 @@ export function emitJsModule(
         pushLine(`${indent}}`);
         break;
       case "switch":
-        pushLine(`${indent}switch (${emitExpr(stmt.discriminant)}) {`, stmt.span);
+        pushLine(`${indent}${stmt.label ? `${stmt.label}: ` : ""}switch (${emitExpr(stmt.discriminant)}) {`, stmt.span);
         for (const c of stmt.cases) {
           if (c.test === null) pushLine(`${indent}  default: {`, c.span);
           else pushLine(`${indent}  case ${emitExpr(c.test)}: {`, c.span);

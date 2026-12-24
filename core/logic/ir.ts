@@ -289,6 +289,8 @@ export type LogicStmt =
         span: Span;
       }[];
       exhaustive: boolean;
+      /** KILN-35: `name: switch (…)`, целью `break name` является сам switch. */
+      label?: string;
       span: Span;
     }
   | { kind: "while"; condition: LogicExpr; body: LogicStmt; scopeId: number; label?: string; span: Span }

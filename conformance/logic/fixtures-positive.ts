@@ -6,6 +6,7 @@ import { POSITIVE_FIXTURES_34, POSITIVE_FIXTURES_34_CALLS } from "./fixtures-pos
 import { POSITIVE_FIXTURES_34_SHAPES } from "./fixtures-positive-34-shapes.ts";
 import { POSITIVE_FIXTURES_35 } from "./fixtures-positive-35.ts";
 import { POSITIVE_FIXTURES_35_ORDER } from "./fixtures-positive-35-order.ts";
+import { POSITIVE_FIXTURES_35_SWITCH } from "./fixtures-positive-35-switch.ts";
 import { POSITIVE_FIXTURES_19A_SPREAD } from "./fixtures-positive-19a-spread.ts";
 import { POSITIVE_FIXTURES_19A_INDEX } from "./fixtures-positive-19a-index.ts";
 import { POSITIVE_FIXTURES_19A_CALLBACK } from "./fixtures-positive-19a-callback.ts";
@@ -1745,4 +1746,5 @@ export async function run(): Promise<string> {
   ...POSITIVE_FIXTURES_34_CALLS,
   ...POSITIVE_FIXTURES_35,
   ...POSITIVE_FIXTURES_35_ORDER,
+  ...POSITIVE_FIXTURES_35_SWITCH,
 ];

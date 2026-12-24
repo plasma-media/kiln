@@ -220,4 +220,6 @@ export const NEGATIVE_FIXTURES: NegativeFixture[] = [
   { id: "35_typeof_type", source: `const same = <T,>(a: T): T => a;\nexport function f(g: typeof same) { return 1; }`, code: "KLOG0014", line: 2, column: 22, only: true },
   { id: "35_typeof_value", source: `const same = <T,>(a: T): T => a;\nexport function f() {\n  const h: typeof same = same;\n  return h(1);\n}`, code: "KLOG0014", line: 3, column: 26 },
   { id: "35_value_void_slot", source: `const same = <T,>(a: T): T => a;\nexport function f() {\n  const g: (s: string) => void = same;\n  g("a");\n}`, code: "KLOG0014", line: 3, column: 34, only: true },
+  // KILN-35: a `break` on one path only still falls into the next case.
+  { id: "35_fallthrough_after_if_break", source: `export function f(x: number): number {\n  let n = 0;\n  switch (x) {\n    case 1: { if (n > 0) break; n += 1; }\n    case 2: n += 2; break;\n    default: break;\n  }\n  return n;\n}`, code: "KLOG0014", line: 4, column: 5, only: true },
 ];

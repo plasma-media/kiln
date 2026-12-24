@@ -27,7 +27,16 @@ export function Shapes() {
   const first = <T,>(xs: T[]): T => xs[0];
   function same<T>(value: T): T { return value; }
   const go = () => {
-    count.next(); setLast(same(point(5))); setItems(xs => [...xs, { tags: ["u"], a: 3 }]);
+    // KILN-35: `break` of a `switch` in a handler leaves the switch, not the loop around it.
+    let steps = "";
+    for (let i = 0; i < 3; i += 1) {
+      switch (i) {
+        case 1: { if (steps !== "") break; steps += "never"; break; }
+        default: { steps += String(i); break; }
+      }
+    }
+    if (steps === "02") count.next();
+    setLast(same(point(5))); setItems(xs => [...xs, { tags: ["u"], a: 3 }]);
   };
   const city = () => user().data?.address.city ?? "-";
   const area = () => String((size().data?.w ?? 0) * (size().data?.h ?? 0));

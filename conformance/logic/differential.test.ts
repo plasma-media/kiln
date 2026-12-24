@@ -116,8 +116,8 @@ describe("logic compiler differential suite", () => {
           if (fx.console) actual += `|out:${printed.out}|err:${printed.err}`;
           nodeResults[fx.id] = actual;
           assert.equal(actual, fx.expected, `Node fixture ${fx.id} mismatch`);
-          // Order of names: the source itself, as JavaScript runs it, says the same.
-          if (fx.id.startsWith("35_order_")) {
+          // Order of names and targets of `break`: the source itself, as JavaScript runs it, says the same.
+          if (/^35_(order|switch)_/.test(fx.id)) {
             const code = stripTypeScriptTypes(fx.source);
             const source = await import(`data:text/javascript,${encodeURIComponent(code)}`) as { run(): string | Promise<string> };
             assert.equal(await source.run(), fx.expected, `Source fixture ${fx.id} mismatch`);
