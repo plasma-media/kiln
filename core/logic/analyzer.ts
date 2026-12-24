@@ -10,7 +10,7 @@ import {
   type UnionType,
 } from "tsrs/sync";
 import * as ast from "tsrs/ast";
-import { destinations, valueExpected } from "./destinations.ts";
+import { destinations, inlineName, valueExpected } from "./destinations.ts";
 import { compareText, type Span } from "../ir/index.ts";
 import { hasLoneSurrogate, literalText } from "../parse/literal-text.ts";
 import { recordFields, substituteType,
@@ -1408,7 +1408,7 @@ function analyzeSingleModule(
     const declFieldOrder = fields.map(f => f.name);
     fields.sort((a, b) => compareText(a.name, b.name));
 
-    const symName = overrideName ?? getSymbolName(tsType);
+    const symName = overrideName ?? getSymbolName(tsType) ?? inlineName(tsType);
     if (symName) {
       const id = extra?.unionId ? `${extra.unionId}__${String(extra.discriminantValue)}` : symName;
       const existing = recordById.get(id);
@@ -1468,9 +1468,9 @@ function analyzeSingleModule(
   }
 
   /**
-   * `T extends { id: string }` is `T : Rec_1` in Kotlin, and a class with the same fields is not its
+   * `T extends { id: string }` is a nominal bound on a native target, and a class with the same fields is not its
    * subtype. Only the constraint type itself may be the argument; anything else is an error here
-   * instead of one of the Kotlin compiler. Making such classes implement an interface of the
+   * instead of one of the native compiler. Making such classes implement an interface of the
    * constraint would change every record declaration, across modules.
    */
   function checkConstraints(params: readonly ast.TypeParameterDeclaration[] | undefined, args: readonly LogicType[], node: ast.Node): void {
@@ -1504,7 +1504,7 @@ function analyzeSingleModule(
 
   /**
    * A use of a generic record (`Page<Movie>`). The record is registered once from its declaration,
-   * with the parameters; the use names it with arguments, as the Kotlin class requires.
+   * with the parameters; the use names it with arguments, as a nominal generic class requires.
    */
   function genericRecord(tsType: TsType, node: ast.Node, visiting: Set<number>): LogicType | undefined {
     const generic = genericOf(tsType);

@@ -5,17 +5,20 @@ import { fileURLToPath } from "node:url";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
-export const SCREENS = ["Rows", "Details", "Form", "Queries", "Nested", "Fill", "Page", "Tabs", "Data", "Lists", "Scrolls", "Edit"];
+export const SCREENS = ["Rows", "Details", "Form", "Queries", "Nested", "Fill", "Page", "Tabs", "Data", "Lists", "Scrolls", "Edit", "Todo", "Profile", "Filter", "Feed", "Cart"];
 
 /** Buttons pressed after the first look; the screen is read again as `Name!`. */
-export const CLICKS = { Edit: ["fill"] };
+export const CLICKS = {
+  Edit: ["fill"], Todo: ["add", "toggle", "bump", "remove"], Profile: ["fill", "save"], Filter: ["sort", "hide"],
+  Feed: ["more", "pick"], Cart: ["tea", "milk", "tea"],
+};
 
 export function writeKiln34Project(directory) {
   mkdirSync(directory, { recursive: true });
   cpSync(join(repo, "fixtures/kiln34"), directory, { recursive: true });
   writeFileSync(join(directory, "tsconfig.json"), JSON.stringify({
     compilerOptions: {
-      target: "ES2022", module: "ESNext", moduleResolution: "bundler", jsx: "preserve", jsxImportSource: "@plasma-media/kiln", strict: true, noEmit: true,
+      target: "ES2022", lib: ["ES2023", "DOM"], module: "ESNext", moduleResolution: "bundler", jsx: "preserve", jsxImportSource: "@plasma-media/kiln", strict: true, noEmit: true,
       paths: { "@plasma-media/kiln": [join(repo, "cli/types.d.ts")], "@plasma-media/kiln/jsx-runtime": [join(repo, "cli/jsx-runtime.d.ts")] },
     },
     include: ["src"],

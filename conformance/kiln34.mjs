@@ -78,7 +78,10 @@ try {
     }));
     found[name] = await read();
     if (CLICKS[name]) {
-      for (const id of CLICKS[name]) await page.click(`#${id}`);
+      for (const id of CLICKS[name]) {
+        await page.click(`#${id}`);
+        await page.waitForTimeout(50);
+      }
       await page.waitForTimeout(100);
       found[name + "!"] = await read();
     }

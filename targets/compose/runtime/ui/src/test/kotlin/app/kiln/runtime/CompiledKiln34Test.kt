@@ -26,6 +26,11 @@ import kiln.generated.kiln34.m_Data_2e_tsx.Screen_Data
 import kiln.generated.kiln34.m_Lists_2e_tsx.Screen_Lists
 import kiln.generated.kiln34.m_Scrolls_2e_tsx.Screen_Scrolls
 import kiln.generated.kiln34.m_Edit_2e_tsx.Screen_Edit
+import kiln.generated.kiln34.m_Todo_2e_tsx.Screen_Todo
+import kiln.generated.kiln34.m_Profile_2e_tsx.Screen_Profile
+import kiln.generated.kiln34.m_Filter_2e_tsx.Screen_Filter
+import kiln.generated.kiln34.m_Feed_2e_tsx.Screen_Feed
+import kiln.generated.kiln34.m_Cart_2e_tsx.Screen_Cart
 import kotlin.math.abs
 import org.json.JSONArray
 import org.json.JSONObject
@@ -81,7 +86,8 @@ class CompiledKiln34Test {
             "Queries" to { Screen_Queries() }, "Nested" to { Screen_Nested() }, "Fill" to { Screen_Fill() },
             "Page" to { Screen_Page() }, "Tabs" to { Screen_Tabs() },
             "Data" to { Screen_Data() }, "Lists" to { Screen_Lists() }, "Scrolls" to { Screen_Scrolls() },
-            "Edit" to { Screen_Edit() },
+            "Edit" to { Screen_Edit() }, "Todo" to { Screen_Todo() }, "Profile" to { Screen_Profile() },
+            "Filter" to { Screen_Filter() }, "Feed" to { Screen_Feed() }, "Cart" to { Screen_Cart() },
         )
         compose.setContent { screen() }
         val failures = mutableListOf<String>()
@@ -92,8 +98,10 @@ class CompiledKiln34Test {
             settle()
             compare(name, golden.getJSONArray(name), failures)
             CLICKS[name]?.let { ids ->
-                for (id in ids) compose.onNodeWithTag(id, useUnmergedTree = true).performClick()
-                settle()
+                for (id in ids) {
+                    compose.onNodeWithTag(id, useUnmergedTree = true).performClick()
+                    settle()
+                }
                 compare("$name!", golden.getJSONArray("$name!"), failures)
             }
         }
@@ -117,6 +125,9 @@ class CompiledKiln34Test {
     private companion object {
         const val TOLERANCE = 6f
         /** `CLICKS` of `conformance/scripts/kiln34-project.mjs`. */
-        val CLICKS = mapOf("Edit" to listOf("fill"))
+        val CLICKS = mapOf(
+            "Edit" to listOf("fill"), "Todo" to listOf("add", "toggle", "bump", "remove"), "Profile" to listOf("fill", "save"),
+            "Filter" to listOf("sort", "hide"), "Feed" to listOf("more", "pick"), "Cart" to listOf("tea", "milk", "tea"),
+        )
     }
 }

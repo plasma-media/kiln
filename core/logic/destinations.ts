@@ -36,6 +36,24 @@ export function valueExpected(checker: Checker, expected: TsType, value: ast.Nod
   return members.every(member => member === updaters[0] || values.has(member.id)) ? result : expected;
 }
 
+/**
+ * `address: { street: string }` inside an exported declaration: other modules see this type, and
+ * all of them must name one class. The name is the place of declaration, `Profile_address`.
+ */
+export function inlineName(type: TsType): string | undefined {
+  const literal = type.getSymbol()?.declarations[0]?.resolve();
+  if (!literal || !ast.isTypeLiteralNode(literal) || isLibrary(literal.getSourceFile().fileName)) return;
+  const path: string[] = [];
+  for (let node: ast.Node = literal; node.parent; node = node.parent) {
+    const parent = node.parent;
+    if (ast.isPropertySignatureDeclaration(parent) && ast.isIdentifier(parent.name)) path.unshift(parent.name.text);
+    else if ((ast.isInterfaceDeclaration(parent) || ast.isTypeAliasDeclaration(parent)) && path.length) {
+      const exported = parent.modifiers?.some(modifier => modifier.kind === ast.SyntaxKind.ExportKeyword);
+      return exported && !parent.typeParameters?.length ? [parent.name.text, ...path].join("_") : undefined;
+    } else if (!ast.isTypeLiteralNode(parent) && !ast.isArrayTypeNode(parent) && !ast.isPropertySignatureDeclaration(parent)) return;
+  }
+}
+
 const cache = new WeakMap<Program, Destinations>();
 
 const isLibrary = (file: string) => file.endsWith(".d.ts") || file.includes("/node_modules/");
@@ -68,7 +86,10 @@ function collect(program: Program, checker: Checker): Destinations {
     if (ast.isInterfaceDeclaration(declared) || ast.isTypeAliasDeclaration(declared)) {
       return { symbol, name: symbol!.name, inline: false };
     }
-    if (ast.isTypeLiteralNode(declared)) return { symbol, name: "an inline object type", inline: true };
+    if (ast.isTypeLiteralNode(declared)) {
+      const name = inlineName(type);
+      return { symbol, name: name ?? "an inline object type", inline: !name };
+    }
   };
   const members = (type: TsType): TsType[] => type.isUnionType()
     ? type.getTypes().filter(t => !(t.flags & (TypeFlags.Null | TypeFlags.Undefined)) && t.getSymbol()?.name !== "PromiseLike")
