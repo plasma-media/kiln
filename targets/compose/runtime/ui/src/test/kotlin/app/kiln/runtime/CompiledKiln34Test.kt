@@ -129,10 +129,15 @@ class CompiledKiln34Test {
     }
 
     @Test fun richScreenDynamicBarAndVisualCapture() {
+        val directory = File(requireNotNull(System.getProperty("kiln.layout.fixtures")))
+        val seams = JSONObject(File(directory, "kiln34.golden.json").readText()).getJSONArray("Rich.seams")
         compose.setContent { KilnScreenHost { Screen_Rich() } }
         settle()
-        val before = compose.onNodeWithTag("bar", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        assertTrue("initial 40% of 200dp = 80dp, got ${before.width}", abs(before.width - 80f) <= 2f)
+        fun widthOf(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.width
+        val barBefore = widthOf("bar")
+        val flexBefore = widthOf("flexBar")
+        assertTrue("bar before: expected ${seams.getDouble(0)}, got $barBefore", abs(barBefore - seams.getDouble(0).toFloat()) <= 2f)
+        assertTrue("flexBar before (40% of flex:1 240dp): expected ${seams.getDouble(1)}, got $flexBefore", abs(flexBefore - seams.getDouble(1).toFloat()) <= 2f)
         val shotPath = System.getenv("KILN_RICH_SHOT")
         if (!shotPath.isNullOrBlank()) {
             compose.onRoot().captureRoboImage(
@@ -140,10 +145,20 @@ class CompiledKiln34Test {
                 roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record),
             )
         }
-        compose.onNodeWithTag("bump", useUnmergedTree = true).performClick()
+        compose.onNodeWithTag("openDlg", useUnmergedTree = true).performClick()
         settle()
-        val after = compose.onNodeWithTag("bar", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        assertTrue("after click 80% of 200dp = 160dp, got ${after.width}", abs(after.width - 160f) <= 2f)
+        val dlgBarBefore = widthOf("dlgBar")
+        val dlgFontW = widthOf("dlgFont")
+        assertTrue("dlgBar before (40% of dialog): expected ${seams.getDouble(2)}, got $dlgBarBefore", abs(dlgBarBefore - seams.getDouble(2).toFloat()) <= 2f)
+        assertTrue("dlgFont CustomSans width inside dialog: expected ${seams.getDouble(3)}, got $dlgFontW", abs(dlgFontW - seams.getDouble(3).toFloat()) <= 2f)
+        compose.onNodeWithTag("dlgBump", useUnmergedTree = true).performClick()
+        settle()
+        val dlgBarAfter = widthOf("dlgBar")
+        val barAfter = widthOf("bar")
+        val flexAfter = widthOf("flexBar")
+        assertTrue("dlgBar after (80% of dialog): expected ${seams.getDouble(4)}, got $dlgBarAfter", abs(dlgBarAfter - seams.getDouble(4).toFloat()) <= 2f)
+        assertTrue("bar after: expected ${seams.getDouble(5)}, got $barAfter", abs(barAfter - seams.getDouble(5).toFloat()) <= 2f)
+        assertTrue("flexBar after (80% of flex:1 240dp): expected ${seams.getDouble(6)}, got $flexAfter", abs(flexAfter - seams.getDouble(6).toFloat()) <= 2f)
     }
 
     private fun compare(name: String, expected: JSONArray, failures: MutableList<String>) {
