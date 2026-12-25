@@ -388,7 +388,49 @@ function analyzeSingleModule(
 
   const recordById = new Map<string, LogicRecordDecl>();
   const unionById = new Map<string, LogicUnionDecl>();
-  const unionByComposition = new Map<string, string>();
+  const unionByComposition = new Map<string, { name: string; tsType: TsType }>();
+  interface KnownUnion {
+    name: string;
+    tsType: TsType;
+    memberIds: Set<number>;
+  }
+  let projectUnionsCache: { byComposition: Map<string, KnownUnion>; all: KnownUnion[] } | null = null;
+  function getProjectUnions(): { byComposition: Map<string, KnownUnion>; all: KnownUnion[] } {
+    if (projectUnionsCache) return projectUnionsCache;
+    const byComposition = new Map<string, KnownUnion>();
+    const all: KnownUnion[] = [];
+    const consider = (sf: ast.SourceFile) => {
+      const sfPath = sf.fileName;
+      if (/\.d(?:\.[\w-]+)?\.[cm]?ts$/.test(sfPath) || sfPath.includes("/node_modules/")) return;
+      for (const stmt of sf.statements) {
+        if (!ast.isTypeAliasDeclaration(stmt)) continue;
+        const sym = checker.getSymbolAtLocation(stmt.name);
+        if (!sym) continue;
+        const declared = checker.getDeclaredTypeOfSymbol(sym);
+        if (!declared.isUnionType()) continue;
+        const members = declared.getTypes().filter(m => !(m.flags & (TypeFlags.Null | TypeFlags.Undefined)));
+        if (members.length < 2 || !members.every(isObjectLikeTsType)) continue;
+        const composition = members.map(m => m.id).sort((a, b) => a - b).join();
+        if (byComposition.has(composition)) continue;
+        const aliasSym = declared.getAliasSymbol();
+        const entry: KnownUnion = {
+          name: aliasSym?.name ?? stmt.name.text,
+          tsType: declared,
+          memberIds: new Set(members.map(m => m.id)),
+        };
+        byComposition.set(composition, entry);
+        all.push(entry);
+      }
+    };
+    consider(source);
+    for (const file of [...program.getSourceFileNames()].sort(compareText)) {
+      if (file === absoluteFile) continue;
+      const sf = program.getSourceFile(file);
+      if (sf) consider(sf);
+    }
+    projectUnionsCache = { byComposition, all };
+    return projectUnionsCache;
+  }
 
   // Map tsrs Symbol.id -> our LogicSymbol.id
   const tsSymbolToLogicSymbol = new Map<number, number>();
@@ -1908,12 +1950,28 @@ function analyzeSingleModule(
           tagValues.push(litVal);
         }
         if (valid) {
-          // `Shape | null` имени не несёт: узнаём объединение по составу, а не объявляем двойника.
+          // `Shape | null` имени не несёт: узнаём объединение по составу (включая импортированные из проекта),
+          // а не объявляем анонимного двойника `Union_1`.
           const composition = nonNull.map(m => m.id).sort((a, b) => a - b).join();
-          const unionName = getSymbolName(unionTs) ?? unionByComposition.get(composition) ?? `Union_${unions.length + 1}`;
-          unionByComposition.set(composition, unionName);
+          const projectUnions = getProjectUnions();
+          const nonNullIdSet = new Set(nonNull.map(m => m.id));
+          const combined = projectUnions.all.filter(u =>
+            u.memberIds.size < nonNullIdSet.size && [...u.memberIds].every(id => nonNullIdSet.has(id)),
+          );
+          if (combined.length > 0) {
+            const names = [...new Set(combined.map(u => u.name))].sort().join(", ");
+            report("KLOG0012", node, `Combining discriminated union ${names} into a wider union is not supported: each union compiles to its own sealed interface. Hint: define one flat union type, or wrap each union as a tagged variant.`);
+            return { kind: "unknown" };
+          }
+          const ownName = getSymbolName(unionTs);
+          const known = ownName ? undefined : (unionByComposition.get(composition) ?? projectUnions.byComposition.get(composition));
+          const unionName = ownName ?? known?.name ?? `Union_${unions.length + 1}`;
+          const originTs = known?.tsType ?? unionTs;
+          if (!unionByComposition.has(composition)) {
+            unionByComposition.set(composition, { name: unionName, tsType: originTs });
+          }
           const unionId = unionName;
-          const isExternalUnion = !isDeclaredInCurrentFile(unionTs);
+          const isExternalUnion = !isDeclaredInCurrentFile(originTs);
           let decl = unionById.get(unionId);
           if (!decl) {
             const variants: LogicUnionDecl["variants"] = [];
@@ -1941,9 +1999,9 @@ function analyzeSingleModule(
             };
             unionById.set(unionId, decl);
             if (!isExternalUnion) unions.push(decl);
-            else for (const name of [unionName, ...variants.map(v => v.recordName)]) noteOrigin(name, unionTs);
+            else for (const name of [unionName, ...variants.map(v => v.recordName)]) noteOrigin(name, originTs);
           }
-          const aliasArgs = unionTs.getAliasTypeArguments().map(a => resolveType(a, node, visiting));
+          const aliasArgs = originTs.getAliasTypeArguments().map(a => resolveType(a, node, visiting));
           const uType: LogicType = {
             kind: "union",
             id: decl.id,

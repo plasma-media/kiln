@@ -44,4 +44,22 @@ export async function run(): Promise<string> {
 }`,
     expected: "2",
   },
+  {
+    id: "41_union_nullable_forms",
+    source: `
+type Src = { type: "saved" } | { type: "one"; id: string };
+interface Holder { src: Src | null; opt?: Src; list: (Src | null)[]; }
+interface Box<T> { value: T; }
+function fromNull(s: Src | null): string { return s === null ? "nil" : s.type === "one" ? s.id : "saved"; }
+function fromUndef(s: Src | undefined): string { return s === undefined ? "undef" : s.type === "one" ? s.id : "saved"; }
+function fromOpt(s?: Src): string { return s === undefined ? "opt" : s.type === "one" ? s.id : "saved"; }
+function fromBox(b: Box<Src | null>): string { return fromNull(b.value); }
+function fromHolder(h: Holder): string { return fromNull(h.src) + fromOpt(h.opt) + String(h.list.length); }
+function id<T>(x: T): T { return x; }
+export function run(): string {
+  const s: Src = { type: "one", id: "a" };
+  return fromNull(s) + "|" + fromNull(null) + "|" + fromUndef(s) + "|" + fromOpt() + "|" + fromBox({ value: id<Src | null>(s) }) + "|" + fromHolder({ src: s, list: [s, null] });
+}`,
+    expected: "a|nil|a|opt|a|aopt2",
+  },
 ];
