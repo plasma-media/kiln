@@ -36,6 +36,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.offset
@@ -975,6 +976,12 @@ fun KilnScreenLayer(content: @Composable BoxScope.(width: Double, height: Double
         content = { content((window.width / density).toDouble(), (window.height / density).toDouble()) },
     )
 }
+
+/** The width of the page in CSS pixels: what `body` gives a screen's root in a browser. */
+@Composable
+fun BoxWithConstraintsScope.kilnPageWidth(): Double =
+    if (constraints.hasBoundedWidth) maxWidth.value.toDouble()
+    else (LocalWindowInfo.current.containerSize.width / LocalDensity.current.density).toDouble()
 
 @Composable
 fun KilnModalOverlayEffect(id: String?, modal: Boolean) {

@@ -1,5 +1,8 @@
 package app.kiln.runtime
 
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
 import android.os.Bundle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -474,7 +477,10 @@ fun KilnNavDisplay(router: KilnRouter, content: @Composable (RouteEntry) -> Unit
                     }
                 }
                 androidx.compose.runtime.CompositionLocalProvider(LocalKilnRouteEntry provides entry) {
-                    content(entry)
+                    // The page is as large as the window, as in a browser, whatever its root takes. A navigation
+                    // layer which wraps a screen of `position: absolute` content is empty, and Android then draws
+                    // no `BasicText` of a focused dialog in it. Minimum sizes are not passed on to the root.
+                    Box(Modifier.fillMaxSize()) { content(entry) }
                 }
             }
         }
