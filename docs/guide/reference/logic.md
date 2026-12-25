@@ -59,6 +59,7 @@ Write `"Items: " + String(count)`.
 - `props` of a component is not an object on Android. Read its fields (`props.id`), or use `const p = props`, `omit` and `merge`: the copy stays live. Any other use of the whole value — `title(props)`, `[props]`, `{ ...props }`, `return props`, an argument of a hook, a context value, `const { id } = props` in a handler, `props["id"]`, `Object.keys(props)` — is `KLOG0014`; write `title({ id: props.id })`, or pass a getter `() => props.id` where the value must stay live. A copy has no `children`: write `props.children`.
 - A computed key (`{ ...counts, [id]: n }`) writes an entry of a `Record<string, …>`; a record with declared fields has no computed field.
 - A type parameter with an object constraint (`<T extends Item>`) takes that type only: another record with the same fields is `KLOG0014`, because on Android it is another class. Take what you read as a function: `(item: T) => string`.
+- Null checks narrow as in TypeScript. If the value may be replaced before the read (another function assigns it, array element, prop) across an `await` or a call, `KLOG0015`: check a `const` copy. The same for a union variant reached through `props`.
 - `toSorted`, `toReversed`, `findLast` need `"lib": ["ES2023", "DOM"]` in `tsconfig.json`.
 
 ## Errors

@@ -8,7 +8,7 @@ import type {
 } from "@plasma-media/kiln-core/logic";
 
 type MethodCallNode = Extract<LogicExpr, { kind: "methodCall" }>;
-import { buildSourceMapV3, isPureExpr, offsetToLineCol, fieldOrder, recordFields, type JsCallId, type JsMethodId, type LineMapping, type SourceMapV3 } from "@plasma-media/kiln-core/logic";
+import { buildSourceMapV3, isPureExpr, offsetToLineCol, fieldOrder, recordFields, type JsCallId, type LogicType, type JsMethodId, type LineMapping, type SourceMapV3 } from "@plasma-media/kiln-core/logic";
 
 export interface JsEmitResult {
   fileName: string;
@@ -95,6 +95,14 @@ export function emitJsModule(
     return local;
   };
   const recordById = new Map(mod.records.map(r => [r.id, r]));
+  const mayBeOmitted = (holder: LogicType, property: string): boolean => {
+    const type = holder.kind === "nullable" ? holder.inner : holder;
+    if (type.kind === "record") {
+      return recordFields(type, recordById.get(type.id)).some(f => f.name === property && f.optional);
+    }
+    return type.kind === "union" && mod.unions.some(u => u.id === type.id &&
+      u.variants.some(v => recordById.get(v.recordId)?.fields.some(f => f.name === property && f.optional)));
+  };
   const unionById = new Map(mod.unions.map(u => [u.id, u]));
   const fnInfoByName = new Map(
     mod.functions.map(f => [f.name, { paramCount: f.params.length, hasRest: f.params.some(p => p.rest) }]),
@@ -630,7 +638,8 @@ export function emitJsModule(
       case "member": {
         const obj = emitExpr(e.object);
         const dot = e.optional ? "?." : ".";
-        if (e.optional || e.receiverKind === "dict") return `(${obj}${dot}${e.property} ?? null)`;
+        // An optional field which a literal leaves out is `undefined`; the profile knows only `null`.
+        if (e.optional || e.receiverKind === "dict" || mayBeOmitted(e.object.type, e.property)) return `(${obj}${dot}${e.property} ?? null)`;
         return `${obj}${dot}${e.property}`;
       }
       case "index": {

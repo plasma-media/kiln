@@ -1334,9 +1334,16 @@ export function emitKotlinModule(
     return `when (val ${value} = ${obj}) { ${branches.join("; ")} }`;
   }
 
+  /** A path from a variable which Kotlin reads through a delegate, and so does not smart cast. */
+  function isDelegated(e: LogicExpr): boolean {
+    if (e.kind === "member" || e.kind === "index") return isDelegated(e.object);
+    return e.kind === "ident" && e.symbolId !== undefined && refSymbols.has(e.symbolId);
+  }
+
   function emitExpr(e: LogicExpr, ctx: EmitCtx): string {
     if (e.once) return `remember { kilnUi_untrack { ${emitExpr({ ...e, once: undefined }, ctx)} } }`;
-    const code = emitExprCode(e, ctx);
+    let code = emitExprCode(e, ctx);
+    if ("present" in e && e.present && (e.present === "assert" || isDelegated(e)) && !code.endsWith("!!")) code = `${code}!!`;
     return options.fragments ? marked(code, e.span) : code;
   }
 
@@ -2030,7 +2037,7 @@ export function emitKotlinModule(
         break;
       case "declare": {
         const ty = emitType(stmt.type);
-        if (stmt.type.kind === "nullable") refSymbols.add(stmt.symbolId);
+        refSymbols.add(stmt.symbolId);
         pushLine(`${indent}var ${ktIdent(stmt.name)}: ${ty} by ${stmt.once ? `remember<KilnLater<${ty}>> { KilnLater() }` : `KilnLater<${ty}>()`}`, stmt.span);
         break;
       }

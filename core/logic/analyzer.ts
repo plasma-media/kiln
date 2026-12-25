@@ -9,6 +9,7 @@ import {
   type TypeReference,
   type UnionType,
 } from "tsrs/sync";
+import { createNarrowing } from "./narrowing.ts";
 import * as ast from "tsrs/ast";
 import { destinations, valueExpected } from "./destinations.ts";
 import { compareText, type Span } from "../ir/index.ts";
@@ -3391,7 +3392,39 @@ function analyzeSingleModule(
   function lowerExpr(expr: ast.Expression): LogicExpr {
     const lowered = lowerExprNode(expr);
     checkTupleUse(expr, lowered);
+    markNarrowed(expr, lowered);
     return lowered;
+  }
+
+  let presenceOf: ReturnType<typeof createNarrowing> | undefined;
+
+  /** A read which TypeScript narrowed to "not null": say what a target needs there, or refuse it. */
+  function markNarrowed(expr: ast.Expression, lowered: LogicExpr): void {
+    // A field of the component's props is read through a getter, a call.
+    const getter = lowered.kind === "call" && !lowered.builtin && ast.isPropertyAccessExpression(expr);
+    if (lowered.kind !== "ident" && lowered.kind !== "member" && lowered.kind !== "index" && !getter) return;
+    // A getter gives the whole union, and there is nowhere to cast it.
+    if (getter && ast.isPropertyAccessExpression(expr) && narrowedPath(expr)?.kind === "record") {
+      report("KLOG0015", expr, `Operation narrowing is not supported for the path ${snippetOf(expr)}; copy it into a const before the check. Hint: const value = ${snippetOf(expr)};`);
+      return;
+    }
+    if (!ast.isIdentifier(expr) && !ast.isPropertyAccessExpression(expr) && !ast.isElementAccessExpression(expr)) return;
+    if (lowered.type.kind === "nullable" || lowered.type.kind === "null" || isAssignmentTarget(expr)) return;
+    // A variable which keeps an absent value until it is checked has its own rules (`maybeUse`).
+    if (ast.isIdentifier(expr)) {
+      const symbol = checker.getSymbolAtLocation(expr);
+      if (symbol && maybeSymbols().has(symbol.id)) return;
+    }
+    presenceOf ??= createNarrowing(checker, source);
+    const presence = presenceOf(expr);
+    if (presence === "changed") {
+      // A place which takes an absent value gets the value of this moment, as in JavaScript.
+      if (!isIntType(lowered.type) && !isNumberType(lowered.type) && acceptsAbsence(expr, lowered.type) === "value") {
+        lowered.type = nullableOf(lowered.type);
+        return;
+      }
+      report("KLOG0015", expr, `Operation narrowing is not supported for the path ${snippetOf(expr)}: the value may change between the check and this read; copy it into a const before the check. Hint: const value = ${snippetOf(expr)};`);
+    } else if (presence) lowered.present = presence;
   }
 
   function lowerExprNode(expr: ast.Expression): LogicExpr {
