@@ -68,15 +68,21 @@ export const compose: KilnTarget = {
         input.logic?.modules ?? [], textOutputs, input.contractsPackage);
     }
     screenStubs(input, textOutputs);
+    const emptyLogicFiles = new Set(
+      (input.logic?.modules ?? [])
+        .filter(m => !m.records.length && !m.unions.length && !m.vars.length && !m.functions.length)
+        .map(m => m.file),
+    );
     for (const source of input.logic?.modules ?? []) {
+      if (emptyLogicFiles.has(source.file)) continue;
       const mod = declareForward(source, source);
       // KILN-19a/1: компонент-лесс .tsx, импортируемый экраном, эмитится в пакет экрана
       // (uiPackage), чтобы кросс-.tsx импорт в Screen_*.kt ссылался на существующий пакет.
       const isTsx = mod.file.endsWith(".tsx");
       const kt = isTsx
         ? emitKotlinModule(mod, { contractsPackage: input.contractsPackage, packageName: uiPackage(mod.file), importPackage: file =>
-            file.endsWith(".tsx") ? uiPackage(file) : kotlinPackageForModule(file) })
-        : emitKotlinModule(mod, { contractsPackage: input.contractsPackage });
+            file.endsWith(".tsx") ? uiPackage(file) : kotlinPackageForModule(file), skipImportFiles: emptyLogicFiles })
+        : emitKotlinModule(mod, { contractsPackage: input.contractsPackage, skipImportFiles: emptyLogicFiles });
       const dir = isTsx
         ? `compose/${kt.packageName.slice("kiln.generated.".length).replaceAll(".", "/")}`
         : `compose/${kt.packageName.replaceAll(".", "/")}`;
