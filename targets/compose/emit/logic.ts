@@ -1436,7 +1436,12 @@ export function emitKotlinModule(
             if (variant) return `(${base} as ${variant})`;
           }
           const rec = recordById.get(e.narrowedRecordId);
-          if (rec) return `(${base} as ${ktIdent(rec.name)})`;
+          if (rec) {
+            const args = union?.kind === "union" && union.typeArgs.length > 0
+              ? `<${union.typeArgs.map(a => emitType(a)).join(", ")}>`
+              : "";
+            return `(${base} as ${ktIdent(rec.name)}${args})`;
+          }
         }
         // Делегированную переменную Kotlin не сужает сам; тип узла уже сужен проверкой TypeScript.
         if (e.symbolId !== undefined && refSymbols.has(e.symbolId) && mod.symbols[e.symbolId]?.type.kind === "nullable" &&

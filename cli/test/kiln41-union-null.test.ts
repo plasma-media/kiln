@@ -114,7 +114,7 @@ export function Home() {
   assert.match(code, /fun fromLocal\(l: Local\?\): String/);
 });
 
-test("KILN-41/6: combining two imported discriminated unions reports KLOG0012 with hint", context => {
+test("KILN-41/6: passing one imported union to a combined A | B parameter reports KLOG0014 with hint at call site", context => {
   const { composeErrors, domErrors } = compile(context, {
     "a.ts": `export type A = { kind: "a1" } | { kind: "a2"; x: number };`,
     "b.ts": `export type B = { kind: "b1" } | { kind: "b2"; y: string };`,
@@ -134,6 +134,6 @@ export function Home() {
 }
 `,
   });
-  assert.ok(composeErrors.some(d => d.code === "KLOG0012"), `expected KLOG0012 on compose, got ${JSON.stringify(composeErrors)}`);
-  assert.ok(domErrors.some(d => d.code === "KLOG0012"), `expected KLOG0012 on dom, got ${JSON.stringify(domErrors)}`);
+  assert.ok(composeErrors.some(d => d.code === "KLOG0014" && d.file === "Home.tsx"), `expected KLOG0014 on compose, got ${JSON.stringify(composeErrors)}`);
+  assert.ok(domErrors.some(d => d.code === "KLOG0014" && d.file === "Home.tsx"), `expected KLOG0014 on dom, got ${JSON.stringify(domErrors)}`);
 });

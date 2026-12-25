@@ -73,6 +73,91 @@ function collect(program: Program, checker: Checker): Destinations {
   const members = (type: TsType): TsType[] => type.isUnionType()
     ? type.getTypes().filter(t => !(t.flags & (TypeFlags.Null | TypeFlags.Undefined)) && t.getSymbol()?.name !== "PromiseLike")
     : [type];
+
+  interface UnionAlias { symId: number; name: string; fileName: string }
+  const unionAliasesByComposition = new Map<string, UnionAlias[]>();
+  const fileImportedAliases = new Map<string, Map<string, string>>();
+  const isObjectMember = (t: TsType): boolean => {
+    if (!(t.flags & TypeFlags.Object) || checker.isArrayType(t)) return false;
+    if (checker.getIndexInfosOfType(t).length > 0) return false;
+    if (checker.getSignaturesOfType(t, 0).length > 0 || checker.getSignaturesOfType(t, 1).length > 0) return false;
+    const decl = declarationOf(t.getSymbol());
+    if (decl && isLibrary(decl.getSourceFile().fileName)) return false;
+    return true;
+  };
+  for (const file of [...program.getSourceFileNames()].sort()) {
+    if (isLibrary(file)) continue;
+    const sf = program.getSourceFile(file);
+    if (!sf) continue;
+    const imported = new Map<string, string>();
+    for (const stmt of sf.statements) {
+      if (ast.isImportDeclaration(stmt) && ast.isStringLiteral(stmt.moduleSpecifier)) {
+        const resolved = program.getResolvedModuleFromModuleSpecifier(stmt.moduleSpecifier, file);
+        const nb = stmt.importClause?.namedBindings;
+        if (resolved && nb && ast.isNamedImports(nb)) {
+          for (const el of nb.elements) imported.set((el.propertyName ?? el.name).text, resolved.resolvedFileName);
+        }
+      }
+      if (!ast.isTypeAliasDeclaration(stmt)) continue;
+      const sym = checker.getSymbolAtLocation(stmt.name);
+      if (!sym) continue;
+      const declared = checker.getDeclaredTypeOfSymbol(sym);
+      if (!declared.isUnionType()) continue;
+      const ms = members(declared);
+      if (ms.length < 2 || !ms.every(isObjectMember)) continue;
+      const comp = ms.map(m => m.id).sort((a, b) => a - b).join();
+      const aliasSym = declared.getAliasSymbol() ?? sym;
+      const list = unionAliasesByComposition.get(comp) ?? [];
+      list.push({ symId: aliasSym.id, name: aliasSym.name, fileName: file });
+      unionAliasesByComposition.set(comp, list);
+    }
+    fileImportedAliases.set(file, imported);
+  }
+
+  function unionInfo(type: TsType, fileName: string): { id: string; name: string } | undefined {
+    const ms = members(type);
+    if (ms.length < 2 || !ms.every(isObjectMember)) return undefined;
+    if (ms.every(m => Boolean(literalOf(m)))) return undefined;
+    const own = type.getAliasSymbol();
+    if (own) {
+      const decl = declarationOf(own);
+      if (decl && !isLibrary(decl.getSourceFile().fileName)) return { id: `sym:${own.id}`, name: own.name };
+    }
+    const comp = ms.map(m => m.id).sort((a, b) => a - b).join();
+    const candidates = unionAliasesByComposition.get(comp);
+    if (candidates?.length) {
+      const local = candidates.find(c => c.fileName === fileName);
+      if (local) return { id: `sym:${local.symId}`, name: local.name };
+      const imported = fileImportedAliases.get(fileName);
+      const viaImport = imported ? candidates.find(c => imported.get(c.name) === c.fileName) : undefined;
+      if (viaImport) return { id: `sym:${viaImport.symId}`, name: viaImport.name };
+      return { id: `sym:${candidates[0].symId}`, name: candidates[0].name };
+    }
+    // Generic union instantiation (`Res<string> | null`): match enclosing generic TypeAliasDeclaration.
+    let aliasDecl: ast.TypeAliasDeclaration | undefined;
+    for (const branch of ms) {
+      let cur: ast.Node | undefined = declarationOf(branch.getSymbol());
+      if (!cur) { aliasDecl = undefined; break; }
+      while (cur.parent && (ast.isUnionTypeNode(cur.parent) || ast.isParenthesizedTypeNode(cur.parent))) cur = cur.parent;
+      if (!cur.parent || !ast.isTypeAliasDeclaration(cur.parent)) { aliasDecl = undefined; break; }
+      if (!aliasDecl) aliasDecl = cur.parent;
+      else if (aliasDecl !== cur.parent) { aliasDecl = undefined; break; }
+    }
+    if (aliasDecl && !isLibrary(aliasDecl.getSourceFile().fileName)) {
+      const sym = checker.getSymbolAtLocation(aliasDecl.name);
+      if (sym) return { id: `sym:${sym.id}`, name: sym.name };
+    }
+    return { id: `anon:${comp}`, name: "a union type" };
+  }
+
+  function declaredUnionOfExpr(node: ast.Node, fileName: string): { id: string; name: string } | undefined {
+    if (!ast.isIdentifier(node) && !ast.isPropertyAccessExpression(node)) return undefined;
+    const sym = checker.getSymbolAtLocation(node);
+    const decl = declarationOf(sym);
+    if (!sym || !decl) return undefined;
+    const declType = checker.getTypeOfSymbolAtLocation(sym, decl);
+    return unionInfo(declType, fileName);
+  }
   // A ternary of two literals gives each the other's properties as `?: undefined`: they are not there.
   const propertiesOf = (type: TsType, node: ast.Node) => new Map(checker.getPropertiesOfType(type)
     .filter(p => !(p.flags & SymbolFlags.Optional && checker.getTypeOfSymbolAtLocation(p, node).flags & TypeFlags.Undefined))
@@ -110,7 +195,39 @@ function collect(program: Program, checker: Checker): Destinations {
     return fitting.length === 1 ? fitting[0] : undefined;
   }
 
-  function flow(source: TsType, target: TsType, node: ast.Node): void {
+  function flow(source: TsType, target: TsType, node: ast.Node, top = true, targetFile?: string): void {
+    const fileName = node.getSourceFile().fileName;
+    const tgtUnion = unionInfo(target, targetFile ?? fileName);
+    const srcUnion = unionInfo(source, fileName);
+    const origUnion = top ? declaredUnionOfExpr(node, fileName) : undefined;
+    if (tgtUnion) {
+      if (origUnion) {
+        if (origUnion.id !== tgtUnion.id) {
+          mismatches.push({ node, from: origUnion.name, to: tgtUnion.name });
+        }
+        return;
+      }
+      if (srcUnion) {
+        if (srcUnion.id !== tgtUnion.id) {
+          mismatches.push({ node, from: srcUnion.name, to: tgtUnion.name });
+        }
+        return;
+      }
+      if (!source.isUnionType() && !literalOf(source)) {
+        const fromDecl = declaredOf(source);
+        if (fromDecl && !fromDecl.inline) {
+          mismatches.push({ node, from: fromDecl.name, to: tgtUnion.name });
+          return;
+        }
+      }
+    } else if (origUnion) {
+      const goal = members(target)[0];
+      const toDecl = goal && declaredOf(goal);
+      if (toDecl && !toDecl.inline) {
+        mismatches.push({ node, from: origUnion.name, to: toDecl.name });
+        return;
+      }
+    }
     if (source.id === target.id) return;
     // Per place: every place which passes the pair gets its own message; the key still ends recursion.
     const key = `${keyOf(node)}:${source.id}>${target.id}`;
@@ -118,7 +235,7 @@ function collect(program: Program, checker: Checker): Destinations {
     seen.add(key);
 
     if (source.isUnionType()) {
-      for (const member of members(source)) flow(member, target, node);
+      for (const member of members(source)) flow(member, target, node, false);
       return;
     }
     const targets = members(target);
@@ -256,7 +373,16 @@ function collect(program: Program, checker: Checker): Destinations {
       const contextual = checker.getContextualType(node);
       const expected = contextual && valueExpected(checker, contextual, node);
       if (expected && !(expected.flags & (TypeFlags.Any | TypeFlags.Unknown | TypeFlags.TypeParameter))) {
-        flow(checker.getTypeAtLocation(node), expected, node);
+        const callParent = ast.isCallExpression(node.parent) || ast.isNewExpression(node.parent) ? node.parent : undefined;
+        const targetFile = callParent ? checker.getResolvedSignature(callParent)?.declaration?.resolve()?.getSourceFile().fileName : undefined;
+        flow(checker.getTypeAtLocation(node), expected, node, true, targetFile);
+      }
+    }
+    if (ast.isConditionalExpression(node) && !checker.getContextualType(node)) {
+      const joined = checker.getTypeAtLocation(node);
+      if (unionInfo(joined, node.getSourceFile().fileName)) {
+        flow(checker.getTypeAtLocation(node.whenTrue), joined, node.whenTrue);
+        flow(checker.getTypeAtLocation(node.whenFalse), joined, node.whenFalse);
       }
     }
     // `{ ...source, title }` handed to `Row`: what the source holds becomes `Row`'s properties.

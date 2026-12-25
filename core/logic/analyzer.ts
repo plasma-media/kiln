@@ -399,37 +399,119 @@ function analyzeSingleModule(
     if (projectUnionsCache) return projectUnionsCache;
     const byComposition = new Map<string, KnownUnion>();
     const all: KnownUnion[] = [];
+    const registerAlias = (stmt: ast.TypeAliasDeclaration) => {
+      const sym = checker.getSymbolAtLocation(stmt.name);
+      if (!sym) return;
+      const declared = checker.getDeclaredTypeOfSymbol(sym);
+      if (!declared.isUnionType()) return;
+      const members = declared.getTypes().filter(m => !(m.flags & (TypeFlags.Null | TypeFlags.Undefined)));
+      if (members.length < 2 || !members.every(isObjectLikeTsType)) return;
+      const composition = members.map(m => m.id).sort((a, b) => a - b).join();
+      if (byComposition.has(composition)) return;
+      const aliasSym = declared.getAliasSymbol();
+      const entry: KnownUnion = {
+        name: aliasSym?.name ?? stmt.name.text,
+        tsType: declared,
+        memberIds: new Set(members.map(m => m.id)),
+      };
+      byComposition.set(composition, entry);
+      all.push(entry);
+    };
     const consider = (sf: ast.SourceFile) => {
       const sfPath = sf.fileName;
       if (/\.d(?:\.[\w-]+)?\.[cm]?ts$/.test(sfPath) || sfPath.includes("/node_modules/")) return;
       for (const stmt of sf.statements) {
-        if (!ast.isTypeAliasDeclaration(stmt)) continue;
-        const sym = checker.getSymbolAtLocation(stmt.name);
-        if (!sym) continue;
-        const declared = checker.getDeclaredTypeOfSymbol(sym);
-        if (!declared.isUnionType()) continue;
-        const members = declared.getTypes().filter(m => !(m.flags & (TypeFlags.Null | TypeFlags.Undefined)));
-        if (members.length < 2 || !members.every(isObjectLikeTsType)) continue;
-        const composition = members.map(m => m.id).sort((a, b) => a - b).join();
-        if (byComposition.has(composition)) continue;
-        const aliasSym = declared.getAliasSymbol();
-        const entry: KnownUnion = {
-          name: aliasSym?.name ?? stmt.name.text,
-          tsType: declared,
-          memberIds: new Set(members.map(m => m.id)),
-        };
-        byComposition.set(composition, entry);
-        all.push(entry);
+        if (ast.isTypeAliasDeclaration(stmt)) registerAlias(stmt);
       }
     };
+    // 1. Current file first.
     consider(source);
-    for (const file of [...program.getSourceFileNames()].sort(compareText)) {
+    // 2. Directly imported type aliases next (so `import type { Beta } from "./b"` wins over an unrelated `Alpha` in `./a`).
+    const importedFiles = new Set<string>();
+    for (const stmt of source.statements) {
+      if (!ast.isImportDeclaration(stmt) || !ast.isStringLiteral(stmt.moduleSpecifier)) continue;
+      const resolved = program.getResolvedModuleFromModuleSpecifier(stmt.moduleSpecifier, absoluteFile);
+      const resolvedSf = resolved ? program.getSourceFile(resolved.resolvedFileName) : undefined;
+      if (!resolvedSf) continue;
+      importedFiles.add(resolvedSf.fileName);
+      const nb = stmt.importClause?.namedBindings;
+      if (nb && ast.isNamedImports(nb)) {
+        for (const el of nb.elements) {
+          const importedName = (el.propertyName ?? el.name).text;
+          for (const s of resolvedSf.statements) {
+            if (ast.isTypeAliasDeclaration(s) && s.name.text === importedName) registerAlias(s);
+          }
+        }
+      }
+    }
+    for (const file of [...importedFiles].sort(compareText)) {
       if (file === absoluteFile) continue;
+      const sf = program.getSourceFile(file);
+      if (sf) consider(sf);
+    }
+    // 3. Remaining project files in deterministic order.
+    for (const file of [...program.getSourceFileNames()].sort(compareText)) {
+      if (file === absoluteFile || importedFiles.has(file)) continue;
       const sf = program.getSourceFile(file);
       if (sf) consider(sf);
     }
     projectUnionsCache = { byComposition, all };
     return projectUnionsCache;
+  }
+
+  /** Recognizes `GenericUnion<A, B> | null` where instantiated branch IDs differ from the uninstantiated alias. */
+  function matchGenericUnionAlias(nonNull: TsType[], node: ast.Node): { name: string; tsType: TsType; typeArgs: TsType[] } | undefined {
+    let aliasDecl: ast.TypeAliasDeclaration | undefined;
+    for (const branch of nonNull) {
+      let cur: ast.Node | undefined = branch.getSymbol()?.declarations[0]?.resolve();
+      if (!cur) return undefined;
+      while (cur.parent && (ast.isUnionTypeNode(cur.parent) || ast.isParenthesizedTypeNode(cur.parent))) cur = cur.parent;
+      if (!cur.parent || !ast.isTypeAliasDeclaration(cur.parent)) return undefined;
+      if (!aliasDecl) aliasDecl = cur.parent;
+      else if (aliasDecl !== cur.parent) return undefined;
+    }
+    if (!aliasDecl || !aliasDecl.typeParameters?.length) return undefined;
+    const sym = checker.getSymbolAtLocation(aliasDecl.name);
+    if (!sym) return undefined;
+    const declared = checker.getDeclaredTypeOfSymbol(sym);
+    if (!declared.isUnionType()) return undefined;
+    const declMembers = declared.getTypes().filter(m => !(m.flags & (TypeFlags.Null | TypeFlags.Undefined)));
+    if (declMembers.length !== nonNull.length) return undefined;
+    const tpById = new Map<number, number>();
+    aliasDecl.typeParameters.forEach((tp, idx) => {
+      const tpSym = checker.getSymbolAtLocation(tp.name);
+      if (tpSym) tpById.set(checker.getDeclaredTypeOfSymbol(tpSym).id, idx);
+    });
+    const resolvedArgs: (TsType | undefined)[] = Array(aliasDecl.typeParameters.length).fill(undefined);
+    const matchType = (template: TsType, actual: TsType, depth = 0): void => {
+      if (depth > 8) return;
+      const idx = tpById.get(template.id);
+      if (idx !== undefined) {
+        if (!resolvedArgs[idx]) resolvedArgs[idx] = actual;
+        return;
+      }
+      if (template.isTypeReference() && actual.isTypeReference()) {
+        const ta = checker.getTypeArguments(template as TypeReference);
+        const aa = checker.getTypeArguments(actual as TypeReference);
+        if (ta.length === aa.length) ta.forEach((t, i) => matchType(t, aa[i], depth + 1));
+      } else if (template.isUnionType() && actual.isUnionType()) {
+        const tm = template.getTypes().filter(m => !(m.flags & (TypeFlags.Null | TypeFlags.Undefined)));
+        const am = actual.getTypes().filter(m => !(m.flags & (TypeFlags.Null | TypeFlags.Undefined)));
+        if (tm.length === 1 && am.length === 1) matchType(tm[0], am[0], depth + 1);
+      } else if (isObjectLikeTsType(template) && isObjectLikeTsType(actual)) {
+        for (const p of checker.getPropertiesOfType(template)) {
+          const ap = actual.getProperty(p.name);
+          if (ap) matchType(checker.getTypeOfSymbolAtLocation(p, aliasDecl!), checker.getTypeOfSymbolAtLocation(ap, node), depth + 1);
+        }
+      }
+    };
+    for (let i = 0; i < declMembers.length; i++) {
+      const dm = declMembers[i];
+      const am = nonNull.find(m => m.getSymbol()?.id === dm.getSymbol()?.id) ?? nonNull[i];
+      matchType(dm, am);
+    }
+    if (resolvedArgs.some(a => a === undefined)) return undefined;
+    return { name: aliasDecl.name.text, tsType: declared, typeArgs: resolvedArgs as TsType[] };
   }
 
   // Map tsrs Symbol.id -> our LogicSymbol.id
@@ -1950,24 +2032,16 @@ function analyzeSingleModule(
           tagValues.push(litVal);
         }
         if (valid) {
-          // `Shape | null` имени не несёт: узнаём объединение по составу (включая импортированные из проекта),
+          // `Shape | null` имени не несёт: узнаём объединение по составу (включая импортированные и дженерики),
           // а не объявляем анонимного двойника `Union_1`.
           const composition = nonNull.map(m => m.id).sort((a, b) => a - b).join();
           const projectUnions = getProjectUnions();
-          const nonNullIdSet = new Set(nonNull.map(m => m.id));
-          const combined = projectUnions.all.filter(u =>
-            u.memberIds.size < nonNullIdSet.size && [...u.memberIds].every(id => nonNullIdSet.has(id)),
-          );
-          if (combined.length > 0) {
-            const names = [...new Set(combined.map(u => u.name))].sort().join(", ");
-            report("KLOG0012", node, `Combining discriminated union ${names} into a wider union is not supported: each union compiles to its own sealed interface. Hint: define one flat union type, or wrap each union as a tagged variant.`);
-            return { kind: "unknown" };
-          }
           const ownName = getSymbolName(unionTs);
           const known = ownName ? undefined : (unionByComposition.get(composition) ?? projectUnions.byComposition.get(composition));
-          const unionName = ownName ?? known?.name ?? `Union_${unions.length + 1}`;
-          const originTs = known?.tsType ?? unionTs;
-          if (!unionByComposition.has(composition)) {
+          const genericMatch = !ownName && !known ? matchGenericUnionAlias(nonNull, node) : undefined;
+          const unionName = ownName ?? known?.name ?? genericMatch?.name ?? `Union_${unions.length + 1}`;
+          const originTs = known?.tsType ?? genericMatch?.tsType ?? unionTs;
+          if (!unionByComposition.has(composition) && !genericMatch) {
             unionByComposition.set(composition, { name: unionName, tsType: originTs });
           }
           const unionId = unionName;
@@ -2001,7 +2075,8 @@ function analyzeSingleModule(
             if (!isExternalUnion) unions.push(decl);
             else for (const name of [unionName, ...variants.map(v => v.recordName)]) noteOrigin(name, originTs);
           }
-          const aliasArgs = originTs.getAliasTypeArguments().map(a => resolveType(a, node, visiting));
+          const rawAliasArgs = genericMatch ? genericMatch.typeArgs : originTs.getAliasTypeArguments();
+          const aliasArgs = rawAliasArgs.map(a => resolveType(a, node, visiting));
           const uType: LogicType = {
             kind: "union",
             id: decl.id,

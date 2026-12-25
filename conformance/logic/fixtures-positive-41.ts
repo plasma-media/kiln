@@ -113,4 +113,24 @@ export function run(): string {
 }`,
     expected: "def|9q|9|15:2,5|A11B12|caught|10",
   },
+  {
+    id: "41_r1_unions",
+    source: `
+interface Xa { kind: "a"; a: number }
+interface Xb { kind: "b"; b: number }
+interface Xc { kind: "c"; c: number }
+type AB = Xa | Xb;
+type ABC = Xa | Xb | Xc;
+type Res<T> = { ok: true; value: T } | { ok: false; err: string };
+function readAB(v: AB | null): number { return v === null ? -1 : v.kind === "a" ? v.a : v.b; }
+function readABC(v: ABC | null): number { return v === null ? -1 : v.kind === "c" ? v.c : v.kind === "a" ? v.a : v.b; }
+function readRes(r: Res<string> | null): string { return r === null ? "-" : r.ok ? r.value : r.err; }
+export function run(): string {
+  const ab: AB = { kind: "a", a: 3 };
+  const abc: ABC = { kind: "c", c: 5 };
+  const r: Res<string> = { ok: true, value: "ok" };
+  return String(readAB(ab)) + "|" + String(readAB(null)) + "|" + String(readABC(abc)) + "|" + readRes(r) + "|" + readRes(null);
+}`,
+    expected: "3|-1|5|ok|-",
+  },
 ];
