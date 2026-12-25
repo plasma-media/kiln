@@ -20,6 +20,7 @@ Read this file, then only the reference file for your task. Each file stands alo
 - Queries: `useQuery({ queryKey, queryFn: () => load() })`, errors by `throw`. Only `<button onClick>` takes an async handler.
 - Logic `.ts`: strict subset. No classes, `any`, `as`, `!`, `==`, `undefined`, `Date`, `RegExp`; no `"a" + 1` (use `String(1)`); `sort` needs a comparator.
 - The screen decides all motion (`transition`, `:leaving`, `@starting-style`).
+- Themes: `[data-theme="light"] { --bg: #fff }` next to `:root`, and `data-theme={theme()}` on a tag (type: union of literals). Only colour tokens may differ; see styling.
 
 ## Minimal screen
 
@@ -69,7 +70,7 @@ export function Example(props: { ids: string[] }) {
 - [Tags, attributes, components](docs/guide/reference/elements.md): elements, `children`, `dialog`, `input`
 - [Layout](docs/guide/reference/layout.md): flex, block, scrolling, positioning
 - [CSS properties](docs/guide/reference/css.md): every property and value
-- [States and motion](docs/guide/reference/styling.md): `:focus-visible`, transitions, CSS error codes
+- [States, motion and themes](docs/guide/reference/styling.md): `:focus-visible`, transitions, `data-theme`, CSS error codes
 - [Focus and remote](docs/guide/reference/focus.md): `FocusGroup`, TV navigation, Back
 - [Lists](docs/guide/reference/lists.md): `VirtualList`, rows of focusable cards, paging
 - [Show, For, Loading, Errored](docs/guide/reference/control-flow.md)

@@ -52,6 +52,37 @@ export function Example(props: { text: string }) {
 }
 ```
 
+## Themes
+
+`data-theme="light"` on a tag gives the element and everything below it the values of the `[data-theme="light"]` block, as in a browser. Components keep `var(--bg)`.
+
+- A block holds only custom properties, each declared in `:root` or the token file. It replaces only what it names; the rest comes from the nearest theme above, then `:root`.
+- So far only colours may differ between themes (`KCSS0029`); a themed token is a whole colour, not a part of `rgba()` (`KCSS0030`).
+- The selector is `[data-theme="x"]` alone or in a list with `:root` (`KCSS0031`): no class, state, descendant, `@media` or `@supports` around it.
+- The value is a string literal or a union of string literals, with `null`/`undefined` for "no theme of its own" (`KCSS0032`). Every name needs a block: for `"dark"` next to `:root` write `:root, [data-theme="dark"]`. Components take no `data-theme`; wrap them.
+- Inherited properties are inherited as computed values: text in a light subtree keeps the colour of a dark parent unless something sets `color` there.
+- `--card: var(--bg)` in `:root` is computed in `:root`; a theme which wants its own card declares `--card`.
+- A change of theme is immediate, or animated by your `transition`. Without a transition it redraws and lays out nothing.
+- SVG attributes take no token: `fill="currentColor"` and `color` in CSS.
+
+```css
+:root, [data-theme="dark"] { --bg: #101014; --fg: #f4f3f8; }
+[data-theme="light"] { --bg: #ffffff; --fg: #15151a; }
+.page { display: flex; flex-direction: column; background-color: var(--bg); color: var(--fg); }
+```
+
+```tsx
+import { createSignal } from "@plasma-media/kiln";
+import styles from "./Example.module.css";
+
+export function Example(props: { label: string }) {
+  const [theme, setTheme] = createSignal<"light" | "dark">("dark");
+  return <main class={styles.page} data-theme={theme()}>
+    <button onClick={() => setTheme(value => value === "dark" ? "light" : "dark")}><span>{props.label}</span></button>
+  </main>;
+}
+```
+
 ## CSS errors
 
 <!-- gen:codes-KCSS -->
@@ -81,4 +112,9 @@ export function Example(props: { text: string }) {
 | `KCSS0025` | {property}: inherit is not supported: the property is not inherited. Write the value itself. | write the value |
 | `KCSS0026` | Scrolling: {reason}. | scroll one axis on a `div`-like element, without conditions |
 | `KCSS0027` | Block layout: {reason}. | add `display: flex` to the parent, or wrap texts in one `<span>`; see elements |
+| `KCSS0028` | {property}: a theme block holds only custom properties. Declare a token in :root and use var() in a class. | keep only `--token: value` in the theme block; style elements with `var(--token)` |
+| `KCSS0029` | {token} differs in theme {theme}, and themes change only colours so far. Keep one value or declare a separate colour token. | give the token one value in all themes, or declare a separate colour token |
+| `KCSS0030` | {token} depends on the theme and can only stand as a whole colour. Declare a separate colour token for the whole value. | declare a token with the whole colour and use `var(--token)` alone |
+| `KCSS0031` | Unsupported selector {selector}: [data-theme] stands alone, without classes, states or conditions. Declare a token in the theme and use var() in a class. | `[data-theme="x"]` alone or with `:root`; declare a token instead of a selector |
+| `KCSS0032` | data-theme: {reason} | a literal or a union of declared names on an HTML tag; see Themes |
 <!-- /gen -->
