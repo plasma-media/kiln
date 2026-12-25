@@ -748,18 +748,26 @@ fun KilnScope(content: @Composable () -> Unit) {
 
 /** The handlers of a screen without a router, where a Back press and a Back gesture both arrive. */
 @Composable
-private fun KilnScreenBack(host: KilnUiFocus) {
+private fun KilnScreenBack(host: KilnUiFocus) = KilnBackOrNext(true, host::handleBack)
+
+/** Takes a Back press while [enabled]; one which [handle] does not take goes on. */
+@Composable
+internal fun KilnBackOrNext(enabled: Boolean, handle: () -> Boolean) {
     val dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher ?: return
-    DisposableEffect(dispatcher, host) {
-        val callback = object : OnBackPressedCallback(true) {
+    val latest by rememberUpdatedState(handle)
+    val callback = remember(dispatcher) {
+        object : OnBackPressedCallback(enabled) {
             override fun handleOnBackPressed() {
-                if (host.handleBack()) return
+                if (latest()) return
                 // Nobody took it: the next in line, up to the system, does.
                 isEnabled = false
                 dispatcher.onBackPressed()
                 isEnabled = true
             }
         }
+    }
+    SideEffect { callback.isEnabled = enabled }
+    DisposableEffect(dispatcher, callback) {
         dispatcher.addCallback(callback)
         onDispose { callback.remove() }
     }

@@ -136,6 +136,24 @@ class KilnBackKeyTest {
         assertEquals(1, system)
     }
 
+    @Test fun atTheRootOfRoutesBackWhichNobodyTakesGoesToTheSystem() {
+        val router = KilnRouter(listOf(RouteSpec("/", null, emptyList(), emptyMap(), history = true)), Destination("/"))
+        show { KilnNavDisplay(router) { Box(Modifier.kilnFocusGroup()) { Button("a") } } }
+        focus("a")
+        press()
+        assertEquals(1, system)
+    }
+
+    @Test fun atTheRootOfRoutesAHostWhichExitsKeepsBack() {
+        var exits = 0
+        val router = KilnRouter(listOf(RouteSpec("/", null, emptyList(), emptyMap(), history = true)), Destination("/"), onExit = { exits++; true })
+        show { KilnNavDisplay(router) { Box(Modifier.kilnFocusGroup()) { Button("a") } } }
+        focus("a")
+        press()
+        assertEquals(1, exits)
+        assertEquals(0, system)
+    }
+
     @Test fun aHandlerWhichReturnsFalseLeavesBackToTheSystem() {
         var asked = 0
         show {
