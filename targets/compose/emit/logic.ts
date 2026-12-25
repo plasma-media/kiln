@@ -40,6 +40,26 @@ export function ktUserIdent(name: string, prefix = ""): string {
   return /^[A-Za-z0-9_]+$/.test(mangled) ? `${prefix}${mangled}` : `\`${prefix}${mangled}\``;
 }
 
+const BUILTIN_TYPE_NAMES = new Set([
+  "KilnInvokeResult", "KilnInvokeResult_ok", "KilnInvokeResult_error", "KilnInvokeResult_bridge_error",
+  "KilnFetchInit", "KilnFetchResponse", "KilnQueryResult", "KilnInfiniteQueryResult",
+  "KilnError", "KilnAbortSignal", "KilnTimer", "KilnElementRef", "KilnWindowClass", "KilnFontAsset",
+  "KilnSettledResult", "KilnSettledFulfilled", "KilnSettledRejected",
+  "KilnJsonResult", "KilnJsonOk", "KilnJsonErr",
+]);
+
+/** KILN-41/R3: unified `T_` prefix for all user-declared types (records, unions, union variants,
+ * generic type parameters) so no program type can shadow Kotlin stdlib, Compose, or runtime types. */
+export function ktUserType(name: string, id?: string): string {
+  if (id && (id.startsWith("Shape_") || BUILTIN_TYPE_NAMES.has(id))) return ktIdent(name);
+  if (!id && (/^Shape_[A-Za-z0-9_]*_[0-9a-f]{8}$/.test(name) || BUILTIN_TYPE_NAMES.has(name))) return ktIdent(name);
+  return ktUserIdent(name, "T_");
+}
+
+export function ktTypeParam(name: string): string {
+  return ktUserIdent(name, "T_");
+}
+
 function ktSafeSuffix(name: string): string {
   return name.replace(/[^A-Za-z0-9_]/g, "_");
 }
@@ -254,7 +274,7 @@ export function emitKotlinModule(
           const rawField = `kilnJsonExpectField(${objVar}, ${escapeString(f.name)}, ${fPath})`;
           return `${ktIdent(f.name)} = ${emitKtJsonDecoder(f.type, rawField, fPath)}`;
         });
-        return `run { val ${objVar} = kilnJsonExpectObject(${vExpr}, ${pathExpr}); ${ktIdent(t.name)}(${args.join(", ")}) }`;
+        return `run { val ${objVar} = kilnJsonExpectObject(${vExpr}, ${pathExpr}); ${ktUserType(t.name, t.id)}(${args.join(", ")}) }`;
       }
       case "union": {
         const u = unionById.get(t.id);
@@ -331,7 +351,7 @@ export function emitKotlinModule(
         const branches = u.variants.map(v => {
           const rec = recordById.get(v.recordId);
           const recTy: LogicType = { kind: "record", id: v.recordId, name: v.recordName, typeArgs: t.typeArgs, fields: rec?.fields ?? [] };
-          return `is ${ktIdent(v.recordName)} -> ${emitKtJsonEncoder(recTy, tmp)}`;
+          return `is ${ktUserType(v.recordName, v.recordId)} -> ${emitKtJsonEncoder(recTy, tmp)}`;
         });
         return `run { val ${tmp} = ${vExpr}; when (${tmp}) { ${branches.join("; ")} } }`;
       }
@@ -394,8 +414,10 @@ export function emitKotlinModule(
           return `${v}.let { ${x} -> ${x}.copy(${fields.map(f => `${ktIdent(f.name)} = ${copy(f.type, `${x}.${ktIdent(f.name)}`)}`).join(", ")}) }`;
         }
         case "union": {
-          const branches = shapes.unions[cloneKey(t)].variants.map(variant =>
-            `is ${ktIdent((variant as Extract<LogicType, { kind: "record" }>).name)} -> ${copy(variant, x)}`);
+          const branches = shapes.unions[cloneKey(t)].variants.map(variant => {
+            const rv = variant as Extract<LogicType, { kind: "record" }>;
+            return `is ${ktUserType(rv.name, rv.id)} -> ${copy(variant, x)}`;
+          });
           return `when (val ${x} = ${v}) { ${branches.join("; ")} }`;
         }
         default: return v;
@@ -462,7 +484,7 @@ export function emitKotlinModule(
       if (current !== undefined) args.push(`${ktIdent(field.name)} = ${current}`);
       else if (rec?.discriminantField !== field.name) args.push(`${ktIdent(field.name)} = null`);
     }
-    return `run { ${temps.map(t => t.declaration).join("; ")}; ${ktIdent(rec?.name ?? e.recordName)}(${args.join(", ")}) }`;
+    return `run { ${temps.map(t => t.declaration).join("; ")}; ${ktUserType(rec?.name ?? e.recordName, rec?.id ?? e.recordId)}(${args.join(", ")}) }`;
   }
 
   /** A field read out of a spread source: an empty `[]` there is `never[]`, the same list as `T[]`. */
@@ -576,16 +598,16 @@ export function emitKotlinModule(
       case "promise":
         return inPromise ? emitType(t.value) : `kotlinx.coroutines.Deferred<${emitType(t.value)}>`;
       case "typeParam":
-        return t.name;
+        return ktTypeParam(t.name);
       case "record":
         return t.typeArgs.length > 0
           // A shape class is covariant: `Nothing?` of a `null` field fits whatever the other place holds there.
-          ? `${ktIdent(t.name)}<${t.typeArgs.map(a => a.kind === "null" && t.id.startsWith("Shape_") ? "Nothing?" : emitType(a)).join(", ")}>`
-          : ktIdent(t.name);
+          ? `${ktUserType(t.name, t.id)}<${t.typeArgs.map(a => a.kind === "null" && t.id.startsWith("Shape_") ? "Nothing?" : emitType(a)).join(", ")}>`
+          : ktUserType(t.name, t.id);
       case "union":
         return t.typeArgs.length > 0
-          ? `${ktIdent(t.name)}<${t.typeArgs.map(a => emitType(a)).join(", ")}>`
-          : ktIdent(t.name);
+          ? `${ktUserType(t.name, t.id)}<${t.typeArgs.map(a => emitType(a)).join(", ")}>`
+          : ktUserType(t.name, t.id);
       case "function": {
         const params = t.params.map(p => emitType(p.type)).join(", ");
         const ret = emitType(t.returnType);
@@ -599,7 +621,7 @@ export function emitKotlinModule(
     return (
       "<" +
       tps
-        .map(tp => (tp.constraint ? `${tp.name} : ${emitType(tp.constraint)}` : tp.name))
+        .map(tp => (tp.constraint ? `${ktTypeParam(tp.name)} : ${emitType(tp.constraint)}` : ktTypeParam(tp.name)))
         .join(", ") +
       ">"
     );
@@ -1393,7 +1415,7 @@ export function emitKotlinModule(
     const holders = union.variants.filter(v => recordById.get(v.recordId)?.fields.some(f => f.name === e.property));
     if (holders.length === 0) return undefined;
     const value = `__variant${++tempCounter}`;
-    const branches = holders.map(v => `is ${ktIdent(v.recordName)} -> ${value}.${ktIdent(e.property)}`);
+    const branches = holders.map(v => `is ${ktUserType(v.recordName, v.recordId)} -> ${value}.${ktIdent(e.property)}`);
     if (holders.length < union.variants.length) branches.push(`else -> error(${escapeString(`no field ${e.property}`)})`);
     return `when (val ${value} = ${obj}) { ${branches.join("; ")} }`;
   }
@@ -1461,7 +1483,7 @@ export function emitKotlinModule(
             const args = union?.kind === "union" && union.typeArgs.length > 0
               ? `<${union.typeArgs.map(a => emitType(a)).join(", ")}>`
               : "";
-            return `(${base} as ${ktIdent(rec.name)}${args})`;
+            return `(${base} as ${ktUserType(rec.name, rec.id)}${args})`;
           }
         }
         // Делегированную переменную Kotlin не сужает сам; тип узла уже сужен проверкой TypeScript.
@@ -1898,7 +1920,7 @@ export function emitKotlinModule(
         if ((e.receiverKind === "map" || e.receiverKind === "set") && e.property === "size") return `${obj}${dot}size${dot}toDouble()`;
         if (e.narrowedRecordName) {
           const typeArgs = e.type.kind === "record" && e.type.typeArgs.length ? `<${e.type.typeArgs.map(a => emitType(a)).join(", ")}>` : "";
-          return `(${obj}${dot}${ktIdent(e.property)} as ${ktIdent(e.narrowedRecordName)}${typeArgs})`;
+          return `(${obj}${dot}${ktIdent(e.property)} as ${ktUserType(e.narrowedRecordName, e.type.kind === "record" ? e.type.id : undefined)}${typeArgs})`;
         }
         // У пары и тройки нет size; получатель при этом всё равно вычисляется.
         const holder = e.object.type.kind === "nullable" ? e.object.type.inner : e.object.type;
@@ -1983,7 +2005,7 @@ export function emitKotlinModule(
             else if (f.optional) args.push(`${ktIdent(f.name)} = null`);
             else args.push(`${ktIdent(f.name)} = ${srcTmp}.${ktIdent(f.name)}`);
           }
-          return `run { val ${srcTmp} = ${src}; ${ktIdent(e.recordName)}(${args.join(", ")}) }`;
+          return `run { val ${srcTmp} = ${src}; ${ktUserType(e.recordName, e.recordId)}(${args.join(", ")}) }`;
         }
         const fieldMap = new Map(fields.map(f => {
           const rendered = emitExpr(f.value, { ...ctx, directAwait: false });
@@ -1999,10 +2021,10 @@ export function emitKotlinModule(
               const v = fieldMap.get(f.name);
               return v !== undefined ? `${ktIdent(f.name)} = ${v}` : `${ktIdent(f.name)} = null`;
             });
-          return `${ktIdent(rec.name)}(${args.join(", ")})`;
+          return `${ktUserType(rec.name, rec.id)}(${args.join(", ")})`;
         }
         const args = fields.map(f => `${ktIdent(f.name)} = ${emitExpr(f.value, { ...ctx, directAwait: false })}`);
-        return `${ktIdent(e.recordName)}(${args.join(", ")})`;
+        return `${ktUserType(e.recordName, e.recordId)}(${args.join(", ")})`;
       }
       case "arrayLiteral": {
         const elemType = e.type.kind === "array" ? emitType(e.type.element) : "Any?";
@@ -2216,7 +2238,7 @@ export function emitKotlinModule(
                 ? "KilnSettledFulfilled<*>"
                 : c.variantRecordName === "KilnJsonOk"
                   ? "KilnJsonOk<*>"
-                  : ktIdent(c.variantRecordName);
+                  : ktUserType(c.variantRecordName);
             const genericInvoke = pat === "KilnInvokeResult_ok" || pat === "KilnInvokeResult_error";
             pendingPatterns.push(`is ${pat}${genericInvoke ? "<*>" : ""}`);
           } else {
@@ -2440,7 +2462,12 @@ export function emitKotlinModule(
       pushLine(`import ${pkg}.*`);
       for (const n of imp.names) {
         if (n.imported !== n.local) {
-          pushLine(`import ${pkg}.${ktIdent(n.imported)} as ${ktIdent(n.local)}`);
+          const isType = n.isTypeOnly ||
+            (mod.foreign?.records ?? []).some(r => r.name === n.local || r.name === n.imported) ||
+            (mod.foreign?.unions ?? []).some(u => u.name === n.local || u.name === n.imported);
+          pushLine(isType
+            ? `import ${pkg}.${ktUserType(n.imported)} as ${ktUserType(n.local)}`
+            : `import ${pkg}.${ktIdent(n.imported)} as ${ktIdent(n.local)}`);
         }
       }
     }
@@ -2486,9 +2513,9 @@ export function emitKotlinModule(
     for (const n of exp.names) {
       if (n.targetKind === "type") {
         const tps = n.typeParams?.length ? emitTypeParams(n.typeParams) : "";
-        const tpNames = n.typeParams?.length ? `<${n.typeParams.map(tp => tp.name).join(", ")}>` : "";
+        const tpNames = n.typeParams?.length ? `<${n.typeParams.map(tp => ktTypeParam(tp.name)).join(", ")}>` : "";
         if (targetPkg || n.exported !== n.local) {
-          pushLine(`typealias ${ktIdent(n.exported)}${tps} = ${targetPkg}${ktIdent(n.local)}${tpNames}`, exp.span);
+          pushLine(`typealias ${ktUserType(n.exported)}${tps} = ${targetPkg}${ktUserType(n.local)}${tpNames}`, exp.span);
         }
       } else if (n.targetKind === "function" && n.fnSignature) {
         if (!targetPkg && n.exported === n.local) continue;
@@ -2518,7 +2545,7 @@ export function emitKotlinModule(
     const firstVariant = u.variants[0] ? recordById.get(u.variants[0].recordId) : undefined;
     const discField = firstVariant?.fields.find(f => f.name === u.discriminant);
     const discType = discField ? emitType(discField.type) : "String";
-    pushLine(`sealed interface ${ktIdent(u.name)}${tps} {`, u.span);
+    pushLine(`sealed interface ${ktUserType(u.name, u.id)}${tps} {`, u.span);
     pushLine(`    val ${ktIdent(u.discriminant)}: ${discType}`);
     pushLine("}");
   }
@@ -2528,17 +2555,17 @@ export function emitKotlinModule(
     const effectiveTps = r.typeParams.length > 0 ? r.typeParams : (parentUnion?.typeParams ?? []);
     const tps = emitTypeParams(effectiveTps);
     const parentTpArgs = parentUnion?.typeParams.length
-      ? `<${parentUnion.typeParams.map(tp => tp.name).join(", ")}>`
+      ? `<${parentUnion.typeParams.map(tp => ktTypeParam(tp.name)).join(", ")}>`
       : "";
-    const superClause = r.unionId ? ` : ${ktIdent(r.unionId)}${parentTpArgs}` : "";
+    const superClause = r.unionId ? ` : ${ktUserType(parentUnion?.name ?? r.unionId, r.unionId)}${parentTpArgs}` : "";
     if (r.fields.length === 0) {
-      pushLine(`class ${ktIdent(r.name)}${tps}${superClause} {`, r.span);
-      pushLine(`    override fun equals(other: Any?): Boolean = other is ${ktIdent(r.name)}`);
+      pushLine(`class ${ktUserType(r.name, r.id)}${tps}${superClause} {`, r.span);
+      pushLine(`    override fun equals(other: Any?): Boolean = other is ${ktUserType(r.name, r.id)}`);
       pushLine("    override fun hashCode(): Int = 0");
       pushLine("}");
       return;
     }
-    pushLine(`data class ${ktIdent(r.name)}${tps}(`, r.span);
+    pushLine(`data class ${ktUserType(r.name, r.id)}${tps}(`, r.span);
     for (let i = 0; i < r.fields.length; i++) {
       const f = r.fields[i];
       const isDisc = r.discriminantField === f.name;
@@ -2621,8 +2648,8 @@ export function emitKotlinModule(
 
   /** Типы, выведенные из чужих функций, файл не импортирует, а Kotlin должен знать их пакет. */
   function importForeignTypes(code: string): string {
-    const needed = (mod.foreign?.types ?? []).filter(t => new RegExp(`\\b${t.name}\\b`).test(code))
-      .map(t => `import ${t.file.endsWith(".tsx") ? importPackage(t.file) : kotlinPackageForModule(t.file, options.basePackage)}.${ktIdent(t.name)}`).sort();
+    const needed = (mod.foreign?.types ?? []).filter(t => new RegExp(`\\b${ktUserType(t.name)}\\b`).test(code))
+      .map(t => `import ${t.file.endsWith(".tsx") ? importPackage(t.file) : kotlinPackageForModule(t.file, options.basePackage)}.${ktUserType(t.name)}`).sort();
     for (const name of new Set(code.match(shapeNames) ?? [])) needed.push(`import ${SHAPES_PACKAGE}.${name}`);
     const output = code.split("\n");
     const added = [...new Set(needed)].filter(line => !output.includes(line));

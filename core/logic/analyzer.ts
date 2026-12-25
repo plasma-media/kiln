@@ -1730,7 +1730,7 @@ function analyzeSingleModule(
         }
         if (name === "AbortSignal") return { kind: "abortSignal" };
         if (name === "AbortController") return { kind: "abortController" };
-        if (name === "Error") return { kind: "error" };
+        if (name === "Error" && (!sym || isDefaultLibSymbol(sym))) return { kind: "error" };
         if (name === "QueryClient" && !isDeclaredInCurrentFile(tsType)) {
           return { kind: "record", id: "KilnQueryClient", name: "KilnQueryClient", typeArgs: [], fields: [] };
         }
@@ -1777,13 +1777,13 @@ function analyzeSingleModule(
           const elem = args[0] ? resolveType(args[0], node, visiting) : { kind: "unknown" as const };
           return { kind: "array", element: elem };
         }
-        if (name === "Map" || name === "ReadonlyMap") {
+        if ((name === "Map" || name === "ReadonlyMap") && (!sym || isDefaultLibSymbol(sym))) {
           const args = tsType.isTypeReference() ? checker.getTypeArguments(tsType as TypeReference) : [];
           const key = args[0] ? resolveType(args[0], node, visiting) : { kind: "string" as const };
           const value = args[1] ? resolveType(args[1], node, visiting) : { kind: "unknown" as const };
           return { kind: "map", key, value };
         }
-        if (name === "Set" || name === "ReadonlySet") {
+        if ((name === "Set" || name === "ReadonlySet") && (!sym || isDefaultLibSymbol(sym))) {
           const args = tsType.isTypeReference() ? checker.getTypeArguments(tsType as TypeReference) : [];
           const elem = args[0] ? resolveType(args[0], node, visiting) : { kind: "string" as const };
           return { kind: "set", element: elem };

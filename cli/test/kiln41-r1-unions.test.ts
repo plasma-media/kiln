@@ -71,8 +71,8 @@ export function Home() {
   assert.deepEqual(domErrors, []);
   const code = kt();
   assert.doesNotMatch(code, /\bUnion_\d+\b/, `unexpected anonymous union:\n${code}`);
-  assert.match(code, /fun readAB\(v: AB\?\): Double/);
-  assert.match(code, /fun readABC\(v: ABC\?\): Double/);
+  assert.match(code, /fun readAB\(v: T_AB\?\): Double/);
+  assert.match(code, /fun readABC\(v: T_ABC\?\): Double/);
 });
 
 test("KILN-41 R1: two aliases with the same members in different files each resolve to their imported alias", context => {
@@ -118,9 +118,9 @@ export function Home() {
   assert.deepEqual(domErrors, []);
   const code = kt();
   assert.doesNotMatch(code, /\bUnion_\d+\b/);
-  assert.match(code, /fun readAlpha\(v: Alpha\?\): Double/);
-  assert.match(code, /fun readBeta\(v: Beta\?\): Double/);
-  assert.match(code, /fun callBeta\(v: Beta\?\): Double/);
+  assert.match(code, /fun readAlpha\(v: T_Alpha\?\): Double/);
+  assert.match(code, /fun readBeta\(v: T_Beta\?\): Double/);
+  assert.match(code, /fun callBeta\(v: T_Beta\?\): Double/);
 });
 
 test("KILN-41 R1: generic union Res<T> | null reuses Res<T> and casts with type arguments", context => {
@@ -146,8 +146,8 @@ export function Home() {
   assert.deepEqual(domErrors, []);
   const code = kt();
   assert.doesNotMatch(code, /\bUnion_\d+\b/, `anonymous Union_N for generic union:\n${code}`);
-  assert.match(code, /fun readRes\(r: Res<String>\?\): String/);
-  assert.match(code, /as Res_true<String>/);
+  assert.match(code, /fun readRes\(r: T_Res<String>\?\): String/);
+  assert.match(code, /as T_Res_true<String>/);
 });
 
 const FLOW_CASES: Record<string, string> = {

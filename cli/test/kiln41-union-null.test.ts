@@ -107,11 +107,11 @@ export function Home() {
   assert.deepEqual(domErrors, []);
   const code = kt();
   assert.doesNotMatch(code, /\bUnion_\d+\b/, `anonymous Union_N generated instead of declared union:\n${code}`);
-  assert.match(code, /fun fromNull\(source: Source\?\): String/);
-  assert.match(code, /fun fromUndef\(source: Source\?\): String/);
-  assert.match(code, /fun fromOpt\(source: Source\? = null\): String/);
-  assert.match(code, /fun makeNull\(flag: Boolean\): Source\?/);
-  assert.match(code, /fun fromLocal\(l: Local\?\): String/);
+  assert.match(code, /fun fromNull\(source: T_Source\?\): String/);
+  assert.match(code, /fun fromUndef\(source: T_Source\?\): String/);
+  assert.match(code, /fun fromOpt\(source: T_Source\? = null\): String/);
+  assert.match(code, /fun makeNull\(flag: Boolean\): T_Source\?/);
+  assert.match(code, /fun fromLocal\(l: T_Local\?\): String/);
 });
 
 test("KILN-41/6: passing one imported union to a combined A | B parameter reports KLOG0014 with hint at call site", context => {

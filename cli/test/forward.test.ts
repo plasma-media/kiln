@@ -92,7 +92,7 @@ test("KILN-33/3: a file named only with import type gives its types and no code"
   const { errors, kotlin } = compile(context, Object.fromEntries(
     ["shapes.ts", "tags.ts", "shelf.ts", "screens/Types.tsx"].map(name => [`src/${name}`, fixture(name)])));
   assert.deepEqual(errors, []);
-  for (const declaration of [/data class Movie\(/, /data class Shelf\(/, /data class Tag\(/]) assert.match(kotlin, declaration);
+  for (const declaration of [/data class T_Movie\(/, /data class T_Shelf\(/, /data class T_Tag\(/]) assert.match(kotlin, declaration);
   assert.doesNotMatch(kotlin, /notCompiled|alsoNotCompiled|window\.location/);
 });
 

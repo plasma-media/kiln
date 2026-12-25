@@ -24,9 +24,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import app.kiln.logic.KilnQueryClient
-import kiln.generated.benchhome.logic.m_data.m_fixture.FixtureData
-import kiln.generated.benchhome.logic.m_data.m_fixture.FixtureItem
-import kiln.generated.benchhome.logic.m_data.m_fixture.FixtureRow
+import kiln.generated.benchhome.logic.m_data.m_fixture.T_FixtureData as FixtureData
+import kiln.generated.benchhome.logic.m_data.m_fixture.T_FixtureItem as FixtureItem
+import kiln.generated.benchhome.logic.m_data.m_fixture.T_FixtureRow as FixtureRow
 import kiln.generated.benchhome.m_screens.m_Home_2e_tsx.Screen_Home
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

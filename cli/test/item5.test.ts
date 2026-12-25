@@ -59,10 +59,10 @@ test("KILN-19a/5: сборка compose — функции и константы 
   const result = build({ config: join(fixtures, "item5/kiln.config.json"), target: "compose", out: root });
   assert.deepEqual(result.diagnostics, []);
   const helpersKt = readFileSync(join(root, "compose/m_screens/m_Helpers_2e_tsx/Screen_HelpersPanel.kt"), "utf8");
-  assert.match(helpersKt, /val BASE_SCORE: Double = 10\.0/);
-  assert.match(helpersKt, /fun computeScore\(value: Double\): Double/);
-  assert.match(helpersKt, /fun doubleValue\(value: Double\): Double/);
+  assert.match(helpersKt, /val u_BASE_SCORE: Double = 10\.0/);
+  assert.match(helpersKt, /fun u_computeScore\(u_value: Double\): Double/);
+  assert.match(helpersKt, /fun u_doubleValue\(u_value: Double\): Double/);
   const mainKt = readFileSync(join(root, "compose/m_screens/m_Main_2e_tsx/Screen_Main.kt"), "utf8");
-  assert.match(mainKt, /import kiln\.generated\.m_screens\.m_Helpers_2e_tsx\.\*/);
-  assert.match(mainKt, /fun quadrupleScore\(value: Double\): Double/);
+  assert.match(mainKt, /import kiln\.generated\.m_screens\.m_Helpers_2e_tsx\.u_doubleValue/);
+  assert.match(mainKt, /fun u_quadrupleScore\(u_value: Double\): Double/);
 });

@@ -920,7 +920,7 @@ export function lowerUi(
           fields.has("search") ? lowering.expression(fields.get("search")!) : emptyMapExpr(),
           fields.has("replace") ? lowering.expression(fields.get("replace")!) : falseExpr(),
         ], { kind: "void" }, range);
-        navCall.callee = lowering.expression(node.expression);
+        if (navCall.kind === "call") navCall.callee = lowering.expression(node.expression);
         return navCall;
       }
       const tr = binding !== undefined ? translationBindings.get(binding) : undefined;

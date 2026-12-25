@@ -1,6 +1,6 @@
 import { outputName } from "@plasma-media/kiln-core/ir";
 import { usedFontFaces, type CssIr, type CssModule, type Keyframes, type MediaCondition } from "@plasma-media/kiln-core/style";
-import { emitKotlinModule, kotlinFileNameForModule, kotlinPackageForModule, ktIdent, ktUserIdent, type KotlinFragments } from "./logic.ts";
+import { emitKotlinModule, kotlinFileNameForModule, kotlinPackageForModule, ktIdent, ktUserIdent, ktUserType, type KotlinFragments } from "./logic.ts";
 import type { LogicExpr, LogicModule, LogicType } from "@plasma-media/kiln-core/logic";
 import { safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
 import { showExitDurationMs, type UiComponent, type UiModule, type UiNode, type UiValue } from "@plasma-media/kiln-core/parse";
@@ -1054,15 +1054,27 @@ export function emitComposeUi(
   const usesTranslation = module.imports.some(entry => entry.specifier === "@plasma-media/kiln" &&
     entry.names.some(name => !name.typeOnly && name.imported === "useTranslation"));
   if (usesTranslation) imports.push(`${contractsPackage}.*`);
-  // Функции и константы из .tsx с компонентами лежат в пакете того экрана: импорт по именам с префиксом `u_`.
+  // Функции, константы и типы из .tsx с компонентами лежат в пакете того экрана: импорт с префиксами `u_` и `T_`.
   for (const entry of module.imports) {
     if (!entry.file || logicFiles.has(entry.file)) continue;
     const logic = modules.find(other => other.file === entry.file)?.logic;
     const exported = new Set([...(logic?.functions ?? []), ...(logic?.vars ?? [])].filter(d => d.exported).map(d => d.name));
-    for (const name of entry.names) if (!name.typeOnly && exported.has(name.imported)) {
-      importedUserNames.add(name.local);
-      const alias = name.imported === name.local ? "" : ` as ${uName(name.local)}`;
-      imports.push(`${uiPackage(entry.file)}.${uName(name.imported)}${alias}`);
+    const exportedTypes = new Set([
+      ...(logic?.records ?? []).map(r => r.name),
+      ...(logic?.unions ?? []).map(u => u.name),
+    ]);
+    const pkg = uiPackage(entry.file);
+    for (const name of entry.names) {
+      if (!name.typeOnly && exported.has(name.imported)) {
+        importedUserNames.add(name.local);
+        const alias = name.imported === name.local ? "" : ` as ${uName(name.local)}`;
+        imports.push(`${pkg}.${uName(name.imported)}${alias}`);
+      } else if (exportedTypes.has(name.imported)) {
+        const alias = name.imported === name.local ? "" : ` as ${ktUserType(name.local)}`;
+        imports.push(`${pkg}.${ktUserType(name.imported)}${alias}`);
+        const uDecl = (logic?.unions ?? []).find(u => u.name === name.imported);
+        if (uDecl) for (const v of uDecl.variants) imports.push(`${pkg}.${ktUserType(v.recordName, v.recordId)}`);
+      }
     }
   }
   for (const entry of module.imports) {
@@ -1081,14 +1093,24 @@ export function emitComposeUi(
       ...(targetMod?.unions ?? []).map(u => u.name),
       ...(targetMod?.exports ?? []).flatMap(ex => ex.names.filter(n => n.targetKind === "type").map(n => n.exported)),
     ]);
+    const importedTypes = new Set<string>();
     for (const name of entry.names) {
       if (!name.typeOnly && valueNames.has(name.imported)) {
         importedUserNames.add(name.local);
         imports.push(`${pkg}.${ktIdent(name.imported)} as ${uName(name.local)}`);
       } else if (typeNames.has(name.imported)) {
-        const alias = name.imported === name.local ? "" : ` as ${ktIdent(name.local)}`;
-        imports.push(`${pkg}.${ktIdent(name.imported)}${alias}`);
+        importedTypes.add(name.imported);
+        const alias = name.imported === name.local ? "" : ` as ${ktUserType(name.local)}`;
+        imports.push(`${pkg}.${ktUserType(name.imported)}${alias}`);
       }
+    }
+    // Импортируем также все T_-типы из модуля (варианты объединений и возвращаемые типы функций);
+    // префикс `T_` исключает любые конфликты с Compose/Kotlin/runtime.
+    for (const r of targetMod?.records ?? []) {
+      if (!importedTypes.has(r.name)) imports.push(`${pkg}.${ktUserType(r.name, r.id)}`);
+    }
+    for (const u of targetMod?.unions ?? []) {
+      if (!importedTypes.has(u.name)) imports.push(`${pkg}.${ktUserType(u.name, u.id)}`);
     }
   }
 
