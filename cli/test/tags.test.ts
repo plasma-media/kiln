@@ -208,7 +208,7 @@ export function Screen(props: { text: string }) {
   const result = spawnSync(tsrs, ["-p", join(root, "tsconfig.json"), "--pretty", "false"], { encoding: "utf8" });
   const lines = result.stdout.split("\n").filter(line => /error TS/.test(line));
   assert.deepEqual(lines.map(line => /Screen\.tsx\((\d+),\d+\): error (TS\d+)/.exec(line)?.slice(1)),
-    [["4", "TS2339"], ["5", "TS2322"], ["6", "TS2322"]], result.stdout + result.stderr);
+    [["4", "TS2339"], ["5", "TS2322"], ["6", "TS2559"]], result.stdout + result.stderr);
 });
 
 const slots = `function Panel(props: { children: Children }) { return <div>{props.children}</div>; }
