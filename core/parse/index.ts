@@ -1043,6 +1043,17 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
       result.cssSources = Object.fromEntries([...cssInputs].map(([file, input]) => [file, input.source]));
     }
     diagnostics.push(...compiled.diagnostics);
+    // Every name which `data-theme` can take has a block; `:root` has no name.
+    const declaredThemes = compiled.ir.themes?.themes ?? {};
+    for (const view of result.ui ?? []) {
+      for (const use of view.themeUses ?? []) {
+        for (const name of use.names.filter(name => !Object.hasOwn(declaredThemes, name))) {
+          diagnostics.push(cssDiagnostic("KCSS0032", { reason: `there is no [data-theme="${name}"] block. ` +
+            `Hint: declare it, or list it with the values of :root: :root, [data-theme="${name}"] { … }.` },
+            view.file, view.source, use.span));
+        }
+      }
+    }
     const modules = new Map(compiled.ir.modules.map(module => [module.file, module]));
     const invalidModules = new Set(compiled.diagnostics.filter(item => item.level === "error").map(item => item.file));
     for (const reference of cssReferences) {

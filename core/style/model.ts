@@ -1,5 +1,6 @@
 import { dialect, properties } from "./spec.ts";
 import { tokenize, split, type Range } from "./syntax.ts";
+import type { CssThemes } from "./theme.ts";
 import { display, type Measurement } from "./normalize.ts";
 
 export const cssIrVersion = 1;
@@ -75,6 +76,8 @@ export interface CssIr {
   version: typeof cssIrVersion;
   statePriority: string[];
   modules: CssModule[];
+  /** Absent when no stylesheet has a `[data-theme]` block. */
+  themes?: CssThemes;
 }
 
 interface MatchContext {

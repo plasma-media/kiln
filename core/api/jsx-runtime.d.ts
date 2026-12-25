@@ -16,6 +16,11 @@ export interface Common {
   class?: Class;
   style?: InlineStyle;
   "aria-label"?: string;
+  /**
+   * The theme of this element and everything below it: the name of a `[data-theme="…"]` block.
+   * A literal or a union of literals; `undefined` keeps the outer theme.
+   */
+  "data-theme"?: string | null;
   ref?: (element: ElementRef) => void;
   children?: Children;
 }

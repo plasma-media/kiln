@@ -1,0 +1,145 @@
+import assert from "node:assert/strict";
+import { cpSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test, { type TestContext } from "node:test";
+import { analyze } from "../../core/parse/index.ts";
+import { compileCss } from "../../core/style/index.ts";
+import { checkTarget, type TargetInput } from "../../core/target/index.ts";
+import { compose } from "../../targets/compose/index.ts";
+import { dom } from "../../targets/web/index.ts";
+
+const fixture = join(import.meta.dirname, "../../fixtures/basic");
+
+function setup(context: TestContext, files: Record<string, string>) {
+  const root = mkdtempSync(join(tmpdir(), "kiln-theme-"));
+  context.after(() => rmSync(root, { force: true, recursive: true }));
+  cpSync(fixture, root, { recursive: true });
+  for (const file of readdirSync(join(root, "src/screens"))) rmSync(join(root, "src/screens", file), { recursive: true });
+  for (const [rel, content] of Object.entries(files)) writeFileSync(join(root, "src/screens", rel), content);
+  const result = analyze(join(root, "kiln.config.json"));
+  const input: TargetInput = {
+    ir: result.ir, css: result.css, cssSources: result.cssSources, views: result.ui ?? [],
+    logic: result.logic, logicSources: result.logicSources, translations: result.translations,
+    routes: result.routes, contractsPackage: "kiln.generated.contracts", cssChecks: result.cssChecks,
+    sources: result.sources,
+  };
+  return { result, input };
+}
+
+const css = (source: string) => compileCss([{ file: "a.module.css", source }]);
+const codes = (source: string) => css(source).diagnostics.filter(item => item.level === "error").map(item => item.code);
+const root = ":root { --bg: #101014; --fg: #f4f3f8; --radius: 8px; --card: var(--bg); --rgb: 1, 2, 3; }\n";
+
+test("a token is themed only when a theme gives it another value", () => {
+  const { ir, diagnostics } = css(root + `
+    :root, [data-theme="dark"] { --x: #000000 }
+    [data-theme="light"] { --bg: #ffffff; --radius: 8px; --fg: var(--fg) }`);
+  assert.deepEqual(diagnostics.filter(item => item.code !== "KCSS0009"), []);
+  assert.deepEqual(ir.themes?.tokens, [{ name: "--bg", color: "#101014" }]);
+  assert.deepEqual({ ...ir.themes!.themes.light["--bg"] }, { color: "#ffffff" });
+  assert.deepEqual(Object.keys(ir.themes!.themes), ["dark", "light"]);
+});
+
+test("a token made of a themed one stays where it is declared; a theme may make its own", () => {
+  const { ir } = css(root + `[data-theme="a"] { --bg: #ffffff; --fg: var(--bg) }
+    .c { color: var(--card); border-color: var(--bg); border-radius: var(--radius) }`);
+  const declarations = ir.modules[0].rules[0].declarations;
+  assert.equal(declarations.color.css, "#101014", "--card is the value of :root");
+  assert.equal(declarations["border-top-color"].css, "var(--bg)");
+  assert.equal(declarations["border-top-left-radius"].css, "8px");
+  assert.deepEqual({ ...ir.themes!.themes.a["--fg"] }, { ref: "--bg" });
+});
+
+test("a theme reference to a token it does not declare takes what the element has", () => {
+  const { ir } = css(`:root { --a: #111111; --b: #222222 }
+    [data-theme="x"] { --a: var(--b) }`);
+  assert.deepEqual({ ...ir.themes!.themes.x["--a"] }, { color: "#222222" });
+  const themed = css(`:root { --a: #111111; --b: #222222 }
+    [data-theme="x"] { --a: var(--b) } [data-theme="y"] { --b: #333333 }`).ir;
+  assert.deepEqual({ ...themed.themes!.themes.x["--a"] }, { ref: "--b" });
+});
+
+test("the last block of a theme wins, across files", () => {
+  const { ir } = compileCss([
+    { file: "a.module.css", source: ':root { --bg: #000000 } [data-theme="l"] { --bg: #111111 }' },
+    { file: "b.module.css", source: '[data-theme="l"] { --bg: #222222 }' },
+  ]);
+  assert.deepEqual({ ...ir.themes!.themes.l["--bg"] }, { color: "#222222" });
+});
+
+test("without a theme block nothing changes in the IR", () => {
+  const { ir } = css(root + ".c { color: var(--bg) }");
+  assert.equal("themes" in ir, false);
+  assert.equal(ir.modules[0].rules[0].declarations.color.css, "#101014");
+});
+
+test("errors of theme blocks", () => {
+  const theme = (body: string) => root + `[data-theme="l"] { ${body} }`;
+  assert.deepEqual(codes(theme("color: red")), ["KCSS0028"]);
+  assert.deepEqual(codes(theme("--nope: #000000")), ["KCSS0006"]);
+  assert.deepEqual(codes(theme("--bg: var(--nope)")), ["KCSS0006"]);
+  assert.deepEqual(codes(theme("--bg: #000000 !important")), ["KCSS0005"]);
+  assert.deepEqual(codes(theme("--bg: var(--fg); --fg: var(--bg)")).includes("KCSS0009"), true);
+  for (const value of ["--radius: 4px", "--bg: 1px", "--bg: currentColor", "--bg: inherit",
+    "--bg: linear-gradient(#000000, #ffffff)", "--card: var(--radius)"]) {
+    assert.deepEqual(codes(theme(value)), ["KCSS0029"], value);
+  }
+  assert.deepEqual(codes(theme("--bg: #000000; --rgb: 4, 5, 6")), ["KCSS0029"]);
+  assert.deepEqual(codes(theme("--bg: #000000; --card: rgba(var(--bg), 0.5)")), ["KCSS0030"]);
+  assert.deepEqual(codes(theme("--bg: #000000") + ".c { color: rgb(var(--bg)) }"), ["KCSS0030"]);
+  for (const selector of ['[data-theme="l"] .c', '.c[data-theme="l"]', '[data-theme="l"]:hover', '.c, [data-theme="l"]',
+    '[data-theme]', '[data-theme="l"] > .c']) {
+    assert.ok(codes(root + `${selector} { --bg: #000000 }`).includes("KCSS0031"), selector);
+  }
+  for (const rule of ["@media (min-width: 1px)", "@supports (display: flex)"]) {
+    const found = css(root + `${rule} { [data-theme="l"] { --bg: #000000 } }`).diagnostics;
+    assert.ok(found.some(item => item.code === "KCSS0031"), rule);
+  }
+  const [first] = css(theme("--radius: 4px")).diagnostics;
+  assert.equal(first.line, 2);
+});
+
+const screen = (attribute: string, setup = "") => ({
+  "Page.module.css": root + '[data-theme="light"] { --bg: #ffffff }\n.p { background-color: var(--bg); }',
+  "Page.tsx": [
+    'import { createSignal } from "@plasma-media/kiln";',
+    'import styles from "./Page.module.css";',
+    "export function Page() {",
+    setup,
+    `  return <main class={styles.p} ${attribute}><span>{1}</span></main>;`,
+    "}", "",
+  ].join("\n"),
+});
+
+test("the value of data-theme", context => {
+  const errorsOf = (attribute: string, code = "") =>
+    setup(context, screen(attribute, code)).result.diagnostics.filter(item => item.level === "error");
+  for (const [attribute, code] of [
+    ['data-theme="light"', ""], ['data-theme={"light"}', ""], ["data-theme={undefined}", ""], ["data-theme={null}", ""],
+    ["data-theme={theme()}", '  const [theme] = createSignal<"light" | undefined>(undefined);'],
+    ['data-theme={on() ? "light" : undefined}', "  const [on] = createSignal(false);"],
+  ]) assert.deepEqual(errorsOf(attribute, code), [], attribute);
+  for (const [attribute, code, expected] of [
+    ['data-theme="sepia"', "", /no \[data-theme="sepia"\] block/],
+    ['data-theme="dark"', "", /no \[data-theme="dark"\] block/],
+    ["data-theme={theme()}", '  const [theme] = createSignal("light");', /union of string literals/],
+    ["data-theme", "", /union of string literals/],
+    ["data-theme={theme()}", '  const [theme] = createSignal<"light" | "sepia">("light");', /sepia/],
+  ] as const) {
+    const found = errorsOf(attribute, code);
+    // A bare attribute is `true`: TypeScript refuses it as well.
+    const own = found.filter(item => item.code !== "KFR0001");
+    assert.deepEqual(own.map(item => item.code), ["KCSS0032"], attribute);
+    assert.match(own[0].message, expected);
+    assert.equal(own[0].line, 5);
+  }
+});
+
+test("data-theme on a component is an error", context => {
+  const { result } = setup(context, {
+    ...screen(""),
+    "Other.tsx": 'import { Page } from "./Page.tsx";\nexport function Other() { return <Page data-theme="light" />; }\n',
+  });
+  assert.ok(result.diagnostics.some(item => item.code === "KCSS0032"), JSON.stringify(result.diagnostics));
+});
