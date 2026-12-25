@@ -61,20 +61,22 @@ export const compose: KilnTarget = {
     const textOutputs = new Map<string, string>();
     // KILN-33: имена, которые используют раньше объявления.
     const views = input.views.map(view => declareForward(view, view.logic));
+    const emptyLogicFiles = new Set(
+      (input.logic?.modules ?? [])
+        .filter(m =>
+          !m.records.length && !m.unions.length && !m.vars.length && !m.functions.length &&
+          !m.exports.some(e => e.names.some(n => !n.isTypeOnly)))
+        .map(m => m.file),
+    );
+    const emittedLogicModules = (input.logic?.modules ?? []).filter(m => !emptyLogicFiles.has(m.file));
     for (const view of views) {
       // Модуль без компонентов с хуками печатается ниже как модуль логики.
       if (view.logic.reactive) continue;
       emitComposeUi(view, views, input.css,
-        input.logic?.modules ?? [], textOutputs, input.contractsPackage);
+        emittedLogicModules, textOutputs, input.contractsPackage);
     }
     screenStubs(input, textOutputs);
-    const emptyLogicFiles = new Set(
-      (input.logic?.modules ?? [])
-        .filter(m => !m.records.length && !m.unions.length && !m.vars.length && !m.functions.length)
-        .map(m => m.file),
-    );
-    for (const source of input.logic?.modules ?? []) {
-      if (emptyLogicFiles.has(source.file)) continue;
+    for (const source of emittedLogicModules) {
       const mod = declareForward(source, source);
       // KILN-19a/1: компонент-лесс .tsx, импортируемый экраном, эмитится в пакет экрана
       // (uiPackage), чтобы кросс-.tsx импорт в Screen_*.kt ссылался на существующий пакет.

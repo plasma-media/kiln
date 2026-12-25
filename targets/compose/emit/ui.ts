@@ -1074,10 +1074,12 @@ export function emitComposeUi(
     const valueNames = new Set([
       ...(targetMod?.functions ?? []).map(f => f.name),
       ...(targetMod?.vars ?? []).map(v => v.name),
+      ...(targetMod?.exports ?? []).flatMap(ex => ex.names.filter(n => !n.isTypeOnly && n.targetKind !== "type").map(n => n.exported)),
     ]);
     const typeNames = new Set([
       ...(targetMod?.records ?? []).map(r => r.name),
       ...(targetMod?.unions ?? []).map(u => u.name),
+      ...(targetMod?.exports ?? []).flatMap(ex => ex.names.filter(n => n.targetKind === "type").map(n => n.exported)),
     ]);
     for (const name of entry.names) {
       if (!name.typeOnly && valueNames.has(name.imported)) {

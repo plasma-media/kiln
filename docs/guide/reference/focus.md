@@ -16,9 +16,9 @@ Web details: Tab, the mouse and native scrolling of a page without a `FocusGroup
 <!-- gen:props-FocusGroup -->
 | name | type | default | meaning |
 | --- | --- | --- | --- |
-| `id` | `string` | — | name of the group; other groups point to it |
+| `id` | `string \| null` | — | name of the group; other groups point to it |
 | `class` | `Class` | — | layout of the group, as for `div` |
-| `aria-label` | `string` | — | label for screen readers |
+| `aria-label` | `string \| null` | — | label for screen readers |
 | `ref` | `(element: ElementRef) => void` | — | `{ focus() }` of the element |
 | `children` | `Children` | — | content; may be empty (a group is only a declaration) |
 | `kind` | `"shelf" \| "grid" \| "rail" \| "modal" \| "anchor" \| "spatial"` | `"shelf"` | rules of movement, table below |

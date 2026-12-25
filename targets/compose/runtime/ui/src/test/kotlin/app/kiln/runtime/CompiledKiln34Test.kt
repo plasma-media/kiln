@@ -44,6 +44,7 @@ import kiln.generated.kiln34.m_Cart_2e_tsx.Screen_Cart
 import kiln.generated.kiln34.m_Mix_2e_tsx.Screen_Mix
 import kiln.generated.kiln34.m_Shapes_2e_tsx.Screen_Shapes
 import kiln.generated.kiln34.m_Rich_2e_tsx.Screen_Rich
+import kiln.generated.kiln34.m_BuildFixes_2e_tsx.Screen_BuildFixes
 import kotlin.math.abs
 import org.json.JSONArray
 import org.json.JSONObject
@@ -104,7 +105,7 @@ class CompiledKiln34Test {
             "Mix" to { Screen_Mix() }, "Shapes" to { Screen_Shapes() },
             "Frame" to { Screen_Frame() }, "Narrow" to { Screen_Narrow() },
             "Rich" to { Screen_Rich() },
-            "Percent" to { Screen_Percent() }, "Focusing" to { Screen_Focusing() }, "Caret" to { Screen_Caret() }, "Dialogs" to { Screen_Dialogs() },
+            "Percent" to { Screen_Percent() }, "Focusing" to { Screen_Focusing() }, "Caret" to { Screen_Caret() }, "Dialogs" to { Screen_Dialogs() }, "BuildFixes" to { Screen_BuildFixes() },
         )
         compose.setContent { screen() }
         val failures = mutableListOf<String>()
@@ -185,6 +186,7 @@ class CompiledKiln34Test {
             "Rich" to listOf("bump"),
             "Focusing" to listOf("a", "b", "a", "go"),
             "Dialogs" to listOf("n1", "n2", "n3", "n4", "n5"),
+            "BuildFixes" to listOf("go"),
         )
     }
 }

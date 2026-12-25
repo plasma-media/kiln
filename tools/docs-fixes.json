@@ -28,6 +28,7 @@
   "KCSS0025": "write the value",
   "KCSS0026": "scroll one axis on a `div`-like element, without conditions",
   "KCSS0027": "add `display: flex` to the parent, or wrap texts in one `<span>`; see elements",
+  "KCSS0028": "combine competing class conditions in a helper/memo or split the element",
   "KFOC0001": "give every control its own `id`",
   "KFOC0002": "point the edge to a group of the same layer",
   "KFOC0003": "put the `initialFocus`/`entry` id in `targets`",

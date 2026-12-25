@@ -3924,10 +3924,10 @@ function analyzeSingleModule(
           return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
         }
       }
-      const symId = tsSym ? tsSymbolToLogicSymbol.get(tsSym.id) : undefined;
-      if (symId !== undefined) recordCapture(symId);
       const written = ast.isShorthandPropertyAssignment(expr.parent) && expr.parent.name === expr
         ? checker.getShorthandAssignmentValueSymbol(expr.parent) : tsSym;
+      const symId = written ? tsSymbolToLogicSymbol.get(written.id) : undefined;
+      if (symId !== undefined) recordCapture(symId);
       const generic = genericFunction(written);
       let callee: ast.Node = expr;
       while (ast.isParenthesizedExpression(callee.parent) || ast.isNonNullExpression(callee.parent)) callee = callee.parent;

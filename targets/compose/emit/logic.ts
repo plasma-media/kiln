@@ -2284,10 +2284,10 @@ export function emitKotlinModule(
         for (const d of declared.filter(item => capturedSymbols.has(item.symbolId))) {
           // Per-iteration closure binding matching JS `for (let i = ...)`
           const iterVar = `__iter_${ktSafeSuffix(d.name)}_${id}`;
-          pushLine(`${indent}    var ${iterVar}: ${emitType(d.type)} = ${ktIdent(d.name)}`);
+          pushLine(`${indent}    var ${iterVar}: ${emitType(d.type)} = ${uId(d.name)}`);
           renames.set(d.symbolId, iterVar);
           bodyCtx = { ...ctx, renames };
-          if (assigns(stmt.body, d.symbolId)) copyBack.push(`${ktIdent(d.name)} = ${iterVar}`);
+          if (assigns(stmt.body, d.symbolId)) copyBack.push(`${uId(d.name)} = ${iterVar}`);
         }
         const restore = copyBack.length > 0;
         if (restore) pushLine(`${indent}    try {`);

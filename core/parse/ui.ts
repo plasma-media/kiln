@@ -914,12 +914,14 @@ export function lowerUi(
         }
         const emptyMapExpr = (): LogicExpr => call("emptyMap", [], unknown, range);
         const falseExpr = (): LogicExpr => ({ kind: "booleanLiteral", value: false, type: { kind: "boolean" }, span: range });
-        return call(node.expression.text, [
+        const navCall = call(node.expression.text, [
           fields.has("to") ? lowering.expression(fields.get("to")!) : { kind: "stringLiteral", value: "/", type: { kind: "string" }, span: range },
           fields.has("params") ? lowering.expression(fields.get("params")!) : emptyMapExpr(),
           fields.has("search") ? lowering.expression(fields.get("search")!) : emptyMapExpr(),
           fields.has("replace") ? lowering.expression(fields.get("replace")!) : falseExpr(),
         ], { kind: "void" }, range);
+        navCall.callee = lowering.expression(node.expression);
+        return navCall;
       }
       const tr = binding !== undefined ? translationBindings.get(binding) : undefined;
       if (tr) {
