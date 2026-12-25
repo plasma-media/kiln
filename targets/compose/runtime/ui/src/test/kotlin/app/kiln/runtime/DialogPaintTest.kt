@@ -67,7 +67,7 @@ class DialogPaintTest {
                 for (y in bounds.top.toInt() until minOf(bounds.bottom.toInt(), image.height)) colors += image.getPixel(x, y)
             }
             // A picture of one colour over a background of its own is all red; a text has two at least.
-            if (name == "pic") colors.none { (it shr 16 and 255) > 200 && (it shr 8 and 255) < 80 } else colors.size < 2
+            if (name == "pic" || name == "icon") colors.none { (it shr 16 and 255) > 200 && (it shr 8 and 255) < 80 } else colors.size < 2
         }
     }
 
@@ -92,7 +92,7 @@ class DialogPaintTest {
             unpainted(expected.toList()).forEach { found += "$step: $it" }
         }
         show { Screen_Words() }
-        check("Words", "plain", "nested", "value", "hint", "pic")
+        check("Words", "plain", "nested", "value", "hint", "pic", "icon", "face")
         show { Screen_WordsBare() }
         check("WordsBare", "alone")
         show { Screen_WordsLater() }

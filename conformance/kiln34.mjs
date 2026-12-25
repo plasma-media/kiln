@@ -96,6 +96,25 @@ try {
       await page.waitForTimeout(100);
       found[name + "!"] = await read();
     }
+    // KILN-38 r3: dynamic % inside flex: 1 row and inside <dialog>, plus custom font width inside <dialog>.
+    if (name === "Rich") {
+      await page.reload();
+      await page.waitForLoadState("networkidle");
+      await page.waitForTimeout(200);
+      const widthOf = id => page.locator(`#${id}`).evaluate(el => Math.round(el.getBoundingClientRect().width));
+      const barBefore = await widthOf("bar");
+      const flexBefore = await widthOf("flexBar");
+      await page.click("#openDlg");
+      await page.waitForTimeout(100);
+      const dlgBarBefore = await widthOf("dlgBar");
+      const dlgFontW = await widthOf("dlgFont");
+      await page.click("#dlgBump");
+      await page.waitForTimeout(100);
+      const dlgBarAfter = await widthOf("dlgBar");
+      const barAfter = await widthOf("bar");
+      const flexAfter = await widthOf("flexBar");
+      found["Rich.seams"] = [barBefore, flexBefore, dlgBarBefore, dlgFontW, dlgBarAfter, barAfter, flexAfter];
+    }
     assert.ok(found[name].length, `${name} shows nothing; ${errors.join("; ")}`);
   }
   assert.deepEqual(errors, []);

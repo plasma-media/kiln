@@ -23,7 +23,7 @@ import {
   type ConditionAxis,
   type ConditionWorld,
 } from "@plasma-media/kiln-core/parse";
-import { resolveDeclarations, type ResolvedElementStyle } from "./styles.ts";
+import { parseColor, resolveDeclarations, type ResolvedElementStyle } from "./styles.ts";
 
 export const maxVariantAxes = 12;
 export { mediaKey };
@@ -206,6 +206,7 @@ export class ElementRules {
   readonly states: string[];
   readonly classAxes: { scoped: string; axis: VariantAxis }[];
   readonly hasStarting: boolean;
+  readonly hasPlaceholder: boolean;
   private readonly css: CssIr | undefined;
   private readonly tag: string;
   private readonly baseScoped: string[];
@@ -234,6 +235,7 @@ export class ElementRules {
     const found = new Set(rules.flatMap(rule => rule.selectors.filter(s => classes.has(s.scoped)).map(s => s.state)));
     this.states = stateOrder.filter(state => found.has(state) && !impossible.includes(state));
     this.hasStarting = rules.some(rule => rule.phase === "starting");
+    this.hasPlaceholder = rules.some(rule => rule.selectors.some(s => classes.has(s.scoped) && s.pseudoElement === "placeholder"));
     const media = new Map<string, MediaCondition>();
     for (const rule of rules) for (const entry of rule.media) media.set(mediaKey(entry), entry);
     this.media = [...media.values()];
@@ -283,6 +285,21 @@ export class ElementRules {
         const shrinks = this.inBlock === "Button" || this.inBlock === "Image" || this.inBlock === "Input";
         style = { ...style, shrink: 0, ...(shrinks && style.width === null && style.alignSelf === "auto" &&
           style.position !== "absolute" ? { alignSelf: "flex-start" } : {}) };
+      }
+      if (this.hasPlaceholder && this.css && classes.length) {
+        const ph = cascade(this.css, { ...context, pseudoElement: "placeholder" });
+        const phColorRaw = ph.color?.css?.trim();
+        const placeholderColor = !phColorRaw || phColorRaw === "initial" || phColorRaw === "unset"
+          ? null
+          : phColorRaw.toLowerCase() === "currentcolor" || phColorRaw === "inherit"
+            ? "currentColor" as const
+            : parseColor(phColorRaw);
+        const phOpRaw = ph.opacity?.css?.trim();
+        const parsedOp = phOpRaw && !["initial", "unset", "inherit"].includes(phOpRaw) ? Number.parseFloat(phOpRaw) : 1;
+        const placeholderOpacity = Number.isFinite(parsedOp) ? Math.max(0, Math.min(1, parsedOp)) : 1;
+        if (placeholderColor !== null || placeholderOpacity !== 1) {
+          style = { ...style, placeholderColor, placeholderOpacity };
+        }
       }
       if (this.raised && !style.zIndex && paintsAbove(style)) style = { ...style, zIndex: raisedZIndex };
       found = { declarations, style };

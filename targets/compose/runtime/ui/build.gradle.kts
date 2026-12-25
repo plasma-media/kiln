@@ -286,6 +286,20 @@ val generatePaintCoverTestSources = tasks.register<GenerateContracts>("generateP
     }
 }
 
+val compiledKiln34AssetsOutput = layout.buildDirectory.dir("generated/compiled-kiln34-assets")
+val syncCompiledKiln34Assets = tasks.register<Sync>("syncCompiledKiln34Assets") {
+    dependsOn(generateCompiledKiln34TestSources)
+    from(compiledKiln34Output.map { it.dir("assets") })
+    into(compiledKiln34AssetsOutput)
+}
+
+android.sourceSets.named("test") {
+    assets.srcDir(compiledKiln34AssetsOutput.get().asFile)
+}
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("UnitTestAssets") }.configureEach {
+    dependsOn(syncCompiledKiln34Assets)
+}
+
 androidComponents.onVariants { variant ->
     variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]?.sources?.kotlin?.let { kt ->
         kt.addGeneratedSourceDirectory(generateContractTestSources, GenerateContracts::destination)

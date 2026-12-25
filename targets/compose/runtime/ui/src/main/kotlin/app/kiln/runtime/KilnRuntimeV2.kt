@@ -139,6 +139,60 @@ val LocalKilnFontFamily = staticCompositionLocalOf<FontFamily?> { null }
 val LocalKilnReducedMotion = compositionLocalOf { false }
 internal val LocalKilnRecompositionObserver = staticCompositionLocalOf<((String) -> Unit)?> { null }
 
+@Immutable
+data class KilnFontAsset(
+    val assetPath: String,
+    val weight: Int = 400,
+    val italic: Boolean = false,
+    val contentHeight: Float = InterContentHeight,
+)
+
+val LocalKilnCustomFonts = staticCompositionLocalOf<Map<String, List<KilnFontAsset>>> { emptyMap() }
+
+private val kilnCustomFontCache = java.util.WeakHashMap<android.content.res.AssetManager, MutableMap<String, FontFamily>>()
+private val kilnFontContentHeights = java.util.WeakHashMap<FontFamily, Float>()
+
+internal fun kilnFontContentHeight(fontFamily: FontFamily?): Float {
+    if (fontFamily == null) return InterContentHeight
+    return synchronized(kilnFontContentHeights) { kilnFontContentHeights[fontFamily] } ?: InterContentHeight
+}
+
+@Composable
+fun rememberKilnCustomFontFamily(name: String, fonts: Map<String, List<KilnFontAsset>>): FontFamily {
+    val key = name.lowercase()
+    val specs = fonts[key]
+        ?: throw IllegalStateException("Kiln font \"$name\" is not registered in LocalKilnCustomFonts.")
+    val assets = LocalContext.current.assets
+    return remember(assets, key, specs) {
+        synchronized(kilnCustomFontCache) {
+            val perAssets = kilnCustomFontCache.getOrPut(assets) { HashMap() }
+            perAssets.getOrPut(key) {
+                for (spec in specs) {
+                    try {
+                        assets.open(spec.assetPath).use {}
+                    } catch (e: java.io.IOException) {
+                        throw IllegalStateException("Kiln font \"$name\" failed to load asset \"${spec.assetPath}\".", e)
+                    }
+                }
+                val family = FontFamily(
+                    specs.map { spec ->
+                        Font(
+                            path = spec.assetPath,
+                            assetManager = assets,
+                            weight = FontWeight(spec.weight),
+                            style = if (spec.italic) FontStyle.Italic else FontStyle.Normal,
+                        )
+                    },
+                )
+                synchronized(kilnFontContentHeights) {
+                    kilnFontContentHeights[family] = specs.firstOrNull()?.contentHeight ?: InterContentHeight
+                }
+                family
+            }
+        }
+    }
+}
+
 /**
  * The inherited CSS properties as computed values. Elements which declare one provide it through
  * [LocalKilnTextStyle]; only the texts which read the local recompose when it changes.
@@ -165,6 +219,8 @@ data class KilnInheritedTextStyle(
     /** `overflow-wrap: anywhere` and `word-break: break-all`: a word may be broken. */
     val anywhere: Boolean = false,
     val breakAll: Boolean = false,
+    /** Custom `@font-face` family name, or empty string for default Inter. */
+    val fontFamilyName: String? = null,
     /** `caret-color`; unspecified is `auto`, the text colour of the field itself. */
     val caretColor: Color = Color.Unspecified,
 )
@@ -195,6 +251,7 @@ fun kilnInherit(
     hidden: Boolean? = null,
     anywhere: Boolean? = null,
     breakAll: Boolean? = null,
+    fontFamilyName: String? = null,
     caretColor: Color? = null,
 ): KilnInheritedTextStyle {
     val parent = LocalKilnTextStyle.current
@@ -219,6 +276,7 @@ fun kilnInherit(
         hidden = parent.hidden || hidden == true,
         anywhere = anywhere ?: parent.anywhere,
         breakAll = breakAll ?: parent.breakAll,
+        fontFamilyName = fontFamilyName ?: parent.fontFamilyName,
     )
 }
 
@@ -232,11 +290,12 @@ private const val InterContentHeight = 1.21f
 fun Modifier.kilnLineBox(style: TextStyle): Modifier {
     val line = style.lineHeight
     val font = style.fontSize
-    if (!line.isSp || !font.isSp || line.value >= font.value * InterContentHeight) return this
+    val contentHeight = kilnFontContentHeight(style.fontFamily)
+    if (!line.isSp || !font.isSp || line.value >= font.value * contentHeight) return this
     return layout { measurable, constraints ->
         // Unbounded: a parent which took our reported height must not clip the text a second time.
         val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
-        val extra = (font.toPx() * InterContentHeight - line.toPx()).roundToInt()
+        val extra = (font.toPx() * contentHeight - line.toPx()).roundToInt()
         val height = constraints.constrainHeight((placeable.height - extra).coerceAtLeast(0))
         layout(placeable.width, height) { placeable.place(0, -extra / 2) }
     }
@@ -339,10 +398,15 @@ fun kilnMergeTextStyle(
     sizeEm: Float? = null,
     lineHeightEm: Float? = null,
     letterSpacingEm: Float? = null,
+    fontFamilyName: String? = null,
 ): TextStyle {
     val ff = LocalKilnFontFamily.current
     val inherited = LocalKilnTextStyle.current
-    return remember(base, declared, sizeEm, lineHeightEm, letterSpacingEm, inherited, ff) {
+    val activeFamilyName = fontFamilyName ?: inherited.fontFamilyName
+    val customFonts = LocalKilnCustomFonts.current
+    val customFf = if (!activeFamilyName.isNullOrEmpty()) rememberKilnCustomFontFamily(activeFamilyName, customFonts) else null
+    val resolvedFf = customFf ?: ff ?: base.fontFamily
+    return remember(base, declared, sizeEm, lineHeightEm, letterSpacingEm, inherited, resolvedFf) {
         fun own(bit: Int) = declared and bit != 0
         val size = when {
             sizeEm != null -> (sizeEm * inherited.fontSizeSp).sp
@@ -358,12 +422,12 @@ fun kilnMergeTextStyle(
         }
         val italic = !own(TextItalic) && inherited.italic
         base.copy(
-            fontFamily = ff ?: base.fontFamily,
+            fontFamily = resolvedFf,
             color = if (own(TextColor)) base.color else inherited.color,
             fontSize = size,
             fontWeight = if (own(TextWeight)) base.fontWeight else FontWeight(inherited.fontWeight),
             fontStyle = if (italic) FontStyle.Italic else base.fontStyle,
-            fontSynthesis = if (italic) FontSynthesis.Style else base.fontSynthesis,
+            fontSynthesis = FontSynthesis.Style,
             lineHeight = lineHeight,
             lineHeightStyle = if (lineHeight != TextUnit.Unspecified) KilnDefaultLineHeightStyle else base.lineHeightStyle,
             letterSpacing = when {
@@ -392,6 +456,8 @@ fun KilnInput(
     interactionSource: MutableInteractionSource? = null,
     onFocusChange: ((Boolean) -> Unit)? = null,
     textStyle: TextStyle = TextStyle.Default,
+    placeholderColor: Color = Color(0xFF757575),
+    placeholderOpacity: Float = 1f,
     onFocus: (() -> Unit)? = null,
     onBlur: (() -> Unit)? = null,
     ref: ((KilnElementRef) -> Unit)? = null,
@@ -489,8 +555,10 @@ fun KilnInput(
         decorator = { innerTextField ->
             Box {
                 if (textFieldState.text.isEmpty() && placeholder != null) {
-                    // The colour Chromium gives `::placeholder`.
-                    BasicText(placeholder, style = textStyle.copy(color = Color(0xFF757575)))
+                    // The colour Chromium gives `::placeholder`, unless overridden.
+                    val baseColor = if (placeholderColor == Color.Unspecified) textStyle.color else placeholderColor
+                    val phColor = if (placeholderOpacity < 1f) baseColor.copy(alpha = baseColor.alpha * placeholderOpacity) else baseColor
+                    BasicText(placeholder, style = textStyle.copy(color = phColor))
                 }
                 innerTextField()
             }
@@ -1480,4 +1548,91 @@ fun Modifier.kilnPressSource(source: MutableInteractionSource): Modifier = point
         val up = waitForUpOrCancellation()
         source.tryEmit(if (up != null) PressInteraction.Release(press) else PressInteraction.Cancel(press))
     }
+}
+
+/**
+ * Dynamic inline `style={{ width, height }}` read strictly in the measure phase so that
+ * updating a signal never recomposes the element, its children, or its parent.
+ * Negative, NaN, and infinite values are ignored (falling back to the CSS class size).
+ */
+fun Modifier.kilnDynamicSize(
+    width: (() -> Double)? = null,
+    widthPercent: Boolean = false,
+    height: (() -> Double)? = null,
+    heightPercent: Boolean = false,
+    fallbackWidth: Double? = null,
+    fallbackHeight: Double? = null,
+    basisW: Double? = null,
+    basisH: Double? = null,
+    minWidth: Double? = null,
+    maxWidth: Double? = null,
+    minHeight: Double? = null,
+    maxHeight: Double? = null,
+    edgeW: Double = 0.0,
+    edgeH: Double = 0.0,
+    contentBox: Boolean = false,
+    fillWidthWhenAuto: Boolean = false,
+    fillHeightWhenAuto: Boolean = false,
+    floorW: Boolean = false,
+    floorH: Boolean = false,
+): Modifier = layout { measurable, constraints ->
+    fun resolve(
+        provider: (() -> Double)?,
+        percent: Boolean,
+        basis: Double?,
+        fallback: Double?,
+        minDp: Double?,
+        maxDp: Double?,
+        edge: Double,
+        floorPx: Boolean,
+    ): Int? {
+        var dpVal: Double? = null
+        if (provider != null) {
+            val raw = provider()
+            if (raw.isFinite() && raw >= 0.0) {
+                val rawDp = if (percent) basis?.let { it * raw / 100.0 } else raw
+                if (rawDp != null) {
+                    dpVal = if (contentBox) rawDp + edge else max(rawDp, edge)
+                }
+            }
+        }
+        if (dpVal == null) dpVal = fallback
+        if (dpVal == null) return null
+        if (maxDp != null) dpVal = kotlin.math.min(dpVal, maxDp)
+        if (minDp != null) dpVal = max(dpVal, minDp)
+        val px = dpVal * density
+        return (if (floorPx) floor(px) else px.roundToInt().toDouble()).toInt().coerceAtLeast(0)
+    }
+    val wPx = resolve(width, widthPercent, basisW, fallbackWidth, minWidth, maxWidth, edgeW, floorW)
+    val hPx = resolve(height, heightPercent, basisH, fallbackHeight, minHeight, maxHeight, edgeH, floorH)
+    val minW = when {
+        wPx != null -> constraints.constrainWidth(wPx)
+        fillWidthWhenAuto && constraints.hasBoundedWidth -> {
+            val maxCap = maxWidth?.let { constraints.constrainWidth((it * density).roundToInt()) } ?: constraints.maxWidth
+            val minCap = minWidth?.let { constraints.constrainWidth((it * density).roundToInt()) } ?: 0
+            max(minCap, kotlin.math.min(constraints.maxWidth, maxCap))
+        }
+        else -> constraints.minWidth
+    }
+    val maxW = when {
+        wPx != null -> minW
+        fillWidthWhenAuto && constraints.hasBoundedWidth -> minW
+        else -> constraints.maxWidth
+    }
+    val minH = when {
+        hPx != null -> constraints.constrainHeight(hPx)
+        fillHeightWhenAuto && constraints.hasBoundedHeight -> {
+            val maxCap = maxHeight?.let { constraints.constrainHeight((it * density).roundToInt()) } ?: constraints.maxHeight
+            val minCap = minHeight?.let { constraints.constrainHeight((it * density).roundToInt()) } ?: 0
+            max(minCap, kotlin.math.min(constraints.maxHeight, maxCap))
+        }
+        else -> constraints.minHeight
+    }
+    val maxH = when {
+        hPx != null -> minH
+        fillHeightWhenAuto && constraints.hasBoundedHeight -> minH
+        else -> constraints.maxHeight
+    }
+    val placeable = measurable.measure(Constraints(minW, maxW, minH, maxH))
+    layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
 }

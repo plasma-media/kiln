@@ -1,5 +1,5 @@
 import { outputName } from "@plasma-media/kiln-core/ir";
-import type { CssIr, CssModule, Keyframes, MediaCondition } from "@plasma-media/kiln-core/style";
+import { usedFontFaces, type CssIr, type CssModule, type Keyframes, type MediaCondition } from "@plasma-media/kiln-core/style";
 import { emitKotlinModule, kotlinFileNameForModule, kotlinPackageForModule, ktIdent, type KotlinFragments } from "./logic.ts";
 import type { LogicExpr, LogicModule, LogicType } from "@plasma-media/kiln-core/logic";
 import { safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
@@ -13,6 +13,7 @@ import {
   ktLenDp,
   ktLineBreak,
   ktTextStyle,
+  parseColor,
   parseLength,
   textBits,
   resolveDeclarations,
@@ -851,6 +852,14 @@ function summarizeFlowChildren(
     let isEmptyLeaf = false;
     if (node.category === "primitive") {
       all = rulesOf(styles, node).variants(whereOf(styles, node)).all();
+      const inline = node.attributes.style;
+      if (inline?.kind === "style" && (inline.style.width || inline.style.height)) {
+        all = all.map(v => ({
+          ...v,
+          ...(inline.style.width ? { width: { dp: 0, percent: inline.style.width.unit === "%" ? 0 : null, dyn: {} } } : {}),
+          ...(inline.style.height ? { height: { dp: 0, percent: inline.style.height.unit === "%" ? 0 : null, dyn: {} } } : {}),
+        }));
+      }
       isText = node.name === "Text";
       isEmptyLeaf = node.children.length === 0 && node.name !== "Text" && node.name !== "Image" &&
         node.name !== "Input" && node.name !== "VirtualList";
@@ -1006,6 +1015,7 @@ export function emitComposeUi(
   const cleanupHooks = new Set(hooks.filter(fn => fn.cleanup).map(fn => fn.name));
   const windowHooks = new Set(hooks.filter(fn => fn.window).map(fn => fn.name));
   const css = withMaxLines(authoredCss);
+  const hasCustomFonts = Boolean(css && usedFontFaces(css).length > 0);
   const first = module.components.find(component => component.exported) ?? module.components[0];
   // Без компонентов остаётся то, что нужно другим экранам: вывод этой платформы убрал свои.
   const fileName = first ? `Screen_${safeIdentifier(first.name)}.kt` : kotlinFileNameForModule(module.file);
@@ -1199,6 +1209,9 @@ export function emitComposeUi(
         rawWExpr: string | null;
         rawHExpr: string | null;
         signedMargins: (string | null)[];
+        inlineStyle?: { width?: { unit: "px" | "%"; kt: string }; height?: { unit: "px" | "%"; kt: string } };
+        edgeHExpr?: string;
+        edgeVExpr?: string;
       },
     ): {
       outerMod: string;
@@ -1231,7 +1244,8 @@ export function emitComposeUi(
       const effectiveCrossExpr = parentIsRow ? opts.resolvedHExpr : opts.resolvedWExpr;
 
       if (kiln) {
-        mainHandledByParent = (effectiveMainExpr !== null || s.basis !== null) && (s.grow > 0 || s.shrink > 0);
+        const hasDynMain = Boolean(parentIsRow ? opts.inlineStyle?.width : opts.inlineStyle?.height);
+        mainHandledByParent = (effectiveMainExpr !== null || s.basis !== null || hasDynMain) && (s.grow > 0 || s.shrink > 0);
         const item = kilnItemExpr(s, parentIsRow, parentCtx.wraps, opts);
         if (item) mod += `.kilnFlexItem(${item})`;
       } else if (parentCtx.kind === "row") {
@@ -1357,6 +1371,25 @@ export function emitComposeUi(
         if (margin !== "0.0") args.push(`${name} = ${margin ?? "null"}`);
       });
       if (opts.clips) args.push("clips = true");
+      if (opts.inlineStyle?.width) {
+        args.push(`dynamicWidth = { (${opts.inlineStyle.width.kt}).toDouble() }`);
+        if (opts.inlineStyle.width.unit === "%") {
+          args.push("dynamicWidthPercent = true");
+          if (opts.basisWExpr) args.push(`dynamicBasisW = ${opts.basisWExpr}`);
+        }
+        if (opts.edgeHExpr && opts.edgeHExpr !== "0.0") args.push(`dynamicEdgeW = ${opts.edgeHExpr}`);
+      }
+      if (opts.inlineStyle?.height) {
+        args.push(`dynamicHeight = { (${opts.inlineStyle.height.kt}).toDouble() }`);
+        if (opts.inlineStyle.height.unit === "%") {
+          args.push("dynamicHeightPercent = true");
+          if (opts.basisHExpr) args.push(`dynamicBasisH = ${opts.basisHExpr}`);
+        }
+        if (opts.edgeVExpr && opts.edgeVExpr !== "0.0") args.push(`dynamicEdgeH = ${opts.edgeVExpr}`);
+      }
+      if ((opts.inlineStyle?.width || opts.inlineStyle?.height) && s.boxSizing === "content-box") {
+        args.push("dynamicContentBox = true");
+      }
       if (!args.length) return null;
       const expr = `KilnFlexItem(${args.join(", ")})`;
       const constant = args.every(arg => /^\w+ = (-?[\d.]+(E-?\d+)?|null|true|LayoutAlignment\.\w+)$/.test(arg));
@@ -1667,6 +1700,7 @@ export function emitComposeUi(
       add("hidden", named("visibility", s => String(s.visibilityHidden)));
       add("anywhere", named("overflow-wrap", s => String(s.raw["overflow-wrap"] === "anywhere")));
       add("breakAll", named("word-break", s => String(s.text.breakAll)));
+      if (hasCustomFonts) add("fontFamilyName", s => s.text.fontFamilyName !== null ? JSON.stringify(s.text.fontFamilyName) : null);
       return out;
     }
 
@@ -2458,6 +2492,14 @@ export function emitComposeUi(
       const root = parentCtx.kind === "root" && !isComponentRoot;
       const densityExpr = declareDensity(variants, parentCtx, indent);
 
+      const inlineAttr = node.attributes.style;
+      const inlineStyle = inlineAttr?.kind === "style" && (inlineAttr.style.width || inlineAttr.style.height)
+        ? {
+            ...(inlineAttr.style.width ? { width: { unit: inlineAttr.style.width.unit, kt: writer.expression(inlineAttr.style.width.expression) } } : {}),
+            ...(inlineAttr.style.height ? { height: { unit: inlineAttr.style.height.unit, kt: writer.expression(inlineAttr.style.height.expression) } } : {}),
+          }
+        : undefined;
+
       const layouts = new Map<World, Layout>();
       const layoutOf = (s: ResolvedElementStyle, world: World): Layout => {
         let found = layouts.get(world);
@@ -2499,6 +2541,9 @@ export function emitComposeUi(
               rawWExpr: dims.rawWExpr,
               rawHExpr: dims.rawHExpr,
               signedMargins: dims.signedMargins,
+              inlineStyle,
+              edgeHExpr: dims.edgeHExpr,
+              edgeVExpr: dims.edgeVExpr,
             });
         found = {
           ctx,
@@ -2567,8 +2612,49 @@ export function emitComposeUi(
         boxMod += part(s => fillsContainingBlock(s) && s.maxWidth === null || !fillsContainingBlock(s) && s.width === null
           ? "" : ".wrapContentWidth(AbsoluteAlignment.Left)");
       }
-      boxMod += part((s, l) => widthGroup(node.name, s, l, { root, densityExpr, opts, role }));
-      boxMod += part((s, l) => heightGroup(s, l, { root, densityExpr, opts, role }));
+      if (inlineStyle) {
+        if (!inlineStyle.width) boxMod += part((s, l) => widthGroup(node.name, s, l, { root, densityExpr, opts, role }));
+        if (!inlineStyle.height) boxMod += part((s, l) => heightGroup(s, l, { root, densityExpr, opts, role }));
+        boxMod += part((s, l) => {
+          const { dims, ctx, scope, stretchW, stretchH } = l;
+          const parentIsRow = ctx.isRow;
+          const args: string[] = [];
+          if (inlineStyle.width && !scope.overlaps.h && !(scope.mainHandledByParent && parentIsRow)) {
+            args.push(`width = { (${inlineStyle.width.kt}).toDouble() }`);
+            if (inlineStyle.width.unit === "%") {
+              args.push("widthPercent = true");
+              if (ctx.basisWExpr) args.push(`basisW = ${ctx.basisWExpr}`);
+              if (densityExpr && parentIsRow) args.push("floorW = true");
+            }
+            if (dims.resolvedWExpr) args.push(`fallbackWidth = ${dims.resolvedWExpr}`);
+            if (dims.effMinWExpr) args.push(`minWidth = ${dims.effMinWExpr}`);
+            if (dims.effMaxWExpr) args.push(`maxWidth = ${dims.effMaxWExpr}`);
+            if (dims.edgeHExpr !== "0.0") args.push(`edgeW = ${dims.edgeHExpr}`);
+            const autoFillW = stretchW === true || (scope.crossStretchViaModifier && !parentIsRow) ||
+              (root && s.width === null && s.display !== "inline-flex" && s.display !== "inline-block" && node.name !== "Text");
+            if (autoFillW) args.push("fillWidthWhenAuto = true");
+          }
+          if (inlineStyle.height && !scope.overlaps.v && !(scope.mainHandledByParent && !parentIsRow)) {
+            args.push(`height = { (${inlineStyle.height.kt}).toDouble() }`);
+            if (inlineStyle.height.unit === "%") {
+              args.push("heightPercent = true");
+              if (ctx.basisHExpr) args.push(`basisH = ${ctx.basisHExpr}`);
+              if (densityExpr && !parentIsRow) args.push("floorH = true");
+            }
+            if (dims.resolvedHExpr) args.push(`fallbackHeight = ${dims.resolvedHExpr}`);
+            if (dims.effMinHExpr) args.push(`minHeight = ${dims.effMinHExpr}`);
+            if (dims.effMaxHExpr) args.push(`maxHeight = ${dims.effMaxHExpr}`);
+            if (dims.edgeVExpr !== "0.0") args.push(`edgeH = ${dims.edgeVExpr}`);
+            const autoFillH = stretchH === true || (scope.crossStretchViaModifier && parentIsRow);
+            if (autoFillH) args.push("fillHeightWhenAuto = true");
+          }
+          if (args.length && s.boxSizing === "content-box") args.push("contentBox = true");
+          return args.length ? `.kilnDynamicSize(${args.join(", ")})` : "";
+        });
+      } else {
+        boxMod += part((s, l) => widthGroup(node.name, s, l, { root, densityExpr, opts, role }));
+        boxMod += part((s, l) => heightGroup(s, l, { root, densityExpr, opts, role }));
+      }
       boxMod += part(minMaxGroup);
       // A block with a `max-width` still takes the whole width up to it.
       if (isComponentRoot && parentCtx.kind === "root" && blockPrimitives.has(node.name)) {
@@ -2747,9 +2833,13 @@ export function emitComposeUi(
       const textArgs = () => {
         const constant = arg(s => hoist("text", ktTextStyle(s.text)));
         const relative = [["sizeEm", "fontSizeEm"], ["lineHeightEm", "lineHeightEm"], ["letterSpacingEm", "letterSpacingEm"]] as const;
+        const ffArg = hasCustomFonts && variants.all().some(s => s.text.fontFamilyName !== null)
+          ? [`fontFamilyName = ${arg(s => s.text.fontFamilyName === null ? "null" : JSON.stringify(s.text.fontFamilyName))}`]
+          : [];
         let style = `kilnMergeTextStyle(${[constant, `declared = ${arg(s => String(s.text.declared))}`,
           ...relative.flatMap(([name, field]) => variants.all().every(s => s.text[field] === null) ? []
-            : [`${name} = ${arg(s => s.text[field] === null ? "null" : ktFloat(s.text[field]!))}`])].join(", ")})`;
+            : [`${name} = ${arg(s => s.text[field] === null ? "null" : ktFloat(s.text[field]!))}`]),
+          ...ffArg].join(", ")})`;
         const overrides = [["font-size", "fontSize"], ["line-height", "lineHeight"], ["letter-spacing", "letterSpacing"]]
           .flatMap(([property, field]) => variants.styleAt(0).dyn?.[property]
             ? [`${field} = (${variants.styleAt(0).dyn![property]}).sp`] : []);
@@ -2801,6 +2891,58 @@ export function emitComposeUi(
             `alpha = { ${arg(s => s.visibilityHidden ? "0f" : s.dyn?.opacity ?? ktFloat(s.opacity))} }`);
           line(bodyIndent, `KilnPictureImage(${args.join(", ")})`, node.span);
         } else line(bodyIndent, `KilnImageContent(${args.join(", ")})`, node.span);
+      } else if (node.name === "Svg") {
+        const svgAttr = node.attributes.__svg;
+        if (svgAttr?.kind === "svg") {
+          const spec = svgAttr.spec;
+          const ktSvgColor = (c: string): string => {
+            if (c === "none") return "KilnSvgColor.None";
+            if (c === "currentColor") return "KilnSvgColor.CurrentColor";
+            const parsed = parseColor(c);
+            return parsed ? `KilnSvgColor.Fixed(${parsed.kt})` : "KilnSvgColor.None";
+          };
+          const ktCap = (c: string) => c === "round" ? "StrokeCap.Round" : c === "square" ? "StrokeCap.Square" : "StrokeCap.Butt";
+          const ktJoin = (j: string) => j === "round" ? "StrokeJoin.Round" : j === "bevel" ? "StrokeJoin.Bevel" : "StrokeJoin.Miter";
+          const emitShape = (sh: typeof spec.shapes[number]): string => {
+            if (sh.kind === "group") {
+              return `KilnSvgShape.Group(${ktFloat(sh.opacity)}, listOf(${sh.children.map(emitShape).join(", ")}))`;
+            }
+            const p = sh.paint;
+            const pArgs: string[] = [];
+            const fillKt = ktSvgColor(p.fill);
+            if (fillKt !== "KilnSvgColor.Fixed(Color(0xFF000000))") pArgs.push(`fill = ${fillKt}`);
+            if (p.fillRule === "evenodd") pArgs.push("evenOdd = true");
+            const strokeKt = ktSvgColor(p.stroke);
+            if (strokeKt !== "KilnSvgColor.None") pArgs.push(`stroke = ${strokeKt}`);
+            if (p.strokeWidth !== 1) pArgs.push(`strokeWidth = ${ktFloat(p.strokeWidth)}`);
+            if (p.strokeLinecap !== "butt") pArgs.push(`strokeCap = ${ktCap(p.strokeLinecap)}`);
+            if (p.strokeLinejoin !== "miter") pArgs.push(`strokeJoin = ${ktJoin(p.strokeLinejoin)}`);
+            if (p.strokeMiterlimit !== 4) pArgs.push(`strokeMiter = ${ktFloat(p.strokeMiterlimit)}`);
+            if (p.opacity !== 1) pArgs.push(`opacity = ${ktFloat(p.opacity)}`);
+            if (p.fillOpacity !== 1) pArgs.push(`fillOpacity = ${ktFloat(p.fillOpacity)}`);
+            if (p.strokeOpacity !== 1) pArgs.push(`strokeOpacity = ${ktFloat(p.strokeOpacity)}`);
+            const paintKt = `KilnSvgPaint(${pArgs.join(", ")})`;
+            switch (sh.kind) {
+              case "path": return `KilnSvgShape.PathData(${JSON.stringify(sh.d)}, ${paintKt})`;
+              case "circle": return `KilnSvgShape.Circle(${ktFloat(sh.cx)}, ${ktFloat(sh.cy)}, ${ktFloat(sh.r)}, ${paintKt})`;
+              case "ellipse": return `KilnSvgShape.Ellipse(${ktFloat(sh.cx)}, ${ktFloat(sh.cy)}, ${ktFloat(sh.rx)}, ${ktFloat(sh.ry)}, ${paintKt})`;
+              case "rect": return `KilnSvgShape.Rectangle(${ktFloat(sh.x)}, ${ktFloat(sh.y)}, ${ktFloat(sh.width)}, ${ktFloat(sh.height)}, ${ktFloat(sh.rx)}, ${ktFloat(sh.ry)}, ${paintKt})`;
+              case "line": return `KilnSvgShape.Line(${ktFloat(sh.x1)}, ${ktFloat(sh.y1)}, ${ktFloat(sh.x2)}, ${ktFloat(sh.y2)}, ${paintKt})`;
+              case "polyline": return `KilnSvgShape.Polyline(floatArrayOf(${sh.points.map(ktFloat).join(", ")}), false, ${paintKt})`;
+              case "polygon": return `KilnSvgShape.Polyline(floatArrayOf(${sh.points.map(ktFloat).join(", ")}), true, ${paintKt})`;
+            }
+          };
+          const shapeExprs = spec.shapes.map(emitShape);
+          const iconExpr = hoist("svg", `KilnSvgIcon(${spec.viewBox.map(ktFloat).join(", ")}, listOf(${shapeExprs.join(", ")}))`);
+          const args = [`icon = ${iconExpr}`, `modifier = ${paddedMod}`];
+          const hasOwnColor = variants.all().some(s => Boolean(s.dyn?.color || s.text.colorKt));
+          if (hasOwnColor) {
+            const colorExpr = arg(s => s.dyn?.color ?? s.text.colorKt ?? "LocalKilnTextStyle.current.color");
+            args.push(`color = { ${colorExpr} }`);
+          }
+          if (titleExprVal) args.push(`contentDescription = ${titleExprVal}`);
+          line(bodyIndent, `KilnSvg(${args.join(", ")})`, node.span);
+        }
       } else if (node.name === "Input") {
         const valExpr = readAttr(node, "value", "null", bodyIndent);
         const phExpr = readAttr(node, "placeholder", "null", bodyIndent);
@@ -2824,6 +2966,14 @@ export function emitComposeUi(
           textStyle,
           ...optional("caretColor", s => s.text.caretKt, "null"),
         ];
+        if (rules.hasPlaceholder) {
+          const phColorExpr = arg(s => s.placeholderColor === "currentColor"
+            ? "Color.Unspecified"
+            : s.placeholderColor ? s.placeholderColor.kt : "Color(0xFF757575)");
+          if (phColorExpr !== "Color(0xFF757575)") args.push(`placeholderColor = ${phColorExpr}`);
+          const phOpacityExpr = arg(s => ktFloat(s.placeholderOpacity ?? 1));
+          if (phOpacityExpr !== "1f") args.push(`placeholderOpacity = ${phOpacityExpr}`);
+        }
         for (const [name, expr] of [["onFocus", readHandler(node, "onFocus", bodyIndent)],
           ["onBlur", readHandler(node, "onBlur", bodyIndent)], ["ref", readAttr(node, "ref", "null", bodyIndent)]]) {
           if (expr !== "null") args.push(`${name} = ${expr}`);
@@ -3604,7 +3754,13 @@ export function emitComposeUi(
         }
         const rootWidth = screenRootFills(styles, component);
         if (rootWidth) passArgs.push("modifier = Modifier.fillMaxWidth()");
-        line("    ", `KilnScreenHost { Ui_${name}(${passArgs.join(", ")}) }`);
+        const hostCall = `KilnScreenHost { Ui_${name}(${passArgs.join(", ")}) }`;
+        if (hasCustomFonts) {
+          const fontsPkg = contractsPackage ? `${contractsPackage}.fonts` : "kiln.generated.fonts";
+          line("    ", `CompositionLocalProvider(LocalKilnCustomFonts provides ${fontsPkg}.KilnAppFonts) { ${hostCall} }`);
+        } else {
+          line("    ", hostCall);
+        }
         line("", "}");
       }
 

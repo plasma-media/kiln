@@ -64,10 +64,16 @@ const values: Record<string, string> = {
   onLoad: "onLoad={() => {}}", onError: "onError={() => {}}", disabled: "disabled={false}",
   onClick: "onClick={() => {}}", value: "value={props.text}", placeholder: "placeholder={props.text}",
   onInput: "onInput={() => {}}", onSubmit: "onSubmit={() => {}}", title: "title={props.text}", heading: "heading={1}",
-  direction: 'direction="vertical"', modal: "modal={true}", open: "open={true}", style: 'style=""',
+  direction: 'direction="vertical"', modal: "modal={true}", open: "open={true}", style: 'style={{ width: "50%", height: "24px" }}',
   onclick: "onclick={() => {}}",
+  viewBox: 'viewBox="0 0 24 24"', preserveAspectRatio: 'preserveAspectRatio="xMidYMid meet"',
+  "aria-hidden": 'aria-hidden="true"', role: 'role="img"',
+  fill: 'fill="currentColor"', "fill-rule": 'fill-rule="evenodd"', stroke: 'stroke="#ffffff"',
+  "stroke-width": 'stroke-width="2"', "stroke-linecap": 'stroke-linecap="round"',
+  "stroke-linejoin": 'stroke-linejoin="round"', "stroke-miterlimit": 'stroke-miterlimit="4"',
+  opacity: 'opacity="0.8"', "fill-opacity": 'fill-opacity="0.8"', "stroke-opacity": 'stroke-opacity="0.8"',
 };
-const required: Record<string, string[]> = { img: ["src"], input: ["value"] };
+const required: Record<string, string[]> = { img: ["src"], input: ["value"], svg: ["viewBox", "aria-hidden", "style"] };
 const element = (tag: string, attribute?: string) => `    <${tag} ${[...new Set([...required[tag] ?? [],
   ...attribute ? [attribute] : []])].map(name => values[name]).join(" ")} />`;
 

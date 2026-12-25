@@ -40,6 +40,7 @@ class KilnPlugin : Plugin<Project> {
                         }
                     })
                     task.generatedDirectory.set(project.layout.buildDirectory.dir("generated/kiln/${variant.name}"))
+                    task.generatedAssetsDirectory.set(project.layout.buildDirectory.dir("generated/kiln-assets/${variant.name}"))
                 }
                 val output = generate.flatMap { it.generatedDirectory }
                 project.tasks.matching { it.name == "compile${suffix}Kotlin" }.configureEach { compile ->
@@ -51,6 +52,7 @@ class KilnPlugin : Plugin<Project> {
                 }
                 checkNotNull(variant.sources.kotlin) { "Kiln requires AGP built-in Kotlin." }
                     .addGeneratedSourceDirectory(generate, KilnTask::generatedDirectory)
+                variant.sources.assets?.addGeneratedSourceDirectory(generate, KilnTask::generatedAssetsDirectory)
             }
         }
     }

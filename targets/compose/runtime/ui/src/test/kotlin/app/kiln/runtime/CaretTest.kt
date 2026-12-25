@@ -8,10 +8,16 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.dp
 import java.io.File
 import java.time.Duration
 import kiln.generated.kiln34.m_Caret_2e_tsx.Screen_Caret
@@ -95,5 +101,27 @@ class CaretTest {
             })
         }
         assertEquals(expected.toString(), actual.toString())
+    }
+
+    /** KILN-38 r3: with `::placeholder` present, the caret still keeps the field's text colour. */
+    @Test fun caretKeepsTextColorWhenPlaceholderIsPresent() {
+        compose.setContent {
+            if (shown) {
+                KilnInput(
+                    id = "ph-caret",
+                    value = "",
+                    placeholder = "Hint",
+                    modifier = Modifier.size(200.dp, 40.dp).background(Color.Black),
+                    textStyle = TextStyle(color = Color(0xFF00FF00)),
+                    placeholderColor = Color(0xFFFF0000),
+                    placeholderOpacity = 0.5f,
+                )
+            }
+        }
+        settle()
+        compose.onNodeWithTag("ph-caret").performSemanticsAction(SemanticsActions.RequestFocus)
+        settle()
+        val drawn = painted("ph-caret")
+        assertEquals("caret colour 00ff00 must be drawn over placeholder; got ${drawn.map { it.toString(16) }}", true, 0x00ff00 in drawn)
     }
 }

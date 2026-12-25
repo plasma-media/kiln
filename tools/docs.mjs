@@ -219,6 +219,7 @@ function elementAttributes() {
   };
   const focusable = typed("Focusable");
   const interfaces = { Common: typed("Common"), img: typed("ImgAttributes"),
+    svg: [...typed("SvgAttributes"), ...typed("SvgPresentationAttributes")],
     button: [...typed("ButtonAttributes"), ...focusable], input: [...typed("InputAttributes"), ...focusable] };
   const rows = [];
   const add = (tags, names, source) => {
@@ -236,7 +237,7 @@ function elementAttributes() {
 function tags() {
   const meaning = {
     Box: "block container (flex when `display: flex`; scrolls with `overflow-x/y: auto`)",
-    Text: "text", Image: "image", Button: "button", Input: "text field", Overlay: "modal dialog",
+    Text: "text", Image: "image", Svg: "static vector icon", Button: "button", Input: "text field", Overlay: "modal dialog",
   };
   const byKind = new Map();
   for (const [tag, kind] of Object.entries(htmlTags)) byKind.set(kind, [...byKind.get(kind) ?? [], tag]);

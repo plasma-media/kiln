@@ -122,7 +122,11 @@ function walkNode(node: UiNode, source: string | undefined, record: (capability:
     for (const value of Object.values(node.attributes)) {
       if (value.kind === "value") walkExpr(value.expression, visit);
       else if (value.kind === "classes") value.entries.forEach(entry => { if (entry.test) walkExpr(entry.test, visit); });
-      else if (value.kind === "node") walkNode(value.node, source, record, visit);
+      else if (value.kind === "style") {
+        record("inlineStyle", { ...lineColumn(source, node.span.start), file: node.span.file, span: node.span });
+        if (value.style.width) walkExpr(value.style.width.expression, visit);
+        if (value.style.height) walkExpr(value.style.height.expression, visit);
+      } else if (value.kind === "node") walkNode(value.node, source, record, visit);
     }
   } else if (node.kind === "fragment") {
     node.children.forEach(child => walkNode(child, source, record, visit));
@@ -192,6 +196,22 @@ export function collectUsage(input: TargetInput): ProjectUsage {
       : { file: "", line: 1, column: 1 });
   }
   for (const module of input.css?.modules ?? []) {
+    for (const face of module.fontFaces ?? []) {
+      record("fontFace", {
+        file: module.file,
+        ...lineColumn(input.cssSources?.[module.file], face.span.start),
+        span: { ...face.span, file: module.file },
+      });
+    }
+    for (const rule of module.rules) {
+      if (rule.selectors.some(s => s.pseudoElement === "placeholder")) {
+        record("placeholder", {
+          file: module.file,
+          ...lineColumn(input.cssSources?.[module.file], rule.span.start),
+          span: { ...rule.span, file: module.file },
+        });
+      }
+    }
     const declarations = [
       ...module.rules.flatMap(rule => Object.entries(rule.declarations)),
       ...module.keyframes.flatMap(keyframe => keyframe.frames.flatMap(frame => Object.entries(frame.declarations))),

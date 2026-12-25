@@ -7,7 +7,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import com.github.takahirom.roborazzi.RoborazziOptions
+import com.github.takahirom.roborazzi.RoborazziTaskType
+import com.github.takahirom.roborazzi.captureRoboImage
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -48,6 +52,7 @@ import kiln.generated.kiln34.m_Feed_2e_tsx.Screen_Feed
 import kiln.generated.kiln34.m_Cart_2e_tsx.Screen_Cart
 import kiln.generated.kiln34.m_Mix_2e_tsx.Screen_Mix
 import kiln.generated.kiln34.m_Shapes_2e_tsx.Screen_Shapes
+import kiln.generated.kiln34.m_Rich_2e_tsx.Screen_Rich
 import kotlin.math.abs
 import org.json.JSONArray
 import org.json.JSONObject
@@ -107,6 +112,7 @@ class CompiledKiln34Test {
             "Filter" to { Screen_Filter() }, "Feed" to { Screen_Feed() }, "Cart" to { Screen_Cart() },
             "Mix" to { Screen_Mix() }, "Shapes" to { Screen_Shapes() },
             "Frame" to { Screen_Frame() }, "Narrow" to { Screen_Narrow() },
+            "Rich" to { Screen_Rich() },
             "Percent" to { Screen_Percent() }, "Focusing" to { Screen_Focusing() }, "Caret" to { Screen_Caret() }, "Dialogs" to { Screen_Dialogs() },
             "RootFull" to { Screen_RootFull() },
             "RootHalf" to { Screen_RootHalf() },
@@ -141,6 +147,39 @@ class CompiledKiln34Test {
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
     }
 
+    @Test fun richScreenDynamicBarAndVisualCapture() {
+        val directory = File(requireNotNull(System.getProperty("kiln.layout.fixtures")))
+        val seams = JSONObject(File(directory, "kiln34.golden.json").readText()).getJSONArray("Rich.seams")
+        compose.setContent { KilnScreenHost { Screen_Rich() } }
+        settle()
+        fun widthOf(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.width
+        val barBefore = widthOf("bar")
+        val flexBefore = widthOf("flexBar")
+        assertTrue("bar before: expected ${seams.getDouble(0)}, got $barBefore", abs(barBefore - seams.getDouble(0).toFloat()) <= 2f)
+        assertTrue("flexBar before (40% of flex:1 240dp): expected ${seams.getDouble(1)}, got $flexBefore", abs(flexBefore - seams.getDouble(1).toFloat()) <= 2f)
+        val shotPath = System.getenv("KILN_RICH_SHOT")
+        if (!shotPath.isNullOrBlank()) {
+            compose.onRoot().captureRoboImage(
+                filePath = shotPath,
+                roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record),
+            )
+        }
+        compose.onNodeWithTag("openDlg", useUnmergedTree = true).performClick()
+        settle()
+        val dlgBarBefore = widthOf("dlgBar")
+        val dlgFontW = widthOf("dlgFont")
+        assertTrue("dlgBar before (40% of dialog): expected ${seams.getDouble(2)}, got $dlgBarBefore", abs(dlgBarBefore - seams.getDouble(2).toFloat()) <= 2f)
+        assertTrue("dlgFont CustomSans width inside dialog: expected ${seams.getDouble(3)}, got $dlgFontW", abs(dlgFontW - seams.getDouble(3).toFloat()) <= 2f)
+        compose.onNodeWithTag("dlgBump", useUnmergedTree = true).performClick()
+        settle()
+        val dlgBarAfter = widthOf("dlgBar")
+        val barAfter = widthOf("bar")
+        val flexAfter = widthOf("flexBar")
+        assertTrue("dlgBar after (80% of dialog): expected ${seams.getDouble(4)}, got $dlgBarAfter", abs(dlgBarAfter - seams.getDouble(4).toFloat()) <= 2f)
+        assertTrue("bar after: expected ${seams.getDouble(5)}, got $barAfter", abs(barAfter - seams.getDouble(5).toFloat()) <= 2f)
+        assertTrue("flexBar after (80% of flex:1 240dp): expected ${seams.getDouble(6)}, got $flexAfter", abs(flexAfter - seams.getDouble(6).toFloat()) <= 2f)
+    }
+
     private fun compare(name: String, expected: JSONArray, failures: MutableList<String>) {
             val shown = texts()
             for (index in 0 until expected.length()) {
@@ -162,6 +201,7 @@ class CompiledKiln34Test {
             "Edit" to listOf("fill"), "Todo" to listOf("add", "toggle", "bump", "remove"), "Profile" to listOf("fill", "save"),
             "Filter" to listOf("sort", "hide"), "Feed" to listOf("more", "pick"), "Cart" to listOf("tea", "milk", "tea"), "Mix" to listOf("go"), "Shapes" to listOf("go"),
             "Frame" to listOf("commit", "bump", "loop", "later"), "Narrow" to listOf("pick", "wait"),
+            "Rich" to listOf("bump"),
             "Focusing" to listOf("a", "b", "a", "go"),
             "WordsLater" to listOf("open", "change", "inner"),
             "Dialogs" to listOf("n1", "n2", "n3", "n4", "n5"),
