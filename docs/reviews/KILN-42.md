@@ -35,8 +35,8 @@
 
 ## 2. Прогоны
 
-- Итоговый полный прогон после слияния с KILN-38: @@FINAL@@
-- Прогон на `1442102` (до слияния): `K=<worktree> bash .orchestration/checks.sh`, 22 шага, все exit=0, 14 мин 56 с.
+- Итоговый полный прогон после слияния с KILN-38: `K=<worktree> bash .orchestration/checks.sh` на `21afdfa`, 12 мин. 20 шагов из 21 exit=0; `privacy` exit=1 на пути к каталогу браузеров в этом отчёте. Путь убран, `python3 tools/check-privacy.py` повторён последним шагом: exit=0.
+- Прогон на `1442102` (до слияния): `K=<worktree> bash .orchestration/checks.sh`, 21 шаг, все exit=0, 14 мин 56 с.
 - Прогон на `3adf0eb` упал: `rt-compose` — `CompiledLayoutParityTest`, `phone-360` и `phone-411`. Это была моя регрессия: проценты корня считались от ширины окна, а не контейнера; исправлено в `1442102`. `h-contracts` и `h-ui` тогда же упали по таймауту страницы в браузере и в следующем прогоне прошли без изменений.
 - `CompiledKiln34Test` один раз упал на `Shapes "cq 6"` (известный плавающий сбой, пункт 9 отчёта KILN-39) и прошёл повторно.
 
@@ -80,4 +80,4 @@
 
 ## 7. Версии и файлы
 
-Node 26.15.0; Compose BOM хоста `2026.12.00`; Chromium 145.0.7632.6 из `/mnt/sdc1/kiln-playwright`. Список файлов: `git diff --stat 54ccadd..HEAD`.
+Node 26.15.0; Compose BOM хоста `2026.12.00`; Chromium 145.0.7632.6 (общий каталог из `checks.sh`). Список файлов: `git diff --stat 54ccadd..HEAD`.
