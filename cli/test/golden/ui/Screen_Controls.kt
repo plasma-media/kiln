@@ -66,12 +66,13 @@ internal fun Ui_Controls(label: () -> String, image: () -> String, modifier: Mod
     val change: () -> Unit = kilnFn_1@{
     setCount({ value: Double -> increment(value) })
     kilnUi_flush()
+    Unit
 }
     kilnUi_createEffect({  count() }, kilnFn_2@{ value: Double ->
     kilnUi_untrack({  value })
 })
     kilnUi_onCleanup(kilnFn_3@{
-
+    Unit
 })
     __kiln_owner_1.leave(__kiln_prev_2)
     Box(modifier = modifier.kilnFocusGroup(), propagateMinConstraints = true) {
@@ -89,6 +90,7 @@ internal fun Ui_Controls(label: () -> String, image: () -> String, modifier: Mod
             val __kiln_e_4 = kilnFn_4@{ value: String ->
     setText(value)
     kilnUi_flush()
+    Unit
 }
             KilnInput(value = __kiln_e_3, onInput = __kiln_e_4, onSubmit = null, placeholder = null, disabled = kilnUiTruthy(false), modifier = Modifier, textStyle = kilnMergeTextStyle(__kiln_text_2, declared = 0))
             KilnScope {

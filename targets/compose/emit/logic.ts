@@ -1976,20 +1976,25 @@ export function emitKotlinModule(
       }
       case "arrowFn": {
         const { header, prologue } = lambdaParams(e, ctx);
+        const isVoid = !ctx.expectAnyReturn && isVoidReturn(e.returnType);
         if (e.body.kind === "expr") {
-          return `{ ${header} ${prologue}${emitExpr(e.body.expr, { ...ctx, directAwait: false, suspending: e.effects.async })} }`;
+          if (isVoid) statementWrites.add(e.body.expr);
+          const exprCode = emitExpr(e.body.expr, { ...ctx, directAwait: false, suspending: e.effects.async });
+          return `{ ${header} ${prologue}${exprCode}${isVoid ? "; Unit" : ""} }`;
         }
         const label = `kilnFn_${++tempCounter}`;
         // KILN-15-R1: для лямбды с ожидаемым `Any?` (createEffect apply) запоминаем метку;
         // вложенным лямбдам флаг не достаётся — там голый `return` остаётся `return@…`.
         const bodyLines = emitBlockStmtsToString(e.body.statements, {
           ...ctx,
+          expectedReturnType: e.returnType,
           suspending: e.effects.async,
           returnLabel: label,
           applyLabel: ctx.expectAnyReturn ? label : undefined,
           expectAnyReturn: false,
         }, "    ");
-        return `${label}@{ ${header}${prologue && ` ${prologue}`}\n${bodyLines}\n}`;
+        const tail = isVoid ? (bodyLines ? "\n    Unit" : "    Unit") : "";
+        return `${label}@{ ${header}${prologue && ` ${prologue}`}\n${bodyLines}${tail}\n}`;
       }
       case "newMap":
         return emitCollection("Map", `${emitType(e.keyType)}, ${emitType(e.valueType)}`, e.entries, ctx);
@@ -2002,15 +2007,22 @@ export function emitKotlinModule(
     }
   }
 
+  function isVoidReturn(t: LogicType): boolean {
+    return t.kind === "void" || (t.kind === "promise" && t.value.kind === "void");
+  }
+
   function emitArrowBodyInline(fn: Extract<LogicExpr, { kind: "arrowFn" }>, outer: EmitCtx): string {
-    const ctx: EmitCtx = { ...outer, suspending: fn.effects.async };
+    const ctx: EmitCtx = { ...outer, expectedReturnType: fn.returnType, suspending: fn.effects.async };
+    const isVoid = isVoidReturn(fn.returnType);
     if (fn.body.kind === "expr") {
-      if (fn.returnType.kind === "void") statementWrites.add(fn.body.expr);
-      return emitExpr(fn.body.expr, ctx);
+      if (isVoid) statementWrites.add(fn.body.expr);
+      const code = emitExpr(fn.body.expr, ctx);
+      return isVoid ? `run { ${code}; Unit }` : code;
     }
     const label = `kilnFn_${++tempCounter}`;
     const bodyLines = emitBlockStmtsToString(fn.body.statements, { ...ctx, returnLabel: label }, "    ");
-    return `run ${label}@{\n${bodyLines}\n}`;
+    const tail = isVoid ? (bodyLines ? "\n    Unit" : "    Unit") : "";
+    return `run ${label}@{\n${bodyLines}${tail}\n}`;
   }
 
   function emitBlockStmtsToString(stmts: LogicStmt[], ctx: EmitCtx, indent: string): string {
@@ -2074,13 +2086,19 @@ export function emitKotlinModule(
       case "return": {
         const retKw = ctx.returnLabel ? `return@${ctx.returnLabel}` : "return";
         if (stmt.value) {
-          const valStr = coerce(
-            stmt.value,
-            ctx.expectedReturnType,
-            emitExpr(stmt.value, { ...ctx, directAwait: false }),
-            ctx,
-          );
-          pushLine(`${indent}${retKw} ${valStr}`, stmt.span);
+          if (ctx.expectedReturnType && isVoidReturn(ctx.expectedReturnType) && !(ctx.returnLabel && ctx.returnLabel === ctx.applyLabel)) {
+            statementWrites.add(stmt.value);
+            pushLine(`${indent}${emitExpr(stmt.value, { ...ctx, directAwait: false })}`, stmt.span);
+            pushLine(`${indent}${retKw}`, stmt.span);
+          } else {
+            const valStr = coerce(
+              stmt.value,
+              ctx.expectedReturnType,
+              emitExpr(stmt.value, { ...ctx, directAwait: false }),
+              ctx,
+            );
+            pushLine(`${indent}${retKw} ${valStr}`, stmt.span);
+          }
         } else {
           // KILN-15-R1: голый `return;` в лямбде с ожидаемым `Any?` → `return@… null`
           // (только для самой лямбды apply; вложенные лямбды получают обычный `return@…`).
