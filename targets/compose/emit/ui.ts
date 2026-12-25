@@ -363,7 +363,8 @@ function buildComponentMetaMap(modules: UiModule[], css: CssIr | undefined): Map
           component: comp,
           moduleFile: mod.file,
           rules: null,
-          variants: [empty],
+          // `<></>` renders nothing: a component of effects only is no item of any layout.
+          variants: body.kind === "fragment" && !body.children.length ? [] : [empty],
           isText: false,
           isEmptyLeaf: false,
           isSinglePrimitiveRoot: false,

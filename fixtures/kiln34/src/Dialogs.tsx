@@ -11,6 +11,11 @@ function Sheet(props: { top: string; onNext: () => void }) {
   </dialog>;
 }
 
+/** Effects only, as a component which registers a Back handler. */
+function Nothing() {
+  return <></>;
+}
+
 /** Each step is one dialog; the text at its end shows how far it reaches. */
 export function Dialogs() {
   const [step, setStep] = createSignal(1);
@@ -37,10 +42,13 @@ export function Dialogs() {
     </Show>
     <Show when={step() === 5}>
       <div class={s.anchor}>
+        <Show when={step() === 5}>
+        <Nothing />
         <dialog class={s.full} aria-label={w.top}>
           <span class={s.line}>{w.inside}</span>
           <button id="n5" class={s.line} onClick={next}><span>{w.next}</span></button>
         </dialog>
+        </Show>
       </div>
     </Show>
     <Show when={step() === 6}>
