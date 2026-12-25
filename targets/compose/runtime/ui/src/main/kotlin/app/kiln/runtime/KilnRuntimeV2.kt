@@ -1546,8 +1546,8 @@ fun Modifier.kilnDynamicSize(
         }
         if (dpVal == null) dpVal = fallback
         if (dpVal == null) return null
-        if (minDp != null) dpVal = max(dpVal, minDp)
         if (maxDp != null) dpVal = kotlin.math.min(dpVal, maxDp)
+        if (minDp != null) dpVal = max(dpVal, minDp)
         val px = dpVal * density
         return (if (floorPx) floor(px) else px.roundToInt().toDouble()).toInt().coerceAtLeast(0)
     }

@@ -2825,7 +2825,10 @@ export function emitComposeUi(
           };
           const ktCap = (c: string) => c === "round" ? "StrokeCap.Round" : c === "square" ? "StrokeCap.Square" : "StrokeCap.Butt";
           const ktJoin = (j: string) => j === "round" ? "StrokeJoin.Round" : j === "bevel" ? "StrokeJoin.Bevel" : "StrokeJoin.Miter";
-          const shapeExprs = spec.shapes.map(sh => {
+          const emitShape = (sh: typeof spec.shapes[number]): string => {
+            if (sh.kind === "group") {
+              return `KilnSvgShape.Group(${ktFloat(sh.opacity)}, listOf(${sh.children.map(emitShape).join(", ")}))`;
+            }
             const p = sh.paint;
             const pArgs: string[] = [];
             const fillKt = ktSvgColor(p.fill);
@@ -2850,7 +2853,8 @@ export function emitComposeUi(
               case "polyline": return `KilnSvgShape.Polyline(floatArrayOf(${sh.points.map(ktFloat).join(", ")}), false, ${paintKt})`;
               case "polygon": return `KilnSvgShape.Polyline(floatArrayOf(${sh.points.map(ktFloat).join(", ")}), true, ${paintKt})`;
             }
-          });
+          };
+          const shapeExprs = spec.shapes.map(emitShape);
           const iconExpr = hoist("svg", `KilnSvgIcon(${spec.viewBox.map(ktFloat).join(", ")}, listOf(${shapeExprs.join(", ")}))`);
           const args = [`icon = ${iconExpr}`, `modifier = ${paddedMod}`];
           const hasOwnColor = variants.all().some(s => Boolean(s.dyn?.color || s.text.colorKt));

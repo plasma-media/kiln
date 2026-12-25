@@ -73,6 +73,9 @@ test("inline style rejects non-object, unsupported keys, unsupported units, and 
     { name: "unsupported unit em", tsx: 'export function A() { const n = 10; return <div style={{ width: `${n}em` }} />; }\n' },
     { name: "non-numeric template", tsx: 'export function A() { const s = "50"; return <div style={{ width: `${s}%` }} />; }\n' },
     { name: "invalid literal auto", tsx: 'export function A() { return <div style={{ width: "auto" }} />; }\n' },
+    { name: "negative literal", tsx: 'export function A() { return <div style={{ height: "-5px" }} />; }\n' },
+    { name: "NaN literal", tsx: 'export function A() { return <div style={{ width: "NaN%" }} />; }\n' },
+    { name: "Infinity literal", tsx: 'export function A() { return <div style={{ width: "Infinitypx" }} />; }\n' },
     { name: "spread in style", tsx: 'export function A() { const o = { width: "50%" }; return <div style={{ ...o }} />; }\n' },
   ];
   for (const item of cases) {

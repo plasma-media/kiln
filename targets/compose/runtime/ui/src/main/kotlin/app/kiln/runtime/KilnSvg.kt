@@ -11,12 +11,16 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -59,6 +63,10 @@ sealed class KilnSvgShape(val paint: KilnSvgPaint) {
     /** Built once per hoisted [KilnSvgIcon] and reused across all instances and frames. */
     val path: Path by lazy(LazyThreadSafetyMode.PUBLICATION) { buildPath() }
     protected abstract fun buildPath(): Path
+
+    class Group(val opacity: Float, val children: List<KilnSvgShape>) : KilnSvgShape(KilnSvgPaint()) {
+        override fun buildPath(): Path = Path()
+    }
 
     class PathData(val d: String, paint: KilnSvgPaint) : KilnSvgShape(paint) {
         override fun buildPath(): Path = parseSvgPathData(d).apply {
@@ -149,35 +157,80 @@ fun KilnSvg(
             val scale = min(size.width / icon.width, size.height / icon.height)
             val dx = (size.width - icon.width * scale) / 2f - icon.minX * scale
             val dy = (size.height - icon.height * scale) / 2f - icon.minY * scale
-            withTransform({
-                translate(left = dx, top = dy)
-                scale(scaleX = scale, scaleY = scale, pivot = Offset.Zero)
-            }) {
-                for (shape in icon.shapes) {
-                    val p = shape.paint
-                    if (p.opacity <= 0f) continue
-                    val path = shape.path
-                    val fillColor = resolveSvgColor(p.fill, current, p.opacity * p.fillOpacity)
-                    if (fillColor != null && shape !is KilnSvgShape.Line) {
-                        drawPath(path = path, color = fillColor, style = Fill)
-                    }
-                    val strokeColor = resolveSvgColor(p.stroke, current, p.opacity * p.strokeOpacity)
-                    if (strokeColor != null && p.strokeWidth > 0f) {
-                        drawPath(
-                            path = path,
-                            color = strokeColor,
-                            style = Stroke(
-                                width = p.strokeWidth,
-                                miter = p.strokeMiter,
-                                cap = p.strokeCap,
-                                join = p.strokeJoin,
-                            ),
-                        )
-                    }
+            val layerBounds = Rect(-dx / scale, -dy / scale, (size.width - dx) / scale, (size.height - dy) / scale)
+            // Browsers clip <svg> to its element box (overflow: hidden by default).
+            clipRect(left = 0f, top = 0f, right = size.width, bottom = size.height) {
+                withTransform({
+                    translate(left = dx, top = dy)
+                    scale(scaleX = scale, scaleY = scale, pivot = Offset.Zero)
+                }) {
+                    for (shape in icon.shapes) drawSvgShape(shape, current, layerBounds)
                 }
             }
         },
     )
+}
+
+private fun DrawScope.drawSvgShape(shape: KilnSvgShape, current: Color, layerBounds: Rect) {
+    if (shape is KilnSvgShape.Group) {
+        if (shape.opacity <= 0f) return
+        if (shape.opacity < 1f) {
+            drawIntoCanvas { canvas ->
+                val layerPaint = Paint().apply { alpha = shape.opacity }
+                canvas.saveLayer(layerBounds, layerPaint)
+                try {
+                    for (child in shape.children) drawSvgShape(child, current, layerBounds)
+                } finally {
+                    canvas.restore()
+                }
+            }
+        } else {
+            for (child in shape.children) drawSvgShape(child, current, layerBounds)
+        }
+        return
+    }
+    val p = shape.paint
+    if (p.opacity <= 0f) return
+    val path = shape.path
+    val hasFill = p.fill != KilnSvgColor.None && shape !is KilnSvgShape.Line
+    val hasStroke = p.stroke != KilnSvgColor.None && p.strokeWidth > 0f
+    if (p.opacity < 1f && hasFill && hasStroke) {
+        // Composite fill + stroke once, then apply opacity as a group (matches SVG spec).
+        drawIntoCanvas { canvas ->
+            val layerPaint = Paint().apply { alpha = p.opacity }
+            canvas.saveLayer(layerBounds, layerPaint)
+            try {
+                resolveSvgColor(p.fill, current, p.fillOpacity)?.let {
+                    drawPath(path = path, color = it, style = Fill)
+                }
+                resolveSvgColor(p.stroke, current, p.strokeOpacity)?.let {
+                    drawPath(
+                        path = path,
+                        color = it,
+                        style = Stroke(width = p.strokeWidth, miter = p.strokeMiter, cap = p.strokeCap, join = p.strokeJoin),
+                    )
+                }
+            } finally {
+                canvas.restore()
+            }
+        }
+    } else {
+        // Single paint (or opacity == 1): no offscreen layer needed.
+        if (hasFill) {
+            resolveSvgColor(p.fill, current, p.opacity * p.fillOpacity)?.let {
+                drawPath(path = path, color = it, style = Fill)
+            }
+        }
+        if (hasStroke) {
+            resolveSvgColor(p.stroke, current, p.opacity * p.strokeOpacity)?.let {
+                drawPath(
+                    path = path,
+                    color = it,
+                    style = Stroke(width = p.strokeWidth, miter = p.strokeMiter, cap = p.strokeCap, join = p.strokeJoin),
+                )
+            }
+        }
+    }
 }
 
 private fun resolveSvgColor(spec: KilnSvgColor, currentColor: Color, alphaFactor: Float): Color? {

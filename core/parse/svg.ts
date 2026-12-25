@@ -18,6 +18,7 @@ export interface UiSvgPaint {
 }
 
 export type UiSvgShape =
+  | { kind: "group"; opacity: number; children: UiSvgShape[] }
   | { kind: "path"; d: string; paint: UiSvgPaint }
   | { kind: "circle"; cx: number; cy: number; r: number; paint: UiSvgPaint }
   | { kind: "ellipse"; cx: number; cy: number; rx: number; ry: number; paint: UiSvgPaint }
@@ -212,7 +213,7 @@ function applyPresentation(
       case "opacity": {
         const n = parseNum(value);
         if (n === undefined) report("K127", node, `Invalid SVG opacity "${value}".`);
-        else next.opacity = inherited.opacity * Math.max(0, Math.min(1, n));
+        else next.opacity = Math.max(0, Math.min(1, n));
         break;
       }
       case "fill-opacity": {
@@ -278,9 +279,29 @@ export function parseSvgElement(
   }
 
   const rootPaint = applyPresentation(rootAttrs, DEFAULT_PAINT, report);
-  const shapes: UiSvgShape[] = [];
+  const rootOpacity = rootPaint.opacity;
+  const rootBasePaint: UiSvgPaint = { ...rootPaint, opacity: 1 };
 
-  function walkChildren(children: readonly ast.JsxChild[], inherited: UiSvgPaint) {
+  function paintCount(list: UiSvgShape[]): number {
+    let count = 0;
+    for (const s of list) {
+      if (s.kind === "group") count += paintCount(s.children);
+      else {
+        const hasFill = s.paint.fill !== "none" && s.kind !== "line";
+        const hasStroke = s.paint.stroke !== "none" && s.paint.strokeWidth > 0;
+        count += (hasFill ? 1 : 0) + (hasStroke ? 1 : 0);
+      }
+    }
+    return count;
+  }
+
+  function applySingleOpacity(list: UiSvgShape[], alpha: number): UiSvgShape[] {
+    return list.map(s => s.kind === "group"
+      ? { ...s, opacity: s.opacity * alpha }
+      : { ...s, paint: { ...s.paint, opacity: s.paint.opacity * alpha } });
+  }
+
+  function walkChildren(children: readonly ast.JsxChild[], inherited: UiSvgPaint, into: UiSvgShape[]) {
     for (const child of children) {
       if (ast.isJsxText(child)) {
         if (child.text.trim()) report("K127", child, "Text inside <svg> is not supported.");
@@ -293,7 +314,7 @@ export function parseSvgElement(
         continue;
       }
       if (ast.isJsxFragment(child)) {
-        walkChildren(child.children, inherited);
+        walkChildren(child.children, inherited, into);
         continue;
       }
       const open = ast.isJsxElement(child) ? child.openingElement : child;
@@ -321,7 +342,7 @@ export function parseSvgElement(
         const val = staticStringAttr(attr, report);
         if (val !== undefined) attrs.set(name, { value: val, node: attr });
       }
-      const paint = applyPresentation(attrs, inherited, report);
+      const paint = applyPresentation(attrs, { ...inherited, opacity: 1 }, report);
       const numAttr = (k: string, def = 0): number => {
         const entry = attrs.get(k);
         if (!entry) return def;
@@ -333,7 +354,16 @@ export function parseSvgElement(
         return n;
       };
       if (tagName === "g") {
-        if (ast.isJsxElement(child)) walkChildren(child.children, paint);
+        const groupChildren: UiSvgShape[] = [];
+        if (ast.isJsxElement(child)) walkChildren(child.children, { ...paint, opacity: 1 }, groupChildren);
+        if (!groupChildren.length) continue;
+        if (paint.opacity < 1 && paintCount(groupChildren) > 1) {
+          into.push({ kind: "group", opacity: paint.opacity, children: groupChildren });
+        } else if (paint.opacity < 1) {
+          into.push(...applySingleOpacity(groupChildren, paint.opacity));
+        } else {
+          into.push(...groupChildren);
+        }
         continue;
       }
       if (ast.isJsxElement(child) && child.children.some(c => !ast.isJsxText(c) || c.text.trim())) {
@@ -344,19 +374,19 @@ export function parseSvgElement(
           const d = attrs.get("d");
           if (!d) report("K127", open.tagName, "<path> requires a d attribute.");
           else if (!validateSvgPathData(d.value)) report("K127", d.node, `Invalid SVG path data "${d.value}".`);
-          else shapes.push({ kind: "path", d: d.value, paint });
+          else into.push({ kind: "path", d: d.value, paint });
           break;
         }
         case "circle": {
           const r = numAttr("r", -1);
           if (r < 0) report("K127", open.tagName, "<circle> requires a non-negative r attribute.");
-          else if (r > 0) shapes.push({ kind: "circle", cx: numAttr("cx"), cy: numAttr("cy"), r, paint });
+          else if (r > 0) into.push({ kind: "circle", cx: numAttr("cx"), cy: numAttr("cy"), r, paint });
           break;
         }
         case "ellipse": {
           const rx = numAttr("rx", -1), ry = numAttr("ry", -1);
           if (rx < 0 || ry < 0) report("K127", open.tagName, "<ellipse> requires non-negative rx and ry attributes.");
-          else if (rx > 0 && ry > 0) shapes.push({ kind: "ellipse", cx: numAttr("cx"), cy: numAttr("cy"), rx, ry, paint });
+          else if (rx > 0 && ry > 0) into.push({ kind: "ellipse", cx: numAttr("cx"), cy: numAttr("cy"), rx, ry, paint });
           break;
         }
         case "rect": {
@@ -371,25 +401,29 @@ export function parseSvgElement(
             else if (!hasRx && hasRy) rx = ry;
             rx = Math.min(rx, width / 2);
             ry = Math.min(ry, height / 2);
-            shapes.push({ kind: "rect", x: numAttr("x"), y: numAttr("y"), width, height, rx, ry, paint });
+            into.push({ kind: "rect", x: numAttr("x"), y: numAttr("y"), width, height, rx, ry, paint });
           }
           break;
         }
         case "line":
-          shapes.push({ kind: "line", x1: numAttr("x1"), y1: numAttr("y1"), x2: numAttr("x2"), y2: numAttr("y2"), paint });
+          into.push({ kind: "line", x1: numAttr("x1"), y1: numAttr("y1"), x2: numAttr("x2"), y2: numAttr("y2"), paint });
           break;
         case "polyline":
         case "polygon": {
           const pts = attrs.get("points");
           const parsed = pts ? parsePoints(pts.value) : undefined;
           if (!parsed) report("K127", pts?.node ?? open.tagName, `<${tagName}> requires a valid points attribute.`);
-          else shapes.push({ kind: tagName, points: parsed, paint });
+          else into.push({ kind: tagName, points: parsed, paint });
           break;
         }
       }
     }
   }
 
-  if (ast.isJsxElement(node)) walkChildren(node.children, rootPaint);
+  const rawShapes: UiSvgShape[] = [];
+  if (ast.isJsxElement(node)) walkChildren(node.children, rootBasePaint, rawShapes);
+  const shapes = rootOpacity < 1 && paintCount(rawShapes) > 1
+    ? [{ kind: "group" as const, opacity: rootOpacity, children: rawShapes }]
+    : rootOpacity < 1 ? applySingleOpacity(rawShapes, rootOpacity) : rawShapes;
   return { viewBox, shapes };
 }

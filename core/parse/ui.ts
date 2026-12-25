@@ -262,8 +262,8 @@ export function lowerUi(
         out[key] = { unit: suffix, expression: inner, span: span(val) };
       } else if (ast.isStringLiteral(val) || ast.isNoSubstitutionTemplateLiteral(val)) {
         const text = val.text.trim();
-        const match = /^(-?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?|NaN|-?Infinity)\s*(%|px)$/i.exec(text);
-        if (match) {
+        const match = /^((?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)\s*(%|px)$/i.exec(text);
+        if (match && Number.isFinite(Number(match[1])) && Number(match[1]) >= 0) {
           const unit = match[2].toLowerCase() === "%" ? "%" : "px";
           out[key] = {
             unit,
@@ -279,7 +279,7 @@ export function lowerUi(
             span: span(val),
           };
         } else {
-          report("K127", val, `Inline style ${key} must be a % or px length; put other styles in CSS.`);
+          report("K127", val, `Inline style ${key} must be a non-negative % or px length; put other styles in CSS.`);
         }
       } else {
         report("K127", val, `Inline style ${key} must be a % or px template or string literal; put other styles in CSS.`);

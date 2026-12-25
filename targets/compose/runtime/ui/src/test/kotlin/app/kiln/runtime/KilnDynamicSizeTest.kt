@@ -170,4 +170,24 @@ class KilnDynamicSizeTest {
         compose.waitForIdle()
         assertEquals(45, measuredW)
     }
+
+    @Test
+    fun minWidthWinsOverMaxWidth() {
+        val w = mutableDoubleStateOf(100.0)
+        var measuredW = -1
+        compose.setContent {
+            Box(
+                modifier = Modifier
+                    .kilnDynamicSize(
+                        width = { w.doubleValue },
+                        widthPercent = false,
+                        minWidth = 120.0,
+                        maxWidth = 80.0,
+                    )
+                    .onSizeChanged { measuredW = it.width },
+            )
+        }
+        compose.waitForIdle()
+        assertEquals("min-width must win over max-width per CSS", 120, measuredW)
+    }
 }

@@ -258,8 +258,8 @@ function mappedEdits(source: string, edits: UiEdit[], prefix: string) {
 const uiDefaults = `@layer kiln-ui-defaults {
   html, body { margin: 0; padding: 0; color: #f4f3f8; font-family: "Inter", sans-serif; font-size: 16px; font-weight: 400; font-synthesis: style; }
   :where([data-kiln-ui]) { box-sizing: border-box; margin: 0; padding: 0; outline: none; }
-  :where(button[data-kiln-ui], input[data-kiln-ui]) { font: inherit; color: inherit; letter-spacing: inherit; text-transform: inherit; }
-  :where(button[data-kiln-ui]) { display: flex; background: none; border: none; padding: 0; margin: 0; text-align: left; appearance: none; }
+  :where(button[data-kiln-ui], input[data-kiln-ui]) { font: inherit; color: inherit; letter-spacing: inherit; text-transform: inherit; border: none; }
+  :where(button[data-kiln-ui]) { display: flex; background: none; padding: 0; margin: 0; text-align: left; appearance: none; }
   :where(p[data-kiln-ui], h1[data-kiln-ui], h2[data-kiln-ui], h3[data-kiln-ui], h4[data-kiln-ui], h5[data-kiln-ui], h6[data-kiln-ui]) { margin: 0; font-size: inherit; font-weight: inherit; }
   :where(dialog[data-kiln-ui]) { position: absolute; inset: 0; width: auto; height: auto; max-width: none; max-height: none; margin: 0; border: none; padding: 0; background: transparent; color: inherit; overflow: visible; }
   :where([data-kiln-ui="focus"]) { display: flex; }

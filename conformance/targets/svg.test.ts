@@ -87,6 +87,30 @@ test("<svg> compiles static vector icons with all shapes, inheritance, currentCo
   assert.match(tsx, /<path d="M5 3l14 9-14 9z"/);
 });
 
+test("<svg> uses Group layer only when opacity covers more than one paint", context => {
+  const { result, input } = setup(context, {
+    "Op.module.css": ".row { display: flex; }\n.icon { width: 24px; height: 24px; }\n",
+    "Op.tsx": [
+      'import s from "./Op.module.css";',
+      "export function Op() {",
+      "  return <div class={s.row}>",
+      '    <svg class={s.icon} viewBox="0 0 24 24" aria-hidden="true">',
+      '      <g opacity="0.5"><circle cx="10" cy="12" r="6" fill="#ff0000" /><rect x="10" y="6" width="10" height="12" fill="#ff0000" /></g>',
+      "    </svg>",
+      '    <svg class={s.icon} viewBox="0 0 24 24" aria-hidden="true">',
+      '      <g opacity="0.5"><circle cx="12" cy="12" r="6" fill="#00ff00" /></g>',
+      "    </svg>",
+      "  </div>;",
+      "}",
+      "",
+    ].join("\n"),
+  });
+  assert.deepEqual(result.diagnostics.filter(d => d.level === "error"), []);
+  const composeOut = compose.emit(input);
+  const kt = String([...composeOut.entries()].find(([k]) => k.endsWith("Screen_Op.kt"))?.[1] ?? "");
+  assert.equal((kt.match(/KilnSvgShape\.Group\(/g) ?? []).length, 1, "Group emitted only for multi-paint opacity group, not single paint");
+});
+
 test("<svg> rejects missing viewBox, missing a11y, dynamic attributes, unsupported tags, transform, and missing CSS size", context => {
   const cases: { name: string; css?: string; tsx: string; code: string }[] = [
     {
