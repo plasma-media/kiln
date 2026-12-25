@@ -357,6 +357,12 @@ export type LogicalOp = "&&" | "||";
 export type AssignOp = "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "??=";
 
 /** `once` — значение берётся один раз на экземпляр компонента (см. установку). */
+/**
+ * A read which TypeScript narrowed to "not null": `smart` if Kotlin narrows it as well,
+ * `assert` if the Kotlin code must say so.
+ */
+export type Present = "smart" | "assert";
+
 export type LogicExpr = { once?: true } & (
   | { kind: "numberLiteral"; value: number; type: LogicType; span: Span }
   | { kind: "stringLiteral"; value: string; type: LogicType; span: Span }
@@ -364,7 +370,8 @@ export type LogicExpr = { once?: true } & (
   | { kind: "nullLiteral"; type: LogicType; span: Span }
   | { kind: "ident"; name: string; symbolId?: number; narrowedRecordId?: string; type: LogicType; span: Span;
       /** Ссылка на `function` верхнего уровня: в значении цели нужна ссылка на функцию. */
-      topFunction?: boolean }
+      topFunction?: boolean;
+      present?: Present }
   | { kind: "binary"; op: BinaryOp; left: LogicExpr; right: LogicExpr; isIntOp: boolean; isStringConcat: boolean; type: LogicType; span: Span }
   | { kind: "unary"; op: UnaryOp; operand: LogicExpr; isIntOp: boolean; type: LogicType; span: Span }
   | { kind: "logical"; op: LogicalOp; left: LogicExpr; right: LogicExpr; type: LogicType; span: Span }
@@ -383,6 +390,7 @@ export type LogicExpr = { once?: true } & (
       cloneShapes?: CloneShapes;
       method?: string;
       effects: CallEffects;
+      present?: Present;
       type: LogicType;
       span: Span;
       /**
@@ -418,6 +426,7 @@ export type LogicExpr = { once?: true } & (
       receiverKind: "array" | "map" | "set" | "string" | "record" | "union" | "abortController" | "abortSignal" | "error" | "dict";
       /** Объединение, суженное по пути `a.b` до одного варианта: цели нужно приведение типа. */
       narrowedRecordName?: string;
+      present?: Present;
       type: LogicType;
       span: Span;
     }
@@ -428,6 +437,7 @@ export type LogicExpr = { once?: true } & (
       optional: boolean;
       /** Отсутствие элемента проверяется: читать без исключения. `condition` — само значение стоит условием. */
       safe?: "value" | "condition";
+      present?: Present;
       type: LogicType;
       span: Span;
     }

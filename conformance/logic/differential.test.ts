@@ -120,7 +120,8 @@ describe("logic compiler differential suite", () => {
           nodeResults[fx.id] = actual;
           assert.equal(actual, fx.expected, `Node fixture ${fx.id} mismatch`);
           // Order of names and targets of `break`: the source itself, as JavaScript runs it, says the same.
-          if (/^(35_(order|switch)|36_(api|scope))_/.test(fx.id)) {
+          // `jsonDecode` exists only as a part of the compiled code.
+          if (/^(35_(order|switch)|36_(api|scope)|37)_/.test(fx.id) && fx.id !== "37_json_value") {
             // What Solid would run: its own `untrack` and `flush`, the `logFrame` of the web runtime.
             const code = stripTypeScriptTypes(fx.source).replace(/^import \{([^}]*)\} from "@plasma-media\/kiln";$/m,
               (_line, names: string) => names.split(",").map(name => {

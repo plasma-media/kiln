@@ -18,6 +18,7 @@ import kiln.generated.kiln34.m_Details_2e_tsx.Screen_Details
 import kiln.generated.kiln34.m_Fill_2e_tsx.Screen_Fill
 import kiln.generated.kiln34.m_Form_2e_tsx.Screen_Form
 import kiln.generated.kiln34.m_Frame_2e_tsx.Screen_Frame
+import kiln.generated.kiln34.m_Narrow_2e_tsx.Screen_Narrow
 import kiln.generated.kiln34.m_Nested_2e_tsx.Screen_Nested
 import kiln.generated.kiln34.m_Page_2e_tsx.Screen_Page
 import kiln.generated.kiln34.m_Queries_2e_tsx.Screen_Queries
@@ -92,7 +93,7 @@ class CompiledKiln34Test {
             "Edit" to { Screen_Edit() }, "Todo" to { Screen_Todo() }, "Profile" to { Screen_Profile() },
             "Filter" to { Screen_Filter() }, "Feed" to { Screen_Feed() }, "Cart" to { Screen_Cart() },
             "Mix" to { Screen_Mix() }, "Shapes" to { Screen_Shapes() },
-            "Frame" to { Screen_Frame() },
+            "Frame" to { Screen_Frame() }, "Narrow" to { Screen_Narrow() },
         )
         compose.setContent { screen() }
         val failures = mutableListOf<String>()
@@ -133,7 +134,7 @@ class CompiledKiln34Test {
         val CLICKS = mapOf(
             "Edit" to listOf("fill"), "Todo" to listOf("add", "toggle", "bump", "remove"), "Profile" to listOf("fill", "save"),
             "Filter" to listOf("sort", "hide"), "Feed" to listOf("more", "pick"), "Cart" to listOf("tea", "milk", "tea"), "Mix" to listOf("go"), "Shapes" to listOf("go"),
-            "Frame" to listOf("commit", "bump", "loop", "later"),
+            "Frame" to listOf("commit", "bump", "loop", "later"), "Narrow" to listOf("pick", "wait"),
         )
     }
 }
