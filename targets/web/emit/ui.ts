@@ -256,7 +256,7 @@ function mappedEdits(source: string, edits: UiEdit[], prefix: string) {
 }
 
 const uiDefaults = `@layer kiln-ui-defaults {
-  html, body { margin: 0; padding: 0; color: #f4f3f8; font-family: "Inter", sans-serif; font-size: 16px; font-weight: 400; font-synthesis: style; }
+  html, body { height: 100%; margin: 0; padding: 0; color: #f4f3f8; font-family: "Inter", sans-serif; font-size: 16px; font-weight: 400; font-synthesis: style; }
   :where([data-kiln-ui]) { box-sizing: border-box; margin: 0; padding: 0; outline: none; }
   :where(button[data-kiln-ui], input[data-kiln-ui]) { font: inherit; color: inherit; letter-spacing: inherit; text-transform: inherit; border: none; }
   :where(button[data-kiln-ui]) { display: flex; background: none; padding: 0; margin: 0; text-align: left; appearance: none; }

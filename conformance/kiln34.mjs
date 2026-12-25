@@ -24,7 +24,7 @@ mkdirSync(root, { recursive: true });
 mkdirSync(project, { recursive: true });
 writeKiln34Project(project);
 writeFileSync(join(root, "index.html"), `<!doctype html><meta charset="utf-8">
-<style>body { margin: 0; width: 960px; height: 540px; font-family: sans-serif }</style>
+<style>body { margin: 0; width: 960px; height: 540px; font-family: sans-serif } #app { height: 100% }</style>
 <div id="app"></div><script type="module" src="/main.tsx"></script>`);
 writeFileSync(join(root, "main.tsx"), `import { render } from "@solidjs/web";
 import { screens } from "virtual:kiln/screens";

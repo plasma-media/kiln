@@ -3919,13 +3919,15 @@ export function emitComposeUi(
       windowReaders = windowAccessors(component.setup, windowNames);
       cover = planPaintCover(component.body, { rules: node => rulesOf(styles, node), keyframes });
       coverNames = new Map();
-      // A screen's root is in the page: its percentages are of the width the host gives it. The page has no
-      // height of its own, as `body` in a browser, so percentages of the height stay `auto`.
+      // A screen's root is in the page, which is as large as the host gives it, as `html` and `body` of
+      // Kiln's styles are as large as the window.
       const pageContext = defaultRootContext();
       const roots = rootTags(component.body).filter(tag => tag.category === "primitive" && tag.name !== "Overlay")
         .map(tag => rulesOf(styles, tag).variants(whereOf(styles, tag)));
       const onWindow = asScreen && roots.some(root => root.any(style => style.position === "absolute"));
-      const inPage = asScreen && !onWindow && roots.some(root => root.any(style =>
+      const ofHeight = asScreen && !onWindow && roots.some(root => root.any(style =>
+        [style.height, style.minHeight, style.maxHeight].some(length => length?.percent != null)));
+      const inPage = ofHeight || asScreen && !onWindow && roots.some(root => root.any(style =>
         [style.width, style.minWidth, style.maxWidth, ...style.padding].some(length => length?.percent != null)));
       // A called component knows the width its percentages of padding are of only from what holds it.
       if (!asScreen && rootPadsByPercent(styles, component)) {
@@ -3938,10 +3940,14 @@ export function emitComposeUi(
         component.body.category === "flow";
       let pad = "    ";
       if (inPage) {
-        line(pad, PAGE_OPEN);
+        line(pad, ofHeight ? PAGE_OPEN.replace("fillMaxWidth", "fillMaxSize") : PAGE_OPEN);
         pad += "    ";
         line(pad, "val __kiln_pageW = kilnPageWidth()");
         pageContext.basisWExpr = "__kiln_pageW";
+        if (ofHeight) {
+          line(pad, "val __kiln_pageH = if (constraints.hasBoundedHeight) maxHeight.value.toDouble() else null");
+          pageContext.basisHExpr = "__kiln_pageH";
+        }
         if (several) {
           line(pad, "Column(modifier = Modifier.fillMaxWidth()) {");
           pad += "    ";

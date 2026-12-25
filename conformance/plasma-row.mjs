@@ -37,7 +37,7 @@ writeFileSync(join(project, "web/tsconfig.json"), JSON.stringify({
   include: ["src", join(api, "css.d.ts")],
 }));
 writeFileSync(join(root, "index.html"), `<!doctype html><meta charset="utf-8">
-<style>body { margin: 0; background: #0a0a0f; color: #fff }</style><div id="app"></div><script type="module" src="/main.tsx"></script>`);
+<style>body { margin: 0; background: #0a0a0f; color: #fff }</style><style>#app { height: 100% }</style><div id="app"></div><script type="module" src="/main.tsx"></script>`);
 writeFileSync(join(root, "main.tsx"), `import { render } from "@solidjs/web";
 import { screens } from "virtual:kiln/screens";
 let dispose = () => {};

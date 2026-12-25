@@ -41,6 +41,10 @@ import kiln.generated.kiln34.m_Words_2e_tsx.Screen_Words
 import kiln.generated.kiln34.m_WordsBare_2e_tsx.Screen_WordsBare
 import kiln.generated.kiln34.m_WordsLater_2e_tsx.Screen_WordsLater
 import kiln.generated.kiln34.m_Slots_2e_tsx.Screen_Slots
+import kiln.generated.kiln34.m_RootMost_2e_tsx.Screen_RootMost
+import kiln.generated.kiln34.m_RootLeast_2e_tsx.Screen_RootLeast
+import kiln.generated.kiln34.m_RootHighHalf_2e_tsx.Screen_RootHighHalf
+import kiln.generated.kiln34.m_RootHigh_2e_tsx.Screen_RootHigh
 import kiln.generated.kiln34.m_RootCaller_2e_tsx.Screen_RootCaller
 import kiln.generated.kiln34.m_RootShared_2e_tsx.Screen_RootShared
 import kiln.generated.kiln34.m_RootShown_2e_tsx.Screen_RootShown
@@ -133,6 +137,10 @@ class CompiledKiln34Test {
             "WordsBare" to { Screen_WordsBare() },
             "WordsLater" to { Screen_WordsLater() },
             "Slots" to { Screen_Slots() },
+            "RootMost" to { Screen_RootMost() },
+            "RootLeast" to { Screen_RootLeast() },
+            "RootHighHalf" to { Screen_RootHighHalf() },
+            "RootHigh" to { Screen_RootHigh() },
             "RootCaller" to { Screen_RootCaller() },
             "RootShared" to { Screen_RootShared() },
             "RootShown" to { Screen_RootShown() },
