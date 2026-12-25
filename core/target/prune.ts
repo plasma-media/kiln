@@ -265,12 +265,12 @@ function prune(source: TargetInput, folded: TargetInput): { input: TargetInput; 
     return { ...view, components, imports, logic: declarations(view.logic),
       edits: cut(view.edits, swept.units.get(view.file) ?? [], unit => swept.removed(unit)) };
   });
-  const modules = (source.logic?.modules ?? []).map(declarations);
+  const modules = (folded.logic?.modules ?? []).map(declarations);
 
   pruneTypes([
     ...views.map((view, i) => ({ original: folded.views[i].logic, pruned: view.logic,
       roots: [view.components.map(component => [component.props, component.setup, component.body])] })),
-    ...modules.map((pruned, i) => ({ original: source.logic!.modules[i], pruned, roots: [] })),
+    ...modules.map((pruned, i) => ({ original: folded.logic!.modules[i], pruned, roots: [] })),
   ], swept);
 
   const empty = (module: LogicModule) => !module.functions.length && !module.vars.length &&
@@ -308,7 +308,7 @@ function prune(source: TargetInput, folded: TargetInput): { input: TargetInput; 
     kiln,
     input: {
       ...folded, ir, css, views: keptViews,
-      logic: source.logic && { ...source.logic, modules: keptModules },
+      logic: folded.logic && { ...folded.logic, modules: keptModules },
       cssChecks: source.cssChecks && css && pruneChecks(source.cssChecks, css, swept),
     },
   };
@@ -321,7 +321,7 @@ function prune(source: TargetInput, folded: TargetInput): { input: TargetInput; 
 export function targetInput(target: KilnTarget, source: TargetInput, platform: string): TargetInput {
   const build = (tvMode?: boolean) => {
     const folded = foldPlatform(source, platform, tvMode);
-    return folded.views === source.views || !source.graph ? { input: folded, kiln: undefined } : prune(source, folded);
+    return (folded.views === source.views && folded.logic === source.logic) || !source.graph ? { input: folded, kiln: undefined } : prune(source, folded);
   };
   const first = build();
   const tvMode = target.tvMode?.[platform];

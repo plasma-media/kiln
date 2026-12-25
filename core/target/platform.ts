@@ -48,7 +48,7 @@ class Folder {
   private readonly signals = new Set<number>();
   private readonly tvAccessors = new Set<number>();
 
-  constructor(platform: string, view: UiModule, tvMode?: boolean) {
+  constructor(platform: string, view: { source: string; edits: UiEdit[] }, tvMode?: boolean) {
     this.platform = platform;
     this.tvMode = tvMode;
     this.source = view.source;
@@ -423,17 +423,47 @@ class Folder {
 export function foldPlatform(input: TargetInput, platform: string, tvMode?: boolean): TargetInput {
   let changed = false;
   const dead: NonNullable<TargetInput["dead"]> = {};
+  const needsFold = (value: unknown): boolean => {
+    if (!value) return false;
+    const text = JSON.stringify(value);
+    return text.includes(`"${platformCall}"`) || (tvMode !== undefined && text.includes(`"${tvCall}"`));
+  };
+  const foldLogic = (mod: NonNullable<UiModule["logic"]>, folder: Folder) => ({
+    ...mod,
+    functions: mod.functions.map(fn => ({
+      ...fn,
+      params: fn.params.map(p => p.defaultValue ? { ...p, defaultValue: folder.expr(p.defaultValue) } : p),
+      body: folder.statements(fn.body),
+    })),
+    vars: mod.vars.map(v => ({ ...v, init: folder.expr(v.init) })),
+    ...(mod.reactive || mod.sourceEdits ? { sourceEdits: folder.edits } : {}),
+  });
   const views = input.views.map(view => {
-    const text = JSON.stringify(view.components);
-    if (!text.includes(`"${platformCall}"`) && !(tvMode !== undefined && text.includes(`"${tvCall}"`))) return view;
+    const foldComponents = needsFold(view.components);
+    const foldViewLogic = needsFold(view.logic);
+    if (!foldComponents && !foldViewLogic) return view;
     changed = true;
     const folder = new Folder(platform, view, tvMode);
-    const components = view.components.map(component => ({
+    const components = foldComponents ? view.components.map(component => ({
       ...component, setup: folder.statements(component.setup), body: folder.node(component.body),
-    }));
+    })) : view.components;
+    const logic = foldViewLogic && view.logic ? foldLogic(view.logic, folder) : view.logic;
     dead[view.file] = folder.dead;
-    return { ...view, components, edits: folder.edits };
+    return { ...view, components, logic, edits: folder.edits };
   });
+  let logicChanged = false;
+  const logicModules = input.logic?.modules.map(mod => {
+    if (!needsFold(mod)) return mod;
+    changed = true;
+    logicChanged = true;
+    const folder = new Folder(platform, { source: input.logicSources?.[mod.file] ?? "", edits: mod.sourceEdits ?? [] }, tvMode);
+    const folded = foldLogic(mod, folder);
+    dead[mod.file] = folder.dead;
+    return folded;
+  });
+  const logic = logicChanged && input.logic && logicModules
+    ? { ...input.logic, modules: logicModules }
+    : input.logic;
   // Без `usePlatform` дерево — то же самое, объект за объектом.
-  return { ...input, views: changed ? views : input.views, platform, ...(changed ? { dead } : {}) };
+  return { ...input, views: changed ? views : input.views, logic, platform, ...(changed ? { dead } : {}) };
 }
