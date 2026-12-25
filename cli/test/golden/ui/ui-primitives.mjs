@@ -97,16 +97,19 @@ export function Scroll(props) {
 			return untrack(() => props.tag);
 		}
 	}, () => {
-		return omit(props, "tag", "direction", "ref");
+		return omit(props, "tag", "direction", "ref", "style");
 	}, {
 		ref: (element) => {
 			// Not element.ownerDocument: a cloned template still belongs to the inert document here.
 			installKilnScroll(document);
 			untrack(() => props.ref?.(element));
 		},
-		style: {
-			"overflow-x": horizontal ? "auto" : "hidden",
-			"overflow-y": horizontal ? "hidden" : "auto"
+		get style() {
+			return {
+				...props.style ?? {},
+				"overflow-x": horizontal ? "auto" : "hidden",
+				"overflow-y": horizontal ? "hidden" : "auto"
+			};
 		}
 	}));
 }

@@ -12,6 +12,8 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -222,6 +224,21 @@ class KilnInputTest {
         compose.waitForIdle()
         assertEquals("other", currentInputText())
         assertEquals(emptyList<String>(), received)
+    }
+
+    @Test fun placeholderColorAndOpacityRenderWithoutCrash() {
+        compose.setContent {
+            KilnInput(
+                id = "ph",
+                value = "",
+                placeholder = "Search",
+                textStyle = TextStyle(color = Color(0xFFFF0000)),
+                placeholderColor = Color.Unspecified,
+                placeholderOpacity = 0.5f,
+            )
+        }
+        compose.waitForIdle()
+        assertEquals("", currentInputText())
     }
 
     /** KILN-39: what `:active` and `:hover` of an `<input>` read, under a finger and a mouse. */

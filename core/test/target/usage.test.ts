@@ -84,7 +84,7 @@ const probeSource = [
 // Оставшиеся возможности каталога — по одному экрану на возможность.
 const batch1: Record<string, string> = {
   "000-probe.tsx": probeSource,
-  "010-input.tsx": ['', "export function InputScreen() {", '  const v = "";', "  return <input value={v} />;", "}", ""].join("\n"),
+  "010-input.tsx": ['import s from "./input.module.css";', "export function InputScreen() {", '  const v = "";', "  return <input class={s.i} value={v} />;", "}", ""].join("\n"),
   "020-scroll.tsx": ['import s from "./scroll.module.css";', "export function ScrollScreen() {", '  return <div class={s.s} />;', "}", ""].join("\n"),
   "030-overlay.tsx": ['', "export function OverlayScreen() {", "  return <dialog />;", "}", ""].join("\n"),
   "040-switch.tsx": ['import { Match, Switch } from "@plasma-media/kiln";', "export function SwitchScreen() {", "  const ok = true;", "  return <Switch><Match when={ok}><div /></Match></Switch>;", "}", ""].join("\n"),
@@ -98,6 +98,8 @@ const batch1: Record<string, string> = {
   "120-context.tsx": ['import { useRouteContext } from "@plasma-media/kiln";', "export function ContextScreen() {", "  const ctx = useRouteContext();", "  return <div />;", "}", ""].join("\n"),
   "130-focus.tsx": ['import { FocusGroup } from "@plasma-media/kiln";', "export function FocusScreen() {", "  return <FocusGroup><div /></FocusGroup>;", "}", ""].join("\n"),
   "150-shared.tsx": ['import { createContext, useContext, useQueryClient } from "@plasma-media/kiln";', 'const Theme = createContext<string>("light");', "export function SharedScreen() {", "  const theme = useContext(Theme);", "  const client = useQueryClient();", '  return <Theme value="dark"><div id={theme} /></Theme>;', "}", ""].join("\n"),
+  "160-style.tsx": ['export function StyleScreen() {', '  return <div style={{ width: "50%" }} />;', "}", ""].join("\n"),
+  "170-svg.tsx": ['export function SvgScreen() {', '  return <svg style={{ width: "24px", height: "24px" }} viewBox="0 0 24 24" aria-hidden="true"><path d="M0 0L24 24" /></svg>;', "}", ""].join("\n"),
   "140-platform.tsx": ['import { setTvMode, usePlatform, useTvMode, useWindowClass } from "@plasma-media/kiln";', "export function PlatformScreen() {", "  const platform = usePlatform();", "  const tv = useTvMode();", "  const size = useWindowClass();", "  setTvMode(null);", "  return <div id={platform === \"web\" || size() === \"compact\" || tv() ? \"a\" : \"b\"} />;", "}", ""].join("\n"),
 };
 
@@ -140,8 +142,11 @@ test("зонд ревью: все использования одного экр
 
 test("все возможности каталога найдены через analyze с точными позициями", context => {
   const root = project(context);
-  const first = analyzeScreens(context, root, batch1, { "src/routes/index.ts": routeSource, "src/screens/scroll.module.css": ".s { overflow-y: auto }" }, { translations: undefined });
+  const inputCss = '@font-face { font-family: "Test"; src: url("./test.ttf"); }\n.i::placeholder { color: #999; }';
+  const first = analyzeScreens(context, root, batch1, { "src/routes/index.ts": routeSource, "src/screens/scroll.module.css": ".s { overflow-y: auto }", "src/screens/test.ttf": "dummy", "src/screens/input.module.css": inputCss }, { translations: undefined });
   assertSite(first.usage, "Input", batch1["010-input.tsx"], "<input");
+  assertSite(first.usage, "placeholder", inputCss, ".i::placeholder");
+  assertSite(first.usage, "fontFace", inputCss, "@font-face");
   assertSite(first.usage, "Scroll", batch1["020-scroll.tsx"], "<div");
   assertSite(first.usage, "Overlay", batch1["030-overlay.tsx"], "<dialog");
   assertSite(first.usage, "Switch", batch1["040-switch.tsx"], "<Switch");
@@ -161,6 +166,8 @@ test("все возможности каталога найдены через a
   assertSite(first.usage, "createContext", batch1["150-shared.tsx"], "createContext<");
   assertSite(first.usage, "useContext", batch1["150-shared.tsx"], "useContext(");
   assertSite(first.usage, "useQueryClient", batch1["150-shared.tsx"], "useQueryClient(");
+  assertSite(first.usage, "inlineStyle", batch1["160-style.tsx"], "<div");
+  assertSite(first.usage, "Svg", batch1["170-svg.tsx"], "<svg");
   assertSite(first.usage, "routes", routeSource, 'createFileRoute("/")');
   clearScreens(root);
   rmSync(join(root, "src/routes/index.ts"), { force: true });

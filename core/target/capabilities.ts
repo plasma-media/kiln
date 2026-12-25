@@ -5,11 +5,11 @@
  * Функции каталога JS сюда пока не входят.
  */
 export const capabilities = [
-  "Box", "Text", "Image", "Button", "Input", "Scroll", "Overlay",
+  "Box", "Text", "Image", "Svg", "Button", "Input", "Scroll", "Overlay",
   "Show", "Switch", "Match", "For", "Loading", "Errored",
   "useQuery", "useInfiniteQuery", "useTranslation", "useNavigate", "useGoBack",
   "useBackHandler", "useRouteParams", "useRouteContext", "logFrame",
   "usePlatform", "useTvMode", "useWindowClass", "setTvMode", "createContext", "useContext", "useQueryClient",
-  "routes", "translations", "timers", "virtualList", "focus",
+  "routes", "translations", "timers", "virtualList", "focus", "inlineStyle", "placeholder", "fontFace",
 ] as const;
 export type Capability = typeof capabilities[number];

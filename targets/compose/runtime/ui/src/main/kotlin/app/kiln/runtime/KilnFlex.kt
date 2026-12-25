@@ -65,6 +65,15 @@ data class KilnFlexItem(
     val marginBottom: Double? = 0.0,
     /** Clips or scrolls: the automatic minimum is zero. */
     val clips: Boolean = false,
+    val dynamicWidth: (() -> Double)? = null,
+    val dynamicWidthPercent: Boolean = false,
+    val dynamicHeight: (() -> Double)? = null,
+    val dynamicHeightPercent: Boolean = false,
+    val dynamicBasisW: Double? = null,
+    val dynamicBasisH: Double? = null,
+    val dynamicEdgeW: Double = 0.0,
+    val dynamicEdgeH: Double = 0.0,
+    val dynamicContentBox: Boolean = false,
 )
 
 fun Modifier.kilnFlexItem(item: KilnFlexItem): Modifier = then(KilnFlexItemModifier(item))
@@ -92,8 +101,21 @@ private class Item(val node: IntrinsicMeasurable, row: Boolean, rtl: Boolean, co
     private fun px(dp: Double): Float = (dp * d).toFloat().roundToInt().toFloat()
     private fun optional(dp: Double?): Float? = dp?.let(::px)
 
-    val size = optional(if (row) data.width else data.height)
-    val crossSize = optional(if (row) data.height else data.width)
+    private fun resolveDynamic(provider: (() -> Double)?, percent: Boolean, basis: Double?, edge: Double, fallback: Double?): Double? {
+        if (provider != null) {
+            val raw = provider()
+            if (raw.isFinite() && raw >= 0.0) {
+                val dpVal = if (percent) basis?.let { it * raw / 100.0 } else raw
+                if (dpVal != null) return if (data.dynamicContentBox) dpVal + edge else max(dpVal, edge)
+            }
+        }
+        return fallback
+    }
+    private val effW = resolveDynamic(data.dynamicWidth, data.dynamicWidthPercent, data.dynamicBasisW, data.dynamicEdgeW, data.width)
+    private val effH = resolveDynamic(data.dynamicHeight, data.dynamicHeightPercent, data.dynamicBasisH, data.dynamicEdgeH, data.height)
+    val size = optional(if (row) effW else effH)
+    val crossSize = optional(if (row) effH else effW)
+    val effectiveBasis = data.basis ?: if (row) (if (data.dynamicWidth != null) effW else null) else (if (data.dynamicHeight != null) effH else null)
     val explicitMin = optional(if (row) data.minWidth else data.minHeight)
     val max = optional(if (row) data.maxWidth else data.maxHeight) ?: Float.POSITIVE_INFINITY
     val crossMin = optional(if (row) data.minHeight else data.minWidth) ?: 0f
@@ -240,7 +262,7 @@ private data class KilnFlexPolicy(val style: KilnFlexStyle) : MeasurePolicy {
     /** Lines with the main sizes of their items, and the main size of the container. */
     private fun solve(items: List<Item>, mainMin: Float, mainMax: Float, crossMax: Float, gap: Float): Pair<List<Line>, Float> {
         for (item in items) {
-            val basis = item.data.basis
+            val basis = item.effectiveBasis
             // A basis under the specified size, or without one, may be smaller than the content.
             if (basis != null && item.size.let { it == null || item.base < it }) item.applyAutomaticMin(crossMax)
         }
@@ -303,7 +325,7 @@ private data class KilnFlexPolicy(val style: KilnFlexStyle) : MeasurePolicy {
         // minimum and without a limit along the scroll.
         val definiteScroller = highMain == Float.POSITIVE_INFINITY && lowMain > 0f
         for (item in items) {
-            val basis = item.data.basis
+            val basis = item.effectiveBasis
             if (basis != null) {
                 item.base = (basis * density).toFloat().roundToInt().toFloat()
             } else if (definiteScroller && item.data.clips && item.data.shrink > 0.0 && item.size == null) {

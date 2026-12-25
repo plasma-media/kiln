@@ -1,5 +1,5 @@
 // Compiles the screens of fixtures/kiln34 with the real Kiln CLI for CompiledKiln34Test.
-import { cpSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "@plasma-media/kiln/cli";
@@ -16,6 +16,9 @@ if (result.diagnostics.some(diagnostic => diagnostic.level === "error")) {
   process.exit(1);
 }
 cpSync(join(work, "out/compose"), join(outDir, "compose"), { recursive: true });
+if (existsSync(join(work, "out/assets"))) {
+  cpSync(join(work, "out/assets"), join(outDir, "assets"), { recursive: true });
+}
 rmSync(work, { recursive: true });
 // Its own packages: other test projects have screens and modules of the same names.
 for (const name of readdirSync(join(outDir, "compose"), { recursive: true })) {

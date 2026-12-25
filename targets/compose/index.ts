@@ -1,5 +1,6 @@
-import type { KilnTarget, TargetInput } from "@plasma-media/kiln-core/target";
+import type { KilnTarget, TargetInput, TargetOutput } from "@plasma-media/kiln-core/target";
 import { declareForward } from "@plasma-media/kiln-core/logic";
+import { usedFontFaces } from "@plasma-media/kiln-core/style";
 import cssSupportCatalog from "./css-support.json" with { type: "json" };
 import { countNodes, outputName, safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
 import { emitComposeUi, uiPackage } from "./emit/ui.ts";
@@ -37,7 +38,7 @@ export const compose: KilnTarget = {
   id: "compose",
   platforms: ["android"],
   capabilities: {
-    Box: "implemented", Text: "implemented", Image: "implemented", Button: "implemented",
+    Box: "implemented", Text: "implemented", Image: "implemented", Svg: "implemented", Button: "implemented",
     Input: "implemented", Scroll: "implemented", Overlay: "implemented",
     Show: "implemented", Switch: "implemented", Match: "implemented", For: "implemented",
     Loading: "implemented", Errored: "implemented",
@@ -45,7 +46,7 @@ export const compose: KilnTarget = {
     useNavigate: "implemented", useGoBack: "implemented", useBackHandler: "implemented",
     useRouteParams: "implemented", useRouteContext: "implemented", logFrame: "implemented",
     routes: "implemented", translations: "implemented", timers: "implemented",
-    virtualList: "implemented", focus: "implemented",
+    virtualList: "implemented", focus: "implemented", inlineStyle: "implemented", placeholder: "implemented", fontFace: "implemented",
     usePlatform: "implemented", useTvMode: "implemented", useWindowClass: "implemented", setTvMode: "implemented",
     createContext: "implemented", useContext: "implemented", useQueryClient: "implemented",
   },
@@ -56,16 +57,17 @@ export const compose: KilnTarget = {
   },
   check: (input) => checkCompose(input),
   emit(input) {
-    const outputs = new Map<string, string>();
+    const outputs = new Map<string, TargetOutput>();
+    const textOutputs = new Map<string, string>();
     // KILN-33: имена, которые используют раньше объявления.
     const views = input.views.map(view => declareForward(view, view.logic));
     for (const view of views) {
       // Модуль без компонентов с хуками печатается ниже как модуль логики.
       if (view.logic.reactive) continue;
       emitComposeUi(view, views, input.css,
-        input.logic?.modules ?? [], outputs, input.contractsPackage);
+        input.logic?.modules ?? [], textOutputs, input.contractsPackage);
     }
-    screenStubs(input, outputs);
+    screenStubs(input, textOutputs);
     for (const source of input.logic?.modules ?? []) {
       const mod = declareForward(source, source);
       // KILN-19a/1: компонент-лесс .tsx, импортируемый экраном, эмитится в пакет экрана
@@ -78,26 +80,54 @@ export const compose: KilnTarget = {
       const dir = isTsx
         ? `compose/${kt.packageName.slice("kiln.generated.".length).replaceAll(".", "/")}`
         : `compose/${kt.packageName.replaceAll(".", "/")}`;
-      outputs.set(`${dir}/${kt.fileName}`, kt.code);
-      outputs.set(`${dir}/${kt.fileName}.map.json`, serialize(kt.sourceMap));
+      textOutputs.set(`${dir}/${kt.fileName}`, kt.code);
+      textOutputs.set(`${dir}/${kt.fileName}.map.json`, serialize(kt.sourceMap));
     }
     const shapes = emitShapes([...views.map(view => view.logic), ...(input.logic?.modules ?? [])],
-      [...outputs].filter(([path]) => path.endsWith(".kt")).map(([, code]) => code));
+      [...textOutputs].filter(([path]) => path.endsWith(".kt")).map(([, code]) => code));
     if (shapes) {
       // A project with its own package for contracts is one of several in an application: its shapes go there too.
       const own = input.contractsPackage ? `${input.contractsPackage}.shapes` : SHAPES_PACKAGE;
-      outputs.set(`compose/${own.replaceAll(".", "/")}/Shapes.kt`, shapes);
-      for (const [path, code] of outputs) if (path.endsWith(".kt")) {
-        outputs.set(path, code.replace(/^(package |import )kiln\.generated\.shapes\b/gm, `$1${own}`));
+      textOutputs.set(`compose/${own.replaceAll(".", "/")}/Shapes.kt`, shapes);
+      for (const [path, code] of textOutputs) if (path.endsWith(".kt")) {
+        textOutputs.set(path, code.replace(/^(package |import )kiln\.generated\.shapes\b/gm, `$1${own}`));
       }
     }
-    if (input.translations?.locales.length) emitComposeTranslations(input.translations, outputs, input.contractsPackage);
-    if (input.routes?.length) emitComposeRoutes(input.routes, outputs, component => {
+    if (input.translations?.locales.length) emitComposeTranslations(input.translations, textOutputs, input.contractsPackage);
+    if (input.routes?.length) emitComposeRoutes(input.routes, textOutputs, component => {
       const module = input.ir.modules.find(module => module.file === component.file);
       const screen = module?.components.find(item => item.name === component.name);
       if (!module || !screen) return undefined;
       return `${uiPackage(module.file)}.Screen_${safeIdentifier(screen.name)}`;
     }, input.contractsPackage);
+    const usedFaces = input.css ? usedFontFaces(input.css) : [];
+    if (usedFaces.length) {
+      const byFamily = new Map<string, typeof usedFaces>();
+      for (const face of usedFaces) {
+        const key = face.family.toLowerCase();
+        byFamily.set(key, [...(byFamily.get(key) ?? []), face]);
+        const bytes = input.fontAssets?.[face.assetName];
+        if (bytes) outputs.set(`assets/kiln-fonts/${face.assetName}`, bytes);
+      }
+      const fontsPkg = input.contractsPackage ? `${input.contractsPackage}.fonts` : "kiln.generated.fonts";
+      const entries = [...byFamily.entries()].map(([key, faces]) => {
+        const list = faces.map(f =>
+          `        KilnFontAsset(${JSON.stringify(`kiln-fonts/${f.assetName}`)}, ${f.weight}, ${f.style === "italic"}${f.contentHeight ? `, ${f.contentHeight}f` : ""})`,
+        ).join(",\n");
+        return `    ${JSON.stringify(key)} to listOf(\n${list},\n    )`;
+      }).join(",\n");
+      textOutputs.set(`compose/${fontsPkg.replaceAll(".", "/")}/KilnFonts.kt`, [
+        `package ${fontsPkg}`,
+        "",
+        "import app.kiln.runtime.KilnFontAsset",
+        "",
+        "val KilnAppFonts: Map<String, List<KilnFontAsset>> = mapOf(",
+        entries,
+        ")",
+        "",
+      ].join("\n"));
+    }
+    for (const [k, v] of textOutputs) outputs.set(k, v);
     return outputs;
   },
 };

@@ -1,6 +1,6 @@
 # Elements
 
-Screens are `.tsx` files. Elements are lowercase HTML tags and are not imported. Styles come from CSS modules (`class={styles.name}`); there is no `style` attribute.
+Screens are `.tsx` files. Elements are lowercase HTML tags and are not imported. Styles come from CSS modules (`class={styles.name}`); inline `style` accepts only `{ width, height }` with `%` or `px` values (e.g. `style={{ width: `${pct()}%` }}`).
 
 <!-- gen:tags -->
 | tags | what it is |
@@ -8,6 +8,7 @@ Screens are `.tsx` files. Elements are lowercase HTML tags and are not imported.
 | `div`, `section`, `nav`, `header`, `main` | block container (flex when `display: flex`; scrolls with `overflow-x/y: auto`) |
 | `span`, `p`, `h1`, `h2`, `h3`, `h4`, `h5`, `h6` | text |
 | `img` | image |
+| `svg` | static vector icon |
 | `button` | button |
 | `input` | text field |
 | `dialog` | modal dialog |
@@ -20,6 +21,7 @@ Screens are `.tsx` files. Elements are lowercase HTML tags and are not imported.
 | --- | --- | --- |
 | every tag | `id` | `string` |
 | every tag | `class` | `Class` |
+| every tag | `style` | `InlineStyle` |
 | every tag | `aria-label` | `string` |
 | every tag | `ref` | `(element: ElementRef) => void` |
 | every tag | `children` | `Children` |
@@ -27,6 +29,20 @@ Screens are `.tsx` files. Elements are lowercase HTML tags and are not imported.
 | `<img>` | `alt` | `string` |
 | `<img>` | `onLoad` | `() => void` |
 | `<img>` | `onError` | `() => void` |
+| `<svg>` | `viewBox` * | `string` |
+| `<svg>` | `preserveAspectRatio` | `"xMidYMid meet"` |
+| `<svg>` | `aria-hidden` | `"true" \| boolean` |
+| `<svg>` | `role` | `"img"` |
+| `<svg>` | `fill` | `string` |
+| `<svg>` | `fill-rule` | `"nonzero" \| "evenodd"` |
+| `<svg>` | `stroke` | `string` |
+| `<svg>` | `stroke-width` | `string \| number` |
+| `<svg>` | `stroke-linecap` | `"butt" \| "round" \| "square"` |
+| `<svg>` | `stroke-linejoin` | `"miter" \| "round" \| "bevel"` |
+| `<svg>` | `stroke-miterlimit` | `string \| number` |
+| `<svg>` | `opacity` | `string \| number` |
+| `<svg>` | `fill-opacity` | `string \| number` |
+| `<svg>` | `stroke-opacity` | `string \| number` |
 | `<button>` | `disabled` | `boolean` |
 | `<button>` | `onClick` | `(() => void) \| ((signal: AbortSignal) => Promise<void>)` |
 | `<button>` | `onFocus` | `() => void` |
@@ -72,7 +88,9 @@ export function Example(props: { poster: string }) {
 - Spaces between expressions (`{a} {b}`) are part of the text, by the JSX rules.
 - `p` and `h1`…`h6` have no browser margins or font size; CSS sets them.
 - `button` is a flex container: children in a row, stretched, packed at the start. Center with `justify-content` and `align-items`. A long label wraps; keep one line with `white-space: nowrap`.
-- `input` is controlled: it shows `value`; `onInput` gets the new string.
+- `input` is controlled: it shows `value`; `onInput` gets the new string. It has no default border on either target; declare `border` in CSS if needed. Style placeholder text with `.field::placeholder { color; opacity; }`.
+- `svg` draws a static vector icon (`g`, `path`, `circle`, `ellipse`, `rect`, `line`, `polyline`, `polygon`). It requires `viewBox`, CSS `width`/`height`, and either `aria-hidden="true"` or `role="img"` with `aria-label`. All attributes inside `<svg>` are static literals; switch between two icons with `<Show>`. Use `fill="currentColor"` / `stroke="currentColor"` to inherit CSS `color`.
+- `style` accepts only an object literal with `width` and/or `height` as `` `${number}%` ``, `` `${number}px` ``, or a string literal. Negative, `NaN`, or infinite values are ignored so the CSS class applies. Do not combine with `transition: width` or `transition: height`.
 - `dialog` is visible while it is rendered. Control it with `Show`. Focus stays inside; Back closes by your handler. No `showModal()`. With no positioned ancestor its box is the screen. On Android a dialog inside a scrolling or clipping element, or deeper than a direct child of a positioned element, is error `KCSS0027`.
 - On Android `img` loads network URLs with Coil. A host may map other `src` strings (icons) to drawables through `LocalKilnImage`.
 - **No literal text in markup**, even in a project without translations (`KI18N0008`): text children, `aria-label`, `alt`, `placeholder`, and strings in `{a ? "x" : "y"}`, `{"a" + b}`, `` {`n: ${x}`} ``. Use data or `t("key")` ([translations](routes.md#translations)). `alt=""` is allowed.

@@ -31,7 +31,11 @@ export interface TargetInput {
   graph?: ProjectGraph;
   /** Текст, убранный свёрткой, по файлам; заполняет `foldPlatform`. */
   dead?: Record<string, { start: number; end: number }[]>;
+  /** Бинарные файлы шрифтов из `@font-face`: `assetName` → байты файла. */
+  fontAssets?: Record<string, Uint8Array>;
 }
+
+export type TargetOutput = string | Uint8Array;
 
 export interface KilnTarget {
   id: string;
@@ -48,7 +52,7 @@ export interface KilnTarget {
   /** Запреты, верные только для этой цели. */
   check(input: TargetInput): Diagnostic[];
   /** Все файлы цели: путь → содержимое. */
-  emit(input: TargetInput): Map<string, string>;
+  emit(input: TargetInput): Map<string, TargetOutput>;
 }
 
 export * from "./usage.ts";

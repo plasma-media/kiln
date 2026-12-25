@@ -42,7 +42,7 @@ export const outline: KilnTarget = {
   id: "outline",
   platforms: ["outline"],
   capabilities: {
-    Box: "implemented", Text: "implemented", Image: UNSUPPORTED, Button: UNSUPPORTED,
+    Box: "implemented", Text: "implemented", Image: UNSUPPORTED, Svg: UNSUPPORTED, Button: UNSUPPORTED,
     Input: UNSUPPORTED, Scroll: UNSUPPORTED, Overlay: UNSUPPORTED,
     Show: "implemented", Switch: UNSUPPORTED, Match: UNSUPPORTED, For: "implemented",
     Loading: UNSUPPORTED, Errored: UNSUPPORTED,
@@ -50,7 +50,7 @@ export const outline: KilnTarget = {
     useNavigate: UNSUPPORTED, useGoBack: UNSUPPORTED, useBackHandler: UNSUPPORTED,
     useRouteParams: UNSUPPORTED, useRouteContext: UNSUPPORTED, logFrame: UNSUPPORTED,
     routes: UNSUPPORTED, translations: UNSUPPORTED, timers: UNSUPPORTED,
-    virtualList: UNSUPPORTED, focus: UNSUPPORTED,
+    virtualList: UNSUPPORTED, focus: UNSUPPORTED, inlineStyle: UNSUPPORTED, placeholder: UNSUPPORTED, fontFace: UNSUPPORTED,
     usePlatform: UNSUPPORTED, useTvMode: UNSUPPORTED, useWindowClass: UNSUPPORTED, setTvMode: UNSUPPORTED,
     createContext: UNSUPPORTED, useContext: UNSUPPORTED, useQueryClient: UNSUPPORTED,
   },

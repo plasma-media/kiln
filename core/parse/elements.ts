@@ -62,7 +62,7 @@ const flexOnly = ["flex-direction", "flex-wrap", "justify-content", "align-items
 const itemOnly = ["flex-grow", "flex-shrink", "flex-basis", "align-self", "order"];
 /** What makes a lone `span` in a block container look different from a block. */
 const boxProperty = /^(width|height|min-|max-|padding|margin|border|background|font-size|line-height|text-align|transform|translate|scale|rotate|aspect-ratio|box-shadow|outline|overflow)/;
-const inlineKinds = new Set(["span", "img", "input"]);
+const inlineKinds = new Set(["span", "img", "input", "svg"]);
 const containerKinds = new Set(["Box", "Scroll", "Overlay"]);
 
 const given = (value: CssValue | undefined) => value !== undefined && !/^(?:0[a-z%]*|auto|initial|unset|none|normal)$/.test(value.css);
@@ -191,7 +191,7 @@ export function resolveElements(views: UiModule[], css: CssIr, report: ElementRe
     if (!found) placed.set(node, found = {});
     return found;
   };
-  const unsized = (info: Info) => ["Button", "Image", "Input"].includes(info.node.name) &&
+  const unsized = (info: Info) => ["Button", "Image", "Input", "Svg"].includes(info.node.name) &&
     !(info.styles?.worlds.every(({ declarations }) => declarations.width) ?? false);
 
   /** `at` the element or, for what a slot put there, at the call. */
@@ -352,6 +352,16 @@ export function resolveElements(views: UiModule[], css: CssIr, report: ElementRe
         const own = info(node, view);
         scroller(own);
         if (own.node.name === "Text") textOnly(node, node.children);
+        if (own.node.name === "Svg") {
+          const inlineStyle = node.attributes.style?.kind === "style" ? node.attributes.style.style : undefined;
+          const visible = (own.styles?.worlds ?? [{ declarations: {} as Styles["worlds"][number]["declarations"] }])
+            .filter(({ declarations }) => displayOf(declarations) !== "none");
+          const hasW = Boolean(inlineStyle?.width) || visible.every(({ declarations }) => Boolean(declarations.width));
+          const hasH = Boolean(inlineStyle?.height) || visible.every(({ declarations }) => Boolean(declarations.height));
+          if (!hasW || !hasH) {
+            fail("KCSS0027", "<svg> requires width and height in CSS", node.span.file, { span: node.span });
+          }
+        }
       } else if (node.category === "component") called.add(`${node.componentFile}::${node.name}`);
       node.children.forEach(child => each(child, view));
       for (const value of Object.values(node.attributes)) if (value.kind === "node") each(value.node, view);

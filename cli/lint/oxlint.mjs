@@ -3,7 +3,7 @@
 //   import kiln from "@plasma-media/kiln/oxlint";
 //   export default { extends: [kiln] };
 import {
-  attributeHints, deprecatedImports, htmlTags, removedPrimitives, tagAttributes,
+  attributeHints, deprecatedImports, htmlAttributes, htmlTags, removedPrimitives, svgShapeTags, tagAttributes,
 } from "@plasma-media/kiln-core/ir";
 import { JS_CATALOG } from "@plasma-media/kiln-core/logic/catalog";
 
@@ -35,7 +35,8 @@ const perTag = [...new Set(Object.values(tagAttributes).flat())].map(propName =>
   disallowedFor: tags.filter(tag => !withAttribute(propName).includes(tag)),
   message: attributeHints[propName] ?? `${propName} is an attribute of <${withAttribute(propName).join(">, <")}> only (K126).`,
 }));
-const nowhere = Object.entries(attributeHints).filter(([name]) => !withAttribute(name).length)
+const nowhere = Object.entries(attributeHints)
+  .filter(([name]) => !withAttribute(name).length && !htmlAttributes.includes(name))
   .map(([propName, message]) => ({ propName, message: `${message} (K126)` }));
 
 const foreign = ["solid-js", "@solidjs/*", "react", "react-dom", "react-native", "preact", "vue", "svelte",
@@ -55,12 +56,12 @@ export default {
   rules: {
     ...Object.fromEntries(reactOnly.map(name => [`react/${name}`, "off"])),
     "react/forbid-elements": ["error", {
-      forbid: elements.filter(element => !(element in htmlTags)).map(element => ({
+      forbid: elements.filter(element => !(element in htmlTags) && !svgShapeTags.includes(element)).map(element => ({
         element, message: `Kiln has no <${element}>; the tags are ${allowedTags} (K126).`,
       })),
     }],
     "react/forbid-dom-props": ["error", { forbid: [...perTag, ...nowhere] }],
-    "react/no-unknown-property": ["error", { ignore: ["class"] }],
+    "react/no-unknown-property": ["error", { ignore: ["class", "fill-rule", "stroke-width", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "fill-opacity", "stroke-opacity"] }],
     "no-restricted-imports": ["error", {
       paths: [
         ...Object.entries(removedPrimitives).map(([name, replacement]) => ({

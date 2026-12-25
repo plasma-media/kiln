@@ -23,7 +23,34 @@ export function strictChecks(input: TargetInput): Diagnostic[] {
   skippedMotion(views, css, report);
   stuckPositions(views, css, report);
   blockedPointers(views, css, report);
+  placeholderOnlyOnInput(views, css, report);
   return out;
+}
+
+/** `::placeholder` is valid only on `<input>`. */
+function placeholderOnlyOnInput(views: UiModule[], css: CssIr, report: Report) {
+  const seen = new Set<string>();
+  forEachPrimitive(views, css, (node, sheets) => {
+    if (node.name === "Input") return;
+    const attr = node.attributes.class;
+    if (attr?.kind !== "classes") return;
+    const scoped = new Set(attr.entries.flatMap(entry => {
+      const sheet = sheets.find(s => s.file === entry.module);
+      const id = sheet?.classes[entry.name];
+      return id ? [id] : [];
+    }));
+    if (!scoped.size) return;
+    for (const sheet of sheets) {
+      for (const rule of sheet.rules) {
+        const hit = rule.selectors.find(s => s.pseudoElement === "placeholder" && scoped.has(s.scoped));
+        if (!hit) continue;
+        const key = `${sheet.file}:${rule.span.start}:${hit.className}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        report("KCSS0004", { selector: `.${hit.className}::placeholder` }, sheet.file, rule);
+      }
+    }
+  });
 }
 
 type Report = (code: Parameters<typeof cssDiagnostic>[0], args: Record<string, string>, file: string,
@@ -72,6 +99,18 @@ function skippedMotion(views: UiModule[], css: CssIr, report: Report) {
       }
     });
     for (const [property, cause] of transitioned) {
+      if (node.attributes.style?.kind === "style" &&
+          (property === "width" && node.attributes.style.style.width ||
+           property === "height" && node.attributes.style.style.height)) {
+        const rule = styles.own.find(({ rule }) => Object.values(rule.declarations).includes(cause));
+        const file = rule?.file;
+        const key = `${file}:${cause.span.start}:${property}:inline-style`;
+        if (file && !seen.has(key)) {
+          seen.add(key);
+          report("KCSS0008", { property, reason: "inline-style" }, file, cause);
+        }
+        continue;
+      }
       if (!fromElsewhere(property) && !automatic.test(property)) continue;
       const values = worlds.map(entry => entry.declarations[property]);
       const known = new Set(values.map(value => explicit(property, value)).filter(value => value !== undefined));
