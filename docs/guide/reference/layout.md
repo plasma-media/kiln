@@ -80,6 +80,14 @@ export function Example() {
 - Negative `z-index` over a parent background is `KCSS0017`.
 - `display: none` keeps the element mounted on the web. On Android it is removed: state inside it is lost and images do not load. Keep such state higher up.
 
+## Screen root
+
+The page of Kiln is as large as the window: the web styles give `html` and `body` `height: 100%`, and the element you mount into needs it too (`#app { height: 100% }`); on Android the page has the size the host gives the screen.
+
+The root of a screen is a block in that page, as in a browser: percentages of its width, height, `min-*`, `max-*` and `padding` work, `max-width` narrows it, `margin: 0 auto` centres it, and `position: absolute` places it against the window. This holds through wrapper components, a `Show` or fragment at the root, and a screen which another component also renders.
+
+What is passed as `children` takes its percentages from the element around `{props.children}`. `position: absolute` on it is a build error (`KCSS0027`): pass an element with `position: relative` which holds it. So is a percentage size on it when that element changes its `flex-direction` under `@media` or a class: pass an element which holds it.
+
 ## Responsive
 
 Sizes and spacing: `@media (min-width: 840px)` and friends. A different structure: [`useWindowClass` and `useTvMode`](platform.md).

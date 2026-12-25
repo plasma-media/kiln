@@ -1,0 +1,2 @@
+.root { display: flex; justify-content: flex-end; width: 50%; min-height: 50%; height: 100%; flex: 1; background-color: #335577; }
+.a { display: flex; height: 20px; font-size: 14px; line-height: 20px; }

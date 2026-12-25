@@ -196,6 +196,93 @@ function screenRootFills(styles: ModuleStyles, component: UiComponent): boolean 
     rulesOf(styles, body).variants(whereOf(styles, body)).any(fillsContainingBlock);
 }
 
+function rootPadsByPercent(styles: ModuleStyles, component: UiComponent): boolean {
+  const body = component.body;
+  return body.kind === "tag" && body.category === "primitive" &&
+    rulesOf(styles, body).variants(whereOf(styles, body)).any(s => s.padding.some(length => length?.percent != null));
+}
+
+/** What a component is made of at its root: through fragments, conditions and control flow. */
+function rootTags(node: UiNode, found: Tag[] = []): Tag[] {
+  if (node.kind === "fragment") node.children.forEach(child => rootTags(child, found));
+  else if (node.kind === "conditional") [node.yes, node.no].forEach(child => rootTags(child, found));
+  else if (node.kind === "callback") rootTags(node.body, found);
+  else if (node.kind === "tag" && node.category === "flow") {
+    node.children.forEach(child => rootTags(child, found));
+    for (const value of Object.values(node.attributes)) if (value.kind === "node") rootTags(value.node, found);
+  } else if (node.kind === "tag") found.push(node);
+  return found;
+}
+
+const pageSets = new WeakMap<UiModule[], Set<string>>();
+
+/**
+ * Called components which are also a screen, or what a screen is wrapped in, and whose root takes something
+ * from the window: they get a second function, `Page_X`, placed by the page and not by a caller.
+ */
+function pageVariants(modules: UiModule[], css: CssIr | undefined): Set<string> {
+  let found = pageSets.get(modules);
+  if (found) return found;
+  const pages = found = new Set<string>();
+  const called = calledComponents(modules);
+  const visit = (module: UiModule, component: UiComponent, seen: Set<UiComponent>): boolean => {
+    if (seen.has(component)) return false;
+    seen.add(component);
+    const styles = moduleStyles(module, css);
+    let needs = false;
+    for (const tag of rootTags(component.body)) {
+      if (tag.category === "primitive") {
+        needs ||= tag.name !== "Overlay" && rulesOf(styles, tag).variants(whereOf(styles, tag))
+          .any(style => styleUsesPercent(style) || style.position === "absolute");
+      } else if (tag.category === "component") {
+        const inner = modules.find(m => m.file === tag.componentFile);
+        const target = inner?.components.find(c => c.name === tag.name);
+        if (inner && target) needs = visit(inner, target, seen) || needs;
+      }
+    }
+    if (needs && called.has(`${module.file}::${component.name}`)) pages.add(`${module.file}::${component.name}`);
+    return needs;
+  };
+  for (const module of modules) {
+    for (const component of module.components) if (component.exported) visit(module, component, new Set());
+  }
+  return pages;
+}
+
+/** Whether `{props.children}` is the root of a component, with no element of its own around it. */
+function slotAtRoot(node: UiNode): boolean {
+  if (node.kind === "slot") return true;
+  if (node.kind === "fragment") return node.children.some(slotAtRoot);
+  if (node.kind === "conditional") return slotAtRoot(node.yes) || slotAtRoot(node.no);
+  if (node.kind === "callback") return slotAtRoot(node.body);
+  return node.kind === "tag" && node.category === "flow" && node.children.some(slotAtRoot);
+}
+
+/**
+ * Whether a call of a component leaves something in it to the block of the call: the padding in % of its
+ * root, or content passed through it with no element around.
+ */
+function readsContaining(modules: UiModule[], css: CssIr | undefined, module: UiModule, component: UiComponent,
+  seen = new Set<UiComponent>()): boolean {
+  if (seen.has(component)) return false;
+  seen.add(component);
+  if (rootPadsByPercent(moduleStyles(module, css), component)) return true;
+  if (slotAtRoot(component.body) && slotsWithBasis(modules, css).has(`${module.file}::${component.name}`)) return true;
+  return rootTags(component.body).some(tag => {
+    if (tag.category !== "component") return false;
+    const inner = modules.find(found => found.file === tag.componentFile);
+    const target = inner?.components.find(found => found.name === tag.name);
+    return Boolean(inner && target && readsContaining(modules, css, inner, target, seen));
+  });
+}
+
+/** Opens the page of a screen: what holds its root, measured so that percentages have a width to be of. */
+const PAGE_OPEN = "BoxWithConstraints(modifier = Modifier.fillMaxWidth().kilnSubcomposed()) {";
+
+/** A basis, which a measured element may not have, as the `Double` of `KilnContaining`. */
+const knownDp = (basis: string | null) =>
+  basis === null ? "Double.NaN" : /^[\d.]+$/.test(basis) ? basis : `((${basis}) as Double? ?: Double.NaN)`;
+
 export function moduleStyles(mod: UiModule, css: CssIr | undefined): ModuleStyles {
   const imported = new Set(mod.imports.flatMap(i => i.css ? [i.css] : []));
   const ownSheets = (css?.modules ?? []).filter(sheet => imported.has(sheet.file));
@@ -228,6 +315,59 @@ function calledComponents(modules: UiModule[]): Set<string> {
   for (const module of modules) for (const component of module.components) walk(component.body);
   calledSets.set(modules, called);
   return called;
+}
+
+const basisSlotSets = new WeakMap<UiModule[], Set<string>>();
+
+/**
+ * Components whose `{props.children}` is given something which takes a size from what holds it: the element
+ * around the slot measures itself and tells the content, which the caller emits without seeing that element.
+ */
+function slotsWithBasis(modules: UiModule[], css: CssIr | undefined): Set<string> {
+  let found = basisSlotSets.get(modules);
+  if (found) return found;
+  const keys = found = new Set<string>();
+  const componentAt = (node: Tag) => {
+    const module = modules.find(m => m.file === node.componentFile);
+    const component = module?.components.find(c => c.name === node.name);
+    return module && component ? { module, component } : null;
+  };
+  const inside = (node: UiNode): UiNode[] => node.kind === "fragment" ? node.children
+    : node.kind === "conditional" ? [node.yes, node.no] : node.kind === "callback" ? [node.body]
+    : node.kind === "tag" ? [...node.children,
+      ...Object.values(node.attributes).flatMap(value => value.kind === "node" ? [value.node] : [])] : [];
+  const needs = (node: UiNode, module: UiModule, seen: Set<UiComponent>): boolean => {
+    if (node.kind === "tag" && node.category === "component") {
+      const target = componentAt(node);
+      if (target && !seen.has(target.component) &&
+          needs(target.component.body, target.module, new Set([...seen, target.component]))) return true;
+    }
+    if (node.kind === "tag" && node.category === "primitive") {
+      const styles = moduleStyles(module, css);
+      // Only the element itself: what is below it has it as its containing block.
+      return rulesOf(styles, node).variants(whereOf(styles, node))
+        .any(style => styleUsesPercent(style) || style.position === "absolute");
+    }
+    return inside(node).some(child => needs(child, module, seen));
+  };
+  const calls = (node: UiNode, visit: (call: Tag) => void): void => {
+    if (node.kind === "tag" && node.category === "component") visit(node);
+    for (const child of inside(node)) calls(child, visit);
+  };
+  for (const module of modules) for (const component of module.components) {
+    calls(component.body, call => {
+      if (call.children.some(child => needs(child, module, new Set()))) keys.add(`${call.componentFile}::${call.name}`);
+    });
+  }
+  // A component which passes its own `children` on leaves the measuring to the one it passes them to.
+  for (const key of keys) {
+    const [file, name] = key.split("::");
+    const component = modules.find(m => m.file === file)?.components.find(c => c.name === name);
+    if (component) calls(component.body, call => {
+      if (holdsSlot(call.children)) keys.add(`${call.componentFile}::${call.name}`);
+    });
+  }
+  return keys;
 }
 
 /** `file:line` of a node, for internal compiler errors. */
@@ -505,7 +645,7 @@ function screenMargin(s: ResolvedElementStyle, dims: { mTopExpr: string; mRightE
   if (outTop || outRight || outBottom || outLeft) {
     mod += `.kilnOutset(${ktDp(outLeft)}, ${ktDp(outTop)}, ${ktDp(outRight)}, ${ktDp(outBottom)})`;
   }
-  if (s.width !== null && (s.margin[1] === null || s.margin[3] === null)) {
+  if ((s.width !== null || s.maxWidth !== null) && (s.margin[1] === null || s.margin[3] === null)) {
     const align = s.margin[1] === null && s.margin[3] === null ? "Alignment.CenterHorizontally" : "AbsoluteAlignment.Right";
     mod += `.fillMaxWidth().wrapContentWidth(${align})`;
   }
@@ -1139,6 +1279,7 @@ export function emitComposeUi(
   let mediaReduced: string | undefined;
   /** The component being emitted. */
   let emitting = module.components[0];
+  let asScreen = false;
   /** KILN-21: accessors of `useTvMode`/`useWindowClass` in it, and the memos over them. */
   let windowReaders = new Set<number>();
   /** KILN-22: covered and baked elements of the component being emitted, and their Kotlin groups. */
@@ -1807,7 +1948,15 @@ export function emitComposeUi(
         return;
       }
       if (node.kind === "slot") {
-        line(indent, `${uName(node.name)}()`, node.span);
+        const basisW = parentCtx.basisWExpr;
+        // With an element around, the slot says what that element is, known or not; without one the block
+        // is that of the call, which has said it.
+        if (!slotAtRoot(emitting.body) && slotsWithBasis(modules, css).has(`${module.file}::${emitting.name}`)) {
+          line(indent, `CompositionLocalProvider(LocalKilnContaining provides KilnContaining(${knownDp(basisW)}, ${
+            knownDp(parentCtx.basisHExpr)})) { ${uName(node.name)}() }`, node.span);
+        } else {
+          line(indent, `${uName(node.name)}()`, node.span);
+        }
         return;
       }
       if (node.kind === "value") {
@@ -1864,7 +2013,17 @@ export function emitComposeUi(
       const pkg = node.componentFile && uiPackage(node.componentFile);
       const slot = targetComp?.props.find(p => p.name === "children");
       const meta = node.componentFile ? compMeta.get(`${node.componentFile}::${node.name}`) : undefined;
-      const invoke = (pad: string, args: string[]) => emitComponentInvoke(node, targetComp, pkg, slot, pad, args);
+      // `LocalKilnContaining` is seen by everything below, so a call which depends on it is always told its own
+      // block, `NaN` when not known. The root of the calling component is in the caller's block: it passes on.
+      const told = targetMod && targetComp && readsContaining(modules, css, targetMod, targetComp) &&
+        !rootTags(emitting.body).includes(node);
+      const invoke = (pad: string, args: string[]) => {
+        if (!told) return emitComponentInvoke(node, targetComp, pkg, slot, pad, args);
+        line(pad, `CompositionLocalProvider(LocalKilnContaining provides KilnContaining(${knownDp(parentCtx.basisWExpr)}, ${
+          knownDp(parentCtx.basisHExpr)})) {`);
+        emitComponentInvoke(node, targetComp, pkg, slot, pad + "    ", args);
+        line(pad, "}");
+      };
       const wraps = meta ? rootWraps(meta, modules, css, compMeta) : [];
       /** Tells the component that the size along an axis is given; `value` is a Kotlin Boolean. */
       const forcedArg = (axis: Axis, value: string) =>
@@ -1872,8 +2031,16 @@ export function emitComposeUi(
       const injected = parentCtx.injected;
       if (injected) return invoke(indent, [`modifier = ${injected}`]);
       // As the root of the calling component it is no flex item of anything this component can see.
-      if (!meta?.rules || (parentCtx.kind === "root" && node === emitting.body)) return invoke(indent, []);
-
+      if (asScreen && rootTags(emitting.body).includes(node) &&
+          pageVariants(modules, css).has(`${node.componentFile}::${node.name}`)) {
+        // The page places it, not this component: its own screen function.
+        const fills = targetComp && targetMod && screenRootFills(moduleStyles(targetMod, css), targetComp);
+        return emitComponentInvoke(node, targetComp, pkg, slot, indent,
+          fills ? ["modifier = Modifier.fillMaxWidth()"] : [], "Page_");
+      }
+      if (!meta?.rules) return invoke(indent, []);
+      // As the root of the calling component it is no flex item of anything this component can see.
+      if (parentCtx.kind === "root" && node === emitting.body) return invoke(indent, []);
       const scoped = callerVariants(meta, meta.rules(), whereOf(styles, node), parentCtx);
       let variants = scoped.variants;
       const inAbsolute = parentCtx.kind === "box" &&
@@ -2072,6 +2239,7 @@ export function emitComposeUi(
       slot: UiComponent["props"][number] | undefined,
       indent: string,
       layoutArgs: string[],
+      prefix = "Ui_",
     ) {
       const args: string[] = [];
       for (const [name, attr] of Object.entries(node.attributes)) {
@@ -2091,14 +2259,23 @@ export function emitComposeUi(
         }
       }
       args.push(...layoutArgs);
-      const qualified = pkg ? `${pkg}.Ui_${safeIdentifier(node.name)}` : `Ui_${safeIdentifier(node.name)}`;
+      const qualified = `${pkg ? `${pkg}.` : ""}${prefix}${safeIdentifier(node.name)}`;
       if (slot && node.children.length > 0) {
         line(indent, `${qualified}(`, node.span);
         for (const arg of args) line(indent + "    ", `${arg},`);
         line(indent + "    ", `${uName("children")} = {`);
         const owner = targetComp && modules.find(found => found.components.includes(targetComp));
         const inside = owner ? slotContext(owner, targetComp.body, new Set([targetComp])) : null;
-        for (const ch of node.children) emitNode(ch, indent + "        ", inside ?? defaultRootContext());
+        let content: Ctx = inside ? { ...inside, basisHExpr: null } : defaultRootContext();
+        if (targetComp && slotsWithBasis(modules, css).has(`${node.componentFile}::${node.name}`)) {
+          const containing = next("__kiln_cb_");
+          // Which sides are definite is known by the element which measures itself: `null` is `auto`.
+          for (const [side, part] of [["W", "width"], ["H", "height"]]) {
+            line(indent + "        ", `val ${containing}${side} = LocalKilnContaining.current.${part}.takeUnless { it.isNaN() }`);
+          }
+          content = { ...content, basisWExpr: `${containing}W`, basisHExpr: `${containing}H` };
+        }
+        for (const ch of node.children) emitNode(ch, indent + "        ", content);
         line(indent + "    ", "},");
         line(indent, ")");
       } else if (args.length === 0) {
@@ -2624,7 +2801,7 @@ export function emitComposeUi(
         boxMod += ".kilnRevealResized()";
       }
       // Nobody places a screen: its root carries its own margin, outside the size and the paint.
-      if (isComponentRoot && parentCtx.kind === "root" && !calledComponents(modules).has(`${module.file}::${emitting.name}`)) {
+      if (isComponentRoot && parentCtx.kind === "root" && asScreen) {
         boxMod += part((s, l) => s.position === "absolute" ? "" : screenMargin(s, l.dims));
       }
       // Before the size, so that the area is the whole border box and not the margin.
@@ -2633,8 +2810,8 @@ export function emitComposeUi(
       // The screen wrapper fills the width for a root without one; a variant with its own width opts out.
       if (isComponentRoot && parentCtx.kind === "root" && blockPrimitives.has(node.name) &&
           variants.any(fillsContainingBlock)) {
-        boxMod += part(s => fillsContainingBlock(s) || s.width === null ? ""
-          : ".wrapContentWidth(AbsoluteAlignment.Left)");
+        boxMod += part(s => fillsContainingBlock(s) && s.maxWidth === null || !fillsContainingBlock(s) && s.width === null
+          ? "" : ".wrapContentWidth(AbsoluteAlignment.Left)");
       }
       if (inlineStyle) {
         if (!inlineStyle.width) boxMod += part((s, l) => widthGroup(node.name, s, l, { root, densityExpr, opts, role }));
@@ -2680,6 +2857,10 @@ export function emitComposeUi(
         boxMod += part((s, l) => heightGroup(s, l, { root, densityExpr, opts, role }));
       }
       boxMod += part(minMaxGroup);
+      // A block with a `max-width` still takes the whole width up to it.
+      if (isComponentRoot && parentCtx.kind === "root" && blockPrimitives.has(node.name)) {
+        boxMod += part(s => fillsContainingBlock(s) && s.maxWidth !== null ? ".fillMaxWidth()" : "");
+      }
       boxMod += part((s, l) => s.aspectRatio !== null && l.dims.resolvedWExpr === null && l.dims.resolvedHExpr === null &&
         !opts.absRatioWExpr && !opts.absRatioHExpr ? `.aspectRatio(${ktFloat(s.aspectRatio)})` : "");
 
@@ -3052,6 +3233,7 @@ export function emitComposeUi(
       flowSummaries: FlowChildSummary[];
       hasAbsolute: boolean;
       needsBwc: boolean;
+      slotOnly?: boolean;
       decision: ReturnType<typeof pickStockContainer>;
       /** The parent aligns this container by its baseline. */
       reportsBaseline: boolean;
@@ -3068,7 +3250,9 @@ export function emitComposeUi(
     ): ContainerPlan {
       const { flowSummaries, hasAbsolute, childUsesPercent } = summarizeFlowChildren(node.children, styles, compMeta);
       // Rule C: BoxWithConstraints ONLY when direct children use %/calc whose basis isn't already known statically
-      const needsBwc = childUsesPercent && variants.any((s, world) => {
+      const measuresSlot = holdsSlot(node.children) && node.name !== "Scroll" &&
+        slotsWithBasis(modules, css).has(`${module.file}::${emitting.name}`);
+      const needsBwc = (childUsesPercent || measuresSlot) && variants.any((s, world) => {
         const { dims, ctx } = layoutOf(s, world);
         return (dims.ownStaticW === null || dims.ownStaticH === null) &&
           (ctx.kind !== "flex" || widthFromParent(s, ctx));
@@ -3114,7 +3298,9 @@ export function emitComposeUi(
         });
       const forced = negative ? "negative-margin"
         : reportsBaseline && decision.kind !== "flex" ? "nested-baseline" : null;
-      return { flowSummaries, hasAbsolute, needsBwc, reportsBaseline,
+      // Measured for the slot alone, the element must stay the size it was: only a width it is given is a basis.
+      const slotOnly = needsBwc && !childUsesPercent;
+      return { flowSummaries, hasAbsolute, needsBwc, slotOnly, reportsBaseline,
         decision: forced ? { kind: "flex" as const, reason: forced, singleFlexMaxIndex: null } : decision };
     }
 
@@ -3220,7 +3406,7 @@ export function emitComposeUi(
     ) {
       const { boxMod, paddedMod, padSuffix, root, layoutOf, injectedOpts, plan, lifted, openOf } = box;
       // === Emit Container Primitive (Box / Row / Column / KilnFlex / Scroll) ===
-      const { flowSummaries, hasAbsolute, needsBwc, decision } = plan;
+      const { flowSummaries, hasAbsolute, needsBwc, slotOnly, decision } = plan;
 
       const isScroll = node.name === "Scroll";
       const scrollHoriz = isScroll && node.attributes.direction?.kind === "value" &&
@@ -3488,14 +3674,14 @@ export function emitComposeUi(
             const taken = edge(side);
             return taken ? `(${max}.value.toDouble()${taken}).coerceAtLeast(0.0)` : `${max}.value.toDouble()`;
           };
-          line(pad, `val ${bwcW} = if (constraints.hasBoundedWidth) ${room("maxWidth", "edgeHExpr")} else null`);
+          line(pad, `val ${bwcW} = if (constraints.${slotOnly ? "hasFixedWidth" : "hasBoundedWidth"}) ${room("maxWidth", "edgeHExpr")} else null`);
           line(pad, `val ${bwcH} = if (constraints.hasFixedHeight) ${room("maxHeight", "edgeVExpr")} else null`);
           const fill = chainPart(variants, (s, world) => {
               const { dims, ctx } = layoutOf(s, world);
               const grows = ctx.kind === "column" && s.grow > 0;
               return dims.resolvedHExpr || injectedOpts.absStretchH || grows ? ".fillMaxHeight()" : "";
             });
-          const inner = `Modifier.fillMaxWidth()${fill}`;
+          const inner = slotOnly ? `Modifier${fill}` : `Modifier.fillMaxWidth()${fill}`;
           if (hasAbsolute) emitContainerBody(pad, `${inner}${padSuffix}`, bwcW, bwcH, { boxMod: inner, padSuffix });
           else emitContainerBody(pad, inner, bwcW, bwcH);
           line(at, "}");
@@ -3780,7 +3966,8 @@ export function emitComposeUi(
         }
         const rootWidth = screenRootFills(styles, component);
         if (rootWidth) passArgs.push("modifier = androidx.compose.ui.Modifier.fillMaxWidth()");
-        const hostCall = `app.kiln.runtime.KilnScreenHost { Ui_${name}(${passArgs.join(", ")}) }`;
+        const page = pageVariants(modules, css).has(`${module.file}::${component.name}`) ? "Page_" : "Ui_";
+        const hostCall = `app.kiln.runtime.KilnScreenHost { ${page}${name}(${passArgs.join(", ")}) }`;
         if (hasCustomFonts) {
           const fontsPkg = contractsPackage ? `${contractsPackage}.fonts` : "kiln.generated.fonts";
           line("    ", `androidx.compose.runtime.CompositionLocalProvider(app.kiln.runtime.LocalKilnCustomFonts provides ${fontsPkg}.KilnAppFonts) { ${hostCall} }`);
@@ -3790,8 +3977,11 @@ export function emitComposeUi(
         line("", "}");
       }
 
+      const isCalled = calledComponents(modules).has(`${module.file}::${component.name}`);
+      const emitFunction = (prefix: "Ui_" | "Page_") => {
+      asScreen = prefix === "Page_" || !isCalled;
       line("", "@Composable");
-      line("", `internal fun Ui_${name}(${paramList(true)}) {`, component.span);
+      line("", `internal fun ${prefix}${name}(${paramList(true)}) {`, component.span);
       for (const prop of component.props) {
         if (prop.name === "children") continue;
         const pId = uName(prop.name);
@@ -3819,12 +4009,60 @@ export function emitComposeUi(
       windowReaders = windowAccessors(component.setup, windowNames);
       cover = planPaintCover(component.body, { rules: node => rulesOf(styles, node), keyframes });
       coverNames = new Map();
-      emitNode(component.body, "    ", defaultRootContext(), {
-        isComponentRoot: true,
+      // A screen's root is in the page, which is as large as the host gives it, as `html` and `body` of
+      // Kiln's styles are as large as the window.
+      const pageContext = defaultRootContext();
+      const roots = rootTags(component.body).filter(tag => tag.category === "primitive" && tag.name !== "Overlay")
+        .map(tag => rulesOf(styles, tag).variants(whereOf(styles, tag)));
+      const onWindow = asScreen && roots.some(root => root.any(style => style.position === "absolute"));
+      const ofHeight = asScreen && !onWindow && roots.some(root => root.any(style =>
+        [style.height, style.minHeight, style.maxHeight].some(length => length?.percent != null)));
+      const inPage = ofHeight || asScreen && !onWindow && roots.some(root => root.any(style =>
+        [style.width, style.minWidth, style.maxWidth, ...style.padding].some(length => length?.percent != null)));
+      // A called component knows the width its percentages of padding are of only from what holds it.
+      if (!asScreen && rootPadsByPercent(styles, component)) {
+        const containing = next("__kiln_cb_");
+        line("    ", `val ${containing} = LocalKilnContaining.current.width.let { if (it.isNaN()) 0.0 else it }`);
+        pageContext.basisWExpr = containing;
+      }
+      // A root which is one of several things stacks them as blocks.
+      const several = inPage && (component.body.kind !== "tag" || component.body.category === "flow");
+      let pad = "    ";
+      if (inPage) {
+        line(pad, ofHeight ? PAGE_OPEN.replace("fillMaxWidth", "fillMaxSize") : PAGE_OPEN);
+        pad += "    ";
+        line(pad, "val __kiln_pageW = kilnPageWidth()");
+        pageContext.basisWExpr = "__kiln_pageW";
+        if (ofHeight) {
+          line(pad, "val __kiln_pageH = if (constraints.hasBoundedHeight) maxHeight.value.toDouble() else null");
+          pageContext.basisHExpr = "__kiln_pageH";
+        }
+        if (several) {
+          line(pad, "Column(modifier = Modifier.fillMaxWidth()) {");
+          pad += "    ";
+          Object.assign(pageContext, { kind: "column", isRow: false, alignItems: "stretch" });
+        }
+      }
+      if (onWindow) {
+        line(pad, "BoxWithConstraints(modifier = Modifier.fillMaxSize().kilnSubcomposed()) {");
+        pad += "    ";
+        line(pad, "val __kiln_winW = maxWidth.value.toDouble()");
+        line(pad, "val __kiln_winH = maxHeight.value.toDouble()");
+        Object.assign(pageContext, { kind: "box", basisWExpr: "__kiln_winW", basisHExpr: "__kiln_winH" });
+      }
+      emitNode(component.body, pad, pageContext, {
+        isComponentRoot: !onWindow && !several,
         needsParent: meta.needsParent,
         ownsZIndex: meta.ownsZIndex,
       });
+      while (pad.length > 4) {
+        pad = pad.slice(4);
+        line(pad, "}");
+      }
       line("", "}");
+      };
+      emitFunction("Ui_");
+      if (pageVariants(modules, css).has(`${module.file}::${component.name}`)) emitFunction("Page_");
     }
 
     // Emit hoisted file-level constants (valid anywhere at file scope in Kotlin; initialized in <clinit>)

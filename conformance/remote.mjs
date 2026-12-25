@@ -25,7 +25,7 @@ mkdirSync(project, { recursive: true });
 writeRemoteProject(project);
 writeFileSync(join(root, "index.html"), `<!doctype html><meta charset="utf-8">
 <style>body { margin: 0; width: 960px; height: 540px; background: #000 }</style>
-<div id="app"></div><script type="module" src="/main.tsx"></script>`);
+<style>#app { height: 100% }</style><div id="app"></div><script type="module" src="/main.tsx"></script>`);
 // No key handling here: whatever moves the focus came with the compiled screen.
 writeFileSync(join(root, "main.tsx"), `import { render } from "@solidjs/web";
 import { screens } from "virtual:kiln/screens";

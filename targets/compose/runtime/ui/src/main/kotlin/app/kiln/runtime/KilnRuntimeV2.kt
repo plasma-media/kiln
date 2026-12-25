@@ -36,6 +36,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.offset
@@ -976,6 +977,12 @@ fun KilnScreenLayer(content: @Composable BoxScope.(width: Double, height: Double
     )
 }
 
+/** The width of the page in CSS pixels: what `body` gives a screen's root in a browser. */
+@Composable
+fun BoxWithConstraintsScope.kilnPageWidth(): Double =
+    if (constraints.hasBoundedWidth) maxWidth.value.toDouble()
+    else (LocalWindowInfo.current.containerSize.width / LocalDensity.current.density).toDouble()
+
 @Composable
 fun KilnModalOverlayEffect(id: String?, modal: Boolean) {
     if (!modal || LocalKilnLeaving.current) return
@@ -1629,3 +1636,8 @@ fun Modifier.kilnDynamicSize(
     val placeable = measurable.measure(Constraints(minW, maxW, minH, maxH))
     layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
 }
+
+/** The content box of the element around a slot, in dp; [height] is `NaN` when it follows the content. */
+data class KilnContaining(val width: Double, val height: Double)
+
+val LocalKilnContaining = compositionLocalOf { KilnContaining(Double.NaN, Double.NaN) }
