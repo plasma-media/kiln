@@ -3,5 +3,6 @@
     <application android:usesCleartextTraffic="true">
         <activity android:name=".DataSmokeActivity" android:exported="false" />
         <activity android:name=".ScenarioSmokeActivity" android:exported="true" />
+        <activity android:name=".ThemeSmokeActivity" android:exported="true" />
     </application>
 </manifest>
