@@ -22,7 +22,7 @@ export const htmlTags: Readonly<Record<string, typeof elementKinds[number]>> = {
 export const svgShapeTags = ["g", "path", "circle", "ellipse", "rect", "line", "polyline", "polygon"] as const;
 
 /** Attributes of every tag, then of one tag. `core/api/jsx-runtime.d.ts` types the same lists. */
-export const htmlAttributes = ["id", "class", "style", "aria-label", "ref", "onFocus", "onBlur", "children"] as const;
+export const htmlAttributes = ["id", "class", "style", "aria-label", "ref", "children"] as const;
 export const tagAttributes: Readonly<Record<string, readonly string[]>> = {
   img: ["src", "alt", "onLoad", "onError"],
   svg: [
@@ -30,8 +30,8 @@ export const tagAttributes: Readonly<Record<string, readonly string[]>> = {
     "fill", "fill-rule", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit",
     "opacity", "fill-opacity", "stroke-opacity",
   ],
-  button: ["disabled", "onClick"],
-  input: ["value", "placeholder", "disabled", "onInput", "onSubmit"],
+  button: ["disabled", "onClick", "onFocus", "onBlur"],
+  input: ["value", "placeholder", "disabled", "onInput", "onSubmit", "onFocus", "onBlur"],
 };
 
 /** Names which were primitives before HTML tags, with what to write instead. */
@@ -55,6 +55,9 @@ export const attributeHints: Record<string, string> = {
   style: "Hint: styles are CSS module classes.",
   onclick: "Hint: onClick, on <button>.",
   onClick: "Hint: only <button> takes onClick.",
+  // As in the browser, the focus of anything else is never given and its events never fire.
+  onFocus: "Hint: only <button> and <input> take focus; put onFocus on the control.",
+  onBlur: "Hint: only <button> and <input> take focus; put onBlur on the control.",
 };
 
 /** Specifiers of former packages: `KFR0006`. */

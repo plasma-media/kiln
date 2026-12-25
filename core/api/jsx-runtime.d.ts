@@ -18,6 +18,9 @@ export interface Common {
   "aria-label"?: string;
   ref?: (element: ElementRef) => void;
   children?: Children;
+}
+/** What only the elements which take focus have. */
+export interface Focusable {
   onFocus?: () => void;
   onBlur?: () => void;
 }
@@ -27,11 +30,11 @@ export interface ImgAttributes extends Omit<Common, "children"> {
   onLoad?: () => void;
   onError?: () => void;
 }
-export interface ButtonAttributes extends Common {
+export interface ButtonAttributes extends Common, Focusable {
   disabled?: boolean;
   onClick?: (() => void) | ((signal: AbortSignal) => Promise<void>);
 }
-export interface InputAttributes extends Omit<Common, "children"> {
+export interface InputAttributes extends Omit<Common, "children">, Focusable {
   value: string;
   placeholder?: string;
   disabled?: boolean;

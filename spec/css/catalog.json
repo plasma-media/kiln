@@ -524,6 +524,17 @@
       "cost": "normal",
       "source": "catalog:box-sizing"
     },
+    "caret-color": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "auto | <color>",
+      "units": [],
+      "initial": "auto",
+      "inherits": true,
+      "animation": "discrete",
+      "cost": "normal",
+      "source": "catalog:caret-color"
+    },
     "clip-path": {
       "tier": 1,
       "kind": "longhand",

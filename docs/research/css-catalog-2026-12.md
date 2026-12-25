@@ -201,6 +201,7 @@
 | `border-style` | none, 0, solid/dashed, length и цвет | 0 | — | draw / L | CSS | углы и пунктир | Tier 1 |
 | `border-radius` | 1–4 length/% | 3454 | — | shape/clip / M | CSS | эллиптические радиусы и масштабирование | Tier 1 |
 | `box-shadow` | inset без размытия, несколько слоёв; размытие — Tier 2 значение | 154 | — | drawBehind / M | CSS | обводка внутри, порядок слоёв | Tier 1 |
+| `caret-color` | auto, цвет, currentColor | 0 | — | cursorBrush / S | CSS | только `<input>`, наследуется; добавлено KILN-39 | Tier 1 |
 | `color` | цвет, currentColor, inherit | 6407 | — | TextStyle / S | CSS | наследование и alpha | Tier 1 |
 | `font` | font: weight size/line-height family, var(), inherit; length, em, normal | 3784 | — | TextStyle / L | CSS | метрики шрифта, fallback, масштаб текста | Tier 1 |
 | `font-size` | font: weight size/line-height family, var(), inherit; length, em, normal | 562 | 4† | TextStyle / L | CSS | метрики шрифта, fallback, масштаб текста | Tier 1 |

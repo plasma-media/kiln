@@ -1,0 +1,9 @@
+.col { display: flex; flex-direction: column; width: 100%; }
+.full { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; background-color: #111118; }
+.part { position: absolute; top: 40px; left: 60px; right: 20px; bottom: 30px; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; background-color: #222233; }
+.sides { position: absolute; top: 20px; left: 30px; display: flex; flex-direction: column; background-color: #222233; }
+.sized { position: absolute; inset: 0; width: 300px; height: 200px; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; background-color: #222233; }
+.center { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background-color: #111118; }
+.panel { display: flex; flex-direction: column; width: 320px; max-width: 92%; padding: 16px; background-color: #335577; }
+.anchor { position: relative; display: flex; flex-direction: column; width: 400px; height: 200px; margin: 30px 0 0 50px; }
+.line { display: flex; height: 16px; font-size: 14px; line-height: 16px; }

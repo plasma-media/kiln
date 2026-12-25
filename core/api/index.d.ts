@@ -31,8 +31,6 @@ export function FocusGroup(props: {
   "aria-label"?: string;
   ref?: (element: ElementRef) => void;
   children?: Children;
-  onFocus?: () => void;
-  onBlur?: () => void;
   kind?: "shelf" | "grid" | "rail" | "modal" | "anchor" | "spatial";
   targets?: readonly string[];
   left?: string;

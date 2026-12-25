@@ -364,7 +364,8 @@ function buildComponentMetaMap(modules: UiModule[], css: CssIr | undefined): Map
           component: comp,
           moduleFile: mod.file,
           rules: null,
-          variants: [empty],
+          // `<></>` renders nothing: a component of effects only is no item of any layout.
+          variants: body.kind === "fragment" && !body.children.length ? [] : [empty],
           isText: false,
           isEmptyLeaf: false,
           isSinglePrimitiveRoot: false,
@@ -806,6 +807,21 @@ function canMoveShow(node: Tag, styles: ModuleStyles, compMeta: Map<string, Comp
   return decisionAxes(variants.decide(s => s.position)).every(axis => axis.kind === "media");
 }
 
+/** A limit as a `Dp`; one computed from the containing block may be unknown. */
+const boundDp = (expr: string | null) => expr === null ? "Dp.Unspecified"
+  : /^-?[\d.]+(E-?\d+)?$/.test(expr) ? `(${expr}).dp` : `(${expr})?.dp ?: Dp.Unspecified`;
+
+/**
+ * Whether the parent gives the width of this element, so that its content cannot change it: only then
+ * do the children's percentages of a flex item have a basis which is not their own size.
+ */
+function widthFromParent(s: ResolvedElementStyle, ctx: ParentLayoutContext): boolean {
+  if (s.width !== null) return true;
+  if (ctx.isRow) return s.grow > 0 || s.basis !== null;
+  const align = s.alignSelf === "auto" ? ctx.alignItems : s.alignSelf;
+  return (align === "stretch" || align === "normal") && s.margin[1] !== null && s.margin[3] !== null;
+}
+
 function summarizeFlowChildren(
   nodes: UiNode[],
   styles: ModuleStyles,
@@ -1226,7 +1242,7 @@ export function emitComposeUi(
           mainHandledByParent = true;
           if (parentCtx.singleFlexMax && opts.effMaxWExpr !== null) {
             // fill = false only lets the maximum cap the share; the item still takes all of what is left to it.
-            mod += `.weight(${weightKt(s)}, fill = false).widthIn(max = (${opts.effMaxWExpr}).dp).fillMaxWidth()`;
+            mod += `.weight(${weightKt(s)}, fill = false).widthIn(max = ${boundDp(opts.effMaxWExpr)}).fillMaxWidth()`;
           } else {
             mod += `.weight(${weightKt(s)}, fill = true)`;
           }
@@ -1248,7 +1264,7 @@ export function emitComposeUi(
           mainHandledByParent = true;
           if (parentCtx.singleFlexMax && opts.effMaxHExpr !== null) {
             // fill = false only lets the maximum cap the share; the item still takes all of what is left to it.
-            mod += `.weight(${weightKt(s)}, fill = false).heightIn(max = (${opts.effMaxHExpr}).dp).fillMaxHeight()`;
+            mod += `.weight(${weightKt(s)}, fill = false).heightIn(max = ${boundDp(opts.effMaxHExpr)}).fillMaxHeight()`;
           } else {
             mod += `.weight(${weightKt(s)}, fill = true)`;
           }
@@ -1648,6 +1664,7 @@ export function emitComposeUi(
       const named = (property: string, value: (s: ResolvedElementStyle) => string) =>
         (s: ResolvedElementStyle) => s.raw[property] === undefined ? null : value(s);
       add("color", on(textBits.color, s => s.dyn?.color ?? s.text.colorKt));
+      add("caretColor", s => s.text.caretKt);
       add("fontSizeSp", on(textBits.size, s => s.text.fontSizeEm === null ? s.dyn?.["font-size"] ?? ktFloat(s.text.fontSizeSp) : null));
       add("fontSizeEm", on(textBits.size, s => float(s.text.fontSizeEm)));
       add("fontWeight", on(textBits.weight, s => String(s.text.fontWeight)));
@@ -2251,8 +2268,12 @@ export function emitComposeUi(
         line(indent, `var ${prepared.focused} by remember { mutableStateOf(false) }`);
         if (focusAxis) focusAxis.kt = prepared.focused;
         if (visibleAxis) {
-          visibleAxis.kt = next("__kiln_fv_");
-          line(indent, `val ${visibleAxis.kt} = kilnIsFocusVisible(${prepared.focused}, ${idExpr})`);
+          // A text field shows its focus however it got it, as `:focus-visible` of the browser does.
+          if (node.name === "Input") visibleAxis.kt = prepared.focused;
+          else {
+            visibleAxis.kt = next("__kiln_fv_");
+            line(indent, `val ${visibleAxis.kt} = kilnIsFocusVisible(${prepared.focused}, ${idExpr})`);
+          }
         }
       }
       const hoverAxis = rules.axis("hover");
@@ -2316,6 +2337,19 @@ export function emitComposeUi(
       }
       const prepared = opts.prepared ?? declareAxes(node, rules, indent);
 
+      // A dialog is `position: absolute; inset: 0`: with no positioned ancestor its block is the screen,
+      // and nothing of the parent's layout places it.
+      const onScreen = isDialog(node) && onScreenBlock;
+      if (onScreen) {
+        const width = next("__kiln_scrW_");
+        const height = next("__kiln_scrH_");
+        line(indent, `KilnScreenLayer { ${width}, ${height} ->`, node.span);
+        indent += "    ";
+        const screen: ParentLayoutContext = { ...defaultRootContext(), kind: "box", basisWExpr: width, basisHExpr: height };
+        parentCtx = { ...screen, dyn: parentCtx.dyn && { axes: parentCtx.dyn.axes, at: () => screen } };
+        opts = { ...opts, isComponentRoot: false };
+      }
+
       let slot: StyleVariants | null = null;
       if (parentCtx.kind === "box" && !opts.isComponentRoot && !parentCtx.injected) {
         const absolute = all.restrict(s => s.position === "absolute" && !s.isHidden);
@@ -2355,6 +2389,10 @@ export function emitComposeUi(
         emitElement(node, prepared, indent, parentCtx, opts);
       }
 
+      if (onScreen) {
+        indent = indent.slice(0, -4);
+        line(indent, "}");
+      }
       if (wrapDynamicScope) line(indent.slice(0, -4), "}");
     }
 
@@ -2380,20 +2418,24 @@ export function emitComposeUi(
       return name;
     }
 
-    /** Elements above this one, in the same component, which are containing blocks for `position: absolute`. */
-    let positionedAbove = 0;
+    /**
+     * Whether the containing block of a `position: absolute` element here is the screen: no positioned
+     * element above it in this component, other than dialogs which fill the screen themselves.
+     */
+    let onScreenBlock = true;
 
     function emitElement(node: Tag, prepared: Prepared, indent: string, parentCtx: Ctx, opts: PrimitiveOpts) {
-      const positioned = prepared.rules.variants(whereOf(styles, node)).all()
-        .some(s => s.position === "relative" || s.position === "absolute");
-      // A dialog is `position: absolute; inset: 0`: with no positioned ancestor its block is the screen.
-      const onScreen = node.name === "Overlay" && Boolean(node.attributes.modal) && positionedAbove === 0;
-      if (onScreen) line(indent, "KilnScreenLayer {", node.span);
-      if (positioned) positionedAbove++;
-      emitBoxed(node, prepared, onScreen ? indent + "    " : indent, parentCtx, opts);
-      if (positioned) positionedAbove--;
-      if (onScreen) line(indent, "}");
+      const styles_ = prepared.rules.variants(whereOf(styles, node)).all();
+      const before = onScreenBlock;
+      if (styles_.some(s => s.position === "relative" || s.position === "absolute")) {
+        onScreenBlock = isDialog(node) && styles_.every(s => s.inset.every(edge => edge !== null && !edge.dp && !edge.percent) &&
+          s.width === null && s.height === null);
+      }
+      emitBoxed(node, prepared, indent, parentCtx, opts);
+      onScreenBlock = before;
     }
+
+    const isDialog = (node: Tag) => node.name === "Overlay" && Boolean(node.attributes.modal);
 
     function emitBoxed(node: Tag, prepared: Prepared, indent: string, parentCtx: Ctx, opts: PrimitiveOpts) {
       const { rules } = prepared;
@@ -2665,6 +2707,8 @@ export function emitComposeUi(
         if (onClickExpr !== "null") btnArgs.push(`onClick = ${onClickExpr}`);
         boxMod += `.kilnButton(${btnArgs.join(", ")})`;
       } else if (!isVirtualList) {
+        const refExpr = node.name === "Input" ? "null" : readAttr(node, "ref", "null", indent);
+        if (refExpr !== "null") boxMod += `.kilnRef(${refExpr})`;
         if (idExpr && node.name !== "Input") boxMod += `.testTag(${idExpr})`;
         if (titleExprVal) {
           boxMod += `.semantics { contentDescription = ${titleExprVal} }`;
@@ -2680,12 +2724,19 @@ export function emitComposeUi(
         }
       }
 
+      if (isVirtualList) {
+        const refExpr = readAttr(node, "ref", "null", indent);
+        if (refExpr !== "null") boxMod += `.kilnRef(${refExpr})`;
+        if (titleExprVal) boxMod += `.semantics { contentDescription = ${titleExprVal} }`;
+      }
+
       // Hoist pure static modifiers!
       const hasDynamicVisual = rules.axes.length > 0 || prepared.moving;
       const isPureStaticMod = !hasDynamicVisual &&
         !isComponentRoot &&
         !injected &&
         !boxMod.includes("kilnButton") &&
+        !boxMod.includes(".kilnRef(") &&
         !boxMod.includes("testTag(") &&
         !boxMod.includes("semantics {") &&
         !boxMod.includes("remember") &&
@@ -2703,7 +2754,7 @@ export function emitComposeUi(
           .replace(".height(", ".wrapContentHeight(Alignment.Top, unbounded = true).height(");
       }
       // A list does not know its size before it is measured; a stock bound would hide that answer.
-      if (isVirtualList) boxMod = boxMod.replace(/\.(width|height)In\(/g, (_, axis) => `.kilnList${axis === "width" ? "Width" : "Height"}In(`);
+      if (isVirtualList || plan?.needsBwc) boxMod = boxMod.replace(/\.(width|height)In\(/g, (_, axis) => `.kilnList${axis === "width" ? "Width" : "Height"}In(`);
       if (isPureStaticMod) {
         boxMod = hoist("mod", boxMod);
       }
@@ -2871,6 +2922,10 @@ export function emitComposeUi(
         const disExpr = prepared.disabled ?? `kilnUiTruthy(${readAttr(node, "disabled", "false", bodyIndent)})`;
         const onInputExpr = readHandler(node, "onInput", bodyIndent);
         const onSubmitExpr = readHandler(node, "onSubmit", bodyIndent);
+        // A colour in motion is not in the constant style: a field takes it as a part of its style.
+        const [constant, color] = textArgs();
+        const textStyle = constant.replace("style =", "textStyle =") +
+          (color ? `.copy(color = ${color.slice("color = { ".length, -" }".length)})` : "");
         const args = [
           `value = ${valExpr}`,
           `onInput = ${onInputExpr}`,
@@ -2881,7 +2936,8 @@ export function emitComposeUi(
           `modifier = ${paddedMod}`,
           ...(prepared.interaction ? [`interactionSource = ${prepared.interaction}`] : []),
           ...(prepared.focused ? [`onFocusChange = { ${prepared.focused} = it }`] : []),
-          textArgs()[0].replace("style =", "textStyle ="),
+          textStyle,
+          ...optional("caretColor", s => s.text.caretKt, "null"),
         ];
         if (rules.hasPlaceholder) {
           const phColorExpr = arg(s => s.placeholderColor === "currentColor"
@@ -2890,6 +2946,10 @@ export function emitComposeUi(
           if (phColorExpr !== "Color(0xFF757575)") args.push(`placeholderColor = ${phColorExpr}`);
           const phOpacityExpr = arg(s => ktFloat(s.placeholderOpacity ?? 1));
           if (phOpacityExpr !== "1f") args.push(`placeholderOpacity = ${phOpacityExpr}`);
+        }
+        for (const [name, expr] of [["onFocus", readHandler(node, "onFocus", bodyIndent)],
+          ["onBlur", readHandler(node, "onBlur", bodyIndent)], ["ref", readAttr(node, "ref", "null", bodyIndent)]]) {
+          if (expr !== "null") args.push(`${name} = ${expr}`);
         }
         line(bodyIndent, `KilnInput(${args.join(", ")})`, node.span);
       } else if (textButton(node)) {
@@ -2957,7 +3017,8 @@ export function emitComposeUi(
       // Rule C: BoxWithConstraints ONLY when direct children use %/calc whose basis isn't already known statically
       const needsBwc = childUsesPercent && variants.worlds.some((world, i) => {
         const { dims, ctx } = layoutOf(variants.styleAt(i), world);
-        return (dims.ownStaticW === null || dims.ownStaticH === null) && ctx.kind !== "flex";
+        return (dims.ownStaticW === null || dims.ownStaticH === null) &&
+          (ctx.kind !== "flex" || widthFromParent(variants.styleAt(i), ctx));
       });
 
       // One kind of container must be correct for every variant of the element and of its parent.
@@ -3127,7 +3188,8 @@ export function emitComposeUi(
         line(indent, "}");
       };
 
-      const emitContainerBody = (innerIndent: string, cMod: string, bwcW: string | null, bwcH: string | null) => {
+      const emitContainerBody = (innerIndent: string, cMod: string, bwcW: string | null, bwcH: string | null,
+        { boxMod, padSuffix }: Pick<typeof box, "boxMod" | "padSuffix"> = box) => {
         const flatChildren = flattenChildren(node.children);
         const positions = new Map(flatChildren.map(c => [c, positionsOf(c, styles, compMeta)]));
         const absolute = (c: UiNode) => positions.get(c)!.absolute;
@@ -3362,16 +3424,29 @@ export function emitComposeUi(
         if (needsBwc) {
           const bwcW = next("__kiln_bwcW_");
           const bwcH = next("__kiln_bwcH_");
-          line(at, `BoxWithConstraints(modifier = ${paddedMod}) {`, node.span);
+          // Absolute children are placed against the padding box: then the padding stays inside.
+          const outer = hasAbsolute ? boxMod : paddedMod;
+          line(at, `BoxWithConstraints(modifier = ${outer}.kilnSubcomposed(), propagateMinConstraints = true) {`, node.span);
           const pad = at + "    ";
-          line(pad, `val ${bwcW} = if (constraints.hasBoundedWidth) maxWidth.value.toDouble() else null`);
-          line(pad, `val ${bwcH} = if (constraints.hasFixedHeight) maxHeight.value.toDouble() else null`);
+          const edge = (side: "edgeHExpr" | "edgeVExpr") => {
+            if (!hasAbsolute) return "";
+            const expr = variants.expr((s, world) => layoutOf(s, world).dims[side]);
+            return expr === "0.0" ? "" : ` - (${expr})`;
+          };
+          const room = (max: string, side: "edgeHExpr" | "edgeVExpr") => {
+            const taken = edge(side);
+            return taken ? `(${max}.value.toDouble()${taken}).coerceAtLeast(0.0)` : `${max}.value.toDouble()`;
+          };
+          line(pad, `val ${bwcW} = if (constraints.hasBoundedWidth) ${room("maxWidth", "edgeHExpr")} else null`);
+          line(pad, `val ${bwcH} = if (constraints.hasFixedHeight) ${room("maxHeight", "edgeVExpr")} else null`);
           const fill = chainPart(variants, (s, world) => {
               const { dims, ctx } = layoutOf(s, world);
               const grows = ctx.kind === "column" && s.grow > 0;
               return dims.resolvedHExpr || injectedOpts.absStretchH || grows ? ".fillMaxHeight()" : "";
             });
-          emitContainerBody(pad, `Modifier.fillMaxWidth()${fill}`, bwcW, bwcH);
+          const inner = `Modifier.fillMaxWidth()${fill}`;
+          if (hasAbsolute) emitContainerBody(pad, `${inner}${padSuffix}`, bwcW, bwcH, { boxMod: inner, padSuffix });
+          else emitContainerBody(pad, inner, bwcW, bwcH);
           line(at, "}");
         } else {
           emitContainerBody(at, paddedMod, null, null);
@@ -3416,7 +3491,7 @@ export function emitComposeUi(
       if (typeof stretchW === "string") return `.let { __m -> if (${stretchW}) __m.fillMaxWidth() else __m }`;
       if (scope.crossStretchViaModifier && !parentIsRow) {
         const bounds = dims.effMinWExpr || dims.effMaxWExpr
-          ? `.widthIn(min = ${dims.effMinWExpr ? `(${dims.effMinWExpr}).dp` : "Dp.Unspecified"}, max = ${dims.effMaxWExpr ? `(${dims.effMaxWExpr}).dp` : "Dp.Unspecified"})`
+          ? `.widthIn(min = ${boundDp(dims.effMinWExpr)}, max = ${boundDp(dims.effMaxWExpr)})`
           : "";
         return `${bounds}.fillMaxWidth()`;
       }
@@ -3450,7 +3525,7 @@ export function emitComposeUi(
       if (typeof stretchH === "string") return `.let { __m -> if (${stretchH}) __m.fillMaxHeight() else __m }`;
       if (scope.crossStretchViaModifier && parentIsRow) {
         const bounds = dims.effMinHExpr || dims.effMaxHExpr
-          ? `.heightIn(min = ${dims.effMinHExpr ? `(${dims.effMinHExpr}).dp` : "Dp.Unspecified"}, max = ${dims.effMaxHExpr ? `(${dims.effMaxHExpr}).dp` : "Dp.Unspecified"})`
+          ? `.heightIn(min = ${boundDp(dims.effMinHExpr)}, max = ${boundDp(dims.effMaxHExpr)})`
           : "";
         return `${bounds}.fillMaxHeight()`;
       }

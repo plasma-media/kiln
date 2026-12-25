@@ -24,8 +24,6 @@ Screens are `.tsx` files. Elements are lowercase HTML tags and are not imported.
 | every tag | `style` | `InlineStyle` |
 | every tag | `aria-label` | `string` |
 | every tag | `ref` | `(element: ElementRef) => void` |
-| every tag | `onFocus` | `() => void` |
-| every tag | `onBlur` | `() => void` |
 | every tag | `children` | `Children` |
 | `<img>` | `src` * | `string` |
 | `<img>` | `alt` | `string` |
@@ -47,11 +45,15 @@ Screens are `.tsx` files. Elements are lowercase HTML tags and are not imported.
 | `<svg>` | `stroke-opacity` | `string \| number` |
 | `<button>` | `disabled` | `boolean` |
 | `<button>` | `onClick` | `(() => void) \| ((signal: AbortSignal) => Promise<void>)` |
+| `<button>` | `onFocus` | `() => void` |
+| `<button>` | `onBlur` | `() => void` |
 | `<input>` | `value` * | `string` |
 | `<input>` | `placeholder` | `string` |
 | `<input>` | `disabled` | `boolean` |
 | `<input>` | `onInput` | `(value: string) => void` |
 | `<input>` | `onSubmit` | `(value: string) => void` |
+| `<input>` | `onFocus` | `() => void` |
+| `<input>` | `onBlur` | `() => void` |
 <!-- /gen -->
 
 `*` = required.
@@ -89,7 +91,7 @@ export function Example(props: { poster: string }) {
 - `input` is controlled: it shows `value`; `onInput` gets the new string. It has no default border on either target; declare `border` in CSS if needed. Style placeholder text with `.field::placeholder { color; opacity; }`.
 - `svg` draws a static vector icon (`g`, `path`, `circle`, `ellipse`, `rect`, `line`, `polyline`, `polygon`). It requires `viewBox`, CSS `width`/`height`, and either `aria-hidden="true"` or `role="img"` with `aria-label`. All attributes inside `<svg>` are static literals; switch between two icons with `<Show>`. Use `fill="currentColor"` / `stroke="currentColor"` to inherit CSS `color`.
 - `style` accepts only an object literal with `width` and/or `height` as `` `${number}%` ``, `` `${number}px` ``, or a string literal. Negative, `NaN`, or infinite values are ignored so the CSS class applies. Do not combine with `transition: width` or `transition: height`.
-- `dialog` is visible while it is rendered. Control it with `Show`. Focus stays inside; Back closes by your handler. No `showModal()`.
+- `dialog` is visible while it is rendered. Control it with `Show`. Focus stays inside; Back closes by your handler. No `showModal()`. With no positioned ancestor its box is the screen. On Android a dialog inside a scrolling or clipping element, or deeper than a direct child of a positioned element, is error `KCSS0027`.
 - On Android `img` loads network URLs with Coil. A host may map other `src` strings (icons) to drawables through `LocalKilnImage`.
 - **No literal text in markup**, even in a project without translations (`KI18N0008`): text children, `aria-label`, `alt`, `placeholder`, and strings in `{a ? "x" : "y"}`, `{"a" + b}`, `` {`n: ${x}`} ``. Use data or `t("key")` ([translations](routes.md#translations)). `alt=""` is allowed.
 

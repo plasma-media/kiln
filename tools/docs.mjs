@@ -217,9 +217,10 @@ function elementAttributes() {
     const header = new RegExp(`export interface ${name}\\b[^{]*\\{`).exec(jsxApi);
     return members(braces(jsxApi.slice(header.index), "{"));
   };
+  const focusable = typed("Focusable");
   const interfaces = { Common: typed("Common"), img: typed("ImgAttributes"),
     svg: [...typed("SvgAttributes"), ...typed("SvgPresentationAttributes")],
-    button: typed("ButtonAttributes"), input: typed("InputAttributes") };
+    button: [...typed("ButtonAttributes"), ...focusable], input: [...typed("InputAttributes"), ...focusable] };
   const rows = [];
   const add = (tags, names, source) => {
     for (const name of names) {
