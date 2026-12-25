@@ -2,7 +2,7 @@ import { createSignal, For, Show } from "@plasma-media/kiln";
 import type { Children } from "@plasma-media/kiln";
 import s from "./Slots.module.css";
 
-const w = { a: "half", b: "margin", c: "min", d: "basis", e: "self", f: "abs", g: "deep", h: "show", i: "for", j: "direct", k: "plain" };
+const w = { a: "half", b: "margin", c: "min", d: "basis", e: "self", g: "deep", h: "show", i: "for", j: "direct", k: "plain" };
 const one = ["x"];
 
 export function SlotRow(props: { children?: Children }) {
@@ -13,9 +13,6 @@ export function SlotColumn(props: { children?: Children }) {
 }
 export function SlotBlock(props: { children?: Children }) {
   return <div class={s.block}>{props.children}</div>;
-}
-export function SlotAbsolute(props: { children?: Children }) {
-  return <div class={s.holder}>{props.children}</div>;
 }
 export function SlotDeep(props: { children?: Children }) {
   return <SlotRow>{props.children}</SlotRow>;
@@ -35,9 +32,6 @@ export function Basis() {
 export function Self() {
   return <div class={s.self}><span>{w.e}</span></div>;
 }
-export function Pinned() {
-  return <div class={s.pinned}><span>{w.f}</span></div>;
-}
 
 export function Slots() {
   const [on] = createSignal(true);
@@ -46,7 +40,7 @@ export function Slots() {
     <SlotColumn><Margin /></SlotColumn>
     <SlotBlock><Least /></SlotBlock>
     <SlotRow><Basis /><Self /></SlotRow>
-    <SlotAbsolute><Pinned /></SlotAbsolute>
+    <div class={s.row}><Margin /></div>
     <SlotDeep><Half label={w.g} /></SlotDeep>
     <SlotRow><Show when={on()}><Half label={w.h} /></Show></SlotRow>
     <SlotColumn><For each={one}>{() => <Half label={w.i} />}</For></SlotColumn>

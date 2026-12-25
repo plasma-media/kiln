@@ -372,6 +372,8 @@ export function resolveElements(views: UiModule[], css: CssIr, report: ElementRe
   interface Above {
     /** The nearest positioned element, unless it is a dialog which fills the screen. */
     anchor?: { frame: number; element: Tag };
+    /** What is here was given as `children`: the element around it is of another component. */
+    passed?: boolean;
     /** An element which cuts what it holds. */
     clip?: boolean;
     parent?: Tag;
@@ -412,7 +414,7 @@ export function resolveElements(views: UiModule[], css: CssIr, report: ElementRe
     else if (node.kind === "conditional") [node.yes, node.no].forEach(child => next(child));
     else if (node.kind === "callback") next(node.body);
     else if (node.kind === "slot") {
-      if (slot) for (const child of slot.nodes) walk(child, slot.view, flexItem, slot.outer, stack, above);
+      if (slot) for (const child of slot.nodes) walk(child, slot.view, flexItem, slot.outer, stack, { ...above, passed: true });
     } else if (node.kind === "tag") {
       if (node.category === "component") {
         const key = `${node.componentFile}::${node.name}`;
@@ -423,11 +425,17 @@ export function resolveElements(views: UiModule[], css: CssIr, report: ElementRe
         }
       } else if (node.category === "flow") node.children.forEach(child => next(child));
       else {
-        const place = `${slot?.id ?? 0}:${flexItem}:${above.anchor?.frame}:${above.anchor?.element.span.start}:${above.parent?.span.start}:${above.clip}`;
+        const place = `${above.passed}:${slot?.id ?? 0}:${flexItem}:${above.anchor?.frame}:${above.anchor?.element.span.start}:${above.parent?.span.start}:${above.clip}`;
         const places = visited.get(node) ?? new Set<string>();
         if (places.has(place)) return;
         visited.set(node, places.add(place));
         const own = info(node, view);
+        if (above.passed && node.name !== "Overlay" &&
+            own.styles?.worlds.some(({ declarations }) => declarations.position?.css === "absolute")) {
+          fail("KCSS0027", "`position: absolute` on what is passed as `children` is placed by the element around " +
+            "`{props.children}` in a browser, on Android it is not: put it in an element with `position: relative` " +
+            "and pass that one", node.span.file, node);
+        }
         const within = under(own, above, slot?.id ?? 0);
         layout(own, flexItem, slot);
         const flex = node.name === "FocusGroup" || node.name === "VirtualList" ||

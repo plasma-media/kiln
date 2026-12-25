@@ -195,6 +195,12 @@ function screenRootFills(styles: ModuleStyles, component: UiComponent): boolean 
     rulesOf(styles, body).variants(whereOf(styles, body)).any(fillsContainingBlock);
 }
 
+function rootPadsByPercent(styles: ModuleStyles, component: UiComponent): boolean {
+  const body = component.body;
+  return body.kind === "tag" && body.category === "primitive" &&
+    rulesOf(styles, body).variants(whereOf(styles, body)).any(s => s.padding.some(length => length?.percent != null));
+}
+
 /** Opens the page of a screen: what holds its root, measured so that percentages have a width to be of. */
 const PAGE_OPEN = "BoxWithConstraints(modifier = Modifier.fillMaxWidth().kilnSubcomposed()) {";
 
@@ -1888,7 +1894,14 @@ export function emitComposeUi(
       const pkg = node.componentFile && uiPackage(node.componentFile);
       const slot = targetComp?.props.find(p => p.name === "children");
       const meta = node.componentFile ? compMeta.get(`${node.componentFile}::${node.name}`) : undefined;
-      const invoke = (pad: string, args: string[]) => emitComponentInvoke(node, targetComp, pkg, slot, pad, args);
+      const padded = targetMod && targetComp && rootPadsByPercent(moduleStyles(targetMod, css), targetComp) &&
+        !parentCtx.dyn && parentCtx.basisWExpr !== null;
+      const invoke = (pad: string, args: string[]) => {
+        if (!padded) return emitComponentInvoke(node, targetComp, pkg, slot, pad, args);
+        line(pad, `CompositionLocalProvider(LocalKilnContaining provides KilnContaining(${parentCtx.basisWExpr}, Double.NaN)) {`);
+        emitComponentInvoke(node, targetComp, pkg, slot, pad + "    ", args);
+        line(pad, "}");
+      };
       const wraps = meta ? rootWraps(meta, modules, css, compMeta) : [];
       /** Tells the component that the size along an axis is given; `value` is a Kotlin Boolean. */
       const forcedArg = (axis: Axis, value: string) =>
@@ -3864,8 +3877,14 @@ export function emitComposeUi(
       // A screen's root is in the page: its percentages are of the width the host gives it. The page has no
       // height of its own, as `body` in a browser, so percentages of the height stay `auto`.
       const pageContext = defaultRootContext();
-      const inPage = screenRootNeedsPage(styles, component) &&
-        !calledComponents(modules).has(`${module.file}::${component.name}`);
+      const isCalled = calledComponents(modules).has(`${module.file}::${component.name}`);
+      const inPage = screenRootNeedsPage(styles, component) && !isCalled;
+      // A called component knows the width its percentages of padding are of only from what holds it.
+      if (isCalled && rootPadsByPercent(styles, component)) {
+        const containing = next("__kiln_cb_");
+        line("    ", `val ${containing} = LocalKilnContaining.current.width.let { if (it.isNaN()) 0.0 else it }`);
+        pageContext.basisWExpr = containing;
+      }
       if (inPage) {
         line("    ", PAGE_OPEN);
         line("        ", "val __kiln_pageW = kilnPageWidth()");
