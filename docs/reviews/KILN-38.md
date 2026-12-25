@@ -50,7 +50,7 @@
 
 ## 2. Прогоны (на финальном коде r3)
 
-### Полный `.orchestration/checks.sh` (`PLAYWRIGHT_BROWSERS_PATH=/mnt/sdc1/kiln-playwright`)
+### Полный `.orchestration/checks.sh`
 
 Все 21 шаг завершились с `exit=0` (`ALLDONE`, общее время `10m 21s`):
 
