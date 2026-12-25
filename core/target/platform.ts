@@ -287,6 +287,7 @@ class Folder {
   private value(value: UiValue): UiValue {
     if (value.kind === "node") return { kind: "node", node: this.node(value.node) };
     if (value.kind === "value") return { kind: "value", expression: this.expr(value.expression) };
+    if (value.kind === "svg") return value;
     if (value.kind === "style") {
       return {
         kind: "style",
@@ -373,7 +374,7 @@ class Folder {
     }
     const fallback = node.attributes.fallback;
     const inside = this.jsxChildren.has(node);
-    if (!fallback || fallback.kind === "classes" || fallback.kind === "style") {
+    if (!fallback || fallback.kind === "classes" || fallback.kind === "style" || fallback.kind === "svg") {
       this.replace(node.span.start, node.span.end, inside ? "{null}" : "<></>");
       return { kind: "fragment", children: [], span: node.span };
     }

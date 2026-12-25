@@ -708,7 +708,7 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
           });
           roots.push(entry);
           jsxNodes.push(entry);
-          if (!ast.isJsxSelfClosingElement(node)) {
+          if (intrinsic !== "svg" && !ast.isJsxSelfClosingElement(node)) {
             const direct: JsxNode[] = [];
             for (const child of node.children) {
               const first = entry.children.length;

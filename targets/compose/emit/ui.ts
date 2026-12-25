@@ -13,6 +13,7 @@ import {
   ktLenDp,
   ktLineBreak,
   ktTextStyle,
+  parseColor,
   parseLength,
   textBits,
   resolveDeclarations,
@@ -2812,6 +2813,54 @@ export function emitComposeUi(
             `alpha = { ${arg(s => s.visibilityHidden ? "0f" : s.dyn?.opacity ?? ktFloat(s.opacity))} }`);
           line(bodyIndent, `KilnPictureImage(${args.join(", ")})`, node.span);
         } else line(bodyIndent, `KilnImageContent(${args.join(", ")})`, node.span);
+      } else if (node.name === "Svg") {
+        const svgAttr = node.attributes.__svg;
+        if (svgAttr?.kind === "svg") {
+          const spec = svgAttr.spec;
+          const ktSvgColor = (c: string): string => {
+            if (c === "none") return "KilnSvgColor.None";
+            if (c === "currentColor") return "KilnSvgColor.CurrentColor";
+            const parsed = parseColor(c);
+            return parsed ? `KilnSvgColor.Fixed(${parsed.kt})` : "KilnSvgColor.None";
+          };
+          const ktCap = (c: string) => c === "round" ? "StrokeCap.Round" : c === "square" ? "StrokeCap.Square" : "StrokeCap.Butt";
+          const ktJoin = (j: string) => j === "round" ? "StrokeJoin.Round" : j === "bevel" ? "StrokeJoin.Bevel" : "StrokeJoin.Miter";
+          const shapeExprs = spec.shapes.map(sh => {
+            const p = sh.paint;
+            const pArgs: string[] = [];
+            const fillKt = ktSvgColor(p.fill);
+            if (fillKt !== "KilnSvgColor.Fixed(Color(0xFF000000))") pArgs.push(`fill = ${fillKt}`);
+            if (p.fillRule === "evenodd") pArgs.push("evenOdd = true");
+            const strokeKt = ktSvgColor(p.stroke);
+            if (strokeKt !== "KilnSvgColor.None") pArgs.push(`stroke = ${strokeKt}`);
+            if (p.strokeWidth !== 1) pArgs.push(`strokeWidth = ${ktFloat(p.strokeWidth)}`);
+            if (p.strokeLinecap !== "butt") pArgs.push(`strokeCap = ${ktCap(p.strokeLinecap)}`);
+            if (p.strokeLinejoin !== "miter") pArgs.push(`strokeJoin = ${ktJoin(p.strokeLinejoin)}`);
+            if (p.strokeMiterlimit !== 4) pArgs.push(`strokeMiter = ${ktFloat(p.strokeMiterlimit)}`);
+            if (p.opacity !== 1) pArgs.push(`opacity = ${ktFloat(p.opacity)}`);
+            if (p.fillOpacity !== 1) pArgs.push(`fillOpacity = ${ktFloat(p.fillOpacity)}`);
+            if (p.strokeOpacity !== 1) pArgs.push(`strokeOpacity = ${ktFloat(p.strokeOpacity)}`);
+            const paintKt = `KilnSvgPaint(${pArgs.join(", ")})`;
+            switch (sh.kind) {
+              case "path": return `KilnSvgShape.PathData(${JSON.stringify(sh.d)}, ${paintKt})`;
+              case "circle": return `KilnSvgShape.Circle(${ktFloat(sh.cx)}, ${ktFloat(sh.cy)}, ${ktFloat(sh.r)}, ${paintKt})`;
+              case "ellipse": return `KilnSvgShape.Ellipse(${ktFloat(sh.cx)}, ${ktFloat(sh.cy)}, ${ktFloat(sh.rx)}, ${ktFloat(sh.ry)}, ${paintKt})`;
+              case "rect": return `KilnSvgShape.Rectangle(${ktFloat(sh.x)}, ${ktFloat(sh.y)}, ${ktFloat(sh.width)}, ${ktFloat(sh.height)}, ${ktFloat(sh.rx)}, ${ktFloat(sh.ry)}, ${paintKt})`;
+              case "line": return `KilnSvgShape.Line(${ktFloat(sh.x1)}, ${ktFloat(sh.y1)}, ${ktFloat(sh.x2)}, ${ktFloat(sh.y2)}, ${paintKt})`;
+              case "polyline": return `KilnSvgShape.Polyline(floatArrayOf(${sh.points.map(ktFloat).join(", ")}), false, ${paintKt})`;
+              case "polygon": return `KilnSvgShape.Polyline(floatArrayOf(${sh.points.map(ktFloat).join(", ")}), true, ${paintKt})`;
+            }
+          });
+          const iconExpr = hoist("svg", `KilnSvgIcon(${spec.viewBox.map(ktFloat).join(", ")}, listOf(${shapeExprs.join(", ")}))`);
+          const args = [`icon = ${iconExpr}`, `modifier = ${paddedMod}`];
+          const hasOwnColor = variants.all().some(s => Boolean(s.dyn?.color || s.text.colorKt));
+          if (hasOwnColor) {
+            const colorExpr = arg(s => s.dyn?.color ?? s.text.colorKt ?? "LocalKilnTextStyle.current.color");
+            args.push(`color = { ${colorExpr} }`);
+          }
+          if (titleExprVal) args.push(`contentDescription = ${titleExprVal}`);
+          line(bodyIndent, `KilnSvg(${args.join(", ")})`, node.span);
+        }
       } else if (node.name === "Input") {
         const valExpr = readAttr(node, "value", "null", bodyIndent);
         const phExpr = readAttr(node, "placeholder", "null", bodyIndent);

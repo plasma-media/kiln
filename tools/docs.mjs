@@ -217,8 +217,9 @@ function elementAttributes() {
     const header = new RegExp(`export interface ${name}\\b[^{]*\\{`).exec(jsxApi);
     return members(braces(jsxApi.slice(header.index), "{"));
   };
-  const interfaces = { Common: typed("Common"), img: typed("ImgAttributes"), button: typed("ButtonAttributes"),
-    input: typed("InputAttributes") };
+  const interfaces = { Common: typed("Common"), img: typed("ImgAttributes"),
+    svg: [...typed("SvgAttributes"), ...typed("SvgPresentationAttributes")],
+    button: typed("ButtonAttributes"), input: typed("InputAttributes") };
   const rows = [];
   const add = (tags, names, source) => {
     for (const name of names) {
@@ -235,7 +236,7 @@ function elementAttributes() {
 function tags() {
   const meaning = {
     Box: "block container (flex when `display: flex`; scrolls with `overflow-x/y: auto`)",
-    Text: "text", Image: "image", Button: "button", Input: "text field", Overlay: "modal dialog",
+    Text: "text", Image: "image", Svg: "static vector icon", Button: "button", Input: "text field", Overlay: "modal dialog",
   };
   const byKind = new Map();
   for (const [tag, kind] of Object.entries(htmlTags)) byKind.set(kind, [...byKind.get(kind) ?? [], tag]);

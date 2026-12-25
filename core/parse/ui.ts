@@ -12,6 +12,8 @@ import { isKilnTypeFile } from "./type-files.ts";
 import { isPackageFile } from "./project-files.ts";
 import type { HookProject } from "./hooks.ts";
 import { runSetupOnce } from "./setup-once.ts";
+import { parseSvgElement, type UiSvgColor, type UiSvgPaint, type UiSvgShape, type UiSvgSpec } from "./svg.ts";
+export type { UiSvgColor, UiSvgPaint, UiSvgShape, UiSvgSpec };
 
 export const flowTags = ["Show", "Switch", "Match", "For", "Loading", "Errored"] as const;
 export const reactiveNames = ["createSignal", "createMemo", "untrack", "flush", "createEffect", "onCleanup", "omit", "merge",
@@ -47,6 +49,7 @@ export interface UiInlineStyle {
 }
 export type UiValue = { kind: "value"; expression: LogicExpr } | { kind: "classes"; entries: UiClass[] }
   | { kind: "style"; style: UiInlineStyle }
+  | { kind: "svg"; spec: UiSvgSpec }
   | { kind: "node"; node: UiNode };
 /** Провайдер контекста над узлом: `<Ctx value={…}>`. Раскладки он не создаёт. */
 export interface UiProvided { context: LogicExpr; value: LogicExpr }
@@ -311,12 +314,14 @@ export function lowerUi(
       const own = ast.isIdentifier(opening.tagName) ? htmlTags[opening.tagName.text] : undefined;
       spaces = own === "Text" || own === "Button";
     }
+    const isSvgRoot = !ast.isJsxFragment(node) && ast.isIdentifier((ast.isJsxElement(node) ? node.openingElement : node).tagName) &&
+      (ast.isJsxElement(node) ? node.openingElement : node).tagName.getText(source) === "svg";
     // As JSX reads it: white space is text unless it holds a line break. Beside elements it is not a child:
     // a browser drops it from a flex container.
-    const spaced = spaces && !ast.isJsxSelfClosingElement(node) &&
+    const spaced = !isSvgRoot && spaces && !ast.isJsxSelfClosingElement(node) &&
       node.children.some(child => ast.isJsxExpression(child) && child.expression) &&
       !node.children.some(child => ast.isJsxElement(child) || ast.isJsxSelfClosingElement(child));
-    if (!ast.isJsxSelfClosingElement(node)) for (const child of node.children) {
+    if (!isSvgRoot && !ast.isJsxSelfClosingElement(node)) for (const child of node.children) {
       if (ast.isJsxText(child)) { // Frontend reports authored UI text through KI18N0008.
         if (spaced && /^[ \t]+$/.test(child.text)) children.push({ kind: "value", span: span(child),
           expression: { kind: "stringLiteral", value: child.text, type: { kind: "string" }, span: span(child) } });
@@ -409,6 +414,11 @@ export function lowerUi(
       else if (ast.isJsxExpression(init) && init.expression) props[key] =
         key === "class" && category === "primitive" ? classes(init.expression, lowering) : value(init.expression, lowering, key);
       else if (jsx(init)) props[key] = { kind: "node", node: tree(init, lowering) };
+    }
+    if (intrinsic === "svg") {
+      props.__svg = { kind: "svg", spec: parseSvgElement(node, source, (code, at, msg) => report(code, at, msg)) };
+      // Only keep standard element props on the IR node; SVG presentation/geometry is in `__svg`.
+      for (const svgOnly of tagAttributes.svg ?? []) delete props[svgOnly];
     }
     if (intrinsic) {
       // What the tag itself says, for the emitters.

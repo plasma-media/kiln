@@ -8,6 +8,7 @@ Screens are `.tsx` files. Elements are lowercase HTML tags and are not imported.
 | `div`, `section`, `nav`, `header`, `main` | block container (flex when `display: flex`; scrolls with `overflow-x/y: auto`) |
 | `span`, `p`, `h1`, `h2`, `h3`, `h4`, `h5`, `h6` | text |
 | `img` | image |
+| `svg` | static vector icon |
 | `button` | button |
 | `input` | text field |
 | `dialog` | modal dialog |
@@ -30,6 +31,20 @@ Screens are `.tsx` files. Elements are lowercase HTML tags and are not imported.
 | `<img>` | `alt` | `string` |
 | `<img>` | `onLoad` | `() => void` |
 | `<img>` | `onError` | `() => void` |
+| `<svg>` | `viewBox` * | `string` |
+| `<svg>` | `preserveAspectRatio` | `"xMidYMid meet"` |
+| `<svg>` | `aria-hidden` | `"true" \| boolean` |
+| `<svg>` | `role` | `"img"` |
+| `<svg>` | `fill` | `string` |
+| `<svg>` | `fill-rule` | `"nonzero" \| "evenodd"` |
+| `<svg>` | `stroke` | `string` |
+| `<svg>` | `stroke-width` | `string \| number` |
+| `<svg>` | `stroke-linecap` | `"butt" \| "round" \| "square"` |
+| `<svg>` | `stroke-linejoin` | `"miter" \| "round" \| "bevel"` |
+| `<svg>` | `stroke-miterlimit` | `string \| number` |
+| `<svg>` | `opacity` | `string \| number` |
+| `<svg>` | `fill-opacity` | `string \| number` |
+| `<svg>` | `stroke-opacity` | `string \| number` |
 | `<button>` | `disabled` | `boolean` |
 | `<button>` | `onClick` | `(() => void) \| ((signal: AbortSignal) => Promise<void>)` |
 | `<input>` | `value` * | `string` |

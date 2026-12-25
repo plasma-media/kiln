@@ -20,7 +20,7 @@ export const dom: KilnTarget = {
   platforms: ["web", "tizen", "webos"],
   tvMode: { tizen: true, webos: true },
   capabilities: {
-    Box: "implemented", Text: "implemented", Image: "implemented", Button: "implemented",
+    Box: "implemented", Text: "implemented", Image: "implemented", Svg: "implemented", Button: "implemented",
     Input: "implemented", Scroll: "implemented", Overlay: "implemented",
     Show: "implemented", Switch: "implemented", Match: "implemented", For: "implemented",
     Loading: "implemented", Errored: "implemented",

@@ -5,7 +5,7 @@ export const irVersion = 1;
  * primitives which HTML has no tag for (`primitives`); the emitters see only the kind.
  */
 export const elementKinds = [
-  "Box", "Text", "Image", "Button", "Input", "Scroll", "VirtualList", "Overlay", "FocusGroup",
+  "Box", "Text", "Image", "Svg", "Button", "Input", "Scroll", "VirtualList", "Overlay", "FocusGroup",
 ] as const;
 
 /** Primitives which are imported from `@plasma-media/kiln`: HTML has no tag for them. */
@@ -15,13 +15,21 @@ export const primitives = ["VirtualList", "FocusGroup"] as const;
 export const htmlTags: Readonly<Record<string, typeof elementKinds[number]>> = {
   div: "Box", section: "Box", nav: "Box", header: "Box", main: "Box",
   span: "Text", p: "Text", h1: "Text", h2: "Text", h3: "Text", h4: "Text", h5: "Text", h6: "Text",
-  img: "Image", button: "Button", input: "Input", dialog: "Overlay",
+  img: "Image", svg: "Svg", button: "Button", input: "Input", dialog: "Overlay",
 };
+
+/** Static vector tags allowed inside `<svg>`. */
+export const svgShapeTags = ["g", "path", "circle", "ellipse", "rect", "line", "polyline", "polygon"] as const;
 
 /** Attributes of every tag, then of one tag. `core/api/jsx-runtime.d.ts` types the same lists. */
 export const htmlAttributes = ["id", "class", "style", "aria-label", "ref", "onFocus", "onBlur", "children"] as const;
 export const tagAttributes: Readonly<Record<string, readonly string[]>> = {
   img: ["src", "alt", "onLoad", "onError"],
+  svg: [
+    "viewBox", "preserveAspectRatio", "aria-hidden", "role",
+    "fill", "fill-rule", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit",
+    "opacity", "fill-opacity", "stroke-opacity",
+  ],
   button: ["disabled", "onClick"],
   input: ["value", "placeholder", "disabled", "onInput", "onSubmit"],
 };
