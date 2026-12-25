@@ -1,5 +1,7 @@
 package app.kiln.runtime
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.performTouchInput
@@ -227,7 +229,9 @@ class KilnInputTest {
         val source = MutableInteractionSource()
         var pressed = false
         var hovered = false
+        var shown by mutableStateOf(true)
         compose.setContent {
+            if (!shown) return@setContent
             pressed = source.collectIsPressedAsState().value
             hovered = source.collectIsHoveredAsState().value
             KilnInput(value = "abc", modifier = Modifier.size(200.dp, 40.dp), interactionSource = source)
@@ -241,5 +245,8 @@ class KilnInputTest {
         compose.onNode(hasSetTextAction()).performMouseInput { moveTo(center) }
         compose.waitForIdle()
         assertEquals(true, hovered)
+        // A focused field blinks its caret: a frame left pending stalls the frames of a later test class.
+        shown = false
+        compose.waitForIdle()
     }
 }

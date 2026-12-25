@@ -117,6 +117,8 @@ class CompiledKiln34Test {
                 compare("$name!", golden.getJSONArray("$name!"), failures)
             }
         }
+        screen = {}
+        settle()
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
     }
 

@@ -1,5 +1,9 @@
 package app.kiln.runtime
 
+import org.junit.After
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
@@ -32,6 +36,15 @@ import org.robolectric.annotation.GraphicsMode
 class CaretTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
+    /** A focused field blinks its caret: a frame left pending stalls the frames of a later test class. */
+    private var shown by mutableStateOf(true)
+
+    @After fun leave() {
+        shown = false
+        compose.mainClock.advanceTimeBy(100)
+        compose.waitForIdle()
+    }
+
     private fun settle() {
         repeat(5) {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(32))
@@ -61,7 +74,7 @@ class CaretTest {
     @Test fun theCaretHasTheColourChromiumComputes() {
         val directory = File(requireNotNull(System.getProperty("kiln.layout.fixtures")))
         val fields = JSONObject(File(directory, "kiln34.golden.json").readText()).getJSONArray("Caret.fields")
-        compose.setContent { KilnScreenHost { Screen_Caret() } }
+        compose.setContent { if (shown) KilnScreenHost { Screen_Caret() } }
         settle()
         val expected = StringBuilder()
         val actual = StringBuilder()

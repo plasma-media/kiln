@@ -1,5 +1,6 @@
 package app.kiln.runtime
 
+import org.junit.After
 import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
@@ -48,6 +49,15 @@ class KilnBackKeyTest {
 
     private var system = 0
 
+    /** A focused field blinks its caret: a frame left pending stalls the frames of a later test class. */
+    private var shown by mutableStateOf(true)
+
+    @After fun leave() {
+        shown = false
+        compose.mainClock.advanceTimeBy(100)
+        compose.waitForIdle()
+    }
+
     private fun settle() {
         repeat(5) {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(32))
@@ -61,7 +71,7 @@ class KilnBackKeyTest {
                 override fun handleOnBackPressed() { system++ }
             })
         }
-        compose.setContent { KilnScreenHost { content() } }
+        compose.setContent { if (shown) KilnScreenHost { content() } }
         settle()
     }
 
