@@ -90,6 +90,8 @@ try {
       for (const id of CLICKS[name]) {
         await page.click(`#${id}`);
         await page.waitForTimeout(50);
+        // KILN-39: every step of the dialogs is a layout of its own.
+        if (name === "Dialogs") found[`${name}.${id}`] = await read();
       }
       await page.waitForTimeout(100);
       found[name + "!"] = await read();

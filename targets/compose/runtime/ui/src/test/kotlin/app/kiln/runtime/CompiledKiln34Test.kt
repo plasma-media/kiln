@@ -28,6 +28,7 @@ import kiln.generated.kiln34.m_Rows_2e_tsx.Screen_Rows
 import kiln.generated.kiln34.m_Tabs_2e_tsx.Screen_Tabs
 import kiln.generated.kiln34.m_Caret_2e_tsx.Screen_Caret
 import kiln.generated.kiln34.m_Data_2e_tsx.Screen_Data
+import kiln.generated.kiln34.m_Dialogs_2e_tsx.Screen_Dialogs
 import kiln.generated.kiln34.m_Lists_2e_tsx.Screen_Lists
 import kiln.generated.kiln34.m_Scrolls_2e_tsx.Screen_Scrolls
 import kiln.generated.kiln34.m_Edit_2e_tsx.Screen_Edit
@@ -97,7 +98,7 @@ class CompiledKiln34Test {
             "Filter" to { Screen_Filter() }, "Feed" to { Screen_Feed() }, "Cart" to { Screen_Cart() },
             "Mix" to { Screen_Mix() }, "Shapes" to { Screen_Shapes() },
             "Frame" to { Screen_Frame() }, "Narrow" to { Screen_Narrow() },
-            "Percent" to { Screen_Percent() }, "Focusing" to { Screen_Focusing() }, "Caret" to { Screen_Caret() },
+            "Percent" to { Screen_Percent() }, "Focusing" to { Screen_Focusing() }, "Caret" to { Screen_Caret() }, "Dialogs" to { Screen_Dialogs() },
         )
         compose.setContent { screen() }
         val failures = mutableListOf<String>()
@@ -111,6 +112,7 @@ class CompiledKiln34Test {
                 for (id in ids) {
                     compose.onNodeWithTag(id, useUnmergedTree = true).performClick()
                     settle()
+                    golden.optJSONArray("$name.$id")?.let { compare("$name.$id", it, failures) }
                 }
                 compare("$name!", golden.getJSONArray("$name!"), failures)
             }
@@ -140,6 +142,7 @@ class CompiledKiln34Test {
             "Filter" to listOf("sort", "hide"), "Feed" to listOf("more", "pick"), "Cart" to listOf("tea", "milk", "tea"), "Mix" to listOf("go"), "Shapes" to listOf("go"),
             "Frame" to listOf("commit", "bump", "loop", "later"), "Narrow" to listOf("pick", "wait"),
             "Focusing" to listOf("a", "b", "a", "go"),
+            "Dialogs" to listOf("n1", "n2", "n3", "n4", "n5"),
         )
     }
 }

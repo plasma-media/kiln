@@ -2302,6 +2302,19 @@ export function emitComposeUi(
       }
       const prepared = opts.prepared ?? declareAxes(node, rules, indent);
 
+      // A dialog is `position: absolute; inset: 0`: with no positioned ancestor its block is the screen,
+      // and nothing of the parent's layout places it.
+      const onScreen = isDialog(node) && onScreenBlock;
+      if (onScreen) {
+        const width = next("__kiln_scrW_");
+        const height = next("__kiln_scrH_");
+        line(indent, `KilnScreenLayer { ${width}, ${height} ->`, node.span);
+        indent += "    ";
+        const screen: ParentLayoutContext = { ...defaultRootContext(), kind: "box", basisWExpr: width, basisHExpr: height };
+        parentCtx = { ...screen, dyn: parentCtx.dyn && { axes: parentCtx.dyn.axes, at: () => screen } };
+        opts = { ...opts, isComponentRoot: false };
+      }
+
       let slot: StyleVariants | null = null;
       if (parentCtx.kind === "box" && !opts.isComponentRoot && !parentCtx.injected) {
         const absolute = all.restrict(s => s.position === "absolute" && !s.isHidden);
@@ -2341,6 +2354,10 @@ export function emitComposeUi(
         emitElement(node, prepared, indent, parentCtx, opts);
       }
 
+      if (onScreen) {
+        indent = indent.slice(0, -4);
+        line(indent, "}");
+      }
       if (wrapDynamicScope) line(indent.slice(0, -4), "}");
     }
 
@@ -2366,20 +2383,24 @@ export function emitComposeUi(
       return name;
     }
 
-    /** Elements above this one, in the same component, which are containing blocks for `position: absolute`. */
-    let positionedAbove = 0;
+    /**
+     * Whether the containing block of a `position: absolute` element here is the screen: no positioned
+     * element above it in this component, other than dialogs which fill the screen themselves.
+     */
+    let onScreenBlock = true;
 
     function emitElement(node: Tag, prepared: Prepared, indent: string, parentCtx: Ctx, opts: PrimitiveOpts) {
-      const positioned = prepared.rules.variants(whereOf(styles, node)).all()
-        .some(s => s.position === "relative" || s.position === "absolute");
-      // A dialog is `position: absolute; inset: 0`: with no positioned ancestor its block is the screen.
-      const onScreen = node.name === "Overlay" && Boolean(node.attributes.modal) && positionedAbove === 0;
-      if (onScreen) line(indent, "KilnScreenLayer {", node.span);
-      if (positioned) positionedAbove++;
-      emitBoxed(node, prepared, onScreen ? indent + "    " : indent, parentCtx, opts);
-      if (positioned) positionedAbove--;
-      if (onScreen) line(indent, "}");
+      const styles_ = prepared.rules.variants(whereOf(styles, node)).all();
+      const before = onScreenBlock;
+      if (styles_.some(s => s.position === "relative" || s.position === "absolute")) {
+        onScreenBlock = isDialog(node) && styles_.every(s => s.inset.every(edge => edge !== null && !edge.dp && !edge.percent) &&
+          s.width === null && s.height === null);
+      }
+      emitBoxed(node, prepared, indent, parentCtx, opts);
+      onScreenBlock = before;
     }
+
+    const isDialog = (node: Tag) => node.name === "Overlay" && Boolean(node.attributes.modal);
 
     function emitBoxed(node: Tag, prepared: Prepared, indent: string, parentCtx: Ctx, opts: PrimitiveOpts) {
       const { rules } = prepared;

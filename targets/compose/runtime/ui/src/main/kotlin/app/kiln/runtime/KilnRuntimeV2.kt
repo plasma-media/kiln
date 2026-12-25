@@ -885,8 +885,9 @@ fun KilnFocusGroupHost(
  * no room there.
  */
 @Composable
-fun KilnScreenLayer(content: @Composable BoxScope.() -> Unit) {
+fun KilnScreenLayer(content: @Composable BoxScope.(width: Double, height: Double) -> Unit) {
     val window = LocalWindowInfo.current.containerSize
+    val density = LocalDensity.current.density
     Box(
         modifier = Modifier.layout { measurable, constraints ->
             val placeable = measurable.measure(Constraints.fixed(window.width, window.height))
@@ -895,7 +896,7 @@ fun KilnScreenLayer(content: @Composable BoxScope.() -> Unit) {
                 placeable.place(-at.x.roundToInt(), -at.y.roundToInt())
             }
         },
-        content = content,
+        content = { content((window.width / density).toDouble(), (window.height / density).toDouble()) },
     )
 }
 
