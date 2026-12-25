@@ -358,8 +358,8 @@ export type AssignOp = "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "??=";
 
 /** `once` — значение берётся один раз на экземпляр компонента (см. установку). */
 /**
- * A read which TypeScript narrowed to "not null": `smart` if Kotlin narrows it as well,
- * `assert` if the Kotlin code must say so.
+ * A read which TypeScript narrowed to "not null": `smart` if a typed target narrows it as well,
+ * `assert` if its code must say so.
  */
 export type Present = "smart" | "assert";
 

@@ -1,6 +1,6 @@
 /**
- * TypeScript narrows `a.b.c`, `xs[0]` and a variable to "not null"; Kotlin follows only a part of that.
- * This says for one read what the Kotlin code needs: nothing (`smart`, the smart cast does it), an
+ * TypeScript narrows `a.b.c`, `xs[0]` and a variable to "not null"; a typed target follows only a part
+ * of that. This says for one read what its code needs: nothing (`smart`, the target narrows too), an
  * assertion (`assert`, the value cannot have changed since the check), or no safe form at all
  * (`changed`: between the check and the read the value may have been replaced, and JavaScript would
  * go on with `null` where `!!` throws).
@@ -104,7 +104,7 @@ export function createNarrowing(checker: Checker, source: ast.SourceFile) {
     return undefined;
   }
 
-  /** Whether `condition` being `truth` says that the place `key` is present, in the words Kotlin reads. */
+  /** Whether `condition` being `truth` says that the place `key` is present, in the words a target reads. */
   function proves(condition: ast.Node, truth: boolean, key: string): boolean {
     condition = strip(condition);
     if (ast.isPrefixUnaryExpression(condition) && condition.operator === ast.SyntaxKind.ExclamationToken) {
@@ -269,7 +269,7 @@ export function createNarrowing(checker: Checker, source: ast.SourceFile) {
       // The check is of a kind not followed here.
       return "changed";
     }
-    // Kotlin does not smart cast a property of a module, nor a variable assigned in a loop.
+    // A target does not narrow a property of a module, nor a variable assigned in a loop.
     const looped = written.some(w => {
       for (let current = w.parent; current && current !== home; current = current.parent) if (isLoop(current)) return true;
       return false;
@@ -278,7 +278,7 @@ export function createNarrowing(checker: Checker, source: ast.SourceFile) {
     for (const step of path) {
       const type = declaredType(step);
       if (!type) return "assert";
-      // A variant of a union is reached by a cast, and Kotlin forgets what was checked through it.
+      // A variant of a union is reached by a cast, and a target forgets what was checked through it.
       if (step !== node && checker.getNonNullableType(type).isUnionType()) return "assert";
       if (!mayBeAbsent(type) || mayBeAbsent(checker.getTypeAtLocation(step))) continue;
       const own = keyOf(step)!;

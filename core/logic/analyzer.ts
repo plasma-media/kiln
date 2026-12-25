@@ -3398,7 +3398,7 @@ function analyzeSingleModule(
 
   let presenceOf: ReturnType<typeof createNarrowing> | undefined;
 
-  /** A read which TypeScript narrowed to "not null": say what Kotlin needs there, or refuse it. */
+  /** A read which TypeScript narrowed to "not null": say what a target needs there, or refuse it. */
   function markNarrowed(expr: ast.Expression, lowered: LogicExpr): void {
     // A field of the component's props is read through a getter, a call.
     const getter = lowered.kind === "call" && !lowered.builtin && ast.isPropertyAccessExpression(expr);
