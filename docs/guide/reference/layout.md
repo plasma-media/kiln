@@ -86,7 +86,7 @@ The page of Kiln is as large as the window: the web styles give `html` and `body
 
 The root of a screen is a block in that page, as in a browser: percentages of its width, height, `min-*`, `max-*` and `padding` work, `max-width` narrows it, `margin: 0 auto` centres it, and `position: absolute` places it against the window. This holds through wrapper components, a `Show` or fragment at the root, and a screen which another component also renders.
 
-What is passed as `children` takes its percentages from the element around `{props.children}`. `position: absolute` on it is a build error (`KCSS0027`): pass an element with `position: relative` which holds it.
+What is passed as `children` takes its percentages from the element around `{props.children}`. `position: absolute` on it is a build error (`KCSS0027`): pass an element with `position: relative` which holds it. So is a percentage size on it when that element changes its `flex-direction` under `@media` or a class: pass an element which holds it.
 
 ## Responsive
 

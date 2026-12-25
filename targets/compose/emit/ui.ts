@@ -1875,7 +1875,7 @@ export function emitComposeUi(
         return;
       }
       if (node.kind === "slot") {
-        const basisW = parentCtx.dyn ? null : parentCtx.basisWExpr;
+        const basisW = parentCtx.basisWExpr;
         if (basisW !== null && slotsWithBasis(modules, css).has(`${module.file}::${emitting.name}`)) {
           line(indent, `CompositionLocalProvider(LocalKilnContaining provides KilnContaining(${knownDp(basisW)}, ${
             knownDp(parentCtx.basisHExpr)})) { ${ktIdent(node.name)}() }`, node.span);
@@ -1939,7 +1939,7 @@ export function emitComposeUi(
       const slot = targetComp?.props.find(p => p.name === "children");
       const meta = node.componentFile ? compMeta.get(`${node.componentFile}::${node.name}`) : undefined;
       const padded = targetMod && targetComp && rootPadsByPercent(moduleStyles(targetMod, css), targetComp) &&
-        !parentCtx.dyn && parentCtx.basisWExpr !== null;
+        parentCtx.basisWExpr !== null;
       const invoke = (pad: string, args: string[]) => {
         if (!padded) return emitComponentInvoke(node, targetComp, pkg, slot, pad, args);
         line(pad, `CompositionLocalProvider(LocalKilnContaining provides KilnContaining(${knownDp(parentCtx.basisWExpr)}, Double.NaN)) {`);

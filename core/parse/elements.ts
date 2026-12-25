@@ -374,6 +374,8 @@ export function resolveElements(views: UiModule[], css: CssIr, report: ElementRe
     anchor?: { frame: number; element: Tag };
     /** What is here was given as `children`: the element around it is of another component. */
     passed?: boolean;
+    /** The element around this changes its `flex-direction` between states of its style. */
+    turns?: boolean;
     /** An element which cuts what it holds. */
     clip?: boolean;
     parent?: Tag;
@@ -399,6 +401,7 @@ export function resolveElements(views: UiModule[], css: CssIr, report: ElementRe
     return {
       anchor: positioned ? screen ? undefined : { frame, element: own.node } : above.anchor,
       parent: own.node,
+      turns: new Set(worlds.map(declarations => /^column/.test(declarations["flex-direction"]?.css ?? ""))).size > 1,
       // Inside a dialog only what is between it and the next one matters: it is a layer of its own.
       clip: dialog ? clip : above.clip || clip,
     };
@@ -425,7 +428,7 @@ export function resolveElements(views: UiModule[], css: CssIr, report: ElementRe
         }
       } else if (node.category === "flow") node.children.forEach(child => next(child));
       else {
-        const place = `${above.passed}:${slot?.id ?? 0}:${flexItem}:${above.anchor?.frame}:${above.anchor?.element.span.start}:${above.parent?.span.start}:${above.clip}`;
+        const place = `${above.passed}:${above.turns}:${slot?.id ?? 0}:${flexItem}:${above.anchor?.frame}:${above.anchor?.element.span.start}:${above.parent?.span.start}:${above.clip}`;
         const places = visited.get(node) ?? new Set<string>();
         if (places.has(place)) return;
         visited.set(node, places.add(place));
@@ -435,6 +438,12 @@ export function resolveElements(views: UiModule[], css: CssIr, report: ElementRe
           fail("KCSS0027", "`position: absolute` on what is passed as `children` is placed by the element around " +
             "`{props.children}` in a browser, on Android it is not: put it in an element with `position: relative` " +
             "and pass that one", node.span.file, node);
+        }
+        if (above.passed && above.turns && own.styles?.worlds.some(({ declarations }) =>
+            ["width", "height", "min-width", "min-height", "max-width", "max-height", "flex-basis"]
+              .some(property => declarations[property]?.css.includes("%")))) {
+          fail("KCSS0027", "a percentage size on what is passed as `children` is lost on Android when the element " +
+            "around `{props.children}` changes its `flex-direction`: pass an element which holds it", node.span.file, node);
         }
         const within = under(own, above, slot?.id ?? 0);
         layout(own, flexItem, slot);
