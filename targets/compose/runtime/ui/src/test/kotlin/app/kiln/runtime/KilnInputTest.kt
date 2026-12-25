@@ -1,6 +1,16 @@
 package app.kiln.runtime
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.hasSetTextAction
@@ -212,5 +222,31 @@ class KilnInputTest {
         compose.waitForIdle()
         assertEquals("other", currentInputText())
         assertEquals(emptyList<String>(), received)
+    }
+
+    /** KILN-39: what `:active` and `:hover` of an `<input>` read, under a finger and a mouse. */
+    @Test fun aFieldReportsPressAndHover() {
+        val source = MutableInteractionSource()
+        var pressed = false
+        var hovered = false
+        var shown by mutableStateOf(true)
+        compose.setContent {
+            if (!shown) return@setContent
+            pressed = source.collectIsPressedAsState().value
+            hovered = source.collectIsHoveredAsState().value
+            KilnInput(value = "abc", modifier = Modifier.size(200.dp, 40.dp), interactionSource = source)
+        }
+        compose.waitForIdle()
+        compose.onNode(hasSetTextAction()).performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(200)
+        compose.waitForIdle()
+        assertEquals(true, pressed)
+        compose.onNode(hasSetTextAction()).performTouchInput { up() }
+        compose.onNode(hasSetTextAction()).performMouseInput { moveTo(center) }
+        compose.waitForIdle()
+        assertEquals(true, hovered)
+        // A focused field blinks its caret: a frame left pending stalls the frames of a later test class.
+        shown = false
+        compose.waitForIdle()
     }
 }

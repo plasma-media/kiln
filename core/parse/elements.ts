@@ -358,37 +358,73 @@ export function resolveElements(views: UiModule[], css: CssIr, report: ElementRe
     }
   }
 
+  /** What a `<dialog>` is inside of, through components: it decides where Android can put it. */
+  interface Above {
+    /** The nearest positioned element, unless it is a dialog which fills the screen. */
+    anchor?: { frame: number; element: Tag };
+    /** An element which cuts what it holds. */
+    clip?: boolean;
+    parent?: Tag;
+  }
+  function under(own: Info, above: Above, frame: number): Above {
+    const worlds = own.styles?.worlds.map(world => world.declarations) ?? [];
+    const dialog = own.node.name === "Overlay" && Boolean(own.node.attributes.modal);
+    if (dialog && !above.anchor && above.clip) {
+      fail("KCSS0027", "<dialog> inside a scrolling or clipping element is cut by it on Android, and not in a browser: " +
+        "write the <dialog> outside that element", own.node.span.file, own.node);
+    } else if (dialog && above.anchor && (above.anchor.frame !== frame || above.anchor.element !== above.parent)) {
+      fail("KCSS0027", "<dialog> inside a positioned element is placed by it in a browser, on Android only as its own " +
+        "child in the same component: write the <dialog> directly inside that element, or outside it",
+        own.node.span.file, own.node);
+    }
+    const positioned = worlds.some(declarations => /^(relative|absolute)$/.test(declarations.position?.css ?? ""));
+    const screen = dialog && worlds.every(declarations =>
+      ["top", "right", "bottom", "left"].every(side => /^0(px)?$/.test(declarations[side]?.css ?? "")) &&
+      !declarations.width && !declarations.height);
+    const clip = own.node.name === "VirtualList" || worlds.some(declarations =>
+      ["x", "y"].some(axis => /^(auto|hidden|scroll)$/.test(declarations[`overflow-${axis}`]?.css ?? "")) ||
+      declarations.overflow?.css === "hidden");
+    return {
+      anchor: positioned ? screen ? undefined : { frame, element: own.node } : above.anchor,
+      parent: own.node,
+      // Inside a dialog only what is between it and the next one matters: it is a layer of its own.
+      clip: dialog ? clip : above.clip || clip,
+    };
+  }
+
   /** The layout of every element in every place: a component is read with the children of each call. */
   const visited = new Map<Tag, Set<string>>();
   const walked = new Set<string>();
-  function walk(node: UiNode, view: UiModule, flexItem: boolean, slot: Slot | undefined, stack: ReadonlySet<string>) {
-    const next = (child: UiNode, flex = flexItem) => walk(child, view, flex, slot, stack);
+  function walk(node: UiNode, view: UiModule, flexItem: boolean, slot: Slot | undefined, stack: ReadonlySet<string>,
+    above: Above = {}) {
+    const next = (child: UiNode, flex = flexItem, within = above) => walk(child, view, flex, slot, stack, within);
     if (node.kind === "fragment") node.children.forEach(child => next(child));
     else if (node.kind === "conditional") [node.yes, node.no].forEach(child => next(child));
     else if (node.kind === "callback") next(node.body);
     else if (node.kind === "slot") {
-      if (slot) for (const child of slot.nodes) walk(child, slot.view, flexItem, slot.outer, stack);
+      if (slot) for (const child of slot.nodes) walk(child, slot.view, flexItem, slot.outer, stack, above);
     } else if (node.kind === "tag") {
       if (node.category === "component") {
         const key = `${node.componentFile}::${node.name}`;
         const found = components.get(key);
         if (found && !stack.has(key)) {
           walked.add(key);
-          walk(found.body, found.view, flexItem, slotOf(node, view, slot), new Set([...stack, key]));
+          walk(found.body, found.view, flexItem, slotOf(node, view, slot), new Set([...stack, key]), above);
         }
       } else if (node.category === "flow") node.children.forEach(child => next(child));
       else {
-        const place = `${slot?.id ?? 0}:${flexItem}`;
+        const place = `${slot?.id ?? 0}:${flexItem}:${above.anchor?.frame}:${above.anchor?.element.span.start}:${above.parent?.span.start}:${above.clip}`;
         const places = visited.get(node) ?? new Set<string>();
         if (places.has(place)) return;
         visited.set(node, places.add(place));
         const own = info(node, view);
+        const within = under(own, above, slot?.id ?? 0);
         layout(own, flexItem, slot);
         const flex = node.name === "FocusGroup" || node.name === "VirtualList" ||
           Boolean(own.styles?.worlds.every(({ declarations }) => /flex$/.test(displayOf(declarations) ?? "")));
-        node.children.forEach(child => next(child, flex));
+        node.children.forEach(child => next(child, flex, within));
       }
-      for (const value of Object.values(node.attributes)) if (value.kind === "node") walk(value.node, view, false, slot, stack);
+      for (const value of Object.values(node.attributes)) if (value.kind === "node") walk(value.node, view, false, slot, stack, above);
     }
   }
 

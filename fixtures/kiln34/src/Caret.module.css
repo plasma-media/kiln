@@ -1,0 +1,13 @@
+.col { display: flex; flex-direction: column; width: 100%; background-color: #000000; }
+.in { width: 100px; height: 24px; color: #ffffff; background-color: #000000; border: 0; }
+.red { caret-color: #ff0000; }
+.token { caret-color: rgb(0, 255, 255); }
+.clear { caret-color: transparent; }
+.group { display: flex; flex-direction: column; caret-color: #00ff00; }
+.current { caret-color: currentColor; }
+.auto { caret-color: auto; }
+.state:focus { color: #ffff00; }
+.moving { transition: color 10ms; }
+.moving:focus { color: #ff00ff; }
+.typed:focus { caret-color: #0000ff; }
+.tag { display: flex; height: 16px; font-size: 14px; line-height: 16px; color: #ffffff; }

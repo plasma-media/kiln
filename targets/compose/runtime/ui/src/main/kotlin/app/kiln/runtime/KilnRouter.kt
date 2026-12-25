@@ -1,7 +1,6 @@
 package app.kiln.runtime
 
 import android.os.Bundle
-import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -453,7 +452,8 @@ fun KilnNavDisplay(router: KilnRouter, content: @Composable (RouteEntry) -> Unit
     val stack = router.backStack
     val registry = LocalKilnVirtualListRegistry.current ?: remember { KilnVirtualListRegistry() }
     val focusHost = LocalKilnUiFocus.current
-    BackHandler(enabled = stack.size == 1) { router.back() }
+    // Not `BackHandler`: what the router and `onExit` do not take is the system's.
+    KilnBackOrNext(enabled = stack.size == 1) { router.back() }
     androidx.compose.runtime.CompositionLocalProvider(
         LocalKilnRouter provides router,
         LocalKilnVirtualListRegistry provides registry,

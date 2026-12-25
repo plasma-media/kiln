@@ -21,7 +21,7 @@ export const uiHookNames = [
   "useNavigate", "useGoBack", "useBackHandler", "useRouteParams", "useRouteContext", "logFrame", "useQueryClient",
   "usePlatform", "useTvMode", "useWindowClass", "setTvMode",
 ];
-const primitiveAttrs = ["id", "class", "aria-label", "ref", "onFocus", "onBlur", "children"];
+const primitiveAttrs = ["id", "class", "aria-label", "ref", "children"];
 const attributes: Record<string, readonly string[]> = {
   VirtualList: ["items", "keyed", "contentType", "direction", "itemSize", "estimatedItemSize", "overscan", "prefetch", "anchorKey", "onAnchorChange", "onReachEnd", "onVisibleKeys", "fallback"],
   FocusGroup: ["kind", "targets", "left", "right", "up", "down", "entry", "initialFocus", "listId", "outerListId", "outerKey"],

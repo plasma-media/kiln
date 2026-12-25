@@ -20,6 +20,8 @@ const side: Proof = ["scroll pair", "conformance/scripts/scroll-screens.mjs", "s
   "through the shorthand which expands to it"];
 const proofs: Record<string, Proof> = {
   "animation-delay: 100ms": fixture("rail-keyframes-backwards"),
+  "caret-color: #ff0000": ["behaviour", "targets/compose/runtime/ui/src/test/kotlin/app/kiln/runtime/CaretTest.kt",
+    "theCaretHasTheColourChromiumComputes"],
   "animation-duration: 100ms": fixture("hero-keyframes"),
   "animation-direction: reverse": fixture("keyframes-reverse"),
   "animation-direction: alternate": fixture("poster-keyframes-alternate"),

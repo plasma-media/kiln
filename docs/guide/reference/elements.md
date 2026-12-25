@@ -22,8 +22,6 @@ Screens are `.tsx` files. Elements are lowercase HTML tags and are not imported.
 | every tag | `class` | `Class` |
 | every tag | `aria-label` | `string` |
 | every tag | `ref` | `(element: ElementRef) => void` |
-| every tag | `onFocus` | `() => void` |
-| every tag | `onBlur` | `() => void` |
 | every tag | `children` | `Children` |
 | `<img>` | `src` * | `string` |
 | `<img>` | `alt` | `string` |
@@ -31,11 +29,15 @@ Screens are `.tsx` files. Elements are lowercase HTML tags and are not imported.
 | `<img>` | `onError` | `() => void` |
 | `<button>` | `disabled` | `boolean` |
 | `<button>` | `onClick` | `(() => void) \| ((signal: AbortSignal) => Promise<void>)` |
+| `<button>` | `onFocus` | `() => void` |
+| `<button>` | `onBlur` | `() => void` |
 | `<input>` | `value` * | `string` |
 | `<input>` | `placeholder` | `string` |
 | `<input>` | `disabled` | `boolean` |
 | `<input>` | `onInput` | `(value: string) => void` |
 | `<input>` | `onSubmit` | `(value: string) => void` |
+| `<input>` | `onFocus` | `() => void` |
+| `<input>` | `onBlur` | `() => void` |
 <!-- /gen -->
 
 `*` = required.
@@ -71,7 +73,7 @@ export function Example(props: { poster: string }) {
 - `p` and `h1`…`h6` have no browser margins or font size; CSS sets them.
 - `button` is a flex container: children in a row, stretched, packed at the start. Center with `justify-content` and `align-items`. A long label wraps; keep one line with `white-space: nowrap`.
 - `input` is controlled: it shows `value`; `onInput` gets the new string.
-- `dialog` is visible while it is rendered. Control it with `Show`. Focus stays inside; Back closes by your handler. No `showModal()`.
+- `dialog` is visible while it is rendered. Control it with `Show`. Focus stays inside; Back closes by your handler. No `showModal()`. With no positioned ancestor its box is the screen. On Android a dialog inside a scrolling or clipping element, or deeper than a direct child of a positioned element, is error `KCSS0027`.
 - On Android `img` loads network URLs with Coil. A host may map other `src` strings (icons) to drawables through `LocalKilnImage`.
 - **No literal text in markup**, even in a project without translations (`KI18N0008`): text children, `aria-label`, `alt`, `placeholder`, and strings in `{a ? "x" : "y"}`, `{"a" + b}`, `` {`n: ${x}`} ``. Use data or `t("key")` ([translations](routes.md#translations)). `alt=""` is allowed.
 

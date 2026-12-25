@@ -1,0 +1,22 @@
+.cols { display: flex; align-items: flex-start; }
+.side { display: flex; flex-direction: column; width: 440px; margin-right: 20px; }
+.row { display: flex; align-items: center; padding: 4px; }
+.wrap { display: flex; flex-wrap: wrap; }
+.grow { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.plain { display: flex; flex-direction: column; }
+.full { display: flex; justify-content: flex-end; width: 100%; }
+.half { display: flex; justify-content: flex-end; width: 50%; }
+.calc { display: flex; justify-content: flex-end; width: calc(50% - 8px); }
+.limits { display: flex; justify-content: flex-end; min-width: 25%; max-width: 75%; }
+.space { display: flex; justify-content: flex-end; padding: 0 0 0 10%; }
+.line { display: flex; height: 16px; font-size: 14px; line-height: 16px; }
+.tall { display: flex; flex-direction: column; height: 100px; }
+.halfHigh { display: flex; flex-direction: column; justify-content: flex-end; height: 50%; }
+.scroll { display: flex; flex-direction: column; flex: 1; min-width: 0; height: 40px; overflow-y: auto; }
+.anchor { position: relative; display: flex; flex-direction: column; flex: 1; height: 48px; }
+.pin { position: absolute; display: flex; left: 25%; top: 50%; height: 16px; font-size: 14px; line-height: 16px; }
+.img { width: 50%; height: 8px; }
+.field { width: 50%; height: 24px; }
+.padded { position: relative; display: flex; flex-direction: column; flex: 1; padding: 8px; }
+.list { flex: 1; min-width: 0; height: 16px; }
+.corner { position: absolute; display: flex; left: 8px; top: 24px; height: 16px; font-size: 14px; line-height: 16px; }

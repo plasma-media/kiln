@@ -93,6 +93,7 @@ Kiln accepts this list; anything else is `KCSS0001`, another value `KCSS0002`. A
 
 ### Text
 
+- `caret-color`: `auto | <color>`
 - `color`: `<color>`
 - `font`: `[normal | italic] [normal | bold | <font-weight-number>] <nonnegative-text-length> [/ normal | / <nonnegative-text-length> | / <nonnegative-number>] <font-family-list>`
 - `font-family`: `<font-family-list>`

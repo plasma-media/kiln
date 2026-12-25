@@ -114,3 +114,22 @@ private data class KilnListBounds(val width: Boolean, val min: Dp, val max: Dp) 
     override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurable: IntrinsicMeasurable, width: Int) =
         if (this@KilnListBounds.width) measurable.maxIntrinsicHeight(asked(width)) else bounded(measurable.maxIntrinsicHeight(width))
 }
+
+/**
+ * Before a `BoxWithConstraints`, which a percentage of an unknown size needs and which, like a lazy
+ * list, throws on an intrinsic question: it answers [KILN_UNKNOWN_SIZE], so `KilnFlex` measures it.
+ * As in CSS, such a percentage behaves as `auto` until the containing block has its size.
+ */
+fun Modifier.kilnSubcomposed(): Modifier = then(KilnSubcomposed)
+
+private object KilnSubcomposed : LayoutModifier {
+    override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
+        val placeable = measurable.measure(constraints)
+        return layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }
+
+    override fun IntrinsicMeasureScope.minIntrinsicWidth(measurable: IntrinsicMeasurable, height: Int) = KILN_UNKNOWN_SIZE
+    override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurable: IntrinsicMeasurable, height: Int) = KILN_UNKNOWN_SIZE
+    override fun IntrinsicMeasureScope.minIntrinsicHeight(measurable: IntrinsicMeasurable, width: Int) = KILN_UNKNOWN_SIZE
+    override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurable: IntrinsicMeasurable, width: Int) = KILN_UNKNOWN_SIZE
+}

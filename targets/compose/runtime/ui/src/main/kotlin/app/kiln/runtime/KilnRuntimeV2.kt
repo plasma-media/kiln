@@ -87,6 +87,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.takeOrElse
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
@@ -162,6 +164,8 @@ data class KilnInheritedTextStyle(
     /** `overflow-wrap: anywhere` and `word-break: break-all`: a word may be broken. */
     val anywhere: Boolean = false,
     val breakAll: Boolean = false,
+    /** `caret-color`; unspecified is `auto`, the text colour of the field itself. */
+    val caretColor: Color = Color.Unspecified,
 )
 
 val LocalKilnTextStyle = compositionLocalOf { KilnInheritedTextStyle() }
@@ -190,11 +194,13 @@ fun kilnInherit(
     hidden: Boolean? = null,
     anywhere: Boolean? = null,
     breakAll: Boolean? = null,
+    caretColor: Color? = null,
 ): KilnInheritedTextStyle {
     val parent = LocalKilnTextStyle.current
     val size = fontSizeSp ?: fontSizeEm?.let { it * parent.fontSizeSp } ?: parent.fontSizeSp
     val ownLine = lineHeightSp != null || lineHeightFactor != null || lineHeightEm != null || lineHeightNormal == true
     return parent.copy(
+        caretColor = caretColor ?: parent.caretColor,
         color = color ?: parent.color,
         fontSizeSp = size,
         fontWeight = fontWeight ?: parent.fontWeight,
@@ -385,12 +391,26 @@ fun KilnInput(
     interactionSource: MutableInteractionSource? = null,
     onFocusChange: ((Boolean) -> Unit)? = null,
     textStyle: TextStyle = TextStyle.Default,
+    onFocus: (() -> Unit)? = null,
+    onBlur: (() -> Unit)? = null,
+    ref: ((KilnElementRef) -> Unit)? = null,
+    caretColor: Color? = null,
 ) {
     val leaving = LocalKilnLeaving.current
     val interactive = !leaving && !disabled && !LocalKilnTextStyle.current.hidden
     val latestOnFocusChange by rememberUpdatedState(onFocusChange)
     var mod = if (id != null) modifier.testTag(id) else modifier
-    if (onFocusChange != null) mod = mod.onFocusChanged { latestOnFocusChange?.invoke(it.hasFocus) }
+    val latestOnFocus by rememberUpdatedState(onFocus)
+    val latestOnBlur by rememberUpdatedState(onBlur)
+    val wasFocused = remember { BooleanArray(1) }
+    // Only a change is an event: a field which never had focus is not blurred.
+    mod = mod.onFocusChanged { state ->
+        if (state.hasFocus == wasFocused[0]) return@onFocusChanged
+        wasFocused[0] = state.hasFocus
+        latestOnFocusChange?.invoke(state.hasFocus)
+        if (state.hasFocus) latestOnFocus?.invoke() else latestOnBlur?.invoke()
+    }
+    mod = mod.kilnRef(ref)
     if (interactionSource != null && interactive) mod = mod.hoverable(interactionSource)
     val focusHost = LocalKilnUiFocus.current
     val target = if (!leaving && id != null) focusHost?.targets?.get(id) else null
@@ -458,6 +478,8 @@ fun KilnInput(
         state = textFieldState,
         modifier = mod,
         textStyle = textStyle,
+        cursorBrush = SolidColor((caretColor ?: LocalKilnTextStyle.current.caretColor)
+            .takeOrElse { textStyle.color.takeOrElse { Color.Black } }),
         interactionSource = interactionSource,
         enabled = interactive,
         lineLimits = TextFieldLineLimits.SingleLine,
@@ -726,18 +748,26 @@ fun KilnScope(content: @Composable () -> Unit) {
 
 /** The handlers of a screen without a router, where a Back press and a Back gesture both arrive. */
 @Composable
-private fun KilnScreenBack(host: KilnUiFocus) {
+private fun KilnScreenBack(host: KilnUiFocus) = KilnBackOrNext(true, host::handleBack)
+
+/** Takes a Back press while [enabled]; one which [handle] does not take goes on. */
+@Composable
+internal fun KilnBackOrNext(enabled: Boolean, handle: () -> Boolean) {
     val dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher ?: return
-    DisposableEffect(dispatcher, host) {
-        val callback = object : OnBackPressedCallback(true) {
+    val latest by rememberUpdatedState(handle)
+    val callback = remember(dispatcher) {
+        object : OnBackPressedCallback(enabled) {
             override fun handleOnBackPressed() {
-                if (host.handleBack()) return
+                if (latest()) return
                 // Nobody took it: the next in line, up to the system, does.
                 isEnabled = false
                 dispatcher.onBackPressed()
                 isEnabled = true
             }
         }
+    }
+    SideEffect { callback.isEnabled = enabled }
+    DisposableEffect(dispatcher, callback) {
         dispatcher.addCallback(callback)
         onDispose { callback.remove() }
     }
@@ -863,8 +893,9 @@ fun KilnFocusGroupHost(
  * no room there.
  */
 @Composable
-fun KilnScreenLayer(content: @Composable BoxScope.() -> Unit) {
+fun KilnScreenLayer(content: @Composable BoxScope.(width: Double, height: Double) -> Unit) {
     val window = LocalWindowInfo.current.containerSize
+    val density = LocalDensity.current.density
     Box(
         modifier = Modifier.layout { measurable, constraints ->
             val placeable = measurable.measure(Constraints.fixed(window.width, window.height))
@@ -873,7 +904,7 @@ fun KilnScreenLayer(content: @Composable BoxScope.() -> Unit) {
                 placeable.place(-at.x.roundToInt(), -at.y.roundToInt())
             }
         },
-        content = content,
+        content = { content((window.width / density).toDouble(), (window.height / density).toDouble()) },
     )
 }
 
@@ -889,6 +920,20 @@ fun KilnModalOverlayEffect(id: String?, modal: Boolean) {
             focusHost.controller.back()
         }
     }
+}
+
+/**
+ * `ref` of an element: `focus()` moves focus where the element takes it, and does nothing elsewhere,
+ * as `focus()` of the DOM does.
+ */
+@Composable
+fun Modifier.kilnRef(ref: ((KilnElementRef) -> Unit)?): Modifier {
+    val requester = remember { FocusRequester() }
+    val handle = remember(requester) { KilnElementRef(requester) }
+    if (ref != null && !LocalKilnLeaving.current) {
+        DisposableEffect(handle) { ref(handle); onDispose {} }
+    }
+    return if (ref != null) focusRequester(requester) else this
 }
 
 /**
