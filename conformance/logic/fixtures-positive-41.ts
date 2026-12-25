@@ -133,4 +133,41 @@ export function run(): string {
 }`,
     expected: "3|-1|5|ok|-",
   },
+  {
+    id: "41_r2_destr_assign",
+    source: `
+interface Obj { x: number; y?: number; label: string }
+function swap(a: number, b: number): number {
+  [a, b] = [b, a];
+  return a - b;
+}
+function arrayTupleObj(obj: Obj): string {
+  let a = 0;
+  let b = 0;
+  let rest: number[] = [];
+  const src: number[] = [10];
+  [a, b = 99] = src;
+  const firstSum = a + b;
+  [a, ...rest] = [1, 2, 3];
+  const pair: [string, number] = ["ok", 7];
+  let s = "";
+  let n = 0;
+  [s, n] = pair;
+  const xs: number[] = [4, 5];
+  [xs[0], xs[1]] = [xs[1], xs[0]];
+  const d: Record<string, number> = { p: 1, q: 2 };
+  [d["p"], d["q"]] = [d["q"], d["p"]];
+  let x = 0;
+  let y = 0;
+  let label = "";
+  ({ x, y = 5, label } = obj);
+  let renamed = 0;
+  ({ x: renamed } = obj);
+  return s + ":" + String(firstSum) + ":" + String(a + n + rest.length + xs[0] + d["p"]) + ":" + label + String(x + y + renamed);
+}
+export function run(): string {
+  return String(swap(1, 2)) + "|" + arrayTupleObj({ x: 3, label: "hi" });
+}`,
+    expected: "1|ok:109:17:hi11",
+  },
 ];

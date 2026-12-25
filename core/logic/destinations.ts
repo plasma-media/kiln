@@ -367,8 +367,11 @@ function collect(program: Program, checker: Checker): Destinations {
 
   function walk(node: ast.Node): void {
     if (ast.isTypeNode(node)) return;
-    // `const { n } = row`: the pattern only reads, the type TypeScript infers from it is not a target.
-    const pattern = node.parent && ast.isVariableDeclaration(node.parent) && !node.parent.type && !ast.isIdentifier(node.parent.name);
+    // `const { n } = row` and `({ n } = row)`: the pattern only reads, the type TypeScript infers from it is not a target.
+    const destrAssignRhs = node.parent && ast.isBinaryExpression(node.parent) &&
+      node.parent.operatorToken.kind === ast.SyntaxKind.EqualsToken && node.parent.right === node &&
+      (ast.isObjectLiteralExpression(node.parent.left) || ast.isArrayLiteralExpression(node.parent.left));
+    const pattern = destrAssignRhs || (node.parent && ast.isVariableDeclaration(node.parent) && !node.parent.type && !ast.isIdentifier(node.parent.name));
     if (node.parent && !pattern && handsOver(node)) {
       const contextual = checker.getContextualType(node);
       const expected = contextual && valueExpected(checker, contextual, node);

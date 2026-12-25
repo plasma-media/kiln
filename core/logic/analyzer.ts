@@ -1171,8 +1171,27 @@ function analyzeSingleModule(
     if (ast.isPrefixUnaryExpression(parent) || ast.isPostfixUnaryExpression(parent)) {
       return parent.operator === ast.SyntaxKind.PlusPlusToken || parent.operator === ast.SyntaxKind.MinusMinusToken;
     }
-    return ast.isBinaryExpression(parent) && parent.left === node &&
-      parent.operatorToken.kind >= ast.SyntaxKind.FirstAssignment && parent.operatorToken.kind <= ast.SyntaxKind.LastAssignment;
+    if (ast.isBinaryExpression(parent) && parent.left === node &&
+        parent.operatorToken.kind >= ast.SyntaxKind.FirstAssignment && parent.operatorToken.kind <= ast.SyntaxKind.LastAssignment) {
+      return true;
+    }
+    // Identifier inside a destructuring assignment LHS: `[a, b] = ...`, `({ x: a, b = 1 } = ...)`.
+    let cur: ast.Node = node;
+    while (cur.parent) {
+      const p = cur.parent;
+      if (ast.isBinaryExpression(p) && p.operatorToken.kind === ast.SyntaxKind.EqualsToken && p.left === cur) {
+        return ast.isArrayLiteralExpression(cur) || ast.isObjectLiteralExpression(cur);
+      }
+      if (ast.isArrayLiteralExpression(p) || ast.isObjectLiteralExpression(p) || ast.isParenthesizedExpression(p) ||
+          ast.isSpreadElement(p) || ast.isSpreadAssignment(p) ||
+          (ast.isPropertyAssignment(p) && p.initializer === cur) ||
+          (ast.isShorthandPropertyAssignment(p) && p.name === cur)) {
+        cur = p;
+        continue;
+      }
+      return false;
+    }
+    return false;
   }
 
   /** Позиция, где отсутствие значения допустимо и на обеих целях значит одно и то же. */
@@ -2498,6 +2517,169 @@ function analyzeSingleModule(
     }
   }
 
+  function lowerDestructuringAssignStmt(
+    pattern: ast.ArrayLiteralExpression | ast.ObjectLiteralExpression,
+    right: ast.Expression,
+    originStmt: ast.Statement,
+  ): LogicStmt {
+    // JS evaluation order: evaluate the entire RHS first into a temp before any writes.
+    const rhs = lowerExpr(right);
+    const tmpName = freshTemp("da");
+    const tmpSym = declareSymbol(tmpName, "const", false, rhs.type, originStmt);
+    const out: LogicStmt[] = [{
+      kind: "varDecl",
+      name: tmpName,
+      symbolId: tmpSym,
+      mutable: false,
+      type: rhs.type,
+      init: rhs,
+      span: spanOf(right),
+    }];
+    const baseExpr: LogicExpr = { kind: "ident", name: tmpName, symbolId: tmpSym, type: rhs.type, span: spanOf(right) };
+    lowerAssignPattern(pattern, baseExpr, out);
+    return { kind: "block", scopeId: currentScopeId, statements: out, transparent: true, span: spanOf(originStmt) };
+  }
+
+  function lowerAssignPattern(pat: ast.Expression, srcExpr: LogicExpr, out: LogicStmt[]): void {
+    while (ast.isParenthesizedExpression(pat)) pat = pat.expression;
+    if (ast.isBinaryExpression(pat) && pat.operatorToken.kind === ast.SyntaxKind.EqualsToken) {
+      const defExpr = lowerExpr(pat.right);
+      const resolvedType = resolveType(checker.getTypeAtLocation(pat.left), pat.left);
+      const valWithDef: LogicExpr = { kind: "nullish", left: srcExpr, right: defExpr, type: resolvedType, span: spanOf(pat) };
+      lowerAssignPattern(pat.left, valWithDef, out);
+      return;
+    }
+
+    if (ast.isArrayLiteralExpression(pat)) {
+      let baseExpr: LogicExpr = srcExpr;
+      if (srcExpr.kind !== "ident") {
+        const tmpName = freshTemp("da");
+        const tmpSym = declareSymbol(tmpName, "const", false, srcExpr.type, pat);
+        out.push({ kind: "varDecl", name: tmpName, symbolId: tmpSym, mutable: false, type: srcExpr.type, init: srcExpr, span: spanOf(pat) });
+        baseExpr = { kind: "ident", name: tmpName, symbolId: tmpSym, type: srcExpr.type, span: spanOf(pat) };
+      }
+      const baseType = unwrapNullable(baseExpr.type);
+      let idx = 0;
+      for (const el of pat.elements) {
+        if (ast.isOmittedExpression(el)) { idx++; continue; }
+        if (ast.isSpreadElement(el)) {
+          if (baseType.kind !== "array") {
+            report("KLOG0014", el, "Construct rest element in tuple destructuring assignment is not supported. Hint: assign elements by index.");
+            continue;
+          }
+          const sliceExpr: LogicExpr = {
+            kind: "methodCall",
+            object: baseExpr,
+            optional: false,
+            method: "slice",
+            builtin: "Array.slice",
+            receiverKind: "array",
+            args: [{ kind: "numberLiteral", value: idx, type: { kind: "number" }, span: spanOf(el) }],
+            effects: { async: false, canThrow: false, cancellable: false },
+            type: baseType,
+            span: spanOf(el),
+          };
+          lowerAssignPattern(el.expression, sliceExpr, out);
+          continue;
+        }
+        const hasDefault = ast.isBinaryExpression(el) && el.operatorToken.kind === ast.SyntaxKind.EqualsToken;
+        const elemType: LogicType =
+          baseType.kind === "tuple" ? (baseType.elements[idx] ?? { kind: "unknown" })
+            : baseType.kind === "array" ? baseType.element
+              : { kind: "unknown" };
+        if (hasDefault) {
+          const elemAllowsNull = baseType.kind === "array"
+            ? elemType.kind === "nullable" || elemType.kind === "null"
+            : tsTypeAllowsNull(checker.getTypeAtLocation(el.left));
+          if (elemAllowsNull) {
+            report("KLOG0019", el, `Default value for a nullable type is not supported in the Kiln logic profile; use ?? ${snippetOf(el.right)}.`);
+          }
+        }
+        const elemAccess: LogicExpr = {
+          kind: "index",
+          object: baseExpr,
+          index: { kind: "numberLiteral", value: idx, type: { kind: "number" }, span: spanOf(el) },
+          optional: hasDefault && baseType.kind === "array",
+          type: hasDefault && baseType.kind === "array" && elemType.kind !== "nullable"
+            ? { kind: "nullable", inner: elemType }
+            : elemType,
+          span: spanOf(el),
+        };
+        lowerAssignPattern(el, elemAccess, out);
+        idx++;
+      }
+      return;
+    }
+
+    if (ast.isObjectLiteralExpression(pat)) {
+      let baseExpr: LogicExpr = srcExpr;
+      if (srcExpr.kind !== "ident") {
+        const tmpName = freshTemp("da");
+        const tmpSym = declareSymbol(tmpName, "const", false, srcExpr.type, pat);
+        out.push({ kind: "varDecl", name: tmpName, symbolId: tmpSym, mutable: false, type: srcExpr.type, init: srcExpr, span: spanOf(pat) });
+        baseExpr = { kind: "ident", name: tmpName, symbolId: tmpSym, type: srcExpr.type, span: spanOf(pat) };
+      }
+      const baseType = unwrapNullable(baseExpr.type);
+      const receiverKind = baseType.kind === "union" ? "union" : baseType.kind === "dict" ? "dict"
+        : baseType.kind === "array" ? "array" : baseType.kind === "map" ? "map" : baseType.kind === "set" ? "set"
+          : baseType.kind === "error" ? "error" : baseType.kind === "abortSignal" ? "abortSignal"
+            : baseType.kind === "abortController" ? "abortController" : isStringType(baseType) ? "string" : "record";
+      for (const prop of pat.properties) {
+        if (ast.isSpreadAssignment(prop)) {
+          report("KLOG0014", prop, "Construct object rest in destructuring assignment is not supported. Hint: assign fields explicitly or use a const destructuring declaration.");
+          continue;
+        }
+        if (ast.isShorthandPropertyAssignment(prop) && ast.isIdentifier(prop.name)) {
+          const propName = prop.name.text;
+          const fieldInfo = baseType.kind === "record" ? baseType.fields.find(f => f.name === propName) : undefined;
+          const rawFieldType: LogicType = fieldInfo
+            ? (fieldInfo.optional && fieldInfo.type.kind !== "nullable" ? { kind: "nullable", inner: fieldInfo.type } : fieldInfo.type)
+            : resolveType(checker.getTypeAtLocation(prop.name), prop.name);
+          let valExpr: LogicExpr = {
+            kind: "member", object: baseExpr, property: propName, optional: false,
+            receiverKind, type: rawFieldType, span: spanOf(prop),
+          };
+          if (prop.objectAssignmentInitializer) {
+            const defExpr = lowerExpr(prop.objectAssignmentInitializer);
+            const resolvedType = resolveType(checker.getTypeAtLocation(prop.name), prop.name);
+            valExpr = { kind: "nullish", left: valExpr, right: defExpr, type: resolvedType, span: spanOf(prop) };
+          }
+          lowerAssignPattern(prop.name, valExpr, out);
+          continue;
+        }
+        if (ast.isPropertyAssignment(prop)) {
+          const propName = ast.isIdentifier(prop.name) || ast.isStringLiteral(prop.name) ? prop.name.text : undefined;
+          if (!propName) {
+            report("KLOG0014", prop, "Construct computed property in destructuring assignment is not supported. Hint: read the property with an explicit index.");
+            continue;
+          }
+          const fieldInfo = baseType.kind === "record" ? baseType.fields.find(f => f.name === propName) : undefined;
+          const rawFieldType: LogicType = fieldInfo
+            ? (fieldInfo.optional && fieldInfo.type.kind !== "nullable" ? { kind: "nullable", inner: fieldInfo.type } : fieldInfo.type)
+            : resolveType(checker.getTypeAtLocation(prop.initializer), prop.initializer);
+          const propAccess: LogicExpr = {
+            kind: "member", object: baseExpr, property: propName, optional: false,
+            receiverKind, type: rawFieldType, span: spanOf(prop),
+          };
+          lowerAssignPattern(prop.initializer, propAccess, out);
+          continue;
+        }
+        report("KLOG0014", prop, "Construct property in destructuring assignment is not supported.");
+      }
+      return;
+    }
+
+    // Leaf assignment target: identifier, array/dict element access, or property access.
+    const target = lowerExpr(pat);
+    checkFieldWrite(target, pat);
+    const isInt = isIntType(target.type) && isIntType(srcExpr.type);
+    out.push({
+      kind: "expr",
+      expr: { kind: "assign", op: "=", target, value: srcExpr, isIntOp: isInt, type: target.type, span: spanOf(pat) },
+      span: spanOf(pat),
+    });
+  }
+
   function lowerParams(params: readonly ast.ParameterDeclaration[]): { params: LogicParam[]; preamble: LogicStmt[] } {
     const outParams: LogicParam[] = [];
     const preamble: LogicStmt[] = [];
@@ -2736,6 +2918,12 @@ function analyzeSingleModule(
     if (ast.isVariableStatement(stmt)) return lowerDeclarations(stmt.declarationList, stmt);
 
     if (ast.isExpressionStatement(stmt)) {
+      let unwrapped: ast.Expression = stmt.expression;
+      while (ast.isParenthesizedExpression(unwrapped)) unwrapped = unwrapped.expression;
+      if (ast.isBinaryExpression(unwrapped) && unwrapped.operatorToken.kind === ast.SyntaxKind.EqualsToken &&
+          (ast.isArrayLiteralExpression(unwrapped.left) || ast.isObjectLiteralExpression(unwrapped.left))) {
+        return lowerDestructuringAssignStmt(unwrapped.left, unwrapped.right, stmt);
+      }
       const lowered = lowerExpr(stmt.expression);
       return { kind: "expr", expr: lowered, span: spanOf(stmt) };
     }
@@ -3887,6 +4075,10 @@ function analyzeSingleModule(
       };
       const assignOp = assignOps[opKind];
       if (assignOp) {
+        if (ast.isArrayLiteralExpression(expr.left) || ast.isObjectLiteralExpression(expr.left)) {
+          report("KLOG0014", expr, "Construct destructuring assignment as an expression value is not supported. Hint: write it as its own statement.");
+          return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+        }
         const target = lowerExpr(expr.left);
         const value = lowerExpr(expr.right);
         checkFieldWrite(target, expr.left);
