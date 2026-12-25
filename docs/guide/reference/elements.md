@@ -22,8 +22,6 @@ Screens are `.tsx` files. Elements are lowercase HTML tags and are not imported.
 | every tag | `class` | `Class` |
 | every tag | `aria-label` | `string` |
 | every tag | `ref` | `(element: ElementRef) => void` |
-| every tag | `onFocus` | `() => void` |
-| every tag | `onBlur` | `() => void` |
 | every tag | `children` | `Children` |
 | `<img>` | `src` * | `string` |
 | `<img>` | `alt` | `string` |
@@ -31,11 +29,15 @@ Screens are `.tsx` files. Elements are lowercase HTML tags and are not imported.
 | `<img>` | `onError` | `() => void` |
 | `<button>` | `disabled` | `boolean` |
 | `<button>` | `onClick` | `(() => void) \| ((signal: AbortSignal) => Promise<void>)` |
+| `<button>` | `onFocus` | `() => void` |
+| `<button>` | `onBlur` | `() => void` |
 | `<input>` | `value` * | `string` |
 | `<input>` | `placeholder` | `string` |
 | `<input>` | `disabled` | `boolean` |
 | `<input>` | `onInput` | `(value: string) => void` |
 | `<input>` | `onSubmit` | `(value: string) => void` |
+| `<input>` | `onFocus` | `() => void` |
+| `<input>` | `onBlur` | `() => void` |
 <!-- /gen -->
 
 `*` = required.

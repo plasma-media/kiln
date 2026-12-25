@@ -2232,8 +2232,12 @@ export function emitComposeUi(
         line(indent, `var ${prepared.focused} by remember { mutableStateOf(false) }`);
         if (focusAxis) focusAxis.kt = prepared.focused;
         if (visibleAxis) {
-          visibleAxis.kt = next("__kiln_fv_");
-          line(indent, `val ${visibleAxis.kt} = kilnIsFocusVisible(${prepared.focused}, ${idExpr})`);
+          // A text field shows its focus however it got it, as `:focus-visible` of the browser does.
+          if (node.name === "Input") visibleAxis.kt = prepared.focused;
+          else {
+            visibleAxis.kt = next("__kiln_fv_");
+            line(indent, `val ${visibleAxis.kt} = kilnIsFocusVisible(${prepared.focused}, ${idExpr})`);
+          }
         }
       }
       const hoverAxis = rules.axis("hover");
@@ -2594,6 +2598,8 @@ export function emitComposeUi(
         if (onClickExpr !== "null") btnArgs.push(`onClick = ${onClickExpr}`);
         boxMod += `.kilnButton(${btnArgs.join(", ")})`;
       } else if (!isVirtualList) {
+        const refExpr = node.name === "Input" ? "null" : readAttr(node, "ref", "null", indent);
+        if (refExpr !== "null") boxMod += `.kilnRef(${refExpr})`;
         if (idExpr && node.name !== "Input") boxMod += `.testTag(${idExpr})`;
         if (titleExprVal) {
           boxMod += `.semantics { contentDescription = ${titleExprVal} }`;
@@ -2609,12 +2615,19 @@ export function emitComposeUi(
         }
       }
 
+      if (isVirtualList) {
+        const refExpr = readAttr(node, "ref", "null", indent);
+        if (refExpr !== "null") boxMod += `.kilnRef(${refExpr})`;
+        if (titleExprVal) boxMod += `.semantics { contentDescription = ${titleExprVal} }`;
+      }
+
       // Hoist pure static modifiers!
       const hasDynamicVisual = rules.axes.length > 0 || prepared.moving;
       const isPureStaticMod = !hasDynamicVisual &&
         !isComponentRoot &&
         !injected &&
         !boxMod.includes("kilnButton") &&
+        !boxMod.includes(".kilnRef(") &&
         !boxMod.includes("testTag(") &&
         !boxMod.includes("semantics {") &&
         !boxMod.includes("remember") &&
@@ -2756,6 +2769,10 @@ export function emitComposeUi(
           ...(prepared.focused ? [`onFocusChange = { ${prepared.focused} = it }`] : []),
           textArgs()[0].replace("style =", "textStyle ="),
         ];
+        for (const [name, expr] of [["onFocus", readHandler(node, "onFocus", bodyIndent)],
+          ["onBlur", readHandler(node, "onBlur", bodyIndent)], ["ref", readAttr(node, "ref", "null", bodyIndent)]]) {
+          if (expr !== "null") args.push(`${name} = ${expr}`);
+        }
         line(bodyIndent, `KilnInput(${args.join(", ")})`, node.span);
       } else if (textButton(node)) {
         const boxAlign = arg(s => {

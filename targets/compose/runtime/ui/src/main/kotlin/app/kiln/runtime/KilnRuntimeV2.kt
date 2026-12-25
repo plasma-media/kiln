@@ -385,12 +385,25 @@ fun KilnInput(
     interactionSource: MutableInteractionSource? = null,
     onFocusChange: ((Boolean) -> Unit)? = null,
     textStyle: TextStyle = TextStyle.Default,
+    onFocus: (() -> Unit)? = null,
+    onBlur: (() -> Unit)? = null,
+    ref: ((KilnElementRef) -> Unit)? = null,
 ) {
     val leaving = LocalKilnLeaving.current
     val interactive = !leaving && !disabled && !LocalKilnTextStyle.current.hidden
     val latestOnFocusChange by rememberUpdatedState(onFocusChange)
     var mod = if (id != null) modifier.testTag(id) else modifier
-    if (onFocusChange != null) mod = mod.onFocusChanged { latestOnFocusChange?.invoke(it.hasFocus) }
+    val latestOnFocus by rememberUpdatedState(onFocus)
+    val latestOnBlur by rememberUpdatedState(onBlur)
+    val wasFocused = remember { BooleanArray(1) }
+    // Only a change is an event: a field which never had focus is not blurred.
+    mod = mod.onFocusChanged { state ->
+        if (state.hasFocus == wasFocused[0]) return@onFocusChanged
+        wasFocused[0] = state.hasFocus
+        latestOnFocusChange?.invoke(state.hasFocus)
+        if (state.hasFocus) latestOnFocus?.invoke() else latestOnBlur?.invoke()
+    }
+    mod = mod.kilnRef(ref)
     if (interactionSource != null && interactive) mod = mod.hoverable(interactionSource)
     val focusHost = LocalKilnUiFocus.current
     val target = if (!leaving && id != null) focusHost?.targets?.get(id) else null
@@ -889,6 +902,20 @@ fun KilnModalOverlayEffect(id: String?, modal: Boolean) {
             focusHost.controller.back()
         }
     }
+}
+
+/**
+ * `ref` of an element: `focus()` moves focus where the element takes it, and does nothing elsewhere,
+ * as `focus()` of the DOM does.
+ */
+@Composable
+fun Modifier.kilnRef(ref: ((KilnElementRef) -> Unit)?): Modifier {
+    val requester = remember { FocusRequester() }
+    val handle = remember(requester) { KilnElementRef(requester) }
+    if (ref != null && !LocalKilnLeaving.current) {
+        DisposableEffect(handle) { ref(handle); onDispose {} }
+    }
+    return if (ref != null) focusRequester(requester) else this
 }
 
 /**

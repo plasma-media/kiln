@@ -21,8 +21,6 @@ Web details: Tab, the mouse and native scrolling of a page without a `FocusGroup
 | `aria-label` | `string` | — | label for screen readers |
 | `ref` | `(element: ElementRef) => void` | — | `{ focus() }` of the element |
 | `children` | `Children` | — | content; may be empty (a group is only a declaration) |
-| `onFocus` | `() => void` | — | not for groups: put it on the control |
-| `onBlur` | `() => void` | — | not for groups: put it on the control |
 | `kind` | `"shelf" \| "grid" \| "rail" \| "modal" \| "anchor" \| "spatial"` | `"shelf"` | rules of movement, table below |
 | `targets` | `readonly string[]` | — | `id`s of the controls of the group, in order; without `id` and `targets` the group does nothing |
 | `left` | `string` | — | `id` of the group to go to at the left edge |
@@ -68,6 +66,7 @@ export function Example(props: { ids: string[] }) {
 - Keep list ids stable and equal to the `keyed` value or derived from it.
 - The element keeps focus while data around it changes, if keys stay.
 - `ref={el => …}` gives `{ focus() }` for focus from code.
+- Only `<button>` and `<input>` take focus, so only they have `onFocus`/`onBlur`; on a `<div>`, a list or a group it is a build error.
 - `onFocus`/`onBlur` are synchronous: no `await`, no async calls (`KLOG0022`). Delay work with `setTimeout`.
 
 ## Look

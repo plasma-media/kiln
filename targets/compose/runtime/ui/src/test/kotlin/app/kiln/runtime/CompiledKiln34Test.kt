@@ -16,6 +16,7 @@ import java.io.File
 import java.time.Duration
 import kiln.generated.kiln34.m_Details_2e_tsx.Screen_Details
 import kiln.generated.kiln34.m_Fill_2e_tsx.Screen_Fill
+import kiln.generated.kiln34.m_Focusing_2e_tsx.Screen_Focusing
 import kiln.generated.kiln34.m_Form_2e_tsx.Screen_Form
 import kiln.generated.kiln34.m_Frame_2e_tsx.Screen_Frame
 import kiln.generated.kiln34.m_Narrow_2e_tsx.Screen_Narrow
@@ -95,7 +96,7 @@ class CompiledKiln34Test {
             "Filter" to { Screen_Filter() }, "Feed" to { Screen_Feed() }, "Cart" to { Screen_Cart() },
             "Mix" to { Screen_Mix() }, "Shapes" to { Screen_Shapes() },
             "Frame" to { Screen_Frame() }, "Narrow" to { Screen_Narrow() },
-            "Percent" to { Screen_Percent() },
+            "Percent" to { Screen_Percent() }, "Focusing" to { Screen_Focusing() },
         )
         compose.setContent { screen() }
         val failures = mutableListOf<String>()
@@ -137,6 +138,7 @@ class CompiledKiln34Test {
             "Edit" to listOf("fill"), "Todo" to listOf("add", "toggle", "bump", "remove"), "Profile" to listOf("fill", "save"),
             "Filter" to listOf("sort", "hide"), "Feed" to listOf("more", "pick"), "Cart" to listOf("tea", "milk", "tea"), "Mix" to listOf("go"), "Shapes" to listOf("go"),
             "Frame" to listOf("commit", "bump", "loop", "later"), "Narrow" to listOf("pick", "wait"),
+            "Focusing" to listOf("a", "b", "a", "go"),
         )
     }
 }
