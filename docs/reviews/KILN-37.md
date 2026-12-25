@@ -67,3 +67,28 @@
 
 ## Проверки
 
+`.orchestration/checks.sh` на `29c9e1f`, ничего тяжёлого параллельно (после него — только этот отчёт). Первый прогон на `971a76d` упал в `nodetest`: в комментариях `core` было название платформы.
+
+```
+install exit=0 0s
+typecheck exit=0 2s
+rt-logic exit=0 59s
+nodetest exit=0 108s
+h-golden exit=0 5s
+h-variants exit=0 97s
+h-focus exit=0 2s
+h-contracts exit=0 3s
+rt-compose exit=0 174s
+gplugin exit=0 5s
+androidapp exit=0 47s
+kilnhome exit=0 9s
+plasma exit=0 11s
+testdiff exit=0 31s
+h-ui exit=0 180s
+h-scenario exit=0 5s
+webapp exit=0 1s
+why-ts exit=0 0s
+why-lcss exit=0 0s
+spec exit=0 0s
+privacy exit=0 3s
+```
