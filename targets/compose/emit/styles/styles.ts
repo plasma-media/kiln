@@ -1,3 +1,4 @@
+import { readsTheme, themeColor, THEME_SET } from "./theme-colors.ts";
 import {
   cascade,
   motion,
@@ -223,6 +224,14 @@ export function parseNumber(raw: string | undefined, fallback = 0): number {
 
 export function parseColor(raw: string | undefined): ParsedColor | null {
   if (!raw) return null;
+  // Names of tokens are case-sensitive.
+  const token = /^var\((--[^),\s]+)\)$/.exec(raw.trim());
+  if (token) {
+    const themed = themeColor(token[1]);
+    if (!themed) return null;
+    return "constant" in themed ? parseColor(themed.constant)
+      : { kt: `kilnColor(${THEME_SET}, ${themed.index})`, alpha: themed.alpha };
+  }
   const v = raw.trim().toLowerCase();
   if (v === "transparent") return { kt: "Color.Transparent", alpha: 0 };
   if (v === "black") return { kt: "Color.Black", alpha: 1 };
@@ -376,7 +385,7 @@ function parseShadows(raw: string | undefined): ParsedShadow[] {
     const nums: number[] = [];
     for (const tok of tokens) {
       if (tok === "inset") inset = true;
-      else if (tok.startsWith("#") || tok.startsWith("rgb") || tok === "transparent" || tok === "black" || tok === "white") {
+      else if (tok.startsWith("#") || tok.startsWith("rgb") || tok.startsWith("var(") || tok === "transparent" || tok === "black" || tok === "white") {
         color = parseColor(tok)?.kt ?? "Color.Black";
       } else {
         const n = Number.parseFloat(tok.replace(/px$/, ""));
@@ -1000,7 +1009,8 @@ export function ktTextStyle(t: ResolvedTextSpec): string {
     `fontWeight = FontWeight(${t.fontWeight})`,
     "platformStyle = KilnDefaultPlatformTextStyle",
   ];
-  if (t.colorKt) args.push(`color = ${t.colorKt}`);
+  // A themed colour is painted through a producer: a text style is a constant of the file.
+  if (t.colorKt && !readsTheme(t.colorKt)) args.push(`color = ${t.colorKt}`);
   if (t.italic) {
     args.push("fontStyle = FontStyle.Italic");
     args.push("fontSynthesis = FontSynthesis.Style");
