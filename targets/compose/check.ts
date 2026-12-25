@@ -1,8 +1,9 @@
 import type { TargetInput } from "@plasma-media/kiln-core/target";
-import type { Diagnostic } from "@plasma-media/kiln-core/parse";
+import type { Diagnostic, UiNode } from "@plasma-media/kiln-core/parse";
 import { cascade, cssDiagnostic } from "@plasma-media/kiln-core/style";
 import { checkScrollSnap } from "./emit/snap-check.ts";
-import { withMaxLines } from "./emit/styles/variants.ts";
+import { maxVariantAxes, withMaxLines } from "./emit/styles/variants.ts";
+import { moduleStyles, rulesOf } from "./emit/ui.ts";
 
 /**
  * Запреты, верные только для Compose.
@@ -13,8 +14,46 @@ export function checkCompose(input: TargetInput): Diagnostic[] {
   const checks = input.cssChecks;
   if (!checks) return diagnostics;
 
+  const cssWithLines = withMaxLines(input.css)!;
+
+  // KCSS0028: >12 спорящих условий стиля на одном элементе (не раскладывается на независимые группы).
+  const k28Before = diagnostics.length;
+  for (const view of input.views) {
+    const styles = moduleStyles(view, cssWithLines);
+    const visit = (node: UiNode) => {
+      if (node.kind === "fragment") { node.children.forEach(visit); return; }
+      if (node.kind === "conditional") { visit(node.yes); visit(node.no); return; }
+      if (node.kind === "callback") { visit(node.body); return; }
+      if (node.kind !== "tag") return;
+      if (node.category === "primitive") {
+        const rules = rulesOf(styles, node);
+        if (rules.axes.length > maxVariantAxes) {
+          const { groups, propertiesOfGroup } = rules.axisGroups();
+          for (let i = 0; i < groups.length; i++) {
+            if (groups[i].length > maxVariantAxes) {
+              const props = propertiesOfGroup[i].length ? propertiesOfGroup[i].join(", ") : "style";
+              diagnostics.push(cssDiagnostic(
+                "KCSS0028",
+                { count: String(groups[i].length), limit: String(maxVariantAxes), properties: props },
+                view.file,
+                view.source,
+                node.span,
+              ));
+              break;
+            }
+          }
+        }
+      }
+      node.children.forEach(visit);
+      for (const attr of Object.values(node.attributes)) if (attr.kind === "node") visit(attr.node);
+    };
+    for (const comp of view.components) visit(comp.body);
+  }
+
   // KCSS0019: выравнивание элементов списка должно быть известно при сборке.
-  diagnostics.push(...checkScrollSnap(input.views, withMaxLines(input.css)!, checks.sources));
+  if (diagnostics.length === k28Before) {
+    diagnostics.push(...checkScrollSnap(input.views, cssWithLines, checks.sources));
+  }
 
   for (const parent of checks.parents) {
     const parentClasses = checks.classesOf(parent) ?? [];

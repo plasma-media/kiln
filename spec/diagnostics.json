@@ -401,6 +401,22 @@
         "en": "Block layout: gap does nothing on a block container: add display: flex to <div>."
       }
     },
+    "KCSS0028": {
+      "level": "error",
+      "message": {
+        "ru": "Слишком много спорящих условий стиля ({count}, предел {limit}) для {properties}. Подсказка: объедините взаимоисключающие варианты в один класс или разделите стили на обёртку.",
+        "en": "Too many competing style conditions ({count}, limit is {limit}) on {properties}. Hint: combine mutually exclusive variants into one class or split the styles across a wrapper element."
+      },
+      "example": {
+        "args": {
+          "count": "13",
+          "limit": "12",
+          "properties": "opacity"
+        },
+        "ru": "Слишком много спорящих условий стиля (13, предел 12) для opacity. Подсказка: объедините взаимоисключающие варианты в один класс или разделите стили на обёртку.",
+        "en": "Too many competing style conditions (13, limit is 12) on opacity. Hint: combine mutually exclusive variants into one class or split the styles across a wrapper element."
+      }
+    },
     "KFOC0001": {
       "level": "error",
       "message": {
