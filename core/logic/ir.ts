@@ -311,7 +311,7 @@ export type LogicStmt =
       kind: "forOf";
       binding:
         | { kind: "ident"; name: string; symbolId: number; mutable?: boolean; type: LogicType }
-        | { kind: "tuple2"; first: { name: string; symbolId: number; type: LogicType }; second: { name: string; symbolId: number; type: LogicType } };
+        | { kind: "tuple2"; mutable?: boolean; first: { name: string; symbolId: number; type: LogicType }; second: { name: string; symbolId: number; type: LogicType } };
       iterable: LogicExpr;
       iterableKind: "array" | "set" | "map";
       body: LogicStmt;

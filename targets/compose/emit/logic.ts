@@ -961,19 +961,55 @@ export function emitKotlinModule(
     return missing > 0 ? [...args, ...Array<string>(missing).fill("null")] : args;
   }
 
+  /** Collects every `symbolId` targeted by assignment or `++`/`--` inside `root`. */
+  function collectReassigned(root: unknown, out = new Set<number>()): Set<number> {
+    if (!root || typeof root !== "object") return out;
+    if (Array.isArray(root)) {
+      for (const item of root) collectReassigned(item, out);
+      return out;
+    }
+    const n = root as Record<string, unknown>;
+    if (n.kind === "assign") {
+      const target = n.target as Record<string, unknown> | undefined;
+      if (target?.kind === "ident" && typeof target.symbolId === "number") out.add(target.symbolId);
+    } else if (n.kind === "update") {
+      const operand = n.operand as Record<string, unknown> | undefined;
+      if (operand?.kind === "ident" && typeof operand.symbolId === "number") out.add(operand.symbolId);
+    }
+    for (const [k, v] of Object.entries(n)) {
+      if (k !== "type" && k !== "span") collectReassigned(v, out);
+    }
+    return out;
+  }
+
   /** `(n = 5) => …`: the lambda takes an absent value and reads the default, as a declared function does. */
   const hasDefault = (fn: Extract<LogicExpr, { kind: "arrowFn" }>) => fn.params.some(p => p.defaultValue);
   function lambdaParams(fn: Extract<LogicExpr, { kind: "arrowFn" }>, ctx: EmitCtx): { header: string; prologue: string } {
+    const reassigned = collectReassigned(fn.body);
     let prologue = "";
     const header = fn.params.map(p => {
       const type = emitType(p.type);
-      if (!p.defaultValue) return `${ktIdent(p.name)}: ${type}`;
-      const raw = `__p_${ktSafeSuffix(p.name)}`;
-      const value = emitExpr(p.defaultValue, { ...ctx, directAwait: false });
-      prologue += `var ${ktIdent(p.name)}: ${type} = ${raw} ?: (${value}); `;
-      return `${raw}: ${type.endsWith("?") ? type : type.includes("->") ? `(${type})?` : `${type}?`}`;
+      if (p.defaultValue) {
+        const raw = `__p_${ktSafeSuffix(p.name)}`;
+        const value = emitExpr(p.defaultValue, { ...ctx, directAwait: false });
+        prologue += `var ${ktIdent(p.name)}: ${type} = ${raw} ?: (${value}); `;
+        return `${raw}: ${type.endsWith("?") ? type : type.includes("->") ? `(${type})?` : `${type}?`}`;
+      }
+      if (reassigned.has(p.symbolId)) {
+        const raw = `__p_${ktSafeSuffix(p.name)}`;
+        prologue += `var ${ktIdent(p.name)}: ${type} = ${raw}; `;
+        return `${raw}: ${type}`;
+      }
+      return `${ktIdent(p.name)}: ${type}`;
     }).join(", ");
     return { header: fn.params.length ? `${header} ->` : "", prologue };
+  }
+
+  /** Inline callback parameter: if reassigned in body, shadow with a local `var`. */
+  function inlineParam(p: LogicFunctionDecl["params"][number], reassigned: Set<number>): { param: string; prologue: string } {
+    if (!reassigned.has(p.symbolId)) return { param: ktIdent(p.name), prologue: "" };
+    const raw = `__p_${ktSafeSuffix(p.name)}`;
+    return { param: raw, prologue: `var ${ktIdent(p.name)}: ${emitType(p.type)} = ${raw}; ` };
   }
 
   /** Стрелка, чьи параметры ровно те, что передаёт приёмник: печатается как есть. */
@@ -1162,19 +1198,23 @@ export function emitKotlinModule(
     const tail = `${flat ? `${dot}flatten()` : ""}${dot}toMutableList()`;
 
     if (fn.kind === "arrowFn" && fn.effects.async && launch) {
+      const reassigned = collectReassigned(fn.body);
       const body = emitArrowBodyInline(fn, { ...ctx, directAwait: true });
       if (indexed) {
-        const [p0, p1] = fn.params.map(p => ktIdent(p.name));
-        return `${obj}${dot}mapIndexed { __idx, ${p0} -> val ${p1} = __idx.toDouble(); kilnLaunchDeferred { ${body} } }${dot}toMutableList()`;
+        const p0 = inlineParam(fn.params[0], reassigned);
+        const p1Kw = reassigned.has(fn.params[1].symbolId) ? "var" : "val";
+        return `${obj}${dot}mapIndexed { __idx, ${p0.param} -> ${p0.prologue}${p1Kw} ${ktIdent(fn.params[1].name)} = __idx.toDouble(); kilnLaunchDeferred { ${body} } }${dot}toMutableList()`;
       }
-      const p0 = fn.params[0] ? ktIdent(fn.params[0].name) : "_";
-      return `${obj}${dot}map { ${p0} -> kilnLaunchDeferred { ${body} } }${dot}toMutableList()`;
+      const p0 = fn.params[0] ? inlineParam(fn.params[0], reassigned) : { param: "_", prologue: "" };
+      return `${obj}${dot}map { ${p0.param} -> ${p0.prologue}kilnLaunchDeferred { ${body} } }${dot}toMutableList()`;
     }
     if (fn.kind === "arrowFn" && isFullArrow(fn, indexed ? [elem, NUMBER] : [elem])) {
       if (!indexed) return `${obj}${dot}${name}(${args[0]})${tail}`;
-      const [p0, p1] = fn.params.map(p => ktIdent(p.name));
+      const reassigned = collectReassigned(fn.body);
+      const p0 = inlineParam(fn.params[0], reassigned);
+      const p1Kw = reassigned.has(fn.params[1].symbolId) ? "var" : "val";
       const body = emitArrowBodyInline(fn, ctx);
-      return `${obj}${dot}${name} { __idx, ${p0} -> val ${p1} = __idx.toDouble(); ${body} }${tail}`;
+      return `${obj}${dot}${name} { __idx, ${p0.param} -> ${p0.prologue}${p1Kw} ${ktIdent(fn.params[1].name)} = __idx.toDouble(); ${body} }${tail}`;
     }
     const passed: CallbackArg[] = [{ code: "__el", type: elem }];
     const params = [`__el: ${emitType(elem)}`];
@@ -1205,8 +1245,10 @@ export function emitKotlinModule(
     const elem = elementType(e);
     let callback: Callback;
     if (fn.kind === "arrowFn" && isFullArrow(fn, [elem, NUMBER])) {
-      const [p0, p1] = fn.params.map(p => ktIdent(p.name));
-      callback = { prelude: "", lambda: `{ __idx, ${p0} -> val ${p1} = __idx.toDouble(); ${emitArrowBodyInline(fn, ctx)} }` };
+      const reassigned = collectReassigned(fn.body);
+      const p0 = inlineParam(fn.params[0], reassigned);
+      const p1Kw = reassigned.has(fn.params[1].symbolId) ? "var" : "val";
+      callback = { prelude: "", lambda: `{ __idx, ${p0.param} -> ${p0.prologue}${p1Kw} ${ktIdent(fn.params[1].name)} = __idx.toDouble(); ${emitArrowBodyInline(fn, ctx)} }` };
     } else {
       callback = callbackLambda(fn, ["__idx: Int", `__el: ${emitType(elem)}`], [{ code: "__el", type: elem }, INDEX_ARG], ctx);
     }
@@ -1219,7 +1261,9 @@ export function emitKotlinModule(
     const fn = e.args[1];
     const length = asNumber(e.args[0], args[0]);
     if (fn.kind === "arrowFn" && (fn.params.length < 2 || !needsIntWidening(NUMBER, fn.params[1].type))) {
-      const index = fn.params[1] ? `val ${ktIdent(fn.params[1].name)} = __idx.toDouble(); ` : "";
+      const reassigned = collectReassigned(fn.body);
+      const idxKw = fn.params[1] && reassigned.has(fn.params[1].symbolId) ? "var" : "val";
+      const index = fn.params[1] ? `${idxKw} ${ktIdent(fn.params[1].name)} = __idx.toDouble(); ` : "";
       return `kilnArrayFrom(${length}) { __idx -> ${index}${emitArrowBodyInline(fn, ctx)} }`;
     }
     const callback = callbackLambda(fn, ["__idx: Int"], [{ code: "null", type: { kind: "null" } }, INDEX_ARG], ctx);
@@ -1246,8 +1290,8 @@ export function emitKotlinModule(
     const returned = fn.kind === "arrowFn" ? fn.returnType : widestType(fn).returnType;
     // `x - y` над Int даёт Int, хотя TS называет тип стрелки number.
     if (fn.kind === "arrowFn" && fn.body.kind === "expr" && fn.body.expr.type.kind === "int" && isFullArrow(fn, [elem, elem])) {
-      const [a, b] = fn.params.map(p => `${ktIdent(p.name)}: ${emitType(p.type)}`);
-      return `{ ${a}, ${b} -> kilnIntToNumber(${emitArrowBodyInline(fn, ctx)}) }`;
+      const { header, prologue } = lambdaParams(fn, ctx);
+      return `{ ${header} ${prologue}kilnIntToNumber(${emitArrowBodyInline(fn, ctx)}) }`;
     }
     if (fn.kind === "arrowFn" && isFullArrow(fn, [elem, elem]) && returned.kind !== "int") return args[0];
     const passed = [{ code: "__a", type: elem }, { code: "__b", type: elem }];
@@ -2240,10 +2284,21 @@ export function emitKotlinModule(
             pushLine(`${indent}${lbl}for (${ktIdent(stmt.binding.name)} in ${iter}) {`, stmt.span);
           }
         } else {
-          pushLine(
-            `${indent}${lbl}for ((${ktIdent(stmt.binding.first.name)}, ${ktIdent(stmt.binding.second.name)}) in ${iter}) {`,
-            stmt.span,
-          );
+          const reassigned = collectReassigned(stmt.body);
+          const m1 = reassigned.has(stmt.binding.first.symbolId);
+          const m2 = reassigned.has(stmt.binding.second.symbolId);
+          if (m1 || m2) {
+            const raw1 = m1 ? `__raw_${ktSafeSuffix(stmt.binding.first.name)}_${++tempCounter}` : ktIdent(stmt.binding.first.name);
+            const raw2 = m2 ? `__raw_${ktSafeSuffix(stmt.binding.second.name)}_${++tempCounter}` : ktIdent(stmt.binding.second.name);
+            pushLine(`${indent}${lbl}for ((${raw1}, ${raw2}) in ${iter}) {`, stmt.span);
+            if (m1) pushLine(`${indent}    var ${ktIdent(stmt.binding.first.name)}: ${emitType(stmt.binding.first.type)} = ${raw1}`);
+            if (m2) pushLine(`${indent}    var ${ktIdent(stmt.binding.second.name)}: ${emitType(stmt.binding.second.type)} = ${raw2}`);
+          } else {
+            pushLine(
+              `${indent}${lbl}for ((${ktIdent(stmt.binding.first.name)}, ${ktIdent(stmt.binding.second.name)}) in ${iter}) {`,
+              stmt.span,
+            );
+          }
         }
         // A mutable binding is a `var` of the body, which may declare the same name again.
         const redeclared = stmt.binding.kind === "ident" && stmt.binding.mutable && declares(stmt.body, stmt.binding.name);
@@ -2261,8 +2316,11 @@ export function emitKotlinModule(
           pushLine(`${indent}} catch (${catchVar}: Throwable) {`, stmt.catchClause.span);
           pushLine(`${indent}    if (${catchVar} is CancellationException) throw ${catchVar}`);
           if (stmt.catchClause.paramName) {
+            const catchReassigned = stmt.catchClause.paramSymbolId !== undefined &&
+              collectReassigned(stmt.catchClause.body).has(stmt.catchClause.paramSymbolId);
+            const catchKw = catchReassigned ? "var" : "val";
             pushLine(
-              `${indent}    val ${ktIdent(stmt.catchClause.paramName)}: Any? = if (${catchVar} is KilnThrownException) ${catchVar}.value else kilnWrapHostError(${catchVar})`,
+              `${indent}    ${catchKw} ${ktIdent(stmt.catchClause.paramName)}: Any? = if (${catchVar} is KilnThrownException) ${catchVar}.value else kilnWrapHostError(${catchVar})`,
             );
           }
           for (const s of stmt.catchClause.body) emitStmt(s, ctx, indent + "    ");
@@ -2480,13 +2538,15 @@ export function emitKotlinModule(
     const suspendKw = fn.effects.async ? "suspend " : "";
     const tps = emitTypeParams(fn.typeParams);
     const tpSpace = tps ? `${tps} ` : "";
+    const reassigned = collectReassigned(fn.body);
     const paramPrologue: string[] = [];
     const params = fn.params
       .map(p => {
         if (p.rest) {
           const elemTy = p.type.kind === "array" ? emitType(p.type.element) : "Any?";
           const rawName = `__rest_${ktSafeSuffix(p.name)}`;
-          paramPrologue.push(`val ${ktIdent(p.name)}: MutableList<${elemTy}> = ${rawName}.toMutableList()`);
+          const kw = reassigned.has(p.symbolId) ? "var" : "val";
+          paramPrologue.push(`${kw} ${ktIdent(p.name)}: MutableList<${elemTy}> = ${rawName}.toMutableList()`);
           return `vararg ${rawName}: ${elemTy}`;
         }
         if (p.defaultValue) {
@@ -2499,6 +2559,11 @@ export function emitKotlinModule(
         }
         const ty = emitType(p.type);
         const def = p.optional ? " = null" : "";
+        if (reassigned.has(p.symbolId)) {
+          const rawName = `__p_${ktSafeSuffix(p.name)}`;
+          paramPrologue.push(`var ${ktIdent(p.name)}: ${ty} = ${rawName}`);
+          return `${rawName}: ${ty}${def}`;
+        }
         return `${ktIdent(p.name)}: ${ty}${def}`;
       })
       .join(", ");

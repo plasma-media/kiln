@@ -2168,10 +2168,26 @@ function analyzeSingleModule(
     });
   }
 
+  let assignedTsSymbolsCache: Set<number> | null = null;
+  function getAssignedTsSymbols(): Set<number> {
+    if (assignedTsSymbolsCache) return assignedTsSymbolsCache;
+    const out = new Set<number>();
+    const walk = (n: ast.Node): void => {
+      if (ast.isIdentifier(n) && isAssignmentTarget(n)) {
+        const id = checker.getSymbolAtLocation(n)?.id;
+        if (id !== undefined) out.add(id);
+      }
+      n.forEachChild(walk);
+    };
+    walk(source);
+    assignedTsSymbolsCache = out;
+    return out;
+  }
+
   function lowerBindingPattern(
     pattern: ast.BindingName,
     srcExpr: LogicExpr,
-    mutable: boolean,
+    mutable: boolean | "ifAssigned",
     out: LogicStmt[],
   ): void {
     if (ast.isIdentifier(pattern)) {
@@ -2179,12 +2195,15 @@ function analyzeSingleModule(
       let type = resolveType(tsType, pattern);
       const tsSym = checker.getSymbolAtLocation(pattern);
       if (tsSym && maybeSymbols().has(tsSym.id)) type = nullableOf(type);
-      const symbolId = declareSymbol(pattern.text, mutable ? "let" : "const", mutable, type, pattern, tsSym);
+      const mut = mutable === "ifAssigned"
+        ? (tsSym !== undefined && getAssignedTsSymbols().has(tsSym.id))
+        : mutable;
+      const symbolId = declareSymbol(pattern.text, mut ? "let" : "const", mut, type, pattern, tsSym);
       out.push({
         kind: "varDecl",
         name: pattern.text,
         symbolId,
-        mutable,
+        mutable: mut,
         type,
         init: srcExpr,
         span: spanOf(pattern),
@@ -2451,7 +2470,7 @@ function analyzeSingleModule(
           span: spanOf(p),
         });
         const srcExpr: LogicExpr = { kind: "ident", name: synthName, symbolId, type, span: spanOf(p) };
-        lowerBindingPattern(p.name, srcExpr, false, preamble);
+        lowerBindingPattern(p.name, srcExpr, "ifAssigned", preamble);
       }
     }
     return { params: outParams, preamble };
@@ -2908,6 +2927,7 @@ function analyzeSingleModule(
           const s1 = declareSymbol(n1.text, isLet ? "let" : "const", isLet, iterType.value, n1, checker.getSymbolAtLocation(n1));
           binding = {
             kind: "tuple2",
+            ...(isLet ? { mutable: true } : {}),
             first: { name: n0.text, symbolId: s0, type: iterType.key },
             second: { name: n1.text, symbolId: s1, type: iterType.value },
           };

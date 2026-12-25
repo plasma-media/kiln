@@ -62,4 +62,55 @@ export function run(): string {
 }`,
     expected: "a|nil|a|opt|a|aopt2",
   },
+  {
+    id: "41_param_reassign",
+    source: `
+interface Box { a: number; b: string }
+function plain(v: string | null): string {
+  v = v ?? "def";
+  return v;
+}
+function destructured({ a, b }: Box, [x, y]: [number, number]): string {
+  a += 1;
+  x = x * 2;
+  return String(a + x + y) + b;
+}
+function withRest(...xs: number[]): number {
+  xs = [9];
+  return xs[0];
+}
+function withArrow(): string {
+  const f = (n: number): number => { n += 10; return n; };
+  const mapped = [1, 2].map((v, i) => { v += i; i += 1; return v + i; });
+  return String(f(5)) + ":" + mapped.join(",");
+}
+function withForOf(): string {
+  const m = new Map<string, number>([["a", 1], ["b", 2]]);
+  let out = "";
+  for (let [k, v] of m) {
+    k = k.toUpperCase();
+    v += 10;
+    out += k + String(v);
+  }
+  return out;
+}
+function withCatch(): string {
+  try {
+    throw new Error("boom");
+  } catch (e) {
+    e = "caught";
+    return String(e);
+  }
+}
+function withClosure(v: number): number {
+  const bump = (): void => { v += 3; };
+  bump();
+  bump();
+  return v;
+}
+export function run(): string {
+  return plain(null) + "|" + destructured({ a: 1, b: "q" }, [2, 3]) + "|" + String(withRest(1)) + "|" + withArrow() + "|" + withForOf() + "|" + withCatch() + "|" + String(withClosure(4));
+}`,
+    expected: "def|9q|9|15:2,5|A11B12|caught|10",
+  },
 ];
