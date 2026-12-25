@@ -1,4 +1,4 @@
-# Отчёт KILN-38 (r2): `@font-face`, `<svg>`, `::placeholder`, `style` (`width`/`height`)
+# Отчёт KILN-38 (r3): `@font-face`, `<svg>`, `::placeholder`, `style` (`width`/`height`) и слияние с `main` (KILN-39)
 
 ## 1. Что сделано (включая исправления второго раунда r2)
 
@@ -33,39 +33,58 @@
 - `targets/compose/runtime/ui/src/main/kotlin/app/kiln/runtime/KilnRuntimeV2.kt`: `Modifier.kilnDynamicSize` (`basisW: Double?`, `basisH: Double?`).
 - `targets/compose/runtime/ui/src/main/kotlin/app/kiln/runtime/KilnFlex.kt`: `KilnFlexItem` (`dynamicBasisW: Double?`, `dynamicBasisH: Double?`).
 
-## 2. Прогоны (на финальном коде r2)
+### Третий раунд (r3): слияние с `main` (KILN-39) и проверка стыков
 
-### Полный `.orchestration/checks.sh` (`PLAYWRIGHT_BROWSERS_PATH=/tmp/kiln04b-playwright`)
+Выполнено слияние с `main` (`6daaac7`, включающим KILN-39: `<dialog>`, Back, фокус поля, `caret-color`, проценты через `kilnSubcomposed`). Разрешены конфликты во всех 9 файлах с сохранением смысла обеих веток:
+- `core/ir/index.ts`: `onFocus`/`onBlur` оставлены только у `<button>` и `<input>`, `style` и `<svg>` сохранены; `<svg onFocus>` даёт ту же ошибку сборки с подсказкой, что и `<div>`. `conformance/targets/attributes.test.ts` расширен на `svg` и `style` (3/3 зелёные на обеих целях).
+- `targets/compose/emit/ui.ts` и `KilnRuntimeV2.kt`: в `KilnInput` объединены `placeholderColor`/`placeholderOpacity` и `onFocus`/`onBlur`/`ref`/`caretColor`. Проверено попиксельно (`CaretTest.caretKeepsTextColorWhenPlaceholderIsPresent`): при наличии `::placeholder` каретка сохраняет цвет текста (`#00ff00`), не цвет подсказки.
+- `tools/docs.mjs`: объединены строки `<svg>` и интерфейс `Focusable`; генерируемые таблицы справочника пересобраны `node tools/docs.mjs` (`node tools/docs.mjs --check` → `exit=0`).
+- `conformance/kiln34.golden.json` пересобран из Chromium (26 экранов).
+
+Проверены стыки на Chromium и Android (`87651df`):
+- `ref` на `<svg>`: работает одинаково с `<div>` на обеих целях (`.kilnRef(...)` в Compose, `ref={...}` в DOM); проверено компиляцией (`attributes.test.ts`) и в рантайме (`Rich.tsx`).
+- `style={{ width: `${pct()}%` }}` в контейнере с неизвестной на сборке шириной:
+  - потомок `flex: 1` в строке (`#flexBar`, контейнер `240px`): Chromium `96px → 192px`, Android `96dp → 192dp` без падений (`kilnSubcomposed`).
+  - внутри `<dialog>` (`#dlgBar`, `width: 50%` = `480px`): Chromium `192px → 384px`, Android `192dp → 384dp` без падений.
+- Свой шрифт `CustomSans` внутри `<dialog>` (`#dlgFont`, наследование от `.page`): ширина `"Movies"` (`16px`) в Chromium `96px`, на Android `96dp` (совпадает с метрикой `CustomSans`, 6 × 16).
+
+## 2. Прогоны (на финальном коде r3)
+
+### Полный `.orchestration/checks.sh` (`PLAYWRIGHT_BROWSERS_PATH=/mnt/sdc1/kiln-playwright`)
+
+Все 21 шаг завершились с `exit=0` (`ALLDONE`, общее время `10m 21s`):
 
 ```text
 install exit=0 0s
-typecheck exit=0 4s
-rt-logic exit=0 92s
-nodetest exit=0 113s
-h-golden exit=0 9s
-h-variants exit=0 106s
-h-focus exit=0 14s
-h-contracts exit=0 19s
-rt-compose exit=0 215s
+typecheck exit=0 2s
+rt-logic exit=0 77s
+nodetest exit=0 197s
+rt-compose exit=0 135s
 gplugin exit=0 12s
-androidapp exit=0 99s
-h-ui exit=1 177s      # behaviour.mjs тайминг под параллельной нагрузкой; отдельно exit=0 (см. ниже)
-h-scenario exit=0 4s
-webapp exit=0 2s
-kilnhome exit=0 66s
-plasma exit=0 43s
-testdiff exit=0 88s
-why-ts exit=0 1s
+h-golden exit=0 71s
+androidapp exit=0 84s
+kilnhome exit=0 71s
+h-variants exit=0 118s
+h-focus exit=0 2s
+h-contracts exit=0 4s
+plasma exit=0 54s
+testdiff exit=0 72s
+h-ui exit=0 212s
+h-scenario exit=0 5s
+webapp exit=0 1s
+why-ts exit=0 0s
 why-lcss exit=0 0s
-spec exit=0 6s
-privacy exit=0 14s
+spec exit=0 0s
+privacy exit=0 10s
+ALLDONE
 ```
 
-### Отдельные подтверждающие прогоны на финальном коммите
+### Отдельные целевые прогоны r3
 
-- `pnpm test`: `exit=0`, `96.1s`, **600/600** тестов зелёные (отдельно от Gradle).
-- `PLAYWRIGHT_BROWSERS_PATH=/tmp/kiln04b-playwright pnpm --dir conformance ui`: `exit=0`, `5m 09s` (`UI trace`, `scroll`, `platform`, `plasma-row`, `behaviour`, `hooks`, `remote`, `kiln34 --check` — 22 экрана в Chromium).
-- `./gradlew -p targets/compose/runtime/ui testDebugUnitTest --no-daemon --tests 'app.kiln.runtime.KilnCustomFontTest' --tests 'app.kiln.runtime.KilnSvgTest' --tests 'app.kiln.runtime.KilnDynamicSizeTest' --tests 'app.kiln.runtime.CompiledKiln34Test'`: `exit=0`, `45s`.
+- `node --experimental-strip-types --test conformance/targets/attributes.test.ts`: `exit=0` (3/3, включая все атрибуты `<svg>` и `style`).
+- `flock /tmp/kiln-checks.lock ./gradlew -p targets/compose/runtime/ui testDebugUnitTest --no-daemon --tests 'app.kiln.runtime.CompiledKiln34Test' --tests 'app.kiln.runtime.CaretTest' --tests 'app.kiln.runtime.KilnInputTest'`: `exit=0` (`1m 01s`).
+- `node tools/docs.mjs --check`: `exit=0`.
+- `python3 tools/check-privacy.py`: `privacy: 0 hits`.
 
 ## 3. Мутации
 
