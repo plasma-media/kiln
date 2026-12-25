@@ -240,6 +240,59 @@ function calledComponents(modules: UiModule[]): Set<string> {
   return called;
 }
 
+const basisSlotSets = new WeakMap<UiModule[], Set<string>>();
+
+/**
+ * Components whose `{props.children}` is given something which takes a size from what holds it: the element
+ * around the slot measures itself and tells the content, which the caller emits without seeing that element.
+ */
+function slotsWithBasis(modules: UiModule[], css: CssIr | undefined): Set<string> {
+  let found = basisSlotSets.get(modules);
+  if (found) return found;
+  const keys = found = new Set<string>();
+  const componentAt = (node: Tag) => {
+    const module = modules.find(m => m.file === node.componentFile);
+    const component = module?.components.find(c => c.name === node.name);
+    return module && component ? { module, component } : null;
+  };
+  const inside = (node: UiNode): UiNode[] => node.kind === "fragment" ? node.children
+    : node.kind === "conditional" ? [node.yes, node.no] : node.kind === "callback" ? [node.body]
+    : node.kind === "tag" ? [...node.children,
+      ...Object.values(node.attributes).flatMap(value => value.kind === "node" ? [value.node] : [])] : [];
+  const needs = (node: UiNode, module: UiModule, seen: Set<UiComponent>): boolean => {
+    if (node.kind === "tag" && node.category === "component") {
+      const target = componentAt(node);
+      if (target && !seen.has(target.component) &&
+          needs(target.component.body, target.module, new Set([...seen, target.component]))) return true;
+    }
+    if (node.kind === "tag" && node.category === "primitive") {
+      const styles = moduleStyles(module, css);
+      // Only the element itself: what is below it has it as its containing block.
+      return rulesOf(styles, node).variants(whereOf(styles, node))
+        .any(style => styleUsesPercent(style) || style.position === "absolute");
+    }
+    return inside(node).some(child => needs(child, module, seen));
+  };
+  const calls = (node: UiNode, visit: (call: Tag) => void): void => {
+    if (node.kind === "tag" && node.category === "component") visit(node);
+    for (const child of inside(node)) calls(child, visit);
+  };
+  for (const module of modules) for (const component of module.components) {
+    calls(component.body, call => {
+      if (call.children.some(child => needs(child, module, new Set()))) keys.add(`${call.componentFile}::${call.name}`);
+    });
+  }
+  // A component which passes its own `children` on leaves the measuring to the one it passes them to.
+  for (const key of keys) {
+    const [file, name] = key.split("::");
+    const component = modules.find(m => m.file === file)?.components.find(c => c.name === name);
+    if (component) calls(component.body, call => {
+      if (holdsSlot(call.children)) keys.add(`${call.componentFile}::${call.name}`);
+    });
+  }
+  return keys;
+}
+
 /** `file:line` of a node, for internal compiler errors. */
 export function whereOf(styles: ModuleStyles, node: UiNode): string {
   const start = node.span?.start ?? 0;
@@ -1772,7 +1825,13 @@ export function emitComposeUi(
         return;
       }
       if (node.kind === "slot") {
-        line(indent, `${ktIdent(node.name)}()`, node.span);
+        const basisW = parentCtx.dyn ? null : parentCtx.basisWExpr;
+        if (basisW !== null && slotsWithBasis(modules, css).has(`${module.file}::${emitting.name}`)) {
+          line(indent, `CompositionLocalProvider(LocalKilnContaining provides KilnContaining(${basisW}, ${
+            parentCtx.basisHExpr ?? "Double.NaN"})) { ${ktIdent(node.name)}() }`, node.span);
+        } else {
+          line(indent, `${ktIdent(node.name)}()`, node.span);
+        }
         return;
       }
       if (node.kind === "value") {
@@ -2029,7 +2088,9 @@ export function emitComposeUi(
         const own = moduleStyles(owner, css);
         const style = rulesOf(own, node).variants(whereOf(own, node)).all().find(variant => !variant.isHidden);
         return style ? { ...defaultRootContext(), kind: "flex", isRow: style.direction === "row", wraps: style.wrap,
-          alignItems: style.alignItems, justifyContent: style.justifyContent } : null;
+          alignItems: style.alignItems, justifyContent: style.justifyContent,
+          // Only whether the height is definite: the value is told by the element itself.
+          basisHExpr: style.height !== null ? "" : null } : null;
       }
       if (node.category === "component" && holdsSlot(node.children)) {
         const inner = modules.find(found => found.file === node.componentFile);
@@ -2075,7 +2136,14 @@ export function emitComposeUi(
         line(indent + "    ", "children = {");
         const owner = targetComp && modules.find(found => found.components.includes(targetComp));
         const inside = owner ? slotContext(owner, targetComp.body, new Set([targetComp])) : null;
-        for (const ch of node.children) emitNode(ch, indent + "        ", inside ?? defaultRootContext());
+        let content: Ctx = inside ? { ...inside, basisHExpr: null } : defaultRootContext();
+        if (targetComp && slotsWithBasis(modules, css).has(`${node.componentFile}::${node.name}`) && !holdsSlot(node.children)) {
+          const containing = next("__kiln_cb_");
+          line(indent + "        ", `val ${containing} = LocalKilnContaining.current`);
+          content = { ...content, basisWExpr: `${containing}.width`,
+            basisHExpr: inside && inside.basisHExpr !== null ? `${containing}.height` : null };
+        }
+        for (const ch of node.children) emitNode(ch, indent + "        ", content);
         line(indent + "    ", "},");
         line(indent, ")");
       } else if (args.length === 0) {
@@ -3042,10 +3110,12 @@ export function emitComposeUi(
     ): ContainerPlan {
       const { flowSummaries, hasAbsolute, childUsesPercent } = summarizeFlowChildren(node.children, styles, compMeta);
       // Rule C: BoxWithConstraints ONLY when direct children use %/calc whose basis isn't already known statically
-      const needsBwc = childUsesPercent && variants.worlds.some((world, i) => {
+      const measuresSlot = holdsSlot(node.children) && node.name !== "Scroll" &&
+        slotsWithBasis(modules, css).has(`${module.file}::${emitting.name}`);
+      const needsBwc = (childUsesPercent || measuresSlot) && variants.worlds.some((world, i) => {
         const { dims, ctx } = layoutOf(variants.styleAt(i), world);
         return (dims.ownStaticW === null || dims.ownStaticH === null) &&
-          (ctx.kind !== "flex" || widthFromParent(variants.styleAt(i), ctx));
+          (ctx.kind !== "flex" || measuresSlot || widthFromParent(variants.styleAt(i), ctx));
       });
 
       // One kind of container must be correct for every variant of the element and of its parent.
