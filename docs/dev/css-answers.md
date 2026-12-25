@@ -100,6 +100,8 @@
 | `box-shadow` | `0 4px 0 4px #0000ff` | pair: `css-box-shadow-0-4px-0-4px-0000ff` |
 | `box-sizing` | `border-box` | pair: `css-box-sizing-border-box` |
 | `box-sizing` | `content-box` | pair: `layout content-and-border-box` |
+| `caret-color` | `auto` | initial value, as if not written |
+| `caret-color` | `#ff0000` | behaviour: `CaretTest.kt` |
 | `clip-path` | `none` | pair: `css-clip-path-none` |
 | `clip-path` | `polygon(0 0, 100% 0, 50% 100%)` | pair: `css-clip-path-polygon-0-0-100pc-0-50pc-100pc` |
 | `color` | `#ff0000` | pair: `inherit-container-text` |

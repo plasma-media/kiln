@@ -1630,6 +1630,7 @@ export function emitComposeUi(
       const named = (property: string, value: (s: ResolvedElementStyle) => string) =>
         (s: ResolvedElementStyle) => s.raw[property] === undefined ? null : value(s);
       add("color", on(textBits.color, s => s.dyn?.color ?? s.text.colorKt));
+      add("caretColor", s => s.text.caretKt);
       add("fontSizeSp", on(textBits.size, s => s.text.fontSizeEm === null ? s.dyn?.["font-size"] ?? ktFloat(s.text.fontSizeSp) : null));
       add("fontSizeEm", on(textBits.size, s => float(s.text.fontSizeEm)));
       add("fontWeight", on(textBits.weight, s => String(s.text.fontWeight)));
@@ -2757,6 +2758,10 @@ export function emitComposeUi(
         const disExpr = prepared.disabled ?? `kilnUiTruthy(${readAttr(node, "disabled", "false", bodyIndent)})`;
         const onInputExpr = readHandler(node, "onInput", bodyIndent);
         const onSubmitExpr = readHandler(node, "onSubmit", bodyIndent);
+        // A colour in motion is not in the constant style: a field takes it as a part of its style.
+        const [constant, color] = textArgs();
+        const textStyle = constant.replace("style =", "textStyle =") +
+          (color ? `.copy(color = ${color.slice("color = { ".length, -" }".length)})` : "");
         const args = [
           `value = ${valExpr}`,
           `onInput = ${onInputExpr}`,
@@ -2767,7 +2772,8 @@ export function emitComposeUi(
           `modifier = ${paddedMod}`,
           ...(prepared.interaction ? [`interactionSource = ${prepared.interaction}`] : []),
           ...(prepared.focused ? [`onFocusChange = { ${prepared.focused} = it }`] : []),
-          textArgs()[0].replace("style =", "textStyle ="),
+          textStyle,
+          ...optional("caretColor", s => s.text.caretKt, "null"),
         ];
         for (const [name, expr] of [["onFocus", readHandler(node, "onFocus", bodyIndent)],
           ["onBlur", readHandler(node, "onBlur", bodyIndent)], ["ref", readAttr(node, "ref", "null", bodyIndent)]]) {

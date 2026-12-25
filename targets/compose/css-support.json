@@ -30,6 +30,7 @@
  "bottom": "flex-Layout",
  "box-shadow": "draw",
  "box-sizing": "flex-Layout",
+ "caret-color": "text style",
  "clip-path": "draw",
  "color": "text style",
  "column-gap": "flex-Layout",

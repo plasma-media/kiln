@@ -4,7 +4,7 @@
  * keeps it equal to the `inherits` flags of the catalog.
  */
 export const inheritedProperties = [
-  "color", "font-family", "font-size", "font-style", "font-variant-numeric", "font-weight",
+  "caret-color", "color", "font-family", "font-size", "font-style", "font-variant-numeric", "font-weight",
   "letter-spacing", "line-height", "overflow-wrap", "pointer-events", "text-align",
   "text-transform", "visibility", "white-space", "word-break",
 ] as const;

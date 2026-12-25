@@ -87,6 +87,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.takeOrElse
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
@@ -162,6 +164,8 @@ data class KilnInheritedTextStyle(
     /** `overflow-wrap: anywhere` and `word-break: break-all`: a word may be broken. */
     val anywhere: Boolean = false,
     val breakAll: Boolean = false,
+    /** `caret-color`; unspecified is `auto`, the text colour of the field itself. */
+    val caretColor: Color = Color.Unspecified,
 )
 
 val LocalKilnTextStyle = compositionLocalOf { KilnInheritedTextStyle() }
@@ -190,11 +194,13 @@ fun kilnInherit(
     hidden: Boolean? = null,
     anywhere: Boolean? = null,
     breakAll: Boolean? = null,
+    caretColor: Color? = null,
 ): KilnInheritedTextStyle {
     val parent = LocalKilnTextStyle.current
     val size = fontSizeSp ?: fontSizeEm?.let { it * parent.fontSizeSp } ?: parent.fontSizeSp
     val ownLine = lineHeightSp != null || lineHeightFactor != null || lineHeightEm != null || lineHeightNormal == true
     return parent.copy(
+        caretColor = caretColor ?: parent.caretColor,
         color = color ?: parent.color,
         fontSizeSp = size,
         fontWeight = fontWeight ?: parent.fontWeight,
@@ -388,6 +394,7 @@ fun KilnInput(
     onFocus: (() -> Unit)? = null,
     onBlur: (() -> Unit)? = null,
     ref: ((KilnElementRef) -> Unit)? = null,
+    caretColor: Color? = null,
 ) {
     val leaving = LocalKilnLeaving.current
     val interactive = !leaving && !disabled && !LocalKilnTextStyle.current.hidden
@@ -471,6 +478,8 @@ fun KilnInput(
         state = textFieldState,
         modifier = mod,
         textStyle = textStyle,
+        cursorBrush = SolidColor((caretColor ?: LocalKilnTextStyle.current.caretColor)
+            .takeOrElse { textStyle.color.takeOrElse { Color.Black } }),
         interactionSource = interactionSource,
         enabled = interactive,
         lineLimits = TextFieldLineLimits.SingleLine,

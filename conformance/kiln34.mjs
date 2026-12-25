@@ -77,6 +77,15 @@ try {
         ? [[element.textContent, Math.round(rect.left), Math.round(rect.top)]] : [];
     }));
     found[name] = await read();
+    // KILN-39: the caret of each field while it has the focus; CaretTest holds Android to it.
+    if (name === "Caret") {
+      found["Caret.fields"] = [];
+      for (const field of await page.locator("input").all()) {
+        await field.focus();
+        await page.waitForTimeout(100);
+        found["Caret.fields"].push(await field.evaluate(element => [element.id, getComputedStyle(element).caretColor]));
+      }
+    }
     if (CLICKS[name]) {
       for (const id of CLICKS[name]) {
         await page.click(`#${id}`);

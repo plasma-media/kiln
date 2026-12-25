@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "css": "caret-color.css",
+  "covers": [
+    "caret-color"
+  ],
+  "rules": [
+    {
+      "selector": ".field",
+      "declarations": {
+        "caret-color": "#ff0000"
+      }
+    },
+    {
+      "selector": ".quiet",
+      "declarations": {
+        "caret-color": "auto"
+      }
+    }
+  ]
+}

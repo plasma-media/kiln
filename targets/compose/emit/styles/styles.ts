@@ -77,6 +77,8 @@ export interface ResolvedTextSpec {
   fontWeight: number;
   italic: boolean;
   colorKt: string | null;
+  /** `caret-color` as declared; null when it is not. */
+  caretKt: string | null;
   lineHeightSp: number | null;
   letterSpacingSp: number;
   textAlignKt: string | null;
@@ -563,6 +565,8 @@ export function resolveDeclarations(authored: Record<string, string>, tag: strin
     fontWeight,
     italic: raw["font-style"] === "italic",
     colorKt: textColor?.kt ?? null,
+    // `auto` and `currentColor` are the text colour of whoever draws the caret: unspecified, over an inherited one.
+    caretKt: raw["caret-color"] === undefined ? null : parseColor(raw["caret-color"])?.kt ?? "Color.Unspecified",
     lineHeightSp,
     letterSpacingSp,
     textAlignKt: raw["text-align"] ? (textAlignMap[raw["text-align"]] ?? null) : null,

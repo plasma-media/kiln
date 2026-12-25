@@ -26,6 +26,7 @@ import kiln.generated.kiln34.m_Percent_2e_tsx.Screen_Percent
 import kiln.generated.kiln34.m_Queries_2e_tsx.Screen_Queries
 import kiln.generated.kiln34.m_Rows_2e_tsx.Screen_Rows
 import kiln.generated.kiln34.m_Tabs_2e_tsx.Screen_Tabs
+import kiln.generated.kiln34.m_Caret_2e_tsx.Screen_Caret
 import kiln.generated.kiln34.m_Data_2e_tsx.Screen_Data
 import kiln.generated.kiln34.m_Lists_2e_tsx.Screen_Lists
 import kiln.generated.kiln34.m_Scrolls_2e_tsx.Screen_Scrolls
@@ -96,7 +97,7 @@ class CompiledKiln34Test {
             "Filter" to { Screen_Filter() }, "Feed" to { Screen_Feed() }, "Cart" to { Screen_Cart() },
             "Mix" to { Screen_Mix() }, "Shapes" to { Screen_Shapes() },
             "Frame" to { Screen_Frame() }, "Narrow" to { Screen_Narrow() },
-            "Percent" to { Screen_Percent() }, "Focusing" to { Screen_Focusing() },
+            "Percent" to { Screen_Percent() }, "Focusing" to { Screen_Focusing() }, "Caret" to { Screen_Caret() },
         )
         compose.setContent { screen() }
         val failures = mutableListOf<String>()

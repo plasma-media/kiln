@@ -24,7 +24,7 @@ const catalogKeys = Object.keys(catalog.properties).concat(
 assert.deepEqual(Object.keys(support).sort(), [...catalogKeys].sort(), "ключи css-support расходятся с каталогом");
 
 /** `list` styles a scrolling element, `item` a direct child of a snapping one. */
-type Template = "box" | "div" | "text" | "image" | "list" | "item";
+type Template = "box" | "div" | "text" | "image" | "field" | "list" | "item";
 
 interface Sample {
   values: [string, string];
@@ -141,6 +141,7 @@ const samples: Record<string, Sample> = {
   "text-align": text(["start", "center"]),
   "text-decoration": text(["none", "underline"]),
   "text-overflow": text(["clip", "ellipsis"], "white-space: nowrap"),
+  "caret-color": { values: [red, green], template: "field" },
   "text-transform": text(["none", "uppercase"]),
   top: inset(),
   transform: { values: ["translate(1px, 0)", "scale(2)"] },
@@ -225,6 +226,7 @@ function screen(name: string, template: Template = "box"): string {
     : template === "item" ? `<div class={s.p}><div ${classes} /></div>`
     : template === "text" ? `<span id="t" ${classes}>{props.words}</span>`
     : template === "image" ? `<img src={props.words} alt={props.words} ${classes} />`
+    : template === "field" ? `<input id="t" value={props.words} ${classes} />`
       : `<button id="t" ${classes} onClick={() => setOn(true)}><div class={s.k} /><div class={s.k2} /></button>`;
   return `import { createSignal } from "@plasma-media/kiln";
 import s from "./${name}.module.css";
