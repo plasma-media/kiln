@@ -3011,7 +3011,7 @@ export function emitComposeUi(
       };
 
       const emitContainerBody = (innerIndent: string, cMod: string, bwcW: string | null, bwcH: string | null,
-        { boxMod, padSuffix } = box) => {
+        { boxMod, padSuffix }: Pick<typeof box, "boxMod" | "padSuffix"> = box) => {
         const flatChildren = flattenChildren(node.children);
         const positions = new Map(flatChildren.map(c => [c, positionsOf(c, styles, compMeta)]));
         const absolute = (c: UiNode) => positions.get(c)!.absolute;
