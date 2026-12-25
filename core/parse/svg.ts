@@ -182,7 +182,7 @@ function applyPresentation(
       case "fill":
       case "stroke": {
         const c = parseColorValue(value);
-        if (!c) report("K127", node, `Invalid SVG ${key} color "${value}".`);
+        if (!c) report("K127", node, `Invalid SVG ${key} color "${value}".${value.startsWith("var(") ? ` An SVG attribute takes no token. Hint: ${key}="currentColor" and set color in CSS.` : ""}`);
         else next[key] = c;
         break;
       }
