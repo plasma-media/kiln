@@ -248,6 +248,33 @@ function pageVariants(modules: UiModule[], css: CssIr | undefined): Set<string> 
   return pages;
 }
 
+/** Whether `{props.children}` is the root of a component, with no element of its own around it. */
+function slotAtRoot(node: UiNode): boolean {
+  if (node.kind === "slot") return true;
+  if (node.kind === "fragment") return node.children.some(slotAtRoot);
+  if (node.kind === "conditional") return slotAtRoot(node.yes) || slotAtRoot(node.no);
+  if (node.kind === "callback") return slotAtRoot(node.body);
+  return node.kind === "tag" && node.category === "flow" && node.children.some(slotAtRoot);
+}
+
+/**
+ * Whether a call of a component leaves something in it to the block of the call: the padding in % of its
+ * root, or content passed through it with no element around.
+ */
+function readsContaining(modules: UiModule[], css: CssIr | undefined, module: UiModule, component: UiComponent,
+  seen = new Set<UiComponent>()): boolean {
+  if (seen.has(component)) return false;
+  seen.add(component);
+  if (rootPadsByPercent(moduleStyles(module, css), component)) return true;
+  if (slotAtRoot(component.body) && slotsWithBasis(modules, css).has(`${module.file}::${component.name}`)) return true;
+  return rootTags(component.body).some(tag => {
+    if (tag.category !== "component") return false;
+    const inner = modules.find(found => found.file === tag.componentFile);
+    const target = inner?.components.find(found => found.name === tag.name);
+    return Boolean(inner && target && readsContaining(modules, css, inner, target, seen));
+  });
+}
+
 /** Opens the page of a screen: what holds its root, measured so that percentages have a width to be of. */
 const PAGE_OPEN = "BoxWithConstraints(modifier = Modifier.fillMaxWidth().kilnSubcomposed()) {";
 
@@ -1876,7 +1903,9 @@ export function emitComposeUi(
       }
       if (node.kind === "slot") {
         const basisW = parentCtx.basisWExpr;
-        if (basisW !== null && slotsWithBasis(modules, css).has(`${module.file}::${emitting.name}`)) {
+        // With an element around, the slot says what that element is, known or not; without one the block
+        // is that of the call, which has said it.
+        if (!slotAtRoot(emitting.body) && slotsWithBasis(modules, css).has(`${module.file}::${emitting.name}`)) {
           line(indent, `CompositionLocalProvider(LocalKilnContaining provides KilnContaining(${knownDp(basisW)}, ${
             knownDp(parentCtx.basisHExpr)})) { ${ktIdent(node.name)}() }`, node.span);
         } else {
@@ -1938,11 +1967,14 @@ export function emitComposeUi(
       const pkg = node.componentFile && uiPackage(node.componentFile);
       const slot = targetComp?.props.find(p => p.name === "children");
       const meta = node.componentFile ? compMeta.get(`${node.componentFile}::${node.name}`) : undefined;
-      const padded = targetMod && targetComp && rootPadsByPercent(moduleStyles(targetMod, css), targetComp) &&
-        parentCtx.basisWExpr !== null;
+      // `LocalKilnContaining` is seen by everything below, so a call which depends on it is always told its own
+      // block, `NaN` when not known. The root of the calling component is in the caller's block: it passes on.
+      const told = targetMod && targetComp && readsContaining(modules, css, targetMod, targetComp) &&
+        !rootTags(emitting.body).includes(node);
       const invoke = (pad: string, args: string[]) => {
-        if (!padded) return emitComponentInvoke(node, targetComp, pkg, slot, pad, args);
-        line(pad, `CompositionLocalProvider(LocalKilnContaining provides KilnContaining(${knownDp(parentCtx.basisWExpr)}, Double.NaN)) {`);
+        if (!told) return emitComponentInvoke(node, targetComp, pkg, slot, pad, args);
+        line(pad, `CompositionLocalProvider(LocalKilnContaining provides KilnContaining(${knownDp(parentCtx.basisWExpr)}, ${
+          knownDp(parentCtx.basisHExpr)})) {`);
         emitComponentInvoke(node, targetComp, pkg, slot, pad + "    ", args);
         line(pad, "}");
       };
@@ -2189,7 +2221,7 @@ export function emitComposeUi(
         const owner = targetComp && modules.find(found => found.components.includes(targetComp));
         const inside = owner ? slotContext(owner, targetComp.body, new Set([targetComp])) : null;
         let content: Ctx = inside ? { ...inside, basisHExpr: null } : defaultRootContext();
-        if (targetComp && slotsWithBasis(modules, css).has(`${node.componentFile}::${node.name}`) && !holdsSlot(node.children)) {
+        if (targetComp && slotsWithBasis(modules, css).has(`${node.componentFile}::${node.name}`)) {
           const containing = next("__kiln_cb_");
           // Which sides are definite is known by the element which measures itself: `null` is `auto`.
           for (const [side, part] of [["W", "width"], ["H", "height"]]) {
@@ -3148,6 +3180,7 @@ export function emitComposeUi(
       flowSummaries: FlowChildSummary[];
       hasAbsolute: boolean;
       needsBwc: boolean;
+      slotOnly?: boolean;
       decision: ReturnType<typeof pickStockContainer>;
       /** The parent aligns this container by its baseline. */
       reportsBaseline: boolean;
@@ -3169,7 +3202,7 @@ export function emitComposeUi(
       const needsBwc = (childUsesPercent || measuresSlot) && variants.worlds.some((world, i) => {
         const { dims, ctx } = layoutOf(variants.styleAt(i), world);
         return (dims.ownStaticW === null || dims.ownStaticH === null) &&
-          (ctx.kind !== "flex" || measuresSlot || widthFromParent(variants.styleAt(i), ctx));
+          (ctx.kind !== "flex" || widthFromParent(variants.styleAt(i), ctx));
       });
 
       // One kind of container must be correct for every variant of the element and of its parent.
@@ -3214,7 +3247,9 @@ export function emitComposeUi(
         });
       const forced = negative ? "negative-margin"
         : reportsBaseline && decision.kind !== "flex" ? "nested-baseline" : null;
-      return { flowSummaries, hasAbsolute, needsBwc, reportsBaseline,
+      // Measured for the slot alone, the element must stay the size it was: only a width it is given is a basis.
+      const slotOnly = needsBwc && !childUsesPercent;
+      return { flowSummaries, hasAbsolute, needsBwc, slotOnly, reportsBaseline,
         decision: forced ? { kind: "flex" as const, reason: forced, singleFlexMaxIndex: null } : decision };
     }
 
@@ -3320,7 +3355,7 @@ export function emitComposeUi(
     ) {
       const { boxMod, paddedMod, padSuffix, root, layoutOf, injectedOpts, plan, lifted, openOf } = box;
       // === Emit Container Primitive (Box / Row / Column / KilnFlex / Scroll) ===
-      const { flowSummaries, hasAbsolute, needsBwc, decision } = plan;
+      const { flowSummaries, hasAbsolute, needsBwc, slotOnly, decision } = plan;
 
       const isScroll = node.name === "Scroll";
       const scrollHoriz = isScroll && node.attributes.direction?.kind === "value" &&
@@ -3588,14 +3623,14 @@ export function emitComposeUi(
             const taken = edge(side);
             return taken ? `(${max}.value.toDouble()${taken}).coerceAtLeast(0.0)` : `${max}.value.toDouble()`;
           };
-          line(pad, `val ${bwcW} = if (constraints.hasBoundedWidth) ${room("maxWidth", "edgeHExpr")} else null`);
+          line(pad, `val ${bwcW} = if (constraints.${slotOnly ? "hasFixedWidth" : "hasBoundedWidth"}) ${room("maxWidth", "edgeHExpr")} else null`);
           line(pad, `val ${bwcH} = if (constraints.hasFixedHeight) ${room("maxHeight", "edgeVExpr")} else null`);
           const fill = chainPart(variants, (s, world) => {
               const { dims, ctx } = layoutOf(s, world);
               const grows = ctx.kind === "column" && s.grow > 0;
               return dims.resolvedHExpr || injectedOpts.absStretchH || grows ? ".fillMaxHeight()" : "";
             });
-          const inner = `Modifier.fillMaxWidth()${fill}`;
+          const inner = slotOnly ? `Modifier${fill}` : `Modifier.fillMaxWidth()${fill}`;
           if (hasAbsolute) emitContainerBody(pad, `${inner}${padSuffix}`, bwcW, bwcH, { boxMod: inner, padSuffix });
           else emitContainerBody(pad, inner, bwcW, bwcH);
           line(at, "}");

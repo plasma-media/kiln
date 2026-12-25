@@ -41,6 +41,8 @@ import kiln.generated.kiln34.m_Words_2e_tsx.Screen_Words
 import kiln.generated.kiln34.m_WordsBare_2e_tsx.Screen_WordsBare
 import kiln.generated.kiln34.m_WordsLater_2e_tsx.Screen_WordsLater
 import kiln.generated.kiln34.m_Slots_2e_tsx.Screen_Slots
+import kiln.generated.kiln34.m_AmbientLayers_2e_tsx.Screen_AmbientLayers
+import kiln.generated.kiln34.m_Ambient_2e_tsx.Screen_Ambient
 import kiln.generated.kiln34.m_RootMost_2e_tsx.Screen_RootMost
 import kiln.generated.kiln34.m_RootLeast_2e_tsx.Screen_RootLeast
 import kiln.generated.kiln34.m_RootHighHalf_2e_tsx.Screen_RootHighHalf
@@ -137,6 +139,8 @@ class CompiledKiln34Test {
             "WordsBare" to { Screen_WordsBare() },
             "WordsLater" to { Screen_WordsLater() },
             "Slots" to { Screen_Slots() },
+            "AmbientLayers" to { Screen_AmbientLayers() },
+            "Ambient" to { Screen_Ambient() },
             "RootMost" to { Screen_RootMost() },
             "RootLeast" to { Screen_RootLeast() },
             "RootHighHalf" to { Screen_RootHighHalf() },
