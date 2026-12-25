@@ -7,6 +7,7 @@ import { cascade, cssIrVersion, motion, presenceState, statePriority, usedFontFa
   type CssValue, type FontFaceRule, type Keyframes, type MediaCondition, type Selector, type StyleRule } from "./model.ts";
 import { position, rangeOf, rules, split, SyntaxErrorAt, tokenize, type Range, type Rule, type Token } from "./syntax.ts";
 
+export { fontContentHeight } from "./font-metrics.ts";
 export { cssSpecUrls, defaultTheme, position };
 export { cascade, cssIrVersion, exitDurationMs, motion, usedFontFaces } from "./model.ts";
 export type { CssIr, CssModule, CssValue, FontFaceRule, Keyframes, MediaCondition } from "./model.ts";
@@ -74,7 +75,7 @@ const fontDisplayValues = new Set(["auto", "block", "swap", "fallback", "optiona
 const genericNames = new Set(["sans-serif", "serif", "monospace", "cursive", "fantasy", "system-ui", "ui-sans-serif", "ui-serif", "ui-monospace"]);
 
 export interface CompileCssOptions {
-  resolveFont?: (cssFile: string, url: string) => { file: string; exists: boolean; contentHash?: string } | null;
+  resolveFont?: (cssFile: string, url: string) => { file: string; exists: boolean; contentHash?: string; contentHeight?: number } | null;
 }
 
 export function compileCss(inputs: CssInput[], theme: Theme = {}, options: CompileCssOptions = {}): { ir: CssIr; diagnostics: CssDiagnostic[] } {
@@ -259,6 +260,7 @@ export function compileCss(inputs: CssInput[], theme: Theme = {}, options: Compi
         weight,
         style,
         ...(displayVal ? { display: displayVal } : {}),
+        ...(resolved?.contentHeight ? { contentHeight: resolved.contentHeight } : {}),
         span: rule.range,
       });
     }

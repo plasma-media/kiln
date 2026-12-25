@@ -58,6 +58,8 @@ export interface FontFaceRule {
   weight: number;
   style: "normal" | "italic";
   display?: string;
+  /** Vertical line-box content height `(ascent + descent) / unitsPerEm` from the font file. */
+  contentHeight?: number;
   span: Range;
 }
 

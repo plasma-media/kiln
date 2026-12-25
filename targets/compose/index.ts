@@ -112,7 +112,7 @@ export const compose: KilnTarget = {
       const fontsPkg = input.contractsPackage ? `${input.contractsPackage}.fonts` : "kiln.generated.fonts";
       const entries = [...byFamily.entries()].map(([key, faces]) => {
         const list = faces.map(f =>
-          `        KilnFontAsset(${JSON.stringify(`kiln-fonts/${f.assetName}`)}, ${f.weight}, ${f.style === "italic"})`,
+          `        KilnFontAsset(${JSON.stringify(`kiln-fonts/${f.assetName}`)}, ${f.weight}, ${f.style === "italic"}${f.contentHeight ? `, ${f.contentHeight}f` : ""})`,
         ).join(",\n");
         return `    ${JSON.stringify(key)} to listOf(\n${list},\n    )`;
       }).join(",\n");

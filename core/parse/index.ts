@@ -8,7 +8,7 @@ import { serverFS } from "tsrs/fs";
 import { compareText, deprecatedImports, htmlTags, irVersion, outputName, primitives, removedPrimitives } from "../ir/index.ts";
 import { resolveElements } from "./elements.ts";
 import type { Component, JsxNode, Module, ProjectIr, Span } from "../ir/index.ts";
-import { cascade, compileCss, cssDiagnostic, defaultTheme, motion, readTheme } from "../style/index.ts";
+import { cascade, compileCss, cssDiagnostic, defaultTheme, fontContentHeight, motion, readTheme } from "../style/index.ts";
 import type { CssDiagnostic, CssInput, CssIr, CssModule, MediaCondition } from "../style/index.ts";
 import { analyzeLogicProject, type LogicDiagnostic, type LogicModule, type LogicProjectIr, type LogicSourceInput } from "../logic/index.ts";
 import { contains, filesBelow, readConfig, relativePath } from "./config.ts";
@@ -1031,9 +1031,10 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
         inputs.add(absFont);
         const bytes = readFileSync(absFont);
         const contentHash = createHash("sha256").update(bytes).digest("hex");
+        const contentHeight = fontContentHeight(bytes);
         const ext = clean.toLowerCase().endsWith(".otf") ? ".otf" : ".ttf";
         fontAssets[`font_${contentHash.slice(0, 16)}${ext}`] = bytes;
-        return { file: relativePath(config.directory, absFont), exists: true, contentHash };
+        return { file: relativePath(config.directory, absFont), exists: true, contentHash, ...(contentHeight ? { contentHeight } : {}) };
       },
     });
     if (Object.keys(fontAssets).length) result.fontAssets = fontAssets;

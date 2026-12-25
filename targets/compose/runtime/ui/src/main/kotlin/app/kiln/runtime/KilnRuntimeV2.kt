@@ -141,22 +141,37 @@ data class KilnFontAsset(
     val assetPath: String,
     val weight: Int = 400,
     val italic: Boolean = false,
+    val contentHeight: Float = InterContentHeight,
 )
 
 val LocalKilnCustomFonts = staticCompositionLocalOf<Map<String, List<KilnFontAsset>>> { emptyMap() }
 
 private val kilnCustomFontCache = java.util.WeakHashMap<android.content.res.AssetManager, MutableMap<String, FontFamily>>()
+private val kilnFontContentHeights = java.util.WeakHashMap<FontFamily, Float>()
+
+internal fun kilnFontContentHeight(fontFamily: FontFamily?): Float {
+    if (fontFamily == null) return InterContentHeight
+    return synchronized(kilnFontContentHeights) { kilnFontContentHeights[fontFamily] } ?: InterContentHeight
+}
 
 @Composable
-fun rememberKilnCustomFontFamily(name: String, fonts: Map<String, List<KilnFontAsset>>): FontFamily? {
+fun rememberKilnCustomFontFamily(name: String, fonts: Map<String, List<KilnFontAsset>>): FontFamily {
     val key = name.lowercase()
-    val specs = fonts[key] ?: return null
+    val specs = fonts[key]
+        ?: throw IllegalStateException("Kiln font \"$name\" is not registered in LocalKilnCustomFonts.")
     val assets = LocalContext.current.assets
     return remember(assets, key, specs) {
         synchronized(kilnCustomFontCache) {
             val perAssets = kilnCustomFontCache.getOrPut(assets) { HashMap() }
             perAssets.getOrPut(key) {
-                FontFamily(
+                for (spec in specs) {
+                    try {
+                        assets.open(spec.assetPath).use {}
+                    } catch (e: java.io.IOException) {
+                        throw IllegalStateException("Kiln font \"$name\" failed to load asset \"${spec.assetPath}\".", e)
+                    }
+                }
+                val family = FontFamily(
                     specs.map { spec ->
                         Font(
                             path = spec.assetPath,
@@ -166,6 +181,10 @@ fun rememberKilnCustomFontFamily(name: String, fonts: Map<String, List<KilnFontA
                         )
                     },
                 )
+                synchronized(kilnFontContentHeights) {
+                    kilnFontContentHeights[family] = specs.firstOrNull()?.contentHeight ?: InterContentHeight
+                }
+                family
             }
         }
     }
@@ -264,11 +283,12 @@ private const val InterContentHeight = 1.21f
 fun Modifier.kilnLineBox(style: TextStyle): Modifier {
     val line = style.lineHeight
     val font = style.fontSize
-    if (!line.isSp || !font.isSp || line.value >= font.value * InterContentHeight) return this
+    val contentHeight = kilnFontContentHeight(style.fontFamily)
+    if (!line.isSp || !font.isSp || line.value >= font.value * contentHeight) return this
     return layout { measurable, constraints ->
         // Unbounded: a parent which took our reported height must not clip the text a second time.
         val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
-        val extra = (font.toPx() * InterContentHeight - line.toPx()).roundToInt()
+        val extra = (font.toPx() * contentHeight - line.toPx()).roundToInt()
         val height = constraints.constrainHeight((placeable.height - extra).coerceAtLeast(0))
         layout(placeable.width, height) { placeable.place(0, -extra / 2) }
     }

@@ -293,11 +293,14 @@ val syncCompiledKiln34Assets = tasks.register<Sync>("syncCompiledKiln34Assets") 
     into(compiledKiln34AssetsOutput)
 }
 
+android.sourceSets.named("test") {
+    assets.srcDir(compiledKiln34AssetsOutput.get().asFile)
+}
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("UnitTestAssets") }.configureEach {
+    dependsOn(syncCompiledKiln34Assets)
+}
+
 androidComponents.onVariants { variant ->
-    variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]?.sources?.assets?.addGeneratedSourceDirectory(
-        syncCompiledKiln34Assets,
-        { objects.directoryProperty().fileProvider(provider { it.destinationDir }) },
-    )
     variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]?.sources?.kotlin?.let { kt ->
         kt.addGeneratedSourceDirectory(generateContractTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateUiTestSources, GenerateContracts::destination)
