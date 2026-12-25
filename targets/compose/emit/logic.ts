@@ -42,7 +42,9 @@ export function ktUserIdent(name: string, prefix = ""): string {
 
 const BUILTIN_TYPE_NAMES = new Set([
   "KilnInvokeResult", "KilnInvokeResult_ok", "KilnInvokeResult_error", "KilnInvokeResult_bridge_error",
-  "KilnFetchInit", "KilnFetchResponse", "KilnQueryResult", "KilnInfiniteQueryResult",
+  "KilnFetchInit", "KilnFetchResponse", "KilnFetchHeaders",
+  "KilnQueryClient", "KilnQueryResult", "KilnInfiniteQueryResult",
+  "KilnUiQueryResult", "KilnUiInfiniteQueryResult", "KilnUiNavigator", "KilnUiRouteContext",
   "KilnError", "KilnAbortSignal", "KilnTimer", "KilnElementRef", "KilnWindowClass", "KilnFontAsset",
   "KilnSettledResult", "KilnSettledFulfilled", "KilnSettledRejected",
   "KilnJsonResult", "KilnJsonOk", "KilnJsonErr",
@@ -51,8 +53,8 @@ const BUILTIN_TYPE_NAMES = new Set([
 /** KILN-41/R3: unified `T_` prefix for all user-declared types (records, unions, union variants,
  * generic type parameters) so no program type can shadow Kotlin stdlib, Compose, or runtime types. */
 export function ktUserType(name: string, id?: string): string {
-  if (id && (id.startsWith("Shape_") || BUILTIN_TYPE_NAMES.has(id))) return ktIdent(name);
-  if (!id && (/^Shape_[A-Za-z0-9_]*_[0-9a-f]{8}$/.test(name) || BUILTIN_TYPE_NAMES.has(name))) return ktIdent(name);
+  if (id && (id.startsWith("Shape_") || id.startsWith("Namespace_") || BUILTIN_TYPE_NAMES.has(id))) return ktIdent(name);
+  if (!id && (/^Shape_[A-Za-z0-9_]*_[0-9a-f]{8}$/.test(name) || name.startsWith("Namespace_") || BUILTIN_TYPE_NAMES.has(name))) return ktIdent(name);
   return ktUserIdent(name, "T_");
 }
 
