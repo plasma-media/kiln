@@ -23,7 +23,34 @@ export function strictChecks(input: TargetInput): Diagnostic[] {
   skippedMotion(views, css, report);
   stuckPositions(views, css, report);
   blockedPointers(views, css, report);
+  placeholderOnlyOnInput(views, css, report);
   return out;
+}
+
+/** `::placeholder` is valid only on `<input>`. */
+function placeholderOnlyOnInput(views: UiModule[], css: CssIr, report: Report) {
+  const seen = new Set<string>();
+  forEachPrimitive(views, css, (node, sheets) => {
+    if (node.name === "Input") return;
+    const attr = node.attributes.class;
+    if (attr?.kind !== "classes") return;
+    const scoped = new Set(attr.entries.flatMap(entry => {
+      const sheet = sheets.find(s => s.file === entry.module);
+      const id = sheet?.classes[entry.name];
+      return id ? [id] : [];
+    }));
+    if (!scoped.size) return;
+    for (const sheet of sheets) {
+      for (const rule of sheet.rules) {
+        const hit = rule.selectors.find(s => s.pseudoElement === "placeholder" && scoped.has(s.scoped));
+        if (!hit) continue;
+        const key = `${sheet.file}:${rule.span.start}:${hit.className}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        report("KCSS0004", { selector: `.${hit.className}::placeholder` }, sheet.file, rule);
+      }
+    }
+  });
 }
 
 type Report = (code: Parameters<typeof cssDiagnostic>[0], args: Record<string, string>, file: string,

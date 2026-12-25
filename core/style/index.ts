@@ -147,7 +147,7 @@ export function compileCss(inputs: CssInput[], theme: Theme = {}): { ir: CssIr; 
       return result;
     }
 
-    function readDeclarations(body: Token[], context: "normal" | "starting" | "keyframes") {
+    function readDeclarations(body: Token[], context: "normal" | "starting" | "keyframes" | "placeholder") {
       const entries = declarations(body);
       const output: Record<string, CssValue> = Object.create(null);
       const clamp = new Map<string, { value: string; range: Range }>();
@@ -160,6 +160,10 @@ export function compileCss(inputs: CssInput[], theme: Theme = {}): { ir: CssIr; 
         const priority = important(value);
         if (priority) {
           report("KCSS0005", {}, priority);
+          continue;
+        }
+        if (context === "placeholder" && property !== "color" && property !== "opacity") {
+          report("KCSS0001", { property }, name);
           continue;
         }
         const isClamp = ["-webkit-box-orient", "-webkit-line-clamp"].includes(property)
@@ -187,7 +191,7 @@ export function compileCss(inputs: CssInput[], theme: Theme = {}): { ir: CssIr; 
           } else invalid();
           continue;
         }
-        if (context !== "normal" && !interpolable(property)) {
+        if (context !== "normal" && context !== "placeholder" && !interpolable(property)) {
           report("KCSS0008", { property, reason: "discrete" }, name);
           continue;
         }
@@ -237,20 +241,53 @@ export function compileCss(inputs: CssInput[], theme: Theme = {}): { ir: CssIr; 
       return { declarations: output, ...(clamp.size === 3 ? { maxLines: Number(clamp.get("-webkit-line-clamp")!.value) } : {}) };
     }
 
-    function selectors(head: Token[], fallback: Range): Selector[] | undefined {
+    function selectors(head: Token[], fallback: Range, starting = false): Selector[] | undefined {
       const output: Selector[] = [];
       for (const part of split(head, ",")) {
-        const [dot, name, colon, pseudo] = part;
-        const state = keyword(pseudo) ?? "base";
-        if (dot?.text !== "." || name?.kind !== "ident" || name.gap ||
-          !(part.length === 2 || (part.length === 4 && colon.kind === "punct" && colon.text === ":" && !colon.gap &&
-            pseudo.kind === "ident" && !pseudo.gap && (dialect.selectors.states.includes(state) || state === presenceState)))) {
+        const [dot, name] = part;
+        let state = "base";
+        let pseudoElement: "placeholder" | undefined;
+        let ok = dot?.text === "." && name?.kind === "ident" && !name.gap;
+        if (ok && part.length === 2) {
+          // .class
+        } else if (ok && part.length === 4 && part[2].kind === "punct" && part[2].text === ":" && !part[2].gap &&
+          part[3].kind === "ident" && !part[3].gap &&
+          (dialect.selectors.states.includes(keyword(part[3])!) || keyword(part[3]) === presenceState)) {
+          state = keyword(part[3])!;
+        } else if (ok && !starting && part.length === 5 &&
+          part[2].kind === "punct" && part[2].text === ":" && !part[2].gap &&
+          part[3].kind === "punct" && part[3].text === ":" && !part[3].gap &&
+          part[4].kind === "ident" && !part[4].gap && keyword(part[4]) === "placeholder") {
+          pseudoElement = "placeholder";
+        } else if (ok && !starting && part.length === 7 &&
+          part[2].kind === "punct" && part[2].text === ":" && !part[2].gap &&
+          part[3].kind === "ident" && !part[3].gap && dialect.selectors.states.includes(keyword(part[3])!) &&
+          part[4].kind === "punct" && part[4].text === ":" && !part[4].gap &&
+          part[5].kind === "punct" && part[5].text === ":" && !part[5].gap &&
+          part[6].kind === "ident" && !part[6].gap && keyword(part[6]) === "placeholder") {
+          state = keyword(part[3])!;
+          pseudoElement = "placeholder";
+        } else {
+          ok = false;
+        }
+        if (!ok) {
           const range = rangeOf(part, fallback);
           report("KCSS0004", { selector: input.source.slice(range.start, range.end) }, range);
           return;
         }
         module.classes[name.text] ??= scoped(input.file, name.text, "c");
-        output.push({ className: name.text, scoped: module.classes[name.text], state, specificity: [1, pseudo ? 1 : 0] });
+        output.push({
+          className: name.text,
+          scoped: module.classes[name.text],
+          state,
+          ...(pseudoElement ? { pseudoElement } : {}),
+          specificity: [1, state !== "base" ? 1 : 0],
+        });
+      }
+      if (output.some(s => s.pseudoElement) && output.some(s => !s.pseudoElement)) {
+        const range = rangeOf(head, fallback);
+        report("KCSS0004", { selector: input.source.slice(range.start, range.end) }, range);
+        return;
       }
       return output;
     }
@@ -325,9 +362,10 @@ export function compileCss(inputs: CssInput[], theme: Theme = {}): { ir: CssIr; 
           report("KCSS0012", {}, rule.range);
           continue;
         }
-        const selected = selectors(rule.head, rule.range);
+        const selected = selectors(rule.head, rule.range, starting);
         if (!selected) continue;
-        const normalized = readDeclarations(rule.body, starting ? "starting" : "normal");
+        const isPlaceholder = selected.some(s => s.pseudoElement === "placeholder");
+        const normalized = readDeclarations(rule.body, isPlaceholder ? "placeholder" : starting ? "starting" : "normal");
         const style: StyleRule = { selectors: selected, ...normalized, media, phase: starting ? "starting" : "normal",
           sourceOrder: module.rules.length, span: rule.range };
         module.rules.push(style);

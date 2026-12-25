@@ -385,6 +385,8 @@ fun KilnInput(
     interactionSource: MutableInteractionSource? = null,
     onFocusChange: ((Boolean) -> Unit)? = null,
     textStyle: TextStyle = TextStyle.Default,
+    placeholderColor: Color = Color(0xFF757575),
+    placeholderOpacity: Float = 1f,
 ) {
     val leaving = LocalKilnLeaving.current
     val interactive = !leaving && !disabled && !LocalKilnTextStyle.current.hidden
@@ -466,8 +468,10 @@ fun KilnInput(
         decorator = { innerTextField ->
             Box {
                 if (textFieldState.text.isEmpty() && placeholder != null) {
-                    // The colour Chromium gives `::placeholder`.
-                    BasicText(placeholder, style = textStyle.copy(color = Color(0xFF757575)))
+                    // The colour Chromium gives `::placeholder`, unless overridden.
+                    val baseColor = if (placeholderColor == Color.Unspecified) textStyle.color else placeholderColor
+                    val phColor = if (placeholderOpacity < 1f) baseColor.copy(alpha = baseColor.alpha * placeholderOpacity) else baseColor
+                    BasicText(placeholder, style = textStyle.copy(color = phColor))
                 }
                 innerTextField()
             }

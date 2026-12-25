@@ -141,6 +141,9 @@ export interface ResolvedElementStyle {
   visibilityHidden: boolean;
   objectFit: "cover" | "contain";
   text: ResolvedTextSpec;
+  /** `::placeholder` colour (`currentColor` -> `Color.Unspecified`) and opacity on `<input>`. */
+  placeholderColor?: ParsedColor | "currentColor" | null;
+  placeholderOpacity?: number;
   /** Kotlin expressions of animated values, by CSS longhand or transform parameter. */
   dyn?: Record<string, string>;
 }

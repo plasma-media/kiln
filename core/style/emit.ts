@@ -74,10 +74,14 @@ export function emitCssWithMap(ir: CssIr, sourcesContent: Record<string, string>
         if (rule.media.length) wrappers.push(
           `@media ${rule.media.map(({ feature, value }) => `(${feature}: ${value === "0" ? "0px" : value})`).join(" and ")}`);
         if (rule.phase === "starting") wrappers.push("@starting-style");
-        wrappers.push(`.${selector.scoped}${suffix}`);
+        const pseudo = selector.pseudoElement ? `::${selector.pseudoElement}` : "";
+        wrappers.push(`.${selector.scoped}${suffix}${pseudo}`);
         wrappers.forEach((wrapper, depth) => line(`${"  ".repeat(depth)}${wrapper} {`));
         const indent = "  ".repeat(wrappers.length);
         declarations(rule.declarations, indent);
+        if (selector.pseudoElement === "placeholder" && !rule.declarations.opacity) {
+          line(`${indent}opacity: 1;`);
+        }
         if (selector.state === presenceState) line(`${indent}pointer-events: none;`);
         if (rule.maxLines !== undefined) {
           line(`${indent}display: -webkit-box;`);

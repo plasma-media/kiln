@@ -196,6 +196,15 @@ export function collectUsage(input: TargetInput): ProjectUsage {
       : { file: "", line: 1, column: 1 });
   }
   for (const module of input.css?.modules ?? []) {
+    for (const rule of module.rules) {
+      if (rule.selectors.some(s => s.pseudoElement === "placeholder")) {
+        record("placeholder", {
+          file: module.file,
+          ...lineColumn(input.cssSources?.[module.file], rule.span.start),
+          span: { ...rule.span, file: module.file },
+        });
+      }
+    }
     const declarations = [
       ...module.rules.flatMap(rule => Object.entries(rule.declarations)),
       ...module.keyframes.flatMap(keyframe => keyframe.frames.flatMap(frame => Object.entries(frame.declarations))),

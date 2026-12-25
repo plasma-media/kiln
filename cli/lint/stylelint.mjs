@@ -54,7 +54,7 @@ export function kilnStylelint({ targets = Object.keys(allTargets) } = {}) {
       "selector-max-attribute": rule(0, flat),
       "selector-pseudo-class-allowed-list": rule([...dialect.selectors.states, dialect.selectors.presenceState, "root"],
         flat),
-      "selector-pseudo-element-allowed-list": rule([], flat),
+      "selector-pseudo-element-allowed-list": rule(["placeholder"], flat),
       "at-rule-allowed-list": rule(["media", "keyframes", "starting-style"],
         name => `@${name} is not supported (KCSS0007).`),
       "media-feature-name-allowed-list": rule(Object.keys(dialect.media.features),

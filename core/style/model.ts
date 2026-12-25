@@ -20,6 +20,7 @@ export interface Selector {
   className: string;
   scoped: string;
   state: string;
+  pseudoElement?: "placeholder";
   specificity: [number, number];
 }
 
@@ -62,6 +63,7 @@ export interface CssIr {
 interface MatchContext {
   classes: string[];
   states?: string[];
+  pseudoElement?: "placeholder";
   width?: number;
   height?: number;
   reducedMotion?: boolean;
@@ -82,7 +84,8 @@ export function cascade(sheet: CssModule | CssIr, context: MatchContext): Record
   const priority = [...statePriority].reverse();
   const candidates = modules.flatMap((module, moduleOrder) => module.rules.flatMap(rule => rule.media.every(media => mediaMatches(media, context))
     && (context.starting || rule.phase !== "starting")
-    ? rule.selectors.filter(selector => context.classes.includes(project ? selector.scoped : selector.className) &&
+    ? rule.selectors.filter(selector => selector.pseudoElement === context.pseudoElement &&
+      context.classes.includes(project ? selector.scoped : selector.className) &&
       (selector.state === "base" || (context.leaving ? selector.state === presenceState
         : context.states?.includes(selector.state) && selector.state !== presenceState)))
       .map(selector => ({ selector, rule, moduleOrder })) : []));

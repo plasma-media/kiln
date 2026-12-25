@@ -2,6 +2,8 @@ package app.kiln.runtime
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -212,5 +214,20 @@ class KilnInputTest {
         compose.waitForIdle()
         assertEquals("other", currentInputText())
         assertEquals(emptyList<String>(), received)
+    }
+
+    @Test fun placeholderColorAndOpacityRenderWithoutCrash() {
+        compose.setContent {
+            KilnInput(
+                id = "ph",
+                value = "",
+                placeholder = "Search",
+                textStyle = TextStyle(color = Color(0xFFFF0000)),
+                placeholderColor = Color.Unspecified,
+                placeholderOpacity = 0.5f,
+            )
+        }
+        compose.waitForIdle()
+        assertEquals("", currentInputText())
     }
 }

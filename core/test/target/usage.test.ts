@@ -84,7 +84,7 @@ const probeSource = [
 // Оставшиеся возможности каталога — по одному экрану на возможность.
 const batch1: Record<string, string> = {
   "000-probe.tsx": probeSource,
-  "010-input.tsx": ['', "export function InputScreen() {", '  const v = "";', "  return <input value={v} />;", "}", ""].join("\n"),
+  "010-input.tsx": ['import s from "./input.module.css";', "export function InputScreen() {", '  const v = "";', "  return <input class={s.i} value={v} />;", "}", ""].join("\n"),
   "020-scroll.tsx": ['import s from "./scroll.module.css";', "export function ScrollScreen() {", '  return <div class={s.s} />;', "}", ""].join("\n"),
   "030-overlay.tsx": ['', "export function OverlayScreen() {", "  return <dialog />;", "}", ""].join("\n"),
   "040-switch.tsx": ['import { Match, Switch } from "@plasma-media/kiln";', "export function SwitchScreen() {", "  const ok = true;", "  return <Switch><Match when={ok}><div /></Match></Switch>;", "}", ""].join("\n"),
@@ -141,8 +141,9 @@ test("зонд ревью: все использования одного экр
 
 test("все возможности каталога найдены через analyze с точными позициями", context => {
   const root = project(context);
-  const first = analyzeScreens(context, root, batch1, { "src/routes/index.ts": routeSource, "src/screens/scroll.module.css": ".s { overflow-y: auto }" }, { translations: undefined });
+  const first = analyzeScreens(context, root, batch1, { "src/routes/index.ts": routeSource, "src/screens/scroll.module.css": ".s { overflow-y: auto }", "src/screens/input.module.css": ".i::placeholder { color: #999; }" }, { translations: undefined });
   assertSite(first.usage, "Input", batch1["010-input.tsx"], "<input");
+  assertSite(first.usage, "placeholder", ".i::placeholder { color: #999; }", ".i::placeholder");
   assertSite(first.usage, "Scroll", batch1["020-scroll.tsx"], "<div");
   assertSite(first.usage, "Overlay", batch1["030-overlay.tsx"], "<dialog");
   assertSite(first.usage, "Switch", batch1["040-switch.tsx"], "<Switch");

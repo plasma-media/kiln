@@ -2824,6 +2824,14 @@ export function emitComposeUi(
           ...(prepared.focused ? [`onFocusChange = { ${prepared.focused} = it }`] : []),
           textArgs()[0].replace("style =", "textStyle ="),
         ];
+        if (rules.hasPlaceholder) {
+          const phColorExpr = arg(s => s.placeholderColor === "currentColor"
+            ? "Color.Unspecified"
+            : s.placeholderColor ? s.placeholderColor.kt : "Color(0xFF757575)");
+          if (phColorExpr !== "Color(0xFF757575)") args.push(`placeholderColor = ${phColorExpr}`);
+          const phOpacityExpr = arg(s => ktFloat(s.placeholderOpacity ?? 1));
+          if (phOpacityExpr !== "1f") args.push(`placeholderOpacity = ${phOpacityExpr}`);
+        }
         line(bodyIndent, `KilnInput(${args.join(", ")})`, node.span);
       } else if (textButton(node)) {
         const boxAlign = arg(s => {
