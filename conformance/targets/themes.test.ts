@@ -86,6 +86,8 @@ test("errors of theme blocks", () => {
     assert.deepEqual(codes(theme(value)), ["KCSS0029"], value);
   }
   assert.deepEqual(codes(theme("--bg: #000000; --rgb: 4, 5, 6")), ["KCSS0029"]);
+  // A colour of CSS which Kiln reads nowhere is that error, not "not a colour".
+  for (const value of ["red", "hsl(0, 50%, 50%)"]) assert.deepEqual(codes(theme(`--bg: ${value}`)), ["KCSS0002"], value);
   assert.deepEqual(codes(theme("--bg: #000000; --card: rgba(var(--bg), 0.5)")), ["KCSS0030"]);
   assert.deepEqual(codes(theme("--bg: #000000") + ".c { color: rgb(var(--bg)) }"), ["KCSS0030"]);
   for (const selector of ['[data-theme="l"] .c', '.c[data-theme="l"]', '[data-theme="l"]:hover', '.c, [data-theme="l"]',

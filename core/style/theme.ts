@@ -58,7 +58,7 @@ export interface ThemeDeclaration<Source> {
 }
 
 export interface ThemeProblem<Source> {
-  code: "KCSS0006" | "KCSS0009" | "KCSS0029" | "KCSS0030";
+  code: "KCSS0002" | "KCSS0006" | "KCSS0009" | "KCSS0029" | "KCSS0030";
   args: Record<string, string>;
   source: Source;
   range: Range;
@@ -67,6 +67,11 @@ export interface ThemeProblem<Source> {
 const globalWords = ["initial", "inherit", "unset", "revert", "revert-layer", "currentcolor"];
 const isColor = (tokens: Token[] | undefined) => tokens?.length === 1 &&
   !globalWords.includes(keyword(tokens[0]) ?? "") && matches("<color>", tokens);
+
+/** A colour of CSS which no value of Kiln takes: a name such as `red`, `hsl()`, `oklch()`. */
+const isUnreadColor = (tokens: Token[] | undefined) => tokens?.length === 1 && !isColor(tokens) &&
+  (tokens[0].kind === "ident" ? !globalWords.includes(keyword(tokens[0])!) && keyword(tokens[0]) !== "none"
+    : /^(hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|rgba?)$/.test(keyword(tokens[0]) ?? ""));
 
 /** `var(--name)` or `var(--name, …)`: the name. */
 export function varName(token: Token): string | undefined {
@@ -194,6 +199,10 @@ export function collectThemes<Source>(
     }
     if (!themed.has(token)) continue;
     const given = ref ? rootValue(ref) : value;
+    if (isColor(rootValue(token)) && isUnreadColor(given)) {
+      problem("KCSS0002", { property: token, value: display(given!) }, declaration);
+      continue;
+    }
     if (!isColor(rootValue(token)) || !isColor(given)) {
       problem("KCSS0029", { token, theme }, declaration);
       continue;
