@@ -141,9 +141,11 @@ test("зонд ревью: все использования одного экр
 
 test("все возможности каталога найдены через analyze с точными позициями", context => {
   const root = project(context);
-  const first = analyzeScreens(context, root, batch1, { "src/routes/index.ts": routeSource, "src/screens/scroll.module.css": ".s { overflow-y: auto }", "src/screens/input.module.css": ".i::placeholder { color: #999; }" }, { translations: undefined });
+  const inputCss = '@font-face { font-family: "Test"; src: url("./test.ttf"); }\n.i::placeholder { color: #999; }';
+  const first = analyzeScreens(context, root, batch1, { "src/routes/index.ts": routeSource, "src/screens/scroll.module.css": ".s { overflow-y: auto }", "src/screens/test.ttf": "dummy", "src/screens/input.module.css": inputCss }, { translations: undefined });
   assertSite(first.usage, "Input", batch1["010-input.tsx"], "<input");
-  assertSite(first.usage, "placeholder", ".i::placeholder { color: #999; }", ".i::placeholder");
+  assertSite(first.usage, "placeholder", inputCss, ".i::placeholder");
+  assertSite(first.usage, "fontFace", inputCss, "@font-face");
   assertSite(first.usage, "Scroll", batch1["020-scroll.tsx"], "<div");
   assertSite(first.usage, "Overlay", batch1["030-overlay.tsx"], "<dialog");
   assertSite(first.usage, "Switch", batch1["040-switch.tsx"], "<Switch");

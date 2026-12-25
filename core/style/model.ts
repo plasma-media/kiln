@@ -47,11 +47,26 @@ export interface Keyframes {
   span: Range;
 }
 
+export interface FontFaceRule {
+  family: string;
+  src: string;
+  /** Resolved project-relative path of the font file, if checked against disk. */
+  file?: string;
+  /** Deterministic emitted filename (e.g. `<hash>.ttf`). */
+  assetName: string;
+  format: "truetype" | "opentype";
+  weight: number;
+  style: "normal" | "italic";
+  display?: string;
+  span: Range;
+}
+
 export interface CssModule {
   file: string;
   classes: Record<string, string>;
   rules: StyleRule[];
   keyframes: Keyframes[];
+  fontFaces?: FontFaceRule[];
 }
 
 export interface CssIr {
@@ -161,4 +176,26 @@ export function exitDurationMs(css: CssIr, classes: string[]): number {
   const { transitions, animations } = motion(cascade(css, { classes, leaving: true }), css.modules.flatMap(sheet => sheet.keyframes));
   return Math.max(0, ...transitions.map(item => item.durationMs + item.delayMs),
     ...animations.map(item => typeof item.iterations === "number" ? item.delayMs + item.durationMs * item.iterations : 0));
+}
+
+/** Custom `@font-face` entries whose family name is actually referenced by at least one rule. */
+export function usedFontFaces(css: CssIr): FontFaceRule[] {
+  const all = css.modules.flatMap(m => m.fontFaces ?? []);
+  if (!all.length) return [];
+  const referenced = new Set<string>();
+  const collect = (decls: Record<string, CssValue>) => {
+    const raw = decls["font-family"]?.css;
+    if (!raw) return;
+    for (const part of split(tokenize(raw), ",")) {
+      const token = part[0];
+      if (!token) continue;
+      const name = token.kind === "string" ? token.text : token.kind === "ident" ? token.text : "";
+      if (name) referenced.add(name.toLowerCase());
+    }
+  };
+  for (const mod of css.modules) {
+    for (const rule of mod.rules) collect(rule.declarations);
+    for (const kf of mod.keyframes) for (const frame of kf.frames) collect(frame.declarations);
+  }
+  return all.filter(face => referenced.has(face.family.toLowerCase()));
 }

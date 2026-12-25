@@ -57,11 +57,11 @@ test("inline style accepts width and height with % / px templates and literals",
   assert.ok(usage.capabilities.has("inlineStyle" as never), "usage records inlineStyle");
 
   const composeOut = compose.emit(input);
-  const kt = [...composeOut.entries()].find(([k]) => k.endsWith("Screen_Bar.kt"))?.[1] ?? "";
+  const kt = String([...composeOut.entries()].find(([k]) => k.endsWith("Screen_Bar.kt"))?.[1] ?? "");
   assert.match(kt, /kilnDynamicSize/);
 
   const domOut = dom.emit(input);
-  const tsx = [...domOut.entries()].find(([k]) => k.endsWith("Bar.tsx"))?.[1] ?? "";
+  const tsx = String([...domOut.entries()].find(([k]) => k.endsWith("Bar.tsx"))?.[1] ?? "");
   assert.match(tsx, /style=\{\{/);
 });
 

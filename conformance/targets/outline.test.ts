@@ -45,7 +45,7 @@ test("цель outline печатает дерево Box и Text", context => {
     "",
   ].join("\n"));
   assert.deepEqual(checkTarget(outline, input).filter(d => d.code === "KTGT0001"), []);
-  const text = outline.emit(input).get("outline/Home.txt");
+  const text = String(outline.emit(input).get("outline/Home.txt") ?? "");
   assert.ok(text, "цель печатает дерево");
   assert.match(text, /^Home\nBox\n {2}Text\n {2}Box\n$/);
 });

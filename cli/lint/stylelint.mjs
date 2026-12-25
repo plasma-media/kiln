@@ -38,7 +38,7 @@ export function kilnStylelint({ targets = Object.keys(allTargets) } = {}) {
   const flat = "Kiln selectors are .class[:state] (KCSS0004).";
   return {
     rules: {
-      "property-allowed-list": rule([...supported.map(name => new RegExp(`^${escape(name)}$`, "i")), /^--/],
+      "property-allowed-list": rule([...supported.map(name => new RegExp(`^${escape(name)}$`, "i")), /^--/, /^src$/i, /^font-display$/i],
         property => `${property} is not in the Kiln CSS catalog of these targets (KCSS0001).${hintOf(property)}`),
       "declaration-property-value-allowed-list": rule(values,
         (property, value) => `${value} is not a value of ${property} (${catalog[property]?.grammar}) (KCSS0002).`),
@@ -55,7 +55,7 @@ export function kilnStylelint({ targets = Object.keys(allTargets) } = {}) {
       "selector-pseudo-class-allowed-list": rule([...dialect.selectors.states, dialect.selectors.presenceState, "root"],
         flat),
       "selector-pseudo-element-allowed-list": rule(["placeholder"], flat),
-      "at-rule-allowed-list": rule(["media", "keyframes", "starting-style"],
+      "at-rule-allowed-list": rule(["media", "keyframes", "starting-style", "font-face"],
         name => `@${name} is not supported (KCSS0007).`),
       "media-feature-name-allowed-list": rule(Object.keys(dialect.media.features),
         name => `@media supports ${Object.keys(dialect.media.features).join(", ")}, not ${name} (KCSS0007).`),

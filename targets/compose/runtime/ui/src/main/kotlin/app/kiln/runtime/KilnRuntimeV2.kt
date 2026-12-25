@@ -136,6 +136,41 @@ val LocalKilnFontFamily = staticCompositionLocalOf<FontFamily?> { null }
 val LocalKilnReducedMotion = compositionLocalOf { false }
 internal val LocalKilnRecompositionObserver = staticCompositionLocalOf<((String) -> Unit)?> { null }
 
+@Immutable
+data class KilnFontAsset(
+    val assetPath: String,
+    val weight: Int = 400,
+    val italic: Boolean = false,
+)
+
+val LocalKilnCustomFonts = staticCompositionLocalOf<Map<String, List<KilnFontAsset>>> { emptyMap() }
+
+private val kilnCustomFontCache = java.util.WeakHashMap<android.content.res.AssetManager, MutableMap<String, FontFamily>>()
+
+@Composable
+fun rememberKilnCustomFontFamily(name: String, fonts: Map<String, List<KilnFontAsset>>): FontFamily? {
+    val key = name.lowercase()
+    val specs = fonts[key] ?: return null
+    val assets = LocalContext.current.assets
+    return remember(assets, key, specs) {
+        synchronized(kilnCustomFontCache) {
+            val perAssets = kilnCustomFontCache.getOrPut(assets) { HashMap() }
+            perAssets.getOrPut(key) {
+                FontFamily(
+                    specs.map { spec ->
+                        Font(
+                            path = spec.assetPath,
+                            assetManager = assets,
+                            weight = FontWeight(spec.weight),
+                            style = if (spec.italic) FontStyle.Italic else FontStyle.Normal,
+                        )
+                    },
+                )
+            }
+        }
+    }
+}
+
 /**
  * The inherited CSS properties as computed values. Elements which declare one provide it through
  * [LocalKilnTextStyle]; only the texts which read the local recompose when it changes.
@@ -162,6 +197,8 @@ data class KilnInheritedTextStyle(
     /** `overflow-wrap: anywhere` and `word-break: break-all`: a word may be broken. */
     val anywhere: Boolean = false,
     val breakAll: Boolean = false,
+    /** Custom `@font-face` family name, or empty string for default Inter. */
+    val fontFamilyName: String? = null,
 )
 
 val LocalKilnTextStyle = compositionLocalOf { KilnInheritedTextStyle() }
@@ -190,6 +227,7 @@ fun kilnInherit(
     hidden: Boolean? = null,
     anywhere: Boolean? = null,
     breakAll: Boolean? = null,
+    fontFamilyName: String? = null,
 ): KilnInheritedTextStyle {
     val parent = LocalKilnTextStyle.current
     val size = fontSizeSp ?: fontSizeEm?.let { it * parent.fontSizeSp } ?: parent.fontSizeSp
@@ -212,6 +250,7 @@ fun kilnInherit(
         hidden = parent.hidden || hidden == true,
         anywhere = anywhere ?: parent.anywhere,
         breakAll = breakAll ?: parent.breakAll,
+        fontFamilyName = fontFamilyName ?: parent.fontFamilyName,
     )
 }
 
@@ -332,10 +371,15 @@ fun kilnMergeTextStyle(
     sizeEm: Float? = null,
     lineHeightEm: Float? = null,
     letterSpacingEm: Float? = null,
+    fontFamilyName: String? = null,
 ): TextStyle {
     val ff = LocalKilnFontFamily.current
     val inherited = LocalKilnTextStyle.current
-    return remember(base, declared, sizeEm, lineHeightEm, letterSpacingEm, inherited, ff) {
+    val activeFamilyName = fontFamilyName ?: inherited.fontFamilyName
+    val customFonts = LocalKilnCustomFonts.current
+    val customFf = if (!activeFamilyName.isNullOrEmpty()) rememberKilnCustomFontFamily(activeFamilyName, customFonts) else null
+    val resolvedFf = customFf ?: ff ?: base.fontFamily
+    return remember(base, declared, sizeEm, lineHeightEm, letterSpacingEm, inherited, resolvedFf) {
         fun own(bit: Int) = declared and bit != 0
         val size = when {
             sizeEm != null -> (sizeEm * inherited.fontSizeSp).sp
@@ -351,12 +395,12 @@ fun kilnMergeTextStyle(
         }
         val italic = !own(TextItalic) && inherited.italic
         base.copy(
-            fontFamily = ff ?: base.fontFamily,
+            fontFamily = resolvedFf,
             color = if (own(TextColor)) base.color else inherited.color,
             fontSize = size,
             fontWeight = if (own(TextWeight)) base.fontWeight else FontWeight(inherited.fontWeight),
             fontStyle = if (italic) FontStyle.Italic else base.fontStyle,
-            fontSynthesis = if (italic) FontSynthesis.Style else base.fontSynthesis,
+            fontSynthesis = FontSynthesis.Style,
             lineHeight = lineHeight,
             lineHeightStyle = if (lineHeight != TextUnit.Unspecified) KilnDefaultLineHeightStyle else base.lineHeightStyle,
             letterSpacing = when {

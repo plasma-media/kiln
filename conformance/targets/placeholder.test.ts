@@ -62,12 +62,12 @@ test("::placeholder supports color, opacity, var(), currentColor, :focus, and @m
   assert.ok(usage.capabilities.has("placeholder" as never), "usage records placeholder");
 
   const composeOut = compose.emit(input);
-  const kt = [...composeOut.entries()].find(([k]) => k.endsWith("Screen_Search.kt"))?.[1] ?? "";
+  const kt = String([...composeOut.entries()].find(([k]) => k.endsWith("Screen_Search.kt"))?.[1] ?? "");
   assert.match(kt, /placeholderColor\s*=/);
   assert.match(kt, /placeholderOpacity\s*=/);
 
   const domOut = dom.emit(input);
-  const css = domOut.get("styles.css") ?? "";
+  const css = String(domOut.get("styles.css") ?? "");
   assert.match(css, /::placeholder\s*\{/);
   // Without explicit opacity, emits opacity: 1 for Firefox parity
   assert.match(css, /opacity:\s*1;/);

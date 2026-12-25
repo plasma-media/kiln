@@ -51,12 +51,16 @@ abstract class KilnTask : DefaultTask() {
     @get:OutputDirectory
     abstract val generatedDirectory: DirectoryProperty
 
+    @get:OutputDirectory
+    abstract val generatedAssetsDirectory: DirectoryProperty
+
     @get:Inject
     abstract val exec: ExecOperations
 
     @TaskAction
     fun compile() {
         val stderr = ByteArrayOutputStream()
+        val outDir = generatedDirectory.get().asFile
         val result = exec.exec { spec ->
             spec.executable(nodeExecutable.get())
             spec.args(
@@ -64,7 +68,7 @@ abstract class KilnTask : DefaultTask() {
                 "--config", config.get().asFile.absolutePath,
                 "--target", "compose",
                 "--platform", platform,
-                "--out", generatedDirectory.get().asFile.absolutePath,
+                "--out", outDir.absolutePath,
             )
             spec.errorOutput = stderr
             spec.isIgnoreExitValue = true
@@ -73,5 +77,12 @@ abstract class KilnTask : DefaultTask() {
             if (result.exitValue == 0) logger.warn(line) else logger.error(line)
         }
         if (result.exitValue != 0) throw GradleException("Kiln exited with code ${result.exitValue}.")
+        val assetsOut = generatedAssetsDirectory.get().asFile
+        if (assetsOut.exists()) assetsOut.deleteRecursively()
+        assetsOut.mkdirs()
+        val emittedAssets = outDir.resolve("assets")
+        if (emittedAssets.isDirectory) {
+            emittedAssets.copyRecursively(assetsOut, overwrite = true)
+        }
     }
 }

@@ -92,6 +92,8 @@ export interface ResolvedTextSpec {
   ellipsis: boolean;
   clip: boolean;
   needsWhitespaceCollapse: boolean;
+  /** Declared primary font family name ("" for Inter, null if not declared). */
+  fontFamilyName: string | null;
 }
 
 export interface ResolvedElementStyle {
@@ -583,6 +585,13 @@ export function resolveDeclarations(authored: Record<string, string>, tag: strin
     ellipsis: raw["text-overflow"] === "ellipsis" || resolvedMaxLines !== null,
     clip: raw.overflow === "hidden",
     needsWhitespaceCollapse: raw["white-space"] === "pre-line" || raw["text-transform"] === "uppercase",
+    fontFamilyName: (() => {
+      const ff = raw["font-family"]?.trim();
+      if (!ff || ["initial", "unset", "inherit"].includes(ff)) return null;
+      const first = ff.split(",")[0]?.trim().replace(/^["']|["']$/g, "") ?? "";
+      if (!first) return null;
+      return first.toLowerCase() === "inter" ? "" : first;
+    })(),
   };
 
   return {

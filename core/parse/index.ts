@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -279,6 +280,8 @@ export interface FrontendResult {
   sources?: Record<string, string>;
   /** Граф объявлений; есть, только если сборка может свернуть ветки (`usePlatform`, `useTvMode`). */
   graph?: ProjectGraph;
+  /** Бинарные файлы шрифтов из `@font-face`: `assetName` → байты файла. */
+  fontAssets?: Record<string, Uint8Array>;
 }
 
 export interface CssCheckContext {
@@ -343,6 +346,7 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
   const canonical = canonicalPaths(sourceRoot);
   const fileName = (file: string) => relativePath(sourceRoot, canonical(file));
   const cssInputs = new Map<string, CssInput>();
+  const cssAbsolutePaths = new Map<string, string>();
   const uiSources = new Map<string, string>();
   const cssReferences: {
     module: string; name: string; attribute: JsxNode["attributes"][number]; span: Span; source: string;
@@ -779,7 +783,10 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
                 inputs.add(css);
                 const name = fileName(css);
                 if (!module.cssModules.includes(name)) module.cssModules.push(name);
-                if (!cssInputs.has(name)) cssInputs.set(name, { file: name, source: readFileSync(css, "utf8") });
+                if (!cssInputs.has(name)) {
+                  cssInputs.set(name, { file: name, source: readFileSync(css, "utf8") });
+                  cssAbsolutePaths.set(name, css);
+                }
                 if (ast.isImportDeclaration(node) && node.importClause?.name) {
                   const binding = checker.getSymbolAtLocation(node.importClause.name);
                   if (binding) cssBindings.set(binding.id, name);
@@ -1012,7 +1019,24 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
   }
   // The rules of blocks and scrolling hold without any CSS file too: a `div` is a block anyway.
   if (cssInputs.size || result.ui?.length) {
-    const compiled = compileCss([...cssInputs.values()], theme);
+    const fontAssets: Record<string, Uint8Array> = Object.create(null);
+    const compiled = compileCss([...cssInputs.values()], theme, {
+      resolveFont: (cssFile, url) => {
+        const absCss = cssAbsolutePaths.get(cssFile);
+        if (!absCss) return null;
+        const clean = url.split(/[?#]/)[0];
+        const absFont = canonical(resolve(dirname(absCss), clean));
+        const exists = Boolean(statSync(absFont, { throwIfNoEntry: false })?.isFile());
+        if (!exists) return { file: relativePath(config.directory, absFont), exists: false };
+        inputs.add(absFont);
+        const bytes = readFileSync(absFont);
+        const contentHash = createHash("sha256").update(bytes).digest("hex");
+        const ext = clean.toLowerCase().endsWith(".otf") ? ".otf" : ".ttf";
+        fontAssets[`font_${contentHash.slice(0, 16)}${ext}`] = bytes;
+        return { file: relativePath(config.directory, absFont), exists: true, contentHash };
+      },
+    });
+    if (Object.keys(fontAssets).length) result.fontAssets = fontAssets;
     if (cssInputs.size) {
       result.css = compiled.ir;
       result.cssSources = Object.fromEntries([...cssInputs].map(([file, input]) => [file, input.source]));

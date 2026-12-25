@@ -196,6 +196,13 @@ export function collectUsage(input: TargetInput): ProjectUsage {
       : { file: "", line: 1, column: 1 });
   }
   for (const module of input.css?.modules ?? []) {
+    for (const face of module.fontFaces ?? []) {
+      record("fontFace", {
+        file: module.file,
+        ...lineColumn(input.cssSources?.[module.file], face.span.start),
+        span: { ...face.span, file: module.file },
+      });
+    }
     for (const rule of module.rules) {
       if (rule.selectors.some(s => s.pseudoElement === "placeholder")) {
         record("placeholder", {

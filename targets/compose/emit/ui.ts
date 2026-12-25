@@ -1,5 +1,5 @@
 import { outputName } from "@plasma-media/kiln-core/ir";
-import type { CssIr, CssModule, Keyframes, MediaCondition } from "@plasma-media/kiln-core/style";
+import { usedFontFaces, type CssIr, type CssModule, type Keyframes, type MediaCondition } from "@plasma-media/kiln-core/style";
 import { emitKotlinModule, kotlinFileNameForModule, kotlinPackageForModule, ktIdent, type KotlinFragments } from "./logic.ts";
 import type { LogicExpr, LogicModule, LogicType } from "@plasma-media/kiln-core/logic";
 import { safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
@@ -987,6 +987,7 @@ export function emitComposeUi(
   const cleanupHooks = new Set(hooks.filter(fn => fn.cleanup).map(fn => fn.name));
   const windowHooks = new Set(hooks.filter(fn => fn.window).map(fn => fn.name));
   const css = withMaxLines(authoredCss);
+  const hasCustomFonts = Boolean(css && usedFontFaces(css).length > 0);
   const first = module.components.find(component => component.exported) ?? module.components[0];
   // Без компонентов остаётся то, что нужно другим экранам: вывод этой платформы убрал свои.
   const fileName = first ? `Screen_${safeIdentifier(first.name)}.kt` : kotlinFileNameForModule(module.file);
@@ -1670,6 +1671,7 @@ export function emitComposeUi(
       add("hidden", named("visibility", s => String(s.visibilityHidden)));
       add("anywhere", named("overflow-wrap", s => String(s.raw["overflow-wrap"] === "anywhere")));
       add("breakAll", named("word-break", s => String(s.text.breakAll)));
+      if (hasCustomFonts) add("fontFamilyName", s => s.text.fontFamilyName !== null ? JSON.stringify(s.text.fontFamilyName) : null);
       return out;
     }
 
@@ -2752,9 +2754,13 @@ export function emitComposeUi(
       const textArgs = () => {
         const constant = arg(s => hoist("text", ktTextStyle(s.text)));
         const relative = [["sizeEm", "fontSizeEm"], ["lineHeightEm", "lineHeightEm"], ["letterSpacingEm", "letterSpacingEm"]] as const;
+        const ffArg = hasCustomFonts && variants.all().some(s => s.text.fontFamilyName !== null)
+          ? [`fontFamilyName = ${arg(s => s.text.fontFamilyName === null ? "null" : JSON.stringify(s.text.fontFamilyName))}`]
+          : [];
         let style = `kilnMergeTextStyle(${[constant, `declared = ${arg(s => String(s.text.declared))}`,
           ...relative.flatMap(([name, field]) => variants.all().every(s => s.text[field] === null) ? []
-            : [`${name} = ${arg(s => s.text[field] === null ? "null" : ktFloat(s.text[field]!))}`])].join(", ")})`;
+            : [`${name} = ${arg(s => s.text[field] === null ? "null" : ktFloat(s.text[field]!))}`]),
+          ...ffArg].join(", ")})`;
         const overrides = [["font-size", "fontSize"], ["line-height", "lineHeight"], ["letter-spacing", "letterSpacing"]]
           .flatMap(([property, field]) => variants.styleAt(0).dyn?.[property]
             ? [`${field} = (${variants.styleAt(0).dyn![property]}).sp`] : []);
@@ -3593,7 +3599,13 @@ export function emitComposeUi(
         }
         const rootWidth = screenRootFills(styles, component);
         if (rootWidth) passArgs.push("modifier = Modifier.fillMaxWidth()");
-        line("    ", `KilnScreenHost { Ui_${name}(${passArgs.join(", ")}) }`);
+        const hostCall = `KilnScreenHost { Ui_${name}(${passArgs.join(", ")}) }`;
+        if (hasCustomFonts) {
+          const fontsPkg = contractsPackage ? `${contractsPackage}.fonts` : "kiln.generated.fonts";
+          line("    ", `CompositionLocalProvider(LocalKilnCustomFonts provides ${fontsPkg}.KilnAppFonts) { ${hostCall} }`);
+        } else {
+          line("    ", hostCall);
+        }
         line("", "}");
       }
 

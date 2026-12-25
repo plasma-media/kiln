@@ -1,4 +1,4 @@
-import { presenceState, statePriority, type CssIr, type CssValue, type StyleRule } from "./model.ts";
+import { presenceState, statePriority, usedFontFaces, type CssIr, type CssValue, type StyleRule } from "./model.ts";
 import { dialect, properties } from "./spec.ts";
 import { display } from "./normalize.ts";
 import { split, tokenize } from "./syntax.ts";
@@ -37,6 +37,15 @@ export function emitCssWithMap(ir: CssIr, sourcesContent: Record<string, string>
   const layer = (state: string, phase: StyleRule["phase"]) => `kiln-${phase}-${state}`;
   const states = [...statePriority].reverse().concat(presenceState);
   line(`@layer ${(["normal", "starting"] as const).flatMap(phase => states.map(state => layer(state, phase))).join(", ")};`);
+  for (const face of usedFontFaces(ir)) {
+    line("@font-face {");
+    line(`  font-family: ${JSON.stringify(face.family)};`);
+    line(`  src: url("./fonts/${face.assetName}") format("${face.format}");`);
+    line(`  font-weight: ${face.weight};`);
+    line(`  font-style: ${face.style};`);
+    if (face.display) line(`  font-display: ${face.display};`);
+    line("}");
+  }
 
   ir.modules.forEach((module, source) => {
     const animationNames = new Map(module.keyframes.map(entry => [entry.name, entry.scoped]));

@@ -50,7 +50,7 @@ export const outline: KilnTarget = {
     useNavigate: UNSUPPORTED, useGoBack: UNSUPPORTED, useBackHandler: UNSUPPORTED,
     useRouteParams: UNSUPPORTED, useRouteContext: UNSUPPORTED, logFrame: UNSUPPORTED,
     routes: UNSUPPORTED, translations: UNSUPPORTED, timers: UNSUPPORTED,
-    virtualList: UNSUPPORTED, focus: UNSUPPORTED, inlineStyle: UNSUPPORTED, placeholder: UNSUPPORTED,
+    virtualList: UNSUPPORTED, focus: UNSUPPORTED, inlineStyle: UNSUPPORTED, placeholder: UNSUPPORTED, fontFace: UNSUPPORTED,
     usePlatform: UNSUPPORTED, useTvMode: UNSUPPORTED, useWindowClass: UNSUPPORTED, setTvMode: UNSUPPORTED,
     createContext: UNSUPPORTED, useContext: UNSUPPORTED, useQueryClient: UNSUPPORTED,
   },

@@ -1,15 +1,15 @@
 import { createHash } from "node:crypto";
 import { catalog, cssSpecUrls, defaultTheme, diagnostics, dialect, properties } from "./spec.ts";
-import { interpolable, keyword, matches, validBackground } from "./grammar.ts";
+import { interpolable, keyword, matches, validBackground, withDeclaredFonts } from "./grammar.ts";
 import { display, expand, measurements } from "./normalize.ts";
 import { isInherited } from "./inherit.ts";
-import { cascade, cssIrVersion, motion, presenceState, statePriority, type CssIr, type CssModule,
-  type CssValue, type Keyframes, type MediaCondition, type Selector, type StyleRule } from "./model.ts";
+import { cascade, cssIrVersion, motion, presenceState, statePriority, usedFontFaces, type CssIr, type CssModule,
+  type CssValue, type FontFaceRule, type Keyframes, type MediaCondition, type Selector, type StyleRule } from "./model.ts";
 import { position, rangeOf, rules, split, SyntaxErrorAt, tokenize, type Range, type Rule, type Token } from "./syntax.ts";
 
 export { cssSpecUrls, defaultTheme, position };
-export { cascade, cssIrVersion, exitDurationMs, motion } from "./model.ts";
-export type { CssIr, CssModule, CssValue, Keyframes, MediaCondition } from "./model.ts";
+export { cascade, cssIrVersion, exitDurationMs, motion, usedFontFaces } from "./model.ts";
+export type { CssIr, CssModule, CssValue, FontFaceRule, Keyframes, MediaCondition } from "./model.ts";
 export { emitCss, emitCssWithMap } from "./emit.ts";
 export { inheritedProperties, isInherited } from "./inherit.ts";
 export { catalog, catalogFile, dialect } from "./spec.ts";
@@ -69,7 +69,15 @@ function important(tokens: Token[]): Range | undefined {
 const rootSelector = (rule: Rule) => rule.head.length === 2 && rule.head[0].text === ":" &&
   keyword(rule.head[1]) === "root" && !rule.head[1].gap;
 
-export function compileCss(inputs: CssInput[], theme: Theme = {}): { ir: CssIr; diagnostics: CssDiagnostic[] } {
+const isFontFaceRule = (rule: Rule) => rule.head.length >= 2 && rule.head[0].text === "@" && keyword(rule.head[1]) === "font-face";
+const fontDisplayValues = new Set(["auto", "block", "swap", "fallback", "optional"]);
+const genericNames = new Set(["sans-serif", "serif", "monospace", "cursive", "fantasy", "system-ui", "ui-sans-serif", "ui-serif", "ui-monospace"]);
+
+export interface CompileCssOptions {
+  resolveFont?: (cssFile: string, url: string) => { file: string; exists: boolean; contentHash?: string } | null;
+}
+
+export function compileCss(inputs: CssInput[], theme: Theme = {}, options: CompileCssOptions = {}): { ir: CssIr; diagnostics: CssDiagnostic[] } {
   const diagnostics: CssDiagnostic[] = [];
   const emit = (input: CssInput, code: CssCode, args: Record<string, string>, range: Range) =>
     diagnostics.push(cssDiagnostic(code, args, input.file, input.source, range));
@@ -104,9 +112,169 @@ export function compileCss(inputs: CssInput[], theme: Theme = {}): { ir: CssIr; 
     }
   }
 
-  const modules = sheets.map(({ input, sheet }) => {
+  // Pass 1b: collect top-level @font-face declarations across all CSS modules.
+  const declaredFonts = new Set<string>();
+  const fontFaceByKey = new Map<string, { file: string; src: string }>();
+  const moduleFontFaces = new Map<string, FontFaceRule[]>();
+  for (const { input, sheet } of sheets) {
+    const list: FontFaceRule[] = [];
+    for (const rule of sheet.filter(isFontFaceRule)) {
+      if (!rule.body || rule.head.length !== 2) {
+        emit(input, "KCSS0007", { rule: "@font-face" }, rangeOf(rule.head, rule.range));
+        continue;
+      }
+      let family: string | undefined;
+      let srcUrl: string | undefined;
+      let srcFormat: "truetype" | "opentype" | undefined;
+      let srcRange: Range = rule.range;
+      let weight = 400;
+      let style: "normal" | "italic" = "normal";
+      let displayVal: string | undefined;
+      let ok = true;
+      for (const { name, colon, value, range } of declarations(rule.body)) {
+        if (name.kind !== "ident" || colon?.kind !== "punct" || colon.text !== ":" || !value.length) {
+          emit(input, "KCSS0012", {}, range);
+          ok = false;
+          continue;
+        }
+        const desc = keyword(name)!;
+        const priority = important(value);
+        if (priority) {
+          emit(input, "KCSS0005", {}, priority);
+          ok = false;
+          continue;
+        }
+        const rangeValue = rangeOf(value, range);
+        const rawText = input.source.slice(rangeValue.start, rangeValue.end);
+        if (desc === "font-family") {
+          if (value.length !== 1 || (value[0].kind !== "string" && value[0].kind !== "ident") ||
+              !value[0].text.trim() || genericNames.has(value[0].text.trim().toLowerCase())) {
+            emit(input, "KCSS0002", { property: desc, value: rawText }, rangeValue);
+            ok = false;
+          } else {
+            family = value[0].text.trim();
+          }
+        } else if (desc === "src") {
+          srcRange = rangeValue;
+          if (value.length < 1 || value.length > 2 || value[0].kind !== "group" || keyword(value[0]) !== "url") {
+            emit(input, "KCSS0002", { property: desc, value: `${rawText} (use a single local url() to a .ttf or .otf file)` }, rangeValue);
+            ok = false;
+            continue;
+          }
+          const urlChildren = value[0].children ?? [];
+          const urlStr = urlChildren.length === 1 && urlChildren[0].kind === "string"
+            ? urlChildren[0].text.trim()
+            : input.source.slice(value[0].start + 4, value[0].end - 1).trim();
+          if (!urlStr || /^(?:https?:|data:|\/\/|\/)/i.test(urlStr)) {
+            emit(input, "KCSS0002", { property: desc, value: `${rawText} (external URLs are unsupported; use a relative .ttf or .otf file)` }, rangeValue);
+            ok = false;
+            continue;
+          }
+          const lower = urlStr.split(/[?#]/)[0].toLowerCase();
+          if (lower.endsWith(".woff2") || lower.endsWith(".woff")) {
+            emit(input, "KCSS0002", { property: desc, value: `${rawText} (woff/woff2 is unsupported; use .ttf or .otf)` }, rangeValue);
+            ok = false;
+            continue;
+          }
+          if (!lower.endsWith(".ttf") && !lower.endsWith(".otf")) {
+            emit(input, "KCSS0002", { property: desc, value: `${rawText} (only .ttf and .otf fonts are supported)` }, rangeValue);
+            ok = false;
+            continue;
+          }
+          const inferredFormat = lower.endsWith(".otf") ? "opentype" : "truetype";
+          if (value.length === 2) {
+            const fmtTok = value[1];
+            const fmtStr = fmtTok.kind === "group" && keyword(fmtTok) === "format" && fmtTok.children?.length === 1 &&
+              (fmtTok.children[0].kind === "string" || fmtTok.children[0].kind === "ident")
+              ? fmtTok.children[0].text.trim().toLowerCase() : "";
+            if (fmtStr !== "truetype" && fmtStr !== "opentype") {
+              emit(input, "KCSS0002", { property: desc, value: `${rawText} (only format("truetype") or format("opentype") is supported)` }, fmtTok);
+              ok = false;
+              continue;
+            }
+            srcFormat = fmtStr;
+          } else {
+            srcFormat = inferredFormat;
+          }
+          srcUrl = urlStr;
+        } else if (desc === "font-weight") {
+          if (value.length !== 1) {
+            emit(input, "KCSS0002", { property: desc, value: rawText }, rangeValue);
+            ok = false;
+          } else if (value[0].kind === "ident" && keyword(value[0]) === "normal") {
+            weight = 400;
+          } else if (value[0].kind === "ident" && keyword(value[0]) === "bold") {
+            weight = 700;
+          } else if (value[0].kind === "number" && value[0].value! >= 1 && value[0].value! <= 1000 && Number.isInteger(value[0].value)) {
+            weight = value[0].value!;
+          } else {
+            emit(input, "KCSS0002", { property: desc, value: rawText }, rangeValue);
+            ok = false;
+          }
+        } else if (desc === "font-style") {
+          const w = value.length === 1 ? keyword(value[0]) : undefined;
+          if (w === "normal" || w === "italic") style = w;
+          else {
+            emit(input, "KCSS0002", { property: desc, value: rawText }, rangeValue);
+            ok = false;
+          }
+        } else if (desc === "font-display") {
+          const w = value.length === 1 ? keyword(value[0]) : undefined;
+          if (w && fontDisplayValues.has(w)) displayVal = w;
+          else {
+            emit(input, "KCSS0002", { property: desc, value: rawText }, rangeValue);
+            ok = false;
+          }
+        } else {
+          emit(input, "KCSS0001", { property: desc }, name);
+          ok = false;
+        }
+      }
+      if (!ok || !family || !srcUrl || !srcFormat) {
+        if (ok && (!family || !srcUrl)) emit(input, "KCSS0007", { rule: "@font-face" }, rule.range);
+        continue;
+      }
+      const resolved = options.resolveFont ? options.resolveFont(input.file, srcUrl) : null;
+      if (resolved && !resolved.exists) {
+        emit(input, "KCSS0002", { property: "src", value: `${srcUrl} (font file not found)` }, srcRange);
+        continue;
+      }
+      const resolvedId = resolved?.file ?? srcUrl;
+      const key = `${family.toLowerCase()}|${weight}|${style}`;
+      const existing = fontFaceByKey.get(key);
+      if (existing && existing.file !== resolvedId) {
+        emit(input, "KCSS0002", { property: "src", value: `${srcUrl} (conflicts with ${existing.src} for ${family} ${weight} ${style})` }, srcRange);
+        continue;
+      }
+      fontFaceByKey.set(key, { file: resolvedId, src: srcUrl });
+      declaredFonts.add(family.toLowerCase());
+      const ext = srcFormat === "opentype" ? ".otf" : ".ttf";
+      const hash = (resolved?.contentHash ?? createHash("sha256").update(JSON.stringify([input.file, srcUrl])).digest("hex")).slice(0, 16);
+      list.push({
+        family,
+        src: srcUrl,
+        ...(resolved?.file ? { file: resolved.file } : {}),
+        assetName: `font_${hash}${ext}`,
+        format: srcFormat,
+        weight,
+        style,
+        ...(displayVal ? { display: displayVal } : {}),
+        span: rule.range,
+      });
+    }
+    if (list.length) moduleFontFaces.set(input.file, list);
+  }
+
+  const modules = withDeclaredFonts(declaredFonts, () => sheets.map(({ input, sheet }) => {
     const report = (code: CssCode, args: Record<string, string>, range: Range) => emit(input, code, args, range);
-    const module: CssModule = { file: input.file, classes: Object.create(null), rules: [], keyframes: [] };
+    const faces = moduleFontFaces.get(input.file);
+    const module: CssModule = {
+      file: input.file,
+      classes: Object.create(null),
+      rules: [],
+      keyframes: [],
+      ...(faces ? { fontFaces: faces } : {}),
+    };
     const motionUses: CssValue[] = [];
     function resolve(tokens: Token[], refs: Set<string>, chain: string[] = [], origin?: Range): Token[] | undefined {
       const result: Token[] = [];
@@ -344,6 +512,7 @@ export function compileCss(inputs: CssInput[], theme: Theme = {}): { ir: CssIr; 
       for (const rule of sheet) {
         const [first, second, ...rest] = rule.head;
         if (rootSelector(rule) && top) continue;
+        if (isFontFaceRule(rule) && top) continue;
         if (first?.text === "@") {
           const at = keyword(second);
           if (rule.body && at === "media" && top) {
@@ -425,6 +594,6 @@ export function compileCss(inputs: CssInput[], theme: Theme = {}): { ir: CssIr; 
       }
     }
     return module;
-  });
+  }));
   return { ir: { version: cssIrVersion, statePriority, modules }, diagnostics };
 }

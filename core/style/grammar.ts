@@ -190,8 +190,56 @@ const custom: Record<string, Match> = {
   "keyframes-name": atom(token => token.kind === "ident" && !reserved.has(keyword(token)!)),
   "interpolable-property": atom(token => token.kind === "ident" && interpolable(keyword(token)!)),
   "Inter-name": atom(token => ["ident", "string"].includes(token.kind) && keyword(token) === "inter"),
+  "font-family-list": (tokens, start) => matchFontFamilyList(tokens, start),
   "nonnegative-number-or-percent": atom(token => (isNumber(token) || token.unit === "%") && token.value! >= 0 && Number.isFinite(token.value)),
 };
+
+let declaredFontFamilies: ReadonlySet<string> = new Set();
+
+/** Runs `fn` with the set of lowercased custom `@font-face` family names active for grammar checks. */
+export function withDeclaredFonts<T>(families: ReadonlySet<string>, fn: () => T): T {
+  const prev = declaredFontFamilies;
+  declaredFontFamilies = families;
+  try {
+    return fn();
+  } finally {
+    declaredFontFamilies = prev;
+  }
+}
+
+const genericFontFamilies = new Set(["sans-serif", "system-ui"]);
+
+function matchFontFamilyList(tokens: Token[], start: number): number[] {
+  let index = start;
+  let sawNamed = false;
+  let sawGeneric = false;
+  const ends: number[] = [];
+  while (index < tokens.length) {
+    const tok = tokens[index];
+    const word = keyword(tok);
+    const isGeneric = tok.kind === "ident" && word !== undefined && genericFontFamilies.has(word);
+    const isNamed = (tok.kind === "ident" || tok.kind === "string") && word !== undefined &&
+      (word === "inter" || declaredFontFamilies.has(word));
+    if (isGeneric) {
+      if (!sawNamed) break;
+      sawGeneric = true;
+    } else if (isNamed) {
+      if (sawGeneric) break;
+      sawNamed = true;
+    } else {
+      break;
+    }
+    index++;
+    ends.push(index);
+    if (index < tokens.length && tokens[index].text === ",") {
+      index++;
+      if (index >= tokens.length) return [];
+    } else {
+      break;
+    }
+  }
+  return ends;
+}
 
 function typeMatch(type: string): Match {
   if (Object.hasOwn(custom, type)) return custom[type];
