@@ -194,6 +194,9 @@ function screenRootFills(styles: ModuleStyles, component: UiComponent): boolean 
     rulesOf(styles, body).variants(whereOf(styles, body)).any(fillsContainingBlock);
 }
 
+/** Opens the page of a screen: what holds its root, measured so that percentages have a width to be of. */
+const PAGE_OPEN = "BoxWithConstraints(modifier = Modifier.fillMaxWidth().kilnSubcomposed()) {";
+
 /** Whether the root element of a component takes something from the width of what holds it. */
 function screenRootNeedsPage(styles: ModuleStyles, component: UiComponent): boolean {
   const body = component.body;
@@ -1804,10 +1807,12 @@ export function emitComposeUi(
       if (parentCtx.kind === "root" && node === emitting.body) {
         // The root of a screen is the root of `<Frame>`: the page places it as a block places its child.
         if (calledComponents(modules).has(`${module.file}::${emitting.name}`)) return invoke(indent, []);
-        line(indent, "val __kiln_pageW = kilnPageWidth()");
-        line(indent, "Column(modifier = Modifier.fillMaxWidth()) {");
-        emitComponentCall(node, indent + "    ",
+        line(indent, PAGE_OPEN);
+        line(indent + "    ", "val __kiln_pageW = kilnPageWidth()");
+        line(indent + "    ", "Column(modifier = Modifier.fillMaxWidth()) {");
+        emitComponentCall(node, indent + "        ",
           { ...defaultRootContext(), kind: "column", isRow: false, alignItems: "stretch", basisWExpr: "__kiln_pageW" });
+        line(indent + "    ", "}");
         line(indent, "}");
         return;
       }
@@ -3630,18 +3635,22 @@ export function emitComposeUi(
       windowReaders = windowAccessors(component.setup, windowNames);
       cover = planPaintCover(component.body, { rules: node => rulesOf(styles, node), keyframes });
       coverNames = new Map();
-      // A screen's root is in the page: its percentages are of the window's width. The page has no height of
-      // its own, as `body` in a browser, so percentages of the height stay `auto`.
+      // A screen's root is in the page: its percentages are of the width the host gives it. The page has no
+      // height of its own, as `body` in a browser, so percentages of the height stay `auto`.
       const pageContext = defaultRootContext();
-      if (screenRootNeedsPage(styles, component) && !calledComponents(modules).has(`${module.file}::${component.name}`)) {
-        line("    ", "val __kiln_pageW = kilnPageWidth()");
+      const inPage = screenRootNeedsPage(styles, component) &&
+        !calledComponents(modules).has(`${module.file}::${component.name}`);
+      if (inPage) {
+        line("    ", PAGE_OPEN);
+        line("        ", "val __kiln_pageW = kilnPageWidth()");
         pageContext.basisWExpr = "__kiln_pageW";
       }
-      emitNode(component.body, "    ", pageContext, {
+      emitNode(component.body, inPage ? "        " : "    ", pageContext, {
         isComponentRoot: true,
         needsParent: meta.needsParent,
         ownsZIndex: meta.ownsZIndex,
       });
+      if (inPage) line("    ", "}");
       line("", "}");
     }
 

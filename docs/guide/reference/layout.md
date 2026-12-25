@@ -82,7 +82,7 @@ export function Example() {
 
 ## Screen root
 
-The root of a screen is a block in the page, as in a browser: percentages of `width`, `min-width`, `max-width` and `padding` are of the window width, `max-width` narrows it and `margin: 0 auto` centres it. The page has no height, so percentages of height and `flex` on the root do nothing.
+The root of a screen is a block in the page, as in a browser: percentages of `width`, `min-width`, `max-width` and `padding` are of the width the host gives the screen (the window width under `KilnNavDisplay`), `max-width` narrows it and `margin: 0 auto` centres it. The page has no height, so percentages of height and `flex` on the root do nothing.
 
 ## Responsive
 
