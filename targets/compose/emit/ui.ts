@@ -2526,7 +2526,12 @@ export function emitComposeUi(
       }
 
       // Conditional classes read signals: keep their recomposition scope local.
-      const wrapDynamicScope = rules.classAxes.length > 0 && !opts.isComponentRoot && !opts.prepared;
+      // A shadow and a field take a themed colour as a value: they compose again, so alone.
+      const composes = themedProject && all.any(s => s.shadows.some(shadow => readsTheme(shadow.color)) ||
+        node.name === "Input" && [s.text.colorKt, s.text.caretKt, s.text.declared & textBits.color ? null : "inherited",
+          s.placeholderColor && s.placeholderColor !== "currentColor" ? s.placeholderColor.kt : null]
+          .some(kt => kt === "inherited" || Boolean(kt && readsTheme(kt))));
+      const wrapDynamicScope = (rules.classAxes.length > 0 || composes) && !opts.isComponentRoot && !opts.prepared;
       if (wrapDynamicScope) {
         line(indent, "KilnScope {");
         indent += "    ";
