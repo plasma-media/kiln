@@ -1,5 +1,6 @@
 package app.kiln.runtime
 
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -27,6 +28,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -121,7 +123,30 @@ fun Modifier.kilnFocusHost(
     LaunchedEffect(focus, windowFocused) {
         if (!windowFocused) focus.resetInput()
     }
-    return kilnFocusKeys(focus, back, ownsKey, longOk)
+    return kilnFocusKeys(focus, back, ownsKey, longOk).kilnSystemBack()
+}
+
+/**
+ * A `Key.Back` or `Key.Escape` which nothing inside took is one press of Back for the handlers and
+ * the system. Left alone, Compose takes it as leaving the focus group: the first press only dropped
+ * the focus and the second reached `useBackHandler`.
+ */
+@Composable
+private fun Modifier.kilnSystemBack(): Modifier {
+    val dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher ?: return this
+    // Whether this press went down here: a release left over from another window is not one.
+    val pressed = remember { booleanArrayOf(false) }
+    return onKeyEvent { event ->
+        if (event.key != Key.Back && event.key != Key.Escape) return@onKeyEvent false
+        if (event.type == KeyEventType.KeyDown) {
+            if (event.nativeKeyEvent.repeatCount == 0) pressed[0] = true
+        } else {
+            val whole = pressed[0] && !event.nativeKeyEvent.isCanceled
+            pressed[0] = false
+            if (whole) dispatcher.onBackPressed()
+        }
+        true
+    }
 }
 
 @Composable
