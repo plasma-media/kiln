@@ -11,6 +11,8 @@ import { position, rangeOf, rules, split, SyntaxErrorAt, tokenize, type Range, t
 export { fontContentHeight } from "./font-metrics.ts";
 export { cssSpecUrls, defaultTheme, position };
 export { cascade, cssIrVersion, exitDurationMs, motion, usedFontFaces } from "./model.ts";
+export { outputThemes } from "./theme.ts";
+export { declaredValues } from "./model.ts";
 export type { CssThemes, ThemeValue } from "./theme.ts";
 export type { CssIr, CssModule, CssValue, FontFaceRule, Keyframes, MediaCondition } from "./model.ts";
 export { emitCss, emitCssWithMap } from "./emit.ts";

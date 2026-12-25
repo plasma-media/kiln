@@ -47,7 +47,7 @@ export interface UiInlineStyle {
   width?: UiInlineSize;
   height?: UiInlineSize;
 }
-export type UiValue = { kind: "value"; expression: LogicExpr } | { kind: "classes"; entries: UiClass[] }
+export type UiValue = { kind: "value"; expression: LogicExpr; themes?: string[] } | { kind: "classes"; entries: UiClass[] }
   | { kind: "style"; style: UiInlineStyle }
   | { kind: "svg"; spec: UiSvgSpec }
   | { kind: "node"; node: UiNode };
@@ -104,6 +104,25 @@ const hasJsx = (node: ast.Node): boolean => {
   node.forEachChild(child => { if (!found) found = hasJsx(child); });
   return found;
 };
+
+/** The themes which the elements of the views can take: the others do not reach the output. */
+export function usedThemeNames(views: UiModule[]): Set<string> {
+  const names = new Set<string>();
+  const visit = (node: UiNode) => {
+    if (node.kind === "fragment") node.children.forEach(visit);
+    else if (node.kind === "conditional") { visit(node.yes); visit(node.no); }
+    else if (node.kind === "callback") visit(node.body);
+    else if (node.kind === "tag") {
+      node.children.forEach(visit);
+      for (const [name, value] of Object.entries(node.attributes)) {
+        if (value.kind === "node") visit(value.node);
+        else if (name === "data-theme" && value.kind === "value") value.themes?.forEach(theme => names.add(theme));
+      }
+    }
+  };
+  for (const view of views) for (const component of view.components) visit(component.body);
+  return names;
+}
 
 /**
  * KILN-24: how long the content of `<Show>` stays to leave: the longest of its direct primitive
@@ -438,6 +457,9 @@ export function lowerUi(
       else if (ast.isJsxExpression(init) && init.expression) props[key] =
         key === "class" && category === "primitive" ? classes(init.expression, lowering) : value(init.expression, lowering, key);
       else if (jsx(init)) props[key] = { kind: "node", node: tree(init, lowering) };
+      const written = key === "data-theme" ? props[key] : undefined;
+      const use = themeUses.at(-1);
+      if (written?.kind === "value") written.themes = use && init && use.span.start === init.getStart(source) ? use.names : [];
     }
     if (intrinsic === "svg") {
       props.__svg = { kind: "svg", spec: parseSvgElement(node, source, (code, at, msg) => report(code, at, msg)) };

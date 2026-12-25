@@ -143,3 +143,25 @@ test("data-theme on a component is an error", context => {
   });
   assert.ok(result.diagnostics.some(item => item.code === "KCSS0032"), JSON.stringify(result.diagnostics));
 });
+
+const files = (outputs: ReadonlyMap<string, string | Uint8Array>) => Object.fromEntries([...outputs].map(([path, text]) => [path, String(text)]));
+
+test("web: themed tokens are custom properties, the rest is inlined; unused ones are not printed", context => {
+  const { input, result } = setup(context, {
+    "Page.module.css": `:root { --bg: #101014; --fg: #f4f3f8; --radius: 8px; --unused: #000000; --card: #222222; }
+      [data-theme="light"] { --bg: #ffffff; --fg: #15151a; --unused: #ff0000; --card: var(--bg); }
+      [data-theme="sepia"] { --bg: #eeddcc; }
+      .p { background-color: var(--card); color: var(--fg); border-radius: var(--radius); }`,
+    "Page.tsx": `import styles from "./Page.module.css";
+      export function Page() { return <main class={styles.p} data-theme="light"><span>{1}</span></main>; }`,
+  });
+  assert.deepEqual(result.diagnostics.filter(item => item.level === "error"), []);
+  const out = files(dom.emit(input))["styles.css"];
+  assert.match(out, /:root \{\n  --bg: #101014;\n  --card: #222222;\n  --fg: #f4f3f8;\n\}/);
+  assert.match(out, /\[data-theme="light"\] \{\n  --bg: #ffffff;\n  --fg: #15151a;\n  --card: var\(--bg\);\n\}/);
+  assert.doesNotMatch(out, /sepia|--unused|--radius/);
+  assert.match(out, /background-color: var\(--card\);/);
+  assert.match(out, /border-top-left-radius: 8px;/);
+  const screen = Object.entries(files(dom.emit(input))).find(([path]) => path.endsWith("Page.tsx"))![1];
+  assert.match(screen, /data-theme="light"/);
+});

@@ -205,3 +205,27 @@ export function collectThemes<Source>(
     problems,
   };
 }
+
+/**
+ * What reaches the output: the themes some element can take, and the themed tokens some declaration
+ * of the project refers to, directly or through a theme.
+ */
+export function outputThemes(themes: CssThemes | undefined, names: ReadonlySet<string>, declared: Iterable<string>): CssThemes | undefined {
+  if (!themes) return;
+  const used = new Set<string>();
+  for (const css of declared) for (const match of css.matchAll(/var\((--[^),\s]+)\)/g)) used.add(match[1]);
+  const chosen = Object.entries(themes.themes).filter(([name]) => names.has(name));
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const [, values] of chosen) {
+      for (const [token, value] of Object.entries(values)) {
+        if (used.has(token) && "ref" in value && !used.has(value.ref)) { used.add(value.ref); grew = true; }
+      }
+    }
+  }
+  return {
+    tokens: themes.tokens.filter(token => used.has(token.name)),
+    themes: Object.fromEntries(chosen.map(([name, values]) =>
+      [name, Object.fromEntries(Object.entries(values).filter(([token]) => used.has(token)))])),
+  };
+}

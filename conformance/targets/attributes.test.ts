@@ -15,7 +15,7 @@ const fixture = fileURLToPath(new URL("../../fixtures/basic/", import.meta.url))
 
 const values: Record<string, string> = {
   id: "id={props.text}", class: "class={s.other}", style: 'style={{ width: "42px" }}',
-  "aria-label": "aria-label={props.text}", ref: "ref={element => element.focus()}", children: "children={props.text}",
+  "aria-label": "aria-label={props.text}", "data-theme": 'data-theme="light"', ref: "ref={element => element.focus()}", children: "children={props.text}",
   onFocus: "onFocus={() => props.act()}", onBlur: "onBlur={() => props.act()}",
   src: "src={props.url}", alt: "alt={props.text}", onLoad: "onLoad={() => props.act()}",
   onError: "onError={() => props.act()}", disabled: "disabled={props.flag}", onClick: "onClick={() => props.act()}",
@@ -33,7 +33,8 @@ const required: Record<string, string[]> = { img: ["src"], input: ["value"], svg
 const root = mkdtempSync(join(tmpdir(), "kiln-attributes-"));
 cpSync(fixture, root, { recursive: true });
 writeFileSync(join(root, "src/screens/Home.module.css"),
-  ".root { display: flex; flex-direction: column; }\n.other { width: 24px; height: 24px; }\n.alt { width: 32px; height: 32px; }\n");
+  ':root { --ink: #111111; }\n[data-theme="light"] { --ink: #eeeeee; }\n' +
+  ".root { display: flex; flex-direction: column; color: var(--ink); }\n.other { width: 24px; height: 24px; }\n.alt { width: 32px; height: 32px; }\n");
 test.after(() => rmSync(root, { force: true, recursive: true }));
 
 /** The generated screen, without the maps, or the errors of the build. */

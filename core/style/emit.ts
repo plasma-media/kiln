@@ -37,6 +37,18 @@ export function emitCssWithMap(ir: CssIr, sourcesContent: Record<string, string>
   const layer = (state: string, phase: StyleRule["phase"]) => `kiln-${phase}-${state}`;
   const states = [...statePriority].reverse().concat(presenceState);
   line(`@layer ${(["normal", "starting"] as const).flatMap(phase => states.map(state => layer(state, phase))).join(", ")};`);
+  /** `:root` has the themed tokens only: every other one is already written into the rules. */
+  function themeBlock(selector: string, entries: [string, string][]) {
+    if (!entries.length) return;
+    line(`${selector} {`);
+    for (const [name, value] of entries) line(`  ${name}: ${value};`);
+    line("}");
+  }
+  themeBlock(":root", (ir.themes?.tokens ?? []).map(token => [token.name, token.color]));
+  for (const [name, values] of Object.entries(ir.themes?.themes ?? {})) {
+    themeBlock(`[data-theme=${JSON.stringify(name)}]`,
+      Object.entries(values).map(([token, value]) => [token, "ref" in value ? `var(${value.ref})` : value.color]));
+  }
   for (const face of usedFontFaces(ir)) {
     line("@font-face {");
     line(`  font-family: ${JSON.stringify(face.family)};`);

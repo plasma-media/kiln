@@ -204,3 +204,10 @@ export function usedFontFaces(css: CssIr): FontFaceRule[] {
   }
   return all.filter(face => referenced.has(face.family.toLowerCase()));
 }
+
+/** Every value written in the rules and keyframes of the project. */
+export function declaredValues(css: CssIr): string[] {
+  return css.modules.flatMap(module => [...module.rules.map(rule => rule.declarations),
+    ...module.keyframes.flatMap(entry => entry.frames.map(frame => frame.declarations))]
+    .flatMap(declarations => Object.values(declarations).map(value => value.css)));
+}
