@@ -201,38 +201,59 @@ function rootPadsByPercent(styles: ModuleStyles, component: UiComponent): boolea
     rulesOf(styles, body).variants(whereOf(styles, body)).any(s => s.padding.some(length => length?.percent != null));
 }
 
-/**
- * Whether the element a screen is made of, through the components it is wrapped in, is `position: absolute`:
- * its block is then the whole window, not a place in the page.
- */
-function screenRootAbsolute(modules: UiModule[], css: CssIr | undefined, module: UiModule, node: UiNode,
-  seen = new Set<UiNode>()): boolean {
-  if (node.kind !== "tag" || seen.has(node)) return false;
-  seen.add(node);
-  if (node.category === "component") {
-    const inner = modules.find(found => found.file === node.componentFile);
-    const component = inner?.components.find(found => found.name === node.name);
-    return Boolean(inner && component && screenRootAbsolute(modules, css, inner, component.body, seen));
-  }
-  if (node.category !== "primitive" || node.name === "Overlay") return false;
-  const styles = moduleStyles(module, css);
-  return rulesOf(styles, node).variants(whereOf(styles, node)).any(style => style.position === "absolute");
+/** What a component is made of at its root: through fragments, conditions and control flow. */
+function rootTags(node: UiNode, found: Tag[] = []): Tag[] {
+  if (node.kind === "fragment") node.children.forEach(child => rootTags(child, found));
+  else if (node.kind === "conditional") [node.yes, node.no].forEach(child => rootTags(child, found));
+  else if (node.kind === "callback") rootTags(node.body, found);
+  else if (node.kind === "tag" && node.category === "flow") {
+    node.children.forEach(child => rootTags(child, found));
+    for (const value of Object.values(node.attributes)) if (value.kind === "node") rootTags(value.node, found);
+  } else if (node.kind === "tag") found.push(node);
+  return found;
 }
 
-/** A basis, which a measured element may not have, as the `Double` of `KilnContaining`. */
-const knownDp = (basis: string | null) =>
-  basis === null ? "Double.NaN" : /^[\d.]+$/.test(basis) ? basis : `((${basis}) as Double? ?: Double.NaN)`;
+const pageSets = new WeakMap<UiModule[], Set<string>>();
+
+/**
+ * Called components which are also a screen, or what a screen is wrapped in, and whose root takes something
+ * from the window: they get a second function, `Page_X`, placed by the page and not by a caller.
+ */
+function pageVariants(modules: UiModule[], css: CssIr | undefined): Set<string> {
+  let found = pageSets.get(modules);
+  if (found) return found;
+  const pages = found = new Set<string>();
+  const called = calledComponents(modules);
+  const visit = (module: UiModule, component: UiComponent, seen: Set<UiComponent>): boolean => {
+    if (seen.has(component)) return false;
+    seen.add(component);
+    const styles = moduleStyles(module, css);
+    let needs = false;
+    for (const tag of rootTags(component.body)) {
+      if (tag.category === "primitive") {
+        needs ||= tag.name !== "Overlay" && rulesOf(styles, tag).variants(whereOf(styles, tag))
+          .any(style => styleUsesPercent(style) || style.position === "absolute");
+      } else if (tag.category === "component") {
+        const inner = modules.find(m => m.file === tag.componentFile);
+        const target = inner?.components.find(c => c.name === tag.name);
+        if (inner && target) needs = visit(inner, target, seen) || needs;
+      }
+    }
+    if (needs && called.has(`${module.file}::${component.name}`)) pages.add(`${module.file}::${component.name}`);
+    return needs;
+  };
+  for (const module of modules) {
+    for (const component of module.components) if (component.exported) visit(module, component, new Set());
+  }
+  return pages;
+}
 
 /** Opens the page of a screen: what holds its root, measured so that percentages have a width to be of. */
 const PAGE_OPEN = "BoxWithConstraints(modifier = Modifier.fillMaxWidth().kilnSubcomposed()) {";
 
-/** Whether the root element of a component takes something from the width of what holds it. */
-function screenRootNeedsPage(styles: ModuleStyles, component: UiComponent): boolean {
-  const body = component.body;
-  if (body.kind !== "tag" || body.category !== "primitive") return false;
-  return rulesOf(styles, body).variants(whereOf(styles, body))
-    .any(s => [s.width, s.minWidth, s.maxWidth, ...s.padding].some(length => length?.percent != null));
-}
+/** A basis, which a measured element may not have, as the `Double` of `KilnContaining`. */
+const knownDp = (basis: string | null) =>
+  basis === null ? "Double.NaN" : /^[\d.]+$/.test(basis) ? basis : `((${basis}) as Double? ?: Double.NaN)`;
 
 export function moduleStyles(mod: UiModule, css: CssIr | undefined): ModuleStyles {
   const imported = new Set(mod.imports.flatMap(i => i.css ? [i.css] : []));
@@ -1188,6 +1209,7 @@ export function emitComposeUi(
   let mediaReduced: string | undefined;
   /** The component being emitted. */
   let emitting = module.components[0];
+  let asScreen = false;
   /** KILN-21: accessors of `useTvMode`/`useWindowClass` in it, and the memos over them. */
   let windowReaders = new Set<number>();
   /** KILN-22: covered and baked elements of the component being emitted, and their Kotlin groups. */
@@ -1931,20 +1953,16 @@ export function emitComposeUi(
       const injected = parentCtx.injected;
       if (injected) return invoke(indent, [`modifier = ${injected}`]);
       // As the root of the calling component it is no flex item of anything this component can see.
-      if (!meta?.rules) return invoke(indent, []);
-      if (parentCtx.kind === "root" && node === emitting.body) {
-        // The root of a screen is the root of `<Frame>`: the page places it as a block places its child.
-        if (calledComponents(modules).has(`${module.file}::${emitting.name}`)) return invoke(indent, []);
-        line(indent, PAGE_OPEN);
-        line(indent + "    ", "val __kiln_pageW = kilnPageWidth()");
-        line(indent + "    ", "Column(modifier = Modifier.fillMaxWidth()) {");
-        emitComponentCall(node, indent + "        ",
-          { ...defaultRootContext(), kind: "column", isRow: false, alignItems: "stretch", basisWExpr: "__kiln_pageW" });
-        line(indent + "    ", "}");
-        line(indent, "}");
-        return;
+      if (asScreen && rootTags(emitting.body).includes(node) &&
+          pageVariants(modules, css).has(`${node.componentFile}::${node.name}`)) {
+        // The page places it, not this component: its own screen function.
+        const fills = targetComp && targetMod && screenRootFills(moduleStyles(targetMod, css), targetComp);
+        return emitComponentInvoke(node, targetComp, pkg, slot, indent,
+          fills ? ["modifier = Modifier.fillMaxWidth()"] : [], "Page_");
       }
-
+      if (!meta?.rules) return invoke(indent, []);
+      // As the root of the calling component it is no flex item of anything this component can see.
+      if (parentCtx.kind === "root" && node === emitting.body) return invoke(indent, []);
       const scoped = callerVariants(meta, meta.rules(), whereOf(styles, node), parentCtx);
       let variants = scoped.variants;
       const inAbsolute = parentCtx.kind === "box" &&
@@ -2143,6 +2161,7 @@ export function emitComposeUi(
       slot: UiComponent["props"][number] | undefined,
       indent: string,
       layoutArgs: string[],
+      prefix = "Ui_",
     ) {
       const args: string[] = [];
       for (const [name, attr] of Object.entries(node.attributes)) {
@@ -2162,7 +2181,7 @@ export function emitComposeUi(
         }
       }
       args.push(...layoutArgs);
-      const qualified = pkg ? `${pkg}.Ui_${safeIdentifier(node.name)}` : `Ui_${safeIdentifier(node.name)}`;
+      const qualified = `${pkg ? `${pkg}.` : ""}${prefix}${safeIdentifier(node.name)}`;
       if (slot && node.children.length > 0) {
         line(indent, `${qualified}(`, node.span);
         for (const arg of args) line(indent + "    ", `${arg},`);
@@ -2703,7 +2722,7 @@ export function emitComposeUi(
         boxMod += ".kilnRevealResized()";
       }
       // Nobody places a screen: its root carries its own margin, outside the size and the paint.
-      if (isComponentRoot && parentCtx.kind === "root" && !calledComponents(modules).has(`${module.file}::${emitting.name}`)) {
+      if (isComponentRoot && parentCtx.kind === "root" && asScreen) {
         boxMod += part((s, l) => s.position === "absolute" ? "" : screenMargin(s, l.dims));
       }
       // Before the size, so that the area is the whole border box and not the margin.
@@ -3859,7 +3878,8 @@ export function emitComposeUi(
         }
         const rootWidth = screenRootFills(styles, component);
         if (rootWidth) passArgs.push("modifier = Modifier.fillMaxWidth()");
-        const hostCall = `KilnScreenHost { Ui_${name}(${passArgs.join(", ")}) }`;
+        const page = pageVariants(modules, css).has(`${module.file}::${component.name}`) ? "Page_" : "Ui_";
+        const hostCall = `KilnScreenHost { ${page}${name}(${passArgs.join(", ")}) }`;
         if (hasCustomFonts) {
           const fontsPkg = contractsPackage ? `${contractsPackage}.fonts` : "kiln.generated.fonts";
           line("    ", `CompositionLocalProvider(LocalKilnCustomFonts provides ${fontsPkg}.KilnAppFonts) { ${hostCall} }`);
@@ -3869,8 +3889,11 @@ export function emitComposeUi(
         line("", "}");
       }
 
+      const isCalled = calledComponents(modules).has(`${module.file}::${component.name}`);
+      const emitFunction = (prefix: "Ui_" | "Page_") => {
+      asScreen = prefix === "Page_" || !isCalled;
       line("", "@Composable");
-      line("", `internal fun Ui_${name}(${paramList(true)}) {`, component.span);
+      line("", `internal fun ${prefix}${name}(${paramList(true)}) {`, component.span);
       for (const prop of component.props) {
         if (prop.name === "children") continue;
         const pId = ktIdent(prop.name);
@@ -3899,33 +3922,52 @@ export function emitComposeUi(
       // A screen's root is in the page: its percentages are of the width the host gives it. The page has no
       // height of its own, as `body` in a browser, so percentages of the height stay `auto`.
       const pageContext = defaultRootContext();
-      const isCalled = calledComponents(modules).has(`${module.file}::${component.name}`);
-      const onWindow = !isCalled && screenRootAbsolute(modules, css, module, component.body);
-      const inPage = !onWindow && screenRootNeedsPage(styles, component) && !isCalled;
+      const roots = rootTags(component.body).filter(tag => tag.category === "primitive" && tag.name !== "Overlay")
+        .map(tag => rulesOf(styles, tag).variants(whereOf(styles, tag)));
+      const onWindow = asScreen && roots.some(root => root.any(style => style.position === "absolute"));
+      const inPage = asScreen && !onWindow && roots.some(root => root.any(style =>
+        [style.width, style.minWidth, style.maxWidth, ...style.padding].some(length => length?.percent != null)));
       // A called component knows the width its percentages of padding are of only from what holds it.
-      if (isCalled && rootPadsByPercent(styles, component)) {
+      if (!asScreen && rootPadsByPercent(styles, component)) {
         const containing = next("__kiln_cb_");
         line("    ", `val ${containing} = LocalKilnContaining.current.width.let { if (it.isNaN()) 0.0 else it }`);
         pageContext.basisWExpr = containing;
       }
+      // A root which is one of several things stacks them as blocks.
+      const several = inPage && component.body.kind !== "tag" || inPage && component.body.kind === "tag" &&
+        component.body.category === "flow";
+      let pad = "    ";
       if (inPage) {
-        line("    ", PAGE_OPEN);
-        line("        ", "val __kiln_pageW = kilnPageWidth()");
+        line(pad, PAGE_OPEN);
+        pad += "    ";
+        line(pad, "val __kiln_pageW = kilnPageWidth()");
         pageContext.basisWExpr = "__kiln_pageW";
+        if (several) {
+          line(pad, "Column(modifier = Modifier.fillMaxWidth()) {");
+          pad += "    ";
+          Object.assign(pageContext, { kind: "column", isRow: false, alignItems: "stretch" });
+        }
       }
       if (onWindow) {
-        line("    ", "BoxWithConstraints(modifier = Modifier.fillMaxSize().kilnSubcomposed()) {");
-        line("        ", "val __kiln_winW = maxWidth.value.toDouble()");
-        line("        ", "val __kiln_winH = maxHeight.value.toDouble()");
+        line(pad, "BoxWithConstraints(modifier = Modifier.fillMaxSize().kilnSubcomposed()) {");
+        pad += "    ";
+        line(pad, "val __kiln_winW = maxWidth.value.toDouble()");
+        line(pad, "val __kiln_winH = maxHeight.value.toDouble()");
         Object.assign(pageContext, { kind: "box", basisWExpr: "__kiln_winW", basisHExpr: "__kiln_winH" });
       }
-      emitNode(component.body, inPage || onWindow ? "        " : "    ", pageContext, {
-        isComponentRoot: !onWindow,
+      emitNode(component.body, pad, pageContext, {
+        isComponentRoot: !onWindow && !several,
         needsParent: meta.needsParent,
         ownsZIndex: meta.ownsZIndex,
       });
-      if (inPage || onWindow) line("    ", "}");
+      while (pad.length > 4) {
+        pad = pad.slice(4);
+        line(pad, "}");
+      }
       line("", "}");
+      };
+      emitFunction("Ui_");
+      if (pageVariants(modules, css).has(`${module.file}::${component.name}`)) emitFunction("Page_");
     }
 
     // Emit hoisted file-level constants (valid anywhere at file scope in Kotlin; initialized in <clinit>)
