@@ -1,0 +1,91 @@
+@font-face {
+  font-family: "CustomSans";
+  src: url("./fonts/custom-regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "CustomSans";
+  src: url("./fonts/custom-bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+}
+
+.page {
+  display: flex;
+  flex-direction: column;
+  row-gap: 16px;
+  padding: 24px;
+  background-color: #14141c;
+  color: #f4f3f8;
+  font-family: "CustomSans", sans-serif;
+}
+
+.heading {
+  font: 700 24px "CustomSans", sans-serif;
+  color: #ffffff;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  column-gap: 12px;
+}
+
+.playBtn {
+  display: flex;
+  align-items: center;
+  column-gap: 8px;
+  padding: 8px 16px;
+  background-color: #2b2b3d;
+  color: #8ce0ff;
+  border-radius: 8px;
+}
+
+.playBtn:focus-visible {
+  color: #ffffff;
+  background-color: #4d3f9e;
+}
+
+.icon {
+  width: 24px;
+  height: 24px;
+}
+
+.badge {
+  width: 28px;
+  height: 28px;
+  color: #ffd166;
+}
+
+.search {
+  width: 260px;
+  height: 36px;
+  padding: 8px 12px;
+  background-color: #20202e;
+  color: #f4f3f8;
+  border-radius: 6px;
+}
+
+.search::placeholder {
+  color: #9aa0b8;
+  opacity: 0.9;
+}
+
+.track {
+  width: 200px;
+  height: 16px;
+  background-color: #2a2a38;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.bar {
+  width: 40px;
+  height: 16px;
+  min-width: 20px;
+  max-width: 180px;
+  background-color: #4cc9f0;
+}

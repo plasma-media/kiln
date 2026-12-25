@@ -7,7 +7,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import com.github.takahirom.roborazzi.RoborazziOptions
+import com.github.takahirom.roborazzi.RoborazziTaskType
+import com.github.takahirom.roborazzi.captureRoboImage
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -35,6 +39,7 @@ import kiln.generated.kiln34.m_Feed_2e_tsx.Screen_Feed
 import kiln.generated.kiln34.m_Cart_2e_tsx.Screen_Cart
 import kiln.generated.kiln34.m_Mix_2e_tsx.Screen_Mix
 import kiln.generated.kiln34.m_Shapes_2e_tsx.Screen_Shapes
+import kiln.generated.kiln34.m_Rich_2e_tsx.Screen_Rich
 import kotlin.math.abs
 import org.json.JSONArray
 import org.json.JSONObject
@@ -94,6 +99,7 @@ class CompiledKiln34Test {
             "Filter" to { Screen_Filter() }, "Feed" to { Screen_Feed() }, "Cart" to { Screen_Cart() },
             "Mix" to { Screen_Mix() }, "Shapes" to { Screen_Shapes() },
             "Frame" to { Screen_Frame() }, "Narrow" to { Screen_Narrow() },
+            "Rich" to { Screen_Rich() },
         )
         compose.setContent { screen() }
         val failures = mutableListOf<String>()
@@ -112,6 +118,24 @@ class CompiledKiln34Test {
             }
         }
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    @Test fun richScreenDynamicBarAndVisualCapture() {
+        compose.setContent { KilnScreenHost { Screen_Rich() } }
+        settle()
+        val before = compose.onNodeWithTag("bar", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("initial 40% of 200dp = 80dp, got ${before.width}", abs(before.width - 80f) <= 2f)
+        val shotPath = System.getenv("KILN_RICH_SHOT")
+        if (!shotPath.isNullOrBlank()) {
+            compose.onRoot().captureRoboImage(
+                filePath = shotPath,
+                roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record),
+            )
+        }
+        compose.onNodeWithTag("bump", useUnmergedTree = true).performClick()
+        settle()
+        val after = compose.onNodeWithTag("bar", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("after click 80% of 200dp = 160dp, got ${after.width}", abs(after.width - 160f) <= 2f)
     }
 
     private fun compare(name: String, expected: JSONArray, failures: MutableList<String>) {
@@ -135,6 +159,7 @@ class CompiledKiln34Test {
             "Edit" to listOf("fill"), "Todo" to listOf("add", "toggle", "bump", "remove"), "Profile" to listOf("fill", "save"),
             "Filter" to listOf("sort", "hide"), "Feed" to listOf("more", "pick"), "Cart" to listOf("tea", "milk", "tea"), "Mix" to listOf("go"), "Shapes" to listOf("go"),
             "Frame" to listOf("commit", "bump", "loop", "later"), "Narrow" to listOf("pick", "wait"),
+            "Rich" to listOf("bump"),
         )
     }
 }
