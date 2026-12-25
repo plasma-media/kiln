@@ -1146,6 +1146,9 @@ export function emitComposeUi(
       return name;
     };
 
+    const isNullableAttrType = (t: LogicType): boolean =>
+      t.kind === "nullable" || t.kind === "null" || t.kind === "void" || t.kind === "unknown";
+
     const readAttr = (node: Extract<UiNode, { kind: "tag" }>, name: string, fallback: string, indent: string): string => {
       const prop = node.attributes[name];
       return prop?.kind === "value" ? evalExpr(prop.expression, indent) : fallback;
@@ -2709,9 +2712,15 @@ export function emitComposeUi(
       } else if (!isVirtualList) {
         const refExpr = node.name === "Input" ? "null" : readAttr(node, "ref", "null", indent);
         if (refExpr !== "null") boxMod += `.kilnRef(${refExpr})`;
-        if (idExpr && node.name !== "Input") boxMod += `.testTag(${idExpr})`;
+        if (idExpr && node.name !== "Input") {
+          const nullableId = idAttr?.kind === "value" && isNullableAttrType(idAttr.expression.type);
+          boxMod += nullableId ? `.let { if (${idExpr} != null) it.testTag(${idExpr}) else it }` : `.testTag(${idExpr})`;
+        }
         if (titleExprVal) {
-          boxMod += `.semantics { contentDescription = ${titleExprVal} }`;
+          const nullableTitle = titleAttr?.kind === "value" && isNullableAttrType(titleAttr.expression.type);
+          boxMod += nullableTitle
+            ? `.let { if (${titleExprVal} != null) it.semantics { contentDescription = ${titleExprVal} } else it }`
+            : `.semantics { contentDescription = ${titleExprVal} }`;
         }
         if (node.name === "Text" && node.attributes.heading) {
           boxMod += ".semantics { heading() }";
@@ -2727,7 +2736,12 @@ export function emitComposeUi(
       if (isVirtualList) {
         const refExpr = readAttr(node, "ref", "null", indent);
         if (refExpr !== "null") boxMod += `.kilnRef(${refExpr})`;
-        if (titleExprVal) boxMod += `.semantics { contentDescription = ${titleExprVal} }`;
+        if (titleExprVal) {
+          const nullableTitle = titleAttr?.kind === "value" && isNullableAttrType(titleAttr.expression.type);
+          boxMod += nullableTitle
+            ? `.let { if (${titleExprVal} != null) it.semantics { contentDescription = ${titleExprVal} } else it }`
+            : `.semantics { contentDescription = ${titleExprVal} }`;
+        }
       }
 
       // Hoist pure static modifiers!
