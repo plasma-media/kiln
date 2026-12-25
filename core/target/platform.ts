@@ -287,6 +287,15 @@ class Folder {
   private value(value: UiValue): UiValue {
     if (value.kind === "node") return { kind: "node", node: this.node(value.node) };
     if (value.kind === "value") return { kind: "value", expression: this.expr(value.expression) };
+    if (value.kind === "style") {
+      return {
+        kind: "style",
+        style: {
+          ...(value.style.width ? { width: { ...value.style.width, expression: this.expr(value.style.width.expression) } } : {}),
+          ...(value.style.height ? { height: { ...value.style.height, expression: this.expr(value.style.height.expression) } } : {}),
+        },
+      };
+    }
     return {
       kind: "classes",
       entries: value.entries.flatMap(item => {
@@ -364,7 +373,7 @@ class Folder {
     }
     const fallback = node.attributes.fallback;
     const inside = this.jsxChildren.has(node);
-    if (!fallback || fallback.kind === "classes") {
+    if (!fallback || fallback.kind === "classes" || fallback.kind === "style") {
       this.replace(node.span.start, node.span.end, inside ? "{null}" : "<></>");
       return { kind: "fragment", children: [], span: node.span };
     }

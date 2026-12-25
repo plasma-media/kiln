@@ -45,7 +45,7 @@ export const compose: KilnTarget = {
     useNavigate: "implemented", useGoBack: "implemented", useBackHandler: "implemented",
     useRouteParams: "implemented", useRouteContext: "implemented", logFrame: "implemented",
     routes: "implemented", translations: "implemented", timers: "implemented",
-    virtualList: "implemented", focus: "implemented",
+    virtualList: "implemented", focus: "implemented", inlineStyle: "implemented",
     usePlatform: "implemented", useTvMode: "implemented", useWindowClass: "implemented", setTvMode: "implemented",
     createContext: "implemented", useContext: "implemented", useQueryClient: "implemented",
   },

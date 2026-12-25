@@ -1429,3 +1429,90 @@ fun Modifier.kilnPressSource(source: MutableInteractionSource): Modifier = point
         source.tryEmit(if (up != null) PressInteraction.Release(press) else PressInteraction.Cancel(press))
     }
 }
+
+/**
+ * Dynamic inline `style={{ width, height }}` read strictly in the measure phase so that
+ * updating a signal never recomposes the element, its children, or its parent.
+ * Negative, NaN, and infinite values are ignored (falling back to the CSS class size).
+ */
+fun Modifier.kilnDynamicSize(
+    width: (() -> Double)? = null,
+    widthPercent: Boolean = false,
+    height: (() -> Double)? = null,
+    heightPercent: Boolean = false,
+    fallbackWidth: Double? = null,
+    fallbackHeight: Double? = null,
+    basisW: Double? = null,
+    basisH: Double? = null,
+    minWidth: Double? = null,
+    maxWidth: Double? = null,
+    minHeight: Double? = null,
+    maxHeight: Double? = null,
+    edgeW: Double = 0.0,
+    edgeH: Double = 0.0,
+    contentBox: Boolean = false,
+    fillWidthWhenAuto: Boolean = false,
+    fillHeightWhenAuto: Boolean = false,
+    floorW: Boolean = false,
+    floorH: Boolean = false,
+): Modifier = layout { measurable, constraints ->
+    fun resolve(
+        provider: (() -> Double)?,
+        percent: Boolean,
+        basis: Double?,
+        fallback: Double?,
+        minDp: Double?,
+        maxDp: Double?,
+        edge: Double,
+        floorPx: Boolean,
+    ): Int? {
+        var dpVal: Double? = null
+        if (provider != null) {
+            val raw = provider()
+            if (raw.isFinite() && raw >= 0.0) {
+                val rawDp = if (percent) basis?.let { it * raw / 100.0 } else raw
+                if (rawDp != null) {
+                    dpVal = if (contentBox) rawDp + edge else max(rawDp, edge)
+                }
+            }
+        }
+        if (dpVal == null) dpVal = fallback
+        if (dpVal == null) return null
+        if (minDp != null) dpVal = max(dpVal, minDp)
+        if (maxDp != null) dpVal = kotlin.math.min(dpVal, maxDp)
+        val px = dpVal * density
+        return (if (floorPx) floor(px) else px.roundToInt().toDouble()).toInt().coerceAtLeast(0)
+    }
+    val wPx = resolve(width, widthPercent, basisW, fallbackWidth, minWidth, maxWidth, edgeW, floorW)
+    val hPx = resolve(height, heightPercent, basisH, fallbackHeight, minHeight, maxHeight, edgeH, floorH)
+    val minW = when {
+        wPx != null -> constraints.constrainWidth(wPx)
+        fillWidthWhenAuto && constraints.hasBoundedWidth -> {
+            val maxCap = maxWidth?.let { constraints.constrainWidth((it * density).roundToInt()) } ?: constraints.maxWidth
+            val minCap = minWidth?.let { constraints.constrainWidth((it * density).roundToInt()) } ?: 0
+            max(minCap, kotlin.math.min(constraints.maxWidth, maxCap))
+        }
+        else -> constraints.minWidth
+    }
+    val maxW = when {
+        wPx != null -> minW
+        fillWidthWhenAuto && constraints.hasBoundedWidth -> minW
+        else -> constraints.maxWidth
+    }
+    val minH = when {
+        hPx != null -> constraints.constrainHeight(hPx)
+        fillHeightWhenAuto && constraints.hasBoundedHeight -> {
+            val maxCap = maxHeight?.let { constraints.constrainHeight((it * density).roundToInt()) } ?: constraints.maxHeight
+            val minCap = minHeight?.let { constraints.constrainHeight((it * density).roundToInt()) } ?: 0
+            max(minCap, kotlin.math.min(constraints.maxHeight, maxCap))
+        }
+        else -> constraints.minHeight
+    }
+    val maxH = when {
+        hPx != null -> minH
+        fillHeightWhenAuto && constraints.hasBoundedHeight -> minH
+        else -> constraints.maxHeight
+    }
+    val placeable = measurable.measure(Constraints(minW, maxW, minH, maxH))
+    layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+}

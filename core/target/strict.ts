@@ -72,6 +72,18 @@ function skippedMotion(views: UiModule[], css: CssIr, report: Report) {
       }
     });
     for (const [property, cause] of transitioned) {
+      if (node.attributes.style?.kind === "style" &&
+          (property === "width" && node.attributes.style.style.width ||
+           property === "height" && node.attributes.style.style.height)) {
+        const rule = styles.own.find(({ rule }) => Object.values(rule.declarations).includes(cause));
+        const file = rule?.file;
+        const key = `${file}:${cause.span.start}:${property}:inline-style`;
+        if (file && !seen.has(key)) {
+          seen.add(key);
+          report("KCSS0008", { property, reason: "inline-style" }, file, cause);
+        }
+        continue;
+      }
       if (!fromElsewhere(property) && !automatic.test(property)) continue;
       const values = worlds.map(entry => entry.declarations[property]);
       const known = new Set(values.map(value => explicit(property, value)).filter(value => value !== undefined));

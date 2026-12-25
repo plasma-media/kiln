@@ -19,7 +19,7 @@ export const htmlTags: Readonly<Record<string, typeof elementKinds[number]>> = {
 };
 
 /** Attributes of every tag, then of one tag. `core/api/jsx-runtime.d.ts` types the same lists. */
-export const htmlAttributes = ["id", "class", "aria-label", "ref", "onFocus", "onBlur", "children"] as const;
+export const htmlAttributes = ["id", "class", "style", "aria-label", "ref", "onFocus", "onBlur", "children"] as const;
 export const tagAttributes: Readonly<Record<string, readonly string[]>> = {
   img: ["src", "alt", "onLoad", "onError"],
   button: ["disabled", "onClick"],

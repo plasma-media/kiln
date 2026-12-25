@@ -4,10 +4,17 @@
  */
 import type { Children, Class, Element as KilnElement, ElementRef } from "./index.d.ts";
 
+/** Inline styles: only dynamic width and height (% or px); put everything else in CSS. */
+export interface InlineStyle {
+  width?: string;
+  height?: string;
+}
+
 /** Attributes of every tag. */
 export interface Common {
   id?: string;
   class?: Class;
+  style?: InlineStyle;
   "aria-label"?: string;
   ref?: (element: ElementRef) => void;
   children?: Children;

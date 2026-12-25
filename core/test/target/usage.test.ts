@@ -98,6 +98,7 @@ const batch1: Record<string, string> = {
   "120-context.tsx": ['import { useRouteContext } from "@plasma-media/kiln";', "export function ContextScreen() {", "  const ctx = useRouteContext();", "  return <div />;", "}", ""].join("\n"),
   "130-focus.tsx": ['import { FocusGroup } from "@plasma-media/kiln";', "export function FocusScreen() {", "  return <FocusGroup><div /></FocusGroup>;", "}", ""].join("\n"),
   "150-shared.tsx": ['import { createContext, useContext, useQueryClient } from "@plasma-media/kiln";', 'const Theme = createContext<string>("light");', "export function SharedScreen() {", "  const theme = useContext(Theme);", "  const client = useQueryClient();", '  return <Theme value="dark"><div id={theme} /></Theme>;', "}", ""].join("\n"),
+  "160-style.tsx": ['export function StyleScreen() {', '  return <div style={{ width: "50%" }} />;', "}", ""].join("\n"),
   "140-platform.tsx": ['import { setTvMode, usePlatform, useTvMode, useWindowClass } from "@plasma-media/kiln";', "export function PlatformScreen() {", "  const platform = usePlatform();", "  const tv = useTvMode();", "  const size = useWindowClass();", "  setTvMode(null);", "  return <div id={platform === \"web\" || size() === \"compact\" || tv() ? \"a\" : \"b\"} />;", "}", ""].join("\n"),
 };
 
@@ -161,6 +162,7 @@ test("все возможности каталога найдены через a
   assertSite(first.usage, "createContext", batch1["150-shared.tsx"], "createContext<");
   assertSite(first.usage, "useContext", batch1["150-shared.tsx"], "useContext(");
   assertSite(first.usage, "useQueryClient", batch1["150-shared.tsx"], "useQueryClient(");
+  assertSite(first.usage, "inlineStyle", batch1["160-style.tsx"], "<div");
   assertSite(first.usage, "routes", routeSource, 'createFileRoute("/")');
   clearScreens(root);
   rmSync(join(root, "src/routes/index.ts"), { force: true });

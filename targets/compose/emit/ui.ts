@@ -824,6 +824,14 @@ function summarizeFlowChildren(
     let isEmptyLeaf = false;
     if (node.category === "primitive") {
       all = rulesOf(styles, node).variants(whereOf(styles, node)).all();
+      const inline = node.attributes.style;
+      if (inline?.kind === "style" && (inline.style.width || inline.style.height)) {
+        all = all.map(v => ({
+          ...v,
+          ...(inline.style.width ? { width: { dp: 0, percent: inline.style.width.unit === "%" ? 0 : null, dyn: {} } } : {}),
+          ...(inline.style.height ? { height: { dp: 0, percent: inline.style.height.unit === "%" ? 0 : null, dyn: {} } } : {}),
+        }));
+      }
       isText = node.name === "Text";
       isEmptyLeaf = node.children.length === 0 && node.name !== "Text" && node.name !== "Image" &&
         node.name !== "Input" && node.name !== "VirtualList";
@@ -1172,6 +1180,9 @@ export function emitComposeUi(
         rawWExpr: string | null;
         rawHExpr: string | null;
         signedMargins: (string | null)[];
+        inlineStyle?: { width?: { unit: "px" | "%"; kt: string }; height?: { unit: "px" | "%"; kt: string } };
+        edgeHExpr?: string;
+        edgeVExpr?: string;
       },
     ): {
       outerMod: string;
@@ -1204,7 +1215,8 @@ export function emitComposeUi(
       const effectiveCrossExpr = parentIsRow ? opts.resolvedHExpr : opts.resolvedWExpr;
 
       if (kiln) {
-        mainHandledByParent = (effectiveMainExpr !== null || s.basis !== null) && (s.grow > 0 || s.shrink > 0);
+        const hasDynMain = Boolean(parentIsRow ? opts.inlineStyle?.width : opts.inlineStyle?.height);
+        mainHandledByParent = (effectiveMainExpr !== null || s.basis !== null || hasDynMain) && (s.grow > 0 || s.shrink > 0);
         const item = kilnItemExpr(s, parentIsRow, parentCtx.wraps, opts);
         if (item) mod += `.kilnFlexItem(${item})`;
       } else if (parentCtx.kind === "row") {
@@ -1330,6 +1342,25 @@ export function emitComposeUi(
         if (margin !== "0.0") args.push(`${name} = ${margin ?? "null"}`);
       });
       if (opts.clips) args.push("clips = true");
+      if (opts.inlineStyle?.width) {
+        args.push(`dynamicWidth = { (${opts.inlineStyle.width.kt}).toDouble() }`);
+        if (opts.inlineStyle.width.unit === "%") {
+          args.push("dynamicWidthPercent = true");
+          if (opts.basisWExpr) args.push(`dynamicBasisW = ${opts.basisWExpr}`);
+        }
+        if (opts.edgeHExpr && opts.edgeHExpr !== "0.0") args.push(`dynamicEdgeW = ${opts.edgeHExpr}`);
+      }
+      if (opts.inlineStyle?.height) {
+        args.push(`dynamicHeight = { (${opts.inlineStyle.height.kt}).toDouble() }`);
+        if (opts.inlineStyle.height.unit === "%") {
+          args.push("dynamicHeightPercent = true");
+          if (opts.basisHExpr) args.push(`dynamicBasisH = ${opts.basisHExpr}`);
+        }
+        if (opts.edgeVExpr && opts.edgeVExpr !== "0.0") args.push(`dynamicEdgeH = ${opts.edgeVExpr}`);
+      }
+      if ((opts.inlineStyle?.width || opts.inlineStyle?.height) && s.boxSizing === "content-box") {
+        args.push("dynamicContentBox = true");
+      }
       if (!args.length) return null;
       const expr = `KilnFlexItem(${args.join(", ")})`;
       const constant = args.every(arg => /^\w+ = (-?[\d.]+(E-?\d+)?|null|true|LayoutAlignment\.\w+)$/.test(arg));
@@ -2393,6 +2424,14 @@ export function emitComposeUi(
       const root = parentCtx.kind === "root" && !isComponentRoot;
       const densityExpr = declareDensity(variants, parentCtx, indent);
 
+      const inlineAttr = node.attributes.style;
+      const inlineStyle = inlineAttr?.kind === "style" && (inlineAttr.style.width || inlineAttr.style.height)
+        ? {
+            ...(inlineAttr.style.width ? { width: { unit: inlineAttr.style.width.unit, kt: writer.expression(inlineAttr.style.width.expression) } } : {}),
+            ...(inlineAttr.style.height ? { height: { unit: inlineAttr.style.height.unit, kt: writer.expression(inlineAttr.style.height.expression) } } : {}),
+          }
+        : undefined;
+
       const layouts = new Map<World, Layout>();
       const layoutOf = (s: ResolvedElementStyle, world: World): Layout => {
         let found = layouts.get(world);
@@ -2434,6 +2473,9 @@ export function emitComposeUi(
               rawWExpr: dims.rawWExpr,
               rawHExpr: dims.rawHExpr,
               signedMargins: dims.signedMargins,
+              inlineStyle,
+              edgeHExpr: dims.edgeHExpr,
+              edgeVExpr: dims.edgeVExpr,
             });
         found = {
           ctx,
@@ -2502,8 +2544,49 @@ export function emitComposeUi(
         boxMod += part(s => fillsContainingBlock(s) || s.width === null ? ""
           : ".wrapContentWidth(AbsoluteAlignment.Left)");
       }
-      boxMod += part((s, l) => widthGroup(node.name, s, l, { root, densityExpr, opts, role }));
-      boxMod += part((s, l) => heightGroup(s, l, { root, densityExpr, opts, role }));
+      if (inlineStyle) {
+        if (!inlineStyle.width) boxMod += part((s, l) => widthGroup(node.name, s, l, { root, densityExpr, opts, role }));
+        if (!inlineStyle.height) boxMod += part((s, l) => heightGroup(s, l, { root, densityExpr, opts, role }));
+        boxMod += part((s, l) => {
+          const { dims, ctx, scope, stretchW, stretchH } = l;
+          const parentIsRow = ctx.isRow;
+          const args: string[] = [];
+          if (inlineStyle.width && !scope.overlaps.h && !(scope.mainHandledByParent && parentIsRow)) {
+            args.push(`width = { (${inlineStyle.width.kt}).toDouble() }`);
+            if (inlineStyle.width.unit === "%") {
+              args.push("widthPercent = true");
+              if (ctx.basisWExpr) args.push(`basisW = ${ctx.basisWExpr}`);
+              if (densityExpr && parentIsRow) args.push("floorW = true");
+            }
+            if (dims.resolvedWExpr) args.push(`fallbackWidth = ${dims.resolvedWExpr}`);
+            if (dims.effMinWExpr) args.push(`minWidth = ${dims.effMinWExpr}`);
+            if (dims.effMaxWExpr) args.push(`maxWidth = ${dims.effMaxWExpr}`);
+            if (dims.edgeHExpr !== "0.0") args.push(`edgeW = ${dims.edgeHExpr}`);
+            const autoFillW = stretchW === true || (scope.crossStretchViaModifier && !parentIsRow) ||
+              (root && s.width === null && s.display !== "inline-flex" && s.display !== "inline-block" && node.name !== "Text");
+            if (autoFillW) args.push("fillWidthWhenAuto = true");
+          }
+          if (inlineStyle.height && !scope.overlaps.v && !(scope.mainHandledByParent && !parentIsRow)) {
+            args.push(`height = { (${inlineStyle.height.kt}).toDouble() }`);
+            if (inlineStyle.height.unit === "%") {
+              args.push("heightPercent = true");
+              if (ctx.basisHExpr) args.push(`basisH = ${ctx.basisHExpr}`);
+              if (densityExpr && !parentIsRow) args.push("floorH = true");
+            }
+            if (dims.resolvedHExpr) args.push(`fallbackHeight = ${dims.resolvedHExpr}`);
+            if (dims.effMinHExpr) args.push(`minHeight = ${dims.effMinHExpr}`);
+            if (dims.effMaxHExpr) args.push(`maxHeight = ${dims.effMaxHExpr}`);
+            if (dims.edgeVExpr !== "0.0") args.push(`edgeH = ${dims.edgeVExpr}`);
+            const autoFillH = stretchH === true || (scope.crossStretchViaModifier && parentIsRow);
+            if (autoFillH) args.push("fillHeightWhenAuto = true");
+          }
+          if (args.length && s.boxSizing === "content-box") args.push("contentBox = true");
+          return args.length ? `.kilnDynamicSize(${args.join(", ")})` : "";
+        });
+      } else {
+        boxMod += part((s, l) => widthGroup(node.name, s, l, { root, densityExpr, opts, role }));
+        boxMod += part((s, l) => heightGroup(s, l, { root, densityExpr, opts, role }));
+      }
       boxMod += part(minMaxGroup);
       boxMod += part((s, l) => s.aspectRatio !== null && l.dims.resolvedWExpr === null && l.dims.resolvedHExpr === null &&
         !opts.absRatioWExpr && !opts.absRatioHExpr ? `.aspectRatio(${ktFloat(s.aspectRatio)})` : "");

@@ -20,6 +20,7 @@ Screens are `.tsx` files. Elements are lowercase HTML tags and are not imported.
 | --- | --- | --- |
 | every tag | `id` | `string` |
 | every tag | `class` | `Class` |
+| every tag | `style` | `InlineStyle` |
 | every tag | `aria-label` | `string` |
 | every tag | `ref` | `(element: ElementRef) => void` |
 | every tag | `onFocus` | `() => void` |

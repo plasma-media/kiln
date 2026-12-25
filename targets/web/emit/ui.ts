@@ -114,6 +114,24 @@ function tagEdits(module: UiModule, edits: UiEdit[]) {
           if (closed) edits.push({ start: node.span.end - node.tag.length - 1, end: node.span.end - 1, text: component });
         } else edits.push({ start: after, end: after, text: added });
       }
+      const inlineStyle = node.attributes.style;
+      if (inlineStyle?.kind === "style") {
+        for (const entry of [inlineStyle.style.width, inlineStyle.style.height]) {
+          if (!entry) continue;
+          if (entry.literal) {
+            const num = entry.expression.kind === "numberLiteral" ? entry.expression.value : NaN;
+            if (!Number.isFinite(num) || num < 0) {
+              edits.push({ start: entry.span.start, end: entry.span.end, text: "undefined" });
+            }
+          } else {
+            edits.push(
+              { start: entry.span.start, end: entry.expression.span.start,
+                text: `((__v) => Number.isFinite(__v) && __v >= 0 ? \`\${__v}${entry.unit}\` : undefined)(` },
+              { start: entry.expression.span.end, end: entry.span.end, text: ")" },
+            );
+          }
+        }
+      }
       // Solid builds an element from a template, which has no place for a fragment.
       if (node.tag && !wrapped[node.name]) node.children.forEach(unwrap);
       node.children.forEach(visit);
@@ -322,11 +340,11 @@ export function Input(props) {
 export function Scroll(props) {
   const horizontal = untrack(() => props.direction === "x");
   return <Dynamic data-kiln-ui="" data-kiln-scroll={props.direction} component={untrack(() => props.tag)}
-    {...omit(props, "tag", "direction", "ref")} ref={element => {
+    {...omit(props, "tag", "direction", "ref", "style")} ref={element => {
       // Not element.ownerDocument: a cloned template still belongs to the inert document here.
       installKilnScroll(document);
       untrack(() => props.ref?.(element));
-    }} style={{ "overflow-x": horizontal ? "auto" : "hidden", "overflow-y": horizontal ? "hidden" : "auto" }} />;
+    }} style={{ ...(props.style ?? {}), "overflow-x": horizontal ? "auto" : "hidden", "overflow-y": horizontal ? "hidden" : "auto" }} />;
 }
 export function For(props) {
   const each = createMemo(() => {

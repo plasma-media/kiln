@@ -35,7 +35,18 @@ export interface UiProp { name: string; type: LogicType; optional: boolean }
 export interface UiClass { module: string; name: string; test?: LogicExpr;
   /** Свойство `[s.name]: test` целиком — чтобы свёртка убрала его из исходника. */
   span?: Span }
+export interface UiInlineSize {
+  unit: "px" | "%";
+  expression: LogicExpr;
+  literal?: boolean;
+  span: Span;
+}
+export interface UiInlineStyle {
+  width?: UiInlineSize;
+  height?: UiInlineSize;
+}
 export type UiValue = { kind: "value"; expression: LogicExpr } | { kind: "classes"; entries: UiClass[] }
+  | { kind: "style"; style: UiInlineStyle }
   | { kind: "node"; node: UiNode };
 /** Провайдер контекста над узлом: `<Ctx value={…}>`. Раскладки он не создаёт. */
 export interface UiProvided { context: LogicExpr; value: LogicExpr }
@@ -214,6 +225,65 @@ export function lowerUi(
     add(expr);
     return { kind: "classes", entries };
   }
+  function inlineStyle(expr: ast.Expression, lowering: LogicLowering): UiValue {
+    const out: UiInlineStyle = {};
+    let node = expr;
+    while (ast.isParenthesizedExpression(node)) node = node.expression;
+    if (!ast.isObjectLiteralExpression(node)) {
+      report("K127", expr, "Inline style must be an object literal with width or height; put other styles in CSS.");
+      return { kind: "style", style: out };
+    }
+    for (const entry of node.properties) {
+      if (!ast.isPropertyAssignment(entry) || (!ast.isIdentifier(entry.name) && !ast.isStringLiteral(entry.name))) {
+        report("K127", entry, "Inline style supports only width and height properties; put other styles in CSS.");
+        continue;
+      }
+      const key = entry.name.text;
+      if (key !== "width" && key !== "height") {
+        report("K127", entry.name, `Inline style does not support ${key}; put it in CSS.`);
+        continue;
+      }
+      let val = entry.initializer;
+      while (ast.isParenthesizedExpression(val)) val = val.expression;
+      if (ast.isTemplateExpression(val)) {
+        const suffix = val.templateSpans.length === 1 ? val.templateSpans[0].literal.text : "";
+        if (val.head.text !== "" || val.templateSpans.length !== 1 || (suffix !== "%" && suffix !== "px")) {
+          report("K127", val, `Inline style ${key} must be \`\${number}%\` or \`\${number}px\`; put other styles in CSS.`);
+          continue;
+        }
+        const inner = lowering.expression(val.templateSpans[0].expression);
+        if (inner.type.kind !== "number" && inner.type.kind !== "int") {
+          report("K127", val.templateSpans[0].expression, `Inline style ${key} expression must be a number; put other styles in CSS.`);
+          continue;
+        }
+        out[key] = { unit: suffix, expression: inner, span: span(val) };
+      } else if (ast.isStringLiteral(val) || ast.isNoSubstitutionTemplateLiteral(val)) {
+        const text = val.text.trim();
+        const match = /^(-?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?|NaN|-?Infinity)\s*(%|px)$/i.exec(text);
+        if (match) {
+          const unit = match[2].toLowerCase() === "%" ? "%" : "px";
+          out[key] = {
+            unit,
+            expression: { kind: "numberLiteral", value: Number(match[1]), type: { kind: "number" }, span: span(val) },
+            literal: true,
+            span: span(val),
+          };
+        } else if (text === "0") {
+          out[key] = {
+            unit: "px",
+            expression: { kind: "numberLiteral", value: 0, type: { kind: "number" }, span: span(val) },
+            literal: true,
+            span: span(val),
+          };
+        } else {
+          report("K127", val, `Inline style ${key} must be a % or px length; put other styles in CSS.`);
+        }
+      } else {
+        report("K127", val, `Inline style ${key} must be a % or px template or string literal; put other styles in CSS.`);
+      }
+    }
+    return { kind: "style", style: out };
+  }
 
   /** Inside a text tag or a button, whose white space between expressions is a part of the text. */
   let spaces = false;
@@ -324,6 +394,14 @@ export function lowerUi(
       if (category === "component" && key !== "children" && init &&
           (jsx(init) || ast.isJsxExpression(init) && init.expression && jsx(init.expression))) {
         report("KLOG0025", attr.name, markupPropMessage(key));
+        continue;
+      }
+      if (key === "style" && category === "primitive") {
+        if (init && ast.isJsxExpression(init) && init.expression) {
+          props[key] = inlineStyle(init.expression, lowering);
+        } else {
+          report("K127", init ?? attr.name, "Inline style must be an object literal with width or height; put other styles in CSS.");
+        }
         continue;
       }
       if (!init) props[key] = { kind: "value", expression: { kind: "booleanLiteral", value: true, type: { kind: "boolean" }, span: span(attr) } };

@@ -3,7 +3,7 @@
 //   import kiln from "@plasma-media/kiln/oxlint";
 //   export default { extends: [kiln] };
 import {
-  attributeHints, deprecatedImports, htmlTags, removedPrimitives, tagAttributes,
+  attributeHints, deprecatedImports, htmlAttributes, htmlTags, removedPrimitives, tagAttributes,
 } from "@plasma-media/kiln-core/ir";
 import { JS_CATALOG } from "@plasma-media/kiln-core/logic/catalog";
 
@@ -35,7 +35,8 @@ const perTag = [...new Set(Object.values(tagAttributes).flat())].map(propName =>
   disallowedFor: tags.filter(tag => !withAttribute(propName).includes(tag)),
   message: attributeHints[propName] ?? `${propName} is an attribute of <${withAttribute(propName).join(">, <")}> only (K126).`,
 }));
-const nowhere = Object.entries(attributeHints).filter(([name]) => !withAttribute(name).length)
+const nowhere = Object.entries(attributeHints)
+  .filter(([name]) => !withAttribute(name).length && !htmlAttributes.includes(name))
   .map(([propName, message]) => ({ propName, message: `${message} (K126)` }));
 
 const foreign = ["solid-js", "@solidjs/*", "react", "react-dom", "react-native", "preact", "vue", "svelte",

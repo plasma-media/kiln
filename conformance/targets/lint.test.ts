@@ -64,7 +64,7 @@ const values: Record<string, string> = {
   onLoad: "onLoad={() => {}}", onError: "onError={() => {}}", disabled: "disabled={false}",
   onClick: "onClick={() => {}}", value: "value={props.text}", placeholder: "placeholder={props.text}",
   onInput: "onInput={() => {}}", onSubmit: "onSubmit={() => {}}", title: "title={props.text}", heading: "heading={1}",
-  direction: 'direction="vertical"', modal: "modal={true}", open: "open={true}", style: 'style=""',
+  direction: 'direction="vertical"', modal: "modal={true}", open: "open={true}", style: 'style={{ width: "50%" }}',
   onclick: "onclick={() => {}}",
 };
 const required: Record<string, string[]> = { img: ["src"], input: ["value"] };
