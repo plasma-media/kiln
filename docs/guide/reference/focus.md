@@ -75,7 +75,7 @@ Style `:focus-visible`: it appears for remote and keyboard, not for touch. Keep 
 
 ## Back
 
-`useBackHandler(() => boolean, depth?)`: return `true` when you handled it (closed a dialog); Back never closes a dialog by itself. With the [router](routes.md) the order is: system input, top layer, screen handlers, history. Without it: handlers of greater `depth` first, among equal depth the last registered first.
+`useBackHandler(() => boolean, depth?)`: return `true` when you handled it (closed a dialog); Back never closes a dialog by itself. One press closes one layer; a held key counts once, and the first Back of an open keyboard only hides it. With the [router](routes.md) the order is: system input, top layer, screen handlers, history. Without it: handlers of greater `depth` first, among equal depth the last registered first.
 
 ## Practice
 
