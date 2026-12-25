@@ -24,3 +24,7 @@
 .list { width: 280px; height: 40px; }
 .item { display: flex; width: 90px; height: 36px; background-color: var(--t-line); font-size: 24px; }
 .sheet { display: flex; flex-direction: column; top: 300px; left: 640px; width: 280px; height: 100px; background-color: var(--t-bg); color: var(--t-accent); font-size: 24px; font-weight: 700; }
+
+.fade { width: 240px; height: 36px; background-color: var(--t-bg); border: 2px solid var(--t-line); color: var(--t-fg); font-size: 24px; font-weight: 700; transition: background-color 200ms linear, color 200ms linear, border-color 200ms linear; }
+.blink { width: 240px; height: 36px; animation: blink 1ms linear both; }
+@keyframes blink { from { background-color: var(--t-bg); } to { background-color: var(--t-line); } }

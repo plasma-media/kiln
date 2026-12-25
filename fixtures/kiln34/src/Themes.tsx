@@ -59,6 +59,8 @@ export function Themes() {
           <dialog class={s.sheet} aria-label={w.open}><div id="sheet" class={s.inner}><span>{w.m}</span></div></dialog>
         </Show>
       </section>
+      <div id="fade" class={s.fade}><span>{w.m}</span></div>
+      <div id="blink" class={s.blink} />
     </div>
   </main>;
 }

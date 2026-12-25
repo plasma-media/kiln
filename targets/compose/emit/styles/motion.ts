@@ -13,6 +13,7 @@ import {
   type ParsedTransformOp,
   type ResolvedElementStyle,
 } from "./styles.ts";
+import { readsTheme } from "./theme-colors.ts";
 import type { StyleVariants, World } from "./variants.ts";
 
 type Style = ResolvedElementStyle;
@@ -215,7 +216,8 @@ export function applyMotion(input: MotionInput): StyleVariants {
       transform.length ? padTransform(startingAt(world), variants.styleAt(0).transform.map(identity)) : startingAt(world))) : [];
     const startDiffers = starts.length > 0 && starts.every(value => value !== null) &&
       starts.some((value, i) => value !== values[i]);
-    if (values.every(value => value === values[0]) && !startDiffers) continue;
+    // One themed expression still has a value of its own under each theme.
+    if (values.every(value => value === values[0]) && !startDiffers && !values.some(value => readsTheme(value!))) continue;
 
     const timing = (world: World) => motionAt(world).transitions.find(t => t.property === channel.property);
     const args = [
@@ -240,6 +242,17 @@ export function applyMotion(input: MotionInput): StyleVariants {
   }
   if (patches.length) variants = variants.extend([], style => patches.reduce((s, patch) => patch(s), style));
 
+  // A frame is sampled where the value is used, which can be a draw phase: a themed colour is read here.
+  const read = new Map<string, string>();
+  const local = (kt: string) => {
+    if (!readsTheme(kt)) return kt;
+    let held = read.get(kt);
+    if (!held) {
+      read.set(kt, held = name("__kiln_tc_"));
+      line(`val ${held} = ${kt}`);
+    }
+    return held;
+  };
   const animated: ((style: Style) => Style)[] = [];
   animationNames.forEach((animation, index) => {
     const at = (world: World) => motionAt(world).animations.find(entry => entry.name === animation);
@@ -259,10 +272,10 @@ export function applyMotion(input: MotionInput): StyleVariants {
       if (stops.some(stop => stop.value === null) || underlying.some(value => value === null)) continue;
       // A channel which no frame changes, such as the percent part of a `px` translation.
       if (stops.every(stop => stop.value === underlying[0]) && underlying.every(value => value === underlying[0])) continue;
-      const list = stops.map(stop => `${ktFloat(stop.offset)} to ${stop.value}`).join(", ");
+      const list = stops.map(stop => `${ktFloat(stop.offset)} to ${local(stop.value!)}`).join(", ");
       const peak = peakOf([...underlying, ...stops.map(stop => stop.value)]);
       tracks.push(style => channel.set(style,
-        `${clock}.${channel.color ? "color" : "float"}(${channel.get(style)}, ${list})`, peak));
+        `${clock}.${channel.color ? "color" : "float"}(${local(channel.get(style)!)}, ${list})`, peak));
     }
     if (!tracks.length) return;
     const args = [

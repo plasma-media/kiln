@@ -69,7 +69,6 @@ class CompiledThemesTest {
 
     private fun differences(state: String, golden: JSONObject): List<String> {
         val bitmap = picture()
-        File("/tmp/k40/$state.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         val found = mutableListOf<String>()
         for (id in golden.keys()) {
             val element = golden.getJSONObject(id)
@@ -88,7 +87,8 @@ class CompiledThemesTest {
                 if (name == "corner") continue
                 val (px, py) = point.getInt(0) to point.getInt(1)
                 val pixel = bitmap.getPixel(px.coerceIn(0, 959), py.coerceIn(0, 539))
-                if (!near(pixel, point.getString(2), 8)) {
+                // A frame of a running transition is a sixteenth of the way apart.
+                if (!near(pixel, point.getString(2), if (state == "middle" && id == "fade") 16 else 8)) {
                     found += "$state $id $name ($px, $py): ${"%06x".format(pixel and 0xffffff)} for ${point.getString(2)}"
                 }
             }
@@ -114,7 +114,15 @@ class CompiledThemesTest {
         compose.setContent { if (shown) KilnScreenHost { Screen_Themes() } }
         settle()
         val found = differences("start", golden.getJSONObject("start")).toMutableList()
-        click("toggle")
+        // Half way through the 200 ms of the transitions (and the frames which start them).
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithTag("toggle", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
+        shadowOf(Looper.getMainLooper()).idle()
+        compose.mainClock.advanceTimeBy(144)
+        shadowOf(Looper.getMainLooper()).idle()
+        found += differences("middle", golden.getJSONObject("middle"))
+        compose.mainClock.autoAdvance = true
+        settle()
         found += differences("light", golden.getJSONObject("light"))
         click("toggle")
         found += differences("back", golden.getJSONObject("back"))

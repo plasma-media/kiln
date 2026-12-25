@@ -90,10 +90,15 @@ try {
   const found = { start: await read() };
   await page.click("#toggle");
   await page.mouse.move(959, 539);
+  // A theme with a `transition` is on its way: each one is stopped half way through.
+  await page.evaluate(() => document.getAnimations().filter(a => a instanceof CSSTransition).forEach(a => { a.pause(); a.currentTime = 100; }));
+  found.middle = await read();
+  await page.evaluate(() => document.getAnimations().filter(a => a instanceof CSSTransition).forEach(a => a.finish()));
   await page.waitForTimeout(100);
   found.light = await read();
   await page.click("#toggle");
   await page.mouse.move(959, 539);
+  await page.evaluate(() => document.getAnimations().filter(a => a instanceof CSSTransition).forEach(a => a.finish()));
   await page.waitForTimeout(100);
   found.back = await read();
   await page.click("#open");
