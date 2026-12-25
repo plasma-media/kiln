@@ -165,3 +165,40 @@ test("web: themed tokens are custom properties, the rest is inlined; unused ones
   const screen = Object.entries(files(dom.emit(input))).find(([path]) => path.endsWith("Page.tsx"))![1];
   assert.match(screen, /data-theme="light"/);
 });
+
+test("a token of the token file is themed like one of :root", () => {
+  const source = '[data-theme="l"] { --rim: #000000 } .c { color: var(--rim) }';
+  const { ir, diagnostics } = compileCss([{ file: "a.module.css", source }], { "--rim": "#f4f3f8" });
+  assert.deepEqual(diagnostics.filter(item => item.level === "error"), []);
+  assert.deepEqual(ir.themes?.tokens, [{ name: "--rim", color: "#f4f3f8" }]);
+  assert.equal(ir.modules[0].rules[0].declarations.color.css, "var(--rim)");
+});
+
+test("compose: only used themes and themed tokens of the output reach the set", context => {
+  const { input, result } = setup(context, {
+    "Page.module.css": `:root { --bg: #101014; --unused: #000001; }
+      [data-theme="light"] { --bg: #ffffff; --unused: #ff0000; }
+      [data-theme="sepia"] { --bg: #eeddcc; }
+      .p { background-color: var(--bg); }`,
+    "Page.tsx": `import styles from "./Page.module.css";
+      export function Page() { return <main class={styles.p} data-theme="light"><span>{1}</span></main>; }`,
+  });
+  assert.deepEqual(result.diagnostics.filter(item => item.level === "error"), []);
+  const out = files(compose.emit(input));
+  const set = Object.entries(out).find(([path]) => path.endsWith("KilnThemes.kt"))![1];
+  assert.match(set, /"light"/);
+  assert.match(set, /101014/i);
+  assert.match(set, /FFFFFF/i);
+  assert.doesNotMatch(set, /sepia|EEDDCC|000001|FF0000/i);
+});
+
+test("an SVG attribute takes no token, and the error says what does", context => {
+  const { result } = setup(context, {
+    ...screen(""),
+    "Page.tsx": `export function Page() {
+      return <main><svg viewBox="0 0 1 1" aria-hidden="true"><rect width="1" height="1" fill="var(--bg)" /></svg></main>; }`,
+  });
+  const found = result.diagnostics.find(item => item.code === "K127")!;
+  assert.match(found.message, /fill="currentColor"/);
+  assert.equal(found.line, 2);
+});
