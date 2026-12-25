@@ -40,6 +40,7 @@ import kiln.generated.kiln34.m_RootCalc_2e_tsx.Screen_RootCalc
 import kiln.generated.kiln34.m_Words_2e_tsx.Screen_Words
 import kiln.generated.kiln34.m_WordsBare_2e_tsx.Screen_WordsBare
 import kiln.generated.kiln34.m_WordsLater_2e_tsx.Screen_WordsLater
+import kiln.generated.kiln34.m_Slots_2e_tsx.Screen_Slots
 import kiln.generated.kiln34.m_RootWrapped_2e_tsx.Screen_RootWrapped
 import kiln.generated.kiln34.m_RootCentred_2e_tsx.Screen_RootCentred
 import kiln.generated.kiln34.m_Lists_2e_tsx.Screen_Lists
@@ -121,6 +122,7 @@ class CompiledKiln34Test {
             "Words" to { Screen_Words() },
             "WordsBare" to { Screen_WordsBare() },
             "WordsLater" to { Screen_WordsLater() },
+            "Slots" to { Screen_Slots() },
             "RootWrapped" to { Screen_RootWrapped() },
             "RootCentred" to { Screen_RootCentred() },
 

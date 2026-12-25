@@ -1,0 +1,11 @@
+.page { display: flex; flex-direction: row; flex-wrap: wrap; width: 900px; }
+.row { display: flex; width: 400px; height: 100px; }
+.column { display: flex; flex-direction: column; width: 400px; height: 100px; }
+.block { width: 400px; height: 100px; }
+.holder { position: relative; width: 400px; height: 100px; }
+.half { display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-end; width: 50%; height: 50%; }
+.margin { display: flex; flex-direction: column; align-items: flex-start; padding-left: 5%; }
+.least { display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-end; min-width: 50%; max-width: 50%; min-height: 50%; }
+.basis { display: flex; flex-direction: column; align-items: flex-end; flex-basis: 25%; }
+.self { display: flex; flex-direction: column; justify-content: flex-end; align-self: flex-end; width: 25%; height: 40%; }
+.pinned { display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-end; position: absolute; left: 10%; top: 20%; right: 25%; bottom: 0; }
