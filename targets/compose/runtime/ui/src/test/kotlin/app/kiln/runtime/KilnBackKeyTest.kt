@@ -163,6 +163,20 @@ class KilnBackKeyTest {
         assertEquals(1, open)
     }
 
+    /** A long press opened this layer: what is left of that press must not close it. */
+    @Test fun theRestOfAPressBegunElsewhereDoesNothing() {
+        show { Layers() }
+        open = 1
+        settle()
+        focus("first")
+        val down = SystemClock.uptimeMillis()
+        key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK, down, repeat = 1)
+        key(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK, down)
+        settle()
+        assertEquals(1, open)
+        assertEquals(0, system)
+    }
+
     @Test fun aCanceledKeyDoesNothing() {
         show { Layers() }
         open = 1
