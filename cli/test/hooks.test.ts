@@ -183,7 +183,7 @@ export default function Home() {
   assert.deepEqual(build({ config, target: "compose", out }).diagnostics.filter(d => d.level === "error"), []);
   const kotlin = readFileSync(join(out, "compose/m_screens/m_Home_2e_tsx/Screen_Home.kt"), "utf8");
   assert.doesNotMatch(kotlin, /BasicText\(text = ""/);
-  assert.match(kotlin, /kilnUiTruthy\(on\(\)\)/);
+  assert.match(kotlin, /kilnUiTruthy\(u_on\(\)\)/);
 });
 
 test("KLOG0026: a loop with return in the setup of a hook can not be run once", context => {

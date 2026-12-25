@@ -597,12 +597,12 @@ function transformLayers(ops: ParsedTransformOp[]): TransformLayer[] {
 function ktGraphicsLayers(s: ResolvedElementStyle): string {
   const alpha = s.visibilityHidden ? "0f" : s.dyn?.opacity ?? (s.opacity !== 1 ? ktFloat(s.opacity) : null);
   const layers = transformLayers(s.transform);
-  if (!layers.length) return alpha === null ? "" : `.graphicsLayer { alpha = ${alpha} }`;
+  if (!layers.length) return alpha === null ? "" : `.graphicsLayer { this.alpha = ${alpha} }`;
   const origin = s.transformOrigin;
   const chain: string[] = [];
   layers.forEach((layer, position) => {
     const ops: string[] = [];
-    if (position === 0 && alpha !== null) ops.push(`alpha = ${alpha}`);
+    if (position === 0 && alpha !== null) ops.push(`this.alpha = ${alpha}`);
     const factors: [string[], string[]] = [[], []];
     const shifts: [string[], string[]] = [[], []];
     const turns: string[] = [];
@@ -617,33 +617,33 @@ function ktGraphicsLayers(s: ResolvedElementStyle): string {
         const literal = dyn("deg") ?? ((op.deg ?? 0) !== 0 ? ktFloat(op.deg!) : null);
         if (literal !== null) turns.push(literal);
       } else {
-        ([["x", op.x, "size.width"], ["y", op.y, "size.height"]] as const).forEach(([name, length, extent], axis) => {
+        ([["x", op.x, "this.size.width"], ["y", op.y, "this.size.height"]] as const).forEach(([name, length, extent], axis) => {
           if (!length) return;
           const dp = dyn(name);
           const percent = dyn(`${name}p`) ?? (length.percent !== null ? ktFloat(length.percent / 100) : null);
           if (dp === undefined && percent === null && length.dp === 0) return;
-          const parts = [`${dp ?? ktFloat(length.dp)} * density`];
+          const parts = [`${dp ?? ktFloat(length.dp)} * this.density`];
           if (percent !== null) parts.push(`${extent} * ${percent}`);
           shifts[axis].push(parts.join(" + "));
         });
       }
     }
-    if (factors[0].length) ops.push(`scaleX = ${factors[0].join(" * ")}`);
-    if (factors[1].length) ops.push(`scaleY = ${factors[1].join(" * ")}`);
-    if (shifts[0].length) ops.push(`translationX = ${shifts[0].join(" + ")}`);
-    if (shifts[1].length) ops.push(`translationY = ${shifts[1].join(" + ")}`);
-    if (turns.length) ops.push(`rotationZ = ${turns.join(" + ")}`);
+    if (factors[0].length) ops.push(`this.scaleX = ${factors[0].join(" * ")}`);
+    if (factors[1].length) ops.push(`this.scaleY = ${factors[1].join(" * ")}`);
+    if (shifts[0].length) ops.push(`this.translationX = ${shifts[0].join(" + ")}`);
+    if (shifts[1].length) ops.push(`this.translationY = ${shifts[1].join(" + ")}`);
+    if (turns.length) ops.push(`this.rotationZ = ${turns.join(" + ")}`);
     const centred = (l: ParsedLength) => l.percent === 50 && l.dp === 0;
     if (!centred(origin.x) || !centred(origin.y)) {
       if (origin.x.percent !== null && origin.y.percent !== null && origin.x.dp === 0 && origin.y.dp === 0) {
-        ops.push(`transformOrigin = TransformOrigin(${ktFloat(origin.x.percent / 100)}, ${ktFloat(origin.y.percent / 100)})`);
+        ops.push(`this.transformOrigin = TransformOrigin(${ktFloat(origin.x.percent / 100)}, ${ktFloat(origin.y.percent / 100)})`);
       } else {
         const fraction = (l: ParsedLength, extent: string) => {
-          const parts = [`${ktFloat(l.dp)} * density`];
+          const parts = [`${ktFloat(l.dp)} * this.density`];
           if (l.percent !== null) parts.push(`${extent} * ${ktFloat(l.percent / 100)}`);
           return `(${parts.join(" + ")}) / ${extent}.coerceAtLeast(1f)`;
         };
-        ops.push(`transformOrigin = TransformOrigin(${fraction(origin.x, "size.width")}, ${fraction(origin.y, "size.height")})`);
+        ops.push(`this.transformOrigin = TransformOrigin(${fraction(origin.x, "this.size.width")}, ${fraction(origin.y, "this.size.height")})`);
       }
     }
     if (ops.length > 0) chain.push(`.graphicsLayer { ${ops.join("; ")} }`);
@@ -690,8 +690,8 @@ export function ktPaintGroups(
   if (animatedColor) {
     // Read in the draw phase; `drawOutline` keeps children unclipped, as CSS does.
     background += hasRadius
-      ? `.drawBehind { drawOutline(${shapeExpr}.createOutline(size, layoutDirection, this), ${animatedColor}) }`
-      : `.drawBehind { drawRect(${animatedColor}) }`;
+      ? `.drawBehind { this.drawOutline(${shapeExpr}.createOutline(this.size, this.layoutDirection, this), ${animatedColor}) }`
+      : `.drawBehind { this.drawRect(${animatedColor}) }`;
   } else if (s.backgroundColor && s.backgroundColor.alpha > 0) {
     background += hasRadius
       ? `.background(${s.backgroundColor.kt}, ${shapeExpr})`
@@ -746,7 +746,7 @@ export function ktPaintGroups(
   if (opts.isImage && groups[0].startsWith(".graphicsLayer { ") && groups.slice(1).every(group => group === "")) {
     const alpha = s.visibilityHidden ? null : s.dyn?.opacity ?? (s.opacity !== 1 ? ktFloat(s.opacity) : null);
     if (alpha !== null) {
-      groups[0] = groups[0].replace(".graphicsLayer { ", ".graphicsLayer { compositingStrategy = CompositingStrategy.ModulateAlpha; ");
+      groups[0] = groups[0].replace(".graphicsLayer { ", ".graphicsLayer { this.compositingStrategy = CompositingStrategy.ModulateAlpha; ");
     }
   }
   return groups;

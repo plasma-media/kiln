@@ -1,6 +1,6 @@
 import { outputName } from "@plasma-media/kiln-core/ir";
 import { usedFontFaces, type CssIr, type CssModule, type Keyframes, type MediaCondition } from "@plasma-media/kiln-core/style";
-import { emitKotlinModule, kotlinFileNameForModule, kotlinPackageForModule, ktIdent, type KotlinFragments } from "./logic.ts";
+import { emitKotlinModule, kotlinFileNameForModule, kotlinPackageForModule, ktIdent, ktUserIdent, type KotlinFragments } from "./logic.ts";
 import type { LogicExpr, LogicModule, LogicType } from "@plasma-media/kiln-core/logic";
 import { safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
 import { showExitDurationMs, type UiComponent, type UiModule, type UiNode, type UiValue } from "@plasma-media/kiln-core/parse";
@@ -1048,17 +1048,21 @@ export function emitComposeUi(
     "androidx.compose.ui.unit.sp",
   ];
 
+  const uName = (name: string) => ktUserIdent(name, "u_");
+  const importedUserNames = new Set<string>();
+  const logicByFile = new Map(logicModules.map(item => [item.file, item]));
   const usesTranslation = module.imports.some(entry => entry.specifier === "@plasma-media/kiln" &&
     entry.names.some(name => !name.typeOnly && name.imported === "useTranslation"));
   if (usesTranslation) imports.push(`${contractsPackage}.*`);
-  // Функции и константы из .tsx с компонентами лежат в пакете того экрана: импорт по именам.
+  // Функции и константы из .tsx с компонентами лежат в пакете того экрана: импорт по именам с префиксом `u_`.
   for (const entry of module.imports) {
     if (!entry.file || logicFiles.has(entry.file)) continue;
     const logic = modules.find(other => other.file === entry.file)?.logic;
     const exported = new Set([...(logic?.functions ?? []), ...(logic?.vars ?? [])].filter(d => d.exported).map(d => d.name));
     for (const name of entry.names) if (!name.typeOnly && exported.has(name.imported)) {
-      const alias = name.imported === name.local ? "" : ` as ${ktIdent(name.local)}`;
-      imports.push(`${uiPackage(entry.file)}.${ktIdent(name.imported)}${alias}`);
+      importedUserNames.add(name.local);
+      const alias = name.imported === name.local ? "" : ` as ${uName(name.local)}`;
+      imports.push(`${uiPackage(entry.file)}.${uName(name.imported)}${alias}`);
     }
   }
   for (const entry of module.imports) {
@@ -1066,9 +1070,23 @@ export function emitComposeUi(
     // KILN-19a/1: .tsx-импорт (компонент-лесс файл) ссылается на пакет экрана (uiPackage),
     // где эмитятся его определения; .ts-импорт — на базовый пакет логики.
     const pkg = entry.file.endsWith(".tsx") ? uiPackage(entry.file) : kotlinPackageForModule(entry.file);
-    imports.push(`${pkg}.*`);
-    for (const name of entry.names) if (!name.typeOnly && name.imported !== name.local) {
-      imports.push(`${pkg}.${ktIdent(name.imported)} as ${ktIdent(name.local)}`);
+    const targetMod = logicByFile.get(entry.file);
+    const valueNames = new Set([
+      ...(targetMod?.functions ?? []).map(f => f.name),
+      ...(targetMod?.vars ?? []).map(v => v.name),
+    ]);
+    const typeNames = new Set([
+      ...(targetMod?.records ?? []).map(r => r.name),
+      ...(targetMod?.unions ?? []).map(u => u.name),
+    ]);
+    for (const name of entry.names) {
+      if (!name.typeOnly && valueNames.has(name.imported)) {
+        importedUserNames.add(name.local);
+        imports.push(`${pkg}.${ktIdent(name.imported)} as ${uName(name.local)}`);
+      } else if (typeNames.has(name.imported)) {
+        const alias = name.imported === name.local ? "" : ` as ${ktIdent(name.local)}`;
+        imports.push(`${pkg}.${ktIdent(name.imported)}${alias}`);
+      }
     }
   }
 
@@ -1764,7 +1782,7 @@ export function emitComposeUi(
         return;
       }
       if (node.kind === "slot") {
-        line(indent, `${ktIdent(node.name)}()`, node.span);
+        line(indent, `${uName(node.name)}()`, node.span);
         return;
       }
       if (node.kind === "value") {
@@ -2040,11 +2058,11 @@ export function emitComposeUi(
         if (isFunctionProp(propType)) {
           const slotType = propType.kind === "nullable" ? propType.inner : propType;
           const unit = slotType.kind === "function" && slotType.returnType.kind === "void" && !slotType.async;
-          args.push(`${ktIdent(name)} = ${unit ? writer.handler(attr.expression, slotType.params.map(p => p.type), true) : writer.expression(attr.expression)}`);
+          args.push(`${uName(name)} = ${unit ? writer.handler(attr.expression, slotType.params.map(p => p.type), true) : writer.expression(attr.expression)}`);
         } else if (needsComposableEvaluation(attr.expression)) {
-          args.push(`${ktIdent(name)} = { ${evalExpr(attr.expression, indent)} }`);
+          args.push(`${uName(name)} = { ${evalExpr(attr.expression, indent)} }`);
         } else {
-          args.push(`${ktIdent(name)} = { ${writer.expression(attr.expression)} }`);
+          args.push(`${uName(name)} = { ${writer.expression(attr.expression)} }`);
         }
       }
       args.push(...layoutArgs);
@@ -2052,7 +2070,7 @@ export function emitComposeUi(
       if (slot && node.children.length > 0) {
         line(indent, `${qualified}(`, node.span);
         for (const arg of args) line(indent + "    ", `${arg},`);
-        line(indent + "    ", "children = {");
+        line(indent + "    ", `${uName("children")} = {`);
         const owner = targetComp && modules.find(found => found.components.includes(targetComp));
         const inside = owner ? slotContext(owner, targetComp.body, new Set([targetComp])) : null;
         for (const ch of node.children) emitNode(ch, indent + "        ", inside ?? defaultRootContext());
@@ -2085,7 +2103,7 @@ export function emitComposeUi(
           for (const ch of children) emitNode(ch, pad, parentCtx);
           return;
         }
-        cb.parameters.forEach((param, index) => line(pad, `val ${ktIdent(param.name)} = ${values[index] ?? "null"}`, param.span));
+        cb.parameters.forEach((param, index) => line(pad, `val ${uName(param.name)} = ${values[index] ?? "null"}`, param.span));
         runSetup(cb.setup, pad);
         emitNode(cb.body, pad, parentCtx);
       };
@@ -2158,7 +2176,7 @@ export function emitComposeUi(
         line(pad, `KilnErrored(error = ${errorProp}, onReset = ${onReset}, fallback = { __err, __reset ->`);
         if (fbAttr?.kind === "node" && fbAttr.node.kind === "callback") {
           const cb = fbAttr.node;
-          cb.parameters.forEach((param, index) => line(pad + "    ", `val ${ktIdent(param.name)} = ${index === 0 ? "__err" : "__reset"}`, param.span));
+          cb.parameters.forEach((param, index) => line(pad + "    ", `val ${uName(param.name)} = ${index === 0 ? "__err" : "__reset"}`, param.span));
           runSetup(cb.setup, pad + "    ");
           emitNode(cb.body, pad + "    ", parentCtx);
         } else {
@@ -2719,11 +2737,11 @@ export function emitComposeUi(
         if (titleExprVal) {
           const nullableTitle = titleAttr?.kind === "value" && isNullableAttrType(titleAttr.expression.type);
           boxMod += nullableTitle
-            ? `.let { if (${titleExprVal} != null) it.semantics { contentDescription = ${titleExprVal} } else it }`
-            : `.semantics { contentDescription = ${titleExprVal} }`;
+            ? `.let { if (${titleExprVal} != null) it.semantics { this.contentDescription = ${titleExprVal} } else it }`
+            : `.semantics { this.contentDescription = ${titleExprVal} }`;
         }
         if (node.name === "Text" && node.attributes.heading) {
-          boxMod += ".semantics { heading() }";
+          boxMod += ".semantics { this.heading() }";
         }
         if (node.name === "FocusGroup") {
           boxMod += ".kilnFocusGroup()";
@@ -2739,8 +2757,8 @@ export function emitComposeUi(
         if (titleExprVal) {
           const nullableTitle = titleAttr?.kind === "value" && isNullableAttrType(titleAttr.expression.type);
           boxMod += nullableTitle
-            ? `.let { if (${titleExprVal} != null) it.semantics { contentDescription = ${titleExprVal} } else it }`
-            : `.semantics { contentDescription = ${titleExprVal} }`;
+            ? `.let { if (${titleExprVal} != null) it.semantics { this.contentDescription = ${titleExprVal} } else it }`
+            : `.semantics { this.contentDescription = ${titleExprVal} }`;
         }
       }
 
@@ -3687,7 +3705,7 @@ export function emitComposeUi(
       };
       const cb = node.children.length === 1 && node.children[0].kind === "callback" ? node.children[0] : undefined;
       if (cb) {
-        cb.parameters.forEach((param, idx) => line(pad + "    ", `val ${ktIdent(param.name)} = ${idx === 0 ? "__item" : "__index"}`, param.span));
+        cb.parameters.forEach((param, idx) => line(pad + "    ", `val ${uName(param.name)} = ${idx === 0 ? "__item" : "__index"}`, param.span));
         runSetup(cb.setup, pad + "    ");
         emitNode(cb.body, pad + "    ", itemCtx);
       } else {
@@ -3703,16 +3721,17 @@ export function emitComposeUi(
       const meta = compMeta.get(`${module.file}::${component.name}`)!;
       const paramList = (includeModifier: boolean) => {
         const ps = component.props.map(prop => {
-          if (prop.name === "children") return "children: @Composable () -> Unit = {}";
+          const pName = includeModifier ? uName(prop.name) : ktIdent(prop.name);
+          if (prop.name === "children") return `${pName}: @Composable () -> Unit = {}`;
           const type = writer.type(prop.type);
           // KILN-17: `Ui_X` takes properties as read functions, so the signal is read in the
           // component's own scope and only the readers recompose. Handlers stay values.
           if (includeModifier && !isFunctionProp(prop.type)) {
             const ret = prop.optional && !type.endsWith("?") ? `${type}?` : type;
-            return `${ktIdent(prop.name)}: () -> ${ret}${prop.optional ? " = { null }" : ""}`;
+            return `${pName}: () -> ${ret}${prop.optional ? " = { null }" : ""}`;
           }
           const nullable = prop.optional && !type.endsWith("?") ? (type.includes("->") ? `(${type})?` : type + "?") : type;
-          return `${ktIdent(prop.name)}: ${nullable}${prop.optional ? " = null" : ""}`;
+          return `${pName}: ${nullable}${prop.optional ? " = null" : ""}`;
         });
         if (includeModifier) ps.push("modifier: Modifier = Modifier");
         if (includeModifier && meta.needsParent) ps.push("__kilnParent: ((Int) -> Modifier)? = null");
@@ -3731,20 +3750,21 @@ export function emitComposeUi(
         const passArgs: string[] = [];
         for (const prop of component.props) {
           const pId = ktIdent(prop.name);
+          const uId = uName(prop.name);
           if (prop.name === "children" || isFunctionProp(prop.type)) {
-            passArgs.push(`${pId} = ${pId}`);
+            passArgs.push(`${uId} = ${pId}`);
           } else {
             const stId = `__kiln_state_${safeIdentifier(prop.name)}`;
-            line("    ", `val ${stId} = rememberUpdatedState(${pId})`);
-            passArgs.push(`${pId} = { ${stId}.value }`);
+            line("    ", `val ${stId} = androidx.compose.runtime.rememberUpdatedState(${pId})`);
+            passArgs.push(`${uId} = { ${stId}.value }`);
           }
         }
         const rootWidth = screenRootFills(styles, component);
-        if (rootWidth) passArgs.push("modifier = Modifier.fillMaxWidth()");
-        const hostCall = `KilnScreenHost { Ui_${name}(${passArgs.join(", ")}) }`;
+        if (rootWidth) passArgs.push("modifier = androidx.compose.ui.Modifier.fillMaxWidth()");
+        const hostCall = `app.kiln.runtime.KilnScreenHost { Ui_${name}(${passArgs.join(", ")}) }`;
         if (hasCustomFonts) {
           const fontsPkg = contractsPackage ? `${contractsPackage}.fonts` : "kiln.generated.fonts";
-          line("    ", `CompositionLocalProvider(LocalKilnCustomFonts provides ${fontsPkg}.KilnAppFonts) { ${hostCall} }`);
+          line("    ", `androidx.compose.runtime.CompositionLocalProvider(app.kiln.runtime.LocalKilnCustomFonts provides ${fontsPkg}.KilnAppFonts) { ${hostCall} }`);
         } else {
           line("    ", hostCall);
         }
@@ -3755,7 +3775,7 @@ export function emitComposeUi(
       line("", `internal fun Ui_${name}(${paramList(true)}) {`, component.span);
       for (const prop of component.props) {
         if (prop.name === "children") continue;
-        const pId = ktIdent(prop.name);
+        const pId = uName(prop.name);
         const stId = `__kiln_state_${safeIdentifier(prop.name)}`;
         line("    ", `val ${stId} = rememberUpdatedState(${pId})`);
         // KILN-17: `rememberUpdatedState` keeps the latest read function, so memo and effect
@@ -3764,8 +3784,10 @@ export function emitComposeUi(
         line("    ", `val ${propGetter(prop.name)} = remember(${stId}) { { ${read} } }`);
       }
       if (component.requires) {
-        const contexts = component.requires.map(item =>
-          `${item.file.endsWith(".tsx") ? uiPackage(item.file) : kotlinPackageForModule(item.file)}.${ktIdent(item.name)}`);
+        const contexts = component.requires.map(item => {
+          const inUi = item.file.endsWith(".tsx") && !logicFiles.has(item.file);
+          return `${item.file.endsWith(".tsx") ? uiPackage(item.file) : kotlinPackageForModule(item.file)}.${inUi ? uName(item.name) : ktIdent(item.name)}`;
+        });
         line("    ", `if (!kilnUiHasContexts(${contexts.join(", ")})) return`, component.span);
       }
       mediaKt = new Map();
@@ -3793,10 +3815,12 @@ export function emitComposeUi(
     }
   };
 
-  // KILN-19a/1: .tsx-логические модули (компонент-лесс) импортируются через uiPackage механизмом 1;
-  // передаём их в emitKotlinModule, чтобы не дублировать импорт в Screen_*.kt.
-  const tsxLogicFiles = new Set([...logicFiles].filter(file => file.endsWith(".tsx")));
-  const kt = emitKotlinModule(module.logic, { packageName, fileName, fragments: { imports, render }, importPackage: uiPackage, skipImportFiles: tsxLogicFiles });
+  // KILN-41/2: все импорты из логических и .tsx-модулей уже добавлены выше с префиксом `u_` для значений,
+  // чтобы ни одно имя пользователя не пересекалось с Compose.
+  const kt = emitKotlinModule(module.logic, {
+    packageName, fileName, fragments: { imports, render }, importPackage: uiPackage,
+    skipImportFiles: logicFiles, userIdentPrefix: "u_", userImportedNames: importedUserNames,
+  });
   const path = `compose/${packageName.slice("kiln.generated.".length).replaceAll(".", "/")}/${fileName}`;
   outputs.set(path, kt.code);
   outputs.set(`${path}.map.json`, serialize(kt.sourceMap));

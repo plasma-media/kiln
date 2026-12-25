@@ -40,62 +40,62 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.LayoutDirection as ComposeLayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kiln.generated.logic.m_model.m_pending.*
+import kiln.generated.logic.m_model.m_pending.pending as u_pending
 
 @Composable
 fun Screen_Trace(label: String? = null, record: (String, Double) -> Unit) {
-    val __kiln_state_label = rememberUpdatedState(label)
-    KilnScreenHost { Ui_Trace(label = { __kiln_state_label.value }, record = record, modifier = Modifier.fillMaxWidth()) }
+    val __kiln_state_label = androidx.compose.runtime.rememberUpdatedState(label)
+    app.kiln.runtime.KilnScreenHost { Ui_Trace(u_label = { __kiln_state_label.value }, u_record = record, modifier = androidx.compose.ui.Modifier.fillMaxWidth()) }
 }
 @Composable
-internal fun Ui_Trace(label: () -> String? = { null }, record: (String, Double) -> Unit, modifier: Modifier = Modifier) {
-    val __kiln_state_label = rememberUpdatedState(label)
+internal fun Ui_Trace(u_label: () -> String? = { null }, u_record: (String, Double) -> Unit, modifier: Modifier = Modifier) {
+    val __kiln_state_label = rememberUpdatedState(u_label)
     val __kiln_prop_label = remember(__kiln_state_label) { { __kiln_state_label.value() } }
-    val __kiln_state_record = rememberUpdatedState(record)
+    val __kiln_state_record = rememberUpdatedState(u_record)
     val __kiln_prop_record = remember(__kiln_state_record) { { __kiln_state_record.value } }
     val __kiln_owner_1 = kilnUiOwner()
     val __kiln_prev_2 = __kiln_owner_1.enter()
-    val log: (String, Double) -> Unit = remember { kilnUi_untrack { kilnUi_untrack({  __kiln_prop_record() }) } }
+    val u_log: (String, Double) -> Unit = remember { kilnUi_untrack { kilnUi_untrack({  __kiln_prop_record() }) } }
     val __kiln_destr_1: Pair<() -> Double, (Any?) -> Unit> = kilnUi_createSignal(0.0)
-    val value: () -> Double = __kiln_destr_1.first
-    val setValue: (Any?) -> Unit = __kiln_destr_1.second
+    val u_value: () -> Double = __kiln_destr_1.first
+    val u_setValue: (Any?) -> Unit = __kiln_destr_1.second
     val __kiln_destr_2: Pair<() -> Double, (Any?) -> Unit> = kilnUi_createSignal(0.0)
-    val effect: () -> Double = __kiln_destr_2.first
-    val setEffect: (Any?) -> Unit = __kiln_destr_2.second
+    val u_effect: () -> Double = __kiln_destr_2.first
+    val u_setEffect: (Any?) -> Unit = __kiln_destr_2.second
     val __kiln_destr_3: Pair<() -> Double, (Any?) -> Unit> = kilnUi_createSignal(0.0)
-    val branch: () -> Double = __kiln_destr_3.first
-    val setBranch: (Any?) -> Unit = __kiln_destr_3.second
+    val u_branch: () -> Double = __kiln_destr_3.first
+    val u_setBranch: (Any?) -> Unit = __kiln_destr_3.second
     val __kiln_destr_4: Pair<() -> Double, (Any?) -> Unit> = kilnUi_createSignal(0.0)
-    val noise: () -> Double = __kiln_destr_4.first
-    val setNoise: (Any?) -> Unit = __kiln_destr_4.second
-    val twice: () -> Double = kilnUi_createMemo({  (value() * 2.0) })
-    val rows: () -> MutableList<Double> = kilnUi_createMemo({  (if ((value() == 0.0)) (mutableListOf<Double>(0.0, 9.0)) else (mutableListOf<Double>(9.0, value()))) })
-    kilnUi_createEffect({  (effect() + kilnUi_untrack(noise)) }, kilnFn_1@{ current: Double ->
-    log("apply", current)
-    return@kilnFn_1 {  log("cleanup", current); Unit }
+    val u_noise: () -> Double = __kiln_destr_4.first
+    val u_setNoise: (Any?) -> Unit = __kiln_destr_4.second
+    val u_twice: () -> Double = kilnUi_createMemo({  (u_value() * 2.0) })
+    val u_rows: () -> MutableList<Double> = kilnUi_createMemo({  (if ((u_value() == 0.0)) (mutableListOf<Double>(0.0, 9.0)) else (mutableListOf<Double>(9.0, u_value()))) })
+    kilnUi_createEffect({  (u_effect() + kilnUi_untrack(u_noise)) }, kilnFn_1@{ u_current: Double ->
+    u_log("apply", u_current)
+    return@kilnFn_1 {  u_log("cleanup", u_current); Unit }
 })
-    kilnUi_onCleanup({  log("screen", 0.0); Unit })
-    val advance: () -> Unit = kilnFn_2@{
-    setValue({ old: Double -> (old + 1.0) })
-    setValue({ old: Double -> (old * 2.0) })
-    log("before", value())
+    kilnUi_onCleanup({  u_log("screen", 0.0); Unit })
+    val u_advance: () -> Unit = kilnFn_2@{
+    u_setValue({ u_old: Double -> (u_old + 1.0) })
+    u_setValue({ u_old: Double -> (u_old * 2.0) })
+    u_log("before", u_value())
     kilnUi_flush()
-    log("after", twice())
+    u_log("after", u_twice())
     Unit
 }
     __kiln_owner_1.leave(__kiln_prev_2)
     KilnFlex(modifier = modifier.kilnFocusGroup(), style = __kiln_flexStyle_1) {
         val __kiln_e_3 = "advance"
-        val __kiln_e_4 = {  log("focus", 1.0); Unit }
-        val __kiln_e_5 = {  log("blur", 1.0); Unit }
-        Box(modifier = Modifier.kilnButton(id = __kiln_e_3, onFocus = __kiln_e_4, onBlur = __kiln_e_5, onClick = advance), contentAlignment = Alignment.TopStart) {
+        val __kiln_e_4 = {  u_log("focus", 1.0); Unit }
+        val __kiln_e_5 = {  u_log("blur", 1.0); Unit }
+        Box(modifier = Modifier.kilnButton(id = __kiln_e_3, onFocus = __kiln_e_4, onBlur = __kiln_e_5, onClick = u_advance), contentAlignment = Alignment.TopStart) {
             BasicText(text = kilnCollapseWhitespace(kilnTextValue((__kiln_prop_label() ?: "")), preLine = false, uppercase = false), style = kilnMergeTextStyle(__kiln_text_2, declared = 0), modifier = Modifier.kilnWholeWords())
         }
         val __kiln_e_6 = "noise"
-        val __kiln_e_7 = {  log("focus", 2.0); Unit }
-        val __kiln_e_8 = {  log("blur", 2.0); Unit }
+        val __kiln_e_7 = {  u_log("focus", 2.0); Unit }
+        val __kiln_e_8 = {  u_log("blur", 2.0); Unit }
         Box(modifier = Modifier.kilnButton(id = __kiln_e_6, onFocus = __kiln_e_7, onBlur = __kiln_e_8, onClick = kilnFn_3@{
-    setNoise(1.0)
+    u_setNoise(1.0)
     kilnUi_flush()
     Unit
 }), contentAlignment = Alignment.TopStart) {
@@ -103,7 +103,7 @@ internal fun Ui_Trace(label: () -> String? = { null }, record: (String, Double) 
         }
         val __kiln_e_9 = "effect"
         Box(modifier = Modifier.kilnButton(id = __kiln_e_9, onClick = kilnFn_4@{
-    setEffect({ old: Double -> (old + 1.0) })
+    u_setEffect({ u_old: Double -> (u_old + 1.0) })
     kilnUi_flush()
     Unit
 }), contentAlignment = Alignment.TopStart) {
@@ -111,7 +111,7 @@ internal fun Ui_Trace(label: () -> String? = { null }, record: (String, Double) 
         }
         val __kiln_e_10 = "branch"
         Box(modifier = Modifier.kilnButton(id = __kiln_e_10, onClick = kilnFn_5@{
-    setBranch({ old: Double -> (old + 1.0) })
+    u_setBranch({ u_old: Double -> (u_old + 1.0) })
     kilnUi_flush()
     Unit
 }), contentAlignment = Alignment.TopStart) {
@@ -119,20 +119,20 @@ internal fun Ui_Trace(label: () -> String? = { null }, record: (String, Double) 
         }
         val __kiln_e_11 = "close"
         Box(modifier = Modifier.kilnButton(id = __kiln_e_11, onClick = kilnFn_6@{
-    setBranch(0.0)
+    u_setBranch(0.0)
     kilnUi_flush()
     Unit
 }), contentAlignment = Alignment.TopStart) {
             BasicText(text = kilnCollapseWhitespace(kilnTextValue((__kiln_prop_label() ?: "")), preLine = false, uppercase = false), style = kilnMergeTextStyle(__kiln_text_2, declared = 0), modifier = Modifier.kilnWholeWords())
         }
         val __kiln_e_12 = "async"
-        val __kiln_async_13 = kilnUiAsyncHandler(kilnFn_7@{ signal: KilnAbortSignal ->
-    log("started", 0.0)
+        val __kiln_async_13 = kilnUiAsyncHandler(kilnFn_7@{ u_signal: KilnAbortSignal ->
+    u_log("started", 0.0)
     try {
-        run { val __aw_8 = pending(signal); kotlinx.coroutines.yield(); __aw_8 }
-        log("completed", 0.0)
+        run { val __aw_8 = u_pending(u_signal); kotlinx.coroutines.yield(); __aw_8 }
+        u_log("completed", 0.0)
     } finally {
-        log("finished", 0.0)
+        u_log("finished", 0.0)
     }
     Unit
 })
@@ -140,26 +140,26 @@ internal fun Ui_Trace(label: () -> String? = { null }, record: (String, Double) 
             BasicText(text = kilnCollapseWhitespace(kilnTextValue((__kiln_prop_label() ?: "")), preLine = false, uppercase = false), style = kilnMergeTextStyle(__kiln_text_2, declared = 0), modifier = Modifier.kilnWholeWords())
         }
         KilnScope {
-            val __kiln_e_14 = branch()
+            val __kiln_e_14 = u_branch()
             if (kilnUiTruthy(__kiln_e_14)) {
                 key(kilnUiIdentity(__kiln_e_14)) {
-                    val key = requireNotNull(__kiln_e_14)
+                    val u_key = requireNotNull(__kiln_e_14)
                     kiln.generated.m_screens.m_Trace_2e_tsx.Ui_TraceBranch(
-                        record = __kiln_prop_record(),
-                        value = { key },
+                        u_record = __kiln_prop_record(),
+                        u_value = { u_key },
                     )
                 }
             }
         }
         KilnScope {
-            val __kiln_e_15 = rows()
-            val __kiln_e_16 = { item: Double -> item }
+            val __kiln_e_15 = u_rows()
+            val __kiln_e_16 = { u_item: Double -> u_item }
             KilnFor(items = __kiln_e_15, selector = { __item, __index -> __kiln_e_16(__item) }, fallback = {
             }) { __item, __index ->
-                val item = __item
+                val u_item = __item
                 kiln.generated.m_screens.m_Trace_2e_tsx.Ui_TraceRow(
-                    keyValue = { item() },
-                    record = log,
+                    u_keyValue = { u_item() },
+                    u_record = u_log,
                     modifier = Modifier.kilnFlexItem(__kiln_item_3),
                 )
             }
@@ -168,38 +168,38 @@ internal fun Ui_Trace(label: () -> String? = { null }, record: (String, Double) 
 }
 @Composable
 fun Screen_TraceBranch(record: (String, Double) -> Unit, value: Double) {
-    val __kiln_state_value = rememberUpdatedState(value)
-    KilnScreenHost { Ui_TraceBranch(record = record, value = { __kiln_state_value.value }, modifier = Modifier.fillMaxWidth()) }
+    val __kiln_state_value = androidx.compose.runtime.rememberUpdatedState(value)
+    app.kiln.runtime.KilnScreenHost { Ui_TraceBranch(u_record = record, u_value = { __kiln_state_value.value }, modifier = androidx.compose.ui.Modifier.fillMaxWidth()) }
 }
 @Composable
-internal fun Ui_TraceBranch(record: (String, Double) -> Unit, value: () -> Double, modifier: Modifier = Modifier) {
-    val __kiln_state_record = rememberUpdatedState(record)
+internal fun Ui_TraceBranch(u_record: (String, Double) -> Unit, u_value: () -> Double, modifier: Modifier = Modifier) {
+    val __kiln_state_record = rememberUpdatedState(u_record)
     val __kiln_prop_record = remember(__kiln_state_record) { { __kiln_state_record.value } }
-    val __kiln_state_value = rememberUpdatedState(value)
+    val __kiln_state_value = rememberUpdatedState(u_value)
     val __kiln_prop_value = remember(__kiln_state_value) { { __kiln_state_value.value() } }
     val __kiln_owner_17 = kilnUiOwner()
     val __kiln_prev_18 = __kiln_owner_17.enter()
-    val log: (String, Double) -> Unit = remember { kilnUi_untrack { kilnUi_untrack({  __kiln_prop_record() }) } }
-    val value: Double = remember { kilnUi_untrack { kilnUi_untrack({  __kiln_prop_value() }) } }
-    kilnUi_onCleanup({  log("branch", value); Unit })
+    val u_log: (String, Double) -> Unit = remember { kilnUi_untrack { kilnUi_untrack({  __kiln_prop_record() }) } }
+    val u_value: Double = remember { kilnUi_untrack { kilnUi_untrack({  __kiln_prop_value() }) } }
+    kilnUi_onCleanup({  u_log("branch", u_value); Unit })
     __kiln_owner_17.leave(__kiln_prev_18)
     BasicText(text = kilnCollapseWhitespace(kilnTextValue(__kiln_prop_value()), preLine = false, uppercase = false), modifier = modifier.kilnWholeWords(), style = kilnMergeTextStyle(__kiln_text_2, declared = 0))
 }
 @Composable
-internal fun Ui_TraceRow(keyValue: () -> Double, record: (String, Double) -> Unit, modifier: Modifier = Modifier) {
-    val __kiln_state_keyValue = rememberUpdatedState(keyValue)
+internal fun Ui_TraceRow(u_keyValue: () -> Double, u_record: (String, Double) -> Unit, modifier: Modifier = Modifier) {
+    val __kiln_state_keyValue = rememberUpdatedState(u_keyValue)
     val __kiln_prop_keyValue = remember(__kiln_state_keyValue) { { __kiln_state_keyValue.value() } }
-    val __kiln_state_record = rememberUpdatedState(record)
+    val __kiln_state_record = rememberUpdatedState(u_record)
     val __kiln_prop_record = remember(__kiln_state_record) { { __kiln_state_record.value } }
-    val log: (String, Double) -> Unit = remember { kilnUi_untrack { kilnUi_untrack({  __kiln_prop_record() }) } }
+    val u_log: (String, Double) -> Unit = remember { kilnUi_untrack { kilnUi_untrack({  __kiln_prop_record() }) } }
     val __kiln_destr_5: Pair<() -> Double, (Any?) -> Unit> = kilnUi_createSignal(0.0)
-    val clicks: () -> Double = __kiln_destr_5.first
-    val setClicks: (Any?) -> Unit = __kiln_destr_5.second
+    val u_clicks: () -> Double = __kiln_destr_5.first
+    val u_setClicks: (Any?) -> Unit = __kiln_destr_5.second
     val __kiln_e_19 = kilnToString(__kiln_prop_keyValue())
     KilnFlex(modifier = modifier.width((80.0).dp).height((40.0).dp).kilnButton(id = __kiln_e_19, onClick = kilnFn_9@{
-    setClicks({ value: Double -> (value + 1.0) })
+    u_setClicks({ u_value: Double -> (u_value + 1.0) })
     kilnUi_flush()
-    log("row", clicks())
+    u_log("row", u_clicks())
     Unit
 }), style = __kiln_flexStyle_1) {
         BasicText(text = kilnCollapseWhitespace(kilnTextValue(__kiln_prop_keyValue()), preLine = false, uppercase = false), modifier = Modifier.kilnWholeWords(), style = kilnMergeTextStyle(__kiln_text_2, declared = 0))

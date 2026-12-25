@@ -39,18 +39,21 @@ test("KILN-33/2: component, hook and function declare a name before its first us
   });
   assert.deepEqual(errors, []);
   for (const name of ["second", "odd", "self", "limit", "name", "write", "wait", "doubled", "state", "setCount"]) {
-    const declared = kotlin.indexOf(`var ${name}: `);
-    assert.ok(declared >= 0 && new RegExp(`var ${name}: .* by .*KilnLater`).test(kotlin), name);
-    assert.ok(kotlin.indexOf(`${name} = `, declared + name.length + 8) > declared, `${name} is assigned later`);
+    const match = kotlin.match(new RegExp(`var (u_${name}|${name}): `));
+    assert.ok(match, name);
+    const id = match[1];
+    const declared = match.index!;
+    assert.ok(new RegExp(`var ${id}: .* by .*KilnLater`).test(kotlin), name);
+    assert.ok(kotlin.indexOf(`${id} = `, declared + id.length + 8) > declared, `${name} is assigned later`);
   }
   // Функция-объявление, вызванная раньше своего места, поднята; вызванная только ниже остаётся на месте.
   assert.ok(kotlin.indexOf("val hoisted: ") >= 0 && kotlin.indexOf("val hoisted: ") < kotlin.indexOf("val later: "));
   assert.ok(kotlin.indexOf("val late: ") >= 0 && kotlin.indexOf("val late: ") < kotlin.indexOf("val total"));
   assert.ok(kotlin.indexOf("val later: ") > kotlin.indexOf("self = "));
   assert.match(kotlin, /else \(name!!\)/);
-  assert.doesNotMatch(kotlin, /var even: |var first: /);
+  assert.doesNotMatch(kotlin, /var (?:u_)?even: |var (?:u_)?first: /);
   // A hoisted function names a setter taken apart above it: the setter is declared before the function is.
-  assert.ok(kotlin.indexOf("var setPicked: ") >= 0 && kotlin.indexOf("var setPicked: ") < kotlin.indexOf("val pick: "));
+  assert.ok(kotlin.indexOf("var u_setPicked: ") >= 0 && kotlin.indexOf("var u_setPicked: ") < kotlin.indexOf("val u_pick: "));
 });
 
 const early: [string, string][] = [
