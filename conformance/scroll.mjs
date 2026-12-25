@@ -22,7 +22,7 @@ for (const directory of [root, project]) rmSync(directory, { recursive: true, fo
 mkdirSync(root, { recursive: true });
 writeScrollScreens(project);
 writeFileSync(join(root, "index.html"), `<!doctype html><meta charset="utf-8">
-<style>body { margin: 0; height: 3000px }</style><div id="app"></div><script type="module" src="/main.tsx"></script>`);
+<style>body { margin: 0; height: 3000px }</style><style>#app { height: 100% }</style><div id="app"></div><script type="module" src="/main.tsx"></script>`);
 writeFileSync(join(root, "main.tsx"), `import { render } from "@solidjs/web";
 import { getDomVirtualList } from "@plasma-media/kiln-runtime-web";
 import { screens } from "virtual:kiln/screens";

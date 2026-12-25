@@ -19,7 +19,7 @@ const project = fileURLToPath(new URL("hooks-project/", import.meta.url));
 rmSync(root, { recursive: true, force: true });
 mkdirSync(root, { recursive: true });
 writeFileSync(join(root, "index.html"), `<!doctype html><meta charset="utf-8">
-<div id="app"></div><script type="module" src="/main.tsx"></script>`);
+<style>#app { height: 100% }</style><div id="app"></div><script type="module" src="/main.tsx"></script>`);
 writeFileSync(join(root, "main.tsx"), `import { render } from "@solidjs/web";
 import { createSignal, useContext, Show } from "solid-js";
 import { screens } from "virtual:kiln/screens";

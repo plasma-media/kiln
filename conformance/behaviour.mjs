@@ -21,7 +21,7 @@ for (const directory of [root, project]) rmSync(directory, { recursive: true, fo
 mkdirSync(root, { recursive: true });
 writeBehaviourScreens(project);
 writeFileSync(join(root, "index.html"), `<!doctype html><meta charset="utf-8">
-<style>body { margin: 0 }</style><div id="app"></div><script type="module" src="/main.tsx"></script>`);
+<style>body { margin: 0 }</style><style>#app { height: 100% }</style><div id="app"></div><script type="module" src="/main.tsx"></script>`);
 // Props are a store, so that a test changes them on a mounted screen.
 writeFileSync(join(root, "main.tsx"), `import { render } from "@solidjs/web";
 import { createStore, flush } from "solid-js";

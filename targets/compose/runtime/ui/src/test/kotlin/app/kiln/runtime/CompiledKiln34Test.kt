@@ -40,6 +40,23 @@ import kiln.generated.kiln34.m_RootCalc_2e_tsx.Screen_RootCalc
 import kiln.generated.kiln34.m_Words_2e_tsx.Screen_Words
 import kiln.generated.kiln34.m_WordsBare_2e_tsx.Screen_WordsBare
 import kiln.generated.kiln34.m_WordsLater_2e_tsx.Screen_WordsLater
+import kiln.generated.kiln34.m_Slots_2e_tsx.Screen_Slots
+import kiln.generated.kiln34.m_AmbientLayers_2e_tsx.Screen_AmbientLayers
+import kiln.generated.kiln34.m_Ambient_2e_tsx.Screen_Ambient
+import kiln.generated.kiln34.m_RootMost_2e_tsx.Screen_RootMost
+import kiln.generated.kiln34.m_RootLeast_2e_tsx.Screen_RootLeast
+import kiln.generated.kiln34.m_RootHighHalf_2e_tsx.Screen_RootHighHalf
+import kiln.generated.kiln34.m_RootHigh_2e_tsx.Screen_RootHigh
+import kiln.generated.kiln34.m_RootCaller_2e_tsx.Screen_RootCaller
+import kiln.generated.kiln34.m_RootShared_2e_tsx.Screen_RootShared
+import kiln.generated.kiln34.m_RootShown_2e_tsx.Screen_RootShown
+import kiln.generated.kiln34.m_RootChain_2e_tsx.Screen_RootChain
+import kiln.generated.kiln34.m_AbsWrapped_2e_tsx.Screen_AbsWrapped
+import kiln.generated.kiln34.m_AbsSized_2e_tsx.Screen_AbsSized
+import kiln.generated.kiln34.m_AbsStretchH_2e_tsx.Screen_AbsStretchH
+import kiln.generated.kiln34.m_AbsStretchW_2e_tsx.Screen_AbsStretchW
+import kiln.generated.kiln34.m_AbsCorner_2e_tsx.Screen_AbsCorner
+import kiln.generated.kiln34.m_AbsFill_2e_tsx.Screen_AbsFill
 import kiln.generated.kiln34.m_RootWrapped_2e_tsx.Screen_RootWrapped
 import kiln.generated.kiln34.m_RootCentred_2e_tsx.Screen_RootCentred
 import kiln.generated.kiln34.m_Lists_2e_tsx.Screen_Lists
@@ -121,6 +138,23 @@ class CompiledKiln34Test {
             "Words" to { Screen_Words() },
             "WordsBare" to { Screen_WordsBare() },
             "WordsLater" to { Screen_WordsLater() },
+            "Slots" to { Screen_Slots() },
+            "AmbientLayers" to { Screen_AmbientLayers() },
+            "Ambient" to { Screen_Ambient() },
+            "RootMost" to { Screen_RootMost() },
+            "RootLeast" to { Screen_RootLeast() },
+            "RootHighHalf" to { Screen_RootHighHalf() },
+            "RootHigh" to { Screen_RootHigh() },
+            "RootCaller" to { Screen_RootCaller() },
+            "RootShared" to { Screen_RootShared() },
+            "RootShown" to { Screen_RootShown() },
+            "RootChain" to { Screen_RootChain() },
+            "AbsWrapped" to { Screen_AbsWrapped() },
+            "AbsSized" to { Screen_AbsSized() },
+            "AbsStretchH" to { Screen_AbsStretchH() },
+            "AbsStretchW" to { Screen_AbsStretchW() },
+            "AbsCorner" to { Screen_AbsCorner() },
+            "AbsFill" to { Screen_AbsFill() },
             "RootWrapped" to { Screen_RootWrapped() },
             "RootCentred" to { Screen_RootCentred() },
 

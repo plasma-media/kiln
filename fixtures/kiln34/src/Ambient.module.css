@@ -1,0 +1,4 @@
+.layout { display: flex; flex-direction: row; width: 600px; height: 200px; }
+.padded { display: flex; flex-direction: column; padding: 10%; }
+.plain { display: flex; flex-direction: column; }
+.auto { display: flex; }

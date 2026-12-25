@@ -1636,3 +1636,8 @@ fun Modifier.kilnDynamicSize(
     val placeable = measurable.measure(Constraints(minW, maxW, minH, maxH))
     layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
 }
+
+/** The content box of the element around a slot, in dp; [height] is `NaN` when it follows the content. */
+data class KilnContaining(val width: Double, val height: Double)
+
+val LocalKilnContaining = compositionLocalOf { KilnContaining(Double.NaN, Double.NaN) }
