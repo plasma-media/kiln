@@ -3936,8 +3936,7 @@ export function emitComposeUi(
         pageContext.basisWExpr = containing;
       }
       // A root which is one of several things stacks them as blocks.
-      const several = inPage && component.body.kind !== "tag" || inPage && component.body.kind === "tag" &&
-        component.body.category === "flow";
+      const several = inPage && (component.body.kind !== "tag" || component.body.category === "flow");
       let pad = "    ";
       if (inPage) {
         line(pad, ofHeight ? PAGE_OPEN.replace("fillMaxWidth", "fillMaxSize") : PAGE_OPEN);
