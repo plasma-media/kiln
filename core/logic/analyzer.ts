@@ -4466,7 +4466,12 @@ function analyzeSingleModule(
       }
 
       // Method calls: obj.method(...) or obj?.method(...)
-      if (ast.isPropertyAccessExpression(expr.expression)) {
+      // If a UI fragment overrides the property access (e.g. `props.onClose` -> `__kiln_prop_onClose()`),
+      // skip method-call lowering so we never inspect the whole `props` record (which may carry `children?: Children`).
+      const overriddenCallee = ast.isPropertyAccessExpression(expr.expression)
+        ? fragments?.overrideExpression?.(expr.expression, fragmentContext)
+        : undefined;
+      if (!overriddenCallee && ast.isPropertyAccessExpression(expr.expression)) {
         const obj = lowerExpr(expr.expression.expression);
         const method = expr.expression.name.text;
         const optional = isOptionalAccess(expr.expression);
@@ -4622,7 +4627,7 @@ function analyzeSingleModule(
       }
 
       // Regular function call
-      const callee = lowerExpr(expr.expression);
+      const callee = overriddenCallee ?? lowerExpr(expr.expression);
       // KILN-19a/б: b["push"](x) — элемент-доступ со строковым литералом уже понижен в
       // methodCall с аргументами (см. ElementAccessExpression); не оборачивать в call, иначе
       // аргументы дублируются и цель не компилируется.
