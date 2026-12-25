@@ -678,6 +678,75 @@ function ktBorderModifier(s: ResolvedElementStyle): string {
  * Stock paint modifiers of one resolved style, as separate groups in exact CSS paint order:
  * graphics layers, outer shadows, background, inner shadows, clip, border, effects.
  */
+export function ktPaintGroup(
+  s: ResolvedElementStyle,
+  index: number,
+  opts: { includeClip?: boolean; isImage?: boolean } = {},
+): string {
+  if (index === 0) {
+    if (opts.isImage) return ktPaintGroups(s, opts)[0];
+    return ktGraphicsLayers(s);
+  }
+  if (index === 1) {
+    let effects = "";
+    if (s.clipPolygon.length >= 3) {
+      const pts = s.clipPolygon.map(p => `KilnPosition(${ktLength(p.x)}, ${ktLength(p.y)})`).join(", ");
+      effects += `.kilnClipPolygon(listOf(${pts}))`;
+    }
+    if (s.filters.length > 0) {
+      const flt = s.filters.map(f =>
+        `KilnFilter.${f.kind === "brightness" ? "Brightness" : "Saturate"}(${ktFloat(f.amount)})`,
+      ).join(", ");
+      effects += `.kilnFilter(listOf(${flt}))`;
+    }
+    if (s.maskImage) effects += `.kilnMaskImage(${ktLinearGradient(s.maskImage)})`;
+    return effects + (s.shadows.length > 0 ? ktStockDropShadowChain(s.shadows, s.radii) : "");
+  }
+  if (index === 2) {
+    let background = "";
+    const animatedColor = s.dyn?.["background-color"];
+    const hasBg = Boolean(animatedColor) || Boolean(s.backgroundColor && s.backgroundColor.alpha > 0) || s.backgrounds.length > 0;
+    if (!hasBg) return "";
+    const shapeExpr = ktShadowShape(s.radii);
+    const hasRadius = !isAllZeroEdges(s.radii);
+    if (animatedColor) {
+      background += hasRadius
+        ? `.drawBehind { this.drawOutline(${shapeExpr}.createOutline(this.size, this.layoutDirection, this), ${animatedColor}) }`
+        : `.drawBehind { this.drawRect(${animatedColor}) }`;
+    } else if (s.backgroundColor && s.backgroundColor.alpha > 0) {
+      background += hasRadius
+        ? `.background(${s.backgroundColor.kt}, ${shapeExpr})`
+        : `.background(${s.backgroundColor.kt})`;
+    }
+    if (s.backgrounds.length > 0) {
+      const axial = ktAxialGradientStrip(s.backgrounds);
+      if (axial && !hasRadius && !axial.duplicate) {
+        background += `.kilnAxialGradient(listOf(${axial.stopArgs}), horizontal = ${axial.horizontal}, reverse = ${axial.reverse})`;
+      } else {
+        const stockBrush = ktStockBackgroundBrush(s.backgrounds);
+        background += !stockBrush ? `.kilnBackgroundLayers(${ktBackgroundLayersExpr(s.backgrounds)}, ${ktCorners(s.radii)})`
+          : hasRadius ? `.background(${stockBrush}, ${shapeExpr})` : `.background(${stockBrush})`;
+      }
+    }
+    return background;
+  }
+  if (index === 3) {
+    return s.shadows.length > 0 ? ktStockInnerShadowChain(s.shadows, s.radii) : "";
+  }
+  if (index === 4) {
+    if (opts.includeClip === false) return "";
+    const overflow = s.overflowHidden;
+    if (!overflow && !opts.isImage) return "";
+    const hasRadius = !isAllZeroEdges(s.radii);
+    if (!overflow && !hasRadius) return "";
+    return hasRadius ? `.clip(${ktShadowShape(s.radii)})` : ".clipToBounds()";
+  }
+  if (index === 5) {
+    return ktBorderModifier(s);
+  }
+  return ktPaintGroups(s, opts)[index] ?? "";
+}
+
 export function ktPaintGroups(
   s: ResolvedElementStyle,
   opts: { includeClip?: boolean; isImage?: boolean } = {},

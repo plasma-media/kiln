@@ -120,7 +120,7 @@ const childrenOf = (node: Tag): UiNode[] =>
 
 /** Elements which are never shown paint nothing and do not stand between others. */
 const paintsNothing = (node: UiNode, env: CoverEnv): boolean => node.kind === "tag" && node.category === "primitive" &&
-  env.rules(node).variants().all().every(s => s.isHidden);
+  env.rules(node).variants().every(s => s.isHidden);
 
 interface Layer { element: UiNode; node: Tag; kind: "image" | "solid"; box: Exclude<ReturnType<typeof box>, string> }
 

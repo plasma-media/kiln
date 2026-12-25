@@ -26,6 +26,13 @@ import {
 import { parseColor, resolveDeclarations, type ResolvedElementStyle } from "./styles.ts";
 
 export const maxVariantAxes = 12;
+const RAW_WORLD = Symbol("rawWorld");
+
+/** Test-only hook to force decomposed read-tracking mode even when `axes.length <= maxVariantAxes`. */
+let forceDecomposeAll = false;
+export function setForceDecomposeForTests(enabled: boolean): void {
+  forceDecomposeAll = enabled;
+}
 export { mediaKey };
 const maxLinesProperty = "-kiln-max-lines";
 
@@ -82,61 +89,318 @@ export function decisionAxes(decision: Decision, into = new Map<string, VariantA
   return [...into.values()];
 }
 
+/** Thrown when a style element or a coupled projection requires more than `maxVariantAxes` axes.
+ * Caught in `checkCompose` and reported as `KCSS0028` at the element's source location. */
+export class StyleAxisLimitError extends Error {
+  readonly where: string;
+  readonly count: number;
+  readonly properties: string[];
+  constructor(where: string, count: number, properties: string[]) {
+    super(`Style variant limit exceeded at ${where}: ${count} > ${maxVariantAxes} (${properties.join(", ")})`);
+    this.name = "StyleAxisLimitError";
+    this.where = where;
+    this.count = count;
+    this.properties = properties;
+  }
+}
+
+export interface StyleGroupMeta {
+  readonly groups: VariantAxis[][];
+  readonly propertiesOfGroup: string[][];
+}
+
+const STYLE_KEY_TO_CSS_PROPS: Record<string, readonly string[]> = {
+  display: ["display"],
+  isHidden: ["display"],
+  direction: ["flex-direction"],
+  wrap: ["flex-wrap"],
+  justifyContent: ["justify-content"],
+  alignItems: ["align-items"],
+  alignSelf: ["align-self", "width", "position"],
+  alignContent: ["align-content"],
+  rowGap: ["row-gap", "gap"],
+  columnGap: ["column-gap", "gap"],
+  grow: ["flex-grow", "flex"],
+  shrink: ["flex-shrink", "flex"],
+  basis: ["flex-basis", "flex"],
+  width: ["width"],
+  height: ["height"],
+  minWidth: ["min-width"],
+  minHeight: ["min-height"],
+  maxWidth: ["max-width"],
+  maxHeight: ["max-height"],
+  margin: ["margin", "margin-top", "margin-right", "margin-bottom", "margin-left", "margin-inline", "margin-block", "margin-inline-start", "margin-inline-end", "margin-block-start", "margin-block-end"],
+  padding: ["padding", "padding-top", "padding-right", "padding-bottom", "padding-left", "padding-inline", "padding-block", "padding-inline-start", "padding-inline-end", "padding-block-start", "padding-block-end"],
+  borderWidths: ["border", "border-top", "border-right", "border-bottom", "border-left", "border-width", "border-top-width", "border-right-width", "border-bottom-width", "border-left-width", "border-style", "border-top-style", "border-right-style", "border-bottom-style", "border-left-style"],
+  borderColors: ["border", "border-top", "border-right", "border-bottom", "border-left", "border-color", "border-top-color", "border-right-color", "border-bottom-color", "border-left-color", "color"],
+  borderStyles: ["border", "border-top", "border-right", "border-bottom", "border-left", "border-style", "border-top-style", "border-right-style", "border-bottom-style", "border-left-style"],
+  boxSizing: ["box-sizing"],
+  aspectRatio: ["aspect-ratio"],
+  position: ["position"],
+  inset: ["inset", "top", "right", "bottom", "left"],
+  zIndex: ["z-index", "position", "transform", "opacity", "filter", "clip-path", "mask-image"],
+  overflowHidden: ["overflow", "overflow-x", "overflow-y"],
+  layoutDirection: ["direction"],
+  backgroundColor: ["background-color", "background"],
+  backgrounds: ["background-image", "background-position", "background-size", "background-repeat", "background"],
+  radii: ["border-radius", "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius"],
+  shadows: ["box-shadow"],
+  opacity: ["opacity"],
+  transform: ["transform"],
+  transformOrigin: ["transform-origin"],
+  filters: ["filter"],
+  clipPolygon: ["clip-path"],
+  maskImage: ["mask-image"],
+  pointerEventsNone: ["pointer-events"],
+  visibilityHidden: ["visibility"],
+  objectFit: ["object-fit"],
+  placeholderColor: ["color"],
+  placeholderOpacity: ["opacity"],
+};
+
+const TEXT_KEY_TO_CSS_PROPS: Record<string, readonly string[]> = {
+  declared: ["font-size", "font-weight", "font-style", "font-family", "color", "line-height", "letter-spacing", "text-align", "text-decoration", "text-transform", "font-variant-numeric", "word-break", "hyphens", "white-space", "text-overflow", "overflow", "-webkit-line-clamp", "__kiln_max_lines"],
+  fontSizeEm: ["font-size"],
+  lineHeightFactor: ["line-height", "font-size"],
+  lineHeightEm: ["line-height", "font-size"],
+  letterSpacingEm: ["letter-spacing", "font-size"],
+  fontSizeSp: ["font-size"],
+  fontWeight: ["font-weight"],
+  italic: ["font-style"],
+  colorKt: ["color"],
+  caretKt: ["caret-color"],
+  lineHeightSp: ["line-height", "font-size"],
+  letterSpacingSp: ["letter-spacing", "font-size"],
+  textAlignKt: ["text-align"],
+  underline: ["text-decoration"],
+  tabular: ["font-variant-numeric"],
+  uppercase: ["text-transform"],
+  keepAll: ["word-break"],
+  breakAll: ["word-break"],
+  hyphens: ["hyphens"],
+  preLine: ["white-space"],
+  nowrap: ["white-space"],
+  maxLines: ["-webkit-line-clamp", "__kiln_max_lines"],
+  ellipsis: ["text-overflow", "overflow", "white-space"],
+  clip: ["text-overflow", "overflow", "white-space"],
+  needsWhitespaceCollapse: ["white-space"],
+  fontFamilyName: ["font-family"],
+};
+
 export class StyleVariants {
   readonly axes: VariantAxis[];
   readonly worlds: World[];
   private readonly resolve: (world: World) => ResolvedElementStyle;
   private readonly cache: ResolvedElementStyle[] = [];
   private readonly where: string;
-  private readonly groups: VariantAxis[][] | undefined;
+  private readonly groupMeta: StyleGroupMeta | undefined;
+  private readonly propToGroups: Map<string, number[]> | undefined;
+  private readonly axisToGroup: Map<string, number> | undefined;
+  private readonly mediaGroups: number[] | undefined;
+  private readonly restrictions: { predicate: (style: ResolvedElementStyle, world: World) => boolean; groups: Set<number> }[];
 
   constructor(
     axes: VariantAxis[],
     resolve: (world: World) => ResolvedElementStyle,
     where = "element",
     worlds?: World[],
-    groups?: VariantAxis[][],
+    groupMeta?: StyleGroupMeta,
+    restrictions: { predicate: (style: ResolvedElementStyle, world: World) => boolean; groups: Set<number> }[] = [],
   ) {
     const unique = new Map<string, VariantAxis>();
     for (const axis of axes) if (!unique.has(axis.id)) unique.set(axis.id, axis);
     this.axes = [...unique.values()].sort((a, b) => axisRank(a) - axisRank(b));
     this.where = where;
     this.resolve = resolve;
-    if (this.axes.length <= maxVariantAxes) {
-      this.groups = undefined;
+    this.restrictions = restrictions;
+    if (!groupMeta && this.axes.length <= maxVariantAxes) {
+      this.groupMeta = undefined;
+      this.propToGroups = undefined;
+      this.axisToGroup = undefined;
+      this.mediaGroups = undefined;
       this.worlds = worlds ?? reachableWorlds(this.axes);
       return;
     }
-    const decomposed = groups?.filter(g => g.length > 0);
-    if (decomposed && decomposed.every(g => g.length <= maxVariantAxes)) {
-      this.groups = decomposed;
+    const groups = groupMeta?.groups.filter(g => g.length > 0);
+    const propsOfGroup = groupMeta
+      ? groupMeta.groups.map((g, i) => ({ g, p: groupMeta.propertiesOfGroup[i] ?? [] })).filter(x => x.g.length > 0)
+      : undefined;
+    if (groups && propsOfGroup && groups.every(g => g.length <= maxVariantAxes)) {
+      this.groupMeta = {
+        groups: propsOfGroup.map(x => x.g),
+        propertiesOfGroup: propsOfGroup.map(x => x.p),
+      };
+      const propToGroups = new Map<string, number[]>();
+      const axisToGroup = new Map<string, number>();
+      const mediaGroups: number[] = [];
+      for (let gi = 0; gi < this.groupMeta.groups.length; gi++) {
+        const g = this.groupMeta.groups[gi];
+        for (const a of g) axisToGroup.set(a.id, gi);
+        if (g.some(a => a.kind === "media")) mediaGroups.push(gi);
+        for (const p of this.groupMeta.propertiesOfGroup[gi]) {
+          const list = propToGroups.get(p) ?? [];
+          if (!list.includes(gi)) list.push(gi);
+          propToGroups.set(p, list);
+        }
+      }
+      this.propToGroups = propToGroups;
+      this.axisToGroup = axisToGroup;
+      this.mediaGroups = mediaGroups;
       if (worlds) {
         this.worlds = worlds;
       } else {
-        // Sample worlds: union of reachableWorlds(g) per independent group (linear in sum of 2^|g|).
-        const seen = new Set<string>();
-        const sampled: World[] = [];
-        const addWorld = (w: World) => {
-          const k = `${[...w.bits].sort().join(",")}|${w.width}|${w.height}|${w.reducedMotion}`;
-          if (!seen.has(k)) { seen.add(k); sampled.push(w); }
-        };
-        for (const g of decomposed) {
-          for (const w of reachableWorlds(g)) addWorld(w);
-        }
-        // Also include an all-on world per media point so `all()` / `any()` sees combined states.
-        const nonMedia = this.axes.filter(a => a.kind !== "media");
-        const mediaAxes = this.axes.filter(a => a.kind === "media");
-        for (const mw of reachableWorlds(mediaAxes)) {
-          const bits = new Set(mw.bits);
-          for (const a of nonMedia) bits.add(a.id);
-          addWorld({ ...mw, bits });
-        }
-        this.worlds = sampled;
+        const base = reachableWorlds([])[0];
+        this.worlds = [base];
       }
       return;
     }
+    if (propsOfGroup) {
+      const worst = propsOfGroup.find(x => x.g.length > maxVariantAxes);
+      if (worst) throw new StyleAxisLimitError(where, worst.g.length, worst.p.length ? worst.p : ["style"]);
+    }
     throw new Error(`Kiln internal error: ${where} has ${this.axes.length} style variant axes, ` +
       `the limit is ${maxVariantAxes}: ${this.axes.map(axis => axis.id).join(", ")}`);
+  }
+
+  private addAllGroups(sink: Set<number>): void {
+    if (!this.groupMeta) return;
+    for (let i = 0; i < this.groupMeta.groups.length; i++) sink.add(i);
+  }
+
+  private addCssProps(props: readonly string[], sink: Set<number>): void {
+    if (!this.propToGroups) return;
+    for (const p of props) {
+      const gs = this.propToGroups.get(p);
+      if (gs) for (const g of gs) sink.add(g);
+    }
+  }
+
+  private trackStyle(style: ResolvedElementStyle, sink: Set<number>): ResolvedElementStyle {
+    if (!this.groupMeta) return style;
+    const self = this;
+    const textProxy = new Proxy(style.text, {
+      get(target, prop, receiver) {
+        if (typeof prop === "string") {
+          const cssProps = TEXT_KEY_TO_CSS_PROPS[prop];
+          if (cssProps) self.addCssProps(cssProps, sink);
+          else self.addAllGroups(sink);
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+      ownKeys(target) {
+        self.addAllGroups(sink);
+        return Reflect.ownKeys(target);
+      },
+    });
+    const rawProxy = new Proxy(style.raw, {
+      get(target, prop, receiver) {
+        if (typeof prop === "string") self.addCssProps([prop], sink);
+        return Reflect.get(target, prop, receiver);
+      },
+      has(target, prop) {
+        if (typeof prop === "string") self.addCssProps([prop], sink);
+        return Reflect.has(target, prop);
+      },
+      ownKeys(target) {
+        self.addAllGroups(sink);
+        return Reflect.ownKeys(target);
+      },
+    });
+    const dynProxy = style.dyn ? new Proxy(style.dyn, {
+      get(target, prop, receiver) {
+        if (typeof prop === "string") self.addCssProps([prop], sink);
+        return Reflect.get(target, prop, receiver);
+      },
+      ownKeys(target) {
+        self.addAllGroups(sink);
+        return Reflect.ownKeys(target);
+      },
+    }) : undefined;
+    return new Proxy(style, {
+      get(target, prop, receiver) {
+        if (prop === "text") return textProxy;
+        if (prop === "raw") return rawProxy;
+        if (prop === "dyn") return dynProxy;
+        if (typeof prop === "string") {
+          const cssProps = STYLE_KEY_TO_CSS_PROPS[prop];
+          if (cssProps) self.addCssProps(cssProps, sink);
+          else self.addAllGroups(sink);
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+      ownKeys(target) {
+        self.addAllGroups(sink);
+        return Reflect.ownKeys(target);
+      },
+    });
+  }
+
+  private trackWorld(world: World, sink: Set<number>): World {
+    if (!this.groupMeta) return world;
+    const self = this;
+    const bitsProxy = new Proxy(world.bits, {
+      get(target, prop) {
+        if (prop === "has") {
+          return (id: string) => {
+            const g = self.axisToGroup?.get(id);
+            if (g !== undefined) sink.add(g);
+            return target.has(id);
+          };
+        }
+        const val = Reflect.get(target, prop, target);
+        return typeof val === "function" ? val.bind(target) : val;
+      },
+    });
+    return new Proxy(world, {
+      get(target, prop, receiver) {
+        if (prop === RAW_WORLD) return target;
+        if (prop === "bits") return bitsProxy;
+        if (prop === "width" || prop === "height" || prop === "reducedMotion") {
+          for (const g of self.mediaGroups ?? []) sink.add(g);
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+  }
+
+  /** Sound fixpoint: enumerates all reachable worlds of the groups read by `fn` (and any active restrictions)
+   * until no new group is read. Throws `StyleAxisLimitError` if the coupled union exceeds `maxVariantAxes`. */
+  private solveGroups<R>(fn: (style: ResolvedElementStyle, world: World) => R): {
+    axes: VariantAxis[];
+    worlds: World[];
+    values: R[];
+    groups: Set<number>;
+  } {
+    const meta = this.groupMeta!;
+    const active = new Set<number>();
+    for (const r of this.restrictions) for (const g of r.groups) active.add(g);
+    for (;;) {
+      const activeAxes = [...active].flatMap(gi => meta.groups[gi]).sort((a, b) => axisRank(a) - axisRank(b));
+      if (activeAxes.length > maxVariantAxes) {
+        const props = [...new Set([...active].flatMap(gi => meta.propertiesOfGroup[gi]))].sort();
+        throw new StyleAxisLimitError(this.where, activeAxes.length, props.length ? props : ["style"]);
+      }
+      const allWorlds = reachableWorlds(activeAxes);
+      const read = new Set<number>(active);
+      const filteredWorlds: World[] = [];
+      const values: R[] = [];
+      for (const w of allWorlds) {
+        const trackedStyle = this.trackStyle(this.resolve(w), read);
+        const trackedWorld = this.trackWorld(w, read);
+        let ok = true;
+        for (const r of this.restrictions) {
+          if (!r.predicate(trackedStyle, trackedWorld)) { ok = false; break; }
+        }
+        if (!ok) continue;
+        filteredWorlds.push(w);
+        values.push(fn(trackedStyle, trackedWorld));
+      }
+      let grew = false;
+      for (const g of read) {
+        if (!active.has(g)) { active.add(g); grew = true; }
+      }
+      if (!grew) return { axes: activeAxes, worlds: filteredWorlds, values, groups: active };
+    }
   }
 
   styleAt(index: number): ResolvedElementStyle {
@@ -145,102 +409,88 @@ export class StyleVariants {
 
   /** Every distinct style the element can have. */
   all(): ResolvedElementStyle[] {
+    if (this.groupMeta) {
+      const seen = new Set<string>();
+      const out: ResolvedElementStyle[] = [];
+      const add = (w: World) => {
+        const k = `${[...w.bits].sort().join(",")}|${w.width}|${w.height}|${w.reducedMotion}`;
+        if (seen.has(k)) return;
+        seen.add(k);
+        const s = this.resolve(w);
+        if (this.restrictions.every(r => r.predicate(s, w))) out.push(s);
+      };
+      for (const g of this.groupMeta.groups) for (const w of reachableWorlds(g)) add(w);
+      return out.length ? out : [this.styleAt(0)];
+    }
     const unique = new Map<ResolvedElementStyle, true>();
     this.worlds.forEach((_, index) => unique.set(this.styleAt(index), true));
     return [...unique.keys()];
   }
 
-  any(predicate: (style: ResolvedElementStyle) => boolean): boolean {
-    return this.all().some(predicate);
+  any(predicate: (style: ResolvedElementStyle, world: World) => boolean): boolean {
+    if (this.groupMeta) return this.solveGroups(predicate).values.some(Boolean);
+    return this.worlds.some((world, index) => predicate(this.styleAt(index), world));
   }
 
-  every(predicate: (style: ResolvedElementStyle) => boolean): boolean {
-    return this.all().every(predicate);
+  every(predicate: (style: ResolvedElementStyle, world: World) => boolean): boolean {
+    if (this.groupMeta) return this.solveGroups(predicate).values.every(Boolean);
+    return this.worlds.every((world, index) => predicate(this.styleAt(index), world));
+  }
+
+  /** Evaluates `project` across all reachable worlds of the groups it reads. */
+  collect<R>(project: (style: ResolvedElementStyle, world: World) => R): R[] {
+    if (this.groupMeta) return this.solveGroups(project).values;
+    return this.worlds.map((world, index) => project(this.styleAt(index), world));
   }
 
   /** The same variants with extra axes (of a parent) and/or styles rewritten by `change`. */
   extend(extra: VariantAxis[], change?: (style: ResolvedElementStyle, world: World) => ResolvedElementStyle, where?: string) {
     const mergedAxes = [...this.axes, ...extra];
-    let mergedGroups: VariantAxis[][] | undefined;
-    if (mergedAxes.length > maxVariantAxes) {
-      const baseGroups = this.groups ?? (this.axes.length ? [this.axes] : []);
+    let mergedMeta: StyleGroupMeta | undefined;
+    if (this.groupMeta || mergedAxes.length > maxVariantAxes) {
+      const baseGroups = this.groupMeta?.groups ?? (this.axes.length ? [this.axes] : []);
+      const baseProps = this.groupMeta?.propertiesOfGroup ?? (this.axes.length ? [["style"]] : []);
       const seen = new Set(baseGroups.flat().map(a => a.id));
       const added = extra.filter(a => !seen.has(a.id));
-      mergedGroups = added.length ? [...baseGroups, added] : baseGroups;
+      mergedMeta = {
+        groups: added.length ? [...baseGroups, added] : baseGroups,
+        propertiesOfGroup: added.length ? [...baseProps, ["parent"]] : baseProps,
+      };
     }
     return new StyleVariants(mergedAxes,
-      change ? world => change(this.resolve(world), world) : this.resolve, where ?? this.where, undefined, mergedGroups);
+      change ? world => change(this.resolve(world), world) : this.resolve, where ?? this.where, undefined, mergedMeta, this.restrictions);
+  }
+
+  /** The same variants with every style rewritten. */
+  override(change: (style: ResolvedElementStyle) => ResolvedElementStyle): StyleVariants {
+    return new StyleVariants(this.axes, world => change(this.resolve(world)), this.where, this.worlds, this.groupMeta, this.restrictions);
   }
 
   /** Only the worlds where `predicate` holds, so that expressions stay minimal inside that branch. */
-  /** The same variants with every style rewritten. */
-  override(change: (style: ResolvedElementStyle) => ResolvedElementStyle): StyleVariants {
-    return new StyleVariants(this.axes, world => change(this.resolve(world)), this.where, this.worlds, this.groups);
-  }
-
   restrict(predicate: (style: ResolvedElementStyle, world: World) => boolean): StyleVariants {
+    if (this.groupMeta) {
+      const solved = this.solveGroups(predicate);
+      if (solved.values.every(Boolean)) return this;
+      return new StyleVariants(
+        this.axes,
+        this.resolve,
+        this.where,
+        solved.worlds.filter((_, i) => solved.values[i]),
+        this.groupMeta,
+        [...this.restrictions, { predicate, groups: solved.groups }],
+      );
+    }
     const worlds = this.worlds.filter((world, index) => predicate(this.styleAt(index), world));
-    return worlds.length === this.worlds.length ? this : new StyleVariants(this.axes, this.resolve, this.where, worlds, this.groups);
+    return worlds.length === this.worlds.length ? this : new StyleVariants(this.axes, this.resolve, this.where, worlds, this.groupMeta, this.restrictions);
   }
 
   decide(project: (style: ResolvedElementStyle, world: World) => string): Decision {
-    if (this.groups) {
-      // Decomposed mode: find which independent groups affect `project`, then run exact decide over their union.
-      const mediaAxes = this.axes.filter(a => a.kind === "media");
-      const allNonMediaIds = this.axes.filter(a => a.kind !== "media").map(a => a.id);
-      const activeGroups: VariantAxis[][] = [];
-      for (const g of this.groups) {
-        const gWorlds = reachableWorlds(g);
-        const evalWithBg = (bgBits: Set<string>): boolean => {
-          let first: string | undefined;
-          for (const gw of gWorlds) {
-            const bits = new Set(bgBits);
-            for (const a of g) bits.delete(a.id);
-            for (const id of gw.bits) bits.add(id);
-            const w: World = g.some(a => a.kind === "media")
-              ? { ...gw, bits }
-              : { width: gw.width, height: gw.height, reducedMotion: gw.reducedMotion, bits };
-            const val = project(this.resolve(w), w);
-            if (first === undefined) first = val;
-            else if (val !== first) return true;
-          }
-          return false;
-        };
-        const emptyBg = new Set<string>();
-        const fullBg = new Set<string>(allNonMediaIds);
-        for (const ma of mediaAxes) fullBg.add(ma.id);
-        if (evalWithBg(emptyBg) || evalWithBg(fullBg)) activeGroups.push(g);
-      }
-      if (activeGroups.length === 0) return { value: project(this.styleAt(0), this.worlds[0]) };
-      const activeAxes = activeGroups.flat();
-      if (activeAxes.length <= maxVariantAxes) {
-        return new StyleVariants(activeAxes, world => this.resolve(world), this.where).decide(project);
-      }
-      throw new Error(`Kiln internal error: ${this.where} has ${activeAxes.length} coupled style variant axes, ` +
-        `the limit is ${maxVariantAxes}: ${activeAxes.map(axis => axis.id).join(", ")}`);
+    if (this.groupMeta) {
+      const { axes, worlds, values } = this.solveGroups(project);
+      return buildDecisionTree(axes, worlds, values);
     }
     const values = this.worlds.map((world, index) => project(this.styleAt(index), world));
-    const build = (indices: number[], from: number): Decision => {
-      const first = values[indices[0]];
-      if (indices.every(index => values[index] === first)) return { value: first };
-      const agrees = (decision: Decision, over: number[]) =>
-        over.every(index => evaluateDecision(decision, this.worlds[index]) === values[index]);
-      for (let position = from; position < this.axes.length; position++) {
-        const axis = this.axes[position];
-        const on = indices.filter(index => this.worlds[index].bits.has(axis.id));
-        const off = indices.filter(index => !this.worlds[index].bits.has(axis.id));
-        if (!on.length || !off.length) continue;
-        const yes = build(on, position + 1);
-        const no = build(off, position + 1);
-        // One branch may already describe the other: unreachable worlds must not add conditions.
-        if (agrees(no, on)) return no;
-        if (agrees(yes, off)) return yes;
-        return { axis, yes, no };
-      }
-      throw new Error("Kiln internal error: style variants differ without a distinguishing axis");
-    };
-    if (!this.worlds.length) throw new Error("Kiln internal error: no reachable style variant");
-    return build(this.worlds.map((_, index) => index), 0);
+    return buildDecisionTree(this.axes, this.worlds, values);
   }
 
   varies(project: (style: ResolvedElementStyle, world: World) => string): boolean {
@@ -250,6 +500,30 @@ export class StyleVariants {
   expr(project: (style: ResolvedElementStyle, world: World) => string): string {
     return renderDecision(this.decide(project));
   }
+}
+
+function buildDecisionTree(axes: VariantAxis[], worlds: World[], values: string[]): Decision {
+  const build = (indices: number[], from: number): Decision => {
+    const first = values[indices[0]];
+    if (indices.every(index => values[index] === first)) return { value: first };
+    const agrees = (decision: Decision, over: number[]) =>
+      over.every(index => evaluateDecision(decision, worlds[index]) === values[index]);
+    for (let position = from; position < axes.length; position++) {
+      const axis = axes[position];
+      const on = indices.filter(index => worlds[index].bits.has(axis.id));
+      const off = indices.filter(index => !worlds[index].bits.has(axis.id));
+      if (!on.length || !off.length) continue;
+      const yes = build(on, position + 1);
+      const no = build(off, position + 1);
+      // One branch may already describe the other: unreachable worlds must not add conditions.
+      if (agrees(no, on)) return no;
+      if (agrees(yes, off)) return yes;
+      return { axis, yes, no };
+    }
+    throw new Error("Kiln internal error: style variants differ without a distinguishing axis");
+  };
+  if (!worlds.length) throw new Error("Kiln internal error: no reachable style variant");
+  return build(worlds.map((_, index) => index), 0);
 }
 
 /** Copies `maxLines` of rules into a pseudo declaration so that the one cascade decides it too. */
@@ -339,23 +613,24 @@ export class ElementRules {
   }
 
   at(world: World, starting = false): ElementState {
+    const rawWorld = (world as World & { [RAW_WORLD]?: World })[RAW_WORLD] ?? world;
     const classes = [
       ...this.baseScoped,
-      ...this.classAxes.filter(entry => world.bits.has(entry.axis.id)).map(entry => entry.scoped),
+      ...this.classAxes.filter(entry => rawWorld.bits.has(entry.axis.id)).map(entry => entry.scoped),
     ];
-    const states = this.states.filter(state => world.bits.has(this.axis(state)!.id));
+    const states = this.states.filter(state => rawWorld.bits.has(this.axis(state)!.id));
     const leaving = states.includes("leaving");
     const context = {
       classes,
       states,
       leaving,
       starting,
-      width: world.width,
-      height: world.height,
-      reducedMotion: world.reducedMotion,
+      width: rawWorld.width,
+      height: rawWorld.height,
+      reducedMotion: rawWorld.reducedMotion,
     };
     // Media points which give the same matches give the same cascade.
-    const matched = this.media.map(media => Number(matchesMedia(media, world))).join("");
+    const matched = this.media.map(media => Number(matchesMedia(media, rawWorld))).join("");
     const key = `${starting}|${classes.join(" ")}|${states.join(" ")}|${matched}`;
     let found = this.cache.get(key);
     if (!found) {
@@ -429,7 +704,7 @@ export class ElementRules {
     const axisProps = Array.from({ length: n }, () => new Set<string>());
     const baseSet = new Set(this.baseScoped);
     for (const rule of this.ownRules) {
-      const declProps = Object.keys(rule.declarations).filter(p => p !== maxLinesProperty);
+      const declProps = Object.keys(rule.declarations);
       if (!declProps.length) continue;
       const ruleMediaIdxs = rule.media.map(m => idxById.get(mediaAxisId(m))).filter((i): i is number => i !== undefined);
       for (const sel of rule.selectors) {
@@ -470,8 +745,9 @@ export class ElementRules {
     return { groups, propertiesOfGroup };
   }
 
-  variants(where?: string): StyleVariants {
-    const groups = this.axes.length > maxVariantAxes ? this.axisGroups().groups : undefined;
-    return new StyleVariants(this.axes, world => this.at(world).style, where, undefined, groups);
+  variants(where?: string, options?: { forceDecompose?: boolean }): StyleVariants {
+    const decompose = options?.forceDecompose ?? (forceDecomposeAll || this.axes.length > maxVariantAxes);
+    const meta = decompose && this.axes.length > 0 ? this.axisGroups() : undefined;
+    return new StyleVariants(this.axes, world => this.at(world).style, where, undefined, meta);
   }
 }

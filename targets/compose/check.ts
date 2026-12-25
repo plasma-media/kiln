@@ -2,8 +2,9 @@ import type { TargetInput } from "@plasma-media/kiln-core/target";
 import type { Diagnostic, UiNode } from "@plasma-media/kiln-core/parse";
 import { cascade, cssDiagnostic } from "@plasma-media/kiln-core/style";
 import { checkScrollSnap } from "./emit/snap-check.ts";
-import { maxVariantAxes, withMaxLines } from "./emit/styles/variants.ts";
-import { moduleStyles, rulesOf } from "./emit/ui.ts";
+import { maxVariantAxes, StyleAxisLimitError, withMaxLines } from "./emit/styles/variants.ts";
+import { emitComposeUi, moduleStyles, rulesOf, whereOf } from "./emit/ui.ts";
+import { declareForward } from "@plasma-media/kiln-core/logic";
 
 /**
  * Запреты, верные только для Compose.
@@ -16,18 +17,28 @@ export function checkCompose(input: TargetInput): Diagnostic[] {
 
   const cssWithLines = withMaxLines(input.css)!;
 
-  // KCSS0028: >12 спорящих условий стиля на одном элементе (не раскладывается на независимые группы).
+  // KCSS0028: >12 спорящих или связанных в одной проекции условий стиля на одном элементе.
   const k28Before = diagnostics.length;
+  const viewsToDryRun: { view: (typeof input.views)[number]; spansByWhere: Map<string, UiNode["span"]> }[] = [];
   for (const view of input.views) {
     const styles = moduleStyles(view, cssWithLines);
-    const visit = (node: UiNode) => {
-      if (node.kind === "fragment") { node.children.forEach(visit); return; }
-      if (node.kind === "conditional") { visit(node.yes); visit(node.no); return; }
-      if (node.kind === "callback") { visit(node.body); return; }
+    const spansByWhere = new Map<string, UiNode["span"]>();
+    let hasDecomposed = false;
+    let reportedInView = false;
+    const visit = (node: UiNode, parentAxes: number) => {
+      if (node.kind === "fragment") { node.children.forEach(c => visit(c, parentAxes)); return; }
+      if (node.kind === "conditional") { visit(node.yes, parentAxes); visit(node.no, parentAxes); return; }
+      if (node.kind === "callback") { visit(node.body, parentAxes); return; }
       if (node.kind !== "tag") return;
+      let ownAxes = 0;
       if (node.category === "primitive") {
         const rules = rulesOf(styles, node);
-        if (rules.axes.length > maxVariantAxes) {
+        ownAxes = rules.axes.length;
+        spansByWhere.set(whereOf(styles, node), node.span);
+        if (ownAxes > maxVariantAxes || ownAxes + parentAxes > maxVariantAxes) {
+          hasDecomposed = true;
+        }
+        if (ownAxes > maxVariantAxes) {
           const { groups, propertiesOfGroup } = rules.axisGroups();
           for (let i = 0; i < groups.length; i++) {
             if (groups[i].length > maxVariantAxes) {
@@ -39,15 +50,43 @@ export function checkCompose(input: TargetInput): Diagnostic[] {
                 view.source,
                 node.span,
               ));
+              reportedInView = true;
               break;
             }
           }
         }
       }
-      node.children.forEach(visit);
-      for (const attr of Object.values(node.attributes)) if (attr.kind === "node") visit(attr.node);
+      node.children.forEach(c => visit(c, ownAxes));
+      for (const attr of Object.values(node.attributes)) if (attr.kind === "node") visit(attr.node, ownAxes);
     };
-    for (const comp of view.components) visit(comp.body);
+    for (const comp of view.components) visit(comp.body, 0);
+    if (hasDecomposed && !reportedInView && !view.logic.reactive) {
+      viewsToDryRun.push({ view, spansByWhere });
+    }
+  }
+  if (viewsToDryRun.length) {
+    const views = input.views.map(v => declareForward(v, v.logic));
+    const viewByFile = new Map(views.map(v => [v.file, v]));
+    const logicModules = input.logic?.modules ?? [];
+    for (const { view, spansByWhere } of viewsToDryRun) {
+      try {
+        emitComposeUi(viewByFile.get(view.file)!, views, input.css, logicModules, new Map(), input.contractsPackage);
+      } catch (err) {
+        if (err instanceof StyleAxisLimitError) {
+          const span = spansByWhere.get(err.where) ?? view.components[0]?.span ?? { file: view.file, start: 0, end: 0 };
+          const props = err.properties.length ? err.properties.join(", ") : "style";
+          diagnostics.push(cssDiagnostic(
+            "KCSS0028",
+            { count: String(err.count), limit: String(maxVariantAxes), properties: props },
+            view.file,
+            view.source,
+            span,
+          ));
+        } else {
+          throw err;
+        }
+      }
+    }
   }
 
   // KCSS0019: выравнивание элементов списка должно быть известно при сборке.

@@ -24,6 +24,7 @@ import {
   ktAlignEnum,
   ktColumnArrangement,
   ktKilnFlexStyleExpr,
+  ktPaintGroup,
   ktPaintGroups,
   ktResolveLenDouble,
   ktRowArrangement,
@@ -968,7 +969,7 @@ interface Ctx extends ParentLayoutContext {
 const ctxAt = (ctx: Ctx, world: World): ParentLayoutContext => ctx.dyn ? ctx.dyn.at(world) : ctx;
 
 const borderVaries = (variants: StyleVariants, ctx: Ctx) =>
-  new Set(variants.worlds.map(world => ctxAt(ctx, world).parentBorder.join())).size > 1;
+  new Set(variants.collect((_, world) => ctxAt(ctx, world).parentBorder.join())).size > 1;
 
 function defaultRootContext(): ParentLayoutContext {
   return {
@@ -1701,7 +1702,7 @@ export function emitComposeUi(
     function inheritArgs(variants: StyleVariants, tag: string): string[] {
       const out: string[] = [];
       const add = (name: string, value: (s: ResolvedElementStyle) => string | null) => {
-        if (variants.all().some(s => value(s) !== null)) out.push(`${name} = ${variants.expr(s => value(s) ?? "null")}`);
+        if (variants.any(s => value(s) !== null)) out.push(`${name} = ${variants.expr(s => value(s) ?? "null")}`);
       };
       const on = (bit: number, value: (s: ResolvedElementStyle) => string | null) =>
         (s: ResolvedElementStyle) => s.text.declared & bit ? value(s) : null;
@@ -1883,7 +1884,7 @@ export function emitComposeUi(
           trySimpleAbsoluteModifier(s, ctxAt(parentCtx, world), borderVaries(visible, parentCtx));
         const shift = (s: ResolvedElementStyle, world: World) =>
           absoluteShift(s, computeBoxDimensions(s, ctxAt(parentCtx, world), false).margins);
-        if (visible.worlds.every((world, i) => simple(visible.styleAt(i), world))) {
+        if (visible.every((s, world) => Boolean(simple(s, world)))) {
           const mod = chainPart(visible, (s, world) => simple(s, world)!.mod + shift(s, world));
           const forced = wraps.flatMap(axis => {
             const value = booleanExpression(visible.decide((s, world) =>
@@ -2241,7 +2242,7 @@ export function emitComposeUi(
       const argument = (name: string, value: Argument, absent = "null") => {
         const at = (s: ResolvedElementStyle, world: World) => value(insetsWithMargins(s), ctxAt(parentCtx, world));
         const project = (s: ResolvedElementStyle, world: World) => at(s, world) ?? absent;
-        if (variants.worlds.every((world, i) => at(variants.styleAt(i), world) === null)) return;
+        if (variants.every((s, world) => at(s, world) === null)) return;
         args.push(`${name} = ${variants.expr(project)}`);
       };
       const flag = (value: boolean) => value ? "true" : null;
@@ -2299,7 +2300,7 @@ export function emitComposeUi(
       for (const axis of rules.axes) if (axis.kind === "media") axis.kt = mediaKt.get(axis.id)!;
 
       const probe = rules.variants(whereOf(styles, node));
-      const moving = probe.worlds.some(world => {
+      const moving = probe.any((_, world) => {
         const motion = rules.motionAt(world, keyframes);
         return motion.transitions.length > 0 || motion.animations.length > 0;
       });
@@ -2398,9 +2399,9 @@ export function emitComposeUi(
       let slot: StyleVariants | null = null;
       if (parentCtx.kind === "box" && !opts.isComponentRoot && !parentCtx.injected) {
         const absolute = all.restrict(s => s.position === "absolute" && !s.isHidden);
-        if (absolute.worlds.some((world, i) =>
-          absolute.styleAt(i).position === "absolute" && !absolute.styleAt(i).isHidden &&
-          !trySimpleAbsoluteModifier(absolute.styleAt(i), ctxAt(parentCtx, world), borderVaries(all, parentCtx)))) {
+        if (absolute.any((s, world) =>
+          s.position === "absolute" && !s.isHidden &&
+          !trySimpleAbsoluteModifier(s, ctxAt(parentCtx, world), borderVaries(all, parentCtx)))) {
           slot = absolute;
         }
       }
@@ -2451,8 +2452,7 @@ export function emitComposeUi(
 
     /** A wrapping flex container floors percentage sizes to whole pixels, as Chromium does. */
     function declareDensity(variants: StyleVariants, parentCtx: Ctx, indent: string): string | undefined {
-      const needed = variants.worlds.some((world, i) => {
-        const s = variants.styleAt(i);
+      const needed = variants.any((s, world) => {
         const ctx = ctxAt(parentCtx, world);
         return ctx.kind === "flex" && ctx.wraps &&
           (s.basis?.percent != null || (ctx.isRow ? s.width?.percent != null : s.height?.percent != null));
@@ -2578,7 +2578,12 @@ export function emitComposeUi(
         return found;
       };
       type Group = (s: ResolvedElementStyle, layout: Layout) => string;
-      const part = (group: Group) => chainPart(variants, (s, world) => group(s, layoutOf(s, world)));
+      const part = (group: Group) => chainPart(
+        variants,
+        group.length < 2
+          ? (s, _world) => group(s, undefined as unknown as Layout)
+          : (s, world) => group(s, layoutOf(s, world)),
+      );
 
       const titled = textButton(node);
       const plan = isVirtualList || titled || ["Text", "Image", "Input"].includes(node.name)
@@ -2615,10 +2620,7 @@ export function emitComposeUi(
       boxMod += chainPart(variants, (s, world) => wrapsOf(s, world).outer);
       // A focused element which grows has to be brought into view again.
       if ((node.name === "Button" || node.name === "Input") &&
-          new Set(variants.worlds.map((_, i) => {
-            const s = variants.styleAt(i);
-            return JSON.stringify([s.width, s.height, s.basis]);
-          })).size > 1) {
+          new Set(variants.collect(s => JSON.stringify([s.width, s.height, s.basis]))).size > 1) {
         boxMod += ".kilnRevealResized()";
       }
       // Nobody places a screen: its root carries its own margin, outside the size and the paint.
@@ -2681,21 +2683,16 @@ export function emitComposeUi(
       boxMod += part((s, l) => s.aspectRatio !== null && l.dims.resolvedWExpr === null && l.dims.resolvedHExpr === null &&
         !opts.absRatioWExpr && !opts.absRatioHExpr ? `.aspectRatio(${ktFloat(s.aspectRatio)})` : "");
 
-      // Paint chain in exact CSS paint order, one group at a time.
-      const paint = new Map<ResolvedElementStyle, string[]>();
-      const paintOf = (s: ResolvedElementStyle) => {
-        let found = paint.get(s);
-        if (!found) paint.set(s, found = ktPaintGroups(s, { isImage: node.name === "Image", includeClip: !isVirtualList }));
-        return found;
-      };
+      // Paint chain in exact CSS paint order, one group at a time (each group reads only its own style fields).
+      const paintOpts = { isImage: node.name === "Image", includeClip: !isVirtualList };
       const coverRole = cover.roles.get(node);
       if (coverRole?.kind === "scrim") boxMod += `.kilnBakedScrim(${coverNames.get(coverRole.group)})`;
       for (let group = 0; group < 6; group++) {
         // A plain fill under a picture which covers it is not drawn.
         boxMod += group === 2 && coverRole?.kind === "wrapper"
           ? part(s => !s.backgrounds.length && !s.dyn?.["background-color"] && s.backgroundColor?.alpha
-            ? `.kilnCoveredFill(${coverNames.get(coverRole.group)}, ${s.backgroundColor.kt})` : paintOf(s)[group])
-          : part(s => paintOf(s)[group]);
+            ? `.kilnCoveredFill(${coverNames.get(coverRole.group)}, ${s.backgroundColor.kt})` : ktPaintGroup(s, group, paintOpts))
+          : part(s => ktPaintGroup(s, group, paintOpts));
       }
 
       // Interaction and semantics keep state: they never depend on the variant.
@@ -2862,11 +2859,11 @@ export function emitComposeUi(
       const textArgs = () => {
         const constant = arg(s => hoist("text", ktTextStyle(s.text)));
         const relative = [["sizeEm", "fontSizeEm"], ["lineHeightEm", "lineHeightEm"], ["letterSpacingEm", "letterSpacingEm"]] as const;
-        const ffArg = hasCustomFonts && variants.all().some(s => s.text.fontFamilyName !== null)
+        const ffArg = hasCustomFonts && variants.any(s => s.text.fontFamilyName !== null)
           ? [`fontFamilyName = ${arg(s => s.text.fontFamilyName === null ? "null" : JSON.stringify(s.text.fontFamilyName))}`]
           : [];
         let style = `kilnMergeTextStyle(${[constant, `declared = ${arg(s => String(s.text.declared))}`,
-          ...relative.flatMap(([name, field]) => variants.all().every(s => s.text[field] === null) ? []
+          ...relative.flatMap(([name, field]) => variants.every(s => s.text[field] === null) ? []
             : [`${name} = ${arg(s => s.text[field] === null ? "null" : ktFloat(s.text[field]!))}`]),
           ...ffArg].join(", ")})`;
         const overrides = [["font-size", "fontSize"], ["line-height", "lineHeight"], ["letter-spacing", "letterSpacing"]]
@@ -2878,7 +2875,7 @@ export function emitComposeUi(
       };
       /** `name = value` when any variant differs from the parameter default (null). */
       const optional = (name: string, value: (s: ResolvedElementStyle) => string | null, fallback: string) =>
-        variants.all().every(s => value(s) === null) ? [] : [`${name} = ${arg(s => value(s) ?? fallback)}`];
+        variants.every(s => value(s) === null) ? [] : [`${name} = ${arg(s => value(s) ?? fallback)}`];
       const overflowArg = (value: (s: ResolvedElementStyle) => string | null) =>
         optional("overflow", value, "TextOverflow.Clip");
 
@@ -2890,7 +2887,7 @@ export function emitComposeUi(
         const textVal = arg(s => textExpr(rawText, s));
         const ownSpace = (s: ResolvedElementStyle) => !inheritsWhiteSpace || s.raw["white-space"] !== undefined;
         const [modifier, styled] = lineBox(paddedMod, textArgs(), bodyIndent);
-        const breaks = variants.all().every(s => breaksWords(s) === "true") ? "true" : arg(breaksWords);
+        const breaks = variants.every(s => breaksWords(s) === "true") ? "true" : arg(breaksWords);
         const args: string[] = [
           `text = ${textVal}`,
           `modifier = ${modifier}${wholeWords(breaks)}`,
@@ -2964,7 +2961,7 @@ export function emitComposeUi(
           const shapeExprs = spec.shapes.map(emitShape);
           const iconExpr = hoist("svg", `KilnSvgIcon(${spec.viewBox.map(ktFloat).join(", ")}, listOf(${shapeExprs.join(", ")}))`);
           const args = [`icon = ${iconExpr}`, `modifier = ${paddedMod}`];
-          const hasOwnColor = variants.all().some(s => Boolean(s.dyn?.color || s.text.colorKt));
+          const hasOwnColor = variants.any(s => Boolean(s.dyn?.color || s.text.colorKt));
           if (hasOwnColor) {
             const colorExpr = arg(s => s.dyn?.color ?? s.text.colorKt ?? "LocalKilnTextStyle.current.color");
             args.push(`color = { ${colorExpr} }`);
@@ -3019,7 +3016,7 @@ export function emitComposeUi(
         });
         const label = emitTextValueExpr(node.children, bodyIndent);
         const ownSpace = (s: ResolvedElementStyle) => !inheritsWhiteSpace || s.raw["white-space"] !== undefined;
-        const breaks = variants.all().every(s => breaksWords(s) === "true") ? "true" : arg(breaksWords);
+        const breaks = variants.every(s => breaksWords(s) === "true") ? "true" : arg(breaksWords);
         const btArgs = [
           `text = ${arg(s => textExpr(label, s))}`,
           ...textArgs(),
@@ -3071,16 +3068,15 @@ export function emitComposeUi(
     ): ContainerPlan {
       const { flowSummaries, hasAbsolute, childUsesPercent } = summarizeFlowChildren(node.children, styles, compMeta);
       // Rule C: BoxWithConstraints ONLY when direct children use %/calc whose basis isn't already known statically
-      const needsBwc = childUsesPercent && variants.worlds.some((world, i) => {
-        const { dims, ctx } = layoutOf(variants.styleAt(i), world);
+      const needsBwc = childUsesPercent && variants.any((s, world) => {
+        const { dims, ctx } = layoutOf(s, world);
         return (dims.ownStaticW === null || dims.ownStaticH === null) &&
-          (ctx.kind !== "flex" || widthFromParent(variants.styleAt(i), ctx));
+          (ctx.kind !== "flex" || widthFromParent(s, ctx));
       });
 
       // One kind of container must be correct for every variant of the element and of its parent.
       const decided = new Map<string, ReturnType<typeof pickStockContainer>>();
-      variants.worlds.forEach((world, i) => {
-        const s = variants.styleAt(i);
+      variants.collect((s, world) => {
         const { dims, ctx } = layoutOf(s, world);
         // Root block/flex Column (width: auto, not inline-flex) fills viewport width -> definite cross width!
         const rootFillsCrossW = root && s.direction !== "row" && s.width === null &&
@@ -3110,8 +3106,7 @@ export function emitComposeUi(
       // A container which its parent aligns by baseline has to report the CSS one (that of its first
       // item when none of its own is baseline-aligned), which stock containers do not synthesize.
       const reportsBaseline = flowSummaries.length > 0 &&
-        variants.worlds.some((world, i) => {
-          const s = variants.styleAt(i);
+        variants.any((s, world) => {
           const { ctx } = layoutOf(s, world);
           // A component root learns about the alignment from `alignedByCaller`: it has no parent here.
           return alignedByCaller || ctx.kind === "flex" &&
@@ -3366,8 +3361,8 @@ export function emitComposeUi(
               line(at, `if (${condition("absolute")}) {`);
               const inner = at + "    ";
               const allowBorder = borderVaries(absoluteSpace, absoluteCtx);
-              const simple = absoluteSpace.worlds.every((world, i) =>
-                trySimpleAbsoluteModifier(absoluteSpace.styleAt(i), ctxAt(absoluteCtx, world), allowBorder));
+              const simple = absoluteSpace.every((s, world) =>
+                Boolean(trySimpleAbsoluteModifier(s, ctxAt(absoluteCtx, world), allowBorder)));
               if (simple) {
                 const mod = chainPart(absoluteSpace, (s, world) => {
                   const found = trySimpleAbsoluteModifier(s, ctxAt(absoluteCtx, world), allowBorder)!;
@@ -3453,8 +3448,8 @@ export function emitComposeUi(
           // Mixed flow + absolute children: outer Box for border-box & absolutes, inner flow container.
           // A containing block whose size is not given takes it from the flow alone: the absolute
           // children sit in a layer of that size, which takes no part in measuring it.
-          const sized = variants.worlds.every((world, i) => {
-            const { dims } = layoutOf(variants.styleAt(i), world);
+          const sized = variants.every((s, world) => {
+            const { dims } = layoutOf(s, world);
             return dims.resolvedWExpr !== null && dims.resolvedHExpr !== null;
           });
           // A negative `z-index` has to be drawn under the flow, which the layer would prevent.
@@ -3655,7 +3650,7 @@ export function emitComposeUi(
         return hoist("scrollPad", `PaddingValues.Absolute(left = ${ktDp(left)}, top = ${ktDp(top)}, right = ${ktDp(right)}, bottom = ${ktDp(bottom)})`);
       };
       const optional = (name: string, value: (s: ResolvedElementStyle) => string | null, fallback: string) =>
-        variants.worlds.every((_, i) => value(variants.styleAt(i)) === null)
+        variants.every(s => value(s) === null)
           ? [] : [`${name} = ${variants.expr(s => value(s) ?? fallback)}`];
       const smooth = (s: ResolvedElementStyle) => s.raw["scroll-behavior"] === "smooth" ? "true" : null;
       return [...optional(typeName, type, "null"), ...optional(paddingName, padding, "PaddingValues(0.dp)"),
@@ -3690,7 +3685,7 @@ export function emitComposeUi(
         return value.includes("__kiln_") ? value : hoist("pad", value);
       };
       const optional = (name: string, value: (s: ResolvedElementStyle, world: World) => string | null, fallback: string) =>
-        variants.worlds.every((world, i) => value(variants.styleAt(i), world) === null)
+        variants.every((s, world) => value(s, world) === null)
           ? [] : [`${name} = ${variants.expr((s, world) => value(s, world) ?? fallback)}`];
 
       line(indent, "KilnScope {", node.span);
