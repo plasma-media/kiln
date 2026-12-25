@@ -201,6 +201,28 @@ function rootPadsByPercent(styles: ModuleStyles, component: UiComponent): boolea
     rulesOf(styles, body).variants(whereOf(styles, body)).any(s => s.padding.some(length => length?.percent != null));
 }
 
+/**
+ * Whether the element a screen is made of, through the components it is wrapped in, is `position: absolute`:
+ * its block is then the whole window, not a place in the page.
+ */
+function screenRootAbsolute(modules: UiModule[], css: CssIr | undefined, module: UiModule, node: UiNode,
+  seen = new Set<UiNode>()): boolean {
+  if (node.kind !== "tag" || seen.has(node)) return false;
+  seen.add(node);
+  if (node.category === "component") {
+    const inner = modules.find(found => found.file === node.componentFile);
+    const component = inner?.components.find(found => found.name === node.name);
+    return Boolean(inner && component && screenRootAbsolute(modules, css, inner, component.body, seen));
+  }
+  if (node.category !== "primitive" || node.name === "Overlay") return false;
+  const styles = moduleStyles(module, css);
+  return rulesOf(styles, node).variants(whereOf(styles, node)).any(style => style.position === "absolute");
+}
+
+/** A basis, which a measured element may not have, as the `Double` of `KilnContaining`. */
+const knownDp = (basis: string | null) =>
+  basis === null ? "Double.NaN" : /^[\d.]+$/.test(basis) ? basis : `((${basis}) as Double? ?: Double.NaN)`;
+
 /** Opens the page of a screen: what holds its root, measured so that percentages have a width to be of. */
 const PAGE_OPEN = "BoxWithConstraints(modifier = Modifier.fillMaxWidth().kilnSubcomposed()) {";
 
@@ -1833,8 +1855,8 @@ export function emitComposeUi(
       if (node.kind === "slot") {
         const basisW = parentCtx.dyn ? null : parentCtx.basisWExpr;
         if (basisW !== null && slotsWithBasis(modules, css).has(`${module.file}::${emitting.name}`)) {
-          line(indent, `CompositionLocalProvider(LocalKilnContaining provides KilnContaining(${basisW}, ${
-            parentCtx.basisHExpr ?? "Double.NaN"})) { ${ktIdent(node.name)}() }`, node.span);
+          line(indent, `CompositionLocalProvider(LocalKilnContaining provides KilnContaining(${knownDp(basisW)}, ${
+            knownDp(parentCtx.basisHExpr)})) { ${ktIdent(node.name)}() }`, node.span);
         } else {
           line(indent, `${ktIdent(node.name)}()`, node.span);
         }
@@ -1898,7 +1920,7 @@ export function emitComposeUi(
         !parentCtx.dyn && parentCtx.basisWExpr !== null;
       const invoke = (pad: string, args: string[]) => {
         if (!padded) return emitComponentInvoke(node, targetComp, pkg, slot, pad, args);
-        line(pad, `CompositionLocalProvider(LocalKilnContaining provides KilnContaining(${parentCtx.basisWExpr}, Double.NaN)) {`);
+        line(pad, `CompositionLocalProvider(LocalKilnContaining provides KilnContaining(${knownDp(parentCtx.basisWExpr)}, Double.NaN)) {`);
         emitComponentInvoke(node, targetComp, pkg, slot, pad + "    ", args);
         line(pad, "}");
       };
@@ -2101,9 +2123,7 @@ export function emitComposeUi(
         const own = moduleStyles(owner, css);
         const style = rulesOf(own, node).variants(whereOf(own, node)).all().find(variant => !variant.isHidden);
         return style ? { ...defaultRootContext(), kind: "flex", isRow: style.direction === "row", wraps: style.wrap,
-          alignItems: style.alignItems, justifyContent: style.justifyContent,
-          // Only whether the height is definite: the value is told by the element itself.
-          basisHExpr: style.height !== null ? "" : null } : null;
+          alignItems: style.alignItems, justifyContent: style.justifyContent } : null;
       }
       if (node.category === "component" && holdsSlot(node.children)) {
         const inner = modules.find(found => found.file === node.componentFile);
@@ -2152,9 +2172,11 @@ export function emitComposeUi(
         let content: Ctx = inside ? { ...inside, basisHExpr: null } : defaultRootContext();
         if (targetComp && slotsWithBasis(modules, css).has(`${node.componentFile}::${node.name}`) && !holdsSlot(node.children)) {
           const containing = next("__kiln_cb_");
-          line(indent + "        ", `val ${containing} = LocalKilnContaining.current`);
-          content = { ...content, basisWExpr: `${containing}.width`,
-            basisHExpr: inside && inside.basisHExpr !== null ? `${containing}.height` : null };
+          // Which sides are definite is known by the element which measures itself: `null` is `auto`.
+          for (const [side, part] of [["W", "width"], ["H", "height"]]) {
+            line(indent + "        ", `val ${containing}${side} = LocalKilnContaining.current.${part}.takeUnless { it.isNaN() }`);
+          }
+          content = { ...content, basisWExpr: `${containing}W`, basisHExpr: `${containing}H` };
         }
         for (const ch of node.children) emitNode(ch, indent + "        ", content);
         line(indent + "    ", "},");
@@ -3878,7 +3900,8 @@ export function emitComposeUi(
       // height of its own, as `body` in a browser, so percentages of the height stay `auto`.
       const pageContext = defaultRootContext();
       const isCalled = calledComponents(modules).has(`${module.file}::${component.name}`);
-      const inPage = screenRootNeedsPage(styles, component) && !isCalled;
+      const onWindow = !isCalled && screenRootAbsolute(modules, css, module, component.body);
+      const inPage = !onWindow && screenRootNeedsPage(styles, component) && !isCalled;
       // A called component knows the width its percentages of padding are of only from what holds it.
       if (isCalled && rootPadsByPercent(styles, component)) {
         const containing = next("__kiln_cb_");
@@ -3890,12 +3913,18 @@ export function emitComposeUi(
         line("        ", "val __kiln_pageW = kilnPageWidth()");
         pageContext.basisWExpr = "__kiln_pageW";
       }
-      emitNode(component.body, inPage ? "        " : "    ", pageContext, {
-        isComponentRoot: true,
+      if (onWindow) {
+        line("    ", "BoxWithConstraints(modifier = Modifier.fillMaxSize().kilnSubcomposed()) {");
+        line("        ", "val __kiln_winW = maxWidth.value.toDouble()");
+        line("        ", "val __kiln_winH = maxHeight.value.toDouble()");
+        Object.assign(pageContext, { kind: "box", basisWExpr: "__kiln_winW", basisHExpr: "__kiln_winH" });
+      }
+      emitNode(component.body, inPage || onWindow ? "        " : "    ", pageContext, {
+        isComponentRoot: !onWindow,
         needsParent: meta.needsParent,
         ownsZIndex: meta.ownsZIndex,
       });
-      if (inPage) line("    ", "}");
+      if (inPage || onWindow) line("    ", "}");
       line("", "}");
     }
 

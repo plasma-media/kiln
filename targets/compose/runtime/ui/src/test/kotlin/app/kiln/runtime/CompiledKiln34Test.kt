@@ -41,6 +41,12 @@ import kiln.generated.kiln34.m_Words_2e_tsx.Screen_Words
 import kiln.generated.kiln34.m_WordsBare_2e_tsx.Screen_WordsBare
 import kiln.generated.kiln34.m_WordsLater_2e_tsx.Screen_WordsLater
 import kiln.generated.kiln34.m_Slots_2e_tsx.Screen_Slots
+import kiln.generated.kiln34.m_AbsWrapped_2e_tsx.Screen_AbsWrapped
+import kiln.generated.kiln34.m_AbsSized_2e_tsx.Screen_AbsSized
+import kiln.generated.kiln34.m_AbsStretchH_2e_tsx.Screen_AbsStretchH
+import kiln.generated.kiln34.m_AbsStretchW_2e_tsx.Screen_AbsStretchW
+import kiln.generated.kiln34.m_AbsCorner_2e_tsx.Screen_AbsCorner
+import kiln.generated.kiln34.m_AbsFill_2e_tsx.Screen_AbsFill
 import kiln.generated.kiln34.m_RootWrapped_2e_tsx.Screen_RootWrapped
 import kiln.generated.kiln34.m_RootCentred_2e_tsx.Screen_RootCentred
 import kiln.generated.kiln34.m_Lists_2e_tsx.Screen_Lists
@@ -123,6 +129,12 @@ class CompiledKiln34Test {
             "WordsBare" to { Screen_WordsBare() },
             "WordsLater" to { Screen_WordsLater() },
             "Slots" to { Screen_Slots() },
+            "AbsWrapped" to { Screen_AbsWrapped() },
+            "AbsSized" to { Screen_AbsSized() },
+            "AbsStretchH" to { Screen_AbsStretchH() },
+            "AbsStretchW" to { Screen_AbsStretchW() },
+            "AbsCorner" to { Screen_AbsCorner() },
+            "AbsFill" to { Screen_AbsFill() },
             "RootWrapped" to { Screen_RootWrapped() },
             "RootCentred" to { Screen_RootCentred() },
 
