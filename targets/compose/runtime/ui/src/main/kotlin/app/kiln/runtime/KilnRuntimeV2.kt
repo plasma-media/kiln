@@ -908,6 +908,11 @@ fun KilnScreenLayer(content: @Composable BoxScope.(width: Double, height: Double
     )
 }
 
+/** The width of the page in CSS pixels: what `body` gives a screen's root in a browser. */
+@Composable
+fun kilnPageWidth(): Double =
+    (LocalWindowInfo.current.containerSize.width / LocalDensity.current.density).toDouble()
+
 @Composable
 fun KilnModalOverlayEffect(id: String?, modal: Boolean) {
     if (!modal || LocalKilnLeaving.current) return

@@ -194,6 +194,14 @@ function screenRootFills(styles: ModuleStyles, component: UiComponent): boolean 
     rulesOf(styles, body).variants(whereOf(styles, body)).any(fillsContainingBlock);
 }
 
+/** Whether the root element of a component takes something from the width of what holds it. */
+function screenRootNeedsPage(styles: ModuleStyles, component: UiComponent): boolean {
+  const body = component.body;
+  if (body.kind !== "tag" || body.category !== "primitive") return false;
+  return rulesOf(styles, body).variants(whereOf(styles, body))
+    .any(s => [s.width, s.minWidth, s.maxWidth, ...s.padding].some(length => length?.percent != null));
+}
+
 export function moduleStyles(mod: UiModule, css: CssIr | undefined): ModuleStyles {
   const imported = new Set(mod.imports.flatMap(i => i.css ? [i.css] : []));
   const ownSheets = (css?.modules ?? []).filter(sheet => imported.has(sheet.file));
@@ -503,7 +511,7 @@ function screenMargin(s: ResolvedElementStyle, dims: { mTopExpr: string; mRightE
   if (outTop || outRight || outBottom || outLeft) {
     mod += `.kilnOutset(${ktDp(outLeft)}, ${ktDp(outTop)}, ${ktDp(outRight)}, ${ktDp(outBottom)})`;
   }
-  if (s.width !== null && (s.margin[1] === null || s.margin[3] === null)) {
+  if ((s.width !== null || s.maxWidth !== null) && (s.margin[1] === null || s.margin[3] === null)) {
     const align = s.margin[1] === null && s.margin[3] === null ? "Alignment.CenterHorizontally" : "AbsoluteAlignment.Right";
     mod += `.fillMaxWidth().wrapContentWidth(${align})`;
   }
@@ -1792,7 +1800,17 @@ export function emitComposeUi(
       const injected = parentCtx.injected;
       if (injected) return invoke(indent, [`modifier = ${injected}`]);
       // As the root of the calling component it is no flex item of anything this component can see.
-      if (!meta?.rules || (parentCtx.kind === "root" && node === emitting.body)) return invoke(indent, []);
+      if (!meta?.rules) return invoke(indent, []);
+      if (parentCtx.kind === "root" && node === emitting.body) {
+        // The root of a screen is the root of `<Frame>`: the page places it as a block places its child.
+        if (calledComponents(modules).has(`${module.file}::${emitting.name}`)) return invoke(indent, []);
+        line(indent, "val __kiln_pageW = kilnPageWidth()");
+        line(indent, "Column(modifier = Modifier.fillMaxWidth()) {");
+        emitComponentCall(node, indent + "    ",
+          { ...defaultRootContext(), kind: "column", isRow: false, alignItems: "stretch", basisWExpr: "__kiln_pageW" });
+        line(indent, "}");
+        return;
+      }
 
       const scoped = callerVariants(meta, meta.rules(), whereOf(styles, node), parentCtx);
       let variants = scoped.variants;
@@ -2541,12 +2559,16 @@ export function emitComposeUi(
       // The screen wrapper fills the width for a root without one; a variant with its own width opts out.
       if (isComponentRoot && parentCtx.kind === "root" && blockPrimitives.has(node.name) &&
           variants.any(fillsContainingBlock)) {
-        boxMod += part(s => fillsContainingBlock(s) || s.width === null ? ""
-          : ".wrapContentWidth(AbsoluteAlignment.Left)");
+        boxMod += part(s => fillsContainingBlock(s) && s.maxWidth === null || !fillsContainingBlock(s) && s.width === null
+          ? "" : ".wrapContentWidth(AbsoluteAlignment.Left)");
       }
       boxMod += part((s, l) => widthGroup(node.name, s, l, { root, densityExpr, opts, role }));
       boxMod += part((s, l) => heightGroup(s, l, { root, densityExpr, opts, role }));
       boxMod += part(minMaxGroup);
+      // A block with a `max-width` still takes the whole width up to it.
+      if (isComponentRoot && parentCtx.kind === "root" && blockPrimitives.has(node.name)) {
+        boxMod += part(s => fillsContainingBlock(s) && s.maxWidth !== null ? ".fillMaxWidth()" : "");
+      }
       boxMod += part((s, l) => s.aspectRatio !== null && l.dims.resolvedWExpr === null && l.dims.resolvedHExpr === null &&
         !opts.absRatioWExpr && !opts.absRatioHExpr ? `.aspectRatio(${ktFloat(s.aspectRatio)})` : "");
 
@@ -3608,7 +3630,14 @@ export function emitComposeUi(
       windowReaders = windowAccessors(component.setup, windowNames);
       cover = planPaintCover(component.body, { rules: node => rulesOf(styles, node), keyframes });
       coverNames = new Map();
-      emitNode(component.body, "    ", defaultRootContext(), {
+      // A screen's root is in the page: its percentages are of the window's width. The page has no height of
+      // its own, as `body` in a browser, so percentages of the height stay `auto`.
+      const pageContext = defaultRootContext();
+      if (screenRootNeedsPage(styles, component) && !calledComponents(modules).has(`${module.file}::${component.name}`)) {
+        line("    ", "val __kiln_pageW = kilnPageWidth()");
+        pageContext.basisWExpr = "__kiln_pageW";
+      }
+      emitNode(component.body, "    ", pageContext, {
         isComponentRoot: true,
         needsParent: meta.needsParent,
         ownsZIndex: meta.ownsZIndex,

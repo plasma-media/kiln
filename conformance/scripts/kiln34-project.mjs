@@ -5,12 +5,13 @@ import { fileURLToPath } from "node:url";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
-export const SCREENS = ["Rows", "Details", "Form", "Queries", "Nested", "Fill", "Page", "Tabs", "Data", "Lists", "Scrolls", "Edit", "Todo", "Profile", "Filter", "Feed", "Cart", "Mix", "Shapes", "Frame", "Narrow", "Percent", "Focusing", "Caret", "Dialogs"];
+export const SCREENS = ["Rows", "Details", "Form", "Queries", "Nested", "Fill", "Page", "Tabs", "Data", "Lists", "Scrolls", "Edit", "Todo", "Profile", "Filter", "Feed", "Cart", "Mix", "Shapes", "Frame", "Narrow", "Percent", "Focusing", "Caret", "Dialogs", "RootFull", "RootHalf", "RootBounds", "RootCalc", "RootCentred", "RootWrapped", "Words", "WordsBare", "WordsLater"];
 
 /** Buttons pressed after the first look; the screen is read again as `Name!`. */
 export const CLICKS = {
   Edit: ["fill"], Todo: ["add", "toggle", "bump", "remove"], Profile: ["fill", "save"], Filter: ["sort", "hide"],
   Feed: ["more", "pick"], Cart: ["tea", "milk", "tea"], Mix: ["go"], Shapes: ["go"], Frame: ["commit", "bump", "loop", "later"], Narrow: ["pick", "wait"],
+  WordsLater: ["open", "change", "inner"],
   Dialogs: ["n1", "n2", "n3", "n4", "n5"],
   Focusing: ["a", "b", "a", "go"],
 };

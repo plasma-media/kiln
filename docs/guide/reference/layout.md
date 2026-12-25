@@ -80,6 +80,10 @@ export function Example() {
 - Negative `z-index` over a parent background is `KCSS0017`.
 - `display: none` keeps the element mounted on the web. On Android it is removed: state inside it is lost and images do not load. Keep such state higher up.
 
+## Screen root
+
+The root of a screen is a block in the page, as in a browser: percentages of `width`, `min-width`, `max-width` and `padding` are of the window width, `max-width` narrows it and `margin: 0 auto` centres it. The page has no height, so percentages of height and `flex` on the root do nothing.
+
 ## Responsive
 
 Sizes and spacing: `@media (min-width: 840px)` and friends. A different structure: [`useWindowClass` and `useTvMode`](platform.md).

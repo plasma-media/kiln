@@ -29,6 +29,15 @@ import kiln.generated.kiln34.m_Tabs_2e_tsx.Screen_Tabs
 import kiln.generated.kiln34.m_Caret_2e_tsx.Screen_Caret
 import kiln.generated.kiln34.m_Data_2e_tsx.Screen_Data
 import kiln.generated.kiln34.m_Dialogs_2e_tsx.Screen_Dialogs
+import kiln.generated.kiln34.m_RootFull_2e_tsx.Screen_RootFull
+import kiln.generated.kiln34.m_RootHalf_2e_tsx.Screen_RootHalf
+import kiln.generated.kiln34.m_RootBounds_2e_tsx.Screen_RootBounds
+import kiln.generated.kiln34.m_RootCalc_2e_tsx.Screen_RootCalc
+import kiln.generated.kiln34.m_Words_2e_tsx.Screen_Words
+import kiln.generated.kiln34.m_WordsBare_2e_tsx.Screen_WordsBare
+import kiln.generated.kiln34.m_WordsLater_2e_tsx.Screen_WordsLater
+import kiln.generated.kiln34.m_RootWrapped_2e_tsx.Screen_RootWrapped
+import kiln.generated.kiln34.m_RootCentred_2e_tsx.Screen_RootCentred
 import kiln.generated.kiln34.m_Lists_2e_tsx.Screen_Lists
 import kiln.generated.kiln34.m_Scrolls_2e_tsx.Screen_Scrolls
 import kiln.generated.kiln34.m_Edit_2e_tsx.Screen_Edit
@@ -99,6 +108,16 @@ class CompiledKiln34Test {
             "Mix" to { Screen_Mix() }, "Shapes" to { Screen_Shapes() },
             "Frame" to { Screen_Frame() }, "Narrow" to { Screen_Narrow() },
             "Percent" to { Screen_Percent() }, "Focusing" to { Screen_Focusing() }, "Caret" to { Screen_Caret() }, "Dialogs" to { Screen_Dialogs() },
+            "RootFull" to { Screen_RootFull() },
+            "RootHalf" to { Screen_RootHalf() },
+            "RootBounds" to { Screen_RootBounds() },
+            "RootCalc" to { Screen_RootCalc() },
+            "Words" to { Screen_Words() },
+            "WordsBare" to { Screen_WordsBare() },
+            "WordsLater" to { Screen_WordsLater() },
+            "RootWrapped" to { Screen_RootWrapped() },
+            "RootCentred" to { Screen_RootCentred() },
+
         )
         compose.setContent { screen() }
         val failures = mutableListOf<String>()
@@ -144,6 +163,7 @@ class CompiledKiln34Test {
             "Filter" to listOf("sort", "hide"), "Feed" to listOf("more", "pick"), "Cart" to listOf("tea", "milk", "tea"), "Mix" to listOf("go"), "Shapes" to listOf("go"),
             "Frame" to listOf("commit", "bump", "loop", "later"), "Narrow" to listOf("pick", "wait"),
             "Focusing" to listOf("a", "b", "a", "go"),
+            "WordsLater" to listOf("open", "change", "inner"),
             "Dialogs" to listOf("n1", "n2", "n3", "n4", "n5"),
         )
     }
