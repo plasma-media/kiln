@@ -805,6 +805,21 @@ function canMoveShow(node: Tag, styles: ModuleStyles, compMeta: Map<string, Comp
   return decisionAxes(variants.decide(s => s.position)).every(axis => axis.kind === "media");
 }
 
+/** A limit as a `Dp`; one computed from the containing block may be unknown. */
+const boundDp = (expr: string | null) => expr === null ? "Dp.Unspecified"
+  : /^-?[\d.]+(E-?\d+)?$/.test(expr) ? `(${expr}).dp` : `(${expr})?.dp ?: Dp.Unspecified`;
+
+/**
+ * Whether the parent gives the width of this element, so that its content cannot change it: only then
+ * do the children's percentages of a flex item have a basis which is not their own size.
+ */
+function widthFromParent(s: ResolvedElementStyle, ctx: ParentLayoutContext): boolean {
+  if (s.width !== null) return true;
+  if (ctx.isRow) return s.grow > 0 || s.basis !== null;
+  const align = s.alignSelf === "auto" ? ctx.alignItems : s.alignSelf;
+  return (align === "stretch" || align === "normal") && s.margin[1] !== null && s.margin[3] !== null;
+}
+
 function summarizeFlowChildren(
   nodes: UiNode[],
   styles: ModuleStyles,
@@ -1212,7 +1227,7 @@ export function emitComposeUi(
           mainHandledByParent = true;
           if (parentCtx.singleFlexMax && opts.effMaxWExpr !== null) {
             // fill = false only lets the maximum cap the share; the item still takes all of what is left to it.
-            mod += `.weight(${weightKt(s)}, fill = false).widthIn(max = (${opts.effMaxWExpr}).dp).fillMaxWidth()`;
+            mod += `.weight(${weightKt(s)}, fill = false).widthIn(max = ${boundDp(opts.effMaxWExpr)}).fillMaxWidth()`;
           } else {
             mod += `.weight(${weightKt(s)}, fill = true)`;
           }
@@ -1234,7 +1249,7 @@ export function emitComposeUi(
           mainHandledByParent = true;
           if (parentCtx.singleFlexMax && opts.effMaxHExpr !== null) {
             // fill = false only lets the maximum cap the share; the item still takes all of what is left to it.
-            mod += `.weight(${weightKt(s)}, fill = false).heightIn(max = (${opts.effMaxHExpr}).dp).fillMaxHeight()`;
+            mod += `.weight(${weightKt(s)}, fill = false).heightIn(max = ${boundDp(opts.effMaxHExpr)}).fillMaxHeight()`;
           } else {
             mod += `.weight(${weightKt(s)}, fill = true)`;
           }
@@ -2617,7 +2632,7 @@ export function emitComposeUi(
           .replace(".height(", ".wrapContentHeight(Alignment.Top, unbounded = true).height(");
       }
       // A list does not know its size before it is measured; a stock bound would hide that answer.
-      if (isVirtualList) boxMod = boxMod.replace(/\.(width|height)In\(/g, (_, axis) => `.kilnList${axis === "width" ? "Width" : "Height"}In(`);
+      if (isVirtualList || plan?.needsBwc) boxMod = boxMod.replace(/\.(width|height)In\(/g, (_, axis) => `.kilnList${axis === "width" ? "Width" : "Height"}In(`);
       if (isPureStaticMod) {
         boxMod = hoist("mod", boxMod);
       }
@@ -2807,7 +2822,8 @@ export function emitComposeUi(
       // Rule C: BoxWithConstraints ONLY when direct children use %/calc whose basis isn't already known statically
       const needsBwc = childUsesPercent && variants.worlds.some((world, i) => {
         const { dims, ctx } = layoutOf(variants.styleAt(i), world);
-        return (dims.ownStaticW === null || dims.ownStaticH === null) && ctx.kind !== "flex";
+        return (dims.ownStaticW === null || dims.ownStaticH === null) &&
+          (ctx.kind !== "flex" || widthFromParent(variants.styleAt(i), ctx));
       });
 
       // One kind of container must be correct for every variant of the element and of its parent.
@@ -2977,7 +2993,8 @@ export function emitComposeUi(
         line(indent, "}");
       };
 
-      const emitContainerBody = (innerIndent: string, cMod: string, bwcW: string | null, bwcH: string | null) => {
+      const emitContainerBody = (innerIndent: string, cMod: string, bwcW: string | null, bwcH: string | null,
+        { boxMod, padSuffix } = box) => {
         const flatChildren = flattenChildren(node.children);
         const positions = new Map(flatChildren.map(c => [c, positionsOf(c, styles, compMeta)]));
         const absolute = (c: UiNode) => positions.get(c)!.absolute;
@@ -3212,16 +3229,29 @@ export function emitComposeUi(
         if (needsBwc) {
           const bwcW = next("__kiln_bwcW_");
           const bwcH = next("__kiln_bwcH_");
-          line(at, `BoxWithConstraints(modifier = ${paddedMod}) {`, node.span);
+          // Absolute children are placed against the padding box: then the padding stays inside.
+          const outer = hasAbsolute ? boxMod : paddedMod;
+          line(at, `BoxWithConstraints(modifier = ${outer}.kilnSubcomposed(), propagateMinConstraints = true) {`, node.span);
           const pad = at + "    ";
-          line(pad, `val ${bwcW} = if (constraints.hasBoundedWidth) maxWidth.value.toDouble() else null`);
-          line(pad, `val ${bwcH} = if (constraints.hasFixedHeight) maxHeight.value.toDouble() else null`);
+          const edge = (side: "edgeHExpr" | "edgeVExpr") => {
+            if (!hasAbsolute) return "";
+            const expr = variants.expr((s, world) => layoutOf(s, world).dims[side]);
+            return expr === "0.0" ? "" : ` - (${expr})`;
+          };
+          const room = (max: string, side: "edgeHExpr" | "edgeVExpr") => {
+            const taken = edge(side);
+            return taken ? `(${max}.value.toDouble()${taken}).coerceAtLeast(0.0)` : `${max}.value.toDouble()`;
+          };
+          line(pad, `val ${bwcW} = if (constraints.hasBoundedWidth) ${room("maxWidth", "edgeHExpr")} else null`);
+          line(pad, `val ${bwcH} = if (constraints.hasFixedHeight) ${room("maxHeight", "edgeVExpr")} else null`);
           const fill = chainPart(variants, (s, world) => {
               const { dims, ctx } = layoutOf(s, world);
               const grows = ctx.kind === "column" && s.grow > 0;
               return dims.resolvedHExpr || injectedOpts.absStretchH || grows ? ".fillMaxHeight()" : "";
             });
-          emitContainerBody(pad, `Modifier.fillMaxWidth()${fill}`, bwcW, bwcH);
+          const inner = `Modifier.fillMaxWidth()${fill}`;
+          if (hasAbsolute) emitContainerBody(pad, `${inner}${padSuffix}`, bwcW, bwcH, { boxMod: inner, padSuffix });
+          else emitContainerBody(pad, inner, bwcW, bwcH);
           line(at, "}");
         } else {
           emitContainerBody(at, paddedMod, null, null);
@@ -3266,7 +3296,7 @@ export function emitComposeUi(
       if (typeof stretchW === "string") return `.let { __m -> if (${stretchW}) __m.fillMaxWidth() else __m }`;
       if (scope.crossStretchViaModifier && !parentIsRow) {
         const bounds = dims.effMinWExpr || dims.effMaxWExpr
-          ? `.widthIn(min = ${dims.effMinWExpr ? `(${dims.effMinWExpr}).dp` : "Dp.Unspecified"}, max = ${dims.effMaxWExpr ? `(${dims.effMaxWExpr}).dp` : "Dp.Unspecified"})`
+          ? `.widthIn(min = ${boundDp(dims.effMinWExpr)}, max = ${boundDp(dims.effMaxWExpr)})`
           : "";
         return `${bounds}.fillMaxWidth()`;
       }
@@ -3300,7 +3330,7 @@ export function emitComposeUi(
       if (typeof stretchH === "string") return `.let { __m -> if (${stretchH}) __m.fillMaxHeight() else __m }`;
       if (scope.crossStretchViaModifier && parentIsRow) {
         const bounds = dims.effMinHExpr || dims.effMaxHExpr
-          ? `.heightIn(min = ${dims.effMinHExpr ? `(${dims.effMinHExpr}).dp` : "Dp.Unspecified"}, max = ${dims.effMaxHExpr ? `(${dims.effMaxHExpr}).dp` : "Dp.Unspecified"})`
+          ? `.heightIn(min = ${boundDp(dims.effMinHExpr)}, max = ${boundDp(dims.effMaxHExpr)})`
           : "";
         return `${bounds}.fillMaxHeight()`;
       }
