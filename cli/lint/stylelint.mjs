@@ -51,7 +51,8 @@ export function kilnStylelint({ targets = Object.keys(allTargets) } = {}) {
       "selector-max-type": rule(0, flat),
       "selector-max-id": rule(0, flat),
       "selector-max-universal": rule(0, flat),
-      "selector-max-attribute": rule(0, flat),
+      // `[data-theme="x"]` is a theme block; where it is combined with something, only the build says so.
+      "selector-max-attribute": [0, { ignoreAttributes: ["data-theme"], message: flat }],
       "selector-pseudo-class-allowed-list": rule([...dialect.selectors.states, dialect.selectors.presenceState, "root"],
         flat),
       "selector-pseudo-element-allowed-list": rule(["placeholder"], flat),
