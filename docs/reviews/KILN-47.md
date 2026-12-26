@@ -68,4 +68,4 @@
 
 ## 6. Версии и файлы
 
-Compose BOM `2026.12.00`; Robolectric 4.16.1; Chromium из `/mnt/sdc1/kiln-playwright`. Файлы: `git diff --stat c1d1a9f..HEAD`.
+Compose BOM `2026.12.00`; Robolectric 4.16.1; Chromium из общего каталога `checks.sh`. Файлы: `git diff --stat c1d1a9f..HEAD`.
