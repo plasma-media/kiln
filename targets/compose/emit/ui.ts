@@ -4035,10 +4035,10 @@ export function emitComposeUi(
       // gives the same one: a root which fits it needs nothing.
       if (itemCtx.listItem) {
         const room = (s: ResolvedElementStyle) => {
-          const sides = isHoriz ? [0, 2] as const : [3, 1] as const;
+          const sides: (0 | 1 | 2 | 3)[] = isHoriz ? [0, 2] : [3, 1];
           const lengths = [isHoriz ? s.height : s.width, ...sides.map(i => s.padding[i])];
           if (lengths.some(length => length === null || length.percent !== null || length.dyn)) return null;
-          return Math.max(0, lengths[0]!.dp - sides.reduce((sum, i) => sum + s.padding[i].dp + s.borderWidths[i], 0));
+          return Math.max(0, lengths[0]!.dp - sides.reduce<number>((sum, i) => sum + s.padding[i].dp + s.borderWidths[i], 0));
         };
         const first = room(variants.styleAt(0));
         if (first !== null && variants.every(s => room(s) === first)) {
