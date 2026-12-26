@@ -54,6 +54,7 @@ tasks.withType<Test>().configureEach {
     inputs.file(fixtureDir.file("ui-trace.json"))
     inputs.file(fixtureDir.file("remote.expected.json"))
     inputs.file(fixtureDir.file("kiln34.golden.json"))
+    inputs.file(fixtureDir.file("roots.golden.json"))
     inputs.file(fixtureDir.file("themes.golden.json"))
     inputs.file(fixtureDir.file("variants.golden.json"))
     inputs.file(fixtureDir.file("scroll.cases.json"))
@@ -217,6 +218,17 @@ val generateCompiledRemoteTestSources = tasks.register<GenerateContracts>("gener
         compiledRemoteOutput.get().asFile)
 }
 
+// KILN-47: the table of component roots, the same as conformance/roots.mjs shows in Chromium.
+val compiledRootsOutput = layout.buildDirectory.dir("generated/compiled-roots-tests")
+val generateCompiledRootsTestSources = tasks.register<GenerateContracts>("generateCompiledRootsTestSources") {
+    inputs.file(layout.projectDirectory.file("../../../../conformance/scripts/generate-compiled-roots.mjs"))
+    inputs.file(layout.projectDirectory.file("../../../../conformance/scripts/roots-project.mjs"))
+    inputs.files(compilerSources)
+    destination.set(compiledRootsOutput)
+    commandLine("node", layout.projectDirectory.file("../../../../conformance/scripts/generate-compiled-roots.mjs").asFile,
+        compiledRootsOutput.get().asFile)
+}
+
 // KILN-34: screens as a person writes them from llms.txt; Chromium shows the same ones in conformance/kiln34.mjs.
 val compiledKiln34Output = layout.buildDirectory.dir("generated/compiled-kiln34-tests")
 val generateCompiledKiln34TestSources = tasks.register<GenerateContracts>("generateCompiledKiln34TestSources") {
@@ -319,5 +331,6 @@ androidComponents.onVariants { variant ->
         kt.addGeneratedSourceDirectory(generatePaintCoverTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledRemoteTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledKiln34TestSources, GenerateContracts::destination)
+        kt.addGeneratedSourceDirectory(generateCompiledRootsTestSources, GenerateContracts::destination)
     }
 }

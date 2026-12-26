@@ -3061,7 +3061,8 @@ export function emitComposeUi(
       boxMod += part(s => snapAlignOf(s) === "none" ? "" : `.kilnSnapArea(KilnSnapAlign.${capitalized(snapAlignOf(s))})`);
       const role = isComponentRoot && parentCtx.kind === "root" ? "root" : "element";
       // The screen wrapper fills the width for a root without one; a variant with its own width opts out.
-      if (isComponentRoot && parentCtx.kind === "root" && blockPrimitives.has(node.name) &&
+      // A called component is sized by its caller: wrapping there would undo a width the caller gives.
+      if (isComponentRoot && parentCtx.kind === "root" && asScreen && blockPrimitives.has(node.name) &&
           variants.any(fillsContainingBlock)) {
         boxMod += part(s => fillsContainingBlock(s) && s.maxWidth === null || !fillsContainingBlock(s) && s.width === null
           ? "" : ".wrapContentWidth(AbsoluteAlignment.Left)");
