@@ -948,7 +948,8 @@ export function fallbackNodes(node: Tag): UiNode[] {
 }
 
 /** Whether a node can be out of flow, in flow, or never shown, over all its variants. */
-function positionsOf(node: UiNode, styles: ModuleStyles, compMeta: Map<string, ComponentRootMeta>): Positions {
+function positionsOf(node: UiNode, styles: ModuleStyles, compMeta: Map<string, ComponentRootMeta>,
+  seen: ReadonlySet<string> = new Set()): Positions {
   const inFlow = { absolute: false, flow: true, hidden: false };
   /** Absolute in every branch: it goes to the absolute layer, whichever branch shows. */
   const whole = () => {
@@ -967,7 +968,7 @@ function positionsOf(node: UiNode, styles: ModuleStyles, compMeta: Map<string, C
     };
   }
   const merge = (nodes: Placed[]): Positions => {
-    const all = nodes.map(child => positionsOf(child.node, child.styles, compMeta));
+    const all = nodes.map(child => positionsOf(child.node, child.styles, compMeta, child.seen));
     const visible = all.filter(p => !p.hidden);
     if (!all.length) return inFlow;
     return {
@@ -976,7 +977,8 @@ function positionsOf(node: UiNode, styles: ModuleStyles, compMeta: Map<string, C
       hidden: visible.length === 0,
     };
   };
-  const here = (nodes: UiNode[]) => nodes.flatMap(child => inlined(child, styles, compMeta));
+  // `seen`: a component which calls itself under a `Show` is entered once.
+  const here = (nodes: UiNode[]) => nodes.flatMap(child => inlined(child, styles, compMeta, seen));
   if (node.category === "component") {
     const meta = compMeta.get(`${node.componentFile}::${node.name}`);
     if (!meta) return inFlow;
@@ -1095,7 +1097,7 @@ function summarizeFlowChildren(
       return;
     }
     if (node.kind === "tag") {
-      const positions = positionsOf(node, styles, compMeta);
+      const positions = positionsOf(node, styles, compMeta, seen);
       if (positions.hidden) return;
       if (positions.absolute && !positions.flow) {
         hasAbsolute = true;
@@ -1130,7 +1132,7 @@ function summarizeFlowChildren(
         let isDyn = false;
         for (const { node: b, styles } of branches) {
           if (b.kind === "tag" && b.category === "flow") {
-            const inner = positionsOf(b, styles, compMeta);
+            const inner = positionsOf(b, styles, compMeta, seen);
             if (inner.hidden) continue;
             if (inner.absolute && !inner.flow) {
               hasAbsolute = true;
