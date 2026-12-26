@@ -195,7 +195,7 @@ def check_css(schema, properties, normal, vendors):
         check_message(messages, entry["example"], "diagnostics.json", code)
     dialect = checked(css / "dialect.json", schema, "dialect")
     selectors = dialect["selectors"]
-    need(selectors["states"] == ["disabled", "focus-visible", "active", "hover", "focus"],
+    need(selectors["states"] == ["disabled", "focus-visible", "active", "hover", "focus", "focus-within"],
          "неверный приоритет псевдосостояний")
     need(dialect["cascade"]["statePriority"] == selectors["states"] + ["base"], "расходится каскад")
     need(dialect["animation"]["exit"] == ":" + selectors["presenceState"], "расходится состояние ухода")

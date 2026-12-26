@@ -3,13 +3,14 @@
   "css": "bad-descendant.css",
   "diagnostics": [
     {
-      "code": "KCSS0004",
+      "code": "KCSS0034",
       "position": {"line": 1, "column": 1},
       "args": {
-        "selector": ".a .b"
+        "selector": ".a .b",
+        "reason": "the ancestor needs a state"
       },
-      "ru": "Селектор .a .b не поддерживается.",
-      "en": "Selector .a .b is unsupported."
+      "ru": "Селектор .a .b не поддерживается: the ancestor needs a state. Подсказка: из селекторов двух элементов есть только .a:state .b, оба в одном компоненте.",
+      "en": "Selector .a .b is unsupported: the ancestor needs a state. Hint: the only selector of two elements is .a:state .b, with both in one component."
     }
   ]
 }

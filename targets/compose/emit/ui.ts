@@ -6,7 +6,7 @@ import { usedFontFaces, type CssIr, type CssModule, type Keyframes, type MediaCo
 import { emitKotlinModule, kotlinFileNameForModule, kotlinPackageForModule, ktIdent, ktUserIdent, type KotlinFragments } from "./logic.ts";
 import type { LogicExpr, LogicModule, LogicType } from "@plasma-media/kiln-core/logic";
 import { safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
-import { showExitDurationMs, type UiComponent, type UiInlineSize, type UiInlineStyle, type UiModule,
+import { findAncestors, showExitDurationMs, type AncestorCondition, type UiComponent, type UiInlineSize, type UiInlineStyle, type UiModule,
   type UiNode, type UiValue } from "@plasma-media/kiln-core/parse";
 import {
   analyzeElementStyles,
@@ -432,6 +432,19 @@ export function whereOf(styles: ModuleStyles, node: UiNode): string {
 
 const raisedTags = new WeakSet<Tag>();
 
+/** `.a:state .b` (KILN-52): what each element asks of the elements above it, and what they are asked for. */
+const conditionsAbove = new WeakMap<Tag, AncestorCondition[]>();
+const askedOf = new WeakMap<Tag, Map<string, { scoped: string; state: string }>>();
+/** The Kotlin of every condition which an element above has declared, by `ancestorKey`. */
+const ancestorStates = new WeakMap<Tag, Map<string, string>>();
+
+function markAncestors(modules: UiModule[], css: CssIr | undefined): void {
+  if (!css) return;
+  const { conditions, needs } = findAncestors(modules, css);
+  for (const [node, list] of conditions) conditionsAbove.set(node, list);
+  for (const [node, asked] of needs) askedOf.set(node, asked);
+}
+
 /**
  * Marks the elements which CSS draws above a later sibling and which the order of composition would
  * draw below it: positioned ones and stacking contexts followed by plain ones.
@@ -488,7 +501,12 @@ export function rulesOf(styles: ModuleStyles, node: Tag): ElementRules {
   // Only imported sheets can match, so the cascade need not look at the rest of the project.
   const rules = new ElementRules(styles.css && { ...styles.css, modules: styles.ownSheets }, styles.ownSheets, node.name,
     `${styles.file}:${node.span?.start}`,
-    cls.baseScoped, cls.conditionals, node.attributes.disabled ? [] : ["disabled"]);
+    cls.baseScoped, cls.conditionals, node.attributes.disabled ? [] : ["disabled"],
+    (conditionsAbove.get(node) ?? []).map(({ key, from }) => {
+      // Empty until the element above is declared: the styles are analysed before.
+      const given = from.map(above => ancestorStates.get(above)?.get(key)).filter(kt => kt !== undefined);
+      return { key, kt: given.length > 1 ? `(${given.join(" || ")})` : given[0] ?? "" };
+    }));
   if (node.inBlock) rules.inBlock = node.name;
   rules.raised = raisedTags.has(node);
   return rules;
@@ -531,6 +549,7 @@ function buildComponentMetaMap(modules: UiModule[], css: CssIr | undefined): Map
   const cached = componentMetaMaps.get(modules);
   if (cached) return cached;
   markRaised(modules, css);
+  markAncestors(modules, css);
   const map = new Map<string, ComponentRootMeta>();
   for (const mod of modules) {
     const styles = moduleStyles(mod, css);
@@ -1417,6 +1436,9 @@ export function emitComposeUi(
   placements: RootPlacements = new Map(),
 ) {
   const themedProject = themePackage !== undefined;
+  /** An element which leaves is in no state: in a project which has leaving elements it has to be asked. */
+  const leavingProject = Boolean(authoredCss?.modules.some(sheet =>
+    sheet.rules.some(rule => rule.selectors.some(selector => selector.state === "leaving"))));
   const logicFiles = new Set(logicModules.map(item => item.file));
   // KILN-32: свойства своих хуков, влияющие на установку вызывающего компонента.
   const hooks = [...logicModules, ...modules.map(item => item.logic)].flatMap(item => item.functions.filter(fn => fn.composable));
@@ -2818,6 +2840,11 @@ export function emitComposeUi(
       rules: ElementRules;
       moving: boolean;
       focused?: string;
+      within?: string;
+      /** Hover of an element which an element below asks for, apart from the element's own. */
+      hoverAbove?: string;
+      /** An element below asks whether this one is pressed. */
+      pressAbove?: boolean;
       interaction?: string;
       disabled?: string;
     }
@@ -2881,7 +2908,91 @@ export function emitComposeUi(
         leavingAxis.kt = next("__kiln_lv_");
         line(indent, `val ${leavingAxis.kt} = LocalKilnLeaving.current`);
       }
+      const withinAxis = rules.axis("focus-within");
+      if (withinAxis) withinAxis.kt = declareWithin(prepared, indent);
+      declareAbove(node, rules, prepared, indent, idExpr);
       return prepared;
+    }
+
+    function declareFlag(prefix: string, indent: string): string {
+      const name = next(prefix);
+      line(indent, `var ${name} by remember { mutableStateOf(false) }`);
+      return name;
+    }
+
+    const declareWithin = (prepared: Prepared, indent: string) => prepared.within ??= declareFlag("__kiln_in_", indent);
+
+    /**
+     * Declares what the elements below ask of this one. They read it in their own scopes: the element
+     * composes nothing when its state changes, unless a rule of its own needs that state.
+     */
+    function declareAbove(node: Tag, rules: ElementRules, prepared: Prepared, indent: string, idExpr: string) {
+      const asked = askedOf.get(node);
+      if (!asked) return;
+      const cls = collectClassScoped(node.attributes.class, css);
+      const states = new Map<string, string>();
+      const state = (name: string): string => {
+        let found = states.get(name);
+        if (found !== undefined) return found;
+        const own = rules.axis(name)?.kt;
+        const interaction = () => {
+          if (!prepared.interaction) {
+            prepared.interaction = next("__kiln_int_");
+            line(indent, `val ${prepared.interaction} = remember { MutableInteractionSource() }`);
+          }
+          return prepared.interaction;
+        };
+        if (name === "focus-within") found = declareWithin(prepared, indent);
+        else if (name === "focus") found = prepared.focused ??= declareFlag("__kiln_foc_", indent);
+        else if (name === "focus-visible") {
+          if (own !== undefined) found = own;
+          else {
+            const focused = state("focus");
+            // A text field shows its focus however it got it, as `:focus-visible` of the browser does.
+            if (node.name === "Input") found = focused;
+            else {
+              found = next("__kiln_fv_");
+              line(indent, `val ${found} by kilnFocusVisibleState({ ${focused} }, ${idExpr})`);
+            }
+          }
+        } else if (name === "hover") {
+          prepared.hoverAbove = next("__kiln_int_");
+          found = next("__kiln_hov_");
+          line(indent, `val ${prepared.hoverAbove} = remember { MutableInteractionSource() }`);
+          line(indent, `val ${found} by ${prepared.hoverAbove}.collectIsHoveredAsState()`);
+        } else if (name === "active") {
+          prepared.pressAbove = true;
+          if (own !== undefined) found = own;
+          else {
+            const source = interaction();
+            found = next("__kiln_act_");
+            line(indent, `val ${found} by ${source}.collectIsPressedAsState()`);
+          }
+        } else {
+          if (!prepared.disabled) {
+            prepared.disabled = next("__kiln_dis_");
+            line(indent, `val ${prepared.disabled} = kilnUiTruthy(${readAttr(node, "disabled", "false", indent)})`);
+          }
+          found = prepared.disabled;
+        }
+        states.set(name, found);
+        return found;
+      };
+      let leaving = "";
+      if (leavingProject) {
+        leaving = next("__kiln_lv_");
+        line(indent, `val ${leaving} = LocalKilnLeaving.current`);
+      }
+      const given = new Map<string, string>();
+      for (const [key, { scoped, state: name }] of asked) {
+        // `.a` under a condition counts only while the element has the class.
+        const classes = cls.baseScoped.includes(scoped) ? []
+          : rules.classAxes.filter(entry => entry.scoped === scoped).map(entry => entry.axis.kt);
+        const parts = [state(name), ...(classes.length ? [classes.length > 1 ? `(${classes.join(" || ")})` : classes[0]] : []),
+          ...(leaving ? [`!${leaving}`] : [])];
+        given.set(key, parts.length > 1 ? `(${parts.join(" && ")})` : parts[0]);
+      }
+      ancestorStates.set(node, given);
     }
 
     interface PrimitiveOpts {
@@ -2930,7 +3041,8 @@ export function emitComposeUi(
         node.name === "Input" && [s.text.colorKt, s.text.caretKt, s.text.declared & textBits.color ? null : "inherited",
           s.placeholderColor && s.placeholderColor !== "currentColor" ? s.placeholderColor.kt : null]
           .some(kt => kt === "inherited" || Boolean(kt && readsTheme(kt))));
-      const wrapDynamicScope = (rules.classAxes.length > 0 || composes) && !opts.isComponentRoot && !opts.prepared;
+      const wrapDynamicScope = (rules.classAxes.length > 0 || composes ||
+        rules.axes.some(axis => axis.kind === "ancestor")) && !opts.isComponentRoot && !opts.prepared;
       if (wrapDynamicScope) {
         line(indent, "KilnScope {");
         indent += "    ";
@@ -3225,9 +3337,12 @@ export function emitComposeUi(
       }
 
       // Interaction and semantics keep state: they never depend on the variant.
+      // Before the focus targets of the element itself, which it observes with those below.
+      if (prepared.within) boxMod += `.kilnFocusWithin { ${prepared.within} = it }`;
+      if (prepared.hoverAbove) boxMod += `.hoverable(${prepared.hoverAbove})`;
       if (node.name !== "Button" && node.name !== "Input" && prepared.interaction) {
         if (rules.axis("hover")) boxMod += `.hoverable(${prepared.interaction})`;
-        if (rules.axis("active")) boxMod += `.kilnPressSource(${prepared.interaction})`;
+        if (rules.axis("active") || prepared.pressAbove) boxMod += `.kilnPressSource(${prepared.interaction})`;
       }
 
       if (coverRole?.kind === "solid") {

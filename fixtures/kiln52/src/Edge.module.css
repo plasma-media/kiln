@@ -1,0 +1,24 @@
+.page { display: flex; flex-direction: column; row-gap: 8px; width: 960px; height: 540px; padding: 8px; background-color: #000; }
+.card { display: flex; flex-direction: row; column-gap: 8px; position: relative; width: 600px; height: 72px; padding: 8px; background-color: #333; }
+.pick { display: flex; width: 40px; height: 40px; padding: 0; border: 0; background-color: #fff; }
+.pick:focus-visible { background-color: #00f; }
+.dot { width: 20px; height: 20px; background-color: #fff; }
+.pick:focus-visible .dot { background-color: #f00; }
+.grow { width: 40px; height: 40px; flex-grow: 0; background-color: #fff; }
+.card:focus-within .grow { flex-grow: 1; background-color: #0f0; }
+.float { width: 40px; height: 40px; background-color: #0ff; }
+.card:focus-within .float { position: absolute; left: 300px; top: 20px; }
+.label { width: 60px; height: 40px; background-color: #333; }
+.card:focus-within .label { background-color: #f00; }
+.field { width: 80px; height: 40px; padding: 0; border: 0; color: #fff; background-color: #000; }
+.card:focus-within .field { background-color: #00f; }
+.form { display: flex; flex-direction: row; column-gap: 8px; padding: 8px; width: 300px; background-color: #333; }
+.entry { width: 80px; height: 40px; padding: 0; border: 0; color: #fff; background-color: #000; }
+.form:focus-within .flag { background-color: #0f0; }
+.flag { width: 40px; height: 40px; background-color: #fff; }
+.list { width: 120px; height: 40px; }
+.cell { width: 40px; height: 40px; padding: 0; border: 0; background-color: #fff; }
+.card:hover .cell { background-color: #f0f; }
+.card:focus-within .cell { background-color: #f0f; }
+.leaving:leaving { opacity: 0; }
+.leaving { transition: opacity 100ms linear; }

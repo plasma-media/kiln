@@ -2,7 +2,7 @@
 
 ## Classes and states
 
-`class` takes a string, an object `{ [styles.a]: condition }` or an array of both. A selector is one class with at most one state: `.card:focus-visible`, or `.field::placeholder` / `.field:focus::placeholder` (`color`, `opacity` only, on `<input>`). Top-level `@font-face` registers local `.ttf`/`.otf` fonts for the whole app (`font-family`, `src`, `font-weight`, `font-style`, `font-display`). Priority: `disabled` > `focus-visible` > `active` > `hover` > `focus` > base, then specificity, then order. No descendant selectors: add the class in TSX. Independent style conditions (affecting disjoint CSS properties) decompose automatically on Compose; more than 12 conditions competing for the same CSS property on one element is `KCSS0033`.
+`class` takes a string, an object `{ [styles.a]: condition }` or an array of both. A selector is one class with at most one state (or `.card:focus-within .actions`: [ancestor state](css.md#a-child-by-the-state-of-its-ancestor)): `.card:focus-visible`, or `.field::placeholder` / `.field:focus::placeholder` (`color`, `opacity` only, on `<input>`). Top-level `@font-face` registers local `.ttf`/`.otf` fonts for the whole app (`font-family`, `src`, `font-weight`, `font-style`, `font-display`). Priority: `disabled` > `focus-visible` > `active` > `hover` > `focus` > `focus-within` > base, then specificity, then order. Independent style conditions (affecting disjoint CSS properties) decompose automatically on Compose; more than 12 conditions competing for the same CSS property on one element is `KCSS0033`.
 
 ```css
 .card { width: 120px; height: 180px; background-color: #222; transition: transform 150ms ease-out; }
@@ -91,7 +91,7 @@ export function Example(props: { label: string }) {
 | `KCSS0001` | Property {property} is unsupported. | remove it, or use a property of the catalog |
 | `KCSS0002` | Value {value} is invalid for {property}. | use a value of the property list |
 | `KCSS0003` | Unit {unit} is invalid for {property}. | use a unit of the property |
-| `KCSS0004` | Selector {selector} is unsupported. | one class with one state: `.card:focus`; add a class in TSX instead of a descendant selector |
+| `KCSS0004` | Selector {selector} is unsupported. | one class with one state: `.card:focus`; add a class in TSX, or write `.a:state .b` |
 | `KCSS0005` | The !important priority is unsupported. | remove `!important`; a later rule with the same specificity wins |
 | `KCSS0006` | Token {token} is undeclared. | declare the token in the theme file or in `:root` |
 | `KCSS0007` | Condition or at-rule {rule} is unsupported. | use a supported `@media` feature or at-rule |
@@ -117,5 +117,7 @@ export function Example(props: { label: string }) {
 | `KCSS0029` | {token} differs in theme {theme}, and themes change only colours so far. Keep one value or declare a separate colour token. | give the token one value in all themes, or declare a separate colour token |
 | `KCSS0030` | {token} depends on the theme and can only stand as a whole colour. Declare a separate colour token for the whole value. | declare a token with the whole colour and use `var(--token)` alone |
 | `KCSS0031` | Unsupported selector {selector}: [data-theme] stands alone, without classes, states or conditions. Declare a token in the theme and use var() in a class. | `[data-theme="x"]` alone or with `:root`; declare a token instead of a selector |
+| `KCSS0034` | Selector {selector} is unsupported: {reason}. Hint: the only selector of two elements is .a:state .b, with both in one component. | write `.a:state .b`, both classes in one component |
+| `KCSS0035` | Selector {selector} cannot be built: {reason}. Hint: pass the state to the child as a prop. | keep `.a` and `.b` in one component, or pass the state to the child as a prop |
 | `KCSS0032` | data-theme: {reason} | a literal or a union of declared names on an HTML tag; see Themes |
 <!-- /gen -->

@@ -1,0 +1,16 @@
+.page { display: flex; flex-direction: row; column-gap: 8px; width: 960px; height: 540px; padding: 8px; background-color: #000; }
+.column { display: flex; flex-direction: column; row-gap: 8px; width: 300px; }
+.a { display: flex; flex-direction: column; row-gap: 4px; padding: 8px; background-color: #333; }
+.deep { display: flex; flex-direction: row; column-gap: 4px; }
+.btn { width: 40px; height: 30px; padding: 0; border: 0; background-color: #fff; }
+.btn:focus { background-color: #00f; }
+.b { width: 30px; height: 30px; background-color: #fff; }
+.a:focus-within .b { background-color: #f00; }
+.a:hover .b { background-color: #0f0; }
+.lit { width: 30px; height: 30px; background-color: #fff; }
+.on:focus-within .lit { background-color: #0ff; }
+.on { background-color: #333; }
+.plain { display: flex; flex-direction: row; column-gap: 4px; padding: 8px; background-color: #333; }
+.first { width: 30px; height: 30px; background-color: #fff; }
+.a:focus-within .first { background-color: #0ff; }
+.a:hover .first { background-color: #f0f; }

@@ -23,7 +23,12 @@ export interface Selector {
   state: string;
   pseudoElement?: "placeholder";
   specificity: [number, number];
+  /** `.a:state .b`: the selector matches the element only below an element of `.a` in that state. */
+  ancestor?: { className: string; scoped: string; state: string };
 }
+
+/** The condition `.a:state` of an ancestor, as `MatchContext.ancestors` names it. */
+export const ancestorKey = (ancestor: { scoped: string; state: string }) => `${ancestor.scoped}:${ancestor.state}`;
 
 export interface StyleRule {
   selectors: Selector[];
@@ -83,6 +88,8 @@ export interface CssIr {
 interface MatchContext {
   classes: string[];
   states?: string[];
+  /** The `ancestorKey` of every condition of an ancestor which holds. */
+  ancestors?: string[];
   pseudoElement?: "placeholder";
   width?: number;
   height?: number;
@@ -106,6 +113,7 @@ export function cascade(sheet: CssModule | CssIr, context: MatchContext): Record
     && (context.starting || rule.phase !== "starting")
     ? rule.selectors.filter(selector => selector.pseudoElement === context.pseudoElement &&
       context.classes.includes(project ? selector.scoped : selector.className) &&
+      (!selector.ancestor || context.ancestors?.includes(ancestorKey(selector.ancestor))) &&
       (selector.state === "base" || (context.leaving ? selector.state === presenceState
         : context.states?.includes(selector.state) && selector.state !== presenceState)))
       .map(selector => ({ selector, rule, moduleOrder })) : []));

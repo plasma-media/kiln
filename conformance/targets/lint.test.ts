@@ -156,6 +156,8 @@ test("CSS: what the settings forbid, the build rejects too", async () => {
   const forbidden = [
     ".a { float: left; }", ".a { grid-column: 1; }", ".a { unknown: 1; }", ".a { width: 1vw; }",
     ".a { color: red !important; }", ".a .b { color: red; }", ".a > .b { color: red; }", ".a.b { color: red; }",
+    ".a:hover > .b { color: red; }", ".a:hover .b:focus { color: red; }", ".a:hover .b .c { color: red; }",
+    ".x, .a .b { color: red; }", ".a:leaving .b { color: red; }", ".a:hover .b::placeholder { color: red; }",
     "div { color: red; }", "#a { color: red; }", "* { color: red; }", "[id] { color: red; }",
     ".a::before { color: red; }", ".a:checked { color: red; }", ".a:hover:focus { color: red; }",
     "@supports (display: flex) { .a { color: red; } }", "@media (orientation: landscape) { .a { color: red; } }",
@@ -167,7 +169,8 @@ test("CSS: what the settings forbid, the build rejects too", async () => {
     assert.ok(buildErrors(code).length, `the build accepts ${code}`);
   }
   const allowed = [
-    ".a, .b:focus-visible { color: #f00; }", ".a:leaving { opacity: 0; }", ":root { --x: 1px; }\n.a { width: var(--x); }",
+    ".a, .b:focus-visible { color: #f00; }", ".a:focus-within { color: #f00; }",
+    ".a:hover .b, .a:focus-within .b { color: #f00; }", "@media (min-width: 600px) { .a:active .b { width: 1px; } }", ".a:leaving { opacity: 0; }", ":root { --x: 1px; }\n.a { width: var(--x); }",
     "@media (min-width: 600px) and (max-width: 900px) { .a { width: 1px; } }",
     "@starting-style { .a { opacity: 0; } }", "@keyframes k { from { opacity: 0; } 50% { opacity: 1; } to { opacity: 0; } }",
     ".a { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }",

@@ -10,11 +10,11 @@ import { position, rangeOf, rules, split, SyntaxErrorAt, tokenize, type Range, t
 
 export { fontContentHeight } from "./font-metrics.ts";
 export { cssSpecUrls, defaultTheme, position };
-export { cascade, cssIrVersion, exitDurationMs, motion, usedFontFaces } from "./model.ts";
+export { ancestorKey, cascade, cssIrVersion, exitDurationMs, motion, usedFontFaces } from "./model.ts";
 export { outputThemes } from "./theme.ts";
 export { declaredValues } from "./model.ts";
 export type { CssThemes, ThemeValue } from "./theme.ts";
-export type { CssIr, CssModule, CssValue, FontFaceRule, Keyframes, MediaCondition } from "./model.ts";
+export type { CssIr, CssModule, CssValue, FontFaceRule, Keyframes, MediaCondition, Selector } from "./model.ts";
 export { emitCss, emitCssWithMap } from "./emit.ts";
 export { inheritedProperties, isInherited } from "./inherit.ts";
 export { catalog, catalogFile, dialect } from "./spec.ts";
@@ -440,12 +440,62 @@ export function compileCss(inputs: CssInput[], theme: Theme = {}, options: Compi
       return { declarations: output, ...(clamp.size === 3 ? { maxLines: Number(clamp.get("-webkit-line-clamp")!.value) } : {}) };
     }
 
+    /**
+     * `.a:state .b`: the class of the ancestor, its state and the class of the element; a string says what is
+     * wrong with another selector of more than one element; `undefined` is a selector of one element.
+     */
+    function descendantShape(part: Token[]): [string, string, string] | string | undefined {
+      const has = (tokens: Token[]): boolean => tokens.some((token, i) =>
+        keyword(token) === "has" && tokens[i - 1]?.text === ":" || has(token.children ?? []));
+      if (has(part)) return ":has() is not supported (Samsung TV 2023 and older have none)";
+      const combinator = part.find(token => token.kind === "punct" && [">", "+", "~"].includes(token.text));
+      if (combinator) return `the combinator ${combinator.text} is not supported`;
+      const compounds: Token[][] = [];
+      for (const token of part) {
+        // A space before a class or a tag starts the next element of the selector.
+        const next = token.gap && (token.text === "." || token.text === "*" || token.kind === "ident") &&
+          compounds.at(-1)?.at(-1)?.text !== ":";
+        if (!compounds.length || next) compounds.push([]);
+        compounds.at(-1)!.push(token);
+      }
+      if (compounds.length < 2) return;
+      if (compounds.length > 2) return "only one ancestor is supported, not a chain";
+      const [first, second] = compounds;
+      const name = (tokens: Token[]) => tokens[0]?.text === "." && tokens[1]?.kind === "ident" && !tokens[1].gap
+        ? tokens[1].text : undefined;
+      const ancestor = name(first), child = name(second);
+      if (!ancestor || !child) return "both sides are one class";
+      if (first.length === 2) return "the ancestor needs a state";
+      const state = first.length === 4 && first[2].text === ":" && !first[2].gap && first[3].kind === "ident" && !first[3].gap
+        ? keyword(first[3])! : undefined;
+      if (!state || !dialect.selectors.states.includes(state)) {
+        return `the state of the ancestor is one of ${dialect.selectors.states.join(", ")}`;
+      }
+      if (second.length > 2) return "the element below takes no state and no pseudo-element";
+      return [ancestor, state, child];
+    }
+
     function selectors(head: Token[], fallback: Range, starting = false): Selector[] | undefined {
       const output: Selector[] = [];
       for (const part of split(head, ",")) {
         const [dot, name] = part;
         let state = "base";
         let pseudoElement: "placeholder" | undefined;
+        const shape = descendantShape(part);
+        if (shape) {
+          const range = rangeOf(part, fallback);
+          const selector = input.source.slice(range.start, range.end);
+          if (typeof shape === "string" || starting) {
+            report("KCSS0034", { selector, reason: typeof shape === "string" ? shape : "@starting-style takes the element's own selector" }, range);
+            return;
+          }
+          const [ancestor, ancestorState, child] = shape;
+          module.classes[ancestor] ??= scoped(input.file, ancestor, "c");
+          module.classes[child] ??= scoped(input.file, child, "c");
+          output.push({ className: child, scoped: module.classes[child], state: "base", specificity: [2, 1],
+            ancestor: { className: ancestor, scoped: module.classes[ancestor], state: ancestorState } });
+          continue;
+        }
         let ok = dot?.text === "." && name?.kind === "ident" && !name.gap;
         if (ok && part.length === 2) {
           // .class

@@ -3,7 +3,7 @@
 Kiln accepts this list; anything else is `KCSS0001`, another value `KCSS0002`. A value list is CSS grammar: `|` = one of, `?` optional, `#` comma list.
 
 <!-- gen:css-frame -->
-- Selectors: `.class[:state] [, .class[:state]]*`. States: `:disabled`, `:focus-visible`, `:active`, `:hover`, `:focus`, `:leaving`. No combinators, no `!important`.
+- Selectors: `.class[:state] | .class:state .class [, ...]`. States: `:disabled`, `:focus-visible`, `:active`, `:hover`, `:focus`, `:focus-within`, `:leaving`. No combinators but the one space of `.class:state .class`, no `!important`.
 - `@media` features: `min-width`, `max-width`, `min-height`, `max-height`, `prefers-reduced-motion`; join with `and`.
 - At-rules: `@media`, `@keyframes`, `@starting-style`.
 - Units: `ms`, `s`, `deg`, `%`, `px`, `em`, `rem`. `px` is dp on Android; font sizes are sp.
@@ -153,3 +153,31 @@ Kiln accepts this list; anything else is `KCSS0001`, another value `KCSS0002`. A
 <!-- /gen -->
 
 `display: -webkit-box` with `-webkit-box-orient: vertical`, `-webkit-line-clamp: N` and `overflow: hidden` limits text to N lines.
+
+## A child by the state of its ancestor
+
+`.a:STATE .b` styles `.b` while an element above it with `.a` is in `hover`, `active`, `focus`, `focus-visible`, `focus-within` or `disabled`. This is the only selector of two elements.
+
+- Both are on HTML tags of **one component** (`Show`, `For`, `Switch`, `?:` and markup between a component's tags count). `.b` inside another component, or `.a` around its `{props.children}`: pass the state as a prop (`KCSS0035`).
+- No chains, `>`, `+`, `~`, `:has()`, a state on `.b`, or `.a .b` without a state (`KCSS0034`).
+- It beats the plain rules of `.b` and loses to the states of `.b` itself. Any ancestor `.a` counts.
+- `hover` needs a pointer: a touch does not give it. A `<div>` takes `hover`, `active` and `focus-within`, not `focus`.
+- `opacity: 0` hides a button but leaves it focusable, as in a browser: show it with `focus-within` for the remote.
+
+```css
+.card { display: flex; flex-direction: column; }
+.actions { display: flex; opacity: 0; transition: opacity 150ms; }
+.card:hover .actions, .card:focus-within .actions { opacity: 1; }
+.open:focus-visible { outline: 0; border: 2px solid white; }
+```
+
+```tsx
+import styles from "./Example.module.css";
+
+export function Example(props: { open: string; remove: string }) {
+  return <div class={styles.card}>
+    <button class={styles.open}><span>{props.open}</span></button>
+    <div class={styles.actions}><button class={styles.open}><span>{props.remove}</span></button></div>
+  </div>;
+}
+```
