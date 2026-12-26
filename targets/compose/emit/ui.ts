@@ -1286,7 +1286,8 @@ export function emitComposeUi(
       const key = `${prefix}::${expr}`;
       const existing = hoistedExprToName.get(key);
       if (existing) return existing;
-      const name = `__kiln_${prefix}_${hoistedDecls.length + 1}`;
+      // KILN-51: a namespace of their own, which no name of a local or of the program can be in.
+      const name = `__kilnK_${prefix}_${hoistedDecls.length + 1}`;
       hoistedExprToName.set(key, name);
       hoistedDecls.push(`private val ${name} = ${expr}`);
       return name;

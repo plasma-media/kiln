@@ -50,11 +50,11 @@ fun Screen_Label(label: String, children: @Composable () -> Unit = {}) {
 internal fun Ui_Label(u_label: () -> String, u_children: @Composable () -> Unit = {}, modifier: Modifier = Modifier) {
     val __kiln_state_label = rememberUpdatedState(u_label)
     val __kiln_prop_label = remember(__kiln_state_label) { { __kiln_state_label.value() } }
-    KilnFlex(modifier = modifier, style = __kiln_flexStyle_1) {
-        BasicText(text = kilnCollapseWhitespace(kilnTextValue(__kiln_prop_label()), preLine = false, uppercase = false), modifier = Modifier.kilnWholeWords(), style = kilnMergeTextStyle(__kiln_text_2, declared = 0))
+    KilnFlex(modifier = modifier, style = __kilnK_flexStyle_1) {
+        BasicText(text = kilnCollapseWhitespace(kilnTextValue(__kiln_prop_label()), preLine = false, uppercase = false), modifier = Modifier.kilnWholeWords(), style = kilnMergeTextStyle(__kilnK_text_2, declared = 0))
         u_children()
     }
 }
 
-private val __kiln_flexStyle_1 = KilnFlexStyle()
-private val __kiln_text_2 = TextStyle(fontSize = 16.sp, fontWeight = FontWeight(400), platformStyle = KilnDefaultPlatformTextStyle)
+private val __kilnK_flexStyle_1 = KilnFlexStyle()
+private val __kilnK_text_2 = TextStyle(fontSize = 16.sp, fontWeight = FontWeight(400), platformStyle = KilnDefaultPlatformTextStyle)
