@@ -5,8 +5,8 @@ import { checkScrollSnap } from "./emit/snap-check.ts";
 import { parseColor } from "./emit/styles/styles.ts";
 import { withComposeThemes } from "./emit/styles/theme-colors.ts";
 import { maxVariantAxes, StyleAxisLimitError, withMaxLines } from "./emit/styles/variants.ts";
-import { ComponentRootError, emitComposeUi, hasTransparentComponents, mixedRootCalls, moduleStyles, placementCount, rulesOf, whereOf, type RootPlacements } from "./emit/ui.ts";
-import { declareForward } from "@plasma-media/kiln-core/logic";
+import { ComponentRootError, hasTransparentComponents, mixedRootCalls, moduleStyles, rulesOf, whereOf } from "./emit/ui.ts";
+import { checkedPrints, printProject } from "./emit/project.ts";
 
 /**
  * Запреты, верные только для Compose.
@@ -98,44 +98,36 @@ export function checkCompose(input: TargetInput, refused = false): Diagnostic[] 
   // The trial emit only looks for tables over the limit, in styles or in the calls of components without a root
   // element of their own. A project which something else refuses is not emitted.
   if ((viewsToDryRun.length || transparent) && !refused && !diagnostics.some(diagnostic => diagnostic.level === "error")) {
-    const views = input.views.map(v => declareForward(v, v.logic));
-    const logicModules = input.logic?.modules ?? [];
     withComposeThemes(input, color => parseColor(color)?.alpha ?? 1, ({ themePackage }) => {
-      // KILN-47: a transparent component is emitted under the conditions of its parents too, in its own module:
-      // so every module, until no call asks for one more function.
-      const placements: RootPlacements = new Map();
       const reported = new Set<string>();
-      for (let count = -1; count !== placementCount(placements);) {
-        count = placementCount(placements);
-        for (const view of views) {
-          if (view.logic.reactive) continue;
-          try {
-            emitComposeUi(view, views, input.css, logicModules, new Map(), input.contractsPackage, themePackage, placements);
-          } catch (err) {
-            if (err instanceof ComponentRootError) {
-              const at = `${err.span.file}:${err.span.start}`;
-              const owner = views.find(item => item.file === err.span.file) ?? view;
-              if (!reported.has(at)) diagnostics.push(cssDiagnostic(err.code, err.args, owner.file, owner.source, err.span));
-              reported.add(at);
-              continue;
-            }
-            // Anything else is for the build itself to meet: a trial emit reports and throws nothing of its own.
-            if (!(err instanceof StyleAxisLimitError) || reported.has(err.where)) continue;
-            reported.add(err.where);
-            const at = viewsToDryRun.find(item => item.spansByWhere.has(err.where));
-            const { view: owner } = at ?? { view };
-            const span = at?.spansByWhere.get(err.where) ?? owner.components[0]?.span ?? { file: owner.file, start: 0, end: 0 };
-            const props = err.properties.length ? err.properties.join(", ") : "style";
-            diagnostics.push(cssDiagnostic(
-              "KCSS0033",
-              { count: String(err.count), limit: String(maxVariantAxes), properties: props },
-              owner.file,
-              owner.source,
-              span,
-            ));
-          }
+      let refusedPrint = false;
+      // KILN-47: a transparent component is printed under the conditions of its parents too, in its own module.
+      const printed = printProject(input, themePackage, (err, view, views) => {
+        refusedPrint = true;
+        if (err instanceof ComponentRootError) {
+          const at = `${err.span.file}:${err.span.start}`;
+          const owner = views.find(item => item.file === err.span.file) ?? view;
+          if (!reported.has(at)) diagnostics.push(cssDiagnostic(err.code, err.args, owner.file, owner.source, err.span));
+          reported.add(at);
+          return;
         }
-      }
+        // Anything else is for the build itself to meet: a trial emit reports and throws nothing of its own.
+        if (!(err instanceof StyleAxisLimitError) || reported.has(err.where)) return;
+        reported.add(err.where);
+        const at = viewsToDryRun.find(item => item.spansByWhere.has(err.where));
+        const { view: owner } = at ?? { view };
+        const span = at?.spansByWhere.get(err.where) ?? owner.components[0]?.span ?? { file: owner.file, start: 0, end: 0 };
+        const props = err.properties.length ? err.properties.join(", ") : "style";
+        diagnostics.push(cssDiagnostic(
+          "KCSS0033",
+          { count: String(err.count), limit: String(maxVariantAxes), properties: props },
+          owner.file,
+          owner.source,
+          span,
+        ));
+      });
+      // What passed is what the build would print: it takes this instead of printing it all once more.
+      if (!refusedPrint) checkedPrints.set(input, printed);
     });
   }
 

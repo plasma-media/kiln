@@ -297,6 +297,14 @@ export function pickStockContainer(
   const isRow = containerVariants[0].direction === "row";
   const ruleAKind: ContainerKind = isRow ? "row" : "column";
 
+  // Each child has as many variants as the worlds it was seen in, and so has the container: what is asked of
+  // the children is asked once for each value of the container which it depends on (KILN-55).
+  const someChild = (test: (cv: ResolvedElementStyle) => boolean) => flowChildren.some(ch => ch.variants.some(test));
+  const overflows = new Map<number, boolean>();
+  const stretches = new Map<string, boolean>();
+  let mainAuto: boolean | undefined;
+  let selfBaseline: boolean | undefined;
+
   // Check conditions 1–5 across ALL container & child variants
   for (const s of containerVariants) {
     const mainGap = isRow ? s.columnGap : s.rowGap;
@@ -306,12 +314,16 @@ export function pickStockContainer(
 
     // 1b. A child taller (wider) than the line it is aligned in: stock containers clamp it, CSS lets it out.
     const cross = isRow ? s.height : s.width;
-    if (cross && cross.percent === null && !cross.dyn && flowChildren.some(ch => ch.variants.some(cv => {
-      const size = isRow ? cv.height : cv.width;
-      const min = isRow ? cv.minHeight : cv.minWidth;
-      return [size, min].some(length => length !== null && length.percent === null && length.dp > cross.dp);
-    }))) {
-      return { kind: "flex", reason: "cross-overflow", singleFlexMaxIndex: null };
+    if (cross && cross.percent === null && !cross.dyn) {
+      let out = overflows.get(cross.dp);
+      if (out === undefined) {
+        overflows.set(cross.dp, out = someChild(cv => {
+          const size = isRow ? cv.height : cv.width;
+          const min = isRow ? cv.minHeight : cv.minWidth;
+          return [size, min].some(length => length !== null && length.percent === null && length.dp > cross.dp);
+        }));
+      }
+      if (out) return { kind: "flex", reason: "cross-overflow", singleFlexMaxIndex: null };
     }
 
     // 2. gap > 0 + space-between/around/evenly -> KilnFlex
@@ -320,27 +332,28 @@ export function pickStockContainer(
     }
 
     // 3. auto main margins + gap > 0 -> KilnFlex
-    const hasMainAuto = flowChildren.some(ch => ch.variants.some(cv =>
-      isRow ? (cv.margin[3] === null || cv.margin[1] === null) : (cv.margin[0] === null || cv.margin[2] === null),
-    ));
-    if (hasMainAuto && mainGap > 0) {
+    if (mainGap > 0 && (mainAuto ??= someChild(cv =>
+      isRow ? (cv.margin[3] === null || cv.margin[1] === null) : (cv.margin[0] === null || cv.margin[2] === null)))) {
       return { kind: "flex", reason: "auto-margin+gap", singleFlexMaxIndex: null };
     }
 
     // 4. Cross-axis stretch on auto-cross child when container cross size is indefinite -> KilnFlex
     if (!hasDefiniteCross) {
-      const hasIndefStretch = flowChildren.some(ch => ch.variants.some(cv => {
-        const align = cv.alignSelf === "auto" ? s.alignItems : cv.alignSelf;
-        const crossAuto = isRow ? cv.height === null : cv.width === null;
-        return align === "stretch" && crossAuto && cv.aspectRatio === null;
-      }));
+      let hasIndefStretch = stretches.get(s.alignItems);
+      if (hasIndefStretch === undefined) {
+        stretches.set(s.alignItems, hasIndefStretch = someChild(cv => {
+          const align = cv.alignSelf === "auto" ? s.alignItems : cv.alignSelf;
+          const crossAuto = isRow ? cv.height === null : cv.width === null;
+          return align === "stretch" && crossAuto && cv.aspectRatio === null;
+        }));
+      }
       if (hasIndefStretch) {
         return { kind: "flex", reason: "indefinite-cross-stretch", singleFlexMaxIndex: null };
       }
     }
 
     // 5. Baseline with non-text child -> KilnFlex
-    const hasBaseline = s.alignItems === "baseline" || flowChildren.some(ch => ch.variants.some(cv => cv.alignSelf === "baseline"));
+    const hasBaseline = s.alignItems === "baseline" || (selfBaseline ??= someChild(cv => cv.alignSelf === "baseline"));
     if (hasBaseline && flowChildren.some(ch => !ch.isText)) {
       return { kind: "flex", reason: "non-text-baseline", singleFlexMaxIndex: null };
     }

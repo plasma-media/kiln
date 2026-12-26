@@ -506,7 +506,7 @@ export function rulesOf(styles: ModuleStyles, node: Tag): ElementRules {
       // Empty until the element above is declared: the styles are analysed before.
       const given = from.map(above => ancestorStates.get(above)?.get(key)).filter(kt => kt !== undefined);
       return { key, kt: given.length > 1 ? `(${given.join(" || ")})` : given[0] ?? "" };
-    }));
+    }), styles.css);
   if (node.inBlock) rules.inBlock = node.name;
   rules.raised = raisedTags.has(node);
   return rules;
@@ -1278,9 +1278,6 @@ export interface RootPlacement {
 
 export type RootPlacements = Map<string, Map<string, RootPlacement>>;
 
-export const placementCount = (placements: RootPlacements) =>
-  [...placements.values()].reduce((sum, found) => sum + found.size, 0);
-
 const maxPlacements = 64;
 const maxPlacementAxes = 8;
 
@@ -1423,6 +1420,20 @@ function listItemExtent(node: Extract<UiNode, { kind: "tag" }>, horizontal: bool
   return horizontal ? { listItem, staticW: literal, basisWExpr: basis } : { listItem, staticH: literal, basisHExpr: basis };
 }
 
+/** `file::name` of every component which the markup of a module calls. */
+export function componentCalls(module: UiModule): Set<string> {
+  const called = new Set<string>();
+  const collect = (value: unknown): void => {
+    if (Array.isArray(value)) return value.forEach(collect);
+    if (!value || typeof value !== "object") return;
+    const node = value as UiNode;
+    if (node.kind === "tag" && node.category === "component") called.add(`${node.componentFile}::${node.name}`);
+    Object.values(value).forEach(collect);
+  };
+  module.components.forEach(component => collect(component.body));
+  return called;
+}
+
 export function emitComposeUi(
   module: UiModule,
   modules: UiModule[],
@@ -1490,15 +1501,7 @@ export function emitComposeUi(
   ];
 
   // `UiN_X` of a row or column is an extension, which cannot be called by a qualified name: it is imported.
-  const calledHere = new Set<string>();
-  const collectCalls = (value: unknown): void => {
-    if (Array.isArray(value)) return value.forEach(collectCalls);
-    if (!value || typeof value !== "object") return;
-    const node = value as UiNode;
-    if (node.kind === "tag" && node.category === "component") calledHere.add(`${node.componentFile}::${node.name}`);
-    Object.values(value).forEach(collectCalls);
-  };
-  module.components.forEach(component => collectCalls(component.body));
+  const calledHere = componentCalls(module);
   const placedNames = new Map<string, string>();
   [...calledHere].sort().forEach((key, index) => {
     const [file, name] = key.split("::");
@@ -3757,6 +3760,7 @@ export function emitComposeUi(
 
       // One kind of container must be correct for every variant of the element and of its parent.
       const decided = new Map<string, ReturnType<typeof pickStockContainer>>();
+      let shown: ResolvedElementStyle[] | undefined;
       variants.collect((s, world) => {
         const { dims, ctx } = layoutOf(s, world);
         // Root block/flex Column (width: auto, not inline-flex) fills viewport width -> definite cross width!
@@ -3767,7 +3771,7 @@ export function emitComposeUi(
           : dims.ownBasisWExpr !== null || rootFillsCrossW || needsBwc;
         const key = JSON.stringify([ctx, definiteCross]);
         if (!decided.has(key)) {
-          const visible = variants.stylesFor(LAYOUT_CSS_PROPS).filter(v => !v.isHidden);
+          const visible = shown ??= variants.stylesFor(LAYOUT_CSS_PROPS).filter(v => !v.isHidden);
           // The content of a slot knows its parent only as `KilnFlex`, which reads the items' own data.
           decided.set(key, holdsSlot(node.children) && node.name !== "Scroll"
             ? { kind: "flex", reason: "slot", singleFlexMaxIndex: null }
