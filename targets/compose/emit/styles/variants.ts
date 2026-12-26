@@ -24,6 +24,7 @@ import {
   type ConditionWorld,
 } from "@plasma-media/kiln-core/parse";
 import { parseColor, resolveDeclarations, type ResolvedElementStyle } from "./styles.ts";
+import { themeTable } from "./theme-colors.ts";
 
 export const maxVariantAxes = 12;
 const RAW_WORLD = Symbol("rawWorld");
@@ -326,8 +327,14 @@ export class StyleVariants {
     }
   }
 
+  private readsEverything(sink: Set<number>): boolean {
+    for (let i = this.groupMeta!.groups.length - 1; i >= 0; i--) if (!sink.has(i)) return false;
+    return true;
+  }
+
   private trackStyle(style: ResolvedElementStyle, sink: Set<number>): ResolvedElementStyle {
-    if (!this.groupMeta) return style;
+    // A sink which has every group learns nothing more; copying a tracked style is slow.
+    if (!this.groupMeta || this.readsEverything(sink)) return style;
     const self = this;
     const textProxy = new Proxy(style.text, {
       get(target, prop, receiver) {
@@ -640,7 +647,9 @@ function buildDecisionTree(axes: VariantAxis[], worlds: World[], values: string[
 /** Copies `maxLines` of rules into a pseudo declaration so that the one cascade decides it too. */
 export function withMaxLines(css: CssIr | undefined): CssIr | undefined {
   if (!css || !css.modules.some(module => module.rules.some(rule => rule.maxLines !== undefined))) return css;
-  return {
+  // One object for one input: what is kept by the sheet is found again.
+  let copy = withLines.get(css);
+  if (!copy) withLines.set(css, copy = {
     ...css,
     modules: css.modules.map(module => ({
       ...module,
@@ -649,13 +658,21 @@ export function withMaxLines(css: CssIr | undefined): CssIr | undefined {
         declarations: { ...rule.declarations, [maxLinesProperty]: { css: String(rule.maxLines) } as CssValue },
       }),
     })),
-  };
+  });
+  return copy;
 }
+
+const withLines = new WeakMap<CssIr, CssIr>();
 
 export interface ElementState {
   style: ResolvedElementStyle;
   declarations: Record<string, CssValue>;
 }
+
+/** `ElementRules.at` of a whole project, by its CSS (one build), theme table and what tells elements apart. */
+const resolvedStates = new WeakMap<object, WeakMap<object, Map<string, Map<string, ElementState>>>>();
+
+const motions = new WeakMap<Record<string, CssValue>, ReturnType<typeof motion>>();
 
 /** The CSS rules of one element: its classes and the conditions which can change them. */
 /**
@@ -678,7 +695,10 @@ export class ElementRules {
   private readonly ownRules: CssModule["rules"];
   private readonly tag: string;
   private readonly baseScoped: string[];
-  private readonly cache = new Map<string, ElementState>();
+  private cache: Map<string, ElementState> | undefined;
+  private readonly conditionalScoped: string[];
+  private readonly project: CssIr | undefined;
+  private readonly ownFiles: string[];
   /** A later sibling would be drawn over this element, though CSS draws it over that sibling. */
   raised = false;
   /** The kind of an element whose parent is a block container: it does not shrink (KILN-26). */
@@ -695,10 +715,15 @@ export class ElementRules {
     impossible: readonly string[] = [],
     /** `.a:state` of the elements above which the rules of this element can ask for. */
     ancestors: readonly { key: string; kt: string }[] = [],
+    /** The CSS of the whole project: with it the resolved states are shared by all elements which look alike. */
+    project?: CssIr,
   ) {
+    this.project = project;
+    this.ownFiles = ownSheets.map(sheet => sheet.file);
     this.css = css;
     this.tag = tag;
     this.baseScoped = baseScoped;
+    this.conditionalScoped = conditionals.map(entry => entry.scoped);
     const classes = new Set([...baseScoped, ...conditionals.map(entry => entry.scoped)]);
     const rules = ownSheets.flatMap(sheet =>
       sheet.rules.filter(rule => rule.selectors.some(selector => classes.has(selector.scoped))));
@@ -720,6 +745,24 @@ export class ElementRules {
       ...this.classAxes.map(entry => entry.axis),
       ...this.media.map(entry => mediaAxis(entry)),
     ];
+  }
+
+  /**
+   * The states of all elements of the project which the cascade cannot tell apart: every print of a module,
+   * and every function of a component in it, asks for the same ones. By the sheet object, so one build only.
+   */
+  private sharedStates(): Map<string, ElementState> {
+    if (!this.project) return new Map();
+    let byTheme = resolvedStates.get(this.project);
+    if (!byTheme) resolvedStates.set(this.project, byTheme = new WeakMap());
+    let bySignature = byTheme.get(themeTable());
+    if (!bySignature) byTheme.set(themeTable(), bySignature = new Map());
+    // Everything `at` reads beside its own key. The sheets of `css` are told apart by their files.
+    const signature = JSON.stringify([this.ownFiles, this.tag, this.inBlock ?? "", this.raised,
+      this.baseScoped, this.conditionalScoped]);
+    let states = bySignature.get(signature);
+    if (!states) bySignature.set(signature, states = new Map());
+    return states;
   }
 
   axis(state: string): VariantAxis | undefined {
@@ -748,7 +791,8 @@ export class ElementRules {
     // Media points which give the same matches give the same cascade.
     const matched = this.media.map(media => Number(matchesMedia(media, rawWorld))).join("");
     const key = `${starting}|${classes.join(" ")}|${states.join(" ")}|${above.join(" ")}|${matched}`;
-    let found = this.cache.get(key);
+    const cache = this.cache ??= this.sharedStates();
+    let found = cache.get(key);
     if (!found) {
       const declarations = this.css && classes.length ? cascade(this.css, context) : {};
       const raw: Record<string, string> = {};
@@ -778,13 +822,17 @@ export class ElementRules {
       }
       if (this.raised && !style.zIndex && paintsAbove(style)) style = { ...style, zIndex: raisedZIndex };
       found = { declarations, style };
-      this.cache.set(key, found);
+      cache.set(key, found);
     }
     return found;
   }
 
   motionAt(world: World, keyframes: Keyframes[]) {
-    return motion(this.at(world).declarations, keyframes);
+    // Tokenised once for one set of declarations; the keyframes are those of the sheets of this element.
+    const { declarations } = this.at(world);
+    let found = motions.get(declarations);
+    if (!found) motions.set(declarations, found = motion(declarations, keyframes));
+    return found;
   }
 
   /**

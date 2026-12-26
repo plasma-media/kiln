@@ -320,6 +320,19 @@ function prune(source: TargetInput, folded: TargetInput): { input: TargetInput; 
  * Проект без `usePlatform()`/`useTvMode()` возвращается без изменений.
  */
 export function targetInput(target: KilnTarget, source: TargetInput, platform: string): TargetInput {
+  let known = targetInputs.get(source);
+  if (!known) targetInputs.set(source, known = new WeakMap());
+  let byPlatform = known.get(target);
+  if (!byPlatform) known.set(target, byPlatform = new Map());
+  let found = byPlatform.get(platform);
+  if (!found) byPlatform.set(platform, found = prunedInput(target, source, platform));
+  return found;
+}
+
+/** A check and the emit which follows it get one object, so that what the first works out serves the second. */
+const targetInputs = new WeakMap<TargetInput, WeakMap<KilnTarget, Map<string, TargetInput>>>();
+
+function prunedInput(target: KilnTarget, source: TargetInput, platform: string): TargetInput {
   const build = (tvMode?: boolean) => {
     const folded = foldPlatform(source, platform, tvMode);
     return (folded.views === source.views && folded.logic === source.logic) || !source.graph ? { input: folded, kiln: undefined } : prune(source, folded);
