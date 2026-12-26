@@ -1,0 +1,4 @@
+.screen { display: flex; flex-direction: column; width: 100%; height: 100%; background-color: #000000; }
+.scroll { display: flex; flex-direction: column; row-gap: 10px; width: 300px; height: 300px; margin-left: 40px; margin-top: 40px; overflow-y: auto; background-color: #333333; padding: 30px; }
+.half { display: block; height: 50%; width: 50%; flex-shrink: 0; background-color: #00ff00; }
+.full { display: block; min-height: 100%; flex-shrink: 0; background-color: #0000ff; }

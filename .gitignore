@@ -29,7 +29,9 @@ conformance/.behaviour-generated/
 fixtures/web-app/.behaviour-generated/
 conformance/.remote-generated/
 conformance/.kiln34-generated/
+conformance/.kiln48-generated/
 fixtures/web-app/.remote-generated/
 fixtures/web-app/.kiln34-generated/
+fixtures/web-app/.kiln48-generated/
 conformance/.themes-generated/
 fixtures/web-app/.themes-generated/
