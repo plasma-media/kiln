@@ -116,3 +116,11 @@
 
 ## Финальные прогоны
 
+На коммите `b24dd3d` (последняя правка кода):
+
+| Команда | Результат |
+| --- | --- |
+| `K=$PWD bash .orchestration/checks.sh` (`PLAYWRIGHT_BROWSERS_PATH=/mnt/sdc1/kiln-playwright` задаёт сам скрипт) | 21 шаг из 21 `exit=0` |
+| сборки `assembleDebug` из таблицы выше, повторно | все `exit=0`, включая вторую сборку 07, `axes`, `types`, `nested` |
+
+`checks.sh` переписывает `docs/evidence/kiln-08b/chromium-home.png`; изменение отброшено.
