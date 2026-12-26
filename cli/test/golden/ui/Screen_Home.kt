@@ -66,12 +66,12 @@ internal fun Ui_Home(u_label: () -> String, u_count: () -> Double? = { null }, m
     val __kiln_pv_11 = (if (__kiln_fv_7) 1 else 0) or (if (__kiln_hov_9) 2 else 0) or (if (__kiln_c_5) 4 else 0)
     val __kiln_e_12 = "poster"
     val __kiln_e_13 = __kiln_prop_label()
-    KilnFlex(modifier = modifier.then(__kilnParent?.invoke(__kiln_pv_11) ?: Modifier).let { __m -> (((__kiln_an_10.value.toDouble()).kilnOuter(false, 4.0)).kilnClamp(null, null, 4.0))?.let { __m.width(it.dp) } ?: __m }.height((168.0).dp).then(if (__kiln_hov_9) Modifier.graphicsLayer { this.alpha = 0.9f } else Modifier).then(if (__kiln_fv_7) Modifier.border(2.dp, Color(0xFFF4F3F8), RectangleShape) else Modifier.border(2.dp, Color.Transparent, RectangleShape)).hoverable(__kiln_int_8).testTag(__kiln_e_12).semantics { this.contentDescription = __kiln_e_13 }.absolutePadding(left = ((0.0 + 2.0)).dp, top = ((0.0 + 2.0)).dp, right = ((0.0 + 2.0)).dp, bottom = ((0.0 + 2.0)).dp), style = __kiln_flexStyle_1) {
+    KilnFlex(modifier = modifier.then(__kilnParent?.invoke(__kiln_pv_11) ?: Modifier).let { __m -> (((__kiln_an_10.value.toDouble()).kilnOuter(false, 4.0)).kilnClamp(null, null, 4.0))?.let { __m.width(it.dp) } ?: __m }.height((168.0).dp).then(if (__kiln_hov_9) Modifier.graphicsLayer { this.alpha = 0.9f } else Modifier).then(if (__kiln_fv_7) Modifier.border(2.dp, Color(0xFFF4F3F8), RectangleShape) else Modifier.border(2.dp, Color.Transparent, RectangleShape)).hoverable(__kiln_int_8).testTag(__kiln_e_12).semantics { this.contentDescription = __kiln_e_13 }.absolutePadding(left = ((0.0 + 2.0)).dp, top = ((0.0 + 2.0)).dp, right = ((0.0 + 2.0)).dp, bottom = ((0.0 + 2.0)).dp), style = __kilnK_flexStyle_1) {
         Box(modifier = Modifier.kilnButton(), contentAlignment = Alignment.TopStart) {
-            BasicText(text = kilnCollapseWhitespace(kilnTextValue(__kiln_prop_label()), preLine = false, uppercase = false), style = kilnMergeTextStyle(__kiln_text_2, declared = 0), modifier = Modifier.kilnWholeWords())
+            BasicText(text = kilnCollapseWhitespace(kilnTextValue(__kiln_prop_label()), preLine = false, uppercase = false), style = kilnMergeTextStyle(__kilnK_text_2, declared = 0), modifier = Modifier.kilnWholeWords())
         }
     }
 }
 
-private val __kiln_flexStyle_1 = KilnFlexStyle()
-private val __kiln_text_2 = TextStyle(fontSize = 16.sp, fontWeight = FontWeight(400), platformStyle = KilnDefaultPlatformTextStyle)
+private val __kilnK_flexStyle_1 = KilnFlexStyle()
+private val __kilnK_text_2 = TextStyle(fontSize = 16.sp, fontWeight = FontWeight(400), platformStyle = KilnDefaultPlatformTextStyle)
