@@ -49,6 +49,9 @@ export function setThemeColors(themes: CssThemes | undefined, alphaOf: (color: s
   }));
 }
 
+/** The table itself: a new one for every `setThemeColors`, so what was computed under it can be kept by it. */
+export const themeTable = (): object => table;
+
 export const themeColor = (name: string) => table.get(name);
 
 const read = new RegExp(`kilnColor\\(${THEME_SET}, (\\d+)\\)`, "g");

@@ -5,7 +5,8 @@ import { parseColor } from "./emit/styles/styles.ts";
 import { THEME_SET, withComposeThemes } from "./emit/styles/theme-colors.ts";
 import cssSupportCatalog from "./css-support.json" with { type: "json" };
 import { countNodes, outputName, safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
-import { emitComposeUi, placementCount, uiPackage, type RootPlacements } from "./emit/ui.ts";
+import { uiPackage } from "./emit/ui.ts";
+import { checkedPrints, isEmptyLogic, printProject } from "./emit/project.ts";
 import { emitKotlinModule, emitShapes, kotlinPackageForModule, SHAPES_PACKAGE } from "./emit/logic.ts";
 import { checkCompose } from "./check.ts";
 import { emitComposeRoutes } from "./emit/routes.ts";
@@ -62,27 +63,12 @@ export const compose: KilnTarget = {
     return withComposeThemes(input, color => parseColor(color)?.alpha ?? 1, ({ themes, themed, themePackage }) => {
     const outputs = new Map<string, TargetOutput>();
     const textOutputs = new Map<string, string>();
-    // KILN-33: имена, которые используют раньше объявления.
-    const views = input.views.map(view => declareForward(view, view.logic));
-    const emptyLogicFiles = new Set(
-      (input.logic?.modules ?? [])
-        .filter(m =>
-          !m.records.length && !m.unions.length && !m.vars.length && !m.functions.length &&
-          !m.exports.some(e => e.names.some(n => !n.isTypeOnly)))
-        .map(m => m.file),
-    );
-    const emittedLogicModules = (input.logic?.modules ?? []).filter(m => !emptyLogicFiles.has(m.file));
-    // KILN-47: a call may ask for one more function of a module already printed, so until none does.
-    const placements: RootPlacements = new Map();
-    for (let count = -1; count !== placementCount(placements);) {
-      count = placementCount(placements);
-      for (const view of views) {
-        // Модуль без компонентов с хуками печатается ниже как модуль логики.
-        if (view.logic.reactive) continue;
-        emitComposeUi(view, views, input.css,
-          emittedLogicModules, textOutputs, input.contractsPackage, themePackage, placements);
-      }
-    }
+    const printed = checkedPrints.get(input) ?? printProject(input, themePackage);
+    checkedPrints.delete(input);
+    const { views } = printed;
+    for (const [path, code] of printed.outputs) textOutputs.set(path, code);
+    const emptyLogicFiles = new Set((input.logic?.modules ?? []).filter(isEmptyLogic).map(module => module.file));
+    const emittedLogicModules = (input.logic?.modules ?? []).filter(module => !isEmptyLogic(module));
     screenStubs(input, textOutputs);
     for (const source of emittedLogicModules) {
       const mod = declareForward(source, source);
