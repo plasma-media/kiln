@@ -84,6 +84,43 @@ export function Effects(props: { onLoaded: (value: string) => void }) {
   return <div id="root"><button id="more" onClick={() => setCount(count() + 1)} /></div>;
 }
 `,
+  // KILN-56: `onContextMenu`, with a focus group and without. The handler opens a dialog whose button
+  // takes the focus: the press which opened it must not press that button.
+  Menu: `import { createSignal, FocusGroup, Show, useBackHandler } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+function Card(props: { id: string; off: boolean; press: () => void; menu: () => void }) {
+  return <button id={props.id} class={[s.card, s.press]} disabled={props.off} onClick={props.press} onContextMenu={props.menu} />;
+}
+export function Menu(props: { grouped: boolean; label: string | null; shown: boolean; onLoaded: (value: string) => void }) {
+  const [open, setOpen] = createSignal(false);
+  const menu = () => { props.onLoaded("menu"); setOpen(true); };
+  useBackHandler(() => {
+    if (!open()) return false;
+    setOpen(false);
+    return true;
+  });
+  return <div id="root" class={s.root}>
+    <Show when={props.grouped} fallback={<div class={s.line}>
+      <Show when={props.shown}><Card id="a" off={props.label === "off"} press={() => props.onLoaded("click a")} menu={menu} /></Show>
+      <button id="b" class={s.card} onClick={() => props.onLoaded("click b")} />
+    </div>}>
+      <FocusGroup id="g" kind="shelf" targets={["a", "b"]} initialFocus="a" class={s.line}>
+        <Show when={props.shown}><Card id="a" off={props.label === "off"} press={() => props.onLoaded("click a")} menu={menu} /></Show>
+        <button id="b" class={s.card} onClick={() => props.onLoaded("click b")} />
+      </FocusGroup>
+    </Show>
+    <Show when={open()}>
+      <dialog class={s.sheet}>
+        <Show when={props.grouped} fallback={<button id="d" class={s.card} ref={element => { setTimeout(() => element.focus(), 0); }} onClick={() => props.onLoaded("click d")} />}>
+          <FocusGroup id="m" kind="modal" targets={["d"]} initialFocus="d">
+            <button id="d" class={s.card} onClick={() => props.onLoaded("click d")} />
+          </FocusGroup>
+        </Show>
+      </dialog>
+    </Show>
+  </div>;
+}
+`,
   // KILN-25: an animated colour which the texts inherit is read below the component.
   Tint: `import s from "./Behaviour.module.css";
 export function Tint(props: { on: boolean; label: string }) {
@@ -101,6 +138,7 @@ export const composeArguments = {
   Motion: "shown = state.shown",
   Effects: "onLoaded = { state.seen.add(it) }",
   Leaving: "shown = state.shown, label = state.label, onLoaded = { state.seen.add(it) }",
+  Menu: "grouped = state.mode == \"group\", label = state.label, shown = state.shown, onLoaded = { state.seen.add(it) }",
   Tint: "on = state.shown, label = state.label.orEmpty()",
 };
 
@@ -120,6 +158,9 @@ export const css = `
 @media (prefers-reduced-motion: reduce) { .still { transition: none; } }
 .leaver { width: 200px; height: 40px; flex-shrink: 0; transition: width 200ms linear; }
 .leaver:leaving { width: 0px; }
+.press:active { height: 90px; }
+.line { display: flex; width: 500px; height: 100px; }
+.sheet { display: flex; width: 300px; height: 100px; }
 .tint { color: #ff0000; transition: color 200ms linear; }
 .tinted { color: #00ff00; }
 .runs { width: 10px; height: 10px; animation: grow 200ms linear 100ms both; }

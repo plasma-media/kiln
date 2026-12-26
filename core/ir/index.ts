@@ -30,7 +30,7 @@ export const tagAttributes: Readonly<Record<string, readonly string[]>> = {
     "fill", "fill-rule", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit",
     "opacity", "fill-opacity", "stroke-opacity",
   ],
-  button: ["disabled", "onClick", "onFocus", "onBlur"],
+  button: ["disabled", "onClick", "onContextMenu", "onFocus", "onBlur"],
   input: ["value", "placeholder", "disabled", "onInput", "onSubmit", "onFocus", "onBlur"],
 };
 
@@ -55,6 +55,8 @@ export const attributeHints: Record<string, string> = {
   style: "Hint: styles are CSS module classes.",
   onclick: "Hint: onClick, on <button>.",
   onClick: "Hint: only <button> takes onClick.",
+  oncontextmenu: "Hint: onContextMenu, on <button>.",
+  onContextMenu: "Hint: only <button> takes onContextMenu.",
   // As in the browser, the focus of anything else is never given and its events never fire.
   onFocus: "Hint: only <button> and <input> take focus; put onFocus on the control.",
   onBlur: "Hint: only <button> and <input> take focus; put onBlur on the control.",

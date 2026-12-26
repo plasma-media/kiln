@@ -18,8 +18,9 @@ export async function run({ scenario: { screen, initial, steps }, domUrl, rowsUr
   let exited = false;
   let effect;
   const { controller, register } = createDomFocus(root, screen.zones, screen.targets, startRoute, {
-    activate(id) {
-      actions.push(id);
+    holds: id => !!targets.get(id)?.menu,
+    activate(id, long) {
+      actions.push(long ? "menu:" + id : id);
       if (effect) controller.open(effect.openScope, effect.target);
     },
   });
@@ -119,6 +120,7 @@ export async function run({ scenario: { screen, initial, steps }, domUrl, rowsUr
       case "keyUp": key(arrow(event.key), true); break;
       case "okDown": key("Enter", false, event.repeat); break;
       case "okUp": key("Enter", true); break;
+      case "hold": controller.hold(); break;
       case "back": back(event); break;
       case "navigate":
         history.push({ route: controller.route, id: controller.focus, modality: controller.modality });

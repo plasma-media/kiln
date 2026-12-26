@@ -64,13 +64,15 @@ class KilnUiFocus(
     internal fun handleBack(): Boolean = backHandlers.asReversed().sortedByDescending { it.depth }.any { it.handle() }
 
     internal val actions = mutableMapOf<String, () -> Unit>()
+    /** `onContextMenu` of the buttons which are on the screen: what holding them does. */
+    internal val menus = mutableMapOf<String, () -> Unit>()
 
     val controller: KilnFocus = KilnFocus(
         groups = groups,
         targets = targets,
         route = route,
         clearFocus = clear,
-        activate = { id, _ -> actions[id]?.invoke() },
+        activate = { id, long -> ((if (long) menus[id] else null) ?: actions[id])?.invoke() },
         materialize = { request, _ ->
             val reg = registry
             val coroutines = scope
@@ -110,6 +112,8 @@ class KilnUiFocus(
                 (reg.offScreen(binding.outerListId, binding.outerKey) || reg.offScreen(binding.listId, target))
         },
     )
+
+    init { controller.holds = { it in menus } }
 
     internal fun registerGroup(
         id: String,

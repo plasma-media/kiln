@@ -757,7 +757,7 @@ export function lowerUi(
     }
   }
 
-  const asyncAttrNames = new Set(["onFocus", "onBlur", "onLoad", "onError"]);
+  const asyncAttrNames = new Set(["onFocus", "onBlur", "onLoad", "onError", "onContextMenu"]);
   // KILN-15-R1 P2-4: юнион-тип (например `Promise<T> | undefined`) не имеет одного
   // алиас-символа — проверяем каждого компонента юниона.
   function isPromiseLikeType(type: Type): boolean {

@@ -1,3 +1,4 @@
+import { kilnHoldMenu, kilnHoldMs } from "./context-menu.ts";
 import { FocusController } from "./focus.ts";
 import type { Direction, FocusGroup, FocusHost, FocusTarget } from "./focus.ts";
 
@@ -5,6 +6,8 @@ export interface DomFocusOptions extends Pick<FocusHost, "materialize" | "change
   back?: () => boolean;
   ownsKey?: (event: KeyboardEvent) => boolean;
   longOk?: (id: string) => boolean;
+  /** Targets with a hold action besides the buttons with `onContextMenu`; it arrives as `activate(id, true)`. */
+  holds?: (id: string) => boolean;
 }
 
 const directions: Readonly<Partial<Record<string, Direction>>> = {
@@ -53,10 +56,29 @@ export function createDomFocus(
     clear() {
       (document.activeElement as HTMLElement | null)?.blur();
     },
-    activate: options.activate,
+    activate(id, long) {
+      const element = elements.get(id);
+      if (!(long && element && kilnHoldMenu(element))) options.activate?.(id, long);
+    },
+    holds: id => !!elements.get(id)?.hasAttribute("data-kiln-context-menu") || !!options.holds?.(id),
     materialize: options.materialize,
     changed: sync,
   });
+
+  // The hold time of the press in progress.
+  let held: { timer: ReturnType<typeof setTimeout>; started: number } | null = null;
+  function release() {
+    if (held) clearTimeout(held.timer);
+    held = null;
+  }
+  function measure() {
+    release();
+    held = { started: performance.now(), timer: setTimeout(() => controller.hold(), kilnHoldMs) };
+  }
+  /** A repeat or a release after the hold time, where the timer had no chance to run. */
+  function overdue() {
+    if (held && performance.now() - held.started >= kilnHoldMs) controller.hold();
+  }
 
   function idFor(target: EventTarget | null): string | null {
     let element = target as HTMLElement | null;
@@ -93,11 +115,20 @@ export function createDomFocus(
       else controller.arrowUp(direction);
       event.preventDefault();
     } else if ((event.key === "Enter" || event.key === " ") && !nativeEditor(event.target)) {
-      if (down) controller.okDown(event.repeat, !!controller.focus && options.longOk?.(controller.focus));
-      else controller.okUp();
+      if (down) {
+        if (event.repeat) overdue();
+        controller.okDown(event.repeat, !!controller.focus && options.longOk?.(controller.focus));
+        if (!event.repeat) measure();
+      } else {
+        overdue();
+        release();
+        controller.okUp();
+      }
       event.preventDefault();
-    } else if (event.key === "Escape" && down && (options.back?.() ?? controller.back())) {
-      event.preventDefault();
+    } else if (event.key === "Escape" && down) {
+      // Whoever takes Back, it ends a hold.
+      controller.dropHold();
+      if (options.back?.() ?? controller.back()) event.preventDefault();
     }
   }
   root.addEventListener("keydown", event => key(event, true), listeners);
@@ -118,6 +149,7 @@ export function createDomFocus(
     const source = event.pointerType === "touch" ? "touch" : "pointer";
     pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, source };
     controller.press(idFor(event.target), source);
+    if (source === "touch") measure();
     if (!nativeEditor(event.target) && source === "pointer") event.preventDefault();
   }, listeners);
   // Prevent native mouse focus after a touch activation while preserving touch scrolling.
@@ -128,6 +160,7 @@ export function createDomFocus(
     if (pointer?.id !== event.pointerId) return;
     const { source } = pointer;
     pointer = null;
+    release();
     const hit = document.elementFromPoint(event.clientX, event.clientY);
     controller.release(idFor(hit), source);
   }, listeners);
@@ -137,7 +170,15 @@ export function createDomFocus(
     event.preventDefault();
     if (event.detail === 0 && controller.usable(id, true)) options.activate?.(id, false);
   }, listeners);
+  // Chrome on Android sends it for the long touch: the same hold, not a second one.
+  root.addEventListener("contextmenu", event => {
+    if (pointer?.source !== "touch" || !controller.active) return;
+    event.preventDefault();
+    event.stopPropagation();
+    controller.hold();
+  }, { ...listeners, capture: true });
   function cancel() {
+    release();
     pointer = null;
     controller.cancelPress();
     sync();

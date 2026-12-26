@@ -46,6 +46,8 @@ export interface FocusHost {
   materialize?(request: FocusRequest, index: number): void | (() => void);
   changed?(): void;
   activate?(id: string, long: boolean): void;
+  /** Whether holding this target has an action of its own, as `onContextMenu` gives. */
+  holds?(id: string): boolean;
 }
 
 export class FocusController {
@@ -76,6 +78,8 @@ export class FocusController {
   private released: Position | null = null;
   private pressSource: Modality | null = null;
   private okHeld = false;
+  /** The press has given its long action: its release gives nothing. */
+  private held = false;
 
   readonly groups: Record<string, FocusGroup>;
   private readonly host: FocusHost;
@@ -302,6 +306,7 @@ export class FocusController {
   }
 
   arrow(direction: Direction, repeat = false): void {
+    this.dropHold();
     const wasSpatial = this.modality === "dpad";
     this.setModality("dpad");
     const anchor = this.dpadAnchor;
@@ -343,17 +348,36 @@ export class FocusController {
     this.active = id && this.usable(id, true) && this.group(id)?.kind !== "anchor"
       && this.targets.get(id)?.activatable !== false ? id : null;
     this.pressSource = this.active ? source : null;
+    this.held = false;
     this.host.changed?.();
   }
 
   release(id: string | null, source: Modality) {
-    const deliver = id !== null && id === this.active && source === this.pressSource && this.usable(id, true);
+    const deliver = !this.held && id !== null && id === this.active && source === this.pressSource && this.usable(id, true);
     if (source === this.pressSource) this.cancelPress();
     if (deliver) this.host.activate?.(id, false);
     this.host.changed?.();
   }
 
+  /**
+   * The hold time of the press has passed (the host measures it): the long action, once. The press
+   * stays until the release, which then gives nothing. A mouse button is not held: it has the right one.
+   */
+  hold() {
+    const id = this.active;
+    if (this.held || !id || this.pressSource === "pointer" || !this.host.holds?.(id) || !this.usable(id, true)) return;
+    this.held = true;
+    this.host.activate?.(id, true);
+    this.host.changed?.();
+  }
+
+  /** An arrow or Back ends a press which could be held; any other press is not touched. */
+  dropHold() {
+    if (this.active && this.host.holds?.(this.active)) this.cancelPress();
+  }
+
   cancelPress() {
+    this.held = false;
     this.active = null;
     this.pressSource = null;
   }
@@ -393,6 +417,7 @@ export class FocusController {
   }
 
   back(system?: () => boolean, layer?: () => boolean, screen?: () => boolean, history?: () => boolean): boolean {
+    this.dropHold();
     if (system?.()) return true;
     if (this.layers.length) {
       if (layer?.()) return true;

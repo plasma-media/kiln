@@ -60,6 +60,7 @@ export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map
   const customFlow = ["For", "Loading", "Errored"];
   const bindings = [...elementKinds, ...customFlow].filter(name => edits.some(edit => edit.text === `__kiln${name}` || edit.text.startsWith(`__kiln${name} `)));
   const focusGroups = bindings.includes("FocusGroup");
+  const contextMenu = used.has("__kilnContextButton");
   const primitiveBindings = bindings.filter(name => name !== "FocusGroup");
   const flow = flowTags.filter(name => !customFlow.includes(name) && used.has(`__kiln${name}`));
   // Свёртка могла убрать все вызовы, а объявление `__kiln_timers` остаётся.
@@ -67,6 +68,7 @@ export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map
   const hasOnCleanup = module.imports.some(entry => entry.names.some(name => name.imported === "onCleanup" && !name.typeOnly));
   const imports = [
     primitiveBindings.length ? `import { ${primitiveBindings.map(name => `${name} as __kiln${name}`).join(", ")} } from ${JSON.stringify(relativeImport(file, "dom/ui-primitives.tsx"))};` : "",
+    contextMenu ? `import { ContextButton as __kilnContextButton } from ${JSON.stringify(relativeImport(file, "dom/ui-context-menu.tsx"))};` : "",
     focusGroups ? `import { FocusGroup as __kilnFocusGroup } from ${JSON.stringify(relativeImport(file, "dom/ui-focus.tsx"))};` : "",
     flow.length ? `import { ${flow.map(name => `${name} as __kiln${name}`).join(", ")} } from "solid-js";` : "",
     presence ? `import { Presence as __kilnPresence } from ${JSON.stringify(relativeImport(file, "dom/ui-presence.tsx"))};` : "",
@@ -81,7 +83,8 @@ export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map
   const usesUiHooks = module.imports.some(entry => entry.specifier === "@plasma-media/kiln" &&
     entry.names.some(name => !name.typeOnly && uiHookNames.includes(name.imported) && !["useTranslation", "useQueryClient"].includes(name.imported)));
   if (presence) outputs.set("dom/ui-presence.tsx", domPresence);
-  if (primitiveBindings.length || usesUiHooks) outputs.set("dom/ui-primitives.tsx", domPrimitives(platform));
+  if (contextMenu) outputs.set("dom/ui-context-menu.tsx", domContextButton);
+  if (primitiveBindings.length || usesUiHooks || contextMenu) outputs.set("dom/ui-primitives.tsx", domPrimitives(platform));
   if (focusGroups) outputs.set("dom/ui-focus.tsx", domFocusGroup);
   if (bindings.length || usesUiHooks || module.components.length) outputs.set("dom/ui-defaults.css", uiDefaults);
 }
@@ -101,7 +104,7 @@ function tagEdits(module: UiModule, edits: UiEdit[]) {
         // `<tag` opens at the start of the node; `</tag>` ends it.
         const open = node.span.start + 1;
         const after = open + node.tag.length;
-        const component = wrapped[node.name];
+        const component = node.name === "Button" && node.attributes.onContextMenu ? "__kilnContextButton" : wrapped[node.name];
         const closed = module.source.slice(node.span.end - node.tag.length - 1, node.span.end) === `${node.tag}>`;
         const direction = node.name === "Scroll" && node.attributes.direction?.kind === "value" &&
           node.attributes.direction.expression.kind === "stringLiteral" ? node.attributes.direction.expression.value : undefined;
@@ -263,6 +266,20 @@ const uiDefaults = `@layer kiln-ui-defaults {
   :where(p[data-kiln-ui], h1[data-kiln-ui], h2[data-kiln-ui], h3[data-kiln-ui], h4[data-kiln-ui], h5[data-kiln-ui], h6[data-kiln-ui]) { margin: 0; font-size: inherit; font-weight: inherit; }
   :where(dialog[data-kiln-ui]) { position: absolute; inset: 0; width: auto; height: auto; max-width: none; max-height: none; margin: 0; border: none; padding: 0; background: transparent; color: inherit; overflow: visible; }
   :where([data-kiln-ui="focus"]) { display: flex; }
+}
+`;
+
+const domContextButton = `import { omit, onCleanup, untrack } from "solid-js";
+import { installKilnContextMenu } from "@plasma-media/kiln-runtime-web";
+import { Button } from "./ui-primitives.tsx";
+
+export function ContextButton(props) {
+  let dispose;
+  onCleanup(() => dispose?.());
+  return <Button {...omit(props, "onContextMenu", "ref")} ref={element => {
+    dispose = installKilnContextMenu(element, () => props.onContextMenu);
+    untrack(() => props.ref?.(element));
+  }} />;
 }
 `;
 

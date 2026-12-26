@@ -337,3 +337,34 @@ test("diagnoses deprecated internal Kiln imports with KFR0006 and hint", context
   assert.equal(kfr.length, 1);
   assert.match(kfr[0].message, /@plasma-media\/kiln/);
 });
+
+test("KILN-56: onContextMenu is synchronous, belongs to <button> and passes through a component prop", context => {
+  const { source, config, out } = prepare(context);
+  const screen = (...lines: string[]) => {
+    writeFileSync(source, lines.join("\n"));
+    return build({ config, target: "compose", out }).diagnostics;
+  };
+  const home = (body: string) => ["", "async function load(): Promise<string> { return \"x\"; }",
+    `export function Home() {`, `  return <div aria-label={"t"}>${body}</div>;`, "}"];
+  for (const handler of ["{async () => {}}", "{load}", "{() => { load(); }}"]) {
+    const found = screen(...home(`<button onContextMenu=${handler}>{"t"}</button>`)).filter(d => d.code === "KLOG0022");
+    assert.equal(found.length, 1, handler);
+    assert.match(found[0].message, /onContextMenu/);
+  }
+  const elsewhere = screen(...home(`<div onContextMenu={() => {}}>{"t"}</div>`)).filter(d => d.code === "K127");
+  assert.equal(elsewhere.length, 1);
+  assert.match(elsewhere[0].message, /only <button> takes onContextMenu/);
+  assert.equal(elsewhere[0].line, 4);
+
+  const card = ["", "function Card(props: { menu: () => void }) {",
+    "  return <button onContextMenu={props.menu} />;", "}",
+    "export function Home() {", "  return <Card menu={() => {}} />;", "}"];
+  writeFileSync(source, card.join("\n"));
+  for (const target of ["compose", "dom"] as const) {
+    const { manifest, diagnostics } = build({ config, target, out });
+    assert.deepEqual(diagnostics, []);
+    const code = manifest!.outputs.filter(p => p.endsWith(".kt") || p.endsWith(".tsx"))
+      .map(p => readFileSync(join(out, p), "utf8")).join("\n");
+    assert.match(code, target === "compose" ? /onContextMenu = / : /<__kilnContextButton/);
+  }
+});

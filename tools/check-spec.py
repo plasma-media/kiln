@@ -244,7 +244,10 @@ def check_css(schema, properties, normal, vendors):
 
 def references(record):
     for key, value in record.items():
-        if key in REFERENCE_FIELDS:
+        if key == "actions":
+            # "menu:<id>" is the long action of the target.
+            yield from (item.removeprefix("menu:") for item in value)
+        elif key in REFERENCE_FIELDS:
             if value is not None:
                 yield from value if isinstance(value, list) else (value,)
         elif key == "rects":

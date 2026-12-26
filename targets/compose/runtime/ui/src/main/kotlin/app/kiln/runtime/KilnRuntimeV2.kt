@@ -102,6 +102,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.LocalPinnableContainer
 import androidx.compose.ui.platform.LocalContext
@@ -1056,6 +1057,7 @@ fun Modifier.kilnButton(
     onFocus: (() -> Unit)? = null,
     onBlur: (() -> Unit)? = null,
     onClick: (() -> Unit)? = null,
+    onContextMenu: (() -> Unit)? = null,
 ): Modifier {
     LocalKilnRecompositionObserver.current?.invoke("btn:${id ?: ""}")
     val leaving = LocalKilnLeaving.current
@@ -1089,6 +1091,8 @@ fun Modifier.kilnButton(
     val latestOnBlur = rememberUpdatedState(onBlur)
     val latestOnFocusChange = rememberUpdatedState(onFocusChange)
     val latestOnClick = rememberUpdatedState(onClick)
+    val latestOnContextMenu = rememberUpdatedState(onContextMenu)
+    val menu = remember { { latestOnContextMenu.value?.invoke(); Unit } }
     var wasFocused by remember { mutableStateOf(false) }
 
     var mod = this
@@ -1123,23 +1127,38 @@ fun Modifier.kilnButton(
             }
         }
     }.focusRequester(requester)
+    if (onContextMenu != null) {
+        val controller = focusHost?.controller
+        mod = mod.kilnMenuActions(disabled, menu) { controller?.cancelPress() }
+    }
 
     return if (focusHost != null && target != null) {
         SideEffect {
             focusHost.change(target.id) { it.copy(disabled = disabled, leaving = false) }
             val click = latestOnClick.value
             if (click == null) focusHost.actions.remove(target.id) else focusHost.actions[target.id] = click
+            if (onContextMenu == null) focusHost.menus.remove(target.id) else focusHost.menus[target.id] = menu
         }
-        DisposableEffect(focusHost, target.id) { onDispose { focusHost.actions.remove(target.id) } }
+        DisposableEffect(focusHost, target.id) {
+            onDispose {
+                focusHost.actions.remove(target.id)
+                focusHost.menus.remove(target.id)
+            }
+        }
         // Before the focus target: its own gesture detector must see the pointer first.
-        val pressed = if (interactionSource != null && !disabled) mod.kilnPressSource(interaction) else mod
+        val observed = if (interactionSource != null && !disabled) mod.kilnPressSource(interaction) else mod
+        val pressed = if (onContextMenu == null) observed
+            else observed.kilnGroupHold(focusHost.controller, target.id, interaction)
         pressed.kilnFocusPlace(focusHost, target.id)
             .kilnFocusTarget(focusHost.controller, target.id, requester).semantics {
             role = Role.Button
             onClick { if (disabled) false else { focusHost.actions[target.id]?.invoke(); true } }
         }
+    } else if (onContextMenu != null) {
+        mod.kilnOwnHold(focusHost?.controller, disabled, interaction, { latestOnClick.value?.invoke() }, menu)
     } else {
         mod
+            .onPreviewKeyEvent(KilnMenuKey::swallow)
             .onKeyEvent { event ->
                 if (event.type == KeyEventType.KeyUp &&
                     (event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.NumPadEnter) &&
