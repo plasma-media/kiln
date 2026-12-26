@@ -18,6 +18,7 @@
 
 | Что | Результат |
 | --- | --- |
+| Полный `checks.sh` после слияния `main` (KILN-53) | 21/21 exit 0; `rt-compose` 205 с, `h-ui` 368 с, `nodetest` 194 с |
 | `conformance/targets/ancestor.test.ts` (диагностики, каскад, веб, предел 12) | 32/32 |
 | `node conformance/kiln52.mjs --check` (Chromium, 57 состояний) | exit 0 |
 | `CompiledKiln52Test` (Robolectric, скомпилированный Kotlin) | exit 0 |
