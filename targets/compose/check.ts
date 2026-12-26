@@ -55,6 +55,9 @@ export function checkCompose(input: TargetInput): Diagnostic[] {
             }
           }
         }
+      } else if (node.category === "component") {
+        // Calling a component whose root has >12 axes (or >12 combined with parent) needs dry-run too.
+        hasDecomposed = true;
       }
       node.children.forEach(c => visit(c, ownAxes));
       for (const attr of Object.values(node.attributes)) if (attr.kind === "node") visit(attr.node, ownAxes);

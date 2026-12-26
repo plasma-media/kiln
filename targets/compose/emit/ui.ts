@@ -40,7 +40,8 @@ import {
   type ParentLayoutContext,
 } from "./styles/layout.ts";
 import {
-  ElementRules, paintsAbove,
+  ElementRules, LAYOUT_CSS_PROPS, maxVariantAxes, paintsAbove,
+  StyleAxisLimitError,
   StyleVariants,
   booleanExpression,
   decisionAxes,
@@ -492,7 +493,7 @@ function buildComponentMetaMap(modules: UiModule[], css: CssIr | undefined): Map
           component: comp,
           moduleFile: mod.file,
           rules: () => rulesOf(styles, body),
-          variants: variants.all(),
+          variants: variants.stylesFor(LAYOUT_CSS_PROPS),
           isText: body.name === "Text",
           isEmptyLeaf: body.children.length === 0 && body.name !== "Text" && body.name !== "Image" && body.name !== "Input",
           isSinglePrimitiveRoot: true,
@@ -697,8 +698,8 @@ function needsBound(
   if (node.kind === "slot") return slotNeedsBound(owner, axis, modules, css, seen);
   if (node.kind === "tag" && node.category === "primitive") {
     const styles = moduleStyles(owner.module, css);
-    const variants = rulesOf(styles, node).variants(whereOf(styles, node)).all().filter(s => !s.isHidden);
-    if (variants.length && variants.every(s => boundsItself(s, axis))) return false;
+    const v = rulesOf(styles, node).variants(whereOf(styles, node));
+    if (v.any(s => !s.isHidden) && v.every(s => s.isHidden || boundsItself(s, axis))) return false;
     if (node.name === "Scroll" || node.name === "VirtualList") {
       const direction = node.attributes.direction;
       const horizontal = direction?.kind === "value" && direction.expression.kind === "stringLiteral" &&
@@ -910,7 +911,13 @@ function positionsOf(node: UiNode, styles: ModuleStyles, compMeta: Map<string, C
   const inFlow = { absolute: false, flow: true, hidden: false };
   if (node.kind !== "tag") return inFlow;
   if (node.category === "primitive") {
-    return positionsOfStyles(rulesOf(styles, node).variants(whereOf(styles, node)).all());
+    const v = rulesOf(styles, node).variants(whereOf(styles, node));
+    const hasVisible = v.any(s => !s.isHidden);
+    return {
+      absolute: v.any(s => !s.isHidden && s.position === "absolute"),
+      flow: v.any(s => !s.isHidden && s.position !== "absolute"),
+      hidden: !hasVisible,
+    };
   }
   if (node.category === "component") {
     const meta = compMeta.get(`${node.componentFile}::${node.name}`);
@@ -981,7 +988,7 @@ function summarizeFlowChildren(
     let isText = false;
     let isEmptyLeaf = false;
     if (node.category === "primitive") {
-      all = rulesOf(styles, node).variants(whereOf(styles, node)).all();
+      all = rulesOf(styles, node).variants(whereOf(styles, node)).stylesFor(LAYOUT_CSS_PROPS);
       const inline = node.attributes.style;
       if (inline?.kind === "style" && (inline.style.width || inline.style.height)) {
         all = all.map(v => ({
@@ -1908,6 +1915,7 @@ export function emitComposeUi(
       const name = next("__kiln_pg_");
       coverNames.set(group, name);
       for (const axis of group.axes) axis.kt = mediaKt.get(axis.id)!;
+      if (group.axes.length > maxVariantAxes) throw new StyleAxisLimitError("picture", group.axes.length, ["media"]);
       const over = new StyleVariants(group.axes, () => resolveDeclarations({}, "Box"), "picture");
       const expr = (project: (world: World) => string) => over.expr((_, world) => project(world));
       line(indent, `val ${name} = rememberKilnPaintGroup(layers = ${group.layers}, ` +
@@ -2099,14 +2107,16 @@ export function emitComposeUi(
      */
     function callerVariants(meta: ComponentRootMeta, rules: ElementRules, where: string, parentCtx: Ctx) {
       const own = rules.axes.filter(axis => axis.kind !== "media");
+      if (meta.needsParent && own.length > 31) {
+        throw new StyleAxisLimitError(where, own.length, ["component-root-states"]);
+      }
       for (const axis of rules.axes) if (axis.kind === "media") axis.kt = mediaKt.get(axis.id)!;
       own.forEach((axis, i) => { axis.kt = `((__kiln_v and ${1 << i}) != 0)`; });
-      const media = rules.axes.filter(axis => axis.kind === "media");
-      const axes = [...(meta.needsParent ? rules.axes : media), ...(parentCtx.dyn?.axes ?? [])];
-      const variants = new StyleVariants(axes, world => {
-        const style = rules.at(world).style;
-        return meta.ownsZIndex ? { ...style, zIndex: null } : style;
-      }, where);
+      const base = meta.needsParent ? rules.variants(where) : rules.mediaVariants(where);
+      const withZ = meta.ownsZIndex
+        ? base.override(style => new Proxy(style, { get(t, p, r) { return p === "zIndex" ? null : Reflect.get(t, p, r); } }))
+        : base;
+      const variants = withZ.extend(parentCtx.dyn?.axes ?? [], undefined, where);
       const args = (modifier: string, indent: string): string[] => {
         if (!meta.needsParent) return [`modifier = ${modifier}`];
         const name = next("__kiln_pm_");
@@ -2217,9 +2227,11 @@ export function emitComposeUi(
       if (node.category === "primitive" && holdsSlot(node.children)) {
         if (node.name === "Scroll") return null;
         const own = moduleStyles(owner, css);
-        const style = rulesOf(own, node).variants(whereOf(own, node)).all().find(variant => !variant.isHidden);
-        return style ? { ...defaultRootContext(), kind: "flex", isRow: style.direction === "row", wraps: style.wrap,
-          alignItems: style.alignItems, justifyContent: style.justifyContent } : null;
+        const v = rulesOf(own, node).variants(whereOf(own, node));
+        const found = v.collect(s => !s.isHidden ? {
+          isRow: s.direction === "row", wraps: s.wrap, alignItems: s.alignItems, justifyContent: s.justifyContent,
+        } : null).find(x => x !== null);
+        return found ? { ...defaultRootContext(), kind: "flex", ...found } : null;
       }
       if (node.category === "component" && holdsSlot(node.children)) {
         const inner = modules.find(found => found.file === node.componentFile);
@@ -2647,10 +2659,10 @@ export function emitComposeUi(
     let onScreenBlock = true;
 
     function emitElement(node: Tag, prepared: Prepared, indent: string, parentCtx: Ctx, opts: PrimitiveOpts) {
-      const styles_ = prepared.rules.variants(whereOf(styles, node)).all();
+      const elVariants = prepared.rules.variants(whereOf(styles, node));
       const before = onScreenBlock;
-      if (styles_.some(s => s.position === "relative" || s.position === "absolute")) {
-        onScreenBlock = isDialog(node) && styles_.every(s => s.inset.every(edge => edge !== null && !edge.dp && !edge.percent) &&
+      if (elVariants.any(s => s.position === "relative" || s.position === "absolute")) {
+        onScreenBlock = isDialog(node) && elVariants.every(s => s.inset.every(edge => edge !== null && !edge.dp && !edge.percent) &&
           s.width === null && s.height === null);
       }
       emitBoxed(node, prepared, indent, parentCtx, opts);
@@ -3270,7 +3282,7 @@ export function emitComposeUi(
           : dims.ownBasisWExpr !== null || rootFillsCrossW || needsBwc;
         const key = JSON.stringify([ctx, definiteCross]);
         if (!decided.has(key)) {
-          const visible = variants.all().filter(v => !v.isHidden);
+          const visible = variants.stylesFor(LAYOUT_CSS_PROPS).filter(v => !v.isHidden);
           // The content of a slot knows its parent only as `KilnFlex`, which reads the items' own data.
           decided.set(key, holdsSlot(node.children) && node.name !== "Scroll"
             ? { kind: "flex", reason: "slot", singleFlexMaxIndex: null }
@@ -3497,8 +3509,7 @@ export function emitComposeUi(
             childVariants = rules.variants(where);
           } else {
             for (const axis of rules.axes) if (axis.kind === "media") axis.kt = mediaKt.get(axis.id)!;
-            childVariants = new StyleVariants(rules.axes.filter(axis => axis.kind === "media"),
-              world => rules.at(world).style, where);
+            childVariants = rules.mediaVariants(where);
           }
           const flowCtx = childCtx(decision.kind, false);
           const absoluteCtx = childCtx("absolute", false);
@@ -3574,7 +3585,7 @@ export function emitComposeUi(
         const movers = new Map<UiNode, NonNullable<ReturnType<typeof declareMoving>>>();
         const emitFlowContainer = (fIndent: string, fMod: string) => {
           // With an auto margin in every variant `justify-content` has no free space to distribute.
-          const hasMainAuto = flowSummaries.some(fs => variants.all().some(v => fs.variants.every(c =>
+          const hasMainAuto = flowSummaries.some(fs => variants.any(v => fs.variants.every(c =>
             v.direction === "row" ? (c.margin[3] === null || c.margin[1] === null) : (c.margin[0] === null || c.margin[2] === null),
           )));
           const children = (ctxOf: (index: number) => Ctx) => {

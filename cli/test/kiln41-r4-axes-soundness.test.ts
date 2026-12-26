@@ -9,9 +9,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
 import { build } from "../src/index.ts";
-import { compileCss } from "@plasma-media/kiln-core/style";
-import { ElementRules, evaluateDecision, setForceDecomposeForTests } from "../../targets/compose/emit/styles/variants.ts";
-import type { ResolvedElementStyle } from "../../targets/compose/emit/styles/styles.ts";
+import { compileCss, catalog } from "@plasma-media/kiln-core/style";
+import { ElementRules, evaluateDecision, setForceDecomposeForTests, STYLE_KEY_TO_CSS_PROPS, TEXT_KEY_TO_CSS_PROPS } from "../../targets/compose/emit/styles/variants.ts";
+import { resolveDeclarations, type ResolvedElementStyle } from "../../targets/compose/emit/styles/styles.ts";
 
 const repo = resolve(import.meta.dirname, "../..");
 
@@ -233,7 +233,173 @@ test("KILN-41/R4: forced decomposed mode matches exact 2^N table across 200 seed
         );
       }
     }
+
+    // R5.5: check override() + extend(parentAxis, change) + restrict() after extend
+    const parentAxis = { id: `p:${trial}:row`, kind: "class" as const, kt: "pRow", owner: `p:${trial}` };
+    const exactExt = exact
+      .override(s => ({ ...s, zIndex: null }))
+      .extend([parentAxis], (s, w) => w.bits.has(parentAxis.id) ? { ...s, direction: "row" } : s)
+      .restrict(s => !s.isHidden);
+    const decompExt = decomp
+      .override(s => ({ ...s, zIndex: null }))
+      .extend([parentAxis], (s, w) => w.bits.has(parentAxis.id) ? { ...s, direction: "row" } : s)
+      .restrict(s => !s.isHidden);
+    if (exactExt.worlds.length > 0) {
+      const exactExtDec = exactExt.decide(PROJECTIONS[2]);
+      const decompExtDec = decompExt.decide(PROJECTIONS[2]);
+      for (const w of exactExt.worlds) {
+        assert.equal(
+          evaluateDecision(decompExtDec, w),
+          evaluateDecision(exactExtDec, w),
+          `trial ${trial} override+extend+restrict mismatch`,
+        );
+      }
+    }
   }
+});
+
+test("KILN-41/R5.1: nested 12 child classes + 1 parent class (13 axes via extend) preserves every child style", context => {
+  const P = [
+    "width: 60px", "height: 61px", "border-radius: 10px", "opacity: 0.5",
+    "background-color: #ff0000", "padding-top: 7px", "font-size: 21px", "z-index: 2",
+    "letter-spacing: 1px", "margin-top: 3px", "margin-left: 4px", "padding-left: 5px",
+  ];
+  const css = `.par { display: flex; flex-direction: column; }\n.ch { width: 100px; height: 100px; }\n.q0 { flex-direction: row; }\n` +
+    P.map((d, i) => `.p${i} { ${d}; }`).join("\n") + "\n";
+  const sig = ["q0", ...P.map((_, i) => `p${i}`)];
+  const { composeErrors, domErrors, kt } = compile(context, {
+    "styles.module.css": css,
+    "App.tsx": `
+import { createSignal } from "@plasma-media/kiln";
+import styles from "./styles.module.css";
+export function RootScreen() {
+${sig.map(s => `  const [${s}, set_${s}] = createSignal(false);`).join("\n")}
+  return <div class={[styles.par, { [styles.q0]: q0() }]}>
+    <button onClick={() => { ${sig.map(s => `set_${s}(true);`).join(" ")} }}>{\`\${1}\`}</button>
+    <div class={[styles.ch, { ${P.map((_, i) => `[styles.p${i}]: p${i}()`).join(", ")} }]}>{\`\${2}\`}</div>
+  </div>;
+}
+`,
+  });
+  assert.deepEqual(domErrors, []);
+  assert.deepEqual(composeErrors, []);
+  const code = kt();
+  for (const needle of [/\b60\.0\b/, /\b61\.0\b/, /RoundedCornerShape\(10\.dp\)/, /0\.5f/, /0xFFFF0000/i, /7\.0/, /21f/, /2f/, /1f/, /3\.0/, /4\.0/, /5\.0/]) {
+    assert.match(code, needle, `nested 12+1 lost style matching ${needle}:\n${code}`);
+  }
+});
+
+test("KILN-41/R5.2: component root with 13 axes called from a screen (callerVariants) builds cleanly without internal error", context => {
+  const { composeErrors, domErrors, kt } = compile(context, {
+    "styles.module.css": `
+.root { width: 100px; height: 100px; background-color: transparent; }
+.fill { background-color: #ff0000; }
+.clear { background-color: transparent; }
+.round { border-radius: 10px; }
+.p0 { opacity: 0.5; }
+.p1 { margin-top: 3px; }
+.p2 { margin-left: 3px; }
+.p3 { margin-right: 3px; }
+.p4 { margin-bottom: 3px; }
+.p5 { width: 60px; }
+.p6 { height: 60px; }
+.p7 { font-size: 20px; }
+.p8 { letter-spacing: 1px; }
+.p9 { z-index: 2; }
+`,
+    "App.tsx": `
+import { createSignal } from "@plasma-media/kiln";
+import styles from "./styles.module.css";
+function Card(props: {
+  fill: boolean; clear: boolean; round: boolean;
+  p0: boolean; p1: boolean; p2: boolean; p3: boolean; p4: boolean;
+  p5: boolean; p6: boolean; p7: boolean; p8: boolean; p9: boolean;
+}) {
+  return <div class={[styles.root, {
+    [styles.fill]: props.fill, [styles.clear]: props.clear, [styles.round]: props.round,
+    [styles.p0]: props.p0, [styles.p1]: props.p1, [styles.p2]: props.p2, [styles.p3]: props.p3,
+    [styles.p4]: props.p4, [styles.p5]: props.p5, [styles.p6]: props.p6, [styles.p7]: props.p7,
+    [styles.p8]: props.p8, [styles.p9]: props.p9,
+  }]}>{\`\${props.fill}\`}</div>;
+}
+export function RootScreen() {
+  const [on, setOn] = createSignal(false);
+  return <div><button onClick={() => setOn(!on())}><Card fill={on()} clear={false} round={true} p0={on()} p1={on()} p2={on()} p3={on()} p4={on()} p5={on()} p6={on()} p7={on()} p8={on()} p9={on()} /></button></div>;
+}
+`,
+  });
+  assert.deepEqual(domErrors, []);
+  assert.deepEqual(composeErrors, []);
+  const code = kt();
+  assert.match(code, /RoundedCornerShape\(10\.dp\)/);
+  assert.match(code, /0xFFFF0000/i);
+});
+
+test("KILN-41/R5.3: derived completeness check of STYLE_KEY_TO_CSS_PROPS and TEXT_KEY_TO_CSS_PROPS across all catalog CSS properties", () => {
+  const SAMPLES: Record<string, string> = {
+    "display": "flex", "flex-direction": "row", "flex-wrap": "wrap",
+    "justify-content": "center", "align-items": "center", "align-self": "flex-end", "align-content": "center",
+    "gap": "12px", "row-gap": "8px", "column-gap": "10px",
+    "flex": "1 0 40px", "flex-grow": "2", "flex-shrink": "0", "flex-basis": "50px",
+    "width": "120px", "height": "80px", "min-width": "20px", "min-height": "20px", "max-width": "200px", "max-height": "200px",
+    "margin": "8px", "margin-top": "4px", "margin-right": "4px", "margin-bottom": "4px", "margin-left": "4px",
+    "padding": "8px", "padding-top": "4px", "padding-right": "4px", "padding-bottom": "4px", "padding-left": "4px",
+    "border": "2px solid #00ff00", "border-top": "2px solid #00ff00", "border-right": "2px solid #00ff00",
+    "border-bottom": "2px solid #00ff00", "border-left": "2px solid #00ff00",
+    "border-width": "3px", "border-top-width": "3px", "border-right-width": "3px", "border-bottom-width": "3px", "border-left-width": "3px",
+    "border-color": "#00ff00", "border-top-color": "#00ff00", "border-right-color": "#00ff00", "border-bottom-color": "#00ff00", "border-left-color": "#00ff00",
+    "border-style": "solid", "border-top-style": "solid", "border-right-style": "solid", "border-bottom-style": "solid", "border-left-style": "solid",
+    "border-radius": "10px", "border-top-left-radius": "6px", "border-top-right-radius": "6px", "border-bottom-right-radius": "6px", "border-bottom-left-radius": "6px",
+    "box-sizing": "content-box", "aspect-ratio": "16 / 9",
+    "position": "absolute", "inset": "6px", "top": "6px", "right": "6px", "bottom": "6px", "left": "6px",
+    "z-index": "5", "overflow": "hidden", "overflow-x": "hidden", "overflow-y": "hidden",
+    "direction": "rtl", "background-color": "#112233", "background-image": "linear-gradient(180deg, #000000, #ffffff)",
+    "background-position": "center", "background-size": "cover", "background-repeat": "no-repeat",
+    "box-shadow": "0 4px 8px currentColor", "opacity": "0.5", "transform": "scale(1.2)", "transform-origin": "top left",
+    "filter": "brightness(1.2)", "clip-path": "polygon(0 0, 100% 0, 100% 100%)",
+    "mask-image": "linear-gradient(180deg, #000000, transparent)",
+    "pointer-events": "none", "visibility": "hidden", "object-fit": "contain",
+    "color": "#ff00ff", "caret-color": "#00ffff", "font-size": "24px", "font-weight": "700",
+    "font-style": "italic", "font-family": "CustomSans", "font-variant-numeric": "tabular-nums",
+    "line-height": "1.5", "letter-spacing": "2px", "text-align": "center", "text-decoration": "underline",
+    "text-transform": "uppercase", "word-break": "break-all", "hyphens": "auto",
+    "white-space": "nowrap", "text-overflow": "ellipsis", "-webkit-line-clamp": "2",
+  };
+  const BASES: Record<string, string>[] = [
+    {},
+    {
+      "display": "flex", "color": "#123456", "font-size": "16px",
+      "border": "2px solid currentColor", "box-shadow": "0 2px 4px currentColor",
+      "line-height": "1.2em", "letter-spacing": "0.1em", "width": "10em", "padding": "1em",
+      "background-image": "linear-gradient(90deg, #111111, #222222)",
+    },
+  ];
+  const missing: string[] = [];
+  for (const prop of Object.keys(catalog)) {
+    const sample = SAMPLES[prop];
+    if (!sample) continue;
+    for (const base of BASES) {
+      const before = resolveDeclarations(base, "Box");
+      const after = resolveDeclarations({ ...base, [prop]: sample }, "Box");
+      for (const key of Object.keys(before) as (keyof ResolvedElementStyle)[]) {
+        if (key === "raw" || key === "dyn") continue;
+        if (key === "text") {
+          for (const tk of Object.keys(before.text) as (keyof ResolvedElementStyle["text"])[]) {
+            if (JSON.stringify(before.text[tk]) !== JSON.stringify(after.text[tk])) {
+              const list = TEXT_KEY_TO_CSS_PROPS[tk] ?? [];
+              if (!list.includes(prop)) missing.push(`text.${tk} missing "${prop}"`);
+            }
+          }
+          continue;
+        }
+        if (JSON.stringify(before[key]) !== JSON.stringify(after[key])) {
+          const list = STYLE_KEY_TO_CSS_PROPS[key] ?? [];
+          if (!list.includes(prop)) missing.push(`${key} missing "${prop}"`);
+        }
+      }
+    }
+  }
+  assert.deepEqual([...new Set(missing)], [], `Dependency tables incomplete: ${missing.join(", ")}`);
 });
 
 test("KILN-41/R4: forced decomposed mode produces identical Compose Kotlin to exact mode across all kiln34 fixture screens", context => {

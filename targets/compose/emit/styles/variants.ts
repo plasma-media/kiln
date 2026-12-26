@@ -109,48 +109,48 @@ export interface StyleGroupMeta {
   readonly propertiesOfGroup: string[][];
 }
 
-const STYLE_KEY_TO_CSS_PROPS: Record<string, readonly string[]> = {
+export const STYLE_KEY_TO_CSS_PROPS: Record<string, readonly string[]> = {
   display: ["display"],
   isHidden: ["display"],
-  direction: ["flex-direction"],
+  direction: ["flex-direction", "display"],
   wrap: ["flex-wrap"],
   justifyContent: ["justify-content"],
   alignItems: ["align-items"],
-  alignSelf: ["align-self", "width", "position"],
+  alignSelf: ["align-self", "width", "position", "font-size"],
   alignContent: ["align-content"],
-  rowGap: ["row-gap", "gap"],
-  columnGap: ["column-gap", "gap"],
+  rowGap: ["row-gap", "gap", "font-size"],
+  columnGap: ["column-gap", "gap", "font-size"],
   grow: ["flex-grow", "flex"],
   shrink: ["flex-shrink", "flex"],
-  basis: ["flex-basis", "flex"],
-  width: ["width"],
-  height: ["height"],
-  minWidth: ["min-width"],
-  minHeight: ["min-height"],
-  maxWidth: ["max-width"],
-  maxHeight: ["max-height"],
-  margin: ["margin", "margin-top", "margin-right", "margin-bottom", "margin-left", "margin-inline", "margin-block", "margin-inline-start", "margin-inline-end", "margin-block-start", "margin-block-end"],
-  padding: ["padding", "padding-top", "padding-right", "padding-bottom", "padding-left", "padding-inline", "padding-block", "padding-inline-start", "padding-inline-end", "padding-block-start", "padding-block-end"],
-  borderWidths: ["border", "border-top", "border-right", "border-bottom", "border-left", "border-width", "border-top-width", "border-right-width", "border-bottom-width", "border-left-width", "border-style", "border-top-style", "border-right-style", "border-bottom-style", "border-left-style"],
+  basis: ["flex-basis", "flex", "font-size"],
+  width: ["width", "font-size"],
+  height: ["height", "font-size"],
+  minWidth: ["min-width", "font-size"],
+  minHeight: ["min-height", "font-size"],
+  maxWidth: ["max-width", "font-size"],
+  maxHeight: ["max-height", "font-size"],
+  margin: ["margin", "margin-top", "margin-right", "margin-bottom", "margin-left", "margin-inline", "margin-block", "margin-inline-start", "margin-inline-end", "margin-block-start", "margin-block-end", "font-size"],
+  padding: ["padding", "padding-top", "padding-right", "padding-bottom", "padding-left", "padding-inline", "padding-block", "padding-inline-start", "padding-inline-end", "padding-block-start", "padding-block-end", "font-size"],
+  borderWidths: ["border", "border-top", "border-right", "border-bottom", "border-left", "border-width", "border-top-width", "border-right-width", "border-bottom-width", "border-left-width", "border-style", "border-top-style", "border-right-style", "border-bottom-style", "border-left-style", "font-size"],
   borderColors: ["border", "border-top", "border-right", "border-bottom", "border-left", "border-color", "border-top-color", "border-right-color", "border-bottom-color", "border-left-color", "color"],
   borderStyles: ["border", "border-top", "border-right", "border-bottom", "border-left", "border-style", "border-top-style", "border-right-style", "border-bottom-style", "border-left-style"],
   boxSizing: ["box-sizing"],
   aspectRatio: ["aspect-ratio"],
   position: ["position"],
-  inset: ["inset", "top", "right", "bottom", "left"],
+  inset: ["inset", "top", "right", "bottom", "left", "font-size"],
   zIndex: ["z-index", "position", "transform", "opacity", "filter", "clip-path", "mask-image"],
   overflowHidden: ["overflow", "overflow-x", "overflow-y"],
   layoutDirection: ["direction"],
-  backgroundColor: ["background-color", "background"],
-  backgrounds: ["background-image", "background-position", "background-size", "background-repeat", "background"],
-  radii: ["border-radius", "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius"],
-  shadows: ["box-shadow"],
+  backgroundColor: ["background-color", "background", "color"],
+  backgrounds: ["background-image", "background-position", "background-size", "background-repeat", "background", "color", "font-size"],
+  radii: ["border-radius", "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius", "font-size"],
+  shadows: ["box-shadow", "color", "font-size"],
   opacity: ["opacity"],
-  transform: ["transform"],
-  transformOrigin: ["transform-origin"],
+  transform: ["transform", "font-size"],
+  transformOrigin: ["transform-origin", "font-size"],
   filters: ["filter"],
-  clipPolygon: ["clip-path"],
-  maskImage: ["mask-image"],
+  clipPolygon: ["clip-path", "font-size"],
+  maskImage: ["mask-image", "color"],
   pointerEventsNone: ["pointer-events"],
   visibilityHidden: ["visibility"],
   objectFit: ["object-fit"],
@@ -158,7 +158,7 @@ const STYLE_KEY_TO_CSS_PROPS: Record<string, readonly string[]> = {
   placeholderOpacity: ["opacity"],
 };
 
-const TEXT_KEY_TO_CSS_PROPS: Record<string, readonly string[]> = {
+export const TEXT_KEY_TO_CSS_PROPS: Record<string, readonly string[]> = {
   declared: ["font-size", "font-weight", "font-style", "font-family", "color", "line-height", "letter-spacing", "text-align", "text-decoration", "text-transform", "font-variant-numeric", "word-break", "hyphens", "white-space", "text-overflow", "overflow", "-webkit-line-clamp", "__kiln_max_lines"],
   fontSizeEm: ["font-size"],
   lineHeightFactor: ["line-height", "font-size"],
@@ -183,9 +183,26 @@ const TEXT_KEY_TO_CSS_PROPS: Record<string, readonly string[]> = {
   maxLines: ["-webkit-line-clamp", "__kiln_max_lines"],
   ellipsis: ["text-overflow", "overflow", "white-space"],
   clip: ["text-overflow", "overflow", "white-space"],
-  needsWhitespaceCollapse: ["white-space"],
+  needsWhitespaceCollapse: ["white-space", "text-transform"],
   fontFamilyName: ["font-family"],
 };
+
+/** CSS properties affecting layout (used by `stylesFor(LAYOUT_CSS_PROPS)` in `ui.ts` for container planning & flow summaries). */
+export const LAYOUT_CSS_PROPS: readonly string[] = [
+  "display", "flex-direction", "flex-wrap", "justify-content", "align-items", "align-self", "align-content",
+  "row-gap", "column-gap", "gap", "flex-grow", "flex-shrink", "flex-basis", "flex",
+  "width", "height", "min-width", "min-height", "max-width", "max-height",
+  "margin", "margin-top", "margin-right", "margin-bottom", "margin-left",
+  "padding", "padding-top", "padding-right", "padding-bottom", "padding-left",
+  "border", "border-top", "border-right", "border-bottom", "border-left",
+  "border-width", "border-top-width", "border-right-width", "border-bottom-width", "border-left-width",
+  "border-style", "border-top-style", "border-right-style", "border-bottom-style", "border-left-style",
+  "box-sizing", "aspect-ratio", "position", "inset", "top", "right", "bottom", "left",
+  "overflow", "overflow-x", "overflow-y", "direction", "font-size",
+];
+
+/** Active read sink while `solveGroups` is evaluating `resolve`/`override`/`extend` callbacks. */
+let currentReadSink: Set<number> | null = null;
 
 export class StyleVariants {
   readonly axes: VariantAxis[];
@@ -197,6 +214,8 @@ export class StyleVariants {
   private readonly propToGroups: Map<string, number[]> | undefined;
   private readonly axisToGroup: Map<string, number> | undefined;
   private readonly mediaGroups: number[] | undefined;
+  private readonly alwaysActiveGroups: Set<number>;
+  private readonly getGroupMeta: (() => StyleGroupMeta) | undefined;
   private readonly restrictions: { predicate: (style: ResolvedElementStyle, world: World) => boolean; groups: Set<number> }[];
 
   constructor(
@@ -206,6 +225,8 @@ export class StyleVariants {
     worlds?: World[],
     groupMeta?: StyleGroupMeta,
     restrictions: { predicate: (style: ResolvedElementStyle, world: World) => boolean; groups: Set<number> }[] = [],
+    alwaysActiveGroups: Set<number> = new Set(),
+    getGroupMeta?: () => StyleGroupMeta,
   ) {
     const unique = new Map<string, VariantAxis>();
     for (const axis of axes) if (!unique.has(axis.id)) unique.set(axis.id, axis);
@@ -213,6 +234,8 @@ export class StyleVariants {
     this.where = where;
     this.resolve = resolve;
     this.restrictions = restrictions;
+    this.alwaysActiveGroups = alwaysActiveGroups;
+    this.getGroupMeta = getGroupMeta;
     if (!groupMeta && this.axes.length <= maxVariantAxes) {
       this.groupMeta = undefined;
       this.propToGroups = undefined;
@@ -223,13 +246,18 @@ export class StyleVariants {
     }
     const groups = groupMeta?.groups.filter(g => g.length > 0);
     const propsOfGroup = groupMeta
-      ? groupMeta.groups.map((g, i) => ({ g, p: groupMeta.propertiesOfGroup[i] ?? [] })).filter(x => x.g.length > 0)
+      ? groupMeta.groups.map((g, i) => ({ g, p: groupMeta.propertiesOfGroup[i] ?? [], origIdx: i })).filter(x => x.g.length > 0)
       : undefined;
     if (groups && propsOfGroup && groups.every(g => g.length <= maxVariantAxes)) {
       this.groupMeta = {
         groups: propsOfGroup.map(x => x.g),
         propertiesOfGroup: propsOfGroup.map(x => x.p),
       };
+      const remappedAlways = new Set<number>();
+      propsOfGroup.forEach((x, newIdx) => {
+        if (alwaysActiveGroups.has(x.origIdx) || x.p.length === 0) remappedAlways.add(newIdx);
+      });
+      this.alwaysActiveGroups = remappedAlways;
       const propToGroups = new Map<string, number[]>();
       const axisToGroup = new Map<string, number>();
       const mediaGroups: number[] = [];
@@ -372,7 +400,7 @@ export class StyleVariants {
     groups: Set<number>;
   } {
     const meta = this.groupMeta!;
-    const active = new Set<number>();
+    const active = new Set<number>(this.alwaysActiveGroups);
     for (const r of this.restrictions) for (const g of r.groups) active.add(g);
     for (;;) {
       const activeAxes = [...active].flatMap(gi => meta.groups[gi]).sort((a, b) => axisRank(a) - axisRank(b));
@@ -384,16 +412,22 @@ export class StyleVariants {
       const read = new Set<number>(active);
       const filteredWorlds: World[] = [];
       const values: R[] = [];
-      for (const w of allWorlds) {
-        const trackedStyle = this.trackStyle(this.resolve(w), read);
-        const trackedWorld = this.trackWorld(w, read);
-        let ok = true;
-        for (const r of this.restrictions) {
-          if (!r.predicate(trackedStyle, trackedWorld)) { ok = false; break; }
+      const prevSink = currentReadSink;
+      currentReadSink = read;
+      try {
+        for (const w of allWorlds) {
+          const trackedWorld = this.trackWorld(w, read);
+          const trackedStyle = this.trackStyle(this.resolve(trackedWorld), read);
+          let ok = true;
+          for (const r of this.restrictions) {
+            if (!r.predicate(trackedStyle, trackedWorld)) { ok = false; break; }
+          }
+          if (!ok) continue;
+          filteredWorlds.push(w);
+          values.push(fn(trackedStyle, trackedWorld));
         }
-        if (!ok) continue;
-        filteredWorlds.push(w);
-        values.push(fn(trackedStyle, trackedWorld));
+      } finally {
+        currentReadSink = prevSink;
       }
       let grew = false;
       for (const g of read) {
@@ -401,6 +435,25 @@ export class StyleVariants {
       }
       if (!grew) return { axes: activeAxes, worlds: filteredWorlds, values, groups: active };
     }
+  }
+
+  /** Returns every distinct style across all combinations of groups touching `cssProps` (plus always-active & restricted groups). */
+  stylesFor(cssProps: readonly string[]): ResolvedElementStyle[] {
+    if (!this.groupMeta) return this.all();
+    const active = new Set<number>(this.alwaysActiveGroups);
+    for (const r of this.restrictions) for (const g of r.groups) active.add(g);
+    this.addCssProps(cssProps, active);
+    const activeAxes = [...active].flatMap(gi => this.groupMeta!.groups[gi]).sort((a, b) => axisRank(a) - axisRank(b));
+    if (activeAxes.length > maxVariantAxes) {
+      const props = [...new Set([...active].flatMap(gi => this.groupMeta!.propertiesOfGroup[gi]))].sort();
+      throw new StyleAxisLimitError(this.where, activeAxes.length, props.length ? props : ["style"]);
+    }
+    const unique = new Map<ResolvedElementStyle, true>();
+    for (const w of reachableWorlds(activeAxes)) {
+      const s = this.resolve(w);
+      if (this.restrictions.every(r => r.predicate(s, w))) unique.set(s, true);
+    }
+    return [...unique.keys()];
   }
 
   styleAt(index: number): ResolvedElementStyle {
@@ -447,23 +500,56 @@ export class StyleVariants {
   extend(extra: VariantAxis[], change?: (style: ResolvedElementStyle, world: World) => ResolvedElementStyle, where?: string) {
     const mergedAxes = [...this.axes, ...extra];
     let mergedMeta: StyleGroupMeta | undefined;
+    const mergedAlways = new Set<number>(this.alwaysActiveGroups);
     if (this.groupMeta || mergedAxes.length > maxVariantAxes) {
-      const baseGroups = this.groupMeta?.groups ?? (this.axes.length ? [this.axes] : []);
-      const baseProps = this.groupMeta?.propertiesOfGroup ?? (this.axes.length ? [["style"]] : []);
+      let baseGroups: VariantAxis[][];
+      let baseProps: string[][];
+      if (this.groupMeta) {
+        baseGroups = this.groupMeta.groups;
+        baseProps = this.groupMeta.propertiesOfGroup;
+      } else if (this.getGroupMeta) {
+        const computed = this.getGroupMeta();
+        baseGroups = computed.groups;
+        baseProps = computed.propertiesOfGroup;
+      } else {
+        // Unknown property labels for base axes: mark unconditionally active so styles are never silently lost.
+        baseGroups = this.axes.length ? [this.axes] : [];
+        baseProps = this.axes.length ? [["style"]] : [];
+        if (this.axes.length) mergedAlways.add(0);
+      }
       const seen = new Set(baseGroups.flat().map(a => a.id));
       const added = extra.filter(a => !seen.has(a.id));
-      mergedMeta = {
-        groups: added.length ? [...baseGroups, added] : baseGroups,
-        propertiesOfGroup: added.length ? [...baseProps, ["parent"]] : baseProps,
-      };
+      if (added.length) {
+        mergedAlways.add(baseGroups.length);
+        mergedMeta = {
+          groups: [...baseGroups, added],
+          propertiesOfGroup: [...baseProps, ["parent"]],
+        };
+      } else {
+        mergedMeta = { groups: baseGroups, propertiesOfGroup: baseProps };
+      }
     }
-    return new StyleVariants(mergedAxes,
-      change ? world => change(this.resolve(world), world) : this.resolve, where ?? this.where, undefined, mergedMeta, this.restrictions);
+    const self = this;
+    const nextResolve = change
+      ? (world: World) => {
+          const inner = self.resolve(world);
+          return change(currentReadSink ? self.trackStyle(inner, currentReadSink) : inner, world);
+        }
+      : this.resolve;
+    return new StyleVariants(mergedAxes, nextResolve, where ?? this.where, undefined, mergedMeta, this.restrictions, mergedAlways, this.getGroupMeta);
   }
 
   /** The same variants with every style rewritten. */
   override(change: (style: ResolvedElementStyle) => ResolvedElementStyle): StyleVariants {
-    return new StyleVariants(this.axes, world => change(this.resolve(world)), this.where, this.worlds, this.groupMeta, this.restrictions);
+    const self = this;
+    return new StyleVariants(
+      this.axes,
+      world => {
+        const inner = self.resolve(world);
+        return change(currentReadSink ? self.trackStyle(inner, currentReadSink) : inner);
+      },
+      this.where, this.worlds, this.groupMeta, this.restrictions, this.alwaysActiveGroups, this.getGroupMeta,
+    );
   }
 
   /** Only the worlds where `predicate` holds, so that expressions stay minimal inside that branch. */
@@ -478,10 +564,12 @@ export class StyleVariants {
         solved.worlds.filter((_, i) => solved.values[i]),
         this.groupMeta,
         [...this.restrictions, { predicate, groups: solved.groups }],
+        this.alwaysActiveGroups,
+        this.getGroupMeta,
       );
     }
     const worlds = this.worlds.filter((world, index) => predicate(this.styleAt(index), world));
-    return worlds.length === this.worlds.length ? this : new StyleVariants(this.axes, this.resolve, this.where, worlds, this.groupMeta, this.restrictions);
+    return worlds.length === this.worlds.length ? this : new StyleVariants(this.axes, this.resolve, this.where, worlds, this.groupMeta, this.restrictions, this.alwaysActiveGroups, this.getGroupMeta);
   }
 
   decide(project: (style: ResolvedElementStyle, world: World) => string): Decision {
@@ -748,6 +836,14 @@ export class ElementRules {
   variants(where?: string, options?: { forceDecompose?: boolean }): StyleVariants {
     const decompose = options?.forceDecompose ?? (forceDecomposeAll || this.axes.length > maxVariantAxes);
     const meta = decompose && this.axes.length > 0 ? this.axisGroups() : undefined;
-    return new StyleVariants(this.axes, world => this.at(world).style, where, undefined, meta);
+    return new StyleVariants(this.axes, world => this.at(world).style, where, undefined, meta, [], new Set(), () => this.axisGroups());
+  }
+
+  mediaVariants(where?: string): StyleVariants {
+    const media = this.axes.filter(axis => axis.kind === "media");
+    if (media.length > maxVariantAxes) {
+      throw new StyleAxisLimitError(where ?? "element", media.length, ["media"]);
+    }
+    return new StyleVariants(media, world => this.at(world).style, where);
   }
 }
