@@ -1,4 +1,5 @@
 import { readsTheme, themeRef, THEME_SET } from "./styles/theme-colors.ts";
+import { isKilnConstant } from "./constant.ts";
 import { outputName } from "@plasma-media/kiln-core/ir";
 import { usedFontFaces, type CssIr, type CssModule, type Keyframes, type MediaCondition } from "@plasma-media/kiln-core/style";
 import { emitKotlinModule, kotlinFileNameForModule, kotlinPackageForModule, ktIdent, ktUserIdent, type KotlinFragments } from "./logic.ts";
@@ -1279,7 +1280,8 @@ export function emitComposeUi(
     const hoistedExprToName = new Map<string, string>();
     const hoistedDecls: string[] = [];
     const hoist = (prefix: string, expr: string): string => {
-      if (readsTheme(expr)) return expr;
+      // Every file constant passes here. What is not built of constants stays where it was written.
+      if (!isKilnConstant(expr)) return expr;
       const key = `${prefix}::${expr}`;
       const existing = hoistedExprToName.get(key);
       if (existing) return existing;
@@ -1554,6 +1556,7 @@ export function emitComposeUi(
       }
       if (!args.length) return null;
       const expr = `KilnFlexItem(${args.join(", ")})`;
+      // Narrower than the rule of `hoist`: an item kept here lets the whole modifier be the constant.
       const constant = args.every(arg => /^\w+ = (-?[\d.]+(E-?\d+)?|null|true|LayoutAlignment\.\w+)$/.test(arg));
       return constant ? hoist("item", expr) : expr;
     }
@@ -3643,7 +3646,7 @@ export function emitComposeUi(
             const style = variants.expr(s => {
               const expr = ktKilnFlexStyleExpr(s, plan.reportsBaseline);
               // Constants are hoisted; a style reading animated state stays inline.
-              return s.dyn?.["row-gap"] || s.dyn?.["column-gap"] ? expr : hoist("flexStyle", expr);
+              return hoist("flexStyle", expr);
             });
             line(fIndent, `KilnFlex(modifier = ${fMod}, style = ${style}) {`, node.span);
             const ctx = childCtx("flex", false);
@@ -3901,7 +3904,7 @@ export function emitComposeUi(
           return resolved === null ? ktLenDp({ ...length, percent: null }) : `((${resolved}) ?: 0.0).dp`;
         };
         const value = `PaddingValues(start = ${side(3)}, top = ${side(0)}, end = ${side(1)}, bottom = ${side(2)})`;
-        return value.includes("__kiln_") ? value : hoist("pad", value);
+        return hoist("pad", value);
       };
       const optional = (name: string, value: (s: ResolvedElementStyle, world: World) => string | null, fallback: string) =>
         variants.every((s, world) => value(s, world) === null)
