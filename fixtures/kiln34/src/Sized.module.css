@@ -1,0 +1,8 @@
+.screen { display: flex; flex-direction: column; align-items: flex-start; }
+.line { display: flex; flex-direction: row; align-items: flex-start; width: 600px; }
+.block { display: block; width: 200px; }
+.fill { display: block; background-color: #00ff00; }
+.pic { display: block; }
+.flat { display: block; padding: 0; border-width: 0; }
+.list { display: block; width: 600px; height: 30px; }
+.tag { display: block; width: 60px; height: 16px; font-size: 12px; line-height: 16px; }
