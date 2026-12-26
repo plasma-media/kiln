@@ -28,6 +28,11 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.LayoutModifier
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
@@ -362,6 +367,19 @@ fun Modifier.kilnScroll(horizontal: Boolean): Modifier {
     val placed = this.onPlaced { scroller.viewport = it }
     return (if (horizontal) placed.horizontalScroll(state) else placed.verticalScroll(state))
         .kilnInstantReveal(scroller)
+}
+
+/**
+ * The absolute layer of a `Scroll`: as large as the viewport, whose size reaches it as the minimum
+ * the content of the scroll has to fill.
+ */
+fun Modifier.kilnScrollport(): Modifier = this.then(KilnScrollportElement)
+
+private object KilnScrollportElement : LayoutModifier {
+    override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
+        val placeable = measurable.measure(Constraints.fixed(constraints.minWidth, constraints.minHeight))
+        return layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }
 }
 
 /** Wraps the generated `Scroll`, whose scroll state lives inside its modifier. */

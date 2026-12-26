@@ -1,0 +1,11 @@
+.screen { display: flex; flex-direction: column; width: 100%; height: 100%; background-color: #000000; }
+.list { display: flex; width: 600px; height: 60px; flex-shrink: 0; margin-bottom: 10px; background-color: #333333; }
+.inner { display: block; width: 30px; height: 30px; flex-shrink: 0; background-color: #00ff00; }
+.full { display: flex; flex-direction: column; align-items: center; justify-content: center; flex-shrink: 0; width: 100%; background-color: #0000ff; }
+.half { display: flex; flex-direction: column; align-items: center; justify-content: center; flex-shrink: 0; width: 50%; background-color: #ff0000; }
+.auto { display: flex; flex-direction: column; align-items: center; justify-content: center; flex-shrink: 0;  background-color: #0000ff; }
+.fixed { display: flex; flex-direction: column; align-items: center; justify-content: center; flex-shrink: 0; width: 112px; background-color: #ff0000; }
+.wide { display: flex; flex-direction: column; align-items: center; justify-content: center; flex-shrink: 0; width: 200px; background-color: #0000ff; }
+.margin { display: flex; flex-direction: column; align-items: center; justify-content: center; flex-shrink: 0; margin: 0 10px 0 20px; background-color: #ff0000; }
+.padded { display: flex; flex-direction: column; align-items: center; justify-content: center; flex-shrink: 0; padding: 0 10px; background-color: #0000ff; }
+.grown { display: flex; flex-direction: column; align-items: center; justify-content: center; flex-shrink: 0; width: 100%; padding: 0 20px; background-color: #ff0000; }

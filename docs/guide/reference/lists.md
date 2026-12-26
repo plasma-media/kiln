@@ -28,6 +28,7 @@
 ## How it works
 
 - **Android:** `LazyRow`/`LazyColumn`; the focused item is pinned.
+- With `itemSize` the box of each item along the list is exactly that long on both targets: percentages of the item's root count from it, and a longer root overflows it. Without it an item is as long as its root.
 - **Web:** virtual window with spacers; measured sizes are cached per key.
 - Position: after data changes the first visible key stays in place; after Back the saved focus key is restored.
 - Empty list or duplicate key shows `fallback` (duplicates log `K201`).
@@ -38,7 +39,7 @@
 - A list without a size across the scrolling axis takes it from its items, as in the browser.
 - `keyed` returns a stable id, never the index.
 - `children` receives functions: `item().title`, `index()`.
-- Space between items: `column-gap`/`row-gap` on the list class. Padding of the list is content padding.
+- Space between items: `column-gap`/`row-gap` on the list class. Padding of the list is content padding: items move through it and are clipped at the inner edge of the border, as in any [scrolling element](layout.md#scrolling).
 - Fixed-size cards: set `itemSize`.
 - Keep items small: they are composed while scrolling. Images need a CSS size.
 - Set `prefetch` above `overscan` to load the next page earlier.
