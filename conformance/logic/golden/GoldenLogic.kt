@@ -6,33 +6,33 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 
-sealed interface Shape {
+sealed interface T_Shape {
     val kind: String
 }
 
-data class Shape_circle(
+data class T_Shape_circle(
     override val kind: String = "circle",
     val r: Double
-) : Shape
+) : T_Shape
 
-data class Shape_rect(
+data class T_Shape_rect(
     val h: Double,
     override val kind: String = "rect",
     val w: Double
-) : Shape
+) : T_Shape
 
-data class PageMeta(
+data class T_PageMeta(
     val page: Int,
     val title: String
 )
 
-fun area(s: Shape): Double {
+fun area(s: T_Shape): Double {
     when (s) {
-        is Shape_circle -> {
-            return ((3.14 * (s as Shape_circle).r) * (s as Shape_circle).r)
+        is T_Shape_circle -> {
+            return ((3.14 * (s as T_Shape_circle).r) * (s as T_Shape_circle).r)
         }
-        is Shape_rect -> {
-            return ((s as Shape_rect).w * (s as Shape_rect).h)
+        is T_Shape_rect -> {
+            return ((s as T_Shape_rect).w * (s as T_Shape_rect).h)
         }
     }
 }
@@ -47,9 +47,9 @@ fun pageDelta(a: Int, b: Int): Double {
 }
 
 fun parseTitle(raw: String): String {
-    val res: KilnJsonResult<PageMeta> = kilnJsonDecode(raw) { __jv -> run { val __jo_1 = kilnJsonExpectObject(__jv, "$"); PageMeta(page = kilnJsonExpectInt(kilnJsonExpectField(__jo_1, "page", ("$" + ".page")), ("$" + ".page")), title = kilnJsonExpectString(kilnJsonExpectField(__jo_1, "title", ("$" + ".title")), ("$" + ".title"))) } }
+    val res: KilnJsonResult<T_PageMeta> = kilnJsonDecode(raw) { __jv -> run { val __jo_1 = kilnJsonExpectObject(__jv, "$"); T_PageMeta(page = kilnJsonExpectInt(kilnJsonExpectField(__jo_1, "page", ("$" + ".page")), ("$" + ".page")), title = kilnJsonExpectString(kilnJsonExpectField(__jo_1, "title", ("$" + ".title")), ("$" + ".title"))) } }
     if (res.ok) {
-        val __kiln_destr_1: PageMeta = (res as KilnJsonOk<PageMeta>).value
+        val __kiln_destr_1: T_PageMeta = (res as KilnJsonOk<T_PageMeta>).value
         val title: String = __kiln_destr_1.title
         return title
     }

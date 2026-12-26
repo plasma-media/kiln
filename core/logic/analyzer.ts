@@ -1501,12 +1501,58 @@ function analyzeSingleModule(
     return decl.getSourceFile().fileName === absoluteFile;
   }
 
-  /** Где объявлен тип другого файла проекта: цель импортирует его явно. */
-  const typeOrigins = new Map<string, string>();
-  function noteOrigin(name: string, tsType: TsType): void {
-    const declared = (tsType.getAliasSymbol() ?? tsType.getSymbol())?.declarations[0]?.resolve()?.getSourceFile().fileName;
-    if (!declared || declared === absoluteFile || /\.d(?:\.[\w-]+)?\.[cm]?ts$/.test(declared) || declared.includes("/node_modules/")) return;
-    typeOrigins.set(name, fileNameForPath(declared));
+  /** A file of the program, not a declaration file of Kiln or of a library. */
+  function isProgramFile(path: string): boolean {
+    return !/\.d(?:\.[\w-]+)?\.[cm]?ts$/.test(path) && !path.includes("/node_modules/");
+  }
+
+  function declaringFile(tsType: TsType): string | undefined {
+    return (tsType.getAliasSymbol() ?? tsType.getSymbol())?.declarations[0]?.resolve()?.getSourceFile().fileName;
+  }
+
+  /** Whether the type is one of Kiln or of a library: where it is declared decides, not how it is spelled. */
+  function declaredByLibrary(tsType: TsType): boolean {
+    const declared = declaringFile(tsType);
+    return declared !== undefined && !isProgramFile(declared);
+  }
+
+  let clashingNames: Set<string> | undefined;
+  /** Type names which more than one file of the program declares. */
+  function isClashingName(name: string): boolean {
+    if (!clashingNames) {
+      const files = new Map<string, number>();
+      clashingNames = new Set();
+      for (const path of program.getSourceFileNames()) {
+        if (!isProgramFile(path)) continue;
+        const own = new Set<string>();
+        for (const stmt of program.getSourceFile(path)?.statements ?? []) {
+          if (ast.isTypeAliasDeclaration(stmt) || ast.isInterfaceDeclaration(stmt)) own.add(stmt.name.text);
+        }
+        for (const item of own) {
+          files.set(item, (files.get(item) ?? 0) + 1);
+          if (files.get(item)! > 1) clashingNames.add(item);
+        }
+      }
+    }
+    return clashingNames.has(name);
+  }
+
+  /**
+   * The id of a named record or union. It is the name, unless two types of the program share the name,
+   * or the name could be taken for an id of Kiln's own types: then the declaring file is added.
+   */
+  function typeId(name: string, tsType: TsType): string {
+    const declared = declaringFile(tsType);
+    if (!declared || !isProgramFile(declared) || !(name.startsWith("Kiln") || isClashingName(name))) return name;
+    return `${name}~${fileNameForPath(declared)}`;
+  }
+
+  /** Где объявлен тип другого файла проекта: цель называет его вместе с пакетом. */
+  const typeOrigins = new Map<string, { name: string; file: string }>();
+  function noteOrigin(id: string, name: string, tsType: TsType): void {
+    const declared = declaringFile(tsType);
+    if (!declared || declared === absoluteFile || !isProgramFile(declared)) return;
+    typeOrigins.set(id, { name, file: fileNameForPath(declared) });
   }
 
   /** Ожидаемый тип выражения; в async-функции это `T | PromiseLike<T>`, а значение — `T`. */
@@ -1546,7 +1592,7 @@ function analyzeSingleModule(
 
     const symName = overrideName ?? getSymbolName(tsType) ;
     if (symName) {
-      const id = extra?.unionId ? `${extra.unionId}__${String(extra.discriminantValue)}` : symName;
+      const id = extra?.unionId ? `${extra.unionId}__${String(extra.discriminantValue)}` : typeId(symName, tsType);
       const existing = recordById.get(id);
       if (existing) return existing;
       const isExternal = extra?.external ?? (!extra?.unionId && !isDeclaredInCurrentFile(tsType));
@@ -1562,7 +1608,7 @@ function analyzeSingleModule(
       };
       recordById.set(id, decl);
       if (!isExternal) records.push(decl);
-      else if (!extra?.unionId) noteOrigin(decl.name, tsType);
+      else if (!extra?.unionId) noteOrigin(id, decl.name, tsType);
       return decl;
     }
 
@@ -1647,7 +1693,7 @@ function analyzeSingleModule(
     }
     const overridden = fragments?.overrideType?.(tsType, checker, inner => resolveType(inner, node, visiting));
     if (overridden) return overridden;
-    if (tsType.getAliasSymbol()?.name === "KilnQueryKeyPart" && !isDeclaredInCurrentFile(tsType)) {
+    if (tsType.getAliasSymbol()?.name === "KilnQueryKeyPart" && declaredByLibrary(tsType)) {
       return { kind: "queryKeyPart" };
     }
     if (tsType.isErrorType()) return { kind: "unknown" };
@@ -1685,7 +1731,7 @@ function analyzeSingleModule(
     if (visiting.has(tsType.id) || visiting.size > 32) {
       const symName = getSymbolName(tsType) ?? "Recursive";
       const args = genericOf(tsType)?.args().map(a => resolveType(a, node, visiting));
-      return { kind: "record", id: symName, name: symName, typeArgs: args ?? [], fields: [] };
+      return { kind: "record", id: typeId(symName, tsType), name: symName, typeArgs: args ?? [], fields: [] };
     }
     visiting.add(tsType.id);
     try {
@@ -1731,14 +1777,14 @@ function analyzeSingleModule(
         if (name === "AbortSignal") return { kind: "abortSignal" };
         if (name === "AbortController") return { kind: "abortController" };
         if (name === "Error" && (!sym || isDefaultLibSymbol(sym))) return { kind: "error" };
-        if (name === "QueryClient" && !isDeclaredInCurrentFile(tsType)) {
+        if (name === "QueryClient" && declaredByLibrary(tsType)) {
           return { kind: "record", id: "KilnQueryClient", name: "KilnQueryClient", typeArgs: [], fields: [] };
         }
-        if (name && KILN_QUERY_RECORDS.has(name) && !isDeclaredInCurrentFile(tsType)) {
+        if (name && KILN_QUERY_RECORDS.has(name) && declaredByLibrary(tsType)) {
           const args = tsType.isTypeReference() ? checker.getTypeArguments(tsType as TypeReference) : [];
           return { kind: "record", id: name, name, typeArgs: args.map(a => resolveType(a, node, visiting)), fields: [] };
         }
-        if ((name === "KilnFetchResponse" || name === "KilnFetchHeaders") && !isDeclaredInCurrentFile(tsType)) {
+        if ((name === "KilnFetchResponse" || name === "KilnFetchHeaders") && declaredByLibrary(tsType)) {
           return { kind: "record", id: name, name, typeArgs: [], fields: [] };
         }
         if ((name === "Response" || name === "Headers") && sym && isGlobalSymbol(sym, name)) {
@@ -1889,7 +1935,7 @@ function analyzeSingleModule(
     if (nonNull.length === 0) return { kind: "null" };
 
     // Built-in PromiseSettledResult<T> from Promise.allSettled (reason is typed `any` in TS lib)
-    if (getSymbolName(unionTs) === "PromiseSettledResult") {
+    if (getSymbolName(unionTs) === "PromiseSettledResult" && declaredByLibrary(unionTs)) {
       const aliasArgs = unionTs.getAliasTypeArguments();
       const valType = aliasArgs[0] ? resolveType(aliasArgs[0], node, visiting) : { kind: "unknown" as const };
       const settledId = "KilnSettledResult";
@@ -1942,7 +1988,7 @@ function analyzeSingleModule(
     }
 
     // Built-in JsonResult<T> from jsonDecode<T>
-    if (getSymbolName(unionTs) === "JsonResult") {
+    if (getSymbolName(unionTs) === "JsonResult" && declaredByLibrary(unionTs)) {
       const aliasArgs = unionTs.getAliasTypeArguments();
       const valType = aliasArgs[0] ? resolveType(aliasArgs[0], node, visiting) : { kind: "unknown" as const };
       const jsonResId = "KilnJsonResult";
@@ -2063,7 +2109,7 @@ function analyzeSingleModule(
           if (!unionByComposition.has(composition) && !genericMatch) {
             unionByComposition.set(composition, { name: unionName, tsType: originTs });
           }
-          const unionId = unionName;
+          const unionId = typeId(unionName, originTs);
           const isExternalUnion = !isDeclaredInCurrentFile(originTs);
           let decl = unionById.get(unionId);
           if (!decl) {
@@ -2092,7 +2138,10 @@ function analyzeSingleModule(
             };
             unionById.set(unionId, decl);
             if (!isExternalUnion) unions.push(decl);
-            else for (const name of [unionName, ...variants.map(v => v.recordName)]) noteOrigin(name, originTs);
+            else {
+              noteOrigin(unionId, unionName, originTs);
+              for (const v of variants) noteOrigin(v.recordId, v.recordName, originTs);
+            }
           }
           const rawAliasArgs = genericMatch ? genericMatch.typeArgs : originTs.getAliasTypeArguments();
           const aliasArgs = rawAliasArgs.map(a => resolveType(a, node, visiting));
@@ -5778,7 +5827,7 @@ function analyzeSingleModule(
     const ownUnions = new Set(unions.map(u => u.id));
     const foreignUnions = [...unionById.values()].filter(u => !ownUnions.has(u.id));
     const foreignIds = new Set(foreignUnions.flatMap(u => u.variants.map(v => v.recordId)));
-    const types = [...typeOrigins].map(([name, origin]) => ({ name, file: origin }));
+    const types = [...typeOrigins].map(([id, origin]) => ({ id, ...origin }));
     const foreign = { records: [...recordById.values()].filter(r => foreignIds.has(r.id) || r.shape), unions: foreignUnions, types };
     for (const [ident, tsId] of pendingIdents) {
       const id = tsSymbolToLogicSymbol.get(tsId);

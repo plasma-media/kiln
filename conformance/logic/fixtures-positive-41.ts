@@ -170,4 +170,69 @@ export function run(): string {
 }`,
     expected: "1|ok:109:17:hi11",
   },
+  {
+    // Program types named like Kotlin, Compose and Kiln types, two of one name from two modules,
+    // imported under two paths and re-exported.
+    id: "41_type_names",
+    source: `
+import type { Color, Modifier, Box, Dp, Pair, Alignment, KilnContext, KilnQueryOptions, List, Unit, Shape } from "./41_names_a";
+import type { Color as Color2 } from "./41_names_a";
+import type { Color as OtherColor, Box as OtherBox, KilnContext as OtherContext } from "./41_names_b";
+import type { Paint, Box as ReBox } from "./41_names_re";
+import { paint, other, area } from "./41_names_a";
+import { tint } from "./41_names_b";
+
+function box(b: Box): string { switch (b.kind) { case "full": return String(b.v); case "none": return "-"; } }
+function otherBox(b: OtherBox): string { return b.kind === "full" ? b.s : "-"; }
+
+export function run(): string {
+  const color: Color = paint(2);
+  const again: Color2 = color;
+  const via: Paint = again;
+  const second: OtherColor = tint("red");
+  const mod: Modifier = { alpha: 1 };
+  const full: ReBox = { kind: "full", v: 3 };
+  const none: Box = other();
+  const theirs: OtherBox = { kind: "full", s: "t" };
+  const dp: Dp<number> = { value: 4 };
+  const pair: Pair = { first: "p" };
+  const align: Alignment = { kind: "left" };
+  const context: KilnContext = { name: "n" };
+  const theirContext: OtherContext = { n: 5 };
+  const options: KilnQueryOptions = { v: "q" };
+  const list: List<Color> = { items: [color, via] };
+  const unit: Unit = { u: 6 };
+  const shape: Shape = { kind: "circle", r: 7 };
+  const first = \`\${color.size}|\${via.size}|\${second.name}|\${mod.alpha}|\${box(full)}|\${box(none)}|\${otherBox(theirs)}|\${dp.value}\`;
+  return first + \`|\${pair.first}|\${align.kind}|\${context.name}|\${theirContext.n}|\${options.v}|\${list.items.length}|\${unit.u}|\${area(shape)}\`;
+}`,
+    expected: "2|2|red|1|3|-|t|4|p|left|n|5|q|2|6|7",
+    extraFiles: {
+      "41_names_a.ts": `
+export interface Color { size: number }
+export interface Modifier { alpha: number }
+export type Box = { kind: "full"; v: number } | { kind: "none" };
+export interface Dp<T> { value: T }
+export type Pair = { first: string };
+export type Alignment = { kind: "left" } | { kind: "right" };
+export interface KilnContext { name: string }
+export interface KilnQueryOptions { v: string }
+export interface List<T> { items: T[] }
+export interface Unit { u: number }
+export type Shape = { kind: "circle"; r: number } | { kind: "rect" };
+export function paint(n: number): Color { return { size: n }; }
+export function other(): Box { return { kind: "none" }; }
+export function area(s: Shape): number { return s.kind === "circle" ? s.r : 0; }
+`,
+      "41_names_b.ts": `
+export interface Color { name: string }
+export type Box = { kind: "full"; s: string } | { kind: "none" };
+export interface KilnContext { n: number }
+export function tint(name: string): Color { return { name }; }
+`,
+      "41_names_re.ts": `
+export type { Color as Paint, Box } from "./41_names_a";
+`,
+    },
+  },
 ];
