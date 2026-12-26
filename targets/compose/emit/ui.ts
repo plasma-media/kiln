@@ -1226,7 +1226,10 @@ function defaultRootContext(): ParentLayoutContext {
  */
 export interface RootPlacement {
   id: number;
-  /** Variants of the parent; the class and state ones come to the function as bits of `__kilnCtx`. */
+  /**
+   * Variants of the parent; the class and state ones come to the function as bits of `__kilnCtx` and are named
+   * by their place there: the name a condition had at the call would differ with each level of components.
+   */
   axes: { id: string; kind: VariantAxis["kind"]; media?: VariantAxis["media"]; state?: VariantAxis["state"] }[];
   /** `ParentLayoutContext` by the bits of `axes`; a basis known only to Kotlin is `$n`, the n-th input. */
   rows: string[];
@@ -1239,12 +1242,34 @@ export const placementCount = (placements: RootPlacements) =>
   [...placements.values()].reduce((sum, found) => sum + found.size, 0);
 
 const maxPlacements = 64;
+const maxPlacementAxes = 8;
+
+/** A call of a transparent component which no set of functions can serve: a diagnostic at the call. */
+export class ComponentRootError extends Error {
+  readonly code: "KCSS0027" | "KCSS0033";
+  readonly args: Record<string, string>;
+  readonly span: UiNode["span"];
+  constructor(code: "KCSS0027" | "KCSS0033", args: Record<string, string>, span: UiNode["span"]) {
+    super(`${code} at ${span.file}:${span.start}: ${Object.values(args).join(", ")}`);
+    this.name = "ComponentRootError";
+    this.code = code;
+    this.args = args;
+    this.span = span;
+  }
+}
+
+/** Whether some component of the project needs more functions than the ones written. */
+export const hasTransparentComponents = (modules: UiModule[], css: CssIr | undefined) =>
+  [...buildComponentMetaMap(modules, css).values()].some(meta => !meta.isSinglePrimitiveRoot && meta.variants.length > 0);
 const literal = /^-?[\d.]+(E-?\d+)?$/;
 
 /** What the call of a transparent component tells it, or `null` when `ctx` is the context of a plain call. */
-function describePlacement(ctx: Ctx): { placement: Omit<RootPlacement, "id">; inputs: string[]; bits: string | null } | null {
+function describePlacement(ctx: Ctx, name: string, span: UiNode["span"]): { placement: Omit<RootPlacement, "id">; inputs: string[]; bits: string | null } | null {
   const axes = ctx.dyn?.axes ?? [];
-  if (axes.length > 8) throw new StyleAxisLimitError("component-root", axes.length, ["component-root-states"]);
+  if (axes.length > maxPlacementAxes) {
+    throw new ComponentRootError("KCSS0033",
+      { count: String(axes.length), limit: String(maxPlacementAxes), properties: `the parent of <${name}>` }, span);
+  }
   const inputs: string[] = [];
   const place = (expr: string | null) => {
     if (expr === null || literal.test(expr)) return expr;
@@ -1258,8 +1283,10 @@ function describePlacement(ctx: Ctx): { placement: Omit<RootPlacement, "id">; in
   });
   if (!axes.length && rows[0] === JSON.stringify(defaultRootContext())) return null;
   const states = axes.filter(axis => axis.kind !== "media");
+  const named = axes.map(({ id, kind, media, state }) =>
+    ({ id: kind === "media" ? id : `parent:${states.findIndex(axis => axis.id === id)}`, kind, media, state }));
   return {
-    placement: { axes: axes.map(({ id, kind, media, state }) => ({ id, kind, media, state })), rows, inputs: inputs.length },
+    placement: { axes: named, rows, inputs: inputs.length },
     inputs,
     bits: states.length ? states.map((axis, i) => `(if (${axis.kt}) ${1 << i} else 0)`).join(" or ") : null,
   };
@@ -1270,7 +1297,7 @@ function placedContext(placement: RootPlacement, mediaKt: Map<string, string>): 
   let state = 0;
   const axes: VariantAxis[] = placement.axes.map(axis => axis.kind === "media"
     ? { ...axis, kt: mediaKt.get(axis.id)! }
-    : { ...axis, id: `parent:${axis.id}`, kt: `((__kilnCtx and ${1 << state++}) != 0)` });
+    : { ...axis, kt: `((__kilnCtx and ${1 << state++}) != 0)` });
   const parsed = placement.rows.map(row => {
     const found = JSON.parse(row) as ParentLayoutContext;
     const named = (expr: string | null) => expr?.startsWith("$") ? `__kilnIn${expr.slice(1)}` : expr;
@@ -2252,7 +2279,8 @@ export function emitComposeUi(
           fills ? ["modifier = Modifier.fillMaxWidth()"] : [], "Page_");
       }
       if (!meta?.rules) {
-        const described = meta && !meta.isSinglePrimitiveRoot && meta.variants.length ? describePlacement(parentCtx) : null;
+        const described = meta && !meta.isSinglePrimitiveRoot && meta.variants.length ? 
+          describePlacement(parentCtx, node.name, node.span) : null;
         if (!described) return invoke(indent, [], "Ui_", parentCtx);
         const key = `${node.componentFile}::${node.name}`;
         let found = placements.get(key);
@@ -2260,7 +2288,10 @@ export function emitComposeUi(
         const signature = JSON.stringify(described.placement);
         let placement = found.get(signature);
         if (!placement) {
-          if (found.size >= maxPlacements) throw new Error(`${node.name}: more than ${maxPlacements} kinds of parent`);
+          if (found.size >= maxPlacements) {
+            throw new ComponentRootError("KCSS0027", { reason: `<${node.name}> is called under more than ${maxPlacements} ` +
+              "kinds of parent: each level of a recursion gives it another one. Put its roots in one element" }, node.span);
+          }
           found.set(signature, placement = { ...described.placement, id: found.size + 1 });
         }
         return invoke(indent, [

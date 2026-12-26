@@ -5,7 +5,7 @@ import { checkScrollSnap } from "./emit/snap-check.ts";
 import { parseColor } from "./emit/styles/styles.ts";
 import { withComposeThemes } from "./emit/styles/theme-colors.ts";
 import { maxVariantAxes, StyleAxisLimitError, withMaxLines } from "./emit/styles/variants.ts";
-import { emitComposeUi, mixedRootCalls, moduleStyles, placementCount, rulesOf, whereOf, type RootPlacements } from "./emit/ui.ts";
+import { ComponentRootError, emitComposeUi, hasTransparentComponents, mixedRootCalls, moduleStyles, placementCount, rulesOf, whereOf, type RootPlacements } from "./emit/ui.ts";
 import { declareForward } from "@plasma-media/kiln-core/logic";
 
 /**
@@ -93,8 +93,9 @@ export function checkCompose(input: TargetInput, refused = false): Diagnostic[] 
       viewsToDryRun.push({ view, spansByWhere });
     }
   }
-  // The trial emit only looks for tables over the limit. A project which something else refuses is not emitted.
-  if (viewsToDryRun.length && !refused && !diagnostics.some(diagnostic => diagnostic.level === "error")) {
+  // The trial emit only looks for tables over the limit, in styles or in the calls of components without a root
+  // element of their own. A project which something else refuses is not emitted.
+  if ((viewsToDryRun.length || hasTransparentComponents(input.views, cssWithLines)) && !refused && !diagnostics.some(diagnostic => diagnostic.level === "error")) {
     const views = input.views.map(v => declareForward(v, v.logic));
     const logicModules = input.logic?.modules ?? [];
     withComposeThemes(input, color => parseColor(color)?.alpha ?? 1, ({ themePackage }) => {
@@ -109,6 +110,13 @@ export function checkCompose(input: TargetInput, refused = false): Diagnostic[] 
           try {
             emitComposeUi(view, views, input.css, logicModules, new Map(), input.contractsPackage, themePackage, placements);
           } catch (err) {
+            if (err instanceof ComponentRootError) {
+              const at = `${err.span.file}:${err.span.start}`;
+              const owner = views.find(item => item.file === err.span.file) ?? view;
+              if (!reported.has(at)) diagnostics.push(cssDiagnostic(err.code, err.args, owner.file, owner.source, err.span));
+              reported.add(at);
+              continue;
+            }
             // Anything else is for the build itself to meet: a trial emit reports and throws nothing of its own.
             if (!(err instanceof StyleAxisLimitError) || reported.has(err.where)) continue;
             reported.add(err.where);

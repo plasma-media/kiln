@@ -151,7 +151,8 @@ const cssOfParent = ({ kind, size, align }, name) => {
 
 /**
  * Branches which switch while the screen lives, under a parent which changes its `align-items` with a class
- * and one which changes its direction with `@media`. The button must keep the focus and its count.
+ * and one which changes its direction with `@media`. The button must keep the focus and its count. A component
+ * which calls itself stands in a parent whose direction and alignment change with a class.
  */
 function writeSwitching(source) {
   writeFileSync(join(source, "switching.module.css"), `.screen { display: flex; flex-direction: column; align-items: flex-start; width: 960px; height: 720px; }
@@ -163,6 +164,9 @@ function writeSwitching(source) {
 .a { width: 40px; height: 20px; }
 .b { width: 80px; height: 30px; }
 .half { width: 50%; height: 50%; }
+.trail { display: flex; flex-direction: row; align-items: flex-start; width: 200px; height: 60px; }
+.down { flex-direction: column; align-items: flex-end; }
+.step { width: 20%; height: 10px; }
 `);
   writeFileSync(join(source, "Switching.tsx"), `import { Show, createSignal } from "@plasma-media/kiln";
 import s from "./switching.module.css";
@@ -177,6 +181,9 @@ function Swap(props: { a: string; b: string; on: boolean }) {
 function Half() {
   return <><div id="half" class={s.half} /></>;
 }
+function Trail(props: { left: number }) {
+  return <Show when={props.left > 0}><div id={\`t\${props.left}\`} class={s.step} /><Trail left={props.left - 1} /></Show>;
+}
 export function Switching() {
   const [on, setOn] = createSignal(true);
   return <div class={s.screen}>
@@ -187,6 +194,9 @@ export function Switching() {
     <div class={s.responsive}>
       <Half />
       <Swap a="c" b="d" on={on()} />
+    </div>
+    <div class={[s.trail, { [s.down]: !on() }]}>
+      <Trail left={3} />
     </div>
   </div>;
 }
