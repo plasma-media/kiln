@@ -1,3 +1,4 @@
+import { composableReads } from "./composable-reads.ts";
 import { readsTheme, themeRef, THEME_SET } from "./styles/theme-colors.ts";
 import { isKilnConstant } from "./constant.ts";
 import { outputName } from "@plasma-media/kiln-core/ir";
@@ -1298,7 +1299,12 @@ export function emitComposeUi(
     }
 
     // Direct streaming emitter to `writer` (preserves 100% exact source maps for logic statements & spans!)
-    const line = (indent: string, code: string, span?: UiNode["span"]) => writer.line(indent + code, span);
+    const reads = composableReads(next);
+    const line = (indent: string, code: string, span?: UiNode["span"]) => {
+      const read = reads(indent.length, code);
+      for (const declaration of read.declarations) writer.line(indent + declaration);
+      writer.line(indent + read.code, span);
+    };
 
     function runSetup(statements: UiComponent["setup"], indent: string) {
       const needsOwner = hasOnCleanup(statements);
