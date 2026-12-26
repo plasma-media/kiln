@@ -63,6 +63,8 @@ export interface ParentLayoutContext {
   mainFits?: boolean;
   /** The root of a list item: the direction of its list. */
   listItem?: "h" | "v";
+  /** A child of a `Scroll`: the direction of the scrolling. */
+  scrollsAlong?: "h" | "v";
 }
 
 export interface FlowChildSummary {

@@ -10,6 +10,7 @@ import { showExitDurationMs, type UiComponent, type UiModule, type UiNode, type 
 import {
   analyzeElementStyles,
   isAllZeroEdges,
+  ktShadowShape,
   ktDouble,
   ktDp,
     ktFloat,
@@ -1142,6 +1143,13 @@ function defaultRootContext(): ParentLayoutContext {
 }
 
 /** What the box of a list item along the list is to the root of the item. */
+/** The radii of the inner edge of the border, which a scroll container clips to. */
+function innerRadii(s: ResolvedElementStyle): ResolvedElementStyle["radii"] {
+  // Corners go from the top left one clockwise; borders from the top one.
+  return s.radii.map((radius, i) => radius.percent !== null || radius.dyn ? radius
+    : { ...radius, dp: Math.max(0, radius.dp - Math.max(s.borderWidths[i], s.borderWidths[(i + 3) % 4])) }) as ResolvedElementStyle["radii"];
+}
+
 function listItemExtent(node: Extract<UiNode, { kind: "tag" }>, horizontal: boolean,
   itemSize: string | null): Partial<ParentLayoutContext> {
   const listItem = horizontal ? "h" as const : "v" as const;
@@ -1507,21 +1515,23 @@ export function emitComposeUi(
       mod += (overlapH?.chain ?? "") + (overlapV?.chain ?? "");
       // The root of a list item with a size of its own may be longer than the box the list gives it:
       // across the list always, along it with `itemSize`. It overflows, as in the browser.
-      const along = parentCtx.listItem;
+      // The same across a `Scroll`: the other axis does not scroll, so a longer child is clipped there.
+      const along = parentCtx.listItem ?? parentCtx.scrollsAlong;
       if (along && !kiln && s.position !== "absolute") {
         // A size which is known to fit needs nothing.
         const longer = (length: ParsedLength | null, room: number | null) =>
           length !== null && length.percent == null && (room === null || length.dp > room);
-        if (longer(s.width, parentCtx.staticW)) {
+        const item = parentCtx.listItem !== undefined;
+        if (longer(s.width, parentCtx.staticW) && (along === "v" || item)) {
           mod += ".wrapContentWidth(Alignment.Start, unbounded = true)";
         }
-        if (longer(s.height, parentCtx.staticH)) {
+        if (longer(s.height, parentCtx.staticH) && (along === "h" || item)) {
           mod += ".wrapContentHeight(Alignment.Top, unbounded = true)";
         }
         // Across the list the DOM wrapper is stretched, so a percentage of it is definite. Only the
         // layout knows that size.
         const cross = along === "h" ? s.height : s.width;
-        if (cross?.percent != null && (along === "h" ? parentCtx.basisHExpr : parentCtx.basisWExpr) === null) {
+        if (item && cross?.percent != null && (along === "h" ? parentCtx.basisHExpr : parentCtx.basisWExpr) === null) {
           mod += `.fillMax${along === "h" ? "Height" : "Width"}(${ktFloat(cross.percent / 100)})`;
         }
       }
@@ -3026,6 +3036,22 @@ export function emitComposeUi(
         }
       }
 
+      // CSS scrolls the padding box: the border stays outside the viewport, which clips at its inner
+      // edge on both axes, and the padding is a part of what is scrolled. Compose alone would let the
+      // other axis show 30 dp past the box.
+      const scrolls = node.name === "Scroll" || isVirtualList;
+      let scrollport = "";
+      if (scrolls) {
+        scrollport = part(s => {
+          const sides = [3, 0, 1, 2].map(i =>
+            s.borderWidths[i] !== 0 || s.dyn?.[`border-${sideNames[i]}-width`] ? borderKt(s, i) : "0.0");
+          return sides.every(side => side === "0.0") ? ""
+            : `.absolutePadding(left = (${sides[0]}).dp, top = (${sides[1]}).dp, right = (${sides[2]}).dp, bottom = (${sides[3]}).dp)`;
+        }) + part(s => isAllZeroEdges(s.radii) ? ".clipToBounds()" : `.clip(${ktShadowShape(innerRadii(s))})`);
+        // A list puts them after its test tag.
+        if (!isVirtualList) boxMod += scrollport;
+      }
+
       // Hoist pure static modifiers!
       const hasDynamicVisual = rules.axes.length > 0 || prepared.moving;
       const isPureStaticMod = !hasDynamicVisual &&
@@ -3059,8 +3085,8 @@ export function emitComposeUi(
       const padGroup: Group = (s, l) => {
         const { dims } = l;
         const side = (expr: string, index: number) =>
-          expr === "0.0" && s.borderWidths[index] === 0 && !s.dyn?.[`border-${sideNames[index]}-width`]
-            ? "0.0" : `(${expr} + ${borderKt(s, index)})`;
+          scrolls || expr === "0.0" && s.borderWidths[index] === 0 && !s.dyn?.[`border-${sideNames[index]}-width`]
+            ? expr : `(${expr} + ${borderKt(s, index)})`;
         const padL = side(dims.pLeftExpr, 3);
         const padT = side(dims.pTopExpr, 0);
         const padR = side(dims.pRightExpr, 1);
@@ -3131,7 +3157,7 @@ export function emitComposeUi(
 
       // === Emit Leaf Primitives ===
       if (isVirtualList) {
-        emitVirtualList(node, variants, bodyIndent, boxMod, (s, w) => layoutOf(s, w).ctx);
+        emitVirtualList(node, variants, bodyIndent, boxMod, `Modifier${scrollport}`, (s, w) => layoutOf(s, w).ctx);
       } else if (node.name === "Text") {
         const rawText = emitTextValueExpr(node.children, bodyIndent);
         const textVal = arg(s => textExpr(rawText, s));
@@ -3535,7 +3561,8 @@ export function emitComposeUi(
               openW: (isScroll && scrollHoriz) || (kind !== "absolute" && openOf(s, world).h),
               openH: (isScroll && !scrollHoriz) || (kind !== "absolute" && openOf(s, world).v),
               definiteCross: childKind === "row" ? childBasisHExpr !== null : childKind === "column" ? childBasisWExpr !== null : false,
-              parentBorder: s.borderWidths,
+              parentBorder: isScroll ? [0, 0, 0, 0] as [number, number, number, number] : s.borderWidths,
+              scrollsAlong: isScroll ? scrollHoriz ? "h" as const : "v" as const : undefined,
               parentPad: [0, 1, 2, 3].map(i => resolveStaticLength(s.padding[i], ctx.staticW) ?? 0) as
                 [number, number, number, number],
               singleFlexMax,
@@ -3699,8 +3726,8 @@ export function emitComposeUi(
 
         if (moving.length === 0 && absNodes.length === 0 && !hasAbsolute) {
           // `cMod` ends with the padding; the given-size wrap precedes it.
-          const own = padSuffix && cMod.endsWith(padSuffix) ? cMod.slice(0, -padSuffix.length) + lifted + padSuffix : cMod + lifted;
-          emitFlowContainer(innerIndent, `${own}${scrollSuffix}`);
+          const pad = padSuffix && cMod.endsWith(padSuffix) ? padSuffix : "";
+          emitFlowContainer(innerIndent, `${cMod.slice(0, cMod.length - pad.length)}${lifted}${scrollSuffix}${pad}`);
         } else if (flowSummaries.length === 0 && moving.length === 0) {
           // Pure Box with absolute children (e.g. TV Home root, heroBackdrop, PosterCard!)
           line(innerIndent, `Box(modifier = ${boxMod}${scrollSuffix}) {`, node.span);
@@ -3717,19 +3744,22 @@ export function emitComposeUi(
           });
           // A negative `z-index` has to be drawn under the flow, which the layer would prevent.
           const layered = !sized && flowSummaries.length > 0 && !absNodes.some(below);
-          line(innerIndent, `Box(modifier = ${boxMod}${scrollSuffix}${layered ? ", propagateMinConstraints = true" : ""}) {`, node.span);
+          // A scrolled flow gives the box its length, and the absolute layer is as large as the
+          // viewport: the padding box of the container, which scrolls with the content.
+          line(innerIndent, `Box(modifier = ${boxMod}${scrollSuffix}${layered || isScroll ? ", propagateMinConstraints = true" : ""}) {`, node.span);
           const inner = innerIndent + "    ";
           for (const ch of moving) {
             const mover = declareMoving(ch, inner);
             if (mover) movers.set(ch, mover);
           }
-          emitFlowContainer(inner, `${layered || !sized && moving.length ? "Modifier" : "Modifier.matchParentSize()"}${lifted}${padSuffix}`);
+          emitFlowContainer(inner, `${layered || isScroll || !sized && moving.length ? "Modifier" : "Modifier.matchParentSize()"}${lifted}${padSuffix}`);
           const absCtx = childCtx("absolute", false);
-          if (layered) line(inner, "Box(modifier = Modifier.matchParentSize()) {");
-          const absIndent = layered ? inner + "    " : inner;
+          const layer = isScroll && sized ? "Modifier.kilnScrollport()" : layered || isScroll ? "Modifier.matchParentSize()" : null;
+          if (layer) line(inner, `Box(modifier = ${layer}) {`);
+          const absIndent = layer ? inner + "    " : inner;
           for (const ch of absNodes) emitNode(ch, absIndent, absCtx);
           for (const mover of movers.values()) mover.absolute(absIndent);
-          if (layered) line(inner, "}");
+          if (layer) line(inner, "}");
           line(innerIndent, "}");
         }
       };
@@ -3739,12 +3769,20 @@ export function emitComposeUi(
           const bwcW = next("__kiln_bwcW_");
           const bwcH = next("__kiln_bwcH_");
           // Absolute children are placed against the padding box: then the padding stays inside.
-          const outer = hasAbsolute ? boxMod : paddedMod;
+          // Scrolled content has no bounds, so a scroll container measures its room outside too.
+          const paddingInside = hasAbsolute || isScroll;
+          const outer = paddingInside ? boxMod : paddedMod;
           line(at, `BoxWithConstraints(modifier = ${outer}.kilnSubcomposed(), propagateMinConstraints = true) {`, node.span);
           const pad = at + "    ";
           const edge = (side: "edgeHExpr" | "edgeVExpr") => {
-            if (!hasAbsolute) return "";
-            const expr = variants.expr((s, world) => layoutOf(s, world).dims[side]);
+            if (!paddingInside) return "";
+            // The border of a scroll container is already outside what was measured.
+            const [a, b] = side === "edgeHExpr" ? ["pLeftExpr", "pRightExpr"] as const : ["pTopExpr", "pBottomExpr"] as const;
+            const expr = variants.expr((s, world) => {
+              const { dims } = layoutOf(s, world);
+              if (!isScroll) return dims[side];
+              return dims[a] === "0.0" && dims[b] === "0.0" ? "0.0" : `(${dims[a]}) + (${dims[b]})`;
+            });
             return expr === "0.0" ? "" : ` - (${expr})`;
           };
           const room = (max: string, side: "edgeHExpr" | "edgeVExpr") => {
@@ -3759,7 +3797,7 @@ export function emitComposeUi(
               return dims.resolvedHExpr || injectedOpts.absStretchH || grows ? ".fillMaxHeight()" : "";
             });
           const inner = slotOnly ? `Modifier${fill}` : `Modifier.fillMaxWidth()${fill}`;
-          if (hasAbsolute) emitContainerBody(pad, `${inner}${padSuffix}`, bwcW, bwcH, { boxMod: inner, padSuffix });
+          if (paddingInside) emitContainerBody(pad, `${inner}${padSuffix}`, bwcW, bwcH, { boxMod: inner, padSuffix });
           else emitContainerBody(pad, inner, bwcW, bwcH);
           line(at, "}");
         } else {
@@ -3926,6 +3964,7 @@ export function emitComposeUi(
       variants: StyleVariants,
       indent: string,
       modifier: string,
+      scrollport: string,
       ctxOf: (s: ResolvedElementStyle, world: World) => ParentLayoutContext,
     ) {
       const dirAttr = node.attributes.direction;
@@ -3967,6 +4006,7 @@ export function emitComposeUi(
         args.push(`${k} = ${value}`);
       }
       if (modifier !== "Modifier") args.push(`modifier = ${modifier}`);
+      args.push(`scrollport = ${scrollport}`);
       args.push(...optional("contentPadding", padding, "PaddingValues(0.dp)"));
       args.push(...optional("itemSpacing", spacing, "0.dp"));
       args.push(...scrollSnapArgs(variants, "scrollSnapType", "scrollPadding"));
