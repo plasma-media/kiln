@@ -6,7 +6,7 @@
  * becomes a minimal Kotlin expression over the axis variables. A projection that does not change
  * between worlds is emitted as a plain constant.
  */
-import {
+import { ancestorKey,
   cascade,
   motion,
   type CssIr,
@@ -51,7 +51,7 @@ export function mediaAxis(media: MediaCondition, kt = ""): VariantAxis {
 
 function axisRank(axis: VariantAxis): number {
   if (axis.kind === "state") return stateOrder.indexOf(axis.state as typeof stateOrder[number]);
-  return axis.kind === "class" ? stateOrder.length : stateOrder.length + 1;
+  return axis.kind === "ancestor" ? stateOrder.length - 0.5 : axis.kind === "class" ? stateOrder.length : stateOrder.length + 1;
 }
 
 export type Decision = { value: string } | { axis: VariantAxis; yes: Decision; no: Decision };
@@ -693,6 +693,8 @@ export class ElementRules {
     conditionals: { scoped: string }[],
     /** States which this element can never have. */
     impossible: readonly string[] = [],
+    /** `.a:state` of the elements above which the rules of this element can ask for. */
+    ancestors: readonly { key: string; kt: string }[] = [],
   ) {
     this.css = css;
     this.tag = tag;
@@ -714,6 +716,7 @@ export class ElementRules {
     }));
     this.axes = [
       ...this.states.map(state => ({ id: `s:${owner}:${state}`, kind: "state" as const, kt: "", owner, state })),
+      ...ancestors.map(({ key, kt }) => ({ id: `a:${owner}:${key}`, kind: "ancestor" as const, state: key, owner, kt })),
       ...this.classAxes.map(entry => entry.axis),
       ...this.media.map(entry => mediaAxis(entry)),
     ];
@@ -731,9 +734,11 @@ export class ElementRules {
     ];
     const states = this.states.filter(state => rawWorld.bits.has(this.axis(state)!.id));
     const leaving = states.includes("leaving");
+    const above = this.axes.filter(axis => axis.kind === "ancestor" && rawWorld.bits.has(axis.id)).map(axis => axis.state!);
     const context = {
       classes,
       states,
+      ancestors: above,
       leaving,
       starting,
       width: rawWorld.width,
@@ -742,7 +747,7 @@ export class ElementRules {
     };
     // Media points which give the same matches give the same cascade.
     const matched = this.media.map(media => Number(matchesMedia(media, rawWorld))).join("");
-    const key = `${starting}|${classes.join(" ")}|${states.join(" ")}|${matched}`;
+    const key = `${starting}|${classes.join(" ")}|${states.join(" ")}|${above.join(" ")}|${matched}`;
     let found = this.cache.get(key);
     if (!found) {
       const declarations = this.css && classes.length ? cascade(this.css, context) : {};
@@ -824,6 +829,13 @@ export class ElementRules {
         if (!classIdxs && !matchesBase) continue;
         const stateIdx = sel.state !== "default" ? idxById.get(this.axis(sel.state)?.id ?? "") : undefined;
         const involved: number[] = [...ruleMediaIdxs];
+        if (sel.ancestor) {
+          const key = ancestorKey(sel.ancestor);
+          const idx = this.axes.findIndex(axis => axis.kind === "ancestor" && axis.state === key);
+          // No element above can give this condition: the rule never applies here.
+          if (idx < 0) continue;
+          involved.push(idx);
+        }
         if (stateIdx !== undefined) involved.push(stateIdx);
         if (classIdxs) involved.push(...classIdxs);
         if (!involved.length) continue;

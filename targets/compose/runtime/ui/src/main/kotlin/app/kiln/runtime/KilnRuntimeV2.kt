@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.Stable
 import androidx.compose.foundation.interaction.PressInteraction
@@ -387,6 +388,25 @@ fun kilnIsFocusVisible(focused: Boolean, id: String? = null): Boolean {
     val isTarget = id != null && host.targets.containsKey(id)
     return !isTarget || host.controller.focusVisible
 }
+
+/**
+ * [kilnIsFocusVisible] for a reader below (`.a:focus-visible .b`): [focused] is read by that reader, so
+ * the element itself composes nothing when its focus moves.
+ */
+@Composable
+fun kilnFocusVisibleState(focused: () -> Boolean, id: String? = null): State<Boolean> {
+    val host = LocalKilnUiFocus.current
+    val latestId = rememberUpdatedState(id)
+    return remember(host) {
+        derivedStateOf {
+            focused() && (host == null || latestId.value.let { it == null || !host.targets.containsKey(it) } ||
+                host.controller.focusVisible)
+        }
+    }
+}
+
+/** `:focus-within`: whether the element or anything below it has the focus. */
+fun Modifier.kilnFocusWithin(onChange: (Boolean) -> Unit): Modifier = onFocusChanged { onChange(it.hasFocus) }
 
 /** `declared` bits of [kilnMergeTextStyle], as the compiler emits them. */
 private const val TextColor = 1

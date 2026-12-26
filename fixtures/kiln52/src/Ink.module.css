@@ -1,0 +1,5 @@
+.page { display: flex; flex-direction: column; row-gap: 8px; width: 960px; height: 540px; padding: 8px; background-color: #000; }
+.card { display: flex; flex-direction: column; padding: 8px; width: 300px; background-color: #000; }
+.pick { width: 40px; height: 40px; padding: 0; border: 0; background-color: #333; }
+.label { font-size: 40px; color: #f00; }
+.card:focus-within .label { color: #0f0; }

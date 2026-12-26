@@ -35,7 +35,10 @@ export function emitCssWithMap(ir: CssIr, sourcesContent: Record<string, string>
   }
 
   const layer = (state: string, phase: StyleRule["phase"]) => `kiln-${phase}-${state}`;
-  const states = [...statePriority].reverse().concat(presenceState);
+  // `:focus-within` came later than the other states: its layer is declared only where it is used.
+  const within = ir.modules.some(module => module.rules.some(rule =>
+    rule.selectors.some(selector => selector.state === "focus-within")));
+  const states = [...statePriority].reverse().filter(state => within || state !== "focus-within").concat(presenceState);
   line(`@layer ${(["normal", "starting"] as const).flatMap(phase => states.map(state => layer(state, phase))).join(", ")};`);
   /** `:root` has the themed tokens only: every other one is already written into the rules. */
   function themeBlock(selector: string, entries: [string, string][]) {
@@ -86,17 +89,20 @@ export function emitCssWithMap(ir: CssIr, sourcesContent: Record<string, string>
     }
     for (const rule of module.rules) {
       for (const selector of rule.selectors) {
-        const managed = selector.state === "focus-visible"
-          ? `:is([data-kiln-${selector.state}], :${selector.state}:where(:not([data-kiln-focus-target])))`
-          : `:${selector.state}`;
+        const managed = (state: string) => state === "focus-visible"
+          ? `:is([data-kiln-${state}], :${state}:where(:not([data-kiln-focus-target])))` : `:${state}`;
+        const present = (state: string) => `${managed(state)}:where(:not([data-kiln-leaving]))`;
         const suffix = selector.state === "base" ? "" : selector.state === presenceState
-          ? "[data-kiln-leaving]" : `${managed}:where(:not([data-kiln-leaving]))`;
+          ? "[data-kiln-leaving]" : present(selector.state);
+        const ancestor = selector.ancestor ? `.${selector.ancestor.scoped}${present(selector.ancestor.state)} ` : "";
+        const media = rule.media.map(({ feature, value }) => `(${feature}: ${value === "0" ? "0px" : value})`);
+        // A touch leaves `:hover` on what it pressed: an ancestor is hovered by a pointer only.
+        if (selector.ancestor?.state === "hover") media.push("(hover: hover)");
         const wrappers = [`@layer ${layer(selector.state, rule.phase)}`];
-        if (rule.media.length) wrappers.push(
-          `@media ${rule.media.map(({ feature, value }) => `(${feature}: ${value === "0" ? "0px" : value})`).join(" and ")}`);
+        if (media.length) wrappers.push(`@media ${media.join(" and ")}`);
         if (rule.phase === "starting") wrappers.push("@starting-style");
         const pseudo = selector.pseudoElement ? `::${selector.pseudoElement}` : "";
-        wrappers.push(`.${selector.scoped}${suffix}${pseudo}`);
+        wrappers.push(`${ancestor}.${selector.scoped}${suffix}${pseudo}`);
         wrappers.forEach((wrapper, depth) => line(`${"  ".repeat(depth)}${wrapper} {`));
         const indent = "  ".repeat(wrappers.length);
         declarations(rule.declarations, indent);

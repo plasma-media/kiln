@@ -3,7 +3,7 @@
 Kiln accepts this list; anything else is `KCSS0001`, another value `KCSS0002`. A value list is CSS grammar: `|` = one of, `?` optional, `#` comma list.
 
 <!-- gen:css-frame -->
-- Selectors: `.class[:state] [, .class[:state]]*`. States: `:disabled`, `:focus-visible`, `:active`, `:hover`, `:focus`, `:leaving`. No combinators, no `!important`.
+- Selectors: `.class[:state] | .class:state .class [, ...]`. States: `:disabled`, `:focus-visible`, `:active`, `:hover`, `:focus`, `:focus-within`, `:leaving`. No combinators but the one space of `.class:state .class`, no `!important`.
 - `@media` features: `min-width`, `max-width`, `min-height`, `max-height`, `prefers-reduced-motion`; join with `and`.
 - At-rules: `@media`, `@keyframes`, `@starting-style`.
 - Units: `ms`, `s`, `deg`, `%`, `px`, `em`, `rem`. `px` is dp on Android; font sizes are sp.

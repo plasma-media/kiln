@@ -183,7 +183,8 @@ function pruneCss(css: CssIr, graph: ProjectGraph, swept: Sweep): { css: CssIr; 
     }).map(([, scoped]) => scoped));
     if (!gone.size) return module;
     const rules = module.rules.flatMap(rule => {
-      const selectors = rule.selectors.filter(selector => !gone.has(selector.scoped));
+      const selectors = rule.selectors.filter(selector => !gone.has(selector.scoped) &&
+        !(selector.ancestor && gone.has(selector.ancestor.scoped)));
       return !selectors.length ? [] : selectors.length === rule.selectors.length ? [rule] : [{ ...rule, selectors }];
     });
     const animations = (list: CssModule["rules"]) => new Set(list.flatMap(rule =>

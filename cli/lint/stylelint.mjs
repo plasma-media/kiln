@@ -35,7 +35,7 @@ export function kilnStylelint({ targets = Object.keys(allTargets) } = {}) {
   }));
   const units = [...new Set(Object.values(catalog).flatMap(spec => spec.units))];
   const rule = (value, message) => [value, { message }];
-  const flat = "Kiln selectors are .class[:state] (KCSS0004).";
+  const flat = "Kiln selectors are .class[:state] and .class:state .class (KCSS0004).";
   return {
     rules: {
       "property-allowed-list": rule([...supported.map(name => new RegExp(`^${escape(name)}$`, "i")), /^--/, /^src$/i, /^font-display$/i],
@@ -44,9 +44,19 @@ export function kilnStylelint({ targets = Object.keys(allTargets) } = {}) {
         (property, value) => `${value} is not a value of ${property} (${catalog[property]?.grammar}) (KCSS0002).`),
       "unit-allowed-list": rule(units, unit => `Kiln has no unit ${unit}; units are ${units.join(", ")} (KCSS0003).`),
       "declaration-no-important": rule(true, "!important is not supported (KCSS0005)."),
-      "selector-max-combinators": rule(0, flat),
-      "selector-max-compound-selectors": rule(1, flat),
-      "selector-max-class": rule(1, flat),
+      // One space, of `.a:state .b`; what the built-in limits can not say is in the list of patterns.
+      "selector-max-combinators": rule(1, flat),
+      "selector-combinator-allowed-list": rule([" "], flat),
+      "selector-max-compound-selectors": rule(2, flat),
+      "selector-max-class": rule(2, flat),
+      "selector-disallowed-list": rule([
+        // Two classes of one element.
+        /\.[\w-]+(?::[\w-]+)?\.[A-Za-z_-]/,
+        // An ancestor without a state, or in `:leaving`; a state or a pseudo-element of the element below.
+        /(?:^|,)\s*\.[\w-]+\s+\./,
+        /:leaving\s+\./,
+        /:[\w-]+\s+\.[\w-]+:/,
+      ], flat),
       "selector-max-pseudo-class": rule(1, flat),
       "selector-max-type": rule(0, flat),
       "selector-max-id": rule(0, flat),

@@ -1086,7 +1086,7 @@ export function analyzeElementStyles(
     for (const sheet of ownSheets) {
       for (const rule of sheet.rules) {
         if (rule.maxLines === undefined || rule.phase === "starting") continue;
-        if (rule.selectors.some(s => classes.includes(s.scoped) && (s.state === "base" || extra.states?.includes(s.state)))) {
+        if (rule.selectors.some(s => classes.includes(s.scoped) && !s.ancestor && (s.state === "base" || extra.states?.includes(s.state)))) {
           maxLines = rule.maxLines;
         }
       }

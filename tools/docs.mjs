@@ -278,7 +278,7 @@ function cssFrame() {
   const units = [...new Set(Object.values(cssCatalog.properties).flatMap(spec => spec.units))].filter(Boolean);
   return [
     `- Selectors: ${code(dialect.selectors.grammar)}. States: ${[...dialect.selectors.states,
-      dialect.selectors.presenceState].map(state => code(`:${state}`)).join(", ")}. No combinators, no \`!important\`.`,
+      dialect.selectors.presenceState].map(state => code(`:${state}`)).join(", ")}. No combinators but the one space of \`.class:state .class\`, no \`!important\`.`,
     `- \`@media\` features: ${Object.keys(dialect.media.features).map(code).join(", ")}; join with \`${dialect.media.join}\`.`,
     `- At-rules: \`@media\`, \`@keyframes\`, \`@starting-style\`.`,
     `- Units: ${units.map(code).join(", ")}. \`px\` is dp on Android; font sizes are sp.`,

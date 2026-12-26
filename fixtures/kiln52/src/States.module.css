@@ -1,0 +1,42 @@
+.page { display: flex; flex-direction: column; row-gap: 8px; width: 960px; height: 540px; padding: 8px; background-color: #000; }
+.row { display: flex; flex-direction: row; column-gap: 16px; }
+.card { display: flex; flex-direction: row; column-gap: 8px; width: 460px; padding: 8px; background-color: #333; }
+.btn { width: 40px; height: 40px; padding: 0; border: 0; background-color: #fff; }
+.btn:focus { background-color: #00f; }
+.card:focus-within .btn { background-color: #0f0; }
+.op { width: 40px; height: 40px; background-color: #f00; opacity: 0; }
+.bg { width: 40px; height: 40px; background-color: #fff; }
+.wide { width: 40px; height: 40px; background-color: #0ff; }
+.gone { display: none; width: 40px; height: 40px; background-color: #f0f; }
+.moved { width: 40px; height: 40px; background-color: #00f; }
+.ink { width: 40px; height: 40px; color: #fff; }
+.card:hover .op { opacity: 1; }
+.card:hover .bg { background-color: #f00; }
+.card:hover .wide { width: 56px; }
+.card:hover .gone { display: flex; }
+.card:hover .moved { transform: translateY(8px); }
+.card:hover .ink { color: #0f0; }
+.card:focus-within .op { opacity: 1; }
+.card:focus-within .bg { background-color: #00f; }
+.card:focus-within .wide { width: 56px; }
+.card:focus-within .gone { display: flex; }
+.card:focus-within .moved { transform: translateY(8px); }
+.card:focus-within .ink { color: #f0f; }
+.card:active .bg { background-color: #0f0; }
+.card:active .wide { width: 64px; }
+.press { display: flex; flex-direction: row; column-gap: 8px; width: 220px; height: 56px; padding: 8px; border: 0; background-color: #333; }
+.mark { width: 40px; height: 40px; background-color: #fff; }
+.press:focus .mark { background-color: #f00; }
+.push { display: flex; width: 80px; height: 56px; padding: 8px; border: 0; background-color: #333; }
+.dot { width: 40px; height: 40px; background-color: #fff; }
+.push:active .dot { width: 64px; }
+.ring { width: 40px; height: 40px; background-color: #fff; }
+.press:focus-visible .ring { background-color: #0f0; }
+.off { width: 40px; height: 40px; background-color: #0ff; }
+.press:disabled .off { opacity: 0; }
+.self { display: flex; flex-direction: row; column-gap: 8px; padding: 8px; width: 140px; background-color: #333; }
+.self:focus-within { background-color: #0ff; }
+@media (min-width: 700px) {
+  .card:focus-within .mq, .card:hover .mq { background-color: #0f0; }
+}
+.mq { width: 40px; height: 40px; background-color: #fff; }

@@ -1,7 +1,7 @@
 {
   "version": 1,
   "selectors": {
-    "grammar": ".class[:state] [, .class[:state]]*",
+    "grammar": ".class[:state] | .class:state .class [, ...]",
     "tokenSelector": ":root",
     "classScope": "module",
     "states": [
@@ -9,7 +9,8 @@
       "focus-visible",
       "active",
       "hover",
-      "focus"
+      "focus",
+      "focus-within"
     ],
     "presenceState": "leaving",
     "conjunctions": false,
@@ -30,6 +31,7 @@
       "active",
       "hover",
       "focus",
+      "focus-within",
       "base"
     ],
     "specificity": [
@@ -216,6 +218,7 @@
       "value": "KCSS0002",
       "unit": "KCSS0003",
       "selector": "KCSS0004",
+      "descendant": "KCSS0034",
       "important": "KCSS0005",
       "unknownToken": "KCSS0006",
       "atRule": "KCSS0007",

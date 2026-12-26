@@ -8,7 +8,7 @@ import { serverFS } from "tsrs/fs";
 import { compareText, deprecatedImports, htmlTags, irVersion, outputName, primitives, removedPrimitives } from "../ir/index.ts";
 import { resolveElements } from "./elements.ts";
 import type { Component, JsxNode, Module, ProjectIr, Span } from "../ir/index.ts";
-import { cascade, compileCss, cssDiagnostic, defaultTheme, fontContentHeight, motion, readTheme } from "../style/index.ts";
+import { ancestorKey, cascade, compileCss, cssDiagnostic, defaultTheme, fontContentHeight, motion, readTheme } from "../style/index.ts";
 import type { CssDiagnostic, CssInput, CssIr, CssModule, MediaCondition } from "../style/index.ts";
 import { analyzeLogicProject, type LogicDiagnostic, type LogicModule, type LogicProjectIr, type LogicSourceInput } from "../logic/index.ts";
 import { contains, filesBelow, readConfig, relativePath } from "./config.ts";
@@ -20,11 +20,13 @@ import { buildGraph, type ProjectGraph } from "./graph.ts";
 import { readTranslations, type TranslationCatalog, type TranslationCode } from "./translations.ts";
 
 import { findHooks } from "./hooks.ts";
+import { findAncestors } from "./ancestors.ts";
 import { findUntrackedReads } from "./reactivity.ts";
 import { findEarlyCalls } from "./initialization.ts";
 import { kilnTypes, lowerUi, type ComponentDecl, type UiDiagnosticCode, type UiModule, type UiNode } from "./ui.ts";
 export { contains, readConfig, relativePath };
 export * from "./ui.ts";
+export * from "./ancestors.ts";
 export type { GraphFile, GraphImport, GraphRef, GraphUnit, ProjectGraph } from "./graph.ts";
 export type { RouteCode, RouteDefinition, SearchKind } from "./routes.ts";
 export type { TranslationCatalog, TranslationCode } from "./translations.ts";
@@ -36,12 +38,13 @@ export { apiTypeUrls, isKilnTypeFile } from "./type-files.ts";
  */
 
 /** Fixed test order of state axes in generated expressions. */
-export const stateOrder = ["leaving", "disabled", "focus-visible", "active", "hover", "focus"] as const;
+export const stateOrder = ["leaving", "disabled", "focus-visible", "active", "hover", "focus", "focus-within"] as const;
 export const mediaKey = (media: MediaCondition) => `${media.feature}:${media.value}`;
 
 export interface ConditionAxis {
   id: string;
-  kind: "class" | "media" | "state";
+  /** `ancestor`: `.a:state` of an element above, named by `ancestorKey` in `state`. */
+  kind: "class" | "media" | "state" | "ancestor";
   /** Element which owns a class or state axis. */
   owner?: string;
   state?: string;
@@ -104,10 +107,11 @@ export function reachableWorlds(axes: ConditionAxis[]): ConditionWorld[] {
     if (axis.kind === "media") continue;
     worlds = worlds.flatMap(world => [world, { ...world, bits: new Set([...world.bits, axis.id]) }]);
   }
-  const implied = axes.filter(axis => axis.state === "focus-visible").flatMap(visible => {
-    const focus = axes.find(axis => axis.state === "focus" && axis.owner === visible.owner);
-    return focus ? [[visible.id, focus.id]] : [];
-  });
+  const implications = [["focus-visible", "focus"], ["focus-visible", "focus-within"], ["focus", "focus-within"]];
+  const implied = implications.flatMap(([state, other]) => axes.filter(axis => axis.state === state).flatMap(from => {
+    const to = axes.find(axis => axis.state === other && axis.owner === from.owner);
+    return to ? [[from.id, to.id]] : [];
+  }));
   return worlds.filter(world => implied.every(([visible, focus]) => !world.bits.has(visible) || world.bits.has(focus)));
 }
 
@@ -168,9 +172,12 @@ export function elementStyles(node: UiTag, css: CssIr, sheets: CssModule[]) {
   const states = new Set(own.flatMap(({ rule }) =>
     rule.selectors.filter(selector => classes.has(selector.scoped)).map(selector => selector.state)));
   const media = new Map(own.flatMap(({ rule }) => rule.media.map(entry => [mediaKey(entry), entry] as const)));
+  const ancestors = [...new Set(own.flatMap(({ rule }) => rule.selectors.flatMap(selector =>
+    selector.ancestor && classes.has(selector.scoped) ? [ancestorKey(selector.ancestor)] : [])))];
   const axes: ConditionAxis[] = [
     ...stateOrder.filter(state => states.has(state) && (state !== "disabled" || node.attributes.disabled))
       .map(state => ({ id: `s:${state}`, kind: "state" as const, state })),
+    ...ancestors.map(key => ({ id: `a:${key}`, kind: "ancestor" as const, state: key })),
     ...entries.flatMap((entry, i) => entry.conditional ? [{ id: `c:${i}`, kind: "class" as const }] : []),
     ...[...media].map(([key, entry]) => ({ id: `m:${key}`, kind: "media" as const, media: entry })),
   ];
@@ -184,6 +191,7 @@ export function elementStyles(node: UiTag, css: CssIr, sheets: CssModule[]) {
     for (const phase of starting) {
       worlds.push({ world, declarations: cascade({ ...css, modules: sheets }, {
         classes: active.map(entry => entry.scoped), states: present, leaving: present.includes("leaving"),
+        ancestors: ancestors.filter(key => world.bits.has(`a:${key}`)),
         starting: phase, width: world.width, height: world.height, reducedMotion: world.reducedMotion }) });
     }
   }
@@ -1098,6 +1106,10 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
       (file, start) => {
         for (const entry of jsxNodes) if (entry.span.file === file && entry.span.start === start) entry.name = "Scroll";
       });
+    for (const problem of findAncestors(result.ui ?? [], compiled.ir, jsxNodes).problems) {
+      diagnostics.push(cssDiagnostic("KCSS0035", { selector: problem.selector, reason: problem.reason },
+        problem.file, cssInputs.get(problem.file)!.source, problem.span));
+    }
     const isBlock = (css: string | undefined) => css === "block" || css === "inline-block";
     function hasInFlowChild(node: JsxNode): boolean {
       return (directChildren.get(node) ?? []).some(child => {

@@ -1173,6 +1173,8 @@
         "en": "Unsupported selector [data-theme=\"light\"] .card: [data-theme] stands alone, without classes, states or conditions. Declare a token in the theme and use var() in a class."
       }
     },
+    "KCSS0034": {"level": "error", "message": {"ru": "Селектор {selector} не поддерживается: {reason}. Подсказка: из селекторов двух элементов есть только .a:state .b, оба в одном компоненте.", "en": "Selector {selector} is unsupported: {reason}. Hint: the only selector of two elements is .a:state .b, with both in one component."}, "example": {"args": {"selector": ".a .b", "reason": "the ancestor needs a state"}, "ru": "Селектор .a .b не поддерживается: the ancestor needs a state. Подсказка: из селекторов двух элементов есть только .a:state .b, оба в одном компоненте.", "en": "Selector .a .b is unsupported: the ancestor needs a state. Hint: the only selector of two elements is .a:state .b, with both in one component."}},
+    "KCSS0035": {"level": "error", "message": {"ru": "Селектор {selector} нельзя собрать: {reason}. Подсказка: передайте состояние ребёнку пропом.", "en": "Selector {selector} cannot be built: {reason}. Hint: pass the state to the child as a prop."}, "example": {"args": {"selector": ".a:hover .b", "reason": ".b is never inside .a in one component"}, "ru": "Селектор .a:hover .b нельзя собрать: .b is never inside .a in one component. Подсказка: передайте состояние ребёнку пропом.", "en": "Selector .a:hover .b cannot be built: .b is never inside .a in one component. Hint: pass the state to the child as a prop."}},
     "KCSS0032": {
       "level": "error",
       "message": {

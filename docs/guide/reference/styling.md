@@ -117,5 +117,7 @@ export function Example(props: { label: string }) {
 | `KCSS0029` | {token} differs in theme {theme}, and themes change only colours so far. Keep one value or declare a separate colour token. | give the token one value in all themes, or declare a separate colour token |
 | `KCSS0030` | {token} depends on the theme and can only stand as a whole colour. Declare a separate colour token for the whole value. | declare a token with the whole colour and use `var(--token)` alone |
 | `KCSS0031` | Unsupported selector {selector}: [data-theme] stands alone, without classes, states or conditions. Declare a token in the theme and use var() in a class. | `[data-theme="x"]` alone or with `:root`; declare a token instead of a selector |
+| `KCSS0034` | Selector {selector} is unsupported: {reason}. Hint: the only selector of two elements is .a:state .b, with both in one component. | write `.a:state .b`, both classes in one component |
+| `KCSS0035` | Selector {selector} cannot be built: {reason}. Hint: pass the state to the child as a prop. | keep `.a` and `.b` in one component, or pass the state to the child as a prop |
 | `KCSS0032` | data-theme: {reason} | a literal or a union of declared names on an HTML tag; see Themes |
 <!-- /gen -->
