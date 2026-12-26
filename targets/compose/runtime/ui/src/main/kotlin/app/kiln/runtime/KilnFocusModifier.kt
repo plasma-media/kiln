@@ -68,12 +68,12 @@ internal fun Modifier.kilnFocusEditor(focus: KilnFocus, id: String?): Modifier {
         }
     }
     return onFocusChanged { state ->
-        if (state.isFocused != focused) {
-            focused = state.isFocused
+        if (state.hasFocus != focused) {
+            focused = state.hasFocus
             focus.editing = focused
         }
         if (id != null) {
-            if (state.isFocused) focus.confirm(id) else if (focus.focus == id) focus.confirm(null)
+            if (state.hasFocus) focus.confirm(id) else if (focus.focus == id) focus.confirm(null)
         }
     }.focusRequester(requester)
 }
