@@ -72,35 +72,48 @@ fun rememberKilnFocusMaterializer(listFor: (String) -> LazyListState?): (FocusRe
  * to the focused element by the rule of the container, as for an item which was there already
  * (`scroll-snap-align`, `scroll-padding`, the least movement). At once (`scroll-behavior: auto`) the
  * item is put one pixel inside the side it comes from; the request follows in the next frame before
- * anything is drawn (`autoPlace`). `smooth` moves
- * towards the place of the whole item and the request takes over on the way.
+ * anything is drawn (`autoPlace`). `smooth` moves towards the place of the whole item and the request
+ * takes over on the way.
+ *
+ * The list is scrolled from where it is, never jumped: rows which a jump disposed and the way back
+ * composed again still had the targets of their nested lists mounted (KFOC0001 on a device).
  */
 internal suspend fun LazyListState.kilnReveal(index: Int, scroller: KilnScroller?): Boolean {
-    val shown = layoutInfo.visibleItemsInfo
+    var shown = layoutInfo.visibleItemsInfo
     // Not measured yet: there is no place to move from.
     if (shown.isEmpty() || scroller == null) return false
     if (shown.any { it.index == index }) return true
     val forward = index > shown.first().index
-    val before = layoutInfo.beforeContentPadding
     val main = if (scroller.horizontal) layoutInfo.viewportSize.width else layoutInfo.viewportSize.height
     if (scroller.instant) {
-        if (forward) {
-            scrollToItem(index, before - (main - 1))
-        } else {
-            // Without `itemSize` its length is known once it is composed.
-            val size = scroller.itemExtent() ?: run {
-                scrollToItem(index)
-                layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.size ?: return true
+        // Far away the items between are not worth composing. A window and more before the target,
+        // so that the steps below still bring it in from outside.
+        if (forward && index - shown.last().index > FAR) scrollToItem(index - shown.size - 2)
+        if (!forward && shown.first().index - index > FAR) scrollToItem(index + 1)
+        repeat(FAR + shown.size + 2) {
+            shown = layoutInfo.visibleItemsInfo
+            if (shown.isEmpty() || shown.any { it.index == index }) return true
+            val info = layoutInfo
+            // Brings the next item beyond the edge one pixel into the viewport.
+            val delta = if (forward) {
+                val last = shown.last()
+                last.offset + last.size + info.mainAxisItemSpacing + info.beforeContentPadding - (main - 1)
+            } else {
+                shown.first().offset - info.mainAxisItemSpacing + info.beforeContentPadding - 1
             }
-            scrollToItem(index, before + size - 1)
+            // The next item may be inside already, behind the padding of the list.
+            val step = if (forward) delta.coerceAtLeast(1) else delta.coerceAtMost(-1)
+            if (dispatchRawDelta(step.toFloat()) == 0f) return true
         }
     } else {
-        val size = scroller.itemExtent() ?: (shown.sumOf { it.size } / shown.size)
+        val size = shown.sumOf { it.size } / shown.size
         val place = scroller.place(main.toFloat(), size.toFloat(), forward)
-        kilnAtFullMotion { animateScrollToItem(index, before - place.roundToInt()) }
+        kilnAtFullMotion { animateScrollToItem(index, layoutInfo.beforeContentPadding - place.roundToInt()) }
     }
     return true
 }
+
+private const val FAR = 20
 
 /** `scroll-snap-align` of a list item (or of a direct child of `Scroll`). */
 enum class KilnSnapAlign { None, Start, Center, End }
@@ -326,8 +339,6 @@ internal class KilnScroller(
     var viewport: LayoutCoordinates? = null
     /** `padding` of a list at its trailing edge, inside the viewport: its end rests behind it. */
     var endPadding: () -> Int = { 0 }
-    /** `itemSize` of a list, in pixels. */
-    var itemExtent: () -> Int? = { null }
 
     val instant: Boolean get() = !host.smooth || instantScrolls > 0
 

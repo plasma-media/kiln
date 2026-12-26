@@ -64,6 +64,14 @@ class KilnVirtualListRegistry {
         return true
     }
 
+    /** The list is measured, has [itemKey] and does not show it now. */
+    internal fun offScreen(listId: String?, itemKey: String?): Boolean {
+        val entry = lists[listId ?: return false] ?: return false
+        val index = entry.keys().indexOf(itemKey ?: return false)
+        val shown = entry.state.layoutInfo.visibleItemsInfo
+        return index >= 0 && shown.isNotEmpty() && shown.none { it.index == index }
+    }
+
     /**
      * Composes the item focus is moving to; see [kilnReveal]. False while the list is not there or
      * has not been measured, or has no such key.

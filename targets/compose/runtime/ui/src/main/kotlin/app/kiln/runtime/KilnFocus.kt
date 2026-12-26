@@ -46,6 +46,8 @@ class KilnFocus(
     private val materialize: (FocusRequest, Int) -> (() -> Unit)? = { _, _ -> null },
     private val onTargetRequest: ((String) -> Unit)? = null,
     internal val autoPlace: Boolean = false,
+    /** A target which is composed and not on the screen: a lazy list composes ahead without placing. */
+    private val offScreen: (String) -> Boolean = { false },
 ) {
     val groups: MutableMap<String, FocusGroup> = groups.toMutableMap()
     private val targets = targets.associateBy { it.id }.toMutableMap()
@@ -195,7 +197,7 @@ class KilnFocus(
     fun request(id: String?, rescue: Boolean = false) {
         val target = id?.takeIf { usable(it) } ?: first(false) ?: first(true)
         if (target != null) onTargetRequest?.invoke(target)
-        if (target == null || usable(target, true)) {
+        if (target == null || usable(target, true) && !offScreen(target)) {
             wait(null)
             apply(target)
         }
@@ -209,7 +211,7 @@ class KilnFocus(
     }
 
     fun placed(request: FocusRequest): Boolean {
-        if (pending != request || !usable(request.target, true)) return false
+        if (pending != request || !usable(request.target, true) || offScreen(request.target)) return false
         // Placement can be reported before the modifier is ready to take focus.
         // Keep this generation until confirmation or another navigation request.
         apply(request.target)

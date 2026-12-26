@@ -102,6 +102,13 @@ class KilnUiFocus(
             } else null
         },
         autoPlace = registry != null,
+        offScreen = { target ->
+            val reg = registry
+            val binding = this.targets[target]?.zone?.let { zoneBindings[it] }
+            // Back puts the lists where they were and asks for the focus then.
+            reg != null && binding != null && !controller.restoring &&
+                (reg.offScreen(binding.outerListId, binding.outerKey) || reg.offScreen(binding.listId, target))
+        },
     )
 
     internal fun registerGroup(

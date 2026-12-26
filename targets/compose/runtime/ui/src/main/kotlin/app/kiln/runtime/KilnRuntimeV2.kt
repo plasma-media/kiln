@@ -1391,8 +1391,6 @@ fun <T> KilnVirtualList(
         scroller.state = listState
         scrollerRef[0] = scroller
         scroller.endPadding = { listState.layoutInfo.afterContentPadding }
-        val density = LocalDensity.current
-        scroller.itemExtent = { itemSize?.takeIf { it > 0 }?.let { with(density) { it.dp.roundToPx() } } }
         val direction = LocalLayoutDirection.current
         val ends = with(contentPadding) {
             if (horizontal) calculateLeftPadding(direction) + calculateRightPadding(direction)

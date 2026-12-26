@@ -29,14 +29,16 @@ import org.robolectric.annotation.Config
 class KilnRevealTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private val ids = (0 until 12).map { "i$it" }
+    private var ids = (0 until 12).map { "i$it" }
     private val registry = KilnVirtualListRegistry()
     private var compositions = 0
+    private var host: KilnUiFocus? = null
 
     private fun show(smooth: Boolean) {
         compose.setContent {
             CompositionLocalProvider(LocalKilnVirtualListRegistry provides registry) {
                 KilnScreenHost {
+                    host = LocalKilnUiFocus.current
                     KilnFocusGroupHost(id = "g", targets = ids, listId = "l", initialFocus = "i0")
                     KilnVirtualList(
                         items = ids, keyed = { it }, direction = "horizontal", itemSize = 156.0,
@@ -104,6 +106,45 @@ class KilnRevealTest {
             assertTrue("$animated animated moves", animated >= 5)
             assertEquals(end, compose.runOnIdle { scrolled() })
         }
+    }
+
+    /**
+     * A device composes items past the edges before it places them (prefetch), which Robolectric does
+     * not do. Such a target takes a focus request and is not scrolled to, so it must be brought on the
+     * screen first, as one which is not composed.
+     */
+    @Test fun aComposedTargetWhichIsNotOnTheScreenWaitsForItsList() {
+        var away = true
+        var asked = 0
+        var focused = 0
+        val focus = KilnFocus(
+            groups = mapOf("g" to FocusGroup("home", "page", FocusKind.Shelf, listOf("a"))),
+            targets = listOf(FocusTarget("a", "g")),
+            route = "home",
+            clearFocus = {},
+            materialize = { _, _ -> asked++; null },
+            offScreen = { away },
+        )
+        focus.mount("a") { focused++ }
+        focus.request("a")
+        assertEquals(1 to 0, asked to focused)
+        assertTrue(!focus.placed(focus.pending!!))
+        away = false
+        assertTrue(focus.placed(focus.pending!!))
+        assertEquals(1, focused)
+    }
+
+    @Test fun aFarTargetStopsAtTheFarEdgeWithoutComposingTheWay() {
+        ids = (0 until 100).map { "i$it" }
+        show(smooth = false)
+        compose.runOnIdle { compositions = 0 }
+        compose.runOnUiThread { host!!.controller.request("i80") }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertEquals("i80", compose.runOnIdle { host!!.controller.focus })
+        // The button is at the start of its box, so its end rests at the end of the list.
+        assertEquals(80 * 156 + 100 - 500, compose.runOnIdle { scrolled() })
+        assertTrue("$compositions compositions", compositions < 20)
     }
 
     @Test fun movingAlongTheRowComposesEachItemOnce() {
