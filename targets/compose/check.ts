@@ -5,7 +5,7 @@ import { checkScrollSnap } from "./emit/snap-check.ts";
 import { parseColor } from "./emit/styles/styles.ts";
 import { withComposeThemes } from "./emit/styles/theme-colors.ts";
 import { maxVariantAxes, StyleAxisLimitError, withMaxLines } from "./emit/styles/variants.ts";
-import { emitComposeUi, moduleStyles, rulesOf, whereOf } from "./emit/ui.ts";
+import { emitComposeUi, mixedRootCalls, moduleStyles, placementCount, rulesOf, whereOf, type RootPlacements } from "./emit/ui.ts";
 import { declareForward } from "@plasma-media/kiln-core/logic";
 
 /**
@@ -18,6 +18,11 @@ export function checkCompose(input: TargetInput, refused = false): Diagnostic[] 
   if (!checks) return diagnostics;
 
   const cssWithLines = withMaxLines(input.css)!;
+  for (const { module, node } of mixedRootCalls(input.views, cssWithLines)) {
+    diagnostics.push(cssDiagnostic("KCSS0027", { reason: `<${node.name}> has roots both in flow and ` +
+      "`position: absolute`, which Android lays out in different layers: put them in one element" },
+    module.file, module.source, node.span));
+  }
 
   // KCSS0033: >12 спорящих или связанных в одной проекции условий стиля на одном элементе.
   const k28Before = diagnostics.length;
