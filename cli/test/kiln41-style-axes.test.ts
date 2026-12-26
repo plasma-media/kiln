@@ -1,5 +1,5 @@
 // KILN-41/8: elements with >12 style variant axes decompose into independent property groups
-// preserving exact CSS cascade order; >12 truly competing axes on the same property report KCSS0028 with a hint.
+// preserving exact CSS cascade order; >12 truly competing axes on the same property report KCSS0033 with a hint.
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -134,7 +134,7 @@ export function Home(props: {
   assert.ok(code.length < 30_000, `expected compact Kotlin, got ${code.length} bytes`);
 });
 
-test("KILN-41/8: 13 truly competing axes on opacity report KCSS0028 with position and hint (never internal error)", context => {
+test("KILN-41/8: 13 truly competing axes on opacity report KCSS0033 with position and hint (never internal error)", context => {
   const classes = Array.from({ length: 13 }, (_, i) => `.c${i} { opacity: ${(0.1 + i * 0.05).toFixed(2)}; }`).join("\n");
   const bindings = Array.from({ length: 13 }, (_, i) => `[styles.c${i}]: props.flag`).join(", ");
   const { composeErrors, domErrors } = compile(context, {
@@ -147,7 +147,7 @@ export function Home(props: { flag: boolean }) {
 `,
   });
   assert.deepEqual(domErrors, []);
-  const k28 = composeErrors.filter(d => d.code === "KCSS0028");
+  const k28 = composeErrors.filter(d => d.code === "KCSS0033");
   assert.equal(k28.length, 1, JSON.stringify(composeErrors));
   assert.equal(k28[0].file, "Home.tsx");
   assert.equal(k28[0].line, 4);

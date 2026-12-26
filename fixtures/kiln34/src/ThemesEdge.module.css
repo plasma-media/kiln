@@ -1,0 +1,13 @@
+.page { display: flex; flex-direction: column; position: relative; width: 960px; height: 540px; background-color: var(--t-bg); color: var(--t-fg); }
+.row { display: flex; flex-direction: row; gap: 4px; width: 400px; height: 36px; background-color: var(--t-line); opacity: 0.8; }
+.on { background-color: var(--t-bg); color: var(--t-accent); }
+.button { display: flex; width: 200px; height: 36px; background-color: var(--t-line); border: 2px solid transparent; }
+.button:focus { background-color: var(--t-bg); border-color: var(--t-accent); color: var(--t-accent); }
+.text { display: block; font-size: 24px; text-decoration: underline; }
+.layers { width: 100px; height: 36px; box-shadow: inset 0 0 8px var(--t-line), 0 4px 8px var(--t-bg); background-color: var(--t-bg); background-image: linear-gradient(180deg, var(--t-line), var(--t-bg)), linear-gradient(90deg, var(--t-accent), var(--t-bg)); }
+.radial { width: 100px; height: 36px; background-image: radial-gradient(circle, var(--t-accent), var(--t-bg)); border-radius: 50%; }
+.caret { width: 200px; height: 36px; caret-color: var(--t-accent); }
+.caret::placeholder { color: var(--t-line); }
+.icon { width: 36px; height: 36px; color: var(--t-accent); }
+.cover { position: absolute; top: 0px; left: 0px; width: 960px; height: 540px; background-color: var(--t-bg); }
+.gone { display: none; }

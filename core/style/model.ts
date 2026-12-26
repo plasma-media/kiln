@@ -1,5 +1,6 @@
 import { dialect, properties } from "./spec.ts";
 import { tokenize, split, type Range } from "./syntax.ts";
+import type { CssThemes } from "./theme.ts";
 import { display, type Measurement } from "./normalize.ts";
 
 export const cssIrVersion = 1;
@@ -75,6 +76,8 @@ export interface CssIr {
   version: typeof cssIrVersion;
   statePriority: string[];
   modules: CssModule[];
+  /** Absent when no stylesheet has a `[data-theme]` block. */
+  themes?: CssThemes;
 }
 
 interface MatchContext {
@@ -200,4 +203,11 @@ export function usedFontFaces(css: CssIr): FontFaceRule[] {
     for (const kf of mod.keyframes) for (const frame of kf.frames) collect(frame.declarations);
   }
   return all.filter(face => referenced.has(face.family.toLowerCase()));
+}
+
+/** Every value written in the rules and keyframes of the project. */
+export function declaredValues(css: CssIr): string[] {
+  return css.modules.flatMap(module => [...module.rules.map(rule => rule.declarations),
+    ...module.keyframes.flatMap(entry => entry.frames.map(frame => frame.declarations))]
+    .flatMap(declarations => Object.values(declarations).map(value => value.css)));
 }

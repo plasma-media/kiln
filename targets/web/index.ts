@@ -2,7 +2,8 @@ import { basename } from "node:path";
 import type { KilnTarget, TargetInput, TargetOutput } from "@plasma-media/kiln-core/target";
 import catalogData from "../../spec/css/catalog.json" with { type: "json" };
 import { countNodes, isExternalModule, outputName, safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
-import { emitCssWithMap, usedFontFaces } from "@plasma-media/kiln-core/style";
+import { declaredValues, emitCssWithMap, outputThemes, usedFontFaces } from "@plasma-media/kiln-core/style";
+import { usedThemeNames } from "@plasma-media/kiln-core/parse";
 import { copiedSourceEdits, emitJsModule } from "./emit/logic.ts";
 import { domUiPath, emitDomUi } from "./emit/ui.ts";
 import { emitDomRoutes } from "./emit/routes.ts";
@@ -43,7 +44,8 @@ export const dom: KilnTarget = {
     const textOutputs = new Map<string, string>();
     const imports: string[] = [];
     if (input.css) {
-      const emitted = emitCssWithMap(input.css, input.cssSources);
+      const themes = outputThemes(input.css.themes, usedThemeNames(input.views), declaredValues(input.css));
+      const emitted = emitCssWithMap({ ...input.css, themes }, input.cssSources);
       textOutputs.set("styles.css", emitted.css + "/*# sourceMappingURL=styles.css.map */\n");
       textOutputs.set("styles.css.map", serialize(emitted.map));
       imports.push('import "./styles.css";');

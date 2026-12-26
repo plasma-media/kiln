@@ -22,7 +22,7 @@ export const htmlTags: Readonly<Record<string, typeof elementKinds[number]>> = {
 export const svgShapeTags = ["g", "path", "circle", "ellipse", "rect", "line", "polyline", "polygon"] as const;
 
 /** Attributes of every tag, then of one tag. `core/api/jsx-runtime.d.ts` types the same lists. */
-export const htmlAttributes = ["id", "class", "style", "aria-label", "ref", "children"] as const;
+export const htmlAttributes = ["id", "class", "style", "aria-label", "data-theme", "ref", "children"] as const;
 export const tagAttributes: Readonly<Record<string, readonly string[]>> = {
   img: ["src", "alt", "onLoad", "onError"],
   svg: [

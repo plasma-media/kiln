@@ -20,7 +20,8 @@ export function display(tokens: Token[], preserveNames = false): string {
   let result = "";
   for (const token of tokens) {
     const word = keyword(token)!;
-    const text = token.kind === "number" ? String(token.value)
+    const text = token.themed ? `var(${token.themed})`
+      : token.kind === "number" ? String(token.value)
       : token.kind === "dimension" ? token.value === 0 && ["px", "em", "rem", "deg"].includes(token.unit!) ? "0" : `${token.value}${token.unit}`
       : token.kind === "string" ? word === "inter" ? "Inter" : JSON.stringify(token.text)
       : token.kind === "group" ? token.text === "(" ? `(${display(token.children!)})`

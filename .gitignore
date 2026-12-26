@@ -31,3 +31,5 @@ conformance/.remote-generated/
 conformance/.kiln34-generated/
 fixtures/web-app/.remote-generated/
 fixtures/web-app/.kiln34-generated/
+conformance/.themes-generated/
+fixtures/web-app/.themes-generated/

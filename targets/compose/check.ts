@@ -2,6 +2,8 @@ import type { TargetInput } from "@plasma-media/kiln-core/target";
 import type { Diagnostic, UiNode } from "@plasma-media/kiln-core/parse";
 import { cascade, cssDiagnostic } from "@plasma-media/kiln-core/style";
 import { checkScrollSnap } from "./emit/snap-check.ts";
+import { parseColor } from "./emit/styles/styles.ts";
+import { withComposeThemes } from "./emit/styles/theme-colors.ts";
 import { maxVariantAxes, StyleAxisLimitError, withMaxLines } from "./emit/styles/variants.ts";
 import { emitComposeUi, moduleStyles, rulesOf, whereOf } from "./emit/ui.ts";
 import { declareForward } from "@plasma-media/kiln-core/logic";
@@ -17,7 +19,7 @@ export function checkCompose(input: TargetInput): Diagnostic[] {
 
   const cssWithLines = withMaxLines(input.css)!;
 
-  // KCSS0028: >12 спорящих или связанных в одной проекции условий стиля на одном элементе.
+  // KCSS0033: >12 спорящих или связанных в одной проекции условий стиля на одном элементе.
   const k28Before = diagnostics.length;
   const viewsToDryRun: { view: (typeof input.views)[number]; spansByWhere: Map<string, UiNode["span"]> }[] = [];
   for (const view of input.views) {
@@ -44,7 +46,7 @@ export function checkCompose(input: TargetInput): Diagnostic[] {
             if (groups[i].length > maxVariantAxes) {
               const props = propertiesOfGroup[i].length ? propertiesOfGroup[i].join(", ") : "style";
               diagnostics.push(cssDiagnostic(
-                "KCSS0028",
+                "KCSS0033",
                 { count: String(groups[i].length), limit: String(maxVariantAxes), properties: props },
                 view.file,
                 view.source,
@@ -71,25 +73,27 @@ export function checkCompose(input: TargetInput): Diagnostic[] {
     const views = input.views.map(v => declareForward(v, v.logic));
     const viewByFile = new Map(views.map(v => [v.file, v]));
     const logicModules = input.logic?.modules ?? [];
-    for (const { view, spansByWhere } of viewsToDryRun) {
-      try {
-        emitComposeUi(viewByFile.get(view.file)!, views, input.css, logicModules, new Map(), input.contractsPackage);
-      } catch (err) {
-        if (err instanceof StyleAxisLimitError) {
-          const span = spansByWhere.get(err.where) ?? view.components[0]?.span ?? { file: view.file, start: 0, end: 0 };
-          const props = err.properties.length ? err.properties.join(", ") : "style";
-          diagnostics.push(cssDiagnostic(
-            "KCSS0028",
-            { count: String(err.count), limit: String(maxVariantAxes), properties: props },
-            view.file,
-            view.source,
-            span,
-          ));
-        } else {
-          throw err;
+    withComposeThemes(input, color => parseColor(color)?.alpha ?? 1, ({ themePackage }) => {
+      for (const { view, spansByWhere } of viewsToDryRun) {
+        try {
+          emitComposeUi(viewByFile.get(view.file)!, views, input.css, logicModules, new Map(), input.contractsPackage, themePackage);
+        } catch (err) {
+          if (err instanceof StyleAxisLimitError) {
+            const span = spansByWhere.get(err.where) ?? view.components[0]?.span ?? { file: view.file, start: 0, end: 0 };
+            const props = err.properties.length ? err.properties.join(", ") : "style";
+            diagnostics.push(cssDiagnostic(
+              "KCSS0033",
+              { count: String(err.count), limit: String(maxVariantAxes), properties: props },
+              view.file,
+              view.source,
+              span,
+            ));
+          } else {
+            throw err;
+          }
         }
       }
-    }
+    });
   }
 
   // KCSS0019: выравнивание элементов списка должно быть известно при сборке.

@@ -1,6 +1,6 @@
 // KILN-41/R4: sound read-tracking proxy decomposition for StyleVariants.
 // 1) Probe `axes` (fill + clear + round + 10 independent) must keep RoundedCornerShape(10.dp).
-// 2) Coupled projection exceeding 12 axes (e.g. 7 background-color + 6 border-radius) must report KCSS0028, never Kiln internal error.
+// 2) Coupled projection exceeding 12 axes (e.g. 7 background-color + 6 border-radius) must report KCSS0033, never Kiln internal error.
 // 3) Forced decomposed mode on <=12 axes matches exact 2^N table across 200 seeded random interacting stylesheets
 //    for decide (in every reachable world), any, every, and restrict.
 import assert from "node:assert/strict";
@@ -84,7 +84,7 @@ export function RootScreen(props: {
   assert.match(code, /0xFFFF0000/i);
 });
 
-test("KILN-41/R4: coupled projection (7 background-color + 6 border-radius = 13 axes) reports KCSS0028, never internal error", context => {
+test("KILN-41/R4: coupled projection (7 background-color + 6 border-radius = 13 axes) reports KCSS0033, never internal error", context => {
   const bgs = Array.from({ length: 7 }, (_, i) => `.bg${i} { background-color: #${(i + 1).toString(16).repeat(6)}; }`).join("\n");
   const rads = Array.from({ length: 6 }, (_, i) => `.r${i} { border-radius: ${(i + 2) * 2}px; }`).join("\n");
   const bindings = [
@@ -101,8 +101,8 @@ export function Home(props: { flag: boolean }) {
 `,
   });
   assert.deepEqual(domErrors, []);
-  const k28 = composeErrors.filter(d => d.code === "KCSS0028");
-  assert.equal(k28.length, 1, `expected KCSS0028, got ${JSON.stringify(composeErrors)}`);
+  const k28 = composeErrors.filter(d => d.code === "KCSS0033");
+  assert.equal(k28.length, 1, `expected KCSS0033, got ${JSON.stringify(composeErrors)}`);
   assert.equal(k28[0].file, "Home.tsx");
   assert.equal(k28[0].line, 4);
   assert.match(k28[0].message, /Hint:/);
@@ -442,4 +442,68 @@ test("KILN-41/R4: forced decomposed mode produces identical Compose Kotlin to ex
   for (const [file, code] of exactKt) {
     assert.equal(decompKt.get(file), code, `forced decomposed Kotlin diverged from exact in ${file}`);
   }
+});
+
+test("KILN-41/R5+themes: themed element with >12 style conditions preserves var(--token) theme fill and border-radius", context => {
+  const root = mkdtempSync(join(tmpdir(), "kiln-41-r5-themed-"));
+  context.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, "src"));
+  writeFileSync(join(root, "tsconfig.json"), JSON.stringify({
+    compilerOptions: {
+      target: "ES2022", lib: ["ES2023", "DOM"], module: "ESNext", moduleResolution: "bundler",
+      jsx: "preserve", jsxImportSource: "@plasma-media/kiln", strict: true, noEmit: true,
+      paths: { "@plasma-media/kiln": [join(repo, "cli/types.d.ts")], "@plasma-media/kiln/jsx-runtime": [join(repo, "cli/jsx-runtime.d.ts")] },
+    },
+    include: ["src"],
+  }));
+  writeFileSync(join(root, "src/styles.module.css"), `
+:root, [data-theme="dark"] { --accent: #00aa88; --fg: #eeeeee; }
+[data-theme="light"] { --accent: #2244cc; --fg: #111111; }
+.root { width: 100px; height: 100px; background-color: transparent; color: var(--fg); }
+.fill { background-color: var(--accent); }
+.clear { background-color: transparent; }
+.round { border-radius: 10px; }
+.p0 { opacity: 0.5; }
+.p1 { margin-top: 3px; }
+.p2 { margin-left: 3px; }
+.p3 { margin-right: 3px; }
+.p4 { margin-bottom: 3px; }
+.p5 { width: 60px; }
+.p6 { height: 60px; }
+.p7 { font-size: 20px; }
+.p8 { letter-spacing: 1px; }
+.p9 { z-index: 2; }
+`);
+  writeFileSync(join(root, "src/App.tsx"), `
+import { createSignal } from "@plasma-media/kiln";
+import styles from "./styles.module.css";
+export function RootScreen() {
+  const [on, setOn] = createSignal(false);
+  const [theme, setTheme] = createSignal<"dark" | "light">("dark");
+  return (
+    <div data-theme={theme()}>
+      <button onClick={() => { setOn(!on()); setTheme(theme() === "dark" ? "light" : "dark"); }}>{\`\${1}\`}</button>
+      <div class={[styles.root, {
+        [styles.fill]: on(), [styles.clear]: false, [styles.round]: true,
+        [styles.p0]: on(), [styles.p1]: on(), [styles.p2]: on(), [styles.p3]: on(),
+        [styles.p4]: on(), [styles.p5]: on(), [styles.p6]: on(), [styles.p7]: on(),
+        [styles.p8]: on(), [styles.p9]: on(),
+      }]}>{\`\${on()}\`}</div>
+    </div>
+  );
+}
+`);
+  writeFileSync(join(root, "kiln.config.json"), JSON.stringify({
+    sourceRoot: "src", tsconfig: "tsconfig.json",
+  }));
+  const out = join(root, "out");
+  const compose = build({ config: join(root, "kiln.config.json"), target: "compose", out: join(out, "compose") });
+  const dom = build({ config: join(root, "kiln.config.json"), target: "dom", out: join(out, "dom") });
+  assert.deepEqual(dom.diagnostics.filter(d => d.level === "error"), []);
+  assert.deepEqual(compose.diagnostics.filter(d => d.level === "error"), []);
+  const code = readdirSync(join(out, "compose"), { recursive: true }).map(String)
+    .filter(f => f.endsWith(".kt")).map(f => readFileSync(join(out, "compose", f), "utf8")).join("\n");
+  assert.match(code, /kilnThemeFill\(/);
+  assert.match(code, /RoundedCornerShape\(10\.dp\)/);
+  assert.match(code, /KilnAppThemes/);
 });

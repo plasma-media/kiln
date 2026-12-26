@@ -29,7 +29,8 @@ function judge(context: TestContext, source: string) {
   const screen = join(root, "src/screens/Home.tsx");
   writeFileSync(screen, `import s from "./Home.module.css";\n${source}`);
   // A flex column: the probes stand beside each other, which a block container would not allow.
-  writeFileSync(join(root, "src/screens/Home.module.css"), ".root { display: flex; flex-direction: column; }\n");
+  writeFileSync(join(root, "src/screens/Home.module.css"), ".root { display: flex; flex-direction: column; }\n" +
+    ':root { --ink: #000000; }\n[data-theme="light"] { --ink: #ffffff; }\n');
   const config = join(root, "oxlint.config.mjs");
   writeFileSync(config, `import kiln from ${JSON.stringify(import.meta.resolve("@plasma-media/kiln/oxlint"))};\n` +
     "export default { extends: [kiln] };\n");
@@ -60,6 +61,7 @@ const screen = (lines: string[]) => [
 ];
 const values: Record<string, string> = {
   id: 'id="a"', class: "class={s.root}", "aria-label": "aria-label={props.text}", ref: "ref={() => {}}",
+  "data-theme": 'data-theme="light"',
   onFocus: "onFocus={() => {}}", onBlur: "onBlur={() => {}}", src: "src={props.text}", alt: 'alt=""',
   onLoad: "onLoad={() => {}}", onError: "onError={() => {}}", disabled: "disabled={false}",
   onClick: "onClick={() => {}}", value: "value={props.text}", placeholder: "placeholder={props.text}",
@@ -170,6 +172,7 @@ test("CSS: what the settings forbid, the build rejects too", async () => {
     "@starting-style { .a { opacity: 0; } }", "@keyframes k { from { opacity: 0; } 50% { opacity: 1; } to { opacity: 0; } }",
     ".a { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }",
     ".a { DISPLAY: FLEX; width: calc(100% - 4px); color: inherit; }",
+    ':root { --x: #000; }\n:root, [data-theme="d"] { --x: #000; }\n[data-theme="l"] { --x: #fff; }\n.a { color: var(--x); }',
   ];
   for (const code of allowed) {
     assert.deepEqual(await cssRules(code), [], code);

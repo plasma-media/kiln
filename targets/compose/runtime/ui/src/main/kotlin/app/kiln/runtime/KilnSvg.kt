@@ -141,8 +141,8 @@ fun KilnSvg(
     color: (() -> Color)? = null,
     contentDescription: String? = null,
 ) {
-    val inheritedColor = if (color == null) LocalKilnTextStyle.current.color else Color.Unspecified
-    val colorState = rememberUpdatedState(color ?: { inheritedColor })
+    val inherited = if (color == null) LocalKilnTextStyle.current else null
+    val colorState = rememberUpdatedState(color ?: { inherited!!.paint })
     var mod = modifier
     if (contentDescription != null) {
         mod = mod.semantics {

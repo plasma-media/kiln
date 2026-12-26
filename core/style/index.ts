@@ -5,11 +5,15 @@ import { display, expand, measurements } from "./normalize.ts";
 import { isInherited } from "./inherit.ts";
 import { cascade, cssIrVersion, motion, presenceState, statePriority, usedFontFaces, type CssIr, type CssModule,
   type CssValue, type FontFaceRule, type Keyframes, type MediaCondition, type Selector, type StyleRule } from "./model.ts";
+import { collectThemes, mentionsTheme, themeSelector, type ThemeDeclaration } from "./theme.ts";
 import { position, rangeOf, rules, split, SyntaxErrorAt, tokenize, type Range, type Rule, type Token } from "./syntax.ts";
 
 export { fontContentHeight } from "./font-metrics.ts";
 export { cssSpecUrls, defaultTheme, position };
 export { cascade, cssIrVersion, exitDurationMs, motion, usedFontFaces } from "./model.ts";
+export { outputThemes } from "./theme.ts";
+export { declaredValues } from "./model.ts";
+export type { CssThemes, ThemeValue } from "./theme.ts";
 export type { CssIr, CssModule, CssValue, FontFaceRule, Keyframes, MediaCondition } from "./model.ts";
 export { emitCss, emitCssWithMap } from "./emit.ts";
 export { inheritedProperties, isInherited } from "./inherit.ts";
@@ -93,8 +97,13 @@ export function compileCss(inputs: CssInput[], theme: Theme = {}, options: Compi
       return { input, sheet: [] };
     }
   });
+  const themeNames = new Set<string>();
+  const themeDeclarations: ThemeDeclaration<CssInput>[] = [];
+  /** `:root` rules, then theme blocks: a theme may declare a token which a later file puts in `:root`. */
   for (const { input, sheet } of sheets) {
-    for (const rule of sheet.filter(rootSelector)) {
+    for (const rule of sheet.filter(rule => rootSelector(rule) || themeSelector(rule))) {
+      const theme = themeSelector(rule);
+      for (const name of theme?.names ?? []) themeNames.add(name);
       if (!rule.body) {
         emit(input, "KCSS0012", {}, rule.range);
         continue;
@@ -103,15 +112,22 @@ export function compileCss(inputs: CssInput[], theme: Theme = {}, options: Compi
         const priority = important(value);
         if (priority) emit(input, "KCSS0005", {}, priority);
         else if (name.kind !== "ident" || !name.text.startsWith("--") || name.text.length <= 2) {
-          emit(input, "KCSS0001", { property: name.text }, name);
+          if (theme) emit(input, "KCSS0028", { property: name.text }, name);
+          else emit(input, "KCSS0001", { property: name.text }, name);
         } else if (colon?.text !== ":" || !value.length || value.some(token => token.text === "!" || token.text === "{")) {
           emit(input, "KCSS0012", {}, range);
         } else {
-          tokenValues.set(name.text, value);
+          if (!theme || theme.root) tokenValues.set(name.text, value);
+          for (const themeName of theme?.names ?? []) {
+            themeDeclarations.push({ theme: themeName, token: name.text, value, source: input, range });
+          }
         }
       }
     }
   }
+  const collected = themeNames.size ? collectThemes(themeDeclarations, [...themeNames], tokenValues) : undefined;
+  for (const { code, args, source, range } of collected?.problems ?? []) emit(source, code, args, range);
+  const themed = new Set(collected?.themes.tokens.map(token => token.name));
 
   // Pass 1b: collect top-level @font-face declarations across all CSS modules.
   const declaredFonts = new Set<string>();
@@ -278,7 +294,8 @@ export function compileCss(inputs: CssInput[], theme: Theme = {}, options: Compi
       ...(faces ? { fontFaces: faces } : {}),
     };
     const motionUses: CssValue[] = [];
-    function resolve(tokens: Token[], refs: Set<string>, chain: string[] = [], origin?: Range): Token[] | undefined {
+    function resolve(tokens: Token[], refs: Set<string>, chain: string[] = [], origin?: Range,
+      place: { inToken: boolean; within?: string } = { inToken: false }): Token[] | undefined {
       const result: Token[] = [];
       for (const token of tokens) {
         const anchor = origin ?? token;
@@ -302,12 +319,24 @@ export function compileCss(inputs: CssInput[], theme: Theme = {}, options: Compi
             report("KCSS0006", { token: name.text }, anchor);
             return;
           }
-          const resolved = resolve(replacement, refs, [...chain, name.text], anchor);
+          // A token is computed where `:root` declares it, so only the declaration's own reference follows the theme.
+          const follows = !place.inToken && themed.has(name.text);
+          // A fallback is written in the declaration itself and follows too.
+          const inToken = place.inToken || Boolean(tokenValues.get(name.text));
+          let resolved = resolve(replacement, refs, [...chain, name.text], anchor, { ...place, inToken });
           if (!resolved) return;
+          if (follows) {
+            // Only a whole colour can be replaced while the screen runs; a gradient takes whole colours.
+            if (place.within && !/gradient$/.test(place.within) || resolved.length !== 1) {
+              report("KCSS0030", { token: name.text }, anchor);
+              return;
+            }
+            resolved = [{ ...resolved[0], themed: name.text }];
+          }
           result.push(...resolved.map((part, index) => ({ ...part, start: anchor.start, end: anchor.end,
             gap: index === 0 ? token.gap : part.gap })));
         } else if (token.children) {
-          const children = resolve(token.children, refs, chain, origin);
+          const children = resolve(token.children, refs, chain, origin, { ...place, within: keyword(token) });
           if (!children) return;
           result.push({ ...token, ...(origin ? { start: origin.start, end: origin.end } : {}), children });
         } else {
@@ -513,7 +542,13 @@ export function compileCss(inputs: CssInput[], theme: Theme = {}, options: Compi
     function visit(sheet: Rule[], media: MediaCondition[] = [], starting = false, top = true) {
       for (const rule of sheet) {
         const [first, second, ...rest] = rule.head;
-        if (rootSelector(rule) && top) continue;
+        if ((rootSelector(rule) || themeSelector(rule)) && top) continue;
+        // A theme is chosen by the element alone: nothing may narrow it.
+        if (mentionsTheme(rule.head) || first?.text === "@" && keyword(second) === "supports" && rule.body && mentionsTheme(rule.body)) {
+          const range = rangeOf(rule.head, rule.range);
+          report("KCSS0031", { selector: input.source.slice(range.start, range.end) }, range);
+          continue;
+        }
         if (isFontFaceRule(rule) && top) continue;
         if (first?.text === "@") {
           const at = keyword(second);
@@ -597,5 +632,5 @@ export function compileCss(inputs: CssInput[], theme: Theme = {}, options: Compi
     }
     return module;
   }));
-  return { ir: { version: cssIrVersion, statePriority, modules }, diagnostics };
+  return { ir: { version: cssIrVersion, statePriority, modules, ...(collected ? { themes: collected.themes } : {}) }, diagnostics };
 }
