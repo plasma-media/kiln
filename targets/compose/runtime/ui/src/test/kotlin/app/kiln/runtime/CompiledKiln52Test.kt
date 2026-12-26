@@ -24,6 +24,7 @@ import java.io.File
 import java.time.Duration
 import kiln.generated.kiln52.m_Edge_2e_tsx.Screen_Edge
 import kiln.generated.kiln52.m_Ink_2e_tsx.Screen_Ink
+import kiln.generated.kiln52.m_Lazy_2e_tsx.Screen_Lazy
 import kiln.generated.kiln52.m_Nest_2e_tsx.Screen_Nest
 import kiln.generated.kiln52.m_Shelf_2e_tsx.Screen_Shelf
 import kiln.generated.kiln52.m_States_2e_tsx.Screen_States
@@ -188,6 +189,46 @@ class CompiledKiln52Test {
         focus("away")
         assertTrue("$rest $within", rest.first > 50 && rest.second == 0 && within.first == 0 && within.second > 50)
         assertEquals(rest, letters(16) to letters(8))
+    }
+
+    /** As the states of an element itself, those of a card which is leaving count no more. */
+    @Test fun aLeavingCardIsInNoState() {
+        compose.setContent { Screen_Edge() }
+        settle()
+        // Both a pointer and the focus are on the card while it goes.
+        node("list").performMouseInput { moveTo(center) }
+        focus("listpick")
+        fun green() = (colour("cellp") shr 8) and 255
+        assertTrue("within: ${green()}", green() < 40)
+        compose.mainClock.autoAdvance = false
+        node("drop").performSemanticsAction(SemanticsActions.OnClick)
+        val seen = (1..5).map {
+            compose.mainClock.advanceTimeBy(16)
+            shadowOf(Looper.getMainLooper()).idle()
+            Integer.toHexString(colour("cellp"))
+        }
+        // Fading white, not the colour of `:focus-within`: red, green and blue stay alike.
+        assertTrue("leaving: $seen", green() > 40)
+    }
+
+    /** An item of a lazy list follows the class of the card which comes and goes while the focus stays. */
+    @Test fun anItemOfALazyListFollowsTheClassOfTheCard() {
+        compose.setContent { Screen_Lazy() }
+        settle()
+        focus("pick")
+        fun click() {
+            node("toggle").performSemanticsAction(SemanticsActions.OnClick)
+            settle()
+        }
+        val white = 0xffffffff.toInt()
+        val red = 0xffff0000.toInt()
+        assertEquals(white, colour("cellp"))
+        click()
+        assertEquals(red, colour("cellp"))
+        click()
+        assertEquals(white, colour("cellp"))
+        click()
+        assertEquals(red, colour("cellp"))
     }
 
     @Test fun aTouchDoesNotHoverTheCard() {

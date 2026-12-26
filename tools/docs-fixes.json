@@ -7,7 +7,7 @@
   "KCSS0001": "remove it, or use a property of the catalog",
   "KCSS0002": "use a value of the property list",
   "KCSS0003": "use a unit of the property",
-  "KCSS0004": "one class with one state: `.card:focus`; add a class in TSX instead of a descendant selector",
+  "KCSS0004": "one class with one state: `.card:focus`; add a class in TSX, or write `.a:state .b`",
   "KCSS0005": "remove `!important`; a later rule with the same specificity wins",
   "KCSS0006": "declare the token in the theme file or in `:root`",
   "KCSS0007": "use a supported `@media` feature or at-rule",

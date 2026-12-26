@@ -17,7 +17,8 @@
 .form:focus-within .flag { background-color: #0f0; }
 .flag { width: 40px; height: 40px; background-color: #fff; }
 .list { width: 120px; height: 40px; }
-.cell { width: 40px; height: 40px; background-color: #fff; }
+.cell { width: 40px; height: 40px; padding: 0; border: 0; background-color: #fff; }
+.card:hover .cell { background-color: #f0f; }
 .card:focus-within .cell { background-color: #f0f; }
 .leaving:leaving { opacity: 0; }
 .leaving { transition: opacity 100ms linear; }

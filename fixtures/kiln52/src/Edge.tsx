@@ -29,7 +29,7 @@ export function Edge() {
         <div id="list" class={[styles.card, styles.leaving]}>
           <button id="listpick" class={styles.pick} />
           <VirtualList direction="horizontal" class={styles.list} items={["p", "q"]} keyed={(item: string) => item} itemSize={40}>
-            {item => <div id={"cell" + item()} class={styles.cell} />}
+            {item => <button id={"cell" + item()} class={styles.cell} />}
           </VirtualList>
         </div>
       </Show>
