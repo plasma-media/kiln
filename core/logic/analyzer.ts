@@ -64,7 +64,7 @@ const KILN_QUERY_RECORDS = new Set([
 
 const KILN_REACTIVE = new Set([
   "createSignal", "createMemo", "createEffect", "onCleanup", "untrack", "flush", "createContext", "useContext",
-  "useQueryClient", "useQuery", "useInfiniteQuery", "useTranslation", "useNavigate", "useGoBack", "useBackHandler",
+  "useQueryClient", "useQuery", "useInfiniteQuery", "useTranslation", "useNavigate", "useGoBack", "useBackHandler", "useKeyHandler",
   "useRouteParams", "useRouteContext", "usePlatform", "useTvMode", "useWindowClass",
 ]);
 
@@ -1798,7 +1798,7 @@ function analyzeSingleModule(
           const args = tsType.isTypeReference() ? checker.getTypeArguments(tsType as TypeReference) : [];
           return { kind: "record", id: name, name, typeArgs: args.map(a => resolveType(a, node, visiting)), fields: [] };
         }
-        if ((name === "KilnFetchResponse" || name === "KilnFetchHeaders") && declaredByLibrary(tsType)) {
+        if ((name === "KilnKeyEvent" || name === "KilnFetchResponse" || name === "KilnFetchHeaders") && declaredByLibrary(tsType)) {
           return { kind: "record", id: name, name, typeArgs: [], fields: [] };
         }
         if ((name === "Response" || name === "Headers") && sym && isGlobalSymbol(sym, name)) {

@@ -26,9 +26,10 @@ writeFileSync(join(root, "index.html"), `<!doctype html><meta charset="utf-8">
 writeFileSync(join(root, "main.tsx"), `import { render } from "@solidjs/web";
 import { createStore, flush } from "solid-js";
 import { screens } from "virtual:kiln/screens";
-import { getDomVirtualList, restoreDomVirtualRowBack } from "@plasma-media/kiln-runtime-web";
+import { createKilnKeyBindings, getDomVirtualList, restoreDomVirtualRowBack } from "@plasma-media/kiln-runtime-web";
 (window as any).list = getDomVirtualList;
 (window as any).restore = restoreDomVirtualRowBack;
+(window as any).keyBindings = createKilnKeyBindings;
 let dispose = () => {};
 (window as any).show = (name: string, initial: object) => {
   dispose();
@@ -78,6 +79,95 @@ try {
     await frames();
   };
   const seen = () => page.evaluate(() => window.seen);
+
+  cases.keys = async () => {
+    const contract = JSON.parse(readFileSync(new URL("../spec/focus/key-scenarios.json", import.meta.url), "utf8"));
+    assert.equal(contract.version, 1);
+    await page.clock.install();
+    for (const { id, steps } of contract.scenarios) {
+      await show(contract.screen, { shown: true });
+      await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 250));
+      let start = 0;
+      for (const [i, step] of steps.entries()) {
+        if (step.focusTo) await page.locator("#" + step.focusTo).focus();
+        if (step.wait) await page.clock.runFor(step.wait);
+        if (step.leave) await page.evaluate(() => window.set({ shown: false }));
+        if (step.down || step.up) {
+          const key = step.down ?? step.up;
+          if (key.startsWith("Media")) {
+            await page.evaluate(({ key, down, repeat }) => {
+              (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent(down ? "keydown" : "keyup", {
+                key, repeat, bubbles: true, cancelable: true,
+              }));
+            }, { key, down: !!step.down, repeat: !!step.repeat });
+          } else await page.keyboard[step.down ? "down" : "up"](key);
+        }
+        await page.clock.runFor(32);
+        const label = `${id} step ${i + 1}`;
+        if (step.seen) {
+          const trace = await seen();
+          assert.deepEqual(trace.slice(start), step.seen, label);
+          start = trace.length;
+        }
+        if (step.focus) assert.equal(await page.evaluate(() => document.activeElement?.id), step.focus, label);
+      }
+      await page.clock.resume();
+    }
+  };
+
+  cases.keysTizen = async () => {
+    await show("Tint", { on: false, label: "plain" });
+    const trace = await page.evaluate(() => {
+      const seen = [];
+      window.tizen = { tvinputdevice: {
+        registerKey: name => seen.push("register " + name),
+        unregisterKey: name => seen.push("unregister " + name),
+      } };
+      const keys = window.keyBindings({ MediaPlayPause: [[85], 10252, "media"], Enter: [[23], 13] }, "tizen");
+      const scope = { live: () => true, dialog: () => undefined };
+      const free = keys.hook(() => { seen.push("lower"); return false; }, 0, scope, ["MediaPlayPause"]);
+      const owner = keys.hook(event => {
+        seen.push([event.key, event.repeat, Object.keys(event).sort().join()].join(":"));
+        return true;
+      }, 1, scope, ["MediaPlayPause"]);
+      const send = (type, code, repeat = false) => seen.push(!document.body.dispatchEvent(new KeyboardEvent(type, {
+        key: "Unidentified", keyCode: code, repeat, bubbles: true, cancelable: true,
+      })));
+      send("keydown", 10009);
+      send("keydown", 447);
+      send("keydown", 10252);
+      owner();
+      send("keydown", 10252, true);
+      free();
+      send("keyup", 10252);
+      send("keydown", 10252);
+      delete window.tizen;
+      return seen;
+    });
+    assert.deepEqual(trace, [
+      "register MediaPlayPause", false, false,
+      "MediaPlayPause:false:key,preventDefault,repeat", true,
+      true, "unregister MediaPlayPause", true, false,
+    ]);
+  };
+
+  cases.keysNoListeners = async () => {
+    const added = await page.evaluate(() => {
+      const add = document.addEventListener;
+      const events = [];
+      document.addEventListener = function (type, ...args) {
+        if (type === "keydown" || type === "keyup") events.push(type);
+        return add.call(this, type, ...args);
+      };
+      try {
+        window.show("Tint", { on: false, label: "plain" });
+      } finally {
+        document.addEventListener = add;
+      }
+      return events;
+    });
+    assert.deepEqual(added, []);
+  };
 
   cases.pictures = async () => {
     await show("Pictures", { src: "/fixture/a.svg", shown: true });

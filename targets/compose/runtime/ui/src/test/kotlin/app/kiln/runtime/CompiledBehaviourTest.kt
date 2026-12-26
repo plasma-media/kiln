@@ -1,6 +1,8 @@
 package app.kiln.runtime
 
 import androidx.activity.ComponentActivity
+import app.kiln.logic.kilnSetTimerDispatcher
+import app.kiln.logic.kilnResetTimerDispatcher
 import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -278,6 +280,60 @@ class CompiledBehaviourTest {
         key(code, KeyEvent.ACTION_DOWN, repeat, held, meta)
     private fun up(code: Int = KeyEvent.KEYCODE_DPAD_CENTER, held: Long = 0) = key(code, KeyEvent.ACTION_UP, held = held)
     private fun seen() = state.seen.toList().joinToString()
+
+    @Test fun keysFollowTheSharedContract() {
+        val contract = JSONObject(File(System.getProperty("kiln.layout.fixtures"), "../spec/focus/key-scenarios.json").readText())
+        assertEquals(1, contract.getInt("version"))
+        val codes = mapOf(
+            "Enter" to KeyEvent.KEYCODE_DPAD_CENTER,
+            "ArrowRight" to KeyEvent.KEYCODE_DPAD_RIGHT,
+            "ArrowLeft" to KeyEvent.KEYCODE_DPAD_LEFT,
+            "ArrowDown" to KeyEvent.KEYCODE_DPAD_DOWN,
+            "Delete" to KeyEvent.KEYCODE_FORWARD_DEL,
+            "Escape" to KeyEvent.KEYCODE_BACK,
+            "MediaPlayPause" to KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+            "1" to KeyEvent.KEYCODE_1,
+            "3" to KeyEvent.KEYCODE_3,
+        )
+        val clock = KilnTimersTest.ManualTimerDispatcher()
+        kilnSetTimerDispatcher(clock)
+        try {
+            val scenarios = contract.getJSONArray("scenarios")
+            for (i in 0 until scenarios.length()) {
+                val scenario = scenarios.getJSONObject(i)
+                compose.mainClock.autoAdvance = true
+                change { state.shown = true; state.run++; state.seen.clear() }
+                show(contract.getString("screen"))
+                compose.mainClock.autoAdvance = false
+                val steps = scenario.getJSONArray("steps")
+                var start = 0
+                for (j in 0 until steps.length()) {
+                    val step = steps.getJSONObject(j)
+                    if (step.has("focusTo")) { focus(step.getString("focusTo")); pass(32) }
+                    if (step.has("wait")) {
+                        pass(step.getLong("wait"))
+                        compose.runOnUiThread { clock.tick(step.getLong("wait")) }
+                    }
+                    if (step.optBoolean("leave")) { change { state.shown = false }; pass(32) }
+                    if (step.has("down")) down(codes.getValue(step.getString("down")), repeat = step.optInt("repeat"))
+                    if (step.has("up")) up(codes.getValue(step.getString("up")))
+                    compose.runOnUiThread { clock.tick(0); Snapshot.sendApplyNotifications() }
+                    val label = "${scenario.getString("id")} step ${j + 1}"
+                    step.optJSONArray("seen")?.let { expected ->
+                        assertEquals(label, List(expected.length(), expected::getString), state.seen.drop(start))
+                        start = state.seen.size
+                    }
+                    if (step.has("focus")) {
+                        pass(96)
+                        val node = compose.onNodeWithTag(step.getString("focus"), useUnmergedTree = true).fetchSemanticsNode()
+                        assertEquals(label, true, node.config.getOrNull(SemanticsProperties.Focused))
+                    }
+                }
+            }
+        } finally {
+            kilnResetTimerDispatcher()
+        }
+    }
 
     @Test fun menuByHeldOkOnceAndTheReleasePressesNothing() {
         for (mode in groups) for (code in listOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER)) {

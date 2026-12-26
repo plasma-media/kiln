@@ -26,7 +26,7 @@ export const dom: KilnTarget = {
     Show: "implemented", Switch: "implemented", Match: "implemented", For: "implemented",
     Loading: "implemented", Errored: "implemented",
     useQuery: "implemented", useInfiniteQuery: "implemented", useTranslation: "implemented",
-    useNavigate: "implemented", useGoBack: "implemented", useBackHandler: "implemented",
+    useNavigate: "implemented", useGoBack: "implemented", useBackHandler: "implemented", useKeyHandler: "implemented",
     useRouteParams: "implemented", useRouteContext: "implemented", logFrame: "implemented",
     routes: "implemented", translations: "implemented", timers: "implemented",
     virtualList: "implemented", focus: "implemented", inlineStyle: "implemented", placeholder: "implemented", fontFace: "implemented",
@@ -58,7 +58,8 @@ export const dom: KilnTarget = {
     }
     const entries: string[] = [];
     const reactive = new Set((input.logic?.modules ?? []).filter(mod => mod.reactive).map(mod => mod.file));
-    for (const view of input.views) emitDomUi(view, input.css, textOutputs, input.platform, reactive);
+    const keyHooks = input.views.some(view => view.keyCalls?.length);
+    for (const view of input.views) emitDomUi(view, input.css, textOutputs, input.platform, reactive, keyHooks);
     // KILN-31: внешний компонент — не самостоятельный экран; в `screens` он попадает,
     // только если на него ссылается маршрут.
     const routed = new Set((input.routes ?? []).map(route => `${route.component.file}#${route.component.name}`));

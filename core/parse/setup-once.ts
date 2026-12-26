@@ -10,7 +10,7 @@ import type { LogicExpr, LogicStmt } from "../logic/index.ts";
 const composables = new Set([
   "kilnUi_createSignal", "kilnUi_createMemo", "kilnUi_createEffect", "kilnUi_useContext",
   "kilnUi_useQuery", "kilnUi_useInfiniteQuery", "kilnUi_useQueryClient", "kilnUi_useNavigate", "kilnUi_useGoBack",
-  "kilnUi_useBackHandler", "kilnUi_useRouteParams", "kilnUi_useRouteContext", "kilnUi_useTvMode",
+  "kilnUi_useBackHandler", "kilnUi_useKeyHandler", "kilnUi_useRouteParams", "kilnUi_useRouteContext", "kilnUi_useTvMode",
   "kilnUi_useWindowClass", "useTranslation",
 ]);
 

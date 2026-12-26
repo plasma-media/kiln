@@ -103,7 +103,7 @@ fun Modifier.kilnFocusKeys(
             true
         }
         event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.Spacebar -> {
-            if (focus.ownHold != null) return@onPreviewKeyEvent false
+            if (focus.ownHold != null || focus.unmanagedKeyButton) return@onPreviewKeyEvent false
             if ((repeat || !down) && event.kilnHeldLong()) focus.hold()
             if (down) focus.okDown(repeat, focus.focus?.let(longOk) == true) else focus.okUp()
             true

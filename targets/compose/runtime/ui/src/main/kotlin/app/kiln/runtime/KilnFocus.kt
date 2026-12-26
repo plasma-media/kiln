@@ -65,6 +65,7 @@ class KilnFocus(
         private set
     /** A text field has the system focus: its own keys are not navigation. */
     var editing = false
+    internal var unmanagedKeyButton = false
     var modality by mutableStateOf(FocusModality.Dpad)
         private set
     var pending by mutableStateOf<FocusRequest?>(null)
@@ -88,6 +89,8 @@ class KilnFocus(
     private var direction: FocusDirection? = null
     private var pressSource: FocusModality? = null
     private var okHeld = false
+    internal var keyboardMenuDelivered = false
+        private set
     /** The press has given its long action: its release gives nothing. */
     private var held = false
     /** Grows with every press, so that a host measuring a hold starts again. */
@@ -357,6 +360,7 @@ class KilnFocus(
         val id = active ?: return
         if (held || pressSource == FocusModality.Pointer || !holds(id) || !usable(id, true)) return
         held = true
+        keyboardMenuDelivered = pressSource == FocusModality.Dpad
         activate(id, true)
     }
 
@@ -377,8 +381,15 @@ class KilnFocus(
         if (deliver) activate(id, false)
     }
 
+    internal fun resetKeyboardActivation() {
+        okHeld = false
+        keyboardMenuDelivered = false
+        if (pressSource == FocusModality.Dpad) cancelPress()
+    }
+
     fun resetInput() {
         okHeld = false
+        keyboardMenuDelivered = false
         direction = null
         cancelPress()
     }
@@ -387,6 +398,7 @@ class KilnFocus(
         if (okHeld || repeat) {
             val id = active
             if (long && okHeld && id != null && pressSource == FocusModality.Dpad && usable(id, true)) {
+                keyboardMenuDelivered = true
                 cancelPress()
                 activate(id, true)
             }
@@ -397,6 +409,7 @@ class KilnFocus(
     }
 
     fun okUp() {
+        keyboardMenuDelivered = false
         if (!okHeld) return
         okHeld = false
         release(focus, FocusModality.Dpad)

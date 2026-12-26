@@ -64,7 +64,7 @@ const values: Record<string, string> = {
   "data-theme": 'data-theme="light"',
   onFocus: "onFocus={() => {}}", onBlur: "onBlur={() => {}}", src: "src={props.text}", alt: 'alt=""',
   onLoad: "onLoad={() => {}}", onError: "onError={() => {}}", disabled: "disabled={false}",
-  onClick: "onClick={() => {}}", onContextMenu: "onContextMenu={() => {}}", value: "value={props.text}", placeholder: "placeholder={props.text}",
+  onClick: "onClick={() => {}}", onContextMenu: "onContextMenu={() => {}}", onKeyDown: "onKeyDown={() => {}}", onKeyUp: "onKeyUp={() => {}}", value: "value={props.text}", placeholder: "placeholder={props.text}",
   onInput: "onInput={() => {}}", onSubmit: "onSubmit={() => {}}", title: "title={props.text}", heading: "heading={1}",
   direction: 'direction="vertical"', modal: "modal={true}", open: "open={true}", style: 'style={{ width: "50%", height: "24px" }}',
   onclick: "onclick={() => {}}", oncontextmenu: "oncontextmenu={() => {}}",

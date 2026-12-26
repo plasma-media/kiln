@@ -11,7 +11,7 @@ import { isKilnTypeFile } from "./type-files.ts";
 /** Вызовы, делающие функцию хуком. */
 const hookPrimitives = new Set([
   "createSignal", "createMemo", "createEffect", "onCleanup", "useContext", "useQueryClient",
-  "useQuery", "useInfiniteQuery", "useTranslation", "useNavigate", "useGoBack", "useBackHandler",
+  "useQuery", "useInfiniteQuery", "useTranslation", "useNavigate", "useGoBack", "useBackHandler", "useKeyHandler",
   "useRouteParams", "useRouteContext", "usePlatform", "useTvMode", "useWindowClass",
 ]);
 /** `usePlatform` — постоянная сборки: место вызова ей безразлично. */

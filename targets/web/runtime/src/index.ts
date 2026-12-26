@@ -12,3 +12,4 @@ export * from "./scroll-snap.ts";
 export * from "./screen-focus.ts";
 export * from "./back.ts";
 export * from "./context-menu.ts";
+export * from "./keys.ts";

@@ -1,3 +1,4 @@
+import keyTable from "../api/keys.json" with { type: "json" };
 import { SymbolFlags, TypeFlags, type Checker, type Program, type Type, type TypeReference } from "tsrs/sync";
 import { declaredName } from "./routes.ts";
 import * as ast from "tsrs/ast";
@@ -21,7 +22,7 @@ export const reactiveNames = ["createSignal", "createMemo", "untrack", "flush", 
   "createContext", "useContext"];
 export const uiHookNames = [
   "useQuery", "useInfiniteQuery", "useTranslation",
-  "useNavigate", "useGoBack", "useBackHandler", "useRouteParams", "useRouteContext", "logFrame", "useQueryClient",
+  "useNavigate", "useGoBack", "useBackHandler", "useKeyHandler", "useRouteParams", "useRouteContext", "logFrame", "useQueryClient",
   "usePlatform", "useTvMode", "useWindowClass", "setTvMode",
 ];
 const primitiveAttrs = ["id", "class", "aria-label", "ref", "children"];
@@ -90,6 +91,8 @@ export interface UiModule {
   logic: LogicModule;
   edits: UiEdit[];
   /** Every `data-theme` of the module with the names its value may take. */
+  keyCalls?: { at: number; needsDepth: boolean; names: string[] }[];
+  keyButtons?: { at: number; names: string[] }[];
   themeUses?: { names: string[]; span: Span }[];
   imports: { start: number; end: number; file: string | null; specifier: string;
     names: { local: string; imported: string; typeOnly: boolean }[]; css?: string; }[];
@@ -175,6 +178,31 @@ export function lowerUi(
   function symbol(node: ast.Node) {
     const raw = checker.getSymbolAtLocation(node);
     return raw && (raw.flags & SymbolFlags.Alias ? checker.getAliasedSymbol(raw) : raw);
+  }
+  const keyCalls: NonNullable<UiModule["keyCalls"]> = [];
+  const keyButtons: NonNullable<UiModule["keyButtons"]> = [];
+  const registeredKeyNames = new Set(Object.entries(keyTable)
+    .filter(([name, row]) => row[2] === "media" || /^\d$/.test(name)).map(([name]) => name));
+  function registeredKeysOf(handler: ast.Expression): string[] {
+    const keys = new Set<string>();
+    const visited = new Set<ast.Node>();
+    function visit(node: ast.Node) {
+      if (visited.has(node)) return;
+      visited.add(node);
+      if ((ast.isStringLiteral(node) || ast.isNoSubstitutionTemplateLiteral(node)) && registeredKeyNames.has(node.text)) {
+        keys.add(node.text);
+      }
+      if (ast.isIdentifier(node)) {
+        const declaration = symbol(node)?.declarations[0]?.resolve();
+        if (declaration && !declaration.getSourceFile().isDeclarationFile) {
+          if (ast.isVariableDeclaration(declaration) && declaration.initializer) visit(declaration.initializer);
+          if (ast.isFunctionDeclaration(declaration) && declaration.body) visit(declaration.body);
+        }
+      }
+      node.forEachChild(visit);
+    }
+    visit(handler);
+    return [...keys].sort();
   }
   const imports: UiModule["imports"] = [];
   const edits: UiEdit[] = [];
@@ -403,6 +431,7 @@ export function lowerUi(
       if (ast.isJsxElement(node)) edit(node.closingElement.tagName, rendered);
     }
     const props: Record<string, UiValue> = Object.create(null);
+    const keyNames = new Set<string>();
     for (const attr of tag.attributes.properties) {
       if (!ast.isJsxAttribute(attr)) {
         const binding = checker.getSymbolAtLocation(attr.expression);
@@ -425,6 +454,10 @@ export function lowerUi(
       // The emitters name a label `title`.
       const key = authored === "aria-label" && category === "primitive" ? "title" : authored;
       const init = attr.initializer;
+      if (intrinsic === "button" && (key === "onKeyDown" || key === "onKeyUp") &&
+          init && ast.isJsxExpression(init) && init.expression) {
+        for (const name of registeredKeysOf(init.expression)) keyNames.add(name);
+      }
       // `children={…}` is the same as children between the tags, which win over it.
       if (key === "children" && category === "component" && init && ast.isJsxExpression(init) && init.expression) {
         if (ast.isJsxSelfClosingElement(node) || !node.children.some(child => !ast.isJsxText(child))) {
@@ -471,6 +504,9 @@ export function lowerUi(
       const written = key === "data-theme" ? props[key] : undefined;
       const use = themeUses.at(-1);
       if (written?.kind === "value") written.themes = use && init && use.span.start === init.getStart(source) ? use.names : [];
+    }
+    if (intrinsic === "button" && (props.onKeyDown || props.onKeyUp)) {
+      keyButtons.push({ at: node.getStart(source), names: [...keyNames].sort() });
     }
     if (intrinsic === "svg") {
       props.__svg = { kind: "svg", spec: parseSvgElement(node, source, (code, at, msg) => report(code, at, msg)) };
@@ -757,7 +793,7 @@ export function lowerUi(
     }
   }
 
-  const asyncAttrNames = new Set(["onFocus", "onBlur", "onLoad", "onError", "onContextMenu"]);
+  const asyncAttrNames = new Set(["onFocus", "onBlur", "onLoad", "onError", "onContextMenu", "onKeyDown", "onKeyUp"]);
   // KILN-15-R1 P2-4: юнион-тип (например `Promise<T> | undefined`) не имеет одного
   // алиас-символа — проверяем каждого компонента юниона.
   function isPromiseLikeType(type: Type): boolean {
@@ -771,7 +807,7 @@ export function lowerUi(
     return isPromiseLikeType(checker.getReturnTypeOfSignature(sigs[0]));
   }
   // Ссылка на async-функцию (`onFocus={load}`): тип-функции с Promise-подобным возвратом.
-  function isAsyncFunctionRef(node: ast.Identifier): boolean {
+  function isAsyncFunctionRef(node: ast.Expression): boolean {
     const sigs = checker.getTypeAtLocation(node).getCallSignatures();
     if (!sigs.length) return false;
     return isPromiseLikeType(checker.getReturnTypeOfSignature(sigs[0]));
@@ -909,7 +945,8 @@ export function lowerUi(
     }
     checkSynchronousSlot(node);
     // KILN-15-R1 P2-4: `onFocus={ref}` — ссылка на async-функцию (пропуск).
-    if (ast.isIdentifier(node) && ast.isJsxExpression(node.parent) && ast.isJsxAttribute(node.parent.parent)) {
+    if (!ast.isArrowFunction(node) && !ast.isFunctionExpression(node) &&
+        ast.isJsxExpression(node.parent) && ast.isJsxAttribute(node.parent.parent)) {
       const attr = node.parent.parent;
       if (asyncAttrNames.has(original(attr.name)) && isAsyncFunctionRef(node)) {
         report("KLOG0022", node, `Async call in ${original(attr.name)} is not supported; use setTimeout or an async onClick handler.`);
@@ -917,11 +954,11 @@ export function lowerUi(
     }
     if (ast.isCallExpression(node) && ast.isIdentifier(node.expression)) {
       const sym = symbol(node.expression);
-      if (sym?.name === "createEffect" && primitiveDeclaration(sym.declarations[0]?.resolve()?.getSourceFile().fileName)) {
+      if ((sym?.name === "createEffect" || sym?.name === "useKeyHandler") && primitiveDeclaration(sym.declarations[0]?.resolve()?.getSourceFile().fileName)) {
         for (const arg of node.arguments) {
-          const offender = findAsyncWork(arg);
+          const offender = findAsyncWork(arg) ?? (sym.name === "useKeyHandler" && isAsyncFunctionRef(arg) ? arg : undefined);
           if (offender) {
-            report("KLOG0022", offender, "Async call in createEffect is not supported; use setTimeout or an async onClick handler.");
+            report("KLOG0022", offender, `Async call in ${sym.name} is not supported; use setTimeout or an async onClick handler.`);
             break;
           }
         }
@@ -1005,6 +1042,12 @@ export function lowerUi(
       if (name === "Boolean") return call("kilnUiTruthy", node.arguments.map(lowering.expression), { kind: "boolean" }, range);
       const fromPrimitives = primitiveDeclaration(sym?.declarations[0]?.resolve()?.getSourceFile().fileName);
       if (name && fromPrimitives && (reactiveNames.includes(name) || uiHookNames.includes(name))) {
+        if (name === "useKeyHandler" && node.arguments[0]) {
+          const at = node.arguments.at(-1)!.getEnd();
+          if (!keyCalls.some(call => call.at === at)) {
+            keyCalls.push({ at, needsDepth: node.arguments.length === 1, names: registeredKeysOf(node.arguments[0]) });
+          }
+        }
         const nullExpr = (): LogicExpr => ({ kind: "nullLiteral", type: { kind: "null" }, span: range });
         if (name === "useQuery" && node.arguments[0] && ast.isObjectLiteralExpression(node.arguments[0])) {
           const fields = new Map<string, ast.Expression>();
@@ -1133,7 +1176,8 @@ export function lowerUi(
   if (logicOnly) logic.reactive = true;
   diagnostics.push(...logicDiagnostics);
   edits.push(...sourceRewrites(source));
-  return { file, source: source.getFullText(), components, logic, edits, imports, ...(themeUses.length ? { themeUses } : {}) };
+  return { file, source: source.getFullText(), components, logic, edits, imports,
+    ...(keyCalls.length ? { keyCalls } : {}), ...(keyButtons.length ? { keyButtons } : {}), ...(themeUses.length ? { themeUses } : {}) };
 
   function isModuleState(node: ast.Expression) {
     if (!ast.isCallExpression(node) || !ast.isIdentifier(node.expression)) return false;

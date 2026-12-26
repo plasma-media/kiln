@@ -50,6 +50,7 @@ tasks.withType<Test>().configureEach {
     val fixtureDir = layout.projectDirectory.dir("../../../../conformance")
     inputs.files(fixtureDir.file("fixtures.json"), fixtureDir.file("chromium.golden.json"), fixtureDir.file("motion.fixtures.json"))
     inputs.dir(layout.projectDirectory.dir("../../../../spec/focus/scenarios"))
+    inputs.file(layout.projectDirectory.file("../../../../spec/focus/key-scenarios.json"))
     inputs.file(fixtureDir.file("focus/paint.json"))
     inputs.file(fixtureDir.file("ui-trace.json"))
     inputs.file(fixtureDir.file("remote.expected.json"))
@@ -78,7 +79,7 @@ val compilerSources = files(
     "../../.nvmrc",
     "../../pnpm-lock.yaml",
     fileTree("../../spec") { include("css/catalog.json", "css/dialect.json", "css/tokens-v2.json", "diagnostics.json") },
-    fileTree("../../../../core") { include("ir/**", "style/**", "logic/**", "parse/**", "target/**", "api/*.d.ts", "package.json") },
+    fileTree("../../../../core") { include("ir/**", "style/**", "logic/**", "parse/**", "target/**", "api/*.d.ts", "api/keys.json", "package.json") },
     fileTree("../../../../cli") { include("bin/**", "src/**", "types.d.ts", "prelude.d.ts", "package.json") },
     fileTree("../../../../targets") { include("compose/emit/**", "compose/index.ts", "compose/check.ts", "compose/platforms.d.ts", "web/platforms.d.ts", "compose/package.json", "web/emit/**", "web/index.ts", "web/package.json") },
 )
@@ -190,6 +191,7 @@ val compiledBehaviourOutput = layout.buildDirectory.dir("generated/compiled-beha
 val generateCompiledBehaviourTestSources = tasks.register<GenerateContracts>("generateCompiledBehaviourTestSources") {
     inputs.file(layout.projectDirectory.file("../../../../conformance/scripts/generate-compiled-behaviour.mjs"))
     inputs.file(layout.projectDirectory.file("../../../../conformance/scripts/behaviour-screens.mjs"))
+    inputs.file(layout.projectDirectory.file("../../../../docs/guide/reference/key-controls.md"))
     inputs.files(compilerSources)
     destination.set(compiledBehaviourOutput)
     commandLine("node", layout.projectDirectory.file("../../../../conformance/scripts/generate-compiled-behaviour.mjs").asFile,
@@ -350,7 +352,35 @@ tasks.matching { it.name.startsWith("merge") && it.name.endsWith("UnitTestAssets
     dependsOn(syncCompiledKiln34Assets)
 }
 
+abstract class GenerateKeyTable : DefaultTask() {
+    @get:InputFile abstract val table: RegularFileProperty
+    @get:OutputDirectory abstract val destination: DirectoryProperty
+
+    @TaskAction fun generate() {
+        val rows = groovy.json.JsonSlurper().parse(table.get().asFile) as Map<*, *>
+        val output = destination.file("app/kiln/runtime/KilnKeyTable.kt").get().asFile
+        output.parentFile.mkdirs()
+        output.writeText(buildString {
+            appendLine("package app.kiln.runtime")
+            appendLine("internal val kilnAndroidKeys = mapOf(")
+            for ((name, value) in rows) {
+                val row = value as List<*>
+                val kind = row.getOrNull(2) ?: ""
+                val quoted = groovy.json.JsonOutput.toJson(name).replace("$", "\\$")
+                for (code in row[0] as List<*>) appendLine("    $code to ($quoted to \"$kind\"),")
+            }
+            appendLine(")")
+        })
+    }
+}
+
+val generateKeyTable = tasks.register<GenerateKeyTable>("generateKeyTable") {
+    table.set(layout.projectDirectory.file("../../../../core/api/keys.json"))
+    destination.set(layout.buildDirectory.dir("generated/key-table"))
+}
+
 androidComponents.onVariants { variant ->
+    variant.sources.kotlin?.addGeneratedSourceDirectory(generateKeyTable, GenerateKeyTable::destination)
     variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]?.sources?.kotlin?.let { kt ->
         kt.addGeneratedSourceDirectory(generateContractTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateUiTestSources, GenerateContracts::destination)

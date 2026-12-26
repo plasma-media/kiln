@@ -1,10 +1,17 @@
+import { readFileSync } from "node:fs";
 // KILN-24: screens whose motion is described by them alone, for both targets. Compose compiles them
 // with generate-compiled-behaviour.mjs, Chromium with conformance/behaviour.mjs.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+const focusGuide = readFileSync(new URL("../../docs/guide/reference/key-controls.md", import.meta.url), "utf8");
+const keyCss = focusGuide.split("```css file=KeyControls.module.css")[1].split("```")[0];
+const keyExample = focusGuide
+  .split("<!-- example: key-controls -->")[1].split("```")[1].slice(4);
+
 export const screens = {
+  Keys: keyExample,
   // Item 1: `onLoad` once per `src`, also for a picture from the cache.
   Pictures: `import { Show } from "@plasma-media/kiln";
 import s from "./Behaviour.module.css";
@@ -131,6 +138,7 @@ export function Tint(props: { on: boolean; label: string }) {
 
 /** The props of every screen as Compose passes them from the state of the test. */
 export const composeArguments = {
+  Keys: "shown = state.shown, onLoaded = { state.seen.add(it) }",
   Pictures: "src = state.src, shown = state.shown, onLoaded = { state.seen.add(it) }",
   Row: "items = state.items, mode = state.mode",
   Strip: "items = state.items, mode = state.mode",
@@ -185,4 +193,5 @@ export function writeBehaviourScreens(directory) {
   }));
   for (const [name, source] of Object.entries(screens)) writeFileSync(join(target, `${name}.tsx`), source);
   writeFileSync(join(target, "Behaviour.module.css"), css);
+  writeFileSync(join(target, "KeyControls.module.css"), keyCss);
 }

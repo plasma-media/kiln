@@ -19,6 +19,7 @@ const values: Record<string, string> = {
   onFocus: "onFocus={() => props.act()}", onBlur: "onBlur={() => props.act()}",
   src: "src={props.url}", alt: "alt={props.text}", onLoad: "onLoad={() => props.act()}",
   onError: "onError={() => props.act()}", disabled: "disabled={props.flag}", onClick: "onClick={() => props.act()}", onContextMenu: "onContextMenu={() => props.act()}",
+  onKeyDown: "onKeyDown={event => event.preventDefault()}", onKeyUp: "onKeyUp={event => event.preventDefault()}",
   value: "value={props.url}", placeholder: "placeholder={props.text}",
   onInput: "onInput={() => props.act()}", onSubmit: "onSubmit={() => props.act()}",
   viewBox: 'viewBox="0 0 16 16"', preserveAspectRatio: 'preserveAspectRatio="xMidYMid meet"',

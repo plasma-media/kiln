@@ -11,7 +11,7 @@ export interface EarlyCall { node: ast.Node; message: string }
 /** Выполняют переданную функцию сразу. Остальные вызовы API запоминают её на потом. */
 const immediate = new Set(["map", "filter", "find", "findIndex", "findLast", "findLastIndex", "some", "every", "reduce",
   "reduceRight", "forEach", "flatMap", "sort", "toSorted", "createMemo", "createEffect", "untrack"]);
-const deferred = new Set(["setTimeout", "setInterval", "onCleanup", "useBackHandler", "createSignal", "then", "catch",
+const deferred = new Set(["setTimeout", "setInterval", "onCleanup", "useBackHandler", "useKeyHandler", "createSignal", "then", "catch",
   "finally", "addEventListener"]);
 
 export function findEarlyCalls(checker: Checker, source: ast.SourceFile): EarlyCall[] {
