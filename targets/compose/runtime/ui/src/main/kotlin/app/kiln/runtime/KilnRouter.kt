@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -17,7 +18,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.navigation3.runtime.NavEntry
-import androidx.navigation3.ui.NavDisplay
+import androidx.navigation3.runtime.rememberDecoratedNavEntries
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -450,19 +452,28 @@ fun useBackHandler(router: KilnRouter, entry: RouteEntry, depth: Int = 0, handle
     }
 }
 
+/**
+ * The page of the current entry, replaced at once as in the DOM. `NavDisplay` is not used: even with
+ * `EnterTransition.None` it starts the change from an effect, so the leaving page stays for one
+ * frame and both are composed for two more.
+ */
 @Composable
 fun KilnNavDisplay(router: KilnRouter, content: @Composable (RouteEntry) -> Unit) {
     val stack = router.backStack
     val registry = LocalKilnVirtualListRegistry.current ?: remember { KilnVirtualListRegistry() }
     val focusHost = LocalKilnUiFocus.current
     // Not `BackHandler`: what the router and `onExit` do not take is the system's.
-    KilnBackOrNext(enabled = stack.size == 1) { router.back() }
+    KilnBackOrNext(enabled = true) { router.back() }
     androidx.compose.runtime.CompositionLocalProvider(
         LocalKilnRouter provides router,
         LocalKilnVirtualListRegistry provides registry,
     ) {
-        NavDisplay(backStack = stack, onBack = { router.back() }) { key ->
-            NavEntry(key, contentKey = key.id) { entry ->
+        // The entries keep the saved state of the pages which are in the stack and not on the screen.
+        val pages = rememberDecoratedNavEntries(
+            backStack = stack,
+            entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator()),
+        ) { route ->
+            NavEntry(route, contentKey = route.id) { entry ->
                 LaunchedEffect(entry.id) {
                     val nested = registry.nestedFocus(entry.id)
                     if (nested != null) {
@@ -484,5 +495,7 @@ fun KilnNavDisplay(router: KilnRouter, content: @Composable (RouteEntry) -> Unit
                 }
             }
         }
+        val page = pages.last()
+        key(page.contentKey) { page.Content() }
     }
 }
