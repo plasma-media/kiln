@@ -154,3 +154,27 @@ export function Home(props: { flag: boolean }) {
   assert.match(k28[0].message, /13.*12.*opacity/);
   assert.match(k28[0].message, /Hint:/);
 });
+
+test("KILN-41b/3: the trial emit reports and throws nothing of its own when another error refuses the project", context => {
+  // 13 independent conditions on one element start a trial emit; `position` below is refused by KCSS0023.
+  const props = ["opacity: 0.5", "margin-top: 1px", "margin-left: 1px", "margin-right: 1px", "margin-bottom: 1px", "width: 9px",
+    "height: 9px", "font-size: 20px", "letter-spacing: 1px", "z-index: 2", "padding-top: 1px", "padding-left: 1px", "color: #ff0000"];
+  const bindings = props.map((_, i) => `[styles.p${i}]: props.flag`).join(", ");
+  const { composeErrors } = compile(context, {
+    "Demo.module.css": `.box { display: flex; } .w { position: relative; } .a { width: 1px; } .abs { position: absolute; }
+${props.map((decl, i) => `.p${i} { ${decl}; }`).join("\n")}\n`,
+    "Home.tsx": `
+import styles from "./Demo.module.css";
+function Part(props: { on: boolean }) { return <div class={[styles.a, { [styles.abs]: props.on }]} />; }
+export function Home(props: { flag: boolean}) {
+  return (
+    <div>
+      <div class={[styles.box, { ${bindings} }]} />
+      <div class={styles.w}><Part on={props.flag} /></div>
+    </div>
+  );
+}
+`,
+  });
+  assert.deepEqual(composeErrors.map(d => d.code), ["KCSS0023"]);
+});

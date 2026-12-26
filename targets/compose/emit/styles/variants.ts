@@ -90,7 +90,7 @@ export function decisionAxes(decision: Decision, into = new Map<string, VariantA
 }
 
 /** Thrown when a style element or a coupled projection requires more than `maxVariantAxes` axes.
- * Caught in `checkCompose` and reported as `KCSS0028` at the element's source location. */
+ * Caught in `checkCompose` and reported as `KCSS0033` at the element's source location. */
 export class StyleAxisLimitError extends Error {
   readonly where: string;
   readonly count: number;
