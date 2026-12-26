@@ -67,6 +67,38 @@ fun rememberKilnFocusMaterializer(listFor: (String) -> LazyListState?): (FocusRe
     }
 }
 
+/**
+ * Composes the item focus is moving to, without choosing where it ends up: the focus request scrolls
+ * to the focused element by the rule of the container, as for an item which was there already
+ * (`scroll-snap-align`, `scroll-padding`, the least movement). At once (`scroll-behavior: auto`) the
+ * item is put one pixel inside the side it comes from, in the frame of that request; `smooth` moves
+ * towards the place of the whole item and the request takes over on the way.
+ */
+internal suspend fun LazyListState.kilnReveal(index: Int, scroller: KilnScroller?): Boolean {
+    val shown = layoutInfo.visibleItemsInfo
+    // Not measured yet: there is no place to move from.
+    if (shown.isEmpty() || scroller == null) return false
+    if (shown.any { it.index == index }) return true
+    val forward = index > shown.first().index
+    val before = layoutInfo.beforeContentPadding
+    val main = if (scroller.horizontal) layoutInfo.viewportSize.width else layoutInfo.viewportSize.height
+    if (scroller.instant) {
+        if (forward) {
+            scrollToItem(index, before - (main - 1))
+        } else {
+            // Its length is known once it is composed.
+            scrollToItem(index)
+            val size = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.size ?: return true
+            scrollToItem(index, before + size - 1)
+        }
+    } else {
+        val size = shown.sumOf { it.size } / shown.size
+        val place = scroller.place(main.toFloat(), size.toFloat(), forward)
+        kilnAtFullMotion { animateScrollToItem(index, before - place.roundToInt()) }
+    }
+    return true
+}
+
 /** `scroll-snap-align` of a list item (or of a direct child of `Scroll`). */
 enum class KilnSnapAlign { None, Start, Center, End }
 
@@ -293,6 +325,12 @@ internal class KilnScroller(
     var endPadding: () -> Int = { 0 }
 
     val instant: Boolean get() = !host.smooth || instantScrolls > 0
+
+    /** Where the rule puts an element of [size] which comes from after ([forward]) or before. */
+    fun place(container: Float, size: Float, forward: Boolean): Float {
+        val from = if (forward) container else -size
+        return from - pivot().calculateScrollDistance(from, size, container)
+    }
 
     /** How far to scroll so that `rect`, given in `coordinates`, is at its place. */
     fun distance(coordinates: LayoutCoordinates, rect: Rect): Float {

@@ -3,6 +3,8 @@ package app.kiln.runtime
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
+import android.os.SystemClock
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -19,6 +21,14 @@ import androidx.compose.ui.test.performSemanticsAction
 import java.io.File
 import java.time.Duration
 import kiln.generated.kiln48.m_Pad_2e_tsx.Screen_Pad
+import kiln.generated.kiln48.m_DpadShelves_2e_tsx.Screen_DpadShelves
+import kiln.generated.kiln48.m_DpadColumnAuto_2e_tsx.Screen_DpadColumnAuto
+import kiln.generated.kiln48.m_DpadColumn_2e_tsx.Screen_DpadColumn
+import kiln.generated.kiln48.m_DpadAuto_2e_tsx.Screen_DpadAuto
+import kiln.generated.kiln48.m_DpadEnd_2e_tsx.Screen_DpadEnd
+import kiln.generated.kiln48.m_DpadCenter_2e_tsx.Screen_DpadCenter
+import kiln.generated.kiln48.m_DpadStart_2e_tsx.Screen_DpadStart
+import kiln.generated.kiln48.m_DpadNone_2e_tsx.Screen_DpadNone
 import kiln.generated.kiln48.m_PadPercent_2e_tsx.Screen_PadPercent
 import kiln.generated.kiln48.m_Auto_2e_tsx.Screen_Auto
 import kiln.generated.kiln48.m_Border_2e_tsx.Screen_Border
@@ -112,6 +122,14 @@ class CompiledKiln48Test {
         "KeysStart" to { Screen_KeysStart() },
         "KeysCenter" to { Screen_KeysCenter() },
         "KeysEnd" to { Screen_KeysEnd() },
+        "DpadShelves" to { Screen_DpadShelves() },
+        "DpadColumnAuto" to { Screen_DpadColumnAuto() },
+        "DpadColumn" to { Screen_DpadColumn() },
+        "DpadAuto" to { Screen_DpadAuto() },
+        "DpadEnd" to { Screen_DpadEnd() },
+        "DpadCenter" to { Screen_DpadCenter() },
+        "DpadStart" to { Screen_DpadStart() },
+        "DpadNone" to { Screen_DpadNone() },
     )
 
     private fun settle() {
@@ -142,6 +160,19 @@ class CompiledKiln48Test {
                 }
                 letters[key] ?: '?'
             }.joinToString("")
+        }
+    }
+
+    private fun press(name: String) {
+        val code = mapOf(
+            "ArrowLeft" to KeyEvent.KEYCODE_DPAD_LEFT, "ArrowRight" to KeyEvent.KEYCODE_DPAD_RIGHT,
+            "ArrowUp" to KeyEvent.KEYCODE_DPAD_UP, "ArrowDown" to KeyEvent.KEYCODE_DPAD_DOWN,
+        ).getValue(name)
+        val down = SystemClock.uptimeMillis()
+        compose.runOnUiThread {
+            for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+                compose.activity.dispatchKeyEvent(KeyEvent(down, SystemClock.uptimeMillis(), action, code, 0))
+            }
         }
     }
 
@@ -224,6 +255,28 @@ class CompiledKiln48Test {
                     node(id).performClick()
                     settle()
                     compare("$name $step-$id", entry, shots.getJSONObject("$step-$id"), failures)
+                }
+                continue
+            }
+            val keys = entry.optJSONArray("keys")
+            if (keys != null) {
+                compare("$name start", entry, shots.getJSONObject("start"), failures)
+                val held = entry.optBoolean("held")
+                // A held key repeats with frames between, and the list has not come to rest.
+                if (held) compose.mainClock.autoAdvance = false
+                keys.strings().forEachIndexed { step, key ->
+                    press(key)
+                    if (held) {
+                        compose.mainClock.advanceTimeByFrame()
+                    } else {
+                        settle()
+                        compare("$name $step-$key", entry, shots.getJSONObject("$step-$key"), failures)
+                    }
+                }
+                if (held) {
+                    compose.mainClock.autoAdvance = true
+                    settle()
+                    compare("$name held", entry, shots.getJSONObject("held"), failures)
                 }
                 continue
             }

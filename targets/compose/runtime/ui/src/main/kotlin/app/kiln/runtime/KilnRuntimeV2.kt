@@ -1319,12 +1319,14 @@ fun <T> KilnVirtualList(
 
     val registry = LocalKilnVirtualListRegistry.current
     val parentItemScope = LocalKilnVirtualListItem.current
+    val scrollerRef = remember { arrayOfNulls<KilnScroller>(1) }
     if (registry != null && id != null) {
         DisposableEffect(registry, id, listState) {
             registry.lists[id] = KilnVirtualListRegistry.Entry(
                 state = listState,
                 keys = { latestKeys },
                 setActiveKey = { activeFocusKeyRef[0] = it },
+                scroller = { scrollerRef[0] },
             )
             onDispose { registry.lists.remove(id) }
         }
@@ -1387,6 +1389,7 @@ fun <T> KilnVirtualList(
         }
         val scroller = LocalKilnScroller.current!!
         scroller.state = listState
+        scrollerRef[0] = scroller
         scroller.endPadding = { listState.layoutInfo.afterContentPadding }
         val direction = LocalLayoutDirection.current
         val ends = with(contentPadding) {

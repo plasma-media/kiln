@@ -97,6 +97,17 @@ try {
         await page.click(`#${id}`);
         shots[`${step}-${id}`] = await read();
       }
+    } else if (entry.keys) {
+      // The keys of a remote; `held` sends them all before anything is looked at.
+      await page.waitForFunction(() => document.activeElement !== document.body);
+      shots.start = await read();
+      for (const [step, key] of entry.keys.entries()) {
+        await page.keyboard.press(key);
+        if (!entry.held) shots[`${step}-${key}`] = await read();
+        // A held key repeats with frames between.
+        else await page.waitForTimeout(32);
+      }
+      if (entry.held) shots.held = await read();
     } else if (entry.focus) {
       for (const [step, id] of entry.focus.entries()) {
         await page.keyboard.press("Shift");

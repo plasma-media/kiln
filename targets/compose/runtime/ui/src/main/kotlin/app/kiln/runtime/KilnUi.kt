@@ -65,7 +65,7 @@ class KilnUiFocus(
 
     internal val actions = mutableMapOf<String, () -> Unit>()
 
-    val controller = KilnFocus(
+    val controller: KilnFocus = KilnFocus(
         groups = groups,
         targets = targets,
         route = route,
@@ -77,19 +77,28 @@ class KilnUiFocus(
             val zone = this.targets[request.target]?.zone
             val binding = zone?.let { zoneBindings[it] }
             if (reg != null && coroutines != null && binding != null) {
+                // Focus which is given back (Back) puts the list where it was; a move scrolls as little
+                // as the browser does.
+                val restoring = controller.restoring
+                suspend fun bring(listId: String, key: String) =
+                    if (restoring) reg.scrollToKey(listId, key) else reg.revealKey(listId, key)
                 val job = coroutines.launch {
-                    if (binding.outerListId != null && binding.outerKey != null && binding.listId !in reg.lists) {
-                        reg.scrollToKey(binding.outerListId, binding.outerKey)
-                        withFrameNanos { }
+                    if (binding.outerListId != null && binding.outerKey != null &&
+                        (!restoring || binding.listId !in reg.lists)
+                    ) {
+                        bring(binding.outerListId, binding.outerKey)
+                        if (binding.listId !in reg.lists) withFrameNanos { }
                     }
                     if (binding.listId != null) {
                         var attempts = 0
                         while (attempts < 20) {
-                            if (reg.scrollToKey(binding.listId, request.target)) break
+                            if (bring(binding.listId, request.target)) break
                             withFrameNanos { }
                             attempts++
                         }
                     }
+                    // In the frame of the scroll: the list is seen only where focus puts it.
+                    if (!restoring) controller.placed(request)
                 }
                 ({ job.cancel() })
             } else null
