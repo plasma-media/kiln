@@ -176,7 +176,7 @@ export function emitShapes(modules: readonly LogicModule[], code: Iterable<strin
   return [`package ${SHAPES_PACKAGE}`, "", classes.join("\n\n"), ""].join("\n");
 }
 
-const keyCallback: FunctionType = {
+const keyCallback: Extract<LogicType, { kind: "function" }> = {
   kind: "function", typeParams: [], async: false, returnType: { kind: "boolean" },
   params: [{ name: "event", type: { kind: "record", id: "KilnKeyEvent", name: "KilnKeyEvent", typeArgs: [], fields: [] }, optional: false }],
 };
