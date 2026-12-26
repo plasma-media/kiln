@@ -6,7 +6,8 @@ import { usedFontFaces, type CssIr, type CssModule, type Keyframes, type MediaCo
 import { emitKotlinModule, kotlinFileNameForModule, kotlinPackageForModule, ktIdent, ktUserIdent, type KotlinFragments } from "./logic.ts";
 import type { LogicExpr, LogicModule, LogicType } from "@plasma-media/kiln-core/logic";
 import { safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
-import { showExitDurationMs, type UiComponent, type UiModule, type UiNode, type UiValue } from "@plasma-media/kiln-core/parse";
+import { showExitDurationMs, type UiComponent, type UiInlineSize, type UiInlineStyle, type UiModule,
+  type UiNode, type UiValue } from "@plasma-media/kiln-core/parse";
 import {
   analyzeElementStyles,
   isAllZeroEdges,
@@ -159,8 +160,13 @@ interface ComponentRootMeta {
   isText: boolean;
   isEmptyLeaf: boolean;
   isSinglePrimitiveRoot: boolean;
-  /** Parent-scope properties of the root depend on a class or state only the component knows. */
+  /**
+   * Parent-scope properties of the root depend on something only the component knows: a class, a state or
+   * the size in its `style`.
+   */
   needsParent: boolean;
+  /** `style={{ width, height }}` of the root. */
+  inline?: UiInlineStyle;
   /** `z-index` depends on a class or state, so the component applies it itself. */
   ownsZIndex: boolean;
 }
@@ -174,6 +180,9 @@ interface ModuleStyles {
 }
 
 type Tag = Extract<UiNode, { kind: "tag" }>;
+
+/** The sizes of `style` as Kotlin expressions. */
+interface InlineKt { width?: { unit: "px" | "%"; kt: string }; height?: { unit: "px" | "%"; kt: string } }
 
 /** A button whose content is text only: one centred label instead of a container. */
 function textButton(node: Tag): boolean {
@@ -196,10 +205,27 @@ const fillsContainingBlock = (s: ResolvedElementStyle) =>
   s.width === null && s.display !== "inline-flex" && s.display !== "inline-block" && s.position !== "absolute";
 
 /** Whether the only root element of a component has, in some variant, the width of its container. */
+/** The sizes of `style`, when it has any. */
+function inlineSizes(node: UiNode): UiInlineStyle | undefined {
+  const attr = node.kind === "tag" ? node.attributes.style : undefined;
+  return attr?.kind === "style" && (attr.style.width || attr.style.height) ? attr.style : undefined;
+}
+
+/** For the layout of its siblings an element with a size in `style` is sized, whatever its value. */
+function withInlineSizes(variants: ResolvedElementStyle[], inline: UiInlineStyle | undefined): ResolvedElementStyle[] {
+  if (!inline) return variants;
+  const sized = (size: UiInlineSize) => ({ dp: 0, percent: size.unit === "%" ? 0 : null, dyn: {} });
+  return variants.map(v => ({
+    ...v,
+    ...(inline.width ? { width: sized(inline.width) } : {}),
+    ...(inline.height ? { height: sized(inline.height) } : {}),
+  }));
+}
+
 function screenRootFills(styles: ModuleStyles, component: UiComponent): boolean {
   const body = component.body;
   return body.kind === "tag" && body.category === "primitive" && blockPrimitives.has(body.name) &&
-    rulesOf(styles, body).variants(whereOf(styles, body)).any(fillsContainingBlock);
+    !inlineSizes(body)?.width && rulesOf(styles, body).variants(whereOf(styles, body)).any(fillsContainingBlock);
 }
 
 function rootPadsByPercent(styles: ModuleStyles, component: UiComponent): boolean {
@@ -520,11 +546,12 @@ function buildComponentMetaMap(modules: UiModule[], css: CssIr | undefined): Map
           moduleFile: mod.file,
           styles,
           rules: () => rulesOf(styles, body),
-          variants: variants.stylesFor(LAYOUT_CSS_PROPS),
+          variants: withInlineSizes(variants.stylesFor(LAYOUT_CSS_PROPS), inlineSizes(body)),
+          inline: inlineSizes(body),
           isText: body.name === "Text",
           isEmptyLeaf: body.children.length === 0 && body.name !== "Text" && body.name !== "Image" && body.name !== "Input",
           isSinglePrimitiveRoot: true,
-          needsParent: dependsOnOwnState(parentSignature),
+          needsParent: Boolean(inlineSizes(body)) || dependsOnOwnState(parentSignature),
           ownsZIndex: dependsOnOwnState(s => String(s.zIndex)),
         });
       } else {
@@ -1064,14 +1091,7 @@ function summarizeFlowChildren(
     let isEmptyLeaf = false;
     if (node.category === "primitive") {
       all = rulesOf(styles, node).variants(whereOf(styles, node)).stylesFor(LAYOUT_CSS_PROPS);
-      const inline = node.attributes.style;
-      if (inline?.kind === "style" && (inline.style.width || inline.style.height)) {
-        all = all.map(v => ({
-          ...v,
-          ...(inline.style.width ? { width: { dp: 0, percent: inline.style.width.unit === "%" ? 0 : null, dyn: {} } } : {}),
-          ...(inline.style.height ? { height: { dp: 0, percent: inline.style.height.unit === "%" ? 0 : null, dyn: {} } } : {}),
-        }));
-      }
+      all = withInlineSizes(all, inlineSizes(node));
       isText = node.name === "Text";
       isEmptyLeaf = node.children.length === 0 && node.name !== "Text" && node.name !== "Image" &&
         node.name !== "Input" && node.name !== "VirtualList";
@@ -1621,7 +1641,7 @@ export function emitComposeUi(
         rawWExpr: string | null;
         rawHExpr: string | null;
         signedMargins: (string | null)[];
-        inlineStyle?: { width?: { unit: "px" | "%"; kt: string }; height?: { unit: "px" | "%"; kt: string } };
+        inlineStyle?: InlineKt;
         edgeHExpr?: string;
         edgeVExpr?: string;
       },
@@ -2322,9 +2342,15 @@ export function emitComposeUi(
           invoke(indent, [...scoped.args(`Modifier${mod}`, indent), ...forced]);
         } else {
           const moved = chainPart(visible, shift);
-          emitAbsoluteWrapper(node, visible, indent, parentCtx, (sw, sh) => invoke(indent + "    ", [
-            ...(moved ? scoped.args(`Modifier${moved}`, indent + "    ") : []),
-            ...wraps.map(axis => forcedArg(axis, axis === "v" ? sh : sw))]));
+          // As an element in place, the root takes a size from the insets only if told; `style` overrides them.
+          const filled = (flag: string, call: string, given?: UiInlineSize) =>
+            given ? "" : `.let { __m -> if (${flag}) __m.${call}() else __m }`;
+          emitAbsoluteWrapper(node, visible, indent, parentCtx, (sw, sh) => {
+            const mod = filled(sw, "fillMaxWidth", meta.inline?.width) +
+              filled(sh, "fillMaxHeight", meta.inline?.height) + moved;
+            invoke(indent + "    ", [...(mod ? scoped.args(`Modifier${mod}`, indent + "    ") : []),
+              ...wraps.map(axis => forcedArg(axis, axis === "v" ? sh : sw))]);
+          });
         }
         return;
       }
@@ -2373,7 +2399,9 @@ export function emitComposeUi(
       const args = (modifier: string, indent: string): string[] => {
         if (!meta.needsParent) return [`modifier = ${modifier}`];
         const name = next("__kiln_pm_");
-        line(indent, `val ${name} = { __kiln_v: Int -> ${modifier} }`);
+        const params = ["__kiln_v: Int", ...(meta.inline?.width ? ["__kiln_w: () -> Double"] : []),
+          ...(meta.inline?.height ? ["__kiln_h: () -> Double"] : [])];
+        line(indent, `val ${name} = { ${params.join(", ")} -> ${modifier} }`);
         return [`__kilnParent = ${name}`];
       };
       return { variants, args };
@@ -2384,12 +2412,16 @@ export function emitComposeUi(
      * the parent-scope modifier and the sizes the component cannot derive from its own styles.
      */
     function componentLayout(
-      meta: Pick<ComponentRootMeta, "isText" | "isEmptyLeaf">,
+      meta: Pick<ComponentRootMeta, "isText" | "isEmptyLeaf" | "inline">,
       parentCtx: Ctx,
       variants: StyleVariants,
       indent: string,
     ) {
       const densityExpr = declareDensity(variants, parentCtx, indent);
+      // The sizes of `style` of the root come from the component with its conditions.
+      const given = (size: UiInlineSize | undefined, name: string) => size && { unit: size.unit, kt: `${name}()` };
+      const inlineStyle: InlineKt | undefined = meta.inline &&
+        { width: given(meta.inline.width, "__kiln_w"), height: given(meta.inline.height, "__kiln_h") };
       const cache = new Map<World, Layout>();
       const layoutOf = (s: ResolvedElementStyle, world: World): Layout => {
         let found = cache.get(world);
@@ -2420,6 +2452,9 @@ export function emitComposeUi(
             rawWExpr: dims.rawWExpr,
             rawHExpr: dims.rawHExpr,
             signedMargins: dims.signedMargins,
+            inlineStyle,
+            edgeHExpr: dims.edgeHExpr,
+            edgeVExpr: dims.edgeVExpr,
           });
           cache.set(world, found = { ctx, dims, scope, stretchW: false, stretchH: false });
         }
@@ -2430,7 +2465,9 @@ export function emitComposeUi(
       const percent = (length: ParsedLength | null) => length?.percent != null;
       const sizes = (s: ResolvedElementStyle, world: World) => {
         const layout = layoutOf(s, world);
-        return widthGroup(tag, s, layout, input) + heightGroup(s, layout, input) +
+        return (inlineStyle?.width ? "" : widthGroup(tag, s, layout, input)) +
+          (inlineStyle?.height ? "" : heightGroup(s, layout, input)) +
+          (inlineStyle ? dynamicSizeGroup(tag, inlineStyle, s, layout, input) : "") +
           ([s.minWidth, s.maxWidth, s.minHeight, s.maxHeight].some(percent) ? minMaxGroup(s, layout) : "");
       };
       return { layoutOf, sizes };
@@ -3081,9 +3118,10 @@ export function emitComposeUi(
       if (opts.needsParent) {
         const own = rules.axes.filter(axis => axis.kind !== "media");
         const index = next("__kiln_pv_");
-        line(indent, `val ${index} = ${own.map((axis, i) => `(if (${axis.kt}) ${1 << i} else 0)`).join(" or ")}`);
+        line(indent, `val ${index} = ${own.map((axis, i) => `(if (${axis.kt}) ${1 << i} else 0)`).join(" or ") || "0"}`);
         variantIndex = index;
-        base += `.then(__kilnParent?.invoke(${index}) ?: Modifier)`;
+        const sizes = [inlineStyle?.width, inlineStyle?.height].flatMap(size => size ? [`, { (${size.kt}).toDouble() }`] : []);
+        base += `.then(__kilnParent?.invoke(${index}${sizes.join("")}) ?: Modifier)`;
       }
       const scopePart = part((_, l) => l.scope.outerMod);
       // Build border-box size + paint + interaction modifier chain
@@ -3112,42 +3150,7 @@ export function emitComposeUi(
       if (inlineStyle) {
         if (!inlineStyle.width) boxMod += part((s, l) => widthGroup(node.name, s, l, { root, densityExpr, opts, role }));
         if (!inlineStyle.height) boxMod += part((s, l) => heightGroup(s, l, { root, densityExpr, opts, role }));
-        boxMod += part((s, l) => {
-          const { dims, ctx, scope, stretchW, stretchH } = l;
-          const parentIsRow = ctx.isRow;
-          const args: string[] = [];
-          if (inlineStyle.width && !scope.overlaps.h && !(scope.mainHandledByParent && parentIsRow)) {
-            args.push(`width = { (${inlineStyle.width.kt}).toDouble() }`);
-            if (inlineStyle.width.unit === "%") {
-              args.push("widthPercent = true");
-              if (ctx.basisWExpr) args.push(`basisW = ${ctx.basisWExpr}`);
-              if (densityExpr && parentIsRow) args.push("floorW = true");
-            }
-            if (dims.resolvedWExpr) args.push(`fallbackWidth = ${dims.resolvedWExpr}`);
-            if (dims.effMinWExpr) args.push(`minWidth = ${dims.effMinWExpr}`);
-            if (dims.effMaxWExpr) args.push(`maxWidth = ${dims.effMaxWExpr}`);
-            if (dims.edgeHExpr !== "0.0") args.push(`edgeW = ${dims.edgeHExpr}`);
-            const autoFillW = stretchW === true || (scope.crossStretchViaModifier && !parentIsRow) ||
-              (root && s.width === null && s.display !== "inline-flex" && s.display !== "inline-block" && node.name !== "Text");
-            if (autoFillW) args.push("fillWidthWhenAuto = true");
-          }
-          if (inlineStyle.height && !scope.overlaps.v && !(scope.mainHandledByParent && !parentIsRow)) {
-            args.push(`height = { (${inlineStyle.height.kt}).toDouble() }`);
-            if (inlineStyle.height.unit === "%") {
-              args.push("heightPercent = true");
-              if (ctx.basisHExpr) args.push(`basisH = ${ctx.basisHExpr}`);
-              if (densityExpr && !parentIsRow) args.push("floorH = true");
-            }
-            if (dims.resolvedHExpr) args.push(`fallbackHeight = ${dims.resolvedHExpr}`);
-            if (dims.effMinHExpr) args.push(`minHeight = ${dims.effMinHExpr}`);
-            if (dims.effMaxHExpr) args.push(`maxHeight = ${dims.effMaxHExpr}`);
-            if (dims.edgeVExpr !== "0.0") args.push(`edgeH = ${dims.edgeVExpr}`);
-            const autoFillH = stretchH === true || (scope.crossStretchViaModifier && parentIsRow);
-            if (autoFillH) args.push("fillHeightWhenAuto = true");
-          }
-          if (args.length && s.boxSizing === "content-box") args.push("contentBox = true");
-          return args.length ? `.kilnDynamicSize(${args.join(", ")})` : "";
-        });
+        boxMod += part((s, l) => dynamicSizeGroup(node.name, inlineStyle, s, l, { root, densityExpr, opts, role }));
       } else {
         boxMod += part((s, l) => widthGroup(node.name, s, l, { root, densityExpr, opts, role }));
         boxMod += part((s, l) => heightGroup(s, l, { root, densityExpr, opts, role }));
@@ -4060,6 +4063,45 @@ export function emitComposeUi(
         ? ".fillMaxWidth()" : "";
     }
 
+    /** The sizes of `style`, which the runtime reads; `auto` there behaves as no size at all. */
+    function dynamicSizeGroup(tag: string, inlineStyle: InlineKt, s: ResolvedElementStyle, layout: Layout, input: SizeInput): string {
+      const { dims, ctx, scope, stretchW, stretchH } = layout;
+      const { root, densityExpr } = input;
+      const parentIsRow = ctx.isRow;
+      const args: string[] = [];
+      if (inlineStyle.width && !scope.overlaps.h && !(scope.mainHandledByParent && parentIsRow)) {
+        args.push(`width = { (${inlineStyle.width.kt}).toDouble() }`);
+        if (inlineStyle.width.unit === "%") {
+          args.push("widthPercent = true");
+          if (ctx.basisWExpr) args.push(`basisW = ${ctx.basisWExpr}`);
+          if (densityExpr && parentIsRow) args.push("floorW = true");
+        }
+        if (dims.resolvedWExpr) args.push(`fallbackWidth = ${dims.resolvedWExpr}`);
+        if (dims.effMinWExpr) args.push(`minWidth = ${dims.effMinWExpr}`);
+        if (dims.effMaxWExpr) args.push(`maxWidth = ${dims.effMaxWExpr}`);
+        if (dims.edgeHExpr !== "0.0") args.push(`edgeW = ${dims.edgeHExpr}`);
+        const autoFillW = stretchW === true || (scope.crossStretchViaModifier && !parentIsRow) ||
+          (root && s.width === null && s.display !== "inline-flex" && s.display !== "inline-block" && tag !== "Text");
+        if (autoFillW) args.push("fillWidthWhenAuto = true");
+      }
+      if (inlineStyle.height && !scope.overlaps.v && !(scope.mainHandledByParent && !parentIsRow)) {
+        args.push(`height = { (${inlineStyle.height.kt}).toDouble() }`);
+        if (inlineStyle.height.unit === "%") {
+          args.push("heightPercent = true");
+          if (ctx.basisHExpr) args.push(`basisH = ${ctx.basisHExpr}`);
+          if (densityExpr && !parentIsRow) args.push("floorH = true");
+        }
+        if (dims.resolvedHExpr) args.push(`fallbackHeight = ${dims.resolvedHExpr}`);
+        if (dims.effMinHExpr) args.push(`minHeight = ${dims.effMinHExpr}`);
+        if (dims.effMaxHExpr) args.push(`maxHeight = ${dims.effMaxHExpr}`);
+        if (dims.edgeVExpr !== "0.0") args.push(`edgeH = ${dims.edgeVExpr}`);
+        const autoFillH = stretchH === true || (scope.crossStretchViaModifier && parentIsRow);
+        if (autoFillH) args.push("fillHeightWhenAuto = true");
+      }
+      if (args.length && s.boxSizing === "content-box") args.push("contentBox = true");
+      return args.length ? `.kilnDynamicSize(${args.join(", ")})` : "";
+    }
+
     function heightGroup(s: ResolvedElementStyle, layout: Layout, input: SizeInput): string {
       const { dims, ctx, scope, stretchH } = layout;
       const { densityExpr, opts, role } = input;
@@ -4263,7 +4305,10 @@ export function emitComposeUi(
           return `${pName}: ${nullable}${prop.optional ? " = null" : ""}`;
         });
         if (includeModifier) ps.push("modifier: Modifier = Modifier");
-        if (includeModifier && meta.needsParent) ps.push("__kilnParent: ((Int) -> Modifier)? = null");
+        if (includeModifier && meta.needsParent) {
+          const sizes = [meta.inline?.width, meta.inline?.height].flatMap(size => size ? [", () -> Double"] : []);
+          ps.push(`__kilnParent: ((Int${sizes.join("")}) -> Modifier)? = null`);
+        }
         if (includeModifier) {
           for (const axis of rootWraps(meta, modules, css, compMeta)) {
             ps.push(`${forcedParam(axis)}: ${meta.needsParent ? "(Int) -> Boolean = { false }" : "Boolean = false"}`);

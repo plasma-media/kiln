@@ -167,6 +167,8 @@ function writeSwitching(source) {
 .trail { display: flex; flex-direction: row; align-items: flex-start; width: 200px; height: 60px; }
 .down { flex-direction: column; align-items: flex-end; }
 .step { width: 20%; height: 10px; }
+.sized { padding: 3px; flex-shrink: 0; }
+.across { display: flex; flex-direction: row; width: 300px; height: 80px; }
 `);
   writeFileSync(join(source, "Switching.tsx"), `import { Show, createSignal } from "@plasma-media/kiln";
 import s from "./switching.module.css";
@@ -184,6 +186,12 @@ function Half() {
 function Trail(props: { left: number }) {
   return <Show when={props.left > 0}><div id={\`t\${props.left}\`} class={s.step} /><Trail left={props.left - 1} /></Show>;
 }
+function Sized(props: { id: string; n: number }) {
+  return <div id={props.id} class={s.sized} style={{ width: \`\${props.n}px\`, height: \`\${props.n}px\` }} />;
+}
+function Narrow(props: { id: string; n: number }) {
+  return <div id={props.id} class={s.sized} style={{ width: \`\${props.n}px\` }} />;
+}
 export function Switching() {
   const [on, setOn] = createSignal(true);
   return <div class={s.screen}>
@@ -197,6 +205,14 @@ export function Switching() {
     </div>
     <div class={[s.trail, { [s.down]: !on() }]}>
       <Trail left={3} />
+    </div>
+    <div class={s.across}>
+      <Sized id="g" n={on() ? 40 : 70} />
+      <Narrow id="h" n={on() ? 20 : 50} />
+    </div>
+    <div class={s.column}>
+      <Sized id="i" n={on() ? 25 : 45} />
+      <Narrow id="j" n={on() ? 30 : 60} />
     </div>
   </div>;
 }
@@ -256,6 +272,85 @@ function Under(props: { on: boolean }) {
   return names;
 }
 
+/**
+ * A size in `style` of the root of a component is a size for its caller too: it does not stretch or fill
+ * what the markup without the component does not. The last screen of each kind is a component which is
+ * both a screen and a part of another one.
+ */
+function writeSizes(source, number) {
+  writeFileSync(join(source, "sizes.module.css"), `.screen { display: flex; flex-direction: row; flex-wrap: wrap; align-content: flex-start; align-items: flex-start; width: 960px; height: 720px; }
+.column { display: flex; flex-direction: column; width: 230px; height: 230px; }
+.start { display: flex; flex-direction: column; align-items: flex-start; width: 230px; height: 230px; }
+.center { display: flex; flex-direction: column; align-items: center; width: 230px; height: 230px; }
+.row { display: flex; flex-direction: row; width: 470px; height: 90px; }
+.middle { display: flex; flex-direction: row; align-items: center; width: 470px; height: 90px; }
+.block { display: block; width: 230px; height: 230px; }
+.button { display: flex; flex-direction: column; width: 230px; height: 230px; }
+.holder { display: flex; position: relative; width: 230px; height: 90px; }
+.q { padding: 5px; background-color: #00ff00; }
+.limited { min-width: 60px; max-width: 70px; min-height: 12px; max-height: 24px; background-color: #2288ff; }
+.pinned { position: absolute; left: 10px; right: 30px; top: 10px; bottom: 20px; background-color: #ff8822; }
+`);
+  const shapes = {
+    Wide: ["q", "width: \`\${props.n}px\`"],
+    Tall: ["q", "height: \`\${props.n}px\`"],
+    Both: ["q", "width: \`\${props.n}px\`, height: \`\${props.n}px\`"],
+    Fixed: ["q", 'width: "44px", height: "16px"'],
+    Part: ["q", "width: \`\${props.n}%\`, height: \`20px\`"],
+    Limited: ["limited", "width: \`\${props.n}px\`, height: \`\${props.n}px\`"],
+    Pinned: ["pinned", "width: \`\${props.n}px\`"],
+    PinnedTall: ["pinned", "height: \`\${props.n}px\`"],
+    PinnedBoth: ["pinned", "width: \`\${props.n}px\`, height: \`\${props.n}px\`"],
+    PinnedNone: ["pinned", null],
+  };
+  const flow = ["Wide", "Tall", "Both", "Fixed", "Part", "Limited"];
+  const parents = ["column", "start", "center", "row", "middle", "block", "button"];
+  const names = [`Parts${number}`, `Plain${number}`];
+  const wholes = [`Parts${number + 1}`, `Plain${number + 1}`];
+  for (const [plain, name] of names.entries()) {
+    const element = (shape, id, value) => {
+      const [style, inline] = shapes[shape];
+      return plain
+        ? `<div id="${id}" class={s.${style}}${inline ? ` style={{ ${inline.replaceAll("props.n", "size" + value + "()")} }}` : ""} />`
+        : `<${shape} id="${id}" n={size${value}()} />`;
+    };
+    const blocks = parents.map(parent => {
+      const tag = parent === "button" ? "button" : "div";
+      const items = flow.map((shape, i) => element(shape, `q${parent}${i}`, shape === "Part" ? "Half" : shape === "Limited" ? "Big" : ""));
+      return `    <${tag} id="q${parent}" class={s.${parent}}>${items.join("")}</${tag}>`;
+    });
+    for (const [i, shape] of ["Pinned", "PinnedTall", "PinnedBoth", "PinnedNone"].entries()) {
+      blocks.push(`    <div id="qh${i}" class={s.holder}>${element(shape, `qp${i}`, "")}</div>`);
+    }
+    // The component which is also a screen: called here, and a screen of its own below.
+    blocks.push(`    <div id="qw" class={s.column}>${plain
+      ? `<div id="whole" class={s.q} style={{ width: \`\${size()}px\`, height: \`\${size()}px\` }} />`
+      : `<${wholes[0]} />`}</div>`);
+    const components = plain ? "" : Object.entries(shapes).map(([shape, [style, inline]]) =>
+      `function ${shape}(props: { id: string; n: number }) {\n  return <div id={props.id} class={s.${style}}${inline ? ` style={{ ${inline} }}` : ""} />;\n}\n`).join("") +
+      `import { ${wholes[0]} } from "./${wholes[0]}";\n`;
+    writeFileSync(join(source, `${name}.tsx`), `import { createSignal } from "@plasma-media/kiln";
+import s from "./sizes.module.css";
+${components}export function ${name}() {
+  const [size] = createSignal(30);
+  const [sizeHalf] = createSignal(50);
+  const [sizeBig] = createSignal(100);
+  return <div class={s.screen}>
+${blocks.join("\n")}
+  </div>;
+}
+`);
+    writeFileSync(join(source, `${wholes[plain]}.tsx`), `import { createSignal } from "@plasma-media/kiln";
+import s from "./sizes.module.css";
+export function ${wholes[plain]}() {
+  const [size] = createSignal(30);
+  return <div id="whole" class={s.q} style={{ width: \`\${size()}px\`, height: \`\${size()}px\` }} />;
+}
+`);
+  }
+  return [...names, ...wholes];
+}
+
 export function writeRootsProject(directory, cases = rootCases()) {
   const source = join(directory, "src");
   mkdirSync(source, { recursive: true });
@@ -311,6 +406,7 @@ export function writeRootsProject(directory, cases = rootCases()) {
   writeFileSync(join(source, "roots.module.css"), css.join("\n") + "\n");
   writeSwitching(source);
   screens.push(...writePlaces(source, Math.ceil(cases.length / PER_SCREEN)));
+  screens.push(...writeSizes(source, Math.ceil(cases.length / PER_SCREEN) + 2));
   writeFileSync(join(directory, "tsconfig.json"), JSON.stringify({
     compilerOptions: {
       target: "ES2022", lib: ["ES2023", "DOM"], module: "ESNext", moduleResolution: "bundler", jsx: "preserve", jsxImportSource: "@plasma-media/kiln", strict: true, noEmit: true,
