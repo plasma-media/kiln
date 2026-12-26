@@ -3471,8 +3471,15 @@ export function emitComposeUi(
         boxMod = boxMod.replace(".width(", ".wrapContentWidth(Alignment.Start, unbounded = true).width(")
           .replace(".height(", ".wrapContentHeight(Alignment.Top, unbounded = true).height(");
       }
-      // A list does not know its size before it is measured; a stock bound would hide that answer.
-      if (isVirtualList || plan?.needsBwc) boxMod = boxMod.replace(/\.(width|height)In\(/g, (_, axis) => `.kilnList${axis === "width" ? "Width" : "Height"}In(`);
+      // An intrinsic query can reach a subcomposed element through a scrolling subtree. Preserve
+      // its unknown answer through min/max so the parent measures it with those bounds.
+      boxMod = boxMod.replace(/\.(width|height)In\(/g, (match, axis) => {
+        if (isVirtualList || plan?.needsBwc || plan &&
+          subtreeNeedsBound(node, axis === "width" ? "h" : "v", module, emitting, modules, css)) {
+          return `.kilnList${axis === "width" ? "Width" : "Height"}In(`;
+        }
+        return match;
+      });
       if (isPureStaticMod) {
         boxMod = hoist("mod", boxMod);
       }
@@ -4199,14 +4206,18 @@ export function emitComposeUi(
             const taken = edge(side);
             return taken ? `(${max}.value.toDouble()${taken}).coerceAtLeast(0.0)` : `${max}.value.toDouble()`;
           };
-          line(pad, `val ${bwcW} = if (constraints.${slotOnly ? "hasFixedWidth" : "hasBoundedWidth"}) ${room("maxWidth", "edgeHExpr")} else null`);
+          const inlineWidth = (s: ResolvedElementStyle) => s.display === "inline-flex" && s.width === null;
+          const widthKnown = slotOnly ? "constraints.hasFixedWidth" : variants.expr(s =>
+            inlineWidth(s) ? "constraints.hasFixedWidth" : "constraints.hasBoundedWidth");
+          line(pad, `val ${bwcW} = if (${widthKnown}) ${room("maxWidth", "edgeHExpr")} else null`);
           line(pad, `val ${bwcH} = if (constraints.hasFixedHeight) ${room("maxHeight", "edgeVExpr")} else null`);
           const fill = chainPart(variants, (s, world) => {
               const { dims, ctx } = layoutOf(s, world);
               const grows = ctx.kind === "column" && s.grow > 0;
               return dims.resolvedHExpr || injectedOpts.absStretchH || grows ? ".fillMaxHeight()" : "";
             });
-          const inner = slotOnly ? `Modifier${fill}` : `Modifier.fillMaxWidth()${fill}`;
+          const fillWidth = slotOnly ? "" : chainPart(variants, s => inlineWidth(s) ? "" : ".fillMaxWidth()");
+          const inner = `Modifier${fillWidth}${fill}`;
           if (paddingInside) emitContainerBody(pad, `${inner}${padSuffix}`, bwcW, bwcH, { boxMod: inner, padSuffix });
           else emitContainerBody(pad, inner, bwcW, bwcH);
           line(at, "}");

@@ -481,6 +481,17 @@ export function pickStockContainer(
   //   - All children are flex:N (basis:0) (empty nonGrowingIndices -> sum(N)=0 <= W for all W >= 0!), OR
   //   - Growing children present AND every non-growing child has shrink == 0 AND justify not center/end
   //     AND container is not relying on unclipped overflow of fixed children.
+  // Weight consumes the upper bound even when it is only a cap on an auto size.
+  if (growingIndices.length > 0 && containerVariants.some(s => {
+    if (isRow) return s.width === null && s.display === "inline-flex";
+    const align = s.alignSelf === "auto" ? parentCtx.alignItems : s.alignSelf;
+    const stretched = parentCtx.kind !== "root" && parentCtx.kind !== "box" &&
+      parentCtx.isRow && align === "stretch" && parentCtx.basisHExpr !== null;
+    const dualInset = s.position === "absolute" && s.inset[0] !== null && s.inset[2] !== null;
+    return s.height === null && !stretched && !dualInset;
+  })) {
+    return { kind: "flex", reason: "bounded-content+grow", singleFlexMaxIndex: null };
+  }
   if (nonGrowingIndices.length === 0 && growingIndices.length > 0) {
     return {
       kind: ruleAKind,
@@ -568,6 +579,7 @@ export function ktKilnFlexStyleExpr(s: ResolvedElementStyle, reportsBaseline = f
     else if (value !== 0) args.push(`${name} = ${ktDouble(value)}`);
   }
   if (reportsBaseline) args.push("reportsBaseline = true");
+  if (s.direction === "row" && s.width === null && s.display === "inline-flex") args.push("shrinkWrap = true");
   return `KilnFlexStyle(${args.join(", ")})`;
 }
 
