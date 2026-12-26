@@ -19,9 +19,10 @@
 
 - `cli/test/route-props.test.ts`: 13/13. Каждая ошибка на `compose` и `dom` с позицией; принятые формы — `fixtures/kiln45`.
 - `fixtures/android-app`: `assembleDebug` — exit 0, Kotlin фикстуры `kiln45` компилируется.
-- Снимок против `.orchestration/base45.json`: 471 запись, расхождений 0. Фикстур с этим дефектом не было.
+- Снимок против `.orchestration/base45.json`: 471 запись, расхождений 0.
+- Фикстура с этим дефектом: `fixtures/item5-negative` (`BadMain` — компонент маршрута с обязательным `value`). Prop стал необязательным; ожидания теста не менялись, в снимок она не входит.
 - Мутации (каждая роняет тесты): исключение `children`; проверка `Optional`; снятие дубля `TS2322`; имя default в маршруте; имя default в JSX; флаг `component` реэкспорта; фильтр импорта в Compose; тип `component: unknown`.
-- Полный `checks.sh` — итог в `worker_done`.
+- Полный `checks.sh`: первый прогон 20/21 (упал `item5.test.ts` на этой фикстуре), итог повторного — в `worker_done`.
 
 ## Не проверено и вне объёма
 

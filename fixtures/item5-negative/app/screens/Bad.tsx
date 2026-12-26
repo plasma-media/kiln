@@ -40,6 +40,6 @@ export function BadAmbientNavigate(): number {
   return 0;
 }
 
-export function BadMain(props: { value: number }) {
+export function BadMain(props: { value?: number }) {
   return <span>{String(props.value)}</span>;
 }
