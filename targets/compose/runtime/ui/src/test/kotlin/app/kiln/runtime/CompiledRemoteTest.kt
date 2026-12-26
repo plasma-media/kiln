@@ -25,8 +25,8 @@ import androidx.compose.ui.text.AnnotatedString
 import java.io.File
 import java.time.Duration
 import kiln.generated.remote.m_Profile_2e_tsx.Screen_Profile
-import kiln.generated.remote.m_screens.m_Example_2e_tsx.Card
-import kiln.generated.remote.m_screens.m_Example_2e_tsx.Row
+import kiln.generated.remote.m_screens.m_Example_2e_tsx.T_Card as Card
+import kiln.generated.remote.m_screens.m_Example_2e_tsx.T_Row as Row
 import kiln.generated.remote.m_screens.m_Example_2e_tsx.Screen_Example
 import kiln.generated.remote.m_screens.m_Paths_2e_tsx.Screen_Paths
 import org.json.JSONObject

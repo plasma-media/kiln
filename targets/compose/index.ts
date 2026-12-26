@@ -1,9 +1,8 @@
 import type { KilnTarget, TargetInput, TargetOutput } from "@plasma-media/kiln-core/target";
 import { declareForward } from "@plasma-media/kiln-core/logic";
-import { declaredValues, outputThemes, usedFontFaces } from "@plasma-media/kiln-core/style";
-import { usedThemeNames } from "@plasma-media/kiln-core/parse";
+import { usedFontFaces } from "@plasma-media/kiln-core/style";
 import { parseColor } from "./emit/styles/styles.ts";
-import { setThemeColors, themedTokens, THEME_SET } from "./emit/styles/theme-colors.ts";
+import { THEME_SET, withComposeThemes } from "./emit/styles/theme-colors.ts";
 import cssSupportCatalog from "./css-support.json" with { type: "json" };
 import { countNodes, outputName, safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
 import { emitComposeUi, uiPackage } from "./emit/ui.ts";
@@ -60,31 +59,34 @@ export const compose: KilnTarget = {
   },
   check: (input) => checkCompose(input),
   emit(input) {
+    return withComposeThemes(input, color => parseColor(color)?.alpha ?? 1, ({ themes, themed, themePackage }) => {
     const outputs = new Map<string, TargetOutput>();
     const textOutputs = new Map<string, string>();
-    const themes = input.css && outputThemes(input.css.themes, usedThemeNames(input.views), declaredValues(input.css));
-    const themed = themedTokens(themes);
-    setThemeColors(themes, color => parseColor(color)?.alpha ?? 1);
-    const themePackage = themed.length
-      ? input.contractsPackage ? `${input.contractsPackage}.themes` : "kiln.generated.themes" : undefined;
     // KILN-33: имена, которые используют раньше объявления.
     const views = input.views.map(view => declareForward(view, view.logic));
+    const emptyLogicFiles = new Set(
+      (input.logic?.modules ?? [])
+        .filter(m =>
+          !m.records.length && !m.unions.length && !m.vars.length && !m.functions.length &&
+          !m.exports.some(e => e.names.some(n => !n.isTypeOnly)))
+        .map(m => m.file),
+    );
+    const emittedLogicModules = (input.logic?.modules ?? []).filter(m => !emptyLogicFiles.has(m.file));
     for (const view of views) {
       // Модуль без компонентов с хуками печатается ниже как модуль логики.
       if (view.logic.reactive) continue;
       emitComposeUi(view, views, input.css,
-        input.logic?.modules ?? [], textOutputs, input.contractsPackage, themePackage);
+        emittedLogicModules, textOutputs, input.contractsPackage, themePackage);
     }
     screenStubs(input, textOutputs);
-    for (const source of input.logic?.modules ?? []) {
+    for (const source of emittedLogicModules) {
       const mod = declareForward(source, source);
       // KILN-19a/1: компонент-лесс .tsx, импортируемый экраном, эмитится в пакет экрана
       // (uiPackage), чтобы кросс-.tsx импорт в Screen_*.kt ссылался на существующий пакет.
       const isTsx = mod.file.endsWith(".tsx");
-      const kt = isTsx
-        ? emitKotlinModule(mod, { contractsPackage: input.contractsPackage, packageName: uiPackage(mod.file), importPackage: file =>
-            file.endsWith(".tsx") ? uiPackage(file) : kotlinPackageForModule(file) })
-        : emitKotlinModule(mod, { contractsPackage: input.contractsPackage });
+      const importPackage = (file: string) => file.endsWith(".tsx") ? uiPackage(file) : kotlinPackageForModule(file);
+      const kt = emitKotlinModule(mod, { contractsPackage: input.contractsPackage, importPackage, skipImportFiles: emptyLogicFiles,
+        ...(isTsx ? { packageName: uiPackage(mod.file) } : {}) });
       const dir = isTsx
         ? `compose/${kt.packageName.slice("kiln.generated.".length).replaceAll(".", "/")}`
         : `compose/${kt.packageName.replaceAll(".", "/")}`;
@@ -138,7 +140,6 @@ export const compose: KilnTarget = {
         "",
       ].join("\n"));
     }
-    setThemeColors(undefined, () => 1);
     const usedFaces = input.css ? usedFontFaces(input.css) : [];
     if (usedFaces.length) {
       const byFamily = new Map<string, typeof usedFaces>();
@@ -168,5 +169,6 @@ export const compose: KilnTarget = {
     }
     for (const [k, v] of textOutputs) outputs.set(k, v);
     return outputs;
+    });
   },
 };

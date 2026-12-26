@@ -92,7 +92,7 @@ test("KILN-19a/R3: .tsx с деструктуризацией и колбэка�
   }
   const kt = readFileSync(join(root, "compose/compose/m_screens/m_Main_2e_tsx/Screen_Main.kt"), "utf8");
   for (const name of ["pair", "p", "q", "low", "high", "numbers", "first", "rest", "later", "sum", "halves"]) {
-    assert.match(kt, new RegExp(`private va[lr] ${name}:`), `нет определения ${name}`);
+    assert.match(kt, new RegExp(`private va[lr] u_${name}:`), `нет определения ${name}`);
   }
 });
 

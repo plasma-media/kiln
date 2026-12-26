@@ -43,16 +43,16 @@ import androidx.compose.ui.unit.sp
 
 @Composable
 fun Screen_Label(label: String, children: @Composable () -> Unit = {}) {
-    val __kiln_state_label = rememberUpdatedState(label)
-    KilnScreenHost { Ui_Label(label = { __kiln_state_label.value }, children = children, modifier = Modifier.fillMaxWidth()) }
+    val __kiln_state_label = androidx.compose.runtime.rememberUpdatedState(label)
+    app.kiln.runtime.KilnScreenHost { Ui_Label(u_label = { __kiln_state_label.value }, u_children = children, modifier = androidx.compose.ui.Modifier.fillMaxWidth()) }
 }
 @Composable
-internal fun Ui_Label(label: () -> String, children: @Composable () -> Unit = {}, modifier: Modifier = Modifier) {
-    val __kiln_state_label = rememberUpdatedState(label)
+internal fun Ui_Label(u_label: () -> String, u_children: @Composable () -> Unit = {}, modifier: Modifier = Modifier) {
+    val __kiln_state_label = rememberUpdatedState(u_label)
     val __kiln_prop_label = remember(__kiln_state_label) { { __kiln_state_label.value() } }
     KilnFlex(modifier = modifier, style = __kiln_flexStyle_1) {
         BasicText(text = kilnCollapseWhitespace(kilnTextValue(__kiln_prop_label()), preLine = false, uppercase = false), modifier = Modifier.kilnWholeWords(), style = kilnMergeTextStyle(__kiln_text_2, declared = 0))
-        children()
+        u_children()
     }
 }
 

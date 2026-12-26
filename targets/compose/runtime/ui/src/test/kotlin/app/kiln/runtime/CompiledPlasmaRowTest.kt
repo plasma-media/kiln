@@ -21,9 +21,9 @@ import app.kiln.logic.KilnQueryClient
 import app.kiln.logic.kilnSetTimerDispatcher
 import app.kiln.logic.kilnResetTimerDispatcher
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kiln.generated.benchplasma.logic.m_data.m_fixture.FixtureData
-import kiln.generated.benchplasma.logic.m_data.m_fixture.FixtureItem
-import kiln.generated.benchplasma.logic.m_data.m_fixture.FixtureRow
+import kiln.generated.benchplasma.logic.m_data.m_fixture.T_FixtureData as FixtureData
+import kiln.generated.benchplasma.logic.m_data.m_fixture.T_FixtureItem as FixtureItem
+import kiln.generated.benchplasma.logic.m_data.m_fixture.T_FixtureRow as FixtureRow
 import kiln.generated.benchplasma.m_screens.m_Home_2e_tsx.Screen_Home
 import kotlin.math.abs
 import org.junit.After

@@ -52,11 +52,11 @@ export function read(flag: boolean): string {
   });
   assert.deepEqual(result.errors, []);
   const kotlin = result.kotlin();
-  assert.match(kotlin, /as Outcome_false\)\.message/);
-  assert.match(kotlin, /as Outcome_true\)\.id/);
+  assert.match(kotlin, /as T_Outcome_false\)\.message/);
+  assert.match(kotlin, /as T_Outcome_true\)\.id/);
   // The file of types only is in the output, and the module that only infers the type imports it.
-  assert.match(kotlin, /sealed interface Outcome/);
-  assert.match(kotlin, /^import .*\.m_types\.Outcome_true$/m);
+  assert.match(kotlin, /sealed interface T_Outcome/);
+  assert.match(kotlin, /^import .*\.m_types\.T_Outcome_true$/m);
 });
 
 test("a named async function on a button click takes no signal it does not declare", context => {
@@ -99,7 +99,7 @@ test("useQuery without type arguments takes the inferred type", context => {
   });
   assert.deepEqual(result.errors, []);
   assert.doesNotMatch(result.kotlin(), /QueryResult<Any\?/);
-  assert.match(result.kotlin(), /KilnUiQueryResult<Page>/);
+  assert.match(result.kotlin(), /KilnUiQueryResult<T_Page>/);
 });
 
 test("useQuery whose data type cannot be inferred is a Kiln error with a hint", context => {
@@ -118,6 +118,6 @@ test("a function that returns a promise waits for it, with or without `async`", 
   });
   assert.deepEqual(result.errors, []);
   const kotlin = result.kotlin();
-  assert.match(kotlin, /suspend fun forwarded\(\): Page/);
+  assert.match(kotlin, /suspend fun forwarded\(\): T_Page/);
   assert.doesNotMatch(kotlin, /kilnLaunch(?:Detached|Deferred) \{ (?:load|forwarded)\(\)/);
 });

@@ -12,10 +12,10 @@ export interface InlineStyle {
 
 /** Attributes of every tag. */
 export interface Common {
-  id?: string;
+  id?: string | null;
   class?: Class;
   style?: InlineStyle;
-  "aria-label"?: string;
+  "aria-label"?: string | null;
   /**
    * The theme of this element and everything below it: the name of a `[data-theme="…"]` block.
    * A literal or a union of literals; `undefined` keeps the outer theme.
@@ -31,18 +31,18 @@ export interface Focusable {
 }
 export interface ImgAttributes extends Omit<Common, "children"> {
   src: string;
-  alt?: string;
+  alt?: string | null;
   onLoad?: () => void;
   onError?: () => void;
 }
 export interface ButtonAttributes extends Common, Focusable {
-  disabled?: boolean;
+  disabled?: boolean | null;
   onClick?: (() => void) | ((signal: AbortSignal) => Promise<void>);
 }
 export interface InputAttributes extends Omit<Common, "children">, Focusable {
   value: string;
-  placeholder?: string;
-  disabled?: boolean;
+  placeholder?: string | null;
+  disabled?: boolean | null;
   onInput?: (value: string) => void;
   onSubmit?: (value: string) => void;
 }

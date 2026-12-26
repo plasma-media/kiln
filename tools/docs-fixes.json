@@ -33,6 +33,7 @@
   "KCSS0030": "declare a token with the whole colour and use `var(--token)` alone",
   "KCSS0031": "`[data-theme=\"x\"]` alone or with `:root`; declare a token instead of a selector",
   "KCSS0032": "a literal or a union of declared names on an HTML tag; see Themes",
+  "KCSS0033": "combine competing class conditions in a helper/memo or split the element",
   "KFOC0001": "give every control its own `id`",
   "KFOC0002": "point the edge to a group of the same layer",
   "KFOC0003": "put the `initialFocus`/`entry` id in `targets`",

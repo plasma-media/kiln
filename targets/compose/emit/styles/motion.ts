@@ -170,11 +170,21 @@ const iterationCount = (value: number | "infinite") => value === "infinite" ? "F
 const enumName = (value: string) => value.split("-").map(part => part[0].toUpperCase() + part.slice(1)).join("");
 const peakOf = (values: (string | null)[]) => Math.max(0, ...values.map(value => Number.parseFloat(value ?? "0") || 0));
 
+export const MOTION_PROPS = [
+  "transition", "transition-property", "transition-duration", "transition-delay", "transition-timing-function",
+  "animation", "animation-name", "animation-duration", "animation-delay", "animation-timing-function",
+  "animation-iteration-count", "animation-direction", "animation-fill-mode", "animation-play-state",
+] as const;
+
 /** Emits transition and animation state and returns variants which read the running values. */
 export function applyMotion(input: MotionInput): StyleVariants {
   const { motionAt, startingAt, keyframes, name, line } = input;
   let variants = input.variants;
-  const motions = variants.worlds.map(motionAt);
+  const readMotion = (s: Style, world: World) => {
+    for (const p of MOTION_PROPS) void s.raw[p];
+    return motionAt(world);
+  };
+  const motions = variants.collect(readMotion);
   const transitioned = new Set(motions.flatMap(m => m.transitions.filter(t => t.durationMs > 0).map(t => t.property)));
   const animationNames = [...new Set(motions.flatMap(m => m.animations.map(a => a.name)))];
   if (!transitioned.size && !animationNames.length) return variants;
@@ -193,8 +203,8 @@ export function applyMotion(input: MotionInput): StyleVariants {
     frameStyles.some(frames => frames.some(frame => frame.declared.has("transform")));
   if (animatesTransform) {
     const lists = [
-      ...variants.worlds.map((_, i) => variants.styleAt(i).transform),
-      ...(startingAt ? variants.worlds.map(world => startingAt(world).transform) : []),
+      ...variants.collect(s => s.transform),
+      ...(startingAt ? variants.collect((_, world) => startingAt(world).transform) : []),
       ...frameStyles.flatMap(frames => frames.filter(f => f.declared.has("transform")).map(f => f.style.transform)),
     ];
     const shape = commonTransform(lists);
@@ -210,21 +220,21 @@ export function applyMotion(input: MotionInput): StyleVariants {
 
   for (const channel of all) {
     if (!transitioned.has(channel.property)) continue;
-    const values = variants.worlds.map((_, i) => channel.get(variants.styleAt(i)));
+    const values = variants.collect(s => channel.get(s));
     if (values.some(value => value === null)) continue;
-    const starts = startingAt ? variants.worlds.map(world => channel.get(
+    const starts = startingAt ? variants.collect((_, world) => channel.get(
       transform.length ? padTransform(startingAt(world), variants.styleAt(0).transform.map(identity)) : startingAt(world))) : [];
     const startDiffers = starts.length > 0 && starts.every(value => value !== null) &&
-      starts.some((value, i) => value !== values[i]);
+      (starts.length !== values.length || starts.some((value, i) => value !== values[i]));
     // One themed expression still has a value of its own under each theme.
     if (values.every(value => value === values[0]) && !startDiffers && !values.some(value => readsTheme(value!))) continue;
 
-    const timing = (world: World) => motionAt(world).transitions.find(t => t.property === channel.property);
+    const timing = (s: Style, world: World) => readMotion(s, world).transitions.find(t => t.property === channel.property);
     const args = [
       `targetValue = ${variants.expr(style => channel.get(style)!)}`,
-      `durationMs = ${variants.expr((_, world) => millis(timing(world)?.durationMs))}`,
-      `delayMs = ${variants.expr((_, world) => millis(timing(world)?.delayMs))}`,
-      `easing = ${variants.expr((_, world) => ktEasing(timing(world)?.easing ?? "ease"))}`,
+      `durationMs = ${variants.expr((s, world) => millis(timing(s, world)?.durationMs))}`,
+      `delayMs = ${variants.expr((s, world) => millis(timing(s, world)?.delayMs))}`,
+      `easing = ${variants.expr((s, world) => ktEasing(timing(s, world)?.easing ?? "ease"))}`,
     ];
     if (startDiffers) {
       args.push(`startingValue = ${variants.expr((_, world) =>
@@ -255,10 +265,10 @@ export function applyMotion(input: MotionInput): StyleVariants {
   };
   const animated: ((style: Style) => Style)[] = [];
   animationNames.forEach((animation, index) => {
-    const at = (world: World) => motionAt(world).animations.find(entry => entry.name === animation);
+    const at = (s: Style, world: World) => readMotion(s, world).animations.find(entry => entry.name === animation);
     const text = (project: (entry: NonNullable<ReturnType<typeof at>>) => string, absent: string) =>
-      variants.expr((_, world) => {
-        const entry = at(world);
+      variants.expr((s, world) => {
+        const entry = at(s, world);
         return entry ? project(entry) : absent;
       });
     const frames = frameStyles[index];
@@ -268,7 +278,7 @@ export function applyMotion(input: MotionInput): StyleVariants {
       const declaring = frames.filter(frame => frame.declared.has(channel.property));
       if (!declaring.length) continue;
       const stops = declaring.map(frame => ({ offset: frame.offset, value: channel.get(frame.style) }));
-      const underlying = variants.worlds.map((_, i) => channel.get(variants.styleAt(i)));
+      const underlying = variants.collect(s => channel.get(s));
       if (stops.some(stop => stop.value === null) || underlying.some(value => value === null)) continue;
       // A channel which no frame changes, such as the percent part of a `px` translation.
       if (stops.every(stop => stop.value === underlying[0]) && underlying.every(value => value === underlying[0])) continue;
@@ -279,7 +289,7 @@ export function applyMotion(input: MotionInput): StyleVariants {
     }
     if (!tracks.length) return;
     const args = [
-      `active = ${variants.expr((_, world) => String(Boolean(at(world))))}`,
+      `active = ${variants.expr((s, world) => String(Boolean(at(s, world))))}`,
       `durationMs = ${text(entry => millis(entry.durationMs), "0")}`,
       `delayMs = ${text(entry => millis(entry.delayMs), "0")}`,
       `easing = ${text(entry => ktEasing(entry.easing), "KilnEase")}`,

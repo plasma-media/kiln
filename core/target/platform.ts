@@ -24,6 +24,30 @@ function literal(expr: Node): { value: Value } | undefined {
   if (expr.kind === "stringLiteral" || expr.kind === "booleanLiteral" || expr.kind === "numberLiteral") return { value: expr.value };
 }
 
+const both = (left: string[] | undefined, right: string[] | undefined) => left && right && [...left, ...right];
+
+function typeNames(type: Node): string[] | undefined {
+  if (type.kind === "null") return [];
+  if (type.kind === "nullable") return typeNames(type.inner);
+  if (type.kind === "literal" && typeof type.value === "string") return [type.value];
+  if (type.kind === "literalUnion" && type.base === "string") return type.values;
+}
+
+/** The names which a folded `data-theme` can still be; undefined when the tree does not say. */
+function themeNames(expr: Node): string[] | undefined {
+  if (expr.kind === "stringLiteral") return [expr.value];
+  if (expr.kind === "nullLiteral") return [];
+  if (expr.kind === "conditional") return both(themeNames(expr.whenTrue), themeNames(expr.whenFalse));
+  if (expr.kind === "logical" || expr.kind === "nullish") return both(themeNames(expr.left), themeNames(expr.right));
+  return typeNames(expr.type);
+}
+
+/** Puts the context providers of a removed node on what took its place, as the parser marks children. */
+function mark(node: UiNode, marks: NonNullable<UiNode["provided"]>): UiNode {
+  return node.kind === "fragment" ? { ...node, children: node.children.map(child => mark(child, marks)) }
+    : { ...node, provided: [...marks, ...node.provided ?? []] };
+}
+
 const terminates = (stmt: Node): boolean =>
   stmt.kind === "return" || stmt.kind === "throw" || stmt.kind === "break" || stmt.kind === "continue" ||
   stmt.kind === "block" && stmt.statements.length > 0 && terminates(stmt.statements.at(-1));
@@ -48,7 +72,7 @@ class Folder {
   private readonly signals = new Set<number>();
   private readonly tvAccessors = new Set<number>();
 
-  constructor(platform: string, view: UiModule, tvMode?: boolean) {
+  constructor(platform: string, view: { source: string; edits: UiEdit[] }, tvMode?: boolean) {
     this.platform = platform;
     this.tvMode = tvMode;
     this.source = view.source;
@@ -285,20 +309,29 @@ class Folder {
   }
 
   private value(value: UiValue): UiValue {
-    if (value.kind === "node") return { kind: "node", node: this.node(value.node) };
-    if (value.kind === "value") return { kind: "value", expression: this.expr(value.expression) };
+    // Every branch spreads its source: a field which is not listed here must not be lost.
+    if (value.kind === "node") return { ...value, node: this.node(value.node) };
+    if (value.kind === "value") {
+      const removed = this.dead.length;
+      const expression = this.expr(value.expression);
+      // `themes` is what the authored expression can be: folding may leave fewer names.
+      const left = value.themes && this.dead.length > removed ? themeNames(expression) : undefined;
+      return { ...value, expression, ...(left ? { themes: value.themes!.filter(name => left.includes(name)) } : {}) };
+    }
     if (value.kind === "svg") return value;
     if (value.kind === "style") {
+      const { width, height } = value.style;
       return {
-        kind: "style",
+        ...value,
         style: {
-          ...(value.style.width ? { width: { ...value.style.width, expression: this.expr(value.style.width.expression) } } : {}),
-          ...(value.style.height ? { height: { ...value.style.height, expression: this.expr(value.style.height.expression) } } : {}),
+          ...value.style,
+          ...(width ? { width: { ...width, expression: this.expr(width.expression) } } : {}),
+          ...(height ? { height: { ...height, expression: this.expr(height.expression) } } : {}),
         },
       };
     }
     return {
-      kind: "classes",
+      ...value,
       entries: value.entries.flatMap(item => {
         if (!item.test) return [item];
         const test = this.decide(this.expr(item.test));
@@ -313,6 +346,15 @@ class Folder {
   }
 
   node(node: UiNode): UiNode {
+    const out = this.bare(node);
+    if (!node.provided) return out;
+    const marks = node.provided.map(item => ({ ...item, value: this.expr(item.value) }));
+    // A node which stayed, or was copied, still has the marks as written; a live branch has its own.
+    const { provided, ...rest } = out;
+    return mark(provided === node.provided ? rest as UiNode : out, marks);
+  }
+
+  private bare(node: UiNode): UiNode {
     if (node.kind === "tag" || node.kind === "fragment") node.children.forEach(child => this.jsxChildren.add(child));
     switch (node.kind) {
       case "fragment": return { ...node, children: node.children.map(child => this.node(child)) };
@@ -348,7 +390,7 @@ class Folder {
     const takesValue = node.children.some(child => child.kind === "callback" && child.parameters.length);
     const read = this.expr(when.expression);
     const expression = takesValue ? read : this.decide(read);
-    if (this.derived.has(expression)) return { truthy: Boolean(literal(expression)!.value), when: { kind: "value", expression } };
+    if (this.derived.has(expression)) return { truthy: Boolean(literal(expression)!.value), when: { ...when, expression } };
   }
 
   /** Ветка `fallback`, которая не покажется никогда. */
@@ -423,17 +465,47 @@ class Folder {
 export function foldPlatform(input: TargetInput, platform: string, tvMode?: boolean): TargetInput {
   let changed = false;
   const dead: NonNullable<TargetInput["dead"]> = {};
+  const needsFold = (value: unknown): boolean => {
+    if (!value) return false;
+    const text = JSON.stringify(value);
+    return text.includes(`"${platformCall}"`) || (tvMode !== undefined && text.includes(`"${tvCall}"`));
+  };
+  const foldLogic = (mod: NonNullable<UiModule["logic"]>, folder: Folder) => ({
+    ...mod,
+    functions: mod.functions.map(fn => ({
+      ...fn,
+      params: fn.params.map(p => p.defaultValue ? { ...p, defaultValue: folder.expr(p.defaultValue) } : p),
+      body: folder.statements(fn.body),
+    })),
+    vars: mod.vars.map(v => ({ ...v, init: folder.expr(v.init) })),
+    ...(mod.reactive || mod.sourceEdits ? { sourceEdits: folder.edits } : {}),
+  });
   const views = input.views.map(view => {
-    const text = JSON.stringify(view.components);
-    if (!text.includes(`"${platformCall}"`) && !(tvMode !== undefined && text.includes(`"${tvCall}"`))) return view;
+    const foldComponents = needsFold(view.components);
+    const foldViewLogic = needsFold(view.logic);
+    if (!foldComponents && !foldViewLogic) return view;
     changed = true;
     const folder = new Folder(platform, view, tvMode);
-    const components = view.components.map(component => ({
+    const components = foldComponents ? view.components.map(component => ({
       ...component, setup: folder.statements(component.setup), body: folder.node(component.body),
-    }));
+    })) : view.components;
+    const logic = foldViewLogic && view.logic ? foldLogic(view.logic, folder) : view.logic;
     dead[view.file] = folder.dead;
-    return { ...view, components, edits: folder.edits };
+    return { ...view, components, logic, edits: folder.edits };
   });
+  let logicChanged = false;
+  const logicModules = input.logic?.modules.map(mod => {
+    if (!needsFold(mod)) return mod;
+    changed = true;
+    logicChanged = true;
+    const folder = new Folder(platform, { source: input.logicSources?.[mod.file] ?? "", edits: mod.sourceEdits ?? [] }, tvMode);
+    const folded = foldLogic(mod, folder);
+    dead[mod.file] = folder.dead;
+    return folded;
+  });
+  const logic = logicChanged && input.logic && logicModules
+    ? { ...input.logic, modules: logicModules }
+    : input.logic;
   // Без `usePlatform` дерево — то же самое, объект за объектом.
-  return { ...input, views: changed ? views : input.views, platform, ...(changed ? { dead } : {}) };
+  return { ...input, views: changed ? views : input.views, logic, platform, ...(changed ? { dead } : {}) };
 }

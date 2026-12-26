@@ -40,19 +40,18 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.LayoutDirection as ComposeLayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kiln.generated.logic.m_routes.m_types.*
 
 @Composable
 fun Screen_Home(label: String, count: Double? = null) {
-    val __kiln_state_label = rememberUpdatedState(label)
-    val __kiln_state_count = rememberUpdatedState(count)
-    KilnScreenHost { Ui_Home(label = { __kiln_state_label.value }, count = { __kiln_state_count.value }) }
+    val __kiln_state_label = androidx.compose.runtime.rememberUpdatedState(label)
+    val __kiln_state_count = androidx.compose.runtime.rememberUpdatedState(count)
+    app.kiln.runtime.KilnScreenHost { Ui_Home(u_label = { __kiln_state_label.value }, u_count = { __kiln_state_count.value }) }
 }
 @Composable
-internal fun Ui_Home(label: () -> String, count: () -> Double? = { null }, modifier: Modifier = Modifier, __kilnParent: ((Int) -> Modifier)? = null) {
-    val __kiln_state_label = rememberUpdatedState(label)
+internal fun Ui_Home(u_label: () -> String, u_count: () -> Double? = { null }, modifier: Modifier = Modifier, __kilnParent: ((Int) -> Modifier)? = null) {
+    val __kiln_state_label = rememberUpdatedState(u_label)
     val __kiln_prop_label = remember(__kiln_state_label) { { __kiln_state_label.value() } }
-    val __kiln_state_count = rememberUpdatedState(count)
+    val __kiln_state_count = rememberUpdatedState(u_count)
     val __kiln_prop_count = remember(__kiln_state_count) { { __kiln_state_count.value() } }
     val __kiln_vp_2 = rememberKilnViewport()
     val __kiln_m_1 by remember(__kiln_vp_2) { derivedStateOf { __kiln_vp_2.width >= 600.0 } }
@@ -67,7 +66,7 @@ internal fun Ui_Home(label: () -> String, count: () -> Double? = { null }, modif
     val __kiln_pv_11 = (if (__kiln_fv_7) 1 else 0) or (if (__kiln_hov_9) 2 else 0) or (if (__kiln_c_5) 4 else 0)
     val __kiln_e_12 = "poster"
     val __kiln_e_13 = __kiln_prop_label()
-    KilnFlex(modifier = modifier.then(__kilnParent?.invoke(__kiln_pv_11) ?: Modifier).let { __m -> (((__kiln_an_10.value.toDouble()).kilnOuter(false, 4.0)).kilnClamp(null, null, 4.0))?.let { __m.width(it.dp) } ?: __m }.height((168.0).dp).then(if (__kiln_hov_9) Modifier.graphicsLayer { alpha = 0.9f } else Modifier).then(if (__kiln_fv_7) Modifier.border(2.dp, Color(0xFFF4F3F8), RectangleShape) else Modifier.border(2.dp, Color.Transparent, RectangleShape)).hoverable(__kiln_int_8).testTag(__kiln_e_12).semantics { contentDescription = __kiln_e_13 }.absolutePadding(left = ((0.0 + 2.0)).dp, top = ((0.0 + 2.0)).dp, right = ((0.0 + 2.0)).dp, bottom = ((0.0 + 2.0)).dp), style = __kiln_flexStyle_1) {
+    KilnFlex(modifier = modifier.then(__kilnParent?.invoke(__kiln_pv_11) ?: Modifier).let { __m -> (((__kiln_an_10.value.toDouble()).kilnOuter(false, 4.0)).kilnClamp(null, null, 4.0))?.let { __m.width(it.dp) } ?: __m }.height((168.0).dp).then(if (__kiln_hov_9) Modifier.graphicsLayer { this.alpha = 0.9f } else Modifier).then(if (__kiln_fv_7) Modifier.border(2.dp, Color(0xFFF4F3F8), RectangleShape) else Modifier.border(2.dp, Color.Transparent, RectangleShape)).hoverable(__kiln_int_8).testTag(__kiln_e_12).semantics { this.contentDescription = __kiln_e_13 }.absolutePadding(left = ((0.0 + 2.0)).dp, top = ((0.0 + 2.0)).dp, right = ((0.0 + 2.0)).dp, bottom = ((0.0 + 2.0)).dp), style = __kiln_flexStyle_1) {
         Box(modifier = Modifier.kilnButton(), contentAlignment = Alignment.TopStart) {
             BasicText(text = kilnCollapseWhitespace(kilnTextValue(__kiln_prop_label()), preLine = false, uppercase = false), style = kilnMergeTextStyle(__kiln_text_2, declared = 0), modifier = Modifier.kilnWholeWords())
         }

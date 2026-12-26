@@ -2,7 +2,7 @@
 
 ## Classes and states
 
-`class` takes a string, an object `{ [styles.a]: condition }` or an array of both. A selector is one class with at most one state: `.card:focus-visible`, or `.field::placeholder` / `.field:focus::placeholder` (`color`, `opacity` only, on `<input>`). Top-level `@font-face` registers local `.ttf`/`.otf` fonts for the whole app (`font-family`, `src`, `font-weight`, `font-style`, `font-display`). Priority: `disabled` > `focus-visible` > `active` > `hover` > `focus` > base, then specificity, then order. No descendant selectors: add the class in TSX.
+`class` takes a string, an object `{ [styles.a]: condition }` or an array of both. A selector is one class with at most one state: `.card:focus-visible`, or `.field::placeholder` / `.field:focus::placeholder` (`color`, `opacity` only, on `<input>`). Top-level `@font-face` registers local `.ttf`/`.otf` fonts for the whole app (`font-family`, `src`, `font-weight`, `font-style`, `font-display`). Priority: `disabled` > `focus-visible` > `active` > `hover` > `focus` > base, then specificity, then order. No descendant selectors: add the class in TSX. Independent style conditions (affecting disjoint CSS properties) decompose automatically on Compose; more than 12 conditions competing for the same CSS property on one element is `KCSS0033`.
 
 ```css
 .card { width: 120px; height: 180px; background-color: #222; transition: transform 150ms ease-out; }
@@ -112,6 +112,7 @@ export function Example(props: { label: string }) {
 | `KCSS0025` | {property}: inherit is not supported: the property is not inherited. Write the value itself. | write the value |
 | `KCSS0026` | Scrolling: {reason}. | scroll one axis on a `div`-like element, without conditions |
 | `KCSS0027` | Block layout: {reason}. | add `display: flex` to the parent, or wrap texts in one `<span>`; see elements |
+| `KCSS0033` | Too many competing style conditions ({count}, limit is {limit}) on {properties}. Hint: combine mutually exclusive variants into one class or split the styles across a wrapper element. | combine competing class conditions in a helper/memo or split the element |
 | `KCSS0028` | {property}: a theme block holds only custom properties. Declare a token in :root and use var() in a class. | keep only `--token: value` in the theme block; style elements with `var(--token)` |
 | `KCSS0029` | {token} differs in theme {theme}, and themes change only colours so far. Keep one value or declare a separate colour token. | give the token one value in all themes, or declare a separate colour token |
 | `KCSS0030` | {token} depends on the theme and can only stand as a whole colour. Declare a separate colour token for the whole value. | declare a token with the whole colour and use `var(--token)` alone |

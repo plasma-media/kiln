@@ -14,8 +14,8 @@ describe("a hoisted generic function", () => {
     assert.deepEqual(result.diagnostics, []);
     const [mod] = result.ir.modules;
     const code = emitKotlinModule(declareForward(mod, mod)).code;
-    assert.ok(code.indexOf("fun <T> hoisted(a: T): T {") > 0, code);
-    assert.ok(code.indexOf("fun <T> hoisted") < code.indexOf("val first"), code);
+    assert.ok(code.indexOf("fun <T_T> hoisted(a: T_T): T_T {") > 0, code);
+    assert.ok(code.indexOf("fun <T_T> hoisted") < code.indexOf("val first"), code);
   });
 });
 

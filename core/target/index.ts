@@ -50,7 +50,8 @@ export interface KilnTarget {
   capabilities: Record<Capability, SupportStatus>;
   cssSupport(property: string): SupportStatus;
   /** Запреты, верные только для этой цели. */
-  check(input: TargetInput): Diagnostic[];
+  /** `refused`: an error is already found, so the project will not be emitted. */
+  check(input: TargetInput, refused?: boolean): Diagnostic[];
   /** Все файлы цели: путь → содержимое. */
   emit(input: TargetInput): Map<string, TargetOutput>;
 }

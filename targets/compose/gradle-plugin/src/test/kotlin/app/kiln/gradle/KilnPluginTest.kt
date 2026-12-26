@@ -103,4 +103,95 @@ class KilnPluginTest {
             assertTrue(File(second, "build/generated/kiln/debug/manifest.json").isFile)
         } finally { temp.deleteRecursively() }
     }
+
+    // KILN-41/7: consecutive Kotlin compilations must survive type-only modules, added modules,
+    // modules becoming type-only/empty, and removed modules without incremental Unresolved reference errors.
+    @Test fun incrementalKotlinCompilationHandlesTypeOnlyAddedRemovedAndEmptiedModules() {
+        val temp = Files.createTempDirectory("kiln-incr-kt-").toFile()
+        try {
+            val dir = File(temp, "app").apply { mkdirs() }
+            val src = File(dir, "ui/src").apply { mkdirs() }
+            File(dir, "ui/kiln.config.json").writeText("""{"sourceRoot":"src","tsconfig":"tsconfig.json"}""")
+            File(dir, "ui/tsconfig.json").writeText("""
+                {
+                  "compilerOptions": {
+                    "target": "ES2022", "lib": ["ES2023", "DOM"], "module": "ESNext", "moduleResolution": "bundler",
+                    "jsx": "preserve", "jsxImportSource": "@plasma-media/kiln", "strict": true, "noEmit": true,
+                    "paths": {
+                      "@plasma-media/kiln": ["${File(root, "cli/types.d.ts").invariantSeparatorsPath}"],
+                      "@plasma-media/kiln/jsx-runtime": ["${File(root, "cli/jsx-runtime.d.ts").invariantSeparatorsPath}"]
+                    }
+                  },
+                  "include": ["src"]
+                }
+            """.trimIndent())
+            File(dir, "settings.gradle.kts").writeText("""
+                pluginManagement {
+                    includeBuild("${File(root, "targets/compose/gradle-plugin").invariantSeparatorsPath}")
+                    repositories { google(); mavenCentral(); gradlePluginPortal() }
+                }
+                dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+                rootProject.name = "kiln-incr-test"
+                includeBuild("${File(root, "targets/compose/runtime/logic").invariantSeparatorsPath}")
+                includeBuild("${File(root, "targets/compose/runtime/ui").invariantSeparatorsPath}")
+            """.trimIndent())
+            File(dir, "build.gradle.kts").writeText("""
+                plugins {
+                    id("com.android.application") version "9.5.1"
+                    id("org.jetbrains.kotlin.plugin.compose") version "2.4.21"
+                    id("app.kiln.android")
+                }
+                android {
+                    namespace = "app.kiln.incr"
+                    compileSdk { version = release(37) { minorApiLevel = 1 } }
+                    defaultConfig { minSdk = 28; targetSdk = 36 }
+                    buildFeatures { compose = true }
+                    compileOptions { sourceCompatibility = JavaVersion.VERSION_21; targetCompatibility = JavaVersion.VERSION_21 }
+                }
+                kotlin { jvmToolchain(21) }
+                kiln {
+                    config.set(layout.projectDirectory.file("ui/kiln.config.json"))
+                    cli.set(file("${File(root, "cli/bin/kiln.mjs").invariantSeparatorsPath}"))
+                }
+                dependencies {
+                    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
+                    implementation("app.kiln:kiln-runtime-compose:0.1.0")
+                }
+            """.trimIndent())
+            File(dir, "src/main/AndroidManifest.xml").apply { parentFile.mkdirs() }
+                .writeText("""<manifest />""")
+
+            val types = File(src, "types.ts")
+            val helper = File(src, "helper.ts")
+            val home = File(src, "Home.tsx")
+            types.writeText("""export type Mode = "a" | "b";""" + "\n")
+            helper.writeText("""import type { Mode } from "./types"; export function show(m: Mode): string { return m; }""" + "\n")
+            home.writeText("""import type { Mode } from "./types"; import { show } from "./helper"; export function Home() { const m: Mode = "a"; return <div>{show(m)}</div>; }""" + "\n")
+
+            fun compileKotlin(): TaskOutcome {
+                val res = GradleRunner.create().withProjectDir(dir)
+                    .withArguments("compileDebugKotlin", "--stacktrace").build()
+                return res.task(":compileDebugKotlin")!!.outcome
+            }
+
+            // 1. Clean build with type-only module
+            assertEquals(TaskOutcome.SUCCESS, compileKotlin())
+            // 2. Incremental edit to Home.tsx (repro of 07-type-only-module)
+            home.writeText("""import type { Mode } from "./types"; import { show } from "./helper"; export function Home() { const m: Mode = "b"; return <div id="root">{show(m)}</div>; }""" + "\n")
+            assertEquals(TaskOutcome.SUCCESS, compileKotlin())
+            // 3. New module appears
+            val extra = File(src, "extra.ts")
+            extra.writeText("""export function badge(): string { return "ok"; }""" + "\n")
+            home.writeText("""import type { Mode } from "./types"; import { show } from "./helper"; import { badge } from "./extra"; export function Home() { const m: Mode = "b"; return <div id="root">{show(m) + badge()}</div>; }""" + "\n")
+            assertEquals(TaskOutcome.SUCCESS, compileKotlin())
+            // 4. Module empties (becomes type-only)
+            extra.writeText("""export type Badge = "ok" | "no";""" + "\n")
+            home.writeText("""import type { Mode } from "./types"; import type { Badge } from "./extra"; import { show } from "./helper"; export function Home() { const m: Mode = "b"; const b: Badge = "ok"; return <div id="root">{show(m) + b}</div>; }""" + "\n")
+            assertEquals(TaskOutcome.SUCCESS, compileKotlin())
+            // 5. Module disappears
+            assertTrue(extra.delete())
+            home.writeText("""import type { Mode } from "./types"; import { show } from "./helper"; export function Home() { const m: Mode = "a"; return <div id="root">{show(m)}</div>; }""" + "\n")
+            assertEquals(TaskOutcome.SUCCESS, compileKotlin())
+        } finally { temp.deleteRecursively() }
+    }
 }

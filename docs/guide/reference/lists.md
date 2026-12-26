@@ -5,7 +5,7 @@
 <!-- gen:props-VirtualList -->
 | name | type | default | meaning |
 | --- | --- | --- | --- |
-| `id` | `string` | — | name of the list; needed by `listId` of a `FocusGroup` and to restore position |
+| `id` | `string \| null` | — | name of the list; needed by `listId` of a `FocusGroup` and to restore position |
 | `class` | `Class` | — | size and paint of the viewport; `row-gap`/`column-gap` = space between items |
 | `items` * | `readonly T[] \| null \| undefined` | — | data; `null`, `undefined` or empty shows `fallback` |
 | `keyed` * | `(item: T) => string \| number` | — | stable unique key of an item; a duplicate shows `fallback` (`K201` in the log) |

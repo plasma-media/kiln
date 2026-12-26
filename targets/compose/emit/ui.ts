@@ -1,7 +1,7 @@
 import { readsTheme, themeRef, THEME_SET } from "./styles/theme-colors.ts";
 import { outputName } from "@plasma-media/kiln-core/ir";
 import { usedFontFaces, type CssIr, type CssModule, type Keyframes, type MediaCondition } from "@plasma-media/kiln-core/style";
-import { emitKotlinModule, kotlinFileNameForModule, kotlinPackageForModule, ktIdent, type KotlinFragments } from "./logic.ts";
+import { emitKotlinModule, kotlinFileNameForModule, kotlinPackageForModule, ktIdent, ktUserIdent, type KotlinFragments } from "./logic.ts";
 import type { LogicExpr, LogicModule, LogicType } from "@plasma-media/kiln-core/logic";
 import { safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
 import { showExitDurationMs, type UiComponent, type UiModule, type UiNode, type UiValue } from "@plasma-media/kiln-core/parse";
@@ -25,6 +25,7 @@ import {
   ktAlignEnum,
   ktColumnArrangement,
   ktKilnFlexStyleExpr,
+  ktPaintGroup,
   ktPaintGroups,
   ktResolveLenDouble,
   ktRowArrangement,
@@ -40,7 +41,8 @@ import {
   type ParentLayoutContext,
 } from "./styles/layout.ts";
 import {
-  ElementRules, paintsAbove,
+  ElementRules, LAYOUT_CSS_PROPS, maxVariantAxes, paintsAbove,
+  StyleAxisLimitError,
   StyleVariants,
   booleanExpression,
   decisionAxes,
@@ -51,7 +53,7 @@ import {
   type VariantAxis,
   type World,
 } from "./styles/variants.ts";
-import { applyMotion } from "./styles/motion.ts";
+import { applyMotion, MOTION_PROPS } from "./styles/motion.ts";
 import { planPaintCover, type CoverGroup, type CoverPlan } from "./paint-cover.ts";
 
 export const uiPackage = (file: string) =>
@@ -492,7 +494,7 @@ function buildComponentMetaMap(modules: UiModule[], css: CssIr | undefined): Map
           component: comp,
           moduleFile: mod.file,
           rules: () => rulesOf(styles, body),
-          variants: variants.all(),
+          variants: variants.stylesFor(LAYOUT_CSS_PROPS),
           isText: body.name === "Text",
           isEmptyLeaf: body.children.length === 0 && body.name !== "Text" && body.name !== "Image" && body.name !== "Input",
           isSinglePrimitiveRoot: true,
@@ -697,8 +699,8 @@ function needsBound(
   if (node.kind === "slot") return slotNeedsBound(owner, axis, modules, css, seen);
   if (node.kind === "tag" && node.category === "primitive") {
     const styles = moduleStyles(owner.module, css);
-    const variants = rulesOf(styles, node).variants(whereOf(styles, node)).all().filter(s => !s.isHidden);
-    if (variants.length && variants.every(s => boundsItself(s, axis))) return false;
+    const v = rulesOf(styles, node).variants(whereOf(styles, node));
+    if (v.any(s => !s.isHidden) && v.every(s => s.isHidden || boundsItself(s, axis))) return false;
     if (node.name === "Scroll" || node.name === "VirtualList") {
       const direction = node.attributes.direction;
       const horizontal = direction?.kind === "value" && direction.expression.kind === "stringLiteral" &&
@@ -910,7 +912,13 @@ function positionsOf(node: UiNode, styles: ModuleStyles, compMeta: Map<string, C
   const inFlow = { absolute: false, flow: true, hidden: false };
   if (node.kind !== "tag") return inFlow;
   if (node.category === "primitive") {
-    return positionsOfStyles(rulesOf(styles, node).variants(whereOf(styles, node)).all());
+    const v = rulesOf(styles, node).variants(whereOf(styles, node));
+    const hasVisible = v.any(s => !s.isHidden);
+    return {
+      absolute: v.any(s => !s.isHidden && s.position === "absolute"),
+      flow: v.any(s => !s.isHidden && s.position !== "absolute"),
+      hidden: !hasVisible,
+    };
   }
   if (node.category === "component") {
     const meta = compMeta.get(`${node.componentFile}::${node.name}`);
@@ -981,7 +989,7 @@ function summarizeFlowChildren(
     let isText = false;
     let isEmptyLeaf = false;
     if (node.category === "primitive") {
-      all = rulesOf(styles, node).variants(whereOf(styles, node)).all();
+      all = rulesOf(styles, node).variants(whereOf(styles, node)).stylesFor(LAYOUT_CSS_PROPS);
       const inline = node.attributes.style;
       if (inline?.kind === "style" && (inline.style.width || inline.style.height)) {
         all = all.map(v => ({
@@ -1109,7 +1117,7 @@ interface Ctx extends ParentLayoutContext {
 const ctxAt = (ctx: Ctx, world: World): ParentLayoutContext => ctx.dyn ? ctx.dyn.at(world) : ctx;
 
 const borderVaries = (variants: StyleVariants, ctx: Ctx) =>
-  new Set(variants.worlds.map(world => ctxAt(ctx, world).parentBorder.join())).size > 1;
+  new Set(variants.collect((_, world) => ctxAt(ctx, world).parentBorder.join())).size > 1;
 
 function defaultRootContext(): ParentLayoutContext {
   return {
@@ -1192,18 +1200,25 @@ export function emitComposeUi(
     "androidx.compose.ui.unit.sp",
   ];
 
+  const uName = (name: string) => ktUserIdent(name, "u_");
+  const importedUserNames = new Set<string>();
+  const logicByFile = new Map(logicModules.map(item => [item.file, item]));
   if (themePackage) imports.push(`${themePackage}.${THEME_SET}`, "androidx.compose.ui.graphics.ColorProducer");
   const usesTranslation = module.imports.some(entry => entry.specifier === "@plasma-media/kiln" &&
     entry.names.some(name => !name.typeOnly && name.imported === "useTranslation"));
   if (usesTranslation) imports.push(`${contractsPackage}.*`);
-  // Функции и константы из .tsx с компонентами лежат в пакете того экрана: импорт по именам.
+  // Функции и константы из .tsx с компонентами лежат в пакете того экрана: импорт с префиксом `u_`.
+  // Типы здесь не импортируются: `emitKotlinModule` пишет чужой тип вместе с пакетом.
   for (const entry of module.imports) {
     if (!entry.file || logicFiles.has(entry.file)) continue;
     const logic = modules.find(other => other.file === entry.file)?.logic;
     const exported = new Set([...(logic?.functions ?? []), ...(logic?.vars ?? [])].filter(d => d.exported).map(d => d.name));
-    for (const name of entry.names) if (!name.typeOnly && exported.has(name.imported)) {
-      const alias = name.imported === name.local ? "" : ` as ${ktIdent(name.local)}`;
-      imports.push(`${uiPackage(entry.file)}.${ktIdent(name.imported)}${alias}`);
+    for (const name of entry.names) {
+      if (!name.typeOnly && exported.has(name.imported)) {
+        importedUserNames.add(name.local);
+        const alias = name.imported === name.local ? "" : ` as ${uName(name.local)}`;
+        imports.push(`${uiPackage(entry.file)}.${uName(name.imported)}${alias}`);
+      }
     }
   }
   for (const entry of module.imports) {
@@ -1211,9 +1226,17 @@ export function emitComposeUi(
     // KILN-19a/1: .tsx-импорт (компонент-лесс файл) ссылается на пакет экрана (uiPackage),
     // где эмитятся его определения; .ts-импорт — на базовый пакет логики.
     const pkg = entry.file.endsWith(".tsx") ? uiPackage(entry.file) : kotlinPackageForModule(entry.file);
-    imports.push(`${pkg}.*`);
-    for (const name of entry.names) if (!name.typeOnly && name.imported !== name.local) {
-      imports.push(`${pkg}.${ktIdent(name.imported)} as ${ktIdent(name.local)}`);
+    const targetMod = logicByFile.get(entry.file);
+    const valueNames = new Set([
+      ...(targetMod?.functions ?? []).map(f => f.name),
+      ...(targetMod?.vars ?? []).map(v => v.name),
+      ...(targetMod?.exports ?? []).flatMap(ex => ex.names.filter(n => !n.isTypeOnly && n.targetKind !== "type").map(n => n.exported)),
+    ]);
+    for (const name of entry.names) {
+      if (!name.typeOnly && valueNames.has(name.imported)) {
+        importedUserNames.add(name.local);
+        imports.push(`${pkg}.${ktIdent(name.imported)} as ${uName(name.local)}`);
+      }
     }
   }
 
@@ -1292,6 +1315,9 @@ export function emitComposeUi(
       line(indent, `val ${name} = ${writer.expression(expr)}`, expr.span);
       return name;
     };
+
+    const isNullableAttrType = (t: LogicType): boolean =>
+      t.kind === "nullable" || t.kind === "null" || t.kind === "void" || t.kind === "unknown";
 
     const readAttr = (node: Extract<UiNode, { kind: "tag" }>, name: string, fallback: string, indent: string): string => {
       const prop = node.attributes[name];
@@ -1804,7 +1830,7 @@ export function emitComposeUi(
     function inheritArgs(variants: StyleVariants, tag: string): string[] {
       const out: string[] = [];
       const add = (name: string, value: (s: ResolvedElementStyle) => string | null) => {
-        if (variants.all().some(s => value(s) !== null)) out.push(`${name} = ${variants.expr(s => value(s) ?? "null")}`);
+        if (variants.any(s => value(s) !== null)) out.push(`${name} = ${variants.expr(s => value(s) ?? "null")}`);
       };
       const on = (bit: number, value: (s: ResolvedElementStyle) => string | null) =>
         (s: ResolvedElementStyle) => s.text.declared & bit ? value(s) : null;
@@ -1870,6 +1896,7 @@ export function emitComposeUi(
       const name = next("__kiln_pg_");
       coverNames.set(group, name);
       for (const axis of group.axes) axis.kt = mediaKt.get(axis.id)!;
+      if (group.axes.length > maxVariantAxes) throw new StyleAxisLimitError("picture", group.axes.length, ["media"]);
       const over = new StyleVariants(group.axes, () => resolveDeclarations({}, "Box"), "picture");
       const expr = (project: (world: World) => string) => over.expr((_, world) => project(world));
       line(indent, `val ${name} = rememberKilnPaintGroup(layers = ${group.layers}, ` +
@@ -1915,9 +1942,9 @@ export function emitComposeUi(
         // is that of the call, which has said it.
         if (!slotAtRoot(emitting.body) && slotsWithBasis(modules, css).has(`${module.file}::${emitting.name}`)) {
           line(indent, `CompositionLocalProvider(LocalKilnContaining provides KilnContaining(${knownDp(basisW)}, ${
-            knownDp(parentCtx.basisHExpr)})) { ${ktIdent(node.name)}() }`, node.span);
+            knownDp(parentCtx.basisHExpr)})) { ${uName(node.name)}() }`, node.span);
         } else {
-          line(indent, `${ktIdent(node.name)}()`, node.span);
+          line(indent, `${uName(node.name)}()`, node.span);
         }
         return;
       }
@@ -2013,7 +2040,7 @@ export function emitComposeUi(
           trySimpleAbsoluteModifier(s, ctxAt(parentCtx, world), borderVaries(visible, parentCtx));
         const shift = (s: ResolvedElementStyle, world: World) =>
           absoluteShift(s, computeBoxDimensions(s, ctxAt(parentCtx, world), false).margins);
-        if (visible.worlds.every((world, i) => simple(visible.styleAt(i), world))) {
+        if (visible.every((s, world) => Boolean(simple(s, world)))) {
           const mod = chainPart(visible, (s, world) => simple(s, world)!.mod + shift(s, world));
           const forced = wraps.flatMap(axis => {
             const value = booleanExpression(visible.decide((s, world) =>
@@ -2061,14 +2088,16 @@ export function emitComposeUi(
      */
     function callerVariants(meta: ComponentRootMeta, rules: ElementRules, where: string, parentCtx: Ctx) {
       const own = rules.axes.filter(axis => axis.kind !== "media");
+      if (meta.needsParent && own.length > 31) {
+        throw new StyleAxisLimitError(where, own.length, ["component-root-states"]);
+      }
       for (const axis of rules.axes) if (axis.kind === "media") axis.kt = mediaKt.get(axis.id)!;
       own.forEach((axis, i) => { axis.kt = `((__kiln_v and ${1 << i}) != 0)`; });
-      const media = rules.axes.filter(axis => axis.kind === "media");
-      const axes = [...(meta.needsParent ? rules.axes : media), ...(parentCtx.dyn?.axes ?? [])];
-      const variants = new StyleVariants(axes, world => {
-        const style = rules.at(world).style;
-        return meta.ownsZIndex ? { ...style, zIndex: null } : style;
-      }, where);
+      const base = meta.needsParent ? rules.variants(where) : rules.mediaVariants(where);
+      const withZ = meta.ownsZIndex
+        ? base.override(style => new Proxy(style, { get(t, p, r) { return p === "zIndex" ? null : Reflect.get(t, p, r); } }))
+        : base;
+      const variants = withZ.extend(parentCtx.dyn?.axes ?? [], undefined, where);
       const args = (modifier: string, indent: string): string[] => {
         if (!meta.needsParent) return [`modifier = ${modifier}`];
         const name = next("__kiln_pm_");
@@ -2179,9 +2208,11 @@ export function emitComposeUi(
       if (node.category === "primitive" && holdsSlot(node.children)) {
         if (node.name === "Scroll") return null;
         const own = moduleStyles(owner, css);
-        const style = rulesOf(own, node).variants(whereOf(own, node)).all().find(variant => !variant.isHidden);
-        return style ? { ...defaultRootContext(), kind: "flex", isRow: style.direction === "row", wraps: style.wrap,
-          alignItems: style.alignItems, justifyContent: style.justifyContent } : null;
+        const v = rulesOf(own, node).variants(whereOf(own, node));
+        const found = v.collect(s => !s.isHidden ? {
+          isRow: s.direction === "row", wraps: s.wrap, alignItems: s.alignItems, justifyContent: s.justifyContent,
+        } : null).find(x => x !== null);
+        return found ? { ...defaultRootContext(), kind: "flex", ...found } : null;
       }
       if (node.category === "component" && holdsSlot(node.children)) {
         const inner = modules.find(found => found.file === node.componentFile);
@@ -2213,11 +2244,11 @@ export function emitComposeUi(
         if (isFunctionProp(propType)) {
           const slotType = propType.kind === "nullable" ? propType.inner : propType;
           const unit = slotType.kind === "function" && slotType.returnType.kind === "void" && !slotType.async;
-          args.push(`${ktIdent(name)} = ${unit ? writer.handler(attr.expression, slotType.params.map(p => p.type), true) : writer.expression(attr.expression)}`);
+          args.push(`${uName(name)} = ${unit ? writer.handler(attr.expression, slotType.params.map(p => p.type), true) : writer.expression(attr.expression)}`);
         } else if (needsComposableEvaluation(attr.expression)) {
-          args.push(`${ktIdent(name)} = { ${evalExpr(attr.expression, indent)} }`);
+          args.push(`${uName(name)} = { ${evalExpr(attr.expression, indent)} }`);
         } else {
-          args.push(`${ktIdent(name)} = { ${writer.expression(attr.expression)} }`);
+          args.push(`${uName(name)} = { ${writer.expression(attr.expression)} }`);
         }
       }
       args.push(...layoutArgs);
@@ -2225,7 +2256,7 @@ export function emitComposeUi(
       if (slot && node.children.length > 0) {
         line(indent, `${qualified}(`, node.span);
         for (const arg of args) line(indent + "    ", `${arg},`);
-        line(indent + "    ", "children = {");
+        line(indent + "    ", `${uName("children")} = {`);
         const owner = targetComp && modules.find(found => found.components.includes(targetComp));
         const inside = owner ? slotContext(owner, targetComp.body, new Set([targetComp])) : null;
         let content: Ctx = inside ? { ...inside, basisHExpr: null } : defaultRootContext();
@@ -2267,7 +2298,7 @@ export function emitComposeUi(
           for (const ch of children) emitNode(ch, pad, parentCtx);
           return;
         }
-        cb.parameters.forEach((param, index) => line(pad, `val ${ktIdent(param.name)} = ${values[index] ?? "null"}`, param.span));
+        cb.parameters.forEach((param, index) => line(pad, `val ${uName(param.name)} = ${values[index] ?? "null"}`, param.span));
         runSetup(cb.setup, pad);
         emitNode(cb.body, pad, parentCtx);
       };
@@ -2340,7 +2371,7 @@ export function emitComposeUi(
         line(pad, `KilnErrored(error = ${errorProp}, onReset = ${onReset}, fallback = { __err, __reset ->`);
         if (fbAttr?.kind === "node" && fbAttr.node.kind === "callback") {
           const cb = fbAttr.node;
-          cb.parameters.forEach((param, index) => line(pad + "    ", `val ${ktIdent(param.name)} = ${index === 0 ? "__err" : "__reset"}`, param.span));
+          cb.parameters.forEach((param, index) => line(pad + "    ", `val ${uName(param.name)} = ${index === 0 ? "__err" : "__reset"}`, param.span));
           runSetup(cb.setup, pad + "    ");
           emitNode(cb.body, pad + "    ", parentCtx);
         } else {
@@ -2381,7 +2412,7 @@ export function emitComposeUi(
       const argument = (name: string, value: Argument, absent = "null") => {
         const at = (s: ResolvedElementStyle, world: World) => value(insetsWithMargins(s), ctxAt(parentCtx, world));
         const project = (s: ResolvedElementStyle, world: World) => at(s, world) ?? absent;
-        if (variants.worlds.every((world, i) => at(variants.styleAt(i), world) === null)) return;
+        if (variants.every((s, world) => at(s, world) === null)) return;
         args.push(`${name} = ${variants.expr(project)}`);
       };
       const flag = (value: boolean) => value ? "true" : null;
@@ -2439,7 +2470,7 @@ export function emitComposeUi(
       for (const axis of rules.axes) if (axis.kind === "media") axis.kt = mediaKt.get(axis.id)!;
 
       const probe = rules.variants(whereOf(styles, node));
-      const moving = probe.worlds.some(world => {
+      const moving = probe.any((_, world) => {
         const motion = rules.motionAt(world, keyframes);
         return motion.transitions.length > 0 || motion.animations.length > 0;
       });
@@ -2527,7 +2558,8 @@ export function emitComposeUi(
 
       // Conditional classes read signals: keep their recomposition scope local.
       // A shadow and a field take a themed colour as a value: they compose again, so alone.
-      const moves = () => rules.variants(where).worlds.some(world => {
+      const moves = () => rules.variants(where).any((s, world) => {
+        for (const p of MOTION_PROPS) void s.raw[p];
         const { transitions, animations } = rules.motionAt(world, keyframes);
         return transitions.length > 0 || animations.length > 0;
       });
@@ -2558,9 +2590,9 @@ export function emitComposeUi(
       let slot: StyleVariants | null = null;
       if (parentCtx.kind === "box" && !opts.isComponentRoot && !parentCtx.injected) {
         const absolute = all.restrict(s => s.position === "absolute" && !s.isHidden);
-        if (absolute.worlds.some((world, i) =>
-          absolute.styleAt(i).position === "absolute" && !absolute.styleAt(i).isHidden &&
-          !trySimpleAbsoluteModifier(absolute.styleAt(i), ctxAt(parentCtx, world), borderVaries(all, parentCtx)))) {
+        if (absolute.any((s, world) =>
+          s.position === "absolute" && !s.isHidden &&
+          !trySimpleAbsoluteModifier(s, ctxAt(parentCtx, world), borderVaries(all, parentCtx)))) {
           slot = absolute;
         }
       }
@@ -2615,8 +2647,7 @@ export function emitComposeUi(
 
     /** A wrapping flex container floors percentage sizes to whole pixels, as Chromium does. */
     function declareDensity(variants: StyleVariants, parentCtx: Ctx, indent: string): string | undefined {
-      const needed = variants.worlds.some((world, i) => {
-        const s = variants.styleAt(i);
+      const needed = variants.any((s, world) => {
         const ctx = ctxAt(parentCtx, world);
         return ctx.kind === "flex" && ctx.wraps &&
           (s.basis?.percent != null || (ctx.isRow ? s.width?.percent != null : s.height?.percent != null));
@@ -2634,10 +2665,10 @@ export function emitComposeUi(
     let onScreenBlock = true;
 
     function emitElement(node: Tag, prepared: Prepared, indent: string, parentCtx: Ctx, opts: PrimitiveOpts) {
-      const styles_ = prepared.rules.variants(whereOf(styles, node)).all();
+      const elVariants = prepared.rules.variants(whereOf(styles, node));
       const before = onScreenBlock;
-      if (styles_.some(s => s.position === "relative" || s.position === "absolute")) {
-        onScreenBlock = isDialog(node) && styles_.every(s => s.inset.every(edge => edge !== null && !edge.dp && !edge.percent) &&
+      if (elVariants.any(s => s.position === "relative" || s.position === "absolute")) {
+        onScreenBlock = isDialog(node) && elVariants.every(s => s.inset.every(edge => edge !== null && !edge.dp && !edge.percent) &&
           s.width === null && s.height === null);
       }
       emitBoxed(node, prepared, indent, parentCtx, opts);
@@ -2742,7 +2773,12 @@ export function emitComposeUi(
         return found;
       };
       type Group = (s: ResolvedElementStyle, layout: Layout) => string;
-      const part = (group: Group) => chainPart(variants, (s, world) => group(s, layoutOf(s, world)));
+      const part = (group: Group) => chainPart(
+        variants,
+        group.length < 2
+          ? (s, _world) => group(s, undefined as unknown as Layout)
+          : (s, world) => group(s, layoutOf(s, world)),
+      );
 
       const titled = textButton(node);
       const plan = isVirtualList || titled || ["Text", "Image", "Input"].includes(node.name)
@@ -2779,10 +2815,7 @@ export function emitComposeUi(
       boxMod += chainPart(variants, (s, world) => wrapsOf(s, world).outer);
       // A focused element which grows has to be brought into view again.
       if ((node.name === "Button" || node.name === "Input") &&
-          new Set(variants.worlds.map((_, i) => {
-            const s = variants.styleAt(i);
-            return JSON.stringify([s.width, s.height, s.basis]);
-          })).size > 1) {
+          new Set(variants.collect(s => JSON.stringify([s.width, s.height, s.basis]))).size > 1) {
         boxMod += ".kilnRevealResized()";
       }
       // Nobody places a screen: its root carries its own margin, outside the size and the paint.
@@ -2849,21 +2882,16 @@ export function emitComposeUi(
       boxMod += part((s, l) => s.aspectRatio !== null && l.dims.resolvedWExpr === null && l.dims.resolvedHExpr === null &&
         !opts.absRatioWExpr && !opts.absRatioHExpr ? `.aspectRatio(${ktFloat(s.aspectRatio)})` : "");
 
-      // Paint chain in exact CSS paint order, one group at a time.
-      const paint = new Map<ResolvedElementStyle, string[]>();
-      const paintOf = (s: ResolvedElementStyle) => {
-        let found = paint.get(s);
-        if (!found) paint.set(s, found = ktPaintGroups(s, { isImage: node.name === "Image", includeClip: !isVirtualList }));
-        return found;
-      };
+      // Paint chain in exact CSS paint order, one group at a time (each group reads only its own style fields).
+      const paintOpts = { isImage: node.name === "Image", includeClip: !isVirtualList };
       const coverRole = cover.roles.get(node);
       if (coverRole?.kind === "scrim") boxMod += `.kilnBakedScrim(${coverNames.get(coverRole.group)})`;
       for (let group = 0; group < 6; group++) {
         // A plain fill under a picture which covers it is not drawn.
         boxMod += group === 2 && coverRole?.kind === "wrapper"
           ? part(s => !s.backgrounds.length && !s.dyn?.["background-color"] && s.backgroundColor?.alpha
-            ? `.kilnCoveredFill(${coverNames.get(coverRole.group)}, ${s.backgroundColor.kt})` : paintOf(s)[group])
-          : part(s => paintOf(s)[group]);
+            ? `.kilnCoveredFill(${coverNames.get(coverRole.group)}, ${s.backgroundColor.kt})` : ktPaintGroup(s, group, paintOpts))
+          : part(s => ktPaintGroup(s, group, paintOpts));
       }
 
       // Interaction and semantics keep state: they never depend on the variant.
@@ -2922,12 +2950,18 @@ export function emitComposeUi(
       } else if (!isVirtualList) {
         const refExpr = node.name === "Input" ? "null" : readAttr(node, "ref", "null", indent);
         if (refExpr !== "null") boxMod += `.kilnRef(${refExpr})`;
-        if (idExpr && node.name !== "Input") boxMod += `.testTag(${idExpr})`;
+        if (idExpr && node.name !== "Input") {
+          const nullableId = idAttr?.kind === "value" && isNullableAttrType(idAttr.expression.type);
+          boxMod += nullableId ? `.let { if (${idExpr} != null) it.testTag(${idExpr}) else it }` : `.testTag(${idExpr})`;
+        }
         if (titleExprVal) {
-          boxMod += `.semantics { contentDescription = ${titleExprVal} }`;
+          const nullableTitle = titleAttr?.kind === "value" && isNullableAttrType(titleAttr.expression.type);
+          boxMod += nullableTitle
+            ? `.let { if (${titleExprVal} != null) it.semantics { this.contentDescription = ${titleExprVal} } else it }`
+            : `.semantics { this.contentDescription = ${titleExprVal} }`;
         }
         if (node.name === "Text" && node.attributes.heading) {
-          boxMod += ".semantics { heading() }";
+          boxMod += ".semantics { this.heading() }";
         }
         if (node.name === "FocusGroup") {
           boxMod += ".kilnFocusGroup()";
@@ -2940,7 +2974,12 @@ export function emitComposeUi(
       if (isVirtualList) {
         const refExpr = readAttr(node, "ref", "null", indent);
         if (refExpr !== "null") boxMod += `.kilnRef(${refExpr})`;
-        if (titleExprVal) boxMod += `.semantics { contentDescription = ${titleExprVal} }`;
+        if (titleExprVal) {
+          const nullableTitle = titleAttr?.kind === "value" && isNullableAttrType(titleAttr.expression.type);
+          boxMod += nullableTitle
+            ? `.let { if (${titleExprVal} != null) it.semantics { this.contentDescription = ${titleExprVal} } else it }`
+            : `.semantics { this.contentDescription = ${titleExprVal} }`;
+        }
       }
 
       // Hoist pure static modifiers!
@@ -3019,11 +3058,11 @@ export function emitComposeUi(
       const textArgs = () => {
         const constant = arg(s => hoist("text", ktTextStyle(s.text)));
         const relative = [["sizeEm", "fontSizeEm"], ["lineHeightEm", "lineHeightEm"], ["letterSpacingEm", "letterSpacingEm"]] as const;
-        const ffArg = hasCustomFonts && variants.all().some(s => s.text.fontFamilyName !== null)
+        const ffArg = hasCustomFonts && variants.any(s => s.text.fontFamilyName !== null)
           ? [`fontFamilyName = ${arg(s => s.text.fontFamilyName === null ? "null" : JSON.stringify(s.text.fontFamilyName))}`]
           : [];
         let style = `kilnMergeTextStyle(${[constant, `declared = ${arg(s => String(s.text.declared))}`,
-          ...relative.flatMap(([name, field]) => variants.all().every(s => s.text[field] === null) ? []
+          ...relative.flatMap(([name, field]) => variants.every(s => s.text[field] === null) ? []
             : [`${name} = ${arg(s => s.text[field] === null ? "null" : ktFloat(s.text[field]!))}`]),
           ...ffArg].join(", ")})`;
         const overrides = [["font-size", "fontSize"], ["line-height", "lineHeight"], ["letter-spacing", "letterSpacing"]]
@@ -3042,7 +3081,7 @@ export function emitComposeUi(
       }
       /** `name = value` when any variant differs from the parameter default (null). */
       const optional = (name: string, value: (s: ResolvedElementStyle) => string | null, fallback: string) =>
-        variants.all().every(s => value(s) === null) ? [] : [`${name} = ${arg(s => value(s) ?? fallback)}`];
+        variants.every(s => value(s) === null) ? [] : [`${name} = ${arg(s => value(s) ?? fallback)}`];
       const overflowArg = (value: (s: ResolvedElementStyle) => string | null) =>
         optional("overflow", value, "TextOverflow.Clip");
 
@@ -3054,7 +3093,7 @@ export function emitComposeUi(
         const textVal = arg(s => textExpr(rawText, s));
         const ownSpace = (s: ResolvedElementStyle) => !inheritsWhiteSpace || s.raw["white-space"] !== undefined;
         const [modifier, styled] = lineBox(paddedMod, textArgs(), bodyIndent);
-        const breaks = variants.all().every(s => breaksWords(s) === "true") ? "true" : arg(breaksWords);
+        const breaks = variants.every(s => breaksWords(s) === "true") ? "true" : arg(breaksWords);
         const args: string[] = [
           `text = ${textVal}`,
           `modifier = ${modifier}${wholeWords(breaks)}`,
@@ -3128,8 +3167,8 @@ export function emitComposeUi(
           const shapeExprs = spec.shapes.map(emitShape);
           const iconExpr = hoist("svg", `KilnSvgIcon(${spec.viewBox.map(ktFloat).join(", ")}, listOf(${shapeExprs.join(", ")}))`);
           const args = [`icon = ${iconExpr}`, `modifier = ${paddedMod}`];
-          const hasOwnColor = variants.all().some(s => Boolean(s.dyn?.color || s.text.colorKt));
-          if (hasOwnColor && themedProject && !variants.styleAt(0).dyn?.color) {
+          const hasOwnColor = variants.any(s => Boolean(s.dyn?.color || s.text.colorKt));
+          if (hasOwnColor && themedProject && !variants.any(s => Boolean(s.dyn?.color))) {
             // A theme changes the colour of the drawing alone.
             const paint = next("__kiln_svg_");
             line(bodyIndent, `val ${paint}: () -> Color = ${arg(s => themeRef(s.text.colorKt) !== null
@@ -3192,7 +3231,7 @@ export function emitComposeUi(
         });
         const label = emitTextValueExpr(node.children, bodyIndent);
         const ownSpace = (s: ResolvedElementStyle) => !inheritsWhiteSpace || s.raw["white-space"] !== undefined;
-        const breaks = variants.all().every(s => breaksWords(s) === "true") ? "true" : arg(breaksWords);
+        const breaks = variants.every(s => breaksWords(s) === "true") ? "true" : arg(breaksWords);
         const btArgs = [
           `text = ${arg(s => textExpr(label, s))}`,
           ...textArgs(),
@@ -3247,16 +3286,15 @@ export function emitComposeUi(
       // Rule C: BoxWithConstraints ONLY when direct children use %/calc whose basis isn't already known statically
       const measuresSlot = holdsSlot(node.children) && node.name !== "Scroll" &&
         slotsWithBasis(modules, css).has(`${module.file}::${emitting.name}`);
-      const needsBwc = (childUsesPercent || measuresSlot) && variants.worlds.some((world, i) => {
-        const { dims, ctx } = layoutOf(variants.styleAt(i), world);
+      const needsBwc = (childUsesPercent || measuresSlot) && variants.any((s, world) => {
+        const { dims, ctx } = layoutOf(s, world);
         return (dims.ownStaticW === null || dims.ownStaticH === null) &&
-          (ctx.kind !== "flex" || widthFromParent(variants.styleAt(i), ctx));
+          (ctx.kind !== "flex" || widthFromParent(s, ctx));
       });
 
       // One kind of container must be correct for every variant of the element and of its parent.
       const decided = new Map<string, ReturnType<typeof pickStockContainer>>();
-      variants.worlds.forEach((world, i) => {
-        const s = variants.styleAt(i);
+      variants.collect((s, world) => {
         const { dims, ctx } = layoutOf(s, world);
         // Root block/flex Column (width: auto, not inline-flex) fills viewport width -> definite cross width!
         const rootFillsCrossW = root && s.direction !== "row" && s.width === null &&
@@ -3266,7 +3304,7 @@ export function emitComposeUi(
           : dims.ownBasisWExpr !== null || rootFillsCrossW || needsBwc;
         const key = JSON.stringify([ctx, definiteCross]);
         if (!decided.has(key)) {
-          const visible = variants.all().filter(v => !v.isHidden);
+          const visible = variants.stylesFor(LAYOUT_CSS_PROPS).filter(v => !v.isHidden);
           // The content of a slot knows its parent only as `KilnFlex`, which reads the items' own data.
           decided.set(key, holdsSlot(node.children) && node.name !== "Scroll"
             ? { kind: "flex", reason: "slot", singleFlexMaxIndex: null }
@@ -3286,8 +3324,7 @@ export function emitComposeUi(
       // A container which its parent aligns by baseline has to report the CSS one (that of its first
       // item when none of its own is baseline-aligned), which stock containers do not synthesize.
       const reportsBaseline = flowSummaries.length > 0 &&
-        variants.worlds.some((world, i) => {
-          const s = variants.styleAt(i);
+        variants.any((s, world) => {
           const { ctx } = layoutOf(s, world);
           // A component root learns about the alignment from `alignedByCaller`: it has no parent here.
           return alignedByCaller || ctx.kind === "flex" &&
@@ -3494,8 +3531,7 @@ export function emitComposeUi(
             childVariants = rules.variants(where);
           } else {
             for (const axis of rules.axes) if (axis.kind === "media") axis.kt = mediaKt.get(axis.id)!;
-            childVariants = new StyleVariants(rules.axes.filter(axis => axis.kind === "media"),
-              world => rules.at(world).style, where);
+            childVariants = rules.mediaVariants(where);
           }
           const flowCtx = childCtx(decision.kind, false);
           const absoluteCtx = childCtx("absolute", false);
@@ -3544,8 +3580,8 @@ export function emitComposeUi(
               line(at, `if (${condition("absolute")}) {`);
               const inner = at + "    ";
               const allowBorder = borderVaries(absoluteSpace, absoluteCtx);
-              const simple = absoluteSpace.worlds.every((world, i) =>
-                trySimpleAbsoluteModifier(absoluteSpace.styleAt(i), ctxAt(absoluteCtx, world), allowBorder));
+              const simple = absoluteSpace.every((s, world) =>
+                Boolean(trySimpleAbsoluteModifier(s, ctxAt(absoluteCtx, world), allowBorder)));
               if (simple) {
                 const mod = chainPart(absoluteSpace, (s, world) => {
                   const found = trySimpleAbsoluteModifier(s, ctxAt(absoluteCtx, world), allowBorder)!;
@@ -3571,7 +3607,7 @@ export function emitComposeUi(
         const movers = new Map<UiNode, NonNullable<ReturnType<typeof declareMoving>>>();
         const emitFlowContainer = (fIndent: string, fMod: string) => {
           // With an auto margin in every variant `justify-content` has no free space to distribute.
-          const hasMainAuto = flowSummaries.some(fs => variants.all().some(v => fs.variants.every(c =>
+          const hasMainAuto = flowSummaries.some(fs => variants.any(v => fs.variants.every(c =>
             v.direction === "row" ? (c.margin[3] === null || c.margin[1] === null) : (c.margin[0] === null || c.margin[2] === null),
           )));
           const children = (ctxOf: (index: number) => Ctx) => {
@@ -3631,8 +3667,8 @@ export function emitComposeUi(
           // Mixed flow + absolute children: outer Box for border-box & absolutes, inner flow container.
           // A containing block whose size is not given takes it from the flow alone: the absolute
           // children sit in a layer of that size, which takes no part in measuring it.
-          const sized = variants.worlds.every((world, i) => {
-            const { dims } = layoutOf(variants.styleAt(i), world);
+          const sized = variants.every((s, world) => {
+            const { dims } = layoutOf(s, world);
             return dims.resolvedWExpr !== null && dims.resolvedHExpr !== null;
           });
           // A negative `z-index` has to be drawn under the flow, which the layer would prevent.
@@ -3833,7 +3869,7 @@ export function emitComposeUi(
         return hoist("scrollPad", `PaddingValues.Absolute(left = ${ktDp(left)}, top = ${ktDp(top)}, right = ${ktDp(right)}, bottom = ${ktDp(bottom)})`);
       };
       const optional = (name: string, value: (s: ResolvedElementStyle) => string | null, fallback: string) =>
-        variants.worlds.every((_, i) => value(variants.styleAt(i)) === null)
+        variants.every(s => value(s) === null)
           ? [] : [`${name} = ${variants.expr(s => value(s) ?? fallback)}`];
       const smooth = (s: ResolvedElementStyle) => s.raw["scroll-behavior"] === "smooth" ? "true" : null;
       return [...optional(typeName, type, "null"), ...optional(paddingName, padding, "PaddingValues(0.dp)"),
@@ -3868,7 +3904,7 @@ export function emitComposeUi(
         return value.includes("__kiln_") ? value : hoist("pad", value);
       };
       const optional = (name: string, value: (s: ResolvedElementStyle, world: World) => string | null, fallback: string) =>
-        variants.worlds.every((world, i) => value(variants.styleAt(i), world) === null)
+        variants.every((s, world) => value(s, world) === null)
           ? [] : [`${name} = ${variants.expr((s, world) => value(s, world) ?? fallback)}`];
 
       line(indent, "KilnScope {", node.span);
@@ -3907,7 +3943,7 @@ export function emitComposeUi(
       };
       const cb = node.children.length === 1 && node.children[0].kind === "callback" ? node.children[0] : undefined;
       if (cb) {
-        cb.parameters.forEach((param, idx) => line(pad + "    ", `val ${ktIdent(param.name)} = ${idx === 0 ? "__item" : "__index"}`, param.span));
+        cb.parameters.forEach((param, idx) => line(pad + "    ", `val ${uName(param.name)} = ${idx === 0 ? "__item" : "__index"}`, param.span));
         runSetup(cb.setup, pad + "    ");
         emitNode(cb.body, pad + "    ", itemCtx);
       } else {
@@ -3923,16 +3959,17 @@ export function emitComposeUi(
       const meta = compMeta.get(`${module.file}::${component.name}`)!;
       const paramList = (includeModifier: boolean) => {
         const ps = component.props.map(prop => {
-          if (prop.name === "children") return "children: @Composable () -> Unit = {}";
+          const pName = includeModifier ? uName(prop.name) : ktIdent(prop.name);
+          if (prop.name === "children") return `${pName}: @Composable () -> Unit = {}`;
           const type = writer.type(prop.type);
           // KILN-17: `Ui_X` takes properties as read functions, so the signal is read in the
           // component's own scope and only the readers recompose. Handlers stay values.
           if (includeModifier && !isFunctionProp(prop.type)) {
             const ret = prop.optional && !type.endsWith("?") ? `${type}?` : type;
-            return `${ktIdent(prop.name)}: () -> ${ret}${prop.optional ? " = { null }" : ""}`;
+            return `${pName}: () -> ${ret}${prop.optional ? " = { null }" : ""}`;
           }
           const nullable = prop.optional && !type.endsWith("?") ? (type.includes("->") ? `(${type})?` : type + "?") : type;
-          return `${ktIdent(prop.name)}: ${nullable}${prop.optional ? " = null" : ""}`;
+          return `${pName}: ${nullable}${prop.optional ? " = null" : ""}`;
         });
         if (includeModifier) ps.push("modifier: Modifier = Modifier");
         if (includeModifier && meta.needsParent) ps.push("__kilnParent: ((Int) -> Modifier)? = null");
@@ -3951,21 +3988,22 @@ export function emitComposeUi(
         const passArgs: string[] = [];
         for (const prop of component.props) {
           const pId = ktIdent(prop.name);
+          const uId = uName(prop.name);
           if (prop.name === "children" || isFunctionProp(prop.type)) {
-            passArgs.push(`${pId} = ${pId}`);
+            passArgs.push(`${uId} = ${pId}`);
           } else {
             const stId = `__kiln_state_${safeIdentifier(prop.name)}`;
-            line("    ", `val ${stId} = rememberUpdatedState(${pId})`);
-            passArgs.push(`${pId} = { ${stId}.value }`);
+            line("    ", `val ${stId} = androidx.compose.runtime.rememberUpdatedState(${pId})`);
+            passArgs.push(`${uId} = { ${stId}.value }`);
           }
         }
         const rootWidth = screenRootFills(styles, component);
-        if (rootWidth) passArgs.push("modifier = Modifier.fillMaxWidth()");
+        if (rootWidth) passArgs.push("modifier = androidx.compose.ui.Modifier.fillMaxWidth()");
         const page = pageVariants(modules, css).has(`${module.file}::${component.name}`) ? "Page_" : "Ui_";
-        const hostCall = `KilnScreenHost { ${page}${name}(${passArgs.join(", ")}) }`;
+        const hostCall = `app.kiln.runtime.KilnScreenHost { ${page}${name}(${passArgs.join(", ")}) }`;
         if (hasCustomFonts) {
           const fontsPkg = contractsPackage ? `${contractsPackage}.fonts` : "kiln.generated.fonts";
-          line("    ", `CompositionLocalProvider(LocalKilnCustomFonts provides ${fontsPkg}.KilnAppFonts) { ${hostCall} }`);
+          line("    ", `androidx.compose.runtime.CompositionLocalProvider(app.kiln.runtime.LocalKilnCustomFonts provides ${fontsPkg}.KilnAppFonts) { ${hostCall} }`);
         } else {
           line("    ", hostCall);
         }
@@ -3979,7 +4017,7 @@ export function emitComposeUi(
       line("", `internal fun ${prefix}${name}(${paramList(true)}) {`, component.span);
       for (const prop of component.props) {
         if (prop.name === "children") continue;
-        const pId = ktIdent(prop.name);
+        const pId = uName(prop.name);
         const stId = `__kiln_state_${safeIdentifier(prop.name)}`;
         line("    ", `val ${stId} = rememberUpdatedState(${pId})`);
         // KILN-17: `rememberUpdatedState` keeps the latest read function, so memo and effect
@@ -3988,8 +4026,10 @@ export function emitComposeUi(
         line("    ", `val ${propGetter(prop.name)} = remember(${stId}) { { ${read} } }`);
       }
       if (component.requires) {
-        const contexts = component.requires.map(item =>
-          `${item.file.endsWith(".tsx") ? uiPackage(item.file) : kotlinPackageForModule(item.file)}.${ktIdent(item.name)}`);
+        const contexts = component.requires.map(item => {
+          const inUi = item.file.endsWith(".tsx") && !logicFiles.has(item.file);
+          return `${item.file.endsWith(".tsx") ? uiPackage(item.file) : kotlinPackageForModule(item.file)}.${inUi ? uName(item.name) : ktIdent(item.name)}`;
+        });
         line("    ", `if (!kilnUiHasContexts(${contexts.join(", ")})) return`, component.span);
       }
       mediaKt = new Map();
@@ -4065,10 +4105,12 @@ export function emitComposeUi(
     }
   };
 
-  // KILN-19a/1: .tsx-логические модули (компонент-лесс) импортируются через uiPackage механизмом 1;
-  // передаём их в emitKotlinModule, чтобы не дублировать импорт в Screen_*.kt.
-  const tsxLogicFiles = new Set([...logicFiles].filter(file => file.endsWith(".tsx")));
-  const kt = emitKotlinModule(module.logic, { packageName, fileName, fragments: { imports, render }, importPackage: uiPackage, skipImportFiles: tsxLogicFiles });
+  // KILN-41/2: все импорты из логических и .tsx-модулей уже добавлены выше с префиксом `u_` для значений,
+  // чтобы ни одно имя пользователя не пересекалось с Compose.
+  const kt = emitKotlinModule(module.logic, {
+    packageName, fileName, fragments: { imports, render }, importPackage: uiPackage,
+    skipImportFiles: logicFiles, userIdentPrefix: "u_", userImportedNames: importedUserNames,
+  });
   const path = `compose/${packageName.slice("kiln.generated.".length).replaceAll(".", "/")}/${fileName}`;
   outputs.set(path, kt.code);
   outputs.set(`${path}.map.json`, serialize(kt.sourceMap));

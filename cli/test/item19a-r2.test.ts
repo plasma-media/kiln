@@ -28,9 +28,9 @@ test("KILN-19a/R2-1: компонент-лесс .tsx попадает в выв
   assert.match(helpersKt, /val pick: \(Double\) -> Double/);
   assert.match(helpersKt, /fun flag\(\): Boolean/);
   const mainKt = readFileSync(join(compose.root, "out/compose/m_screens/m_Main_2e_tsx/Screen_Main.kt"), "utf8");
-  assert.match(mainKt, /import kiln\.generated\.m_screens\.m_Helpers_2e_tsx\.\*/);
+  assert.match(mainKt, /import kiln\.generated\.m_screens\.m_Helpers_2e_tsx\.BASE as u_BASE/);
   // компонент читает импортированную константу в JSX (пункт 1: «константа-число»).
-  assert.match(mainKt, /kilnToString\(BASE\)/);
+  assert.match(mainKt, /kilnToString\(u_BASE\)/);
 
   const dom = buildFixture("item19a-r2", "dom", context);
   assert.deepEqual(dom.result.diagnostics, []);
@@ -44,13 +44,13 @@ test("KILN-19a/R2-1: компонент-лесс .tsx попадает в выв
 test("KILN-19a/R2-4: колбэк-идентификатор без параметров понижается в обёртку { g() }", context => {
   const { root } = buildFixture("item19a-r2", "compose", context);
   const mainKt = readFileSync(join(root, "out/compose/m_screens/m_Main_2e_tsx/Screen_Main.kt"), "utf8");
-  // 0-параметровый идентификатор в filter → обёртка { flag() }.
-  assert.match(mainKt, /\.filter\(\{ __el: Double -> flag\(\) \}\)/);
+  // 0-параметровый идентификатор в filter → обёртка { u_flag() }.
+  assert.match(mainKt, /\.filter\(\{ __el: Double -> u_flag\(\) \}\)/);
   // ссылка с тем же числом параметров идёт через тот же механизм.
-  assert.match(mainKt, /val (__cb\d+) = pick; __recv\d+\.map\(\{ __el: Double -> \1\(__el\) \}\)/);
+  assert.match(mainKt, /val (__cb\d+) = u_pick; __recv\d+\.map\(\{ __el: Double -> \1\(__el\) \}\)/);
   // кросс-.tsx вызов в createMemo и в обработчике onClick (пункт 2).
-  assert.match(mainKt, /kilnUi_createMemo\(\{  \(twice\(2\.0\) \+ BASE\) \}\)/);
-  assert.match(mainKt, /onClick = \{  twice\(3\.0\) \}/);
+  assert.match(mainKt, /kilnUi_createMemo\(\{  \(u_twice\(2\.0\) \+ u_BASE\) \}\)/);
+  assert.match(mainKt, /onClick = \{  u_twice\(3\.0\); Unit \}|onClick = \{  u_twice\(3\.0\) \}/);
 });
 
 test("KILN-32: верхний createSignal в .tsx — состояние модуля, а не ошибка", context => {

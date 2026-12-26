@@ -8,7 +8,7 @@ export type Children = Element | string | number | boolean | null | undefined | 
 export type Class = string | Readonly<Record<string, boolean>> | readonly Class[];
 export interface ElementRef { focus(): void }
 export function VirtualList<T>(props: {
-  id?: string;
+  id?: string | null;
   class?: Class;
   items: readonly T[] | null | undefined;
   keyed: (item: T) => string | number;
@@ -26,9 +26,9 @@ export function VirtualList<T>(props: {
   children: (item: Accessor<T>, index: Accessor<number>) => Children;
 }): Element;
 export function FocusGroup(props: {
-  id?: string;
+  id?: string | null;
   class?: Class;
-  "aria-label"?: string;
+  "aria-label"?: string | null;
   ref?: (element: ElementRef) => void;
   children?: Children;
   kind?: "shelf" | "grid" | "rail" | "modal" | "anchor" | "spatial";

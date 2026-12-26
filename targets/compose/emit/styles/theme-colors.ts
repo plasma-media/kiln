@@ -3,6 +3,9 @@
  * no theme in use changes is a constant here, as if it had never been themed.
  */
 import type { CssThemes } from "@plasma-media/kiln-core/style";
+import { declaredValues, outputThemes } from "@plasma-media/kiln-core/style";
+import { usedThemeNames } from "@plasma-media/kiln-core/parse";
+import type { TargetInput } from "@plasma-media/kiln-core/target";
 
 export const THEME_SET = "KilnAppThemes";
 
@@ -57,6 +60,24 @@ export const readsTheme = (kt: string) => /\bkiln(?:Color|ColorRef|Theme)\(/.tes
 export function themeRef(kt: string | null | undefined): string | null {
   const match = kt ? whole.exec(kt) : null;
   return match ? `kilnColorRef(${THEME_SET}, ${match[1]})` : null;
+}
+
+/** Sets up the module-level themed colour table for `input`, runs `fn`, and clears the table in `finally`. */
+export function withComposeThemes<T>(
+  input: TargetInput,
+  alphaOf: (color: string) => number,
+  fn: (ctx: { themes: CssThemes | undefined; themed: { name: string; color: string }[]; themePackage: string | undefined }) => T,
+): T {
+  const themes = input.css && outputThemes(input.css.themes, usedThemeNames(input.views), declaredValues(input.css));
+  const themed = themedTokens(themes);
+  const themePackage = themed.length
+    ? input.contractsPackage ? `${input.contractsPackage}.themes` : "kiln.generated.themes" : undefined;
+  setThemeColors(themes, alphaOf);
+  try {
+    return fn({ themes, themed, themePackage });
+  } finally {
+    setThemeColors(undefined, () => 1);
+  }
 }
 /** The same expression for a draw phase, which has the theme of the element as `__kilnT`. */
 export const inDraw = (kt: string) => kt.replace(read, "__kilnT.color($1)");

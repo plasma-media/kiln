@@ -92,9 +92,9 @@ test("KILN-08a-R1 regressions: F2 conditional onCleanup, F4 multiline span, F5 n
   const traceKtPath = join(out, "compose/m_screens/m_Trace_2e_tsx/Screen_Trace.kt");
   const traceLines = readFileSync(traceKtPath, "utf8").split("\n");
   const traceMap = JSON.parse(readFileSync(traceKtPath + ".map.json", "utf8")) as KotlinSourceMap;
-  const pendingRow = traceLines.findIndex(line => line.includes("pending(signal)"));
+  const pendingRow = traceLines.findIndex(line => line.includes("u_pending(u_signal)"));
   assert.ok(pendingRow >= 0);
-  const pendingCol = traceLines[pendingRow].indexOf("pending(signal)");
+  const pendingCol = traceLines[pendingRow].indexOf("u_pending(u_signal)");
   const mappedPending = lookupKotlinLocation(traceMap, pendingRow + 1, pendingCol + 1);
   assert.equal(mappedPending?.file, "screens/Trace.tsx");
   assert.equal(mappedPending?.line, 43);

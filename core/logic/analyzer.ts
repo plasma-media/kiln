@@ -388,7 +388,131 @@ function analyzeSingleModule(
 
   const recordById = new Map<string, LogicRecordDecl>();
   const unionById = new Map<string, LogicUnionDecl>();
-  const unionByComposition = new Map<string, string>();
+  const unionByComposition = new Map<string, { name: string; tsType: TsType }>();
+  interface KnownUnion {
+    name: string;
+    tsType: TsType;
+    memberIds: Set<number>;
+  }
+  let projectUnionsCache: { byComposition: Map<string, KnownUnion>; all: KnownUnion[] } | null = null;
+  function getProjectUnions(): { byComposition: Map<string, KnownUnion>; all: KnownUnion[] } {
+    if (projectUnionsCache) return projectUnionsCache;
+    const byComposition = new Map<string, KnownUnion>();
+    const all: KnownUnion[] = [];
+    const registerAlias = (stmt: ast.TypeAliasDeclaration) => {
+      const sym = checker.getSymbolAtLocation(stmt.name);
+      if (!sym) return;
+      const declared = checker.getDeclaredTypeOfSymbol(sym);
+      if (!declared.isUnionType()) return;
+      const members = declared.getTypes().filter(m => !(m.flags & (TypeFlags.Null | TypeFlags.Undefined)));
+      if (members.length < 2 || !members.every(isObjectLikeTsType)) return;
+      const composition = members.map(m => m.id).sort((a, b) => a - b).join();
+      if (byComposition.has(composition)) return;
+      const aliasSym = declared.getAliasSymbol();
+      const entry: KnownUnion = {
+        name: aliasSym?.name ?? stmt.name.text,
+        tsType: declared,
+        memberIds: new Set(members.map(m => m.id)),
+      };
+      byComposition.set(composition, entry);
+      all.push(entry);
+    };
+    const consider = (sf: ast.SourceFile) => {
+      const sfPath = sf.fileName;
+      if (/\.d(?:\.[\w-]+)?\.[cm]?ts$/.test(sfPath) || sfPath.includes("/node_modules/")) return;
+      for (const stmt of sf.statements) {
+        if (ast.isTypeAliasDeclaration(stmt)) registerAlias(stmt);
+      }
+    };
+    // 1. Current file first.
+    consider(source);
+    // 2. Directly imported type aliases next (so `import type { Beta } from "./b"` wins over an unrelated `Alpha` in `./a`).
+    const importedFiles = new Set<string>();
+    for (const stmt of source.statements) {
+      if (!ast.isImportDeclaration(stmt) || !ast.isStringLiteral(stmt.moduleSpecifier)) continue;
+      const resolved = program.getResolvedModuleFromModuleSpecifier(stmt.moduleSpecifier, absoluteFile);
+      const resolvedSf = resolved ? program.getSourceFile(resolved.resolvedFileName) : undefined;
+      if (!resolvedSf) continue;
+      importedFiles.add(resolvedSf.fileName);
+      const nb = stmt.importClause?.namedBindings;
+      if (nb && ast.isNamedImports(nb)) {
+        for (const el of nb.elements) {
+          const importedName = (el.propertyName ?? el.name).text;
+          for (const s of resolvedSf.statements) {
+            if (ast.isTypeAliasDeclaration(s) && s.name.text === importedName) registerAlias(s);
+          }
+        }
+      }
+    }
+    for (const file of [...importedFiles].sort(compareText)) {
+      if (file === absoluteFile) continue;
+      const sf = program.getSourceFile(file);
+      if (sf) consider(sf);
+    }
+    // 3. Remaining project files in deterministic order.
+    for (const file of [...program.getSourceFileNames()].sort(compareText)) {
+      if (file === absoluteFile || importedFiles.has(file)) continue;
+      const sf = program.getSourceFile(file);
+      if (sf) consider(sf);
+    }
+    projectUnionsCache = { byComposition, all };
+    return projectUnionsCache;
+  }
+
+  /** Recognizes `GenericUnion<A, B> | null` where instantiated branch IDs differ from the uninstantiated alias. */
+  function matchGenericUnionAlias(nonNull: TsType[], node: ast.Node): { name: string; tsType: TsType; typeArgs: TsType[] } | undefined {
+    let aliasDecl: ast.TypeAliasDeclaration | undefined;
+    for (const branch of nonNull) {
+      let cur: ast.Node | undefined = branch.getSymbol()?.declarations[0]?.resolve();
+      if (!cur) return undefined;
+      while (cur.parent && (ast.isUnionTypeNode(cur.parent) || ast.isParenthesizedTypeNode(cur.parent))) cur = cur.parent;
+      if (!cur.parent || !ast.isTypeAliasDeclaration(cur.parent)) return undefined;
+      if (!aliasDecl) aliasDecl = cur.parent;
+      else if (aliasDecl !== cur.parent) return undefined;
+    }
+    if (!aliasDecl || !aliasDecl.typeParameters?.length) return undefined;
+    const sym = checker.getSymbolAtLocation(aliasDecl.name);
+    if (!sym) return undefined;
+    const declared = checker.getDeclaredTypeOfSymbol(sym);
+    if (!declared.isUnionType()) return undefined;
+    const declMembers = declared.getTypes().filter(m => !(m.flags & (TypeFlags.Null | TypeFlags.Undefined)));
+    if (declMembers.length !== nonNull.length) return undefined;
+    const tpById = new Map<number, number>();
+    aliasDecl.typeParameters.forEach((tp, idx) => {
+      const tpSym = checker.getSymbolAtLocation(tp.name);
+      if (tpSym) tpById.set(checker.getDeclaredTypeOfSymbol(tpSym).id, idx);
+    });
+    const resolvedArgs: (TsType | undefined)[] = Array(aliasDecl.typeParameters.length).fill(undefined);
+    const matchType = (template: TsType, actual: TsType, depth = 0): void => {
+      if (depth > 8) return;
+      const idx = tpById.get(template.id);
+      if (idx !== undefined) {
+        if (!resolvedArgs[idx]) resolvedArgs[idx] = actual;
+        return;
+      }
+      if (template.isTypeReference() && actual.isTypeReference()) {
+        const ta = checker.getTypeArguments(template as TypeReference);
+        const aa = checker.getTypeArguments(actual as TypeReference);
+        if (ta.length === aa.length) ta.forEach((t, i) => matchType(t, aa[i], depth + 1));
+      } else if (template.isUnionType() && actual.isUnionType()) {
+        const tm = template.getTypes().filter(m => !(m.flags & (TypeFlags.Null | TypeFlags.Undefined)));
+        const am = actual.getTypes().filter(m => !(m.flags & (TypeFlags.Null | TypeFlags.Undefined)));
+        if (tm.length === 1 && am.length === 1) matchType(tm[0], am[0], depth + 1);
+      } else if (isObjectLikeTsType(template) && isObjectLikeTsType(actual)) {
+        for (const p of checker.getPropertiesOfType(template)) {
+          const ap = actual.getProperty(p.name);
+          if (ap) matchType(checker.getTypeOfSymbolAtLocation(p, aliasDecl!), checker.getTypeOfSymbolAtLocation(ap, node), depth + 1);
+        }
+      }
+    };
+    for (let i = 0; i < declMembers.length; i++) {
+      const dm = declMembers[i];
+      const am = nonNull.find(m => m.getSymbol()?.id === dm.getSymbol()?.id) ?? nonNull[i];
+      matchType(dm, am);
+    }
+    if (resolvedArgs.some(a => a === undefined)) return undefined;
+    return { name: aliasDecl.name.text, tsType: declared, typeArgs: resolvedArgs as TsType[] };
+  }
 
   // Map tsrs Symbol.id -> our LogicSymbol.id
   const tsSymbolToLogicSymbol = new Map<number, number>();
@@ -1047,8 +1171,27 @@ function analyzeSingleModule(
     if (ast.isPrefixUnaryExpression(parent) || ast.isPostfixUnaryExpression(parent)) {
       return parent.operator === ast.SyntaxKind.PlusPlusToken || parent.operator === ast.SyntaxKind.MinusMinusToken;
     }
-    return ast.isBinaryExpression(parent) && parent.left === node &&
-      parent.operatorToken.kind >= ast.SyntaxKind.FirstAssignment && parent.operatorToken.kind <= ast.SyntaxKind.LastAssignment;
+    if (ast.isBinaryExpression(parent) && parent.left === node &&
+        parent.operatorToken.kind >= ast.SyntaxKind.FirstAssignment && parent.operatorToken.kind <= ast.SyntaxKind.LastAssignment) {
+      return true;
+    }
+    // Identifier inside a destructuring assignment LHS: `[a, b] = ...`, `({ x: a, b = 1 } = ...)`.
+    let cur: ast.Node = node;
+    while (cur.parent) {
+      const p = cur.parent;
+      if (ast.isBinaryExpression(p) && p.operatorToken.kind === ast.SyntaxKind.EqualsToken && p.left === cur) {
+        return ast.isArrayLiteralExpression(cur) || ast.isObjectLiteralExpression(cur);
+      }
+      if (ast.isArrayLiteralExpression(p) || ast.isObjectLiteralExpression(p) || ast.isParenthesizedExpression(p) ||
+          ast.isSpreadElement(p) || ast.isSpreadAssignment(p) ||
+          (ast.isPropertyAssignment(p) && p.initializer === cur) ||
+          (ast.isShorthandPropertyAssignment(p) && p.name === cur)) {
+        cur = p;
+        continue;
+      }
+      return false;
+    }
+    return false;
   }
 
   /** Позиция, где отсутствие значения допустимо и на обеих целях значит одно и то же. */
@@ -1358,12 +1501,58 @@ function analyzeSingleModule(
     return decl.getSourceFile().fileName === absoluteFile;
   }
 
-  /** Где объявлен тип другого файла проекта: цель импортирует его явно. */
-  const typeOrigins = new Map<string, string>();
-  function noteOrigin(name: string, tsType: TsType): void {
-    const declared = (tsType.getAliasSymbol() ?? tsType.getSymbol())?.declarations[0]?.resolve()?.getSourceFile().fileName;
-    if (!declared || declared === absoluteFile || /\.d(?:\.[\w-]+)?\.[cm]?ts$/.test(declared) || declared.includes("/node_modules/")) return;
-    typeOrigins.set(name, fileNameForPath(declared));
+  /** A file of the program, not a declaration file of Kiln or of a library. */
+  function isProgramFile(path: string): boolean {
+    return !/\.d(?:\.[\w-]+)?\.[cm]?ts$/.test(path) && !path.includes("/node_modules/");
+  }
+
+  function declaringFile(tsType: TsType): string | undefined {
+    return (tsType.getAliasSymbol() ?? tsType.getSymbol())?.declarations[0]?.resolve()?.getSourceFile().fileName;
+  }
+
+  /** Whether the type is one of Kiln or of a library: where it is declared decides, not how it is spelled. */
+  function declaredByLibrary(tsType: TsType): boolean {
+    const declared = declaringFile(tsType);
+    return declared !== undefined && !isProgramFile(declared);
+  }
+
+  let clashingNames: Set<string> | undefined;
+  /** Type names which more than one file of the program declares. */
+  function isClashingName(name: string): boolean {
+    if (!clashingNames) {
+      const files = new Map<string, number>();
+      clashingNames = new Set();
+      for (const path of program.getSourceFileNames()) {
+        if (!isProgramFile(path)) continue;
+        const own = new Set<string>();
+        for (const stmt of program.getSourceFile(path)?.statements ?? []) {
+          if (ast.isTypeAliasDeclaration(stmt) || ast.isInterfaceDeclaration(stmt)) own.add(stmt.name.text);
+        }
+        for (const item of own) {
+          files.set(item, (files.get(item) ?? 0) + 1);
+          if (files.get(item)! > 1) clashingNames.add(item);
+        }
+      }
+    }
+    return clashingNames.has(name);
+  }
+
+  /**
+   * The id of a named record or union. It is the name, unless two types of the program share the name,
+   * or the name could be taken for an id of Kiln's own types: then the declaring file is added.
+   */
+  function typeId(name: string, tsType: TsType): string {
+    const declared = declaringFile(tsType);
+    if (!declared || !isProgramFile(declared) || !(name.startsWith("Kiln") || isClashingName(name))) return name;
+    return `${name}~${fileNameForPath(declared)}`;
+  }
+
+  /** Где объявлен тип другого файла проекта: цель называет его вместе с пакетом. */
+  const typeOrigins = new Map<string, { name: string; file: string }>();
+  function noteOrigin(id: string, name: string, tsType: TsType): void {
+    const declared = declaringFile(tsType);
+    if (!declared || declared === absoluteFile || !isProgramFile(declared)) return;
+    typeOrigins.set(id, { name, file: fileNameForPath(declared) });
   }
 
   /** Ожидаемый тип выражения; в async-функции это `T | PromiseLike<T>`, а значение — `T`. */
@@ -1403,7 +1592,7 @@ function analyzeSingleModule(
 
     const symName = overrideName ?? getSymbolName(tsType) ;
     if (symName) {
-      const id = extra?.unionId ? `${extra.unionId}__${String(extra.discriminantValue)}` : symName;
+      const id = extra?.unionId ? `${extra.unionId}__${String(extra.discriminantValue)}` : typeId(symName, tsType);
       const existing = recordById.get(id);
       if (existing) return existing;
       const isExternal = extra?.external ?? (!extra?.unionId && !isDeclaredInCurrentFile(tsType));
@@ -1419,7 +1608,7 @@ function analyzeSingleModule(
       };
       recordById.set(id, decl);
       if (!isExternal) records.push(decl);
-      else if (!extra?.unionId) noteOrigin(decl.name, tsType);
+      else if (!extra?.unionId) noteOrigin(id, decl.name, tsType);
       return decl;
     }
 
@@ -1504,7 +1693,7 @@ function analyzeSingleModule(
     }
     const overridden = fragments?.overrideType?.(tsType, checker, inner => resolveType(inner, node, visiting));
     if (overridden) return overridden;
-    if (tsType.getAliasSymbol()?.name === "KilnQueryKeyPart" && !isDeclaredInCurrentFile(tsType)) {
+    if (tsType.getAliasSymbol()?.name === "KilnQueryKeyPart" && declaredByLibrary(tsType)) {
       return { kind: "queryKeyPart" };
     }
     if (tsType.isErrorType()) return { kind: "unknown" };
@@ -1542,7 +1731,7 @@ function analyzeSingleModule(
     if (visiting.has(tsType.id) || visiting.size > 32) {
       const symName = getSymbolName(tsType) ?? "Recursive";
       const args = genericOf(tsType)?.args().map(a => resolveType(a, node, visiting));
-      return { kind: "record", id: symName, name: symName, typeArgs: args ?? [], fields: [] };
+      return { kind: "record", id: typeId(symName, tsType), name: symName, typeArgs: args ?? [], fields: [] };
     }
     visiting.add(tsType.id);
     try {
@@ -1587,15 +1776,15 @@ function analyzeSingleModule(
         }
         if (name === "AbortSignal") return { kind: "abortSignal" };
         if (name === "AbortController") return { kind: "abortController" };
-        if (name === "Error") return { kind: "error" };
-        if (name === "QueryClient" && !isDeclaredInCurrentFile(tsType)) {
+        if (name === "Error" && (!sym || isDefaultLibSymbol(sym))) return { kind: "error" };
+        if (name === "QueryClient" && declaredByLibrary(tsType)) {
           return { kind: "record", id: "KilnQueryClient", name: "KilnQueryClient", typeArgs: [], fields: [] };
         }
-        if (name && KILN_QUERY_RECORDS.has(name) && !isDeclaredInCurrentFile(tsType)) {
+        if (name && KILN_QUERY_RECORDS.has(name) && declaredByLibrary(tsType)) {
           const args = tsType.isTypeReference() ? checker.getTypeArguments(tsType as TypeReference) : [];
           return { kind: "record", id: name, name, typeArgs: args.map(a => resolveType(a, node, visiting)), fields: [] };
         }
-        if ((name === "KilnFetchResponse" || name === "KilnFetchHeaders") && !isDeclaredInCurrentFile(tsType)) {
+        if ((name === "KilnFetchResponse" || name === "KilnFetchHeaders") && declaredByLibrary(tsType)) {
           return { kind: "record", id: name, name, typeArgs: [], fields: [] };
         }
         if ((name === "Response" || name === "Headers") && sym && isGlobalSymbol(sym, name)) {
@@ -1634,13 +1823,13 @@ function analyzeSingleModule(
           const elem = args[0] ? resolveType(args[0], node, visiting) : { kind: "unknown" as const };
           return { kind: "array", element: elem };
         }
-        if (name === "Map" || name === "ReadonlyMap") {
+        if ((name === "Map" || name === "ReadonlyMap") && (!sym || isDefaultLibSymbol(sym))) {
           const args = tsType.isTypeReference() ? checker.getTypeArguments(tsType as TypeReference) : [];
           const key = args[0] ? resolveType(args[0], node, visiting) : { kind: "string" as const };
           const value = args[1] ? resolveType(args[1], node, visiting) : { kind: "unknown" as const };
           return { kind: "map", key, value };
         }
-        if (name === "Set" || name === "ReadonlySet") {
+        if ((name === "Set" || name === "ReadonlySet") && (!sym || isDefaultLibSymbol(sym))) {
           const args = tsType.isTypeReference() ? checker.getTypeArguments(tsType as TypeReference) : [];
           const elem = args[0] ? resolveType(args[0], node, visiting) : { kind: "string" as const };
           return { kind: "set", element: elem };
@@ -1746,7 +1935,7 @@ function analyzeSingleModule(
     if (nonNull.length === 0) return { kind: "null" };
 
     // Built-in PromiseSettledResult<T> from Promise.allSettled (reason is typed `any` in TS lib)
-    if (getSymbolName(unionTs) === "PromiseSettledResult") {
+    if (getSymbolName(unionTs) === "PromiseSettledResult" && declaredByLibrary(unionTs)) {
       const aliasArgs = unionTs.getAliasTypeArguments();
       const valType = aliasArgs[0] ? resolveType(aliasArgs[0], node, visiting) : { kind: "unknown" as const };
       const settledId = "KilnSettledResult";
@@ -1799,7 +1988,7 @@ function analyzeSingleModule(
     }
 
     // Built-in JsonResult<T> from jsonDecode<T>
-    if (getSymbolName(unionTs) === "JsonResult") {
+    if (getSymbolName(unionTs) === "JsonResult" && declaredByLibrary(unionTs)) {
       const aliasArgs = unionTs.getAliasTypeArguments();
       const valType = aliasArgs[0] ? resolveType(aliasArgs[0], node, visiting) : { kind: "unknown" as const };
       const jsonResId = "KilnJsonResult";
@@ -1908,12 +2097,20 @@ function analyzeSingleModule(
           tagValues.push(litVal);
         }
         if (valid) {
-          // `Shape | null` имени не несёт: узнаём объединение по составу, а не объявляем двойника.
+          // `Shape | null` имени не несёт: узнаём объединение по составу (включая импортированные и дженерики),
+          // а не объявляем анонимного двойника `Union_1`.
           const composition = nonNull.map(m => m.id).sort((a, b) => a - b).join();
-          const unionName = getSymbolName(unionTs) ?? unionByComposition.get(composition) ?? `Union_${unions.length + 1}`;
-          unionByComposition.set(composition, unionName);
-          const unionId = unionName;
-          const isExternalUnion = !isDeclaredInCurrentFile(unionTs);
+          const projectUnions = getProjectUnions();
+          const ownName = getSymbolName(unionTs);
+          const known = ownName ? undefined : (unionByComposition.get(composition) ?? projectUnions.byComposition.get(composition));
+          const genericMatch = !ownName && !known ? matchGenericUnionAlias(nonNull, node) : undefined;
+          const unionName = ownName ?? known?.name ?? genericMatch?.name ?? `Union_${unions.length + 1}`;
+          const originTs = known?.tsType ?? genericMatch?.tsType ?? unionTs;
+          if (!unionByComposition.has(composition) && !genericMatch) {
+            unionByComposition.set(composition, { name: unionName, tsType: originTs });
+          }
+          const unionId = typeId(unionName, originTs);
+          const isExternalUnion = !isDeclaredInCurrentFile(originTs);
           let decl = unionById.get(unionId);
           if (!decl) {
             const variants: LogicUnionDecl["variants"] = [];
@@ -1941,9 +2138,13 @@ function analyzeSingleModule(
             };
             unionById.set(unionId, decl);
             if (!isExternalUnion) unions.push(decl);
-            else for (const name of [unionName, ...variants.map(v => v.recordName)]) noteOrigin(name, unionTs);
+            else {
+              noteOrigin(unionId, unionName, originTs);
+              for (const v of variants) noteOrigin(v.recordId, v.recordName, originTs);
+            }
           }
-          const aliasArgs = unionTs.getAliasTypeArguments().map(a => resolveType(a, node, visiting));
+          const rawAliasArgs = genericMatch ? genericMatch.typeArgs : originTs.getAliasTypeArguments();
+          const aliasArgs = rawAliasArgs.map(a => resolveType(a, node, visiting));
           const uType: LogicType = {
             kind: "union",
             id: decl.id,
@@ -2110,10 +2311,26 @@ function analyzeSingleModule(
     });
   }
 
+  let assignedTsSymbolsCache: Set<number> | null = null;
+  function getAssignedTsSymbols(): Set<number> {
+    if (assignedTsSymbolsCache) return assignedTsSymbolsCache;
+    const out = new Set<number>();
+    const walk = (n: ast.Node): void => {
+      if (ast.isIdentifier(n) && isAssignmentTarget(n)) {
+        const id = checker.getSymbolAtLocation(n)?.id;
+        if (id !== undefined) out.add(id);
+      }
+      n.forEachChild(walk);
+    };
+    walk(source);
+    assignedTsSymbolsCache = out;
+    return out;
+  }
+
   function lowerBindingPattern(
     pattern: ast.BindingName,
     srcExpr: LogicExpr,
-    mutable: boolean,
+    mutable: boolean | "ifAssigned",
     out: LogicStmt[],
   ): void {
     if (ast.isIdentifier(pattern)) {
@@ -2121,12 +2338,15 @@ function analyzeSingleModule(
       let type = resolveType(tsType, pattern);
       const tsSym = checker.getSymbolAtLocation(pattern);
       if (tsSym && maybeSymbols().has(tsSym.id)) type = nullableOf(type);
-      const symbolId = declareSymbol(pattern.text, mutable ? "let" : "const", mutable, type, pattern, tsSym);
+      const mut = mutable === "ifAssigned"
+        ? (tsSym !== undefined && getAssignedTsSymbols().has(tsSym.id))
+        : mutable;
+      const symbolId = declareSymbol(pattern.text, mut ? "let" : "const", mut, type, pattern, tsSym);
       out.push({
         kind: "varDecl",
         name: pattern.text,
         symbolId,
-        mutable,
+        mutable: mut,
         type,
         init: srcExpr,
         span: spanOf(pattern),
@@ -2346,6 +2566,169 @@ function analyzeSingleModule(
     }
   }
 
+  function lowerDestructuringAssignStmt(
+    pattern: ast.ArrayLiteralExpression | ast.ObjectLiteralExpression,
+    right: ast.Expression,
+    originStmt: ast.Statement,
+  ): LogicStmt {
+    // JS evaluation order: evaluate the entire RHS first into a temp before any writes.
+    const rhs = lowerExpr(right);
+    const tmpName = freshTemp("da");
+    const tmpSym = declareSymbol(tmpName, "const", false, rhs.type, originStmt);
+    const out: LogicStmt[] = [{
+      kind: "varDecl",
+      name: tmpName,
+      symbolId: tmpSym,
+      mutable: false,
+      type: rhs.type,
+      init: rhs,
+      span: spanOf(right),
+    }];
+    const baseExpr: LogicExpr = { kind: "ident", name: tmpName, symbolId: tmpSym, type: rhs.type, span: spanOf(right) };
+    lowerAssignPattern(pattern, baseExpr, out);
+    return { kind: "block", scopeId: currentScopeId, statements: out, transparent: true, span: spanOf(originStmt) };
+  }
+
+  function lowerAssignPattern(pat: ast.Expression, srcExpr: LogicExpr, out: LogicStmt[]): void {
+    while (ast.isParenthesizedExpression(pat)) pat = pat.expression;
+    if (ast.isBinaryExpression(pat) && pat.operatorToken.kind === ast.SyntaxKind.EqualsToken) {
+      const defExpr = lowerExpr(pat.right);
+      const resolvedType = resolveType(checker.getTypeAtLocation(pat.left), pat.left);
+      const valWithDef: LogicExpr = { kind: "nullish", left: srcExpr, right: defExpr, type: resolvedType, span: spanOf(pat) };
+      lowerAssignPattern(pat.left, valWithDef, out);
+      return;
+    }
+
+    if (ast.isArrayLiteralExpression(pat)) {
+      let baseExpr: LogicExpr = srcExpr;
+      if (srcExpr.kind !== "ident") {
+        const tmpName = freshTemp("da");
+        const tmpSym = declareSymbol(tmpName, "const", false, srcExpr.type, pat);
+        out.push({ kind: "varDecl", name: tmpName, symbolId: tmpSym, mutable: false, type: srcExpr.type, init: srcExpr, span: spanOf(pat) });
+        baseExpr = { kind: "ident", name: tmpName, symbolId: tmpSym, type: srcExpr.type, span: spanOf(pat) };
+      }
+      const baseType = unwrapNullable(baseExpr.type);
+      let idx = 0;
+      for (const el of pat.elements) {
+        if (ast.isOmittedExpression(el)) { idx++; continue; }
+        if (ast.isSpreadElement(el)) {
+          if (baseType.kind !== "array") {
+            report("KLOG0014", el, "Construct rest element in tuple destructuring assignment is not supported. Hint: assign elements by index.");
+            continue;
+          }
+          const sliceExpr: LogicExpr = {
+            kind: "methodCall",
+            object: baseExpr,
+            optional: false,
+            method: "slice",
+            builtin: "Array.slice",
+            receiverKind: "array",
+            args: [{ kind: "numberLiteral", value: idx, type: { kind: "number" }, span: spanOf(el) }],
+            effects: { async: false, canThrow: false, cancellable: false },
+            type: baseType,
+            span: spanOf(el),
+          };
+          lowerAssignPattern(el.expression, sliceExpr, out);
+          continue;
+        }
+        const hasDefault = ast.isBinaryExpression(el) && el.operatorToken.kind === ast.SyntaxKind.EqualsToken;
+        const elemType: LogicType =
+          baseType.kind === "tuple" ? (baseType.elements[idx] ?? { kind: "unknown" })
+            : baseType.kind === "array" ? baseType.element
+              : { kind: "unknown" };
+        if (hasDefault) {
+          const elemAllowsNull = baseType.kind === "array"
+            ? elemType.kind === "nullable" || elemType.kind === "null"
+            : tsTypeAllowsNull(checker.getTypeAtLocation(el.left));
+          if (elemAllowsNull) {
+            report("KLOG0019", el, `Default value for a nullable type is not supported in the Kiln logic profile; use ?? ${snippetOf(el.right)}.`);
+          }
+        }
+        const elemAccess: LogicExpr = {
+          kind: "index",
+          object: baseExpr,
+          index: { kind: "numberLiteral", value: idx, type: { kind: "number" }, span: spanOf(el) },
+          optional: hasDefault && baseType.kind === "array",
+          type: hasDefault && baseType.kind === "array" && elemType.kind !== "nullable"
+            ? { kind: "nullable", inner: elemType }
+            : elemType,
+          span: spanOf(el),
+        };
+        lowerAssignPattern(el, elemAccess, out);
+        idx++;
+      }
+      return;
+    }
+
+    if (ast.isObjectLiteralExpression(pat)) {
+      let baseExpr: LogicExpr = srcExpr;
+      if (srcExpr.kind !== "ident") {
+        const tmpName = freshTemp("da");
+        const tmpSym = declareSymbol(tmpName, "const", false, srcExpr.type, pat);
+        out.push({ kind: "varDecl", name: tmpName, symbolId: tmpSym, mutable: false, type: srcExpr.type, init: srcExpr, span: spanOf(pat) });
+        baseExpr = { kind: "ident", name: tmpName, symbolId: tmpSym, type: srcExpr.type, span: spanOf(pat) };
+      }
+      const baseType = unwrapNullable(baseExpr.type);
+      const receiverKind = baseType.kind === "union" ? "union" : baseType.kind === "dict" ? "dict"
+        : baseType.kind === "array" ? "array" : baseType.kind === "map" ? "map" : baseType.kind === "set" ? "set"
+          : baseType.kind === "error" ? "error" : baseType.kind === "abortSignal" ? "abortSignal"
+            : baseType.kind === "abortController" ? "abortController" : isStringType(baseType) ? "string" : "record";
+      for (const prop of pat.properties) {
+        if (ast.isSpreadAssignment(prop)) {
+          report("KLOG0014", prop, "Construct object rest in destructuring assignment is not supported. Hint: assign fields explicitly or use a const destructuring declaration.");
+          continue;
+        }
+        if (ast.isShorthandPropertyAssignment(prop) && ast.isIdentifier(prop.name)) {
+          const propName = prop.name.text;
+          const fieldInfo = baseType.kind === "record" ? baseType.fields.find(f => f.name === propName) : undefined;
+          const rawFieldType: LogicType = fieldInfo
+            ? (fieldInfo.optional && fieldInfo.type.kind !== "nullable" ? { kind: "nullable", inner: fieldInfo.type } : fieldInfo.type)
+            : resolveType(checker.getTypeAtLocation(prop.name), prop.name);
+          let valExpr: LogicExpr = {
+            kind: "member", object: baseExpr, property: propName, optional: false,
+            receiverKind, type: rawFieldType, span: spanOf(prop),
+          };
+          if (prop.objectAssignmentInitializer) {
+            const defExpr = lowerExpr(prop.objectAssignmentInitializer);
+            const resolvedType = resolveType(checker.getTypeAtLocation(prop.name), prop.name);
+            valExpr = { kind: "nullish", left: valExpr, right: defExpr, type: resolvedType, span: spanOf(prop) };
+          }
+          lowerAssignPattern(prop.name, valExpr, out);
+          continue;
+        }
+        if (ast.isPropertyAssignment(prop)) {
+          const propName = ast.isIdentifier(prop.name) || ast.isStringLiteral(prop.name) ? prop.name.text : undefined;
+          if (!propName) {
+            report("KLOG0014", prop, "Construct computed property in destructuring assignment is not supported. Hint: read the property with an explicit index.");
+            continue;
+          }
+          const fieldInfo = baseType.kind === "record" ? baseType.fields.find(f => f.name === propName) : undefined;
+          const rawFieldType: LogicType = fieldInfo
+            ? (fieldInfo.optional && fieldInfo.type.kind !== "nullable" ? { kind: "nullable", inner: fieldInfo.type } : fieldInfo.type)
+            : resolveType(checker.getTypeAtLocation(prop.initializer), prop.initializer);
+          const propAccess: LogicExpr = {
+            kind: "member", object: baseExpr, property: propName, optional: false,
+            receiverKind, type: rawFieldType, span: spanOf(prop),
+          };
+          lowerAssignPattern(prop.initializer, propAccess, out);
+          continue;
+        }
+        report("KLOG0014", prop, "Construct property in destructuring assignment is not supported.");
+      }
+      return;
+    }
+
+    // Leaf assignment target: identifier, array/dict element access, or property access.
+    const target = lowerExpr(pat);
+    checkFieldWrite(target, pat);
+    const isInt = isIntType(target.type) && isIntType(srcExpr.type);
+    out.push({
+      kind: "expr",
+      expr: { kind: "assign", op: "=", target, value: srcExpr, isIntOp: isInt, type: target.type, span: spanOf(pat) },
+      span: spanOf(pat),
+    });
+  }
+
   function lowerParams(params: readonly ast.ParameterDeclaration[]): { params: LogicParam[]; preamble: LogicStmt[] } {
     const outParams: LogicParam[] = [];
     const preamble: LogicStmt[] = [];
@@ -2393,7 +2776,7 @@ function analyzeSingleModule(
           span: spanOf(p),
         });
         const srcExpr: LogicExpr = { kind: "ident", name: synthName, symbolId, type, span: spanOf(p) };
-        lowerBindingPattern(p.name, srcExpr, false, preamble);
+        lowerBindingPattern(p.name, srcExpr, "ifAssigned", preamble);
       }
     }
     return { params: outParams, preamble };
@@ -2584,6 +2967,12 @@ function analyzeSingleModule(
     if (ast.isVariableStatement(stmt)) return lowerDeclarations(stmt.declarationList, stmt);
 
     if (ast.isExpressionStatement(stmt)) {
+      let unwrapped: ast.Expression = stmt.expression;
+      while (ast.isParenthesizedExpression(unwrapped)) unwrapped = unwrapped.expression;
+      if (ast.isBinaryExpression(unwrapped) && unwrapped.operatorToken.kind === ast.SyntaxKind.EqualsToken &&
+          (ast.isArrayLiteralExpression(unwrapped.left) || ast.isObjectLiteralExpression(unwrapped.left))) {
+        return lowerDestructuringAssignStmt(unwrapped.left, unwrapped.right, stmt);
+      }
       const lowered = lowerExpr(stmt.expression);
       return { kind: "expr", expr: lowered, span: spanOf(stmt) };
     }
@@ -2850,6 +3239,7 @@ function analyzeSingleModule(
           const s1 = declareSymbol(n1.text, isLet ? "let" : "const", isLet, iterType.value, n1, checker.getSymbolAtLocation(n1));
           binding = {
             kind: "tuple2",
+            ...(isLet ? { mutable: true } : {}),
             first: { name: n0.text, symbolId: s0, type: iterType.key },
             second: { name: n1.text, symbolId: s1, type: iterType.value },
           };
@@ -3583,10 +3973,10 @@ function analyzeSingleModule(
           return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
         }
       }
-      const symId = tsSym ? tsSymbolToLogicSymbol.get(tsSym.id) : undefined;
-      if (symId !== undefined) recordCapture(symId);
       const written = ast.isShorthandPropertyAssignment(expr.parent) && expr.parent.name === expr
         ? checker.getShorthandAssignmentValueSymbol(expr.parent) : tsSym;
+      const symId = written ? tsSymbolToLogicSymbol.get(written.id) : undefined;
+      if (symId !== undefined) recordCapture(symId);
       const generic = genericFunction(written);
       let callee: ast.Node = expr;
       while (ast.isParenthesizedExpression(callee.parent) || ast.isNonNullExpression(callee.parent)) callee = callee.parent;
@@ -3734,6 +4124,10 @@ function analyzeSingleModule(
       };
       const assignOp = assignOps[opKind];
       if (assignOp) {
+        if (ast.isArrayLiteralExpression(expr.left) || ast.isObjectLiteralExpression(expr.left)) {
+          report("KLOG0014", expr, "Construct destructuring assignment as an expression value is not supported. Hint: write it as its own statement.");
+          return { kind: "nullLiteral", type: { kind: "null" }, span: spanOf(expr) };
+        }
         const target = lowerExpr(expr.left);
         const value = lowerExpr(expr.right);
         checkFieldWrite(target, expr.left);
@@ -4466,7 +4860,12 @@ function analyzeSingleModule(
       }
 
       // Method calls: obj.method(...) or obj?.method(...)
-      if (ast.isPropertyAccessExpression(expr.expression)) {
+      // If a UI fragment overrides the property access (e.g. `props.onClose` -> `__kiln_prop_onClose()`),
+      // skip method-call lowering so we never inspect the whole `props` record (which may carry `children?: Children`).
+      const overriddenCallee = ast.isPropertyAccessExpression(expr.expression)
+        ? fragments?.overrideExpression?.(expr.expression, fragmentContext)
+        : undefined;
+      if (!overriddenCallee && ast.isPropertyAccessExpression(expr.expression)) {
         const obj = lowerExpr(expr.expression.expression);
         const method = expr.expression.name.text;
         const optional = isOptionalAccess(expr.expression);
@@ -4622,7 +5021,7 @@ function analyzeSingleModule(
       }
 
       // Regular function call
-      const callee = lowerExpr(expr.expression);
+      const callee = overriddenCallee ?? lowerExpr(expr.expression);
       // KILN-19a/б: b["push"](x) — элемент-доступ со строковым литералом уже понижен в
       // methodCall с аргументами (см. ElementAccessExpression); не оборачивать в call, иначе
       // аргументы дублируются и цель не компилируется.
@@ -5428,11 +5827,12 @@ function analyzeSingleModule(
     const ownUnions = new Set(unions.map(u => u.id));
     const foreignUnions = [...unionById.values()].filter(u => !ownUnions.has(u.id));
     const foreignIds = new Set(foreignUnions.flatMap(u => u.variants.map(v => v.recordId)));
-    const types = [...typeOrigins].map(([name, origin]) => ({ name, file: origin }));
+    const types = [...typeOrigins].map(([id, origin]) => ({ id, ...origin }));
     const foreign = { records: [...recordById.values()].filter(r => foreignIds.has(r.id) || r.shape), unions: foreignUnions, types };
     for (const [ident, tsId] of pendingIdents) {
       const id = tsSymbolToLogicSymbol.get(tsId);
-      if (id !== undefined && forwardSymbols.includes(id)) ident.symbolId = id;
+      // Without the id a target takes a name used above its declaration (a hoisted function) for one of its own.
+      if (id !== undefined) ident.symbolId = id;
     }
     return { file, imports, exports, records, unions, ...(foreign.records.length || foreignUnions.length || types.length ? { foreign } : {}), vars, functions, scopes, symbols, lineStarts,
       ...(forwardSymbols.length ? { forward: forwardSymbols } : {}), ...(hoistedSymbols.length ? { hoisted: hoistedSymbols } : {}),

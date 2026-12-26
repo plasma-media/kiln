@@ -31,6 +31,24 @@ export function ktIdent(name: string): string {
   return KT_KEYWORDS.has(mangled) || /^_+$/.test(mangled) || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(mangled) ? `\`${mangled}\`` : mangled;
 }
 
+export function ktUserIdent(name: string, prefix = ""): string {
+  if (!prefix) return ktIdent(name);
+  const mangled =
+    name.includes("$") || name.includes("__d")
+      ? name.replace(/__d|\$/g, m => (m === "$" ? "__d1" : "__d0"))
+      : name;
+  return /^[A-Za-z0-9_]+$/.test(mangled) ? `${prefix}${mangled}` : `\`${prefix}${mangled}\``;
+}
+
+/** KILN-41: every type of the program, and every type parameter, is prefixed, so none can shadow Kotlin, Compose or Kiln. */
+function ktProgramType(name: string): string {
+  return ktUserIdent(name, "T_");
+}
+
+export function ktTypeParam(name: string): string {
+  return ktProgramType(name);
+}
+
 function ktSafeSuffix(name: string): string {
   return name.replace(/[^A-Za-z0-9_]/g, "_");
 }
@@ -159,13 +177,51 @@ export function emitShapes(modules: readonly LogicModule[], code: Iterable<strin
 
 export function emitKotlinModule(
   mod: LogicModule,
-  options: { basePackage?: string; packageName?: string; fileName?: string; fragments?: KotlinFragments; importPackage?: (file: string) => string; skipImportFiles?: Set<string>; contractsPackage?: string } = {},
+  options: { basePackage?: string; packageName?: string; fileName?: string; fragments?: KotlinFragments; importPackage?: (file: string) => string; skipImportFiles?: Set<string>; contractsPackage?: string; userIdentPrefix?: string; userImportedNames?: Set<string> } = {},
 ): KotlinEmitResult {
   const packageName = options.packageName ?? kotlinPackageForModule(mod.file, options.basePackage);
   // KILN-19a/5: кросс-.tsx импорт должен ссылаться на пакет экрана цели (где эмитятся функции),
   // а не на базовый пакет логики. Цель .tsx передаёт свой резолвер пакетов.
   const importPackage = options.importPackage ?? ((file: string) => kotlinPackageForModule(file, options.basePackage));
   const fileName = options.fileName ?? kotlinFileNameForModule(mod.file);
+  const userPrefix = options.userIdentPrefix ?? "";
+  // A screen resolves the packages of screens only; a `.ts` module is where its own name says.
+  const packageOf = (file: string) => file.endsWith(".tsx") ? importPackage(file) : kotlinPackageForModule(file, options.basePackage);
+  const ownTypes = new Set([...mod.records, ...mod.unions].map(decl => decl.id));
+  const foreignTypes = new Map((mod.foreign?.types ?? []).map(type => [type.id, type.file]));
+  // Simple names which two declarations would share in this file: such a foreign type is written with its package.
+  const takenNames = new Set([...mod.records, ...mod.unions, ...mod.functions.flatMap(fn => fn.typeParams),
+    ...[...mod.records, ...mod.unions].flatMap(decl => decl.typeParams)].map(decl => decl.name));
+  for (const type of mod.foreign?.types ?? []) {
+    const others = mod.foreign!.types.filter(other => other.name === type.name && packageOf(other.file) !== packageOf(type.file));
+    if (others.length) takenNames.add(type.name);
+  }
+  const typeImports = new Set<string>();
+  /**
+   * The Kotlin name of a record or a union, wherever it is written. Which module declares it decides:
+   * this one, another module of the program (imported, or written with its package when two types share
+   * the name), or none, which is a type of Kiln or the class of a shape.
+   */
+  function typeName(id: string, name: string): string {
+    if (ownTypes.has(id)) return ktProgramType(name);
+    const file = foreignTypes.get(id);
+    if (file === undefined) return ktIdent(name);
+    const pkg = packageOf(file);
+    if (pkg === packageName) return ktProgramType(name);
+    if (takenNames.has(name)) return `${pkg}.${ktProgramType(name)}`;
+    typeImports.add(`import ${pkg}.${ktProgramType(name)}`);
+    return ktProgramType(name);
+  }
+  const uId = (name: string): string =>
+    userPrefix && !name.startsWith("__kiln_") ? ktUserIdent(name, userPrefix) : ktIdent(name);
+  const knownUserNames = userPrefix
+    ? new Set<string>([
+        ...mod.functions.map(f => f.name),
+        ...mod.vars.map(v => v.name),
+        ...mod.imports.flatMap(imp => imp.names.map(n => n.local)),
+        ...(options.userImportedNames ?? []),
+      ])
+    : new Set<string>();
 
   const lines: string[] = [];
   const mappings: KotlinSourceMapEntry[] = [];
@@ -234,7 +290,7 @@ export function emitKotlinModule(
           const rawField = `kilnJsonExpectField(${objVar}, ${escapeString(f.name)}, ${fPath})`;
           return `${ktIdent(f.name)} = ${emitKtJsonDecoder(f.type, rawField, fPath)}`;
         });
-        return `run { val ${objVar} = kilnJsonExpectObject(${vExpr}, ${pathExpr}); ${ktIdent(t.name)}(${args.join(", ")}) }`;
+        return `run { val ${objVar} = kilnJsonExpectObject(${vExpr}, ${pathExpr}); ${typeName(t.id, t.name)}(${args.join(", ")}) }`;
       }
       case "union": {
         const u = unionById.get(t.id);
@@ -311,7 +367,7 @@ export function emitKotlinModule(
         const branches = u.variants.map(v => {
           const rec = recordById.get(v.recordId);
           const recTy: LogicType = { kind: "record", id: v.recordId, name: v.recordName, typeArgs: t.typeArgs, fields: rec?.fields ?? [] };
-          return `is ${ktIdent(v.recordName)} -> ${emitKtJsonEncoder(recTy, tmp)}`;
+          return `is ${typeName(v.recordId, v.recordName)} -> ${emitKtJsonEncoder(recTy, tmp)}`;
         });
         return `run { val ${tmp} = ${vExpr}; when (${tmp}) { ${branches.join("; ")} } }`;
       }
@@ -374,8 +430,10 @@ export function emitKotlinModule(
           return `${v}.let { ${x} -> ${x}.copy(${fields.map(f => `${ktIdent(f.name)} = ${copy(f.type, `${x}.${ktIdent(f.name)}`)}`).join(", ")}) }`;
         }
         case "union": {
-          const branches = shapes.unions[cloneKey(t)].variants.map(variant =>
-            `is ${ktIdent((variant as Extract<LogicType, { kind: "record" }>).name)} -> ${copy(variant, x)}`);
+          const branches = shapes.unions[cloneKey(t)].variants.map(variant => {
+            const rv = variant as Extract<LogicType, { kind: "record" }>;
+            return `is ${typeName(rv.id, rv.name)} -> ${copy(variant, x)}`;
+          });
           return `when (val ${x} = ${v}) { ${branches.join("; ")} }`;
         }
         default: return v;
@@ -442,7 +500,7 @@ export function emitKotlinModule(
       if (current !== undefined) args.push(`${ktIdent(field.name)} = ${current}`);
       else if (rec?.discriminantField !== field.name) args.push(`${ktIdent(field.name)} = null`);
     }
-    return `run { ${temps.map(t => t.declaration).join("; ")}; ${ktIdent(rec?.name ?? e.recordName)}(${args.join(", ")}) }`;
+    return `run { ${temps.map(t => t.declaration).join("; ")}; ${typeName(rec?.id ?? e.recordId, rec?.name ?? e.recordName)}(${args.join(", ")}) }`;
   }
 
   /** A field read out of a spread source: an empty `[]` there is `never[]`, the same list as `T[]`. */
@@ -556,16 +614,16 @@ export function emitKotlinModule(
       case "promise":
         return inPromise ? emitType(t.value) : `kotlinx.coroutines.Deferred<${emitType(t.value)}>`;
       case "typeParam":
-        return t.name;
+        return ktTypeParam(t.name);
       case "record":
         return t.typeArgs.length > 0
           // A shape class is covariant: `Nothing?` of a `null` field fits whatever the other place holds there.
-          ? `${ktIdent(t.name)}<${t.typeArgs.map(a => a.kind === "null" && t.id.startsWith("Shape_") ? "Nothing?" : emitType(a)).join(", ")}>`
-          : ktIdent(t.name);
+          ? `${typeName(t.id, t.name)}<${t.typeArgs.map(a => a.kind === "null" && t.id.startsWith("Shape_") && !ownTypes.has(t.id) && !foreignTypes.has(t.id) ? "Nothing?" : emitType(a)).join(", ")}>`
+          : typeName(t.id, t.name);
       case "union":
         return t.typeArgs.length > 0
-          ? `${ktIdent(t.name)}<${t.typeArgs.map(a => emitType(a)).join(", ")}>`
-          : ktIdent(t.name);
+          ? `${typeName(t.id, t.name)}<${t.typeArgs.map(a => emitType(a)).join(", ")}>`
+          : typeName(t.id, t.name);
       case "function": {
         const params = t.params.map(p => emitType(p.type)).join(", ");
         const ret = emitType(t.returnType);
@@ -579,7 +637,7 @@ export function emitKotlinModule(
     return (
       "<" +
       tps
-        .map(tp => (tp.constraint ? `${tp.name} : ${emitType(tp.constraint)}` : tp.name))
+        .map(tp => (tp.constraint ? `${ktTypeParam(tp.name)} : ${emitType(tp.constraint)}` : ktTypeParam(tp.name)))
         .join(", ") +
       ">"
     );
@@ -961,19 +1019,55 @@ export function emitKotlinModule(
     return missing > 0 ? [...args, ...Array<string>(missing).fill("null")] : args;
   }
 
+  /** Collects every `symbolId` targeted by assignment or `++`/`--` inside `root`. */
+  function collectReassigned(root: unknown, out = new Set<number>()): Set<number> {
+    if (!root || typeof root !== "object") return out;
+    if (Array.isArray(root)) {
+      for (const item of root) collectReassigned(item, out);
+      return out;
+    }
+    const n = root as Record<string, unknown>;
+    if (n.kind === "assign") {
+      const target = n.target as Record<string, unknown> | undefined;
+      if (target?.kind === "ident" && typeof target.symbolId === "number") out.add(target.symbolId);
+    } else if (n.kind === "update") {
+      const operand = n.operand as Record<string, unknown> | undefined;
+      if (operand?.kind === "ident" && typeof operand.symbolId === "number") out.add(operand.symbolId);
+    }
+    for (const [k, v] of Object.entries(n)) {
+      if (k !== "type" && k !== "span") collectReassigned(v, out);
+    }
+    return out;
+  }
+
   /** `(n = 5) => …`: the lambda takes an absent value and reads the default, as a declared function does. */
   const hasDefault = (fn: Extract<LogicExpr, { kind: "arrowFn" }>) => fn.params.some(p => p.defaultValue);
   function lambdaParams(fn: Extract<LogicExpr, { kind: "arrowFn" }>, ctx: EmitCtx): { header: string; prologue: string } {
+    const reassigned = collectReassigned(fn.body);
     let prologue = "";
     const header = fn.params.map(p => {
       const type = emitType(p.type);
-      if (!p.defaultValue) return `${ktIdent(p.name)}: ${type}`;
-      const raw = `__p_${ktSafeSuffix(p.name)}`;
-      const value = emitExpr(p.defaultValue, { ...ctx, directAwait: false });
-      prologue += `var ${ktIdent(p.name)}: ${type} = ${raw} ?: (${value}); `;
-      return `${raw}: ${type.endsWith("?") ? type : type.includes("->") ? `(${type})?` : `${type}?`}`;
+      if (p.defaultValue) {
+        const raw = `__p_${ktSafeSuffix(p.name)}`;
+        const value = emitExpr(p.defaultValue, { ...ctx, directAwait: false });
+        prologue += `var ${uId(p.name)}: ${type} = ${raw} ?: (${value}); `;
+        return `${raw}: ${type.endsWith("?") ? type : type.includes("->") ? `(${type})?` : `${type}?`}`;
+      }
+      if (reassigned.has(p.symbolId)) {
+        const raw = `__p_${ktSafeSuffix(p.name)}`;
+        prologue += `var ${uId(p.name)}: ${type} = ${raw}; `;
+        return `${raw}: ${type}`;
+      }
+      return `${uId(p.name)}: ${type}`;
     }).join(", ");
     return { header: fn.params.length ? `${header} ->` : "", prologue };
+  }
+
+  /** Inline callback parameter: if reassigned in body, shadow with a local `var`. */
+  function inlineParam(p: LogicFunctionDecl["params"][number], reassigned: Set<number>): { param: string; prologue: string } {
+    if (!reassigned.has(p.symbolId)) return { param: uId(p.name), prologue: "" };
+    const raw = `__p_${ktSafeSuffix(p.name)}`;
+    return { param: raw, prologue: `var ${uId(p.name)}: ${emitType(p.type)} = ${raw}; ` };
   }
 
   /** Стрелка, чьи параметры ровно те, что передаёт приёмник: печатается как есть. */
@@ -1162,19 +1256,23 @@ export function emitKotlinModule(
     const tail = `${flat ? `${dot}flatten()` : ""}${dot}toMutableList()`;
 
     if (fn.kind === "arrowFn" && fn.effects.async && launch) {
+      const reassigned = collectReassigned(fn.body);
       const body = emitArrowBodyInline(fn, { ...ctx, directAwait: true });
       if (indexed) {
-        const [p0, p1] = fn.params.map(p => ktIdent(p.name));
-        return `${obj}${dot}mapIndexed { __idx, ${p0} -> val ${p1} = __idx.toDouble(); kilnLaunchDeferred { ${body} } }${dot}toMutableList()`;
+        const p0 = inlineParam(fn.params[0], reassigned);
+        const p1Kw = reassigned.has(fn.params[1].symbolId) ? "var" : "val";
+        return `${obj}${dot}mapIndexed { __idx, ${p0.param} -> ${p0.prologue}${p1Kw} ${uId(fn.params[1].name)} = __idx.toDouble(); kilnLaunchDeferred { ${body} } }${dot}toMutableList()`;
       }
-      const p0 = fn.params[0] ? ktIdent(fn.params[0].name) : "_";
-      return `${obj}${dot}map { ${p0} -> kilnLaunchDeferred { ${body} } }${dot}toMutableList()`;
+      const p0 = fn.params[0] ? inlineParam(fn.params[0], reassigned) : { param: "_", prologue: "" };
+      return `${obj}${dot}map { ${p0.param} -> ${p0.prologue}kilnLaunchDeferred { ${body} } }${dot}toMutableList()`;
     }
     if (fn.kind === "arrowFn" && isFullArrow(fn, indexed ? [elem, NUMBER] : [elem])) {
       if (!indexed) return `${obj}${dot}${name}(${args[0]})${tail}`;
-      const [p0, p1] = fn.params.map(p => ktIdent(p.name));
+      const reassigned = collectReassigned(fn.body);
+      const p0 = inlineParam(fn.params[0], reassigned);
+      const p1Kw = reassigned.has(fn.params[1].symbolId) ? "var" : "val";
       const body = emitArrowBodyInline(fn, ctx);
-      return `${obj}${dot}${name} { __idx, ${p0} -> val ${p1} = __idx.toDouble(); ${body} }${tail}`;
+      return `${obj}${dot}${name} { __idx, ${p0.param} -> ${p0.prologue}${p1Kw} ${uId(fn.params[1].name)} = __idx.toDouble(); ${body} }${tail}`;
     }
     const passed: CallbackArg[] = [{ code: "__el", type: elem }];
     const params = [`__el: ${emitType(elem)}`];
@@ -1205,8 +1303,10 @@ export function emitKotlinModule(
     const elem = elementType(e);
     let callback: Callback;
     if (fn.kind === "arrowFn" && isFullArrow(fn, [elem, NUMBER])) {
-      const [p0, p1] = fn.params.map(p => ktIdent(p.name));
-      callback = { prelude: "", lambda: `{ __idx, ${p0} -> val ${p1} = __idx.toDouble(); ${emitArrowBodyInline(fn, ctx)} }` };
+      const reassigned = collectReassigned(fn.body);
+      const p0 = inlineParam(fn.params[0], reassigned);
+      const p1Kw = reassigned.has(fn.params[1].symbolId) ? "var" : "val";
+      callback = { prelude: "", lambda: `{ __idx, ${p0.param} -> ${p0.prologue}${p1Kw} ${uId(fn.params[1].name)} = __idx.toDouble(); ${emitArrowBodyInline(fn, ctx)} }` };
     } else {
       callback = callbackLambda(fn, ["__idx: Int", `__el: ${emitType(elem)}`], [{ code: "__el", type: elem }, INDEX_ARG], ctx);
     }
@@ -1219,7 +1319,9 @@ export function emitKotlinModule(
     const fn = e.args[1];
     const length = asNumber(e.args[0], args[0]);
     if (fn.kind === "arrowFn" && (fn.params.length < 2 || !needsIntWidening(NUMBER, fn.params[1].type))) {
-      const index = fn.params[1] ? `val ${ktIdent(fn.params[1].name)} = __idx.toDouble(); ` : "";
+      const reassigned = collectReassigned(fn.body);
+      const idxKw = fn.params[1] && reassigned.has(fn.params[1].symbolId) ? "var" : "val";
+      const index = fn.params[1] ? `${idxKw} ${uId(fn.params[1].name)} = __idx.toDouble(); ` : "";
       return `kilnArrayFrom(${length}) { __idx -> ${index}${emitArrowBodyInline(fn, ctx)} }`;
     }
     const callback = callbackLambda(fn, ["__idx: Int"], [{ code: "null", type: { kind: "null" } }, INDEX_ARG], ctx);
@@ -1246,8 +1348,8 @@ export function emitKotlinModule(
     const returned = fn.kind === "arrowFn" ? fn.returnType : widestType(fn).returnType;
     // `x - y` над Int даёт Int, хотя TS называет тип стрелки number.
     if (fn.kind === "arrowFn" && fn.body.kind === "expr" && fn.body.expr.type.kind === "int" && isFullArrow(fn, [elem, elem])) {
-      const [a, b] = fn.params.map(p => `${ktIdent(p.name)}: ${emitType(p.type)}`);
-      return `{ ${a}, ${b} -> kilnIntToNumber(${emitArrowBodyInline(fn, ctx)}) }`;
+      const { header, prologue } = lambdaParams(fn, ctx);
+      return `{ ${header} ${prologue}kilnIntToNumber(${emitArrowBodyInline(fn, ctx)}) }`;
     }
     if (fn.kind === "arrowFn" && isFullArrow(fn, [elem, elem]) && returned.kind !== "int") return args[0];
     const passed = [{ code: "__a", type: elem }, { code: "__b", type: elem }];
@@ -1329,7 +1431,7 @@ export function emitKotlinModule(
     const holders = union.variants.filter(v => recordById.get(v.recordId)?.fields.some(f => f.name === e.property));
     if (holders.length === 0) return undefined;
     const value = `__variant${++tempCounter}`;
-    const branches = holders.map(v => `is ${ktIdent(v.recordName)} -> ${value}.${ktIdent(e.property)}`);
+    const branches = holders.map(v => `is ${typeName(v.recordId, v.recordName)} -> ${value}.${ktIdent(e.property)}`);
     if (holders.length < union.variants.length) branches.push(`else -> error(${escapeString(`no field ${e.property}`)})`);
     return `when (val ${value} = ${obj}) { ${branches.join("; ")} }`;
   }
@@ -1359,8 +1461,9 @@ export function emitKotlinModule(
         return "null";
       case "ident": {
         const renamed = e.symbolId !== undefined ? ctx.renames.get(e.symbolId) : undefined;
+        const printed = (e.symbolId !== undefined || knownUserNames.has(e.name)) ? uId(e.name) : ktIdent(e.name);
         // `function` в Kotlin — не значение: `(::f)` работает и как значение, и как вызываемое.
-        const base = renamed ?? (e.topFunction ? `(::${ktIdent(e.name)})` : ktIdent(e.name));
+        const base = renamed ?? (e.topFunction ? `(::${printed})` : printed);
         if (e.narrowedRecordId) {
           if (e.narrowedRecordId === "KilnSettledFulfilled") {
             const declType = e.symbolId !== undefined ? mod.symbols[e.symbolId]?.type : undefined;
@@ -1392,7 +1495,12 @@ export function emitKotlinModule(
             if (variant) return `(${base} as ${variant})`;
           }
           const rec = recordById.get(e.narrowedRecordId);
-          if (rec) return `(${base} as ${ktIdent(rec.name)})`;
+          if (rec) {
+            const args = union?.kind === "union" && union.typeArgs.length > 0
+              ? `<${union.typeArgs.map(a => emitType(a)).join(", ")}>`
+              : "";
+            return `(${base} as ${typeName(rec.id, rec.name)}${args})`;
+          }
         }
         // Делегированную переменную Kotlin не сужает сам; тип узла уже сужен проверкой TypeScript.
         if (e.symbolId !== undefined && refSymbols.has(e.symbolId) && mod.symbols[e.symbolId]?.type.kind === "nullable" &&
@@ -1771,6 +1879,12 @@ export function emitKotlinModule(
           const calleeStr = emitExpr(callee, { ...ctx, directAwait: false });
           // A declared function has Kotlin defaults; a function value takes every argument.
           const passed = declared || calleeType.kind !== "function" ? args : withAbsent(args, calleeType);
+          // An async function written at the place of its call: without a declared `suspend` type Kotlin
+          // takes the lambda for an ordinary one, which may not suspend.
+          if ((e.callee.kind === "arrowFn" || e.callee.kind === "conditional") && fnAsync(e.callee)) {
+            const temp = `__iife_${++tempCounter}`;
+            return `run { val ${temp}: ${emitType(suspendType(e.callee))} = ${calleeStr}; ${temp}(${passed.join(", ")}) }`;
+          }
           // `label@{ … }()` Kotlin разбирает как метку на вызове, а не на лямбде.
           const target = e.callee.kind === "arrowFn" ? `(${calleeStr})` : calleeStr;
           const types = e.explicitTypes ? `<${e.typeArgs.map(t => emitType(t)).join(", ")}>` : "";
@@ -1828,7 +1942,7 @@ export function emitKotlinModule(
         if ((e.receiverKind === "map" || e.receiverKind === "set") && e.property === "size") return `${obj}${dot}size${dot}toDouble()`;
         if (e.narrowedRecordName) {
           const typeArgs = e.type.kind === "record" && e.type.typeArgs.length ? `<${e.type.typeArgs.map(a => emitType(a)).join(", ")}>` : "";
-          return `(${obj}${dot}${ktIdent(e.property)} as ${ktIdent(e.narrowedRecordName)}${typeArgs})`;
+          return `(${obj}${dot}${ktIdent(e.property)} as ${typeName(e.type.kind === "record" ? e.type.id : "", e.narrowedRecordName)}${typeArgs})`;
         }
         // У пары и тройки нет size; получатель при этом всё равно вычисляется.
         const holder = e.object.type.kind === "nullable" ? e.object.type.inner : e.object.type;
@@ -1913,7 +2027,7 @@ export function emitKotlinModule(
             else if (f.optional) args.push(`${ktIdent(f.name)} = null`);
             else args.push(`${ktIdent(f.name)} = ${srcTmp}.${ktIdent(f.name)}`);
           }
-          return `run { val ${srcTmp} = ${src}; ${ktIdent(e.recordName)}(${args.join(", ")}) }`;
+          return `run { val ${srcTmp} = ${src}; ${typeName(e.recordId, e.recordName)}(${args.join(", ")}) }`;
         }
         const fieldMap = new Map(fields.map(f => {
           const rendered = emitExpr(f.value, { ...ctx, directAwait: false });
@@ -1929,10 +2043,10 @@ export function emitKotlinModule(
               const v = fieldMap.get(f.name);
               return v !== undefined ? `${ktIdent(f.name)} = ${v}` : `${ktIdent(f.name)} = null`;
             });
-          return `${ktIdent(rec.name)}(${args.join(", ")})`;
+          return `${typeName(rec.id, rec.name)}(${args.join(", ")})`;
         }
         const args = fields.map(f => `${ktIdent(f.name)} = ${emitExpr(f.value, { ...ctx, directAwait: false })}`);
-        return `${ktIdent(e.recordName)}(${args.join(", ")})`;
+        return `${typeName(e.recordId, e.recordName)}(${args.join(", ")})`;
       }
       case "arrayLiteral": {
         const elemType = e.type.kind === "array" ? emitType(e.type.element) : "Any?";
@@ -1976,20 +2090,25 @@ export function emitKotlinModule(
       }
       case "arrowFn": {
         const { header, prologue } = lambdaParams(e, ctx);
+        const isVoid = !ctx.expectAnyReturn && isVoidReturn(e.returnType);
         if (e.body.kind === "expr") {
-          return `{ ${header} ${prologue}${emitExpr(e.body.expr, { ...ctx, directAwait: false, suspending: e.effects.async })} }`;
+          if (isVoid) statementWrites.add(e.body.expr);
+          const exprCode = emitExpr(e.body.expr, { ...ctx, directAwait: false, suspending: e.effects.async });
+          return `{ ${header} ${prologue}${exprCode}${isVoid ? "; Unit" : ""} }`;
         }
         const label = `kilnFn_${++tempCounter}`;
         // KILN-15-R1: для лямбды с ожидаемым `Any?` (createEffect apply) запоминаем метку;
         // вложенным лямбдам флаг не достаётся — там голый `return` остаётся `return@…`.
         const bodyLines = emitBlockStmtsToString(e.body.statements, {
           ...ctx,
+          expectedReturnType: e.returnType,
           suspending: e.effects.async,
           returnLabel: label,
           applyLabel: ctx.expectAnyReturn ? label : undefined,
           expectAnyReturn: false,
         }, "    ");
-        return `${label}@{ ${header}${prologue && ` ${prologue}`}\n${bodyLines}\n}`;
+        const tail = isVoid ? (bodyLines ? "\n    Unit" : "    Unit") : "";
+        return `${label}@{ ${header}${prologue && ` ${prologue}`}\n${bodyLines}${tail}\n}`;
       }
       case "newMap":
         return emitCollection("Map", `${emitType(e.keyType)}, ${emitType(e.valueType)}`, e.entries, ctx);
@@ -2002,15 +2121,22 @@ export function emitKotlinModule(
     }
   }
 
+  function isVoidReturn(t: LogicType): boolean {
+    return t.kind === "void" || (t.kind === "promise" && t.value.kind === "void");
+  }
+
   function emitArrowBodyInline(fn: Extract<LogicExpr, { kind: "arrowFn" }>, outer: EmitCtx): string {
-    const ctx: EmitCtx = { ...outer, suspending: fn.effects.async };
+    const ctx: EmitCtx = { ...outer, expectedReturnType: fn.returnType, suspending: fn.effects.async };
+    const isVoid = isVoidReturn(fn.returnType);
     if (fn.body.kind === "expr") {
-      if (fn.returnType.kind === "void") statementWrites.add(fn.body.expr);
-      return emitExpr(fn.body.expr, ctx);
+      if (isVoid) statementWrites.add(fn.body.expr);
+      const code = emitExpr(fn.body.expr, ctx);
+      return isVoid ? `run { ${code}; Unit }` : code;
     }
     const label = `kilnFn_${++tempCounter}`;
     const bodyLines = emitBlockStmtsToString(fn.body.statements, { ...ctx, returnLabel: label }, "    ");
-    return `run ${label}@{\n${bodyLines}\n}`;
+    const tail = isVoid ? (bodyLines ? "\n    Unit" : "    Unit") : "";
+    return `run ${label}@{\n${bodyLines}${tail}\n}`;
   }
 
   function emitBlockStmtsToString(stmts: LogicStmt[], ctx: EmitCtx, indent: string): string {
@@ -2038,7 +2164,7 @@ export function emitKotlinModule(
       case "declare": {
         const ty = emitType(stmt.type);
         refSymbols.add(stmt.symbolId);
-        pushLine(`${indent}var ${ktIdent(stmt.name)}: ${ty} by ${stmt.once ? `remember<KilnLater<${ty}>> { KilnLater() }` : `KilnLater<${ty}>()`}`, stmt.span);
+        pushLine(`${indent}var ${uId(stmt.name)}: ${ty} by ${stmt.once ? `remember<KilnLater<${ty}>> { KilnLater() }` : `KilnLater<${ty}>()`}`, stmt.span);
         break;
       }
       case "varDecl": {
@@ -2050,8 +2176,8 @@ export function emitKotlinModule(
         }
         if (stmt.assign) {
           const assigned = coerce(stmt.init, stmt.type, emitExpr(stmt.init, { ...ctx, directAwait: false }), ctx);
-          pushLine(stmt.once ? `${indent}remember { ${ktIdent(stmt.name)} = kilnUi_untrack { ${assigned} }; Unit }`
-            : `${indent}${ktIdent(stmt.name)} = ${assigned}`, stmt.span);
+          pushLine(stmt.once ? `${indent}remember { ${uId(stmt.name)} = kilnUi_untrack { ${assigned} }; Unit }`
+            : `${indent}${uId(stmt.name)} = ${assigned}`, stmt.span);
           break;
         }
         const kw = stmt.mutable ? "var" : "val";
@@ -2060,8 +2186,8 @@ export function emitKotlinModule(
         // `let` установки: ссылка переживает перерисовку, и присваивания из обработчиков не теряются.
         if (stmt.once && stmt.symbolId >= 0) refSymbols.add(stmt.symbolId);
         pushLine(stmt.once
-          ? `${indent}${kw} ${ktIdent(stmt.name)}: ${ty} by remember<KilnRef<${ty}>> { KilnRef(kilnUi_untrack { ${init} }) }`
-          : `${indent}${kw} ${ktIdent(stmt.name)}: ${ty} = ${init}`, stmt.span);
+          ? `${indent}${kw} ${uId(stmt.name)}: ${ty} by remember<KilnRef<${ty}>> { KilnRef(kilnUi_untrack { ${init} }) }`
+          : `${indent}${kw} ${uId(stmt.name)}: ${ty} = ${init}`, stmt.span);
         break;
       }
       case "expr":
@@ -2074,13 +2200,19 @@ export function emitKotlinModule(
       case "return": {
         const retKw = ctx.returnLabel ? `return@${ctx.returnLabel}` : "return";
         if (stmt.value) {
-          const valStr = coerce(
-            stmt.value,
-            ctx.expectedReturnType,
-            emitExpr(stmt.value, { ...ctx, directAwait: false }),
-            ctx,
-          );
-          pushLine(`${indent}${retKw} ${valStr}`, stmt.span);
+          if (ctx.expectedReturnType && isVoidReturn(ctx.expectedReturnType) && !(ctx.returnLabel && ctx.returnLabel === ctx.applyLabel)) {
+            statementWrites.add(stmt.value);
+            pushLine(`${indent}${emitExpr(stmt.value, { ...ctx, directAwait: false })}`, stmt.span);
+            pushLine(`${indent}${retKw}`, stmt.span);
+          } else {
+            const valStr = coerce(
+              stmt.value,
+              ctx.expectedReturnType,
+              emitExpr(stmt.value, { ...ctx, directAwait: false }),
+              ctx,
+            );
+            pushLine(`${indent}${retKw} ${valStr}`, stmt.span);
+          }
         } else {
           // KILN-15-R1: голый `return;` в лямбде с ожидаемым `Any?` → `return@… null`
           // (только для самой лямбды apply; вложенные лямбды получают обычный `return@…`).
@@ -2128,7 +2260,7 @@ export function emitKotlinModule(
                 ? "KilnSettledFulfilled<*>"
                 : c.variantRecordName === "KilnJsonOk"
                   ? "KilnJsonOk<*>"
-                  : ktIdent(c.variantRecordName);
+                  : typeName(c.variantRecordId ?? "", c.variantRecordName);
             const genericInvoke = pat === "KilnInvokeResult_ok" || pat === "KilnInvokeResult_error";
             pendingPatterns.push(`is ${pat}${genericInvoke ? "<*>" : ""}`);
           } else {
@@ -2196,10 +2328,10 @@ export function emitKotlinModule(
         for (const d of declared.filter(item => capturedSymbols.has(item.symbolId))) {
           // Per-iteration closure binding matching JS `for (let i = ...)`
           const iterVar = `__iter_${ktSafeSuffix(d.name)}_${id}`;
-          pushLine(`${indent}    var ${iterVar}: ${emitType(d.type)} = ${ktIdent(d.name)}`);
+          pushLine(`${indent}    var ${iterVar}: ${emitType(d.type)} = ${uId(d.name)}`);
           renames.set(d.symbolId, iterVar);
           bodyCtx = { ...ctx, renames };
-          if (assigns(stmt.body, d.symbolId)) copyBack.push(`${ktIdent(d.name)} = ${iterVar}`);
+          if (assigns(stmt.body, d.symbolId)) copyBack.push(`${uId(d.name)} = ${iterVar}`);
         }
         const restore = copyBack.length > 0;
         if (restore) pushLine(`${indent}    try {`);
@@ -2217,15 +2349,26 @@ export function emitKotlinModule(
           if (stmt.binding.mutable) {
             const rawVar = `__raw_${ktSafeSuffix(stmt.binding.name)}_${++tempCounter}`;
             pushLine(`${indent}${lbl}for (${rawVar} in ${iter}) {`, stmt.span);
-            pushLine(`${indent}    var ${ktIdent(stmt.binding.name)}: ${emitType(stmt.binding.type)} = ${rawVar}`);
+            pushLine(`${indent}    var ${uId(stmt.binding.name)}: ${emitType(stmt.binding.type)} = ${rawVar}`);
           } else {
-            pushLine(`${indent}${lbl}for (${ktIdent(stmt.binding.name)} in ${iter}) {`, stmt.span);
+            pushLine(`${indent}${lbl}for (${uId(stmt.binding.name)} in ${iter}) {`, stmt.span);
           }
         } else {
-          pushLine(
-            `${indent}${lbl}for ((${ktIdent(stmt.binding.first.name)}, ${ktIdent(stmt.binding.second.name)}) in ${iter}) {`,
-            stmt.span,
-          );
+          const reassigned = collectReassigned(stmt.body);
+          const m1 = reassigned.has(stmt.binding.first.symbolId);
+          const m2 = reassigned.has(stmt.binding.second.symbolId);
+          if (m1 || m2) {
+            const raw1 = m1 ? `__raw_${ktSafeSuffix(stmt.binding.first.name)}_${++tempCounter}` : uId(stmt.binding.first.name);
+            const raw2 = m2 ? `__raw_${ktSafeSuffix(stmt.binding.second.name)}_${++tempCounter}` : uId(stmt.binding.second.name);
+            pushLine(`${indent}${lbl}for ((${raw1}, ${raw2}) in ${iter}) {`, stmt.span);
+            if (m1) pushLine(`${indent}    var ${uId(stmt.binding.first.name)}: ${emitType(stmt.binding.first.type)} = ${raw1}`);
+            if (m2) pushLine(`${indent}    var ${uId(stmt.binding.second.name)}: ${emitType(stmt.binding.second.type)} = ${raw2}`);
+          } else {
+            pushLine(
+              `${indent}${lbl}for ((${uId(stmt.binding.first.name)}, ${uId(stmt.binding.second.name)}) in ${iter}) {`,
+              stmt.span,
+            );
+          }
         }
         // A mutable binding is a `var` of the body, which may declare the same name again.
         const redeclared = stmt.binding.kind === "ident" && stmt.binding.mutable && declares(stmt.body, stmt.binding.name);
@@ -2243,8 +2386,11 @@ export function emitKotlinModule(
           pushLine(`${indent}} catch (${catchVar}: Throwable) {`, stmt.catchClause.span);
           pushLine(`${indent}    if (${catchVar} is CancellationException) throw ${catchVar}`);
           if (stmt.catchClause.paramName) {
+            const catchReassigned = stmt.catchClause.paramSymbolId !== undefined &&
+              collectReassigned(stmt.catchClause.body).has(stmt.catchClause.paramSymbolId);
+            const catchKw = catchReassigned ? "var" : "val";
             pushLine(
-              `${indent}    val ${ktIdent(stmt.catchClause.paramName)}: Any? = if (${catchVar} is KilnThrownException) ${catchVar}.value else kilnWrapHostError(${catchVar})`,
+              `${indent}    ${catchKw} ${uId(stmt.catchClause.paramName)}: Any? = if (${catchVar} is KilnThrownException) ${catchVar}.value else kilnWrapHostError(${catchVar})`,
             );
           }
           for (const s of stmt.catchClause.body) emitStmt(s, ctx, indent + "    ");
@@ -2319,7 +2465,7 @@ export function emitKotlinModule(
   pushLine("import kotlinx.coroutines.CancellationException");
   pushLine("import kotlinx.coroutines.async");
   pushLine("import kotlinx.coroutines.coroutineScope");
-  for (const entry of options.fragments?.imports ?? []) pushLine(`import ${entry}`);
+  for (const entry of new Set(options.fragments?.imports ?? [])) pushLine(`import ${entry}`);
   // KILN-32: свои хуки и значения уровня модуля пользуются рантаймом интерфейса.
   if (!options.fragments) {
     const uses = JSON.stringify(mod, (key, value) => key === "symbols" || key === "scopes" ? undefined : value as unknown);
@@ -2336,10 +2482,10 @@ export function emitKotlinModule(
     if (imp.kind === "local" && imp.resolvedFile) {
       const pkg = importPackage(imp.resolvedFile);
       pushLine(`import ${pkg}.*`);
+      // Types are named with their package where they are used, and are not imported.
       for (const n of imp.names) {
-        if (n.imported !== n.local) {
-          pushLine(`import ${pkg}.${ktIdent(n.imported)} as ${ktIdent(n.local)}`);
-        }
+        const isType = n.isTypeOnly || (mod.foreign?.types ?? []).some(t => t.name === n.imported);
+        if (n.imported !== n.local && !isType) pushLine(`import ${pkg}.${ktIdent(n.imported)} as ${ktIdent(n.local)}`);
       }
     }
   }
@@ -2368,7 +2514,7 @@ export function emitKotlinModule(
     // Контекст читают и проверяют компоненты других файлов через свои хуки.
     const context = v.init.kind === "call" && v.init.callee.kind === "ident" && v.init.callee.name === "kilnUi_createContext";
     const visibility = !context && !v.exported && (mod.file.endsWith(".tsx") || v.name.startsWith("__kiln_")) ? "private " : "";
-    pushLine(`${visibility}${kw} ${ktIdent(v.name)}: ${ty} = ${init}`, v.span);
+    pushLine(`${visibility}${kw} ${uId(v.name)}: ${ty} = ${init}`, v.span);
   }
   if (mod.vars.length) pushLine("");
 
@@ -2384,9 +2530,12 @@ export function emitKotlinModule(
     for (const n of exp.names) {
       if (n.targetKind === "type") {
         const tps = n.typeParams?.length ? emitTypeParams(n.typeParams) : "";
-        const tpNames = n.typeParams?.length ? `<${n.typeParams.map(tp => tp.name).join(", ")}>` : "";
+        const tpNames = n.typeParams?.length ? `<${n.typeParams.map(tp => ktTypeParam(tp.name)).join(", ")}>` : "";
         if (targetPkg || n.exported !== n.local) {
-          pushLine(`typealias ${ktIdent(n.exported)}${tps} = ${targetPkg}${ktIdent(n.local)}${tpNames}`, exp.span);
+          // `import { A as B } …; export { B as C }`: the alias names the type where it is declared.
+          const imported = targetPkg ? undefined : mod.imports.flatMap(imp => imp.kind === "local" && imp.resolvedFile
+            ? imp.names.filter(name => name.local === n.local).map(name => `${packageOf(imp.resolvedFile!)}.${ktProgramType(name.imported)}`) : [])[0];
+          pushLine(`typealias ${ktProgramType(n.exported)}${tps} = ${imported ?? `${targetPkg}${ktProgramType(n.local)}`}${tpNames}`, exp.span);
         }
       } else if (n.targetKind === "function" && n.fnSignature) {
         if (!targetPkg && n.exported === n.local) continue;
@@ -2416,7 +2565,7 @@ export function emitKotlinModule(
     const firstVariant = u.variants[0] ? recordById.get(u.variants[0].recordId) : undefined;
     const discField = firstVariant?.fields.find(f => f.name === u.discriminant);
     const discType = discField ? emitType(discField.type) : "String";
-    pushLine(`sealed interface ${ktIdent(u.name)}${tps} {`, u.span);
+    pushLine(`sealed interface ${ktProgramType(u.name)}${tps} {`, u.span);
     pushLine(`    val ${ktIdent(u.discriminant)}: ${discType}`);
     pushLine("}");
   }
@@ -2426,17 +2575,17 @@ export function emitKotlinModule(
     const effectiveTps = r.typeParams.length > 0 ? r.typeParams : (parentUnion?.typeParams ?? []);
     const tps = emitTypeParams(effectiveTps);
     const parentTpArgs = parentUnion?.typeParams.length
-      ? `<${parentUnion.typeParams.map(tp => tp.name).join(", ")}>`
+      ? `<${parentUnion.typeParams.map(tp => ktTypeParam(tp.name)).join(", ")}>`
       : "";
-    const superClause = r.unionId ? ` : ${ktIdent(r.unionId)}${parentTpArgs}` : "";
+    const superClause = r.unionId ? ` : ${typeName(r.unionId, parentUnion?.name ?? r.unionId)}${parentTpArgs}` : "";
     if (r.fields.length === 0) {
-      pushLine(`class ${ktIdent(r.name)}${tps}${superClause} {`, r.span);
-      pushLine(`    override fun equals(other: Any?): Boolean = other is ${ktIdent(r.name)}`);
+      pushLine(`class ${ktProgramType(r.name)}${tps}${superClause} {`, r.span);
+      pushLine(`    override fun equals(other: Any?): Boolean = other is ${ktProgramType(r.name)}`);
       pushLine("    override fun hashCode(): Int = 0");
       pushLine("}");
       return;
     }
-    pushLine(`data class ${ktIdent(r.name)}${tps}(`, r.span);
+    pushLine(`data class ${ktProgramType(r.name)}${tps}(`, r.span);
     for (let i = 0; i < r.fields.length; i++) {
       const f = r.fields[i];
       const isDisc = r.discriminantField === f.name;
@@ -2462,13 +2611,15 @@ export function emitKotlinModule(
     const suspendKw = fn.effects.async ? "suspend " : "";
     const tps = emitTypeParams(fn.typeParams);
     const tpSpace = tps ? `${tps} ` : "";
+    const reassigned = collectReassigned(fn.body);
     const paramPrologue: string[] = [];
     const params = fn.params
       .map(p => {
         if (p.rest) {
           const elemTy = p.type.kind === "array" ? emitType(p.type.element) : "Any?";
           const rawName = `__rest_${ktSafeSuffix(p.name)}`;
-          paramPrologue.push(`val ${ktIdent(p.name)}: MutableList<${elemTy}> = ${rawName}.toMutableList()`);
+          const kw = reassigned.has(p.symbolId) ? "var" : "val";
+          paramPrologue.push(`${kw} ${uId(p.name)}: MutableList<${elemTy}> = ${rawName}.toMutableList()`);
           return `vararg ${rawName}: ${elemTy}`;
         }
         if (p.defaultValue) {
@@ -2476,12 +2627,17 @@ export function emitKotlinModule(
           const nullTy = ty.endsWith("?") ? ty : `${ty}?`;
           const rawName = `__p_${ktSafeSuffix(p.name)}`;
           const defExpr = emitExpr(p.defaultValue, { renames: local?.outer.renames ?? new Map(), inCoroutineScope: false });
-          paramPrologue.push(`var ${ktIdent(p.name)}: ${ty} = ${rawName} ?: (${defExpr})`);
+          paramPrologue.push(`var ${uId(p.name)}: ${ty} = ${rawName} ?: (${defExpr})`);
           return `${rawName}: ${nullTy} = null`;
         }
         const ty = emitType(p.type);
         const def = p.optional ? " = null" : "";
-        return `${ktIdent(p.name)}: ${ty}${def}`;
+        if (reassigned.has(p.symbolId)) {
+          const rawName = `__p_${ktSafeSuffix(p.name)}`;
+          paramPrologue.push(`var ${uId(p.name)}: ${ty} = ${rawName}`);
+          return `${rawName}: ${ty}${def}`;
+        }
+        return `${uId(p.name)}: ${ty}${def}`;
       })
       .join(", ");
     const retType = emitType(fn.returnType, true);
@@ -2489,7 +2645,7 @@ export function emitKotlinModule(
     const visibility = !local && mod.file.endsWith(".tsx") && !fn.exported ? "private " : "";
     // Хук без результата был бы пропускаемым composable со своей областью пересборки, а не частью компонента.
     if (fn.composable) pushLine(fn.returnType.kind === "void" ? "@Composable\n@NonRestartableComposable" : "@Composable");
-    pushLine(`${indent}${visibility}${suspendKw}fun ${tpSpace}${ktIdent(fn.name)}(${params}): ${retType} {`, fn.span);
+    pushLine(`${indent}${visibility}${suspendKw}fun ${tpSpace}${uId(fn.name)}(${params}): ${retType} {`, fn.span);
     for (const line of paramPrologue) pushLine(`${indent}    ${line}`);
     if (fn.timers) pushLine("    val __kiln_timers = rememberKilnTimers()");
     if (!local) ownTimers = Boolean(fn.timers);
@@ -2510,11 +2666,9 @@ export function emitKotlinModule(
     statement: (stmt, indent) => emitStmt(stmt, fragmentContext, indent),
   });
 
-  /** Типы, выведенные из чужих функций, файл не импортирует, а Kotlin должен знать их пакет. */
-  function importForeignTypes(code: string): string {
-    const needed = (mod.foreign?.types ?? []).filter(t => new RegExp(`\\b${t.name}\\b`).test(code))
-      .map(t => `import ${t.file.endsWith(".tsx") ? importPackage(t.file) : kotlinPackageForModule(t.file, options.basePackage)}.${ktIdent(t.name)}`).sort();
-    for (const name of new Set(code.match(shapeNames) ?? [])) needed.push(`import ${SHAPES_PACKAGE}.${name}`);
+  /** Чужие типы и классы форм записей: файл импортирует те, что называет, каждый один раз. */
+  function importUsed(code: string): string {
+    const needed = [...[...typeImports].sort(), ...[...new Set(code.match(shapeNames) ?? [])].sort().map(name => `import ${SHAPES_PACKAGE}.${name}`)];
     const output = code.split("\n");
     const added = [...new Set(needed)].filter(line => !output.includes(line));
     if (!added.length) return code;
@@ -2528,7 +2682,7 @@ export function emitKotlinModule(
     return output.join("\n");
   }
 
-  const code = importForeignTypes(finishCode());
+  const code = importUsed(finishCode());
   return {
     fileName,
     packageName,

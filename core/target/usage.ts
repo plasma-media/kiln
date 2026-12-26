@@ -251,6 +251,6 @@ export function checkTarget(target: KilnTarget, source: TargetInput, platform: s
     if (typeof status !== "string") issue(property, site, status.unsupported);
   }
   out.push(...strictChecks(input));
-  out.push(...target.check(input));
+  out.push(...target.check(input, out.some(diagnostic => diagnostic.level === "error")));
   return out;
 }

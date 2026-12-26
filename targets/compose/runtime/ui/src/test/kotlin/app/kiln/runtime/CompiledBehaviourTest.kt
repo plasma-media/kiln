@@ -194,7 +194,7 @@ class CompiledBehaviourTest {
         var compositions = 0
         compose.setContent {
             KilnScreenHost {
-                kiln.generated.behaviour.m_screens.m_Tint_2e_tsx.Ui_Tint(on = { compositions++; on }, label = { "Tinted" })
+                kiln.generated.behaviour.m_screens.m_Tint_2e_tsx.Ui_Tint(u_on = { compositions++; on }, u_label = { "Tinted" })
             }
         }
         fun color(): Color {

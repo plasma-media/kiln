@@ -19,15 +19,15 @@ Screens are `.tsx` files. Elements are lowercase HTML tags and are not imported.
 <!-- gen:attributes -->
 | tags | attribute | type |
 | --- | --- | --- |
-| every tag | `id` | `string` |
+| every tag | `id` | `string \| null` |
 | every tag | `class` | `Class` |
 | every tag | `style` | `InlineStyle` |
-| every tag | `aria-label` | `string` |
+| every tag | `aria-label` | `string \| null` |
 | every tag | `data-theme` | `string \| null` |
 | every tag | `ref` | `(element: ElementRef) => void` |
 | every tag | `children` | `Children` |
 | `<img>` | `src` * | `string` |
-| `<img>` | `alt` | `string` |
+| `<img>` | `alt` | `string \| null` |
 | `<img>` | `onLoad` | `() => void` |
 | `<img>` | `onError` | `() => void` |
 | `<svg>` | `viewBox` * | `string` |
@@ -44,13 +44,13 @@ Screens are `.tsx` files. Elements are lowercase HTML tags and are not imported.
 | `<svg>` | `opacity` | `string \| number` |
 | `<svg>` | `fill-opacity` | `string \| number` |
 | `<svg>` | `stroke-opacity` | `string \| number` |
-| `<button>` | `disabled` | `boolean` |
+| `<button>` | `disabled` | `boolean \| null` |
 | `<button>` | `onClick` | `(() => void) \| ((signal: AbortSignal) => Promise<void>)` |
 | `<button>` | `onFocus` | `() => void` |
 | `<button>` | `onBlur` | `() => void` |
 | `<input>` | `value` * | `string` |
-| `<input>` | `placeholder` | `string` |
-| `<input>` | `disabled` | `boolean` |
+| `<input>` | `placeholder` | `string \| null` |
+| `<input>` | `disabled` | `boolean \| null` |
 | `<input>` | `onInput` | `(value: string) => void` |
 | `<input>` | `onSubmit` | `(value: string) => void` |
 | `<input>` | `onFocus` | `() => void` |

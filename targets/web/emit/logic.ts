@@ -828,11 +828,11 @@ export function emitJsModule(
         break;
       }
       case "forOf": {
-        const kw = stmt.binding.kind === "ident" && stmt.binding.mutable ? "let" : "const";
+        const kw = stmt.binding.mutable ? "let" : "const";
         const bindStr =
           stmt.binding.kind === "ident"
             ? `${kw} ${stmt.binding.name}`
-            : `const [${stmt.binding.first.name}, ${stmt.binding.second.name}]`;
+            : `${kw} [${stmt.binding.first.name}, ${stmt.binding.second.name}]`;
         const lbl = stmt.label ? `${stmt.label}: ` : "";
         pushLine(`${indent}${lbl}for (${bindStr} of ${emitExpr(stmt.iterable)}) {`, stmt.span);
         emitStmtBody(stmt.body, indent + "  ");
