@@ -34,6 +34,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -48,7 +49,12 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w960dp-h540dp-television-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CompiledKiln52Test {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    /** Runs what the closed composition left on the main looper: a frame still pending there stalls later tests. */
+    @get:Rule(order = 0) val drain = object : ExternalResource() {
+        override fun after() { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1)) }
+    }
+
+    @get:Rule(order = 1) val compose = createAndroidComposeRule<ComponentActivity>()
 
     private var screen by mutableStateOf<Pair<String, @Composable () -> Unit>>("" to {})
 
