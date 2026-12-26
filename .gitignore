@@ -33,3 +33,5 @@ fixtures/web-app/.remote-generated/
 fixtures/web-app/.kiln34-generated/
 conformance/.themes-generated/
 fixtures/web-app/.themes-generated/
+conformance/.roots-generated/
+fixtures/web-app/.roots-generated/

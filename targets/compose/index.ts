@@ -5,7 +5,7 @@ import { parseColor } from "./emit/styles/styles.ts";
 import { THEME_SET, withComposeThemes } from "./emit/styles/theme-colors.ts";
 import cssSupportCatalog from "./css-support.json" with { type: "json" };
 import { countNodes, outputName, safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
-import { emitComposeUi, uiPackage } from "./emit/ui.ts";
+import { emitComposeUi, placementCount, uiPackage, type RootPlacements } from "./emit/ui.ts";
 import { emitKotlinModule, emitShapes, kotlinPackageForModule, SHAPES_PACKAGE } from "./emit/logic.ts";
 import { checkCompose } from "./check.ts";
 import { emitComposeRoutes } from "./emit/routes.ts";
@@ -72,11 +72,16 @@ export const compose: KilnTarget = {
         .map(m => m.file),
     );
     const emittedLogicModules = (input.logic?.modules ?? []).filter(m => !emptyLogicFiles.has(m.file));
-    for (const view of views) {
-      // Модуль без компонентов с хуками печатается ниже как модуль логики.
-      if (view.logic.reactive) continue;
-      emitComposeUi(view, views, input.css,
-        emittedLogicModules, textOutputs, input.contractsPackage, themePackage);
+    // KILN-47: a call may ask for one more function of a module already printed, so until none does.
+    const placements: RootPlacements = new Map();
+    for (let count = -1; count !== placementCount(placements);) {
+      count = placementCount(placements);
+      for (const view of views) {
+        // Модуль без компонентов с хуками печатается ниже как модуль логики.
+        if (view.logic.reactive) continue;
+        emitComposeUi(view, views, input.css,
+          emittedLogicModules, textOutputs, input.contractsPackage, themePackage, placements);
+      }
     }
     screenStubs(input, textOutputs);
     for (const source of emittedLogicModules) {

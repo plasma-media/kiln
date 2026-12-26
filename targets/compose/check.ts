@@ -5,7 +5,7 @@ import { checkScrollSnap } from "./emit/snap-check.ts";
 import { parseColor } from "./emit/styles/styles.ts";
 import { withComposeThemes } from "./emit/styles/theme-colors.ts";
 import { maxVariantAxes, StyleAxisLimitError, withMaxLines } from "./emit/styles/variants.ts";
-import { emitComposeUi, moduleStyles, rulesOf, whereOf } from "./emit/ui.ts";
+import { ComponentRootError, emitComposeUi, hasTransparentComponents, mixedRootCalls, moduleStyles, placementCount, rulesOf, whereOf, type RootPlacements } from "./emit/ui.ts";
 import { declareForward } from "@plasma-media/kiln-core/logic";
 
 /**
@@ -18,6 +18,20 @@ export function checkCompose(input: TargetInput, refused = false): Diagnostic[] 
   if (!checks) return diagnostics;
 
   const cssWithLines = withMaxLines(input.css)!;
+  // A table over the limit is reported below, with its position.
+  let mixed: ReturnType<typeof mixedRootCalls> = [];
+  let transparent = false;
+  try {
+    transparent = hasTransparentComponents(input.views, cssWithLines);
+    mixed = mixedRootCalls(input.views, cssWithLines);
+  } catch (err) {
+    if (!(err instanceof StyleAxisLimitError)) throw err;
+  }
+  for (const { module, node } of mixed) {
+    diagnostics.push(cssDiagnostic("KCSS0027", { reason: `<${node.name}> has roots both in flow and ` +
+      "`position: absolute`, which Android lays out in different layers: put them in one element" },
+    module.file, module.source, node.span));
+  }
 
   // KCSS0033: >12 спорящих или связанных в одной проекции условий стиля на одном элементе.
   const k28Before = diagnostics.length;
@@ -27,6 +41,8 @@ export function checkCompose(input: TargetInput, refused = false): Diagnostic[] 
     const styles = moduleStyles(view, cssWithLines);
     const roots = (node: UiNode): number[] => node.kind === "fragment" ? node.children.flatMap(roots)
       : node.kind === "conditional" ? [...roots(node.yes), ...roots(node.no)]
+      : node.kind === "callback" ? roots(node.body)
+      : node.kind === "tag" && node.category === "flow" ? node.children.flatMap(roots)
       : node.kind === "tag" && node.category === "primitive" ? [rulesOf(styles, node).axes.length] : [];
     return view.components.flatMap(comp => roots(comp.body));
   }));
@@ -79,28 +95,45 @@ export function checkCompose(input: TargetInput, refused = false): Diagnostic[] 
       viewsToDryRun.push({ view, spansByWhere });
     }
   }
-  // The trial emit only looks for tables over the limit. A project which something else refuses is not emitted.
-  if (viewsToDryRun.length && !refused && !diagnostics.some(diagnostic => diagnostic.level === "error")) {
+  // The trial emit only looks for tables over the limit, in styles or in the calls of components without a root
+  // element of their own. A project which something else refuses is not emitted.
+  if ((viewsToDryRun.length || transparent) && !refused && !diagnostics.some(diagnostic => diagnostic.level === "error")) {
     const views = input.views.map(v => declareForward(v, v.logic));
-    const viewByFile = new Map(views.map(v => [v.file, v]));
     const logicModules = input.logic?.modules ?? [];
     withComposeThemes(input, color => parseColor(color)?.alpha ?? 1, ({ themePackage }) => {
-      for (const { view, spansByWhere } of viewsToDryRun) {
-        try {
-          emitComposeUi(viewByFile.get(view.file)!, views, input.css, logicModules, new Map(), input.contractsPackage, themePackage);
-        } catch (err) {
-          if (err instanceof StyleAxisLimitError) {
-            const span = spansByWhere.get(err.where) ?? view.components[0]?.span ?? { file: view.file, start: 0, end: 0 };
+      // KILN-47: a transparent component is emitted under the conditions of its parents too, in its own module:
+      // so every module, until no call asks for one more function.
+      const placements: RootPlacements = new Map();
+      const reported = new Set<string>();
+      for (let count = -1; count !== placementCount(placements);) {
+        count = placementCount(placements);
+        for (const view of views) {
+          if (view.logic.reactive) continue;
+          try {
+            emitComposeUi(view, views, input.css, logicModules, new Map(), input.contractsPackage, themePackage, placements);
+          } catch (err) {
+            if (err instanceof ComponentRootError) {
+              const at = `${err.span.file}:${err.span.start}`;
+              const owner = views.find(item => item.file === err.span.file) ?? view;
+              if (!reported.has(at)) diagnostics.push(cssDiagnostic(err.code, err.args, owner.file, owner.source, err.span));
+              reported.add(at);
+              continue;
+            }
+            // Anything else is for the build itself to meet: a trial emit reports and throws nothing of its own.
+            if (!(err instanceof StyleAxisLimitError) || reported.has(err.where)) continue;
+            reported.add(err.where);
+            const at = viewsToDryRun.find(item => item.spansByWhere.has(err.where));
+            const { view: owner } = at ?? { view };
+            const span = at?.spansByWhere.get(err.where) ?? owner.components[0]?.span ?? { file: owner.file, start: 0, end: 0 };
             const props = err.properties.length ? err.properties.join(", ") : "style";
             diagnostics.push(cssDiagnostic(
               "KCSS0033",
               { count: String(err.count), limit: String(maxVariantAxes), properties: props },
-              view.file,
-              view.source,
+              owner.file,
+              owner.source,
               span,
             ));
           }
-          // Anything else is for the build itself to meet: a trial emit reports and throws nothing of its own.
         }
       }
     });
