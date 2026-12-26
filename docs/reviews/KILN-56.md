@@ -23,8 +23,8 @@
 | Диагностики и проп компонента | `cli/test/ui.test.ts`, `KILN-56` | зелёный |
 | Снимок против `base56.json` | `.orchestration/snapshot.mjs` | 471 запись, 0 отличий |
 | Мутации | 12 поломок по одной строке | 11 пойманы; 12-я показала лишнее условие в `context-menu.ts`, оно убрано |
-| Полный прогон | `.orchestration/checks.sh` | FULLRUN |
-| privacy | `tools/check-privacy.py` | FULLPRIV |
+| Полный прогон | `.orchestration/checks.sh` | 21/21, после слияния `main` с KILN-55 |
+| privacy | `tools/check-privacy.py` | 0 находок |
 
 Эмулятор tv34 (порт 5590, временное приложение в `local/`, не в git): `input keyevent --longpress DPAD_CENTER` — меню один раз, кнопка в `<dialog>` не нажата; Back возвращает фокус на карточку; `KEYCODE_MENU` открывает меню; `input swipe x y x y 800` — меню один раз, отпускание не нажимает; тап нажимает; свайп в сторону ничего не делает; кнопка без меню при `--longpress` ведёт себя как обычное нажатие; `FATAL EXCEPTION` нет. Телефонного AVD нет: касание проверено на TV-образе. Физические устройства, iOS Safari, Tizen и webOS не проверялись; iOS имитирован событиями без `contextmenu`.
 
