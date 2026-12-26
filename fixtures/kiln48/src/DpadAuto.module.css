@@ -1,0 +1,7 @@
+.screen { display: flex; flex-direction: column; width: 100%; height: 100%; background-color: #000000; }
+.list { display: flex; column-gap: 10px; width: 500px; height: 100px; margin-left: 40px; padding: 0 30px; scroll-padding: 0 20px; background-color: #333333; }
+.item { display: flex; flex-shrink: 0; }
+.button { display: flex; width: 100px; height: 80px; border: none; background-color: #00ff00; }
+.button:focus { background-color: #ffffff; }
+.wide { display: flex; justify-content: center; width: 190px; flex-shrink: 0; }
+.thin { display: flex; justify-content: center; width: 120px; flex-shrink: 0; }

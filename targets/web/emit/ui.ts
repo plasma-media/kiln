@@ -573,11 +573,22 @@ export function VirtualList(props) {
         },
       });
     }
+    const readGap = () => {
+      const style = getComputedStyle(el);
+      const gap = horizontal ? style.columnGap : style.rowGap;
+      const value = parseFloat(gap) || 0;
+      if (!gap.endsWith("%")) return value;
+      const padding = horizontal
+        ? parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)
+        : parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+      return value / 100 * ((horizontal ? el.clientWidth : el.clientHeight) - padding);
+    };
     const updateViewport = () => {
       const size = horizontal ? el.clientWidth : el.clientHeight;
       if (size > 0) {
         const font = getComputedStyle(el).fontSize || "16px";
         keepingPlace(() => {
+          engine.setGap(readGap());
           engine.setViewport(size, \`\${el.clientWidth}x\${el.clientHeight}@\${font}\`);
           const anchor = untrack(() => props.anchorKey);
           if (anchor !== undefined) engine.scrollToKey(String(anchor));
