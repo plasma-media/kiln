@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { analyze } from "../../core/parse/index.ts";
 import { compileCss } from "../../core/style/index.ts";
-import { checkTarget, type TargetInput } from "../../core/target/index.ts";
+import { checkTarget, targetInput, type KilnTarget, type TargetInput } from "../../core/target/index.ts";
 import { compose } from "../../targets/compose/index.ts";
 import { dom } from "../../targets/web/index.ts";
 
@@ -203,4 +203,136 @@ test("an SVG attribute takes no token, and the error says what does", context =>
   const found = result.diagnostics.find(item => item.code === "K127")!;
   assert.match(found.message, /fill="currentColor"/);
   assert.equal(found.line, 2);
+});
+
+// KILN-44: the folding of `usePlatform()` rebuilds the values of the tree; the themes must survive it.
+const themedCss = root + `
+[data-theme="light"] { --bg: #ffffff } [data-theme="dark"] { --bg: #000000 } [data-theme="neon"] { --bg: #00ff00 }
+.p { display: flex; flex-direction: column; background-color: var(--bg); }`;
+
+/** The theme blocks of the web output and the set of Compose, with the screens which name `KilnThemed`. */
+function themeOutput(input: TargetInput, target: KilnTarget, platform: string, mode?: boolean) {
+  const own = mode === undefined ? { ...target, tvMode: {} } : { ...target, tvMode: { [platform]: mode } };
+  const out = files(target.emit(targetInput(own, input, platform)));
+  if (target.id === "dom") return { blocks: out["styles.css"].match(/\[data-theme="\w+"\] \{[^}]*\}/g) ?? [], themed: [] };
+  const set = Object.entries(out).find(([path]) => path.endsWith("KilnThemes.kt"))?.[1];
+  const themed = Object.values(out).flatMap(text => text.match(/KilnThemed\(.*/g) ?? []);
+  return { blocks: [...set?.matchAll(/"(light|dark|neon)"/g) ?? []].map(match => match[1]), themed };
+}
+
+const themeNamesOf = (blocks: string[]) => blocks.map(block => /light|dark|neon/.exec(block)![0]).sort();
+
+const theme = '  const [theme] = createSignal<"light" | "neon">("light");';
+/** `body` is the markup inside `<main>`; `call` reads a constant of the build. */
+const page = (call: string, attribute: string, body = "<span>{1}</span>", extra = "") => ({
+  "Page.module.css": themedCss,
+  "Page.tsx": `import { createContext, createSignal, Show, Switch, Match, usePlatform, useTvMode, type Children } from "@plasma-media/kiln";
+import styles from "./Page.module.css";
+${extra}
+export function Page(props: { skin: "light" | "neon" }) {
+  ${call}
+${theme}
+  return <main class={styles.p} ${attribute}>${body}</main>;
+}
+`,
+});
+
+const calls = {
+  usePlatform: ['const here = usePlatform() === "tizen";', "<Show when={here}><span>{2}</span></Show>"],
+  useTvMode: ["const tv = useTvMode();", "<Show when={tv()}><span>{2}</span></Show>"],
+} as const;
+
+function analyzed(context: TestContext, sources: Record<string, string>) {
+  const { input, result } = setup(context, sources);
+  assert.deepEqual(result.diagnostics.filter(item => item.level === "error"), []);
+  return input;
+}
+
+test("themes stay in a file which calls usePlatform() or useTvMode()", context => {
+  for (const [attribute, expected] of [
+    ["data-theme={theme()}", ["light", "neon"]], ["data-theme={props.skin}", ["light", "neon"]],
+    ['data-theme="dark"', ["dark"]],
+  ] as const) {
+    const plain = analyzed(context, page("", attribute));
+    for (const [hook, [call, body]] of Object.entries(calls)) {
+      const folded = analyzed(context, page(call, attribute, `<span>{1}</span>${body}`));
+      for (const [target, platform] of [[dom, "web"], [compose, "android"]] as const) {
+        for (const mode of hook === "useTvMode" ? [undefined, true, false] : [undefined]) {
+          const label = `${attribute} ${hook} ${platform} ${mode}`;
+          const output = themeOutput(folded, target, platform, mode);
+          assert.deepEqual(output, themeOutput(plain, target, platform), label);
+          assert.deepEqual(target === dom ? themeNamesOf(output.blocks) : [...output.blocks].sort(), expected, label);
+          assert.equal(output.themed.length, target === dom ? 0 : 1, label);
+        }
+      }
+    }
+  }
+});
+
+test("themes inside Show, in the children of a component and in another file", context => {
+  const inner = "<div data-theme={theme()}><span>{3}</span></div>";
+  const box = "function Box(props: { children?: Children }) { return <div>{props.children}</div>; }";
+  for (const sources of [
+    page("", "", `<Show when={usePlatform() !== "tizen"}>${inner}</Show>`),
+    page("", "", `<Show when={theme() === "neon"} fallback={${inner}}><span>{usePlatform()}</span></Show>`),
+    page("", "", `<Box><span>{usePlatform()}</span>${inner}</Box>`, box),
+    {
+      ...page("", "", "<span>{usePlatform()}</span><Other />", 'import { Other } from "./Other";'),
+      "Other.tsx": `import { createSignal } from "@plasma-media/kiln";
+export function Other() {
+${theme}
+  return ${inner};
+}
+`,
+    },
+  ]) {
+    const input = analyzed(context, sources);
+    assert.deepEqual(themeNamesOf(themeOutput(input, dom, "web").blocks), ["light", "neon"], sources["Page.tsx"]);
+    const output = themeOutput(input, compose, "android");
+    assert.deepEqual([...output.blocks].sort(), ["light", "neon"], sources["Page.tsx"]);
+    assert.equal(output.themed.length, 1, sources["Page.tsx"]);
+  }
+});
+
+test("only the themes of the live branch reach the output", context => {
+  const div = (name: string) => `<div data-theme="${name}"><span>{4}</span></div>`;
+  const on = 'const [on] = createSignal(false);';
+  const android = 'usePlatform() === "android"';
+  for (const [sources, ofAndroid, ofWeb] of [
+    [page("", `data-theme={${android} ? "light" : "dark"}`), ["light"], ["dark"]],
+    [page(`const skin = ${android} ? "light" : "dark";`, "data-theme={skin}"), ["light"], ["dark"]],
+    [page(on, `data-theme={on() ? (${android} ? "light" : "dark") : undefined}`), ["light"], ["dark"]],
+    [page(on, `data-theme={on() ? (${android} ? "light" : "dark") : "neon"}`), ["light", "neon"], ["dark", "neon"]],
+    [page("", `data-theme={${android} ? theme() : "dark"}`), ["light", "neon"], ["dark"]],
+    [page("", "", `{${android} ? ${div("light")} : ${div("dark")}}`), ["light"], ["dark"]],
+    [page("", "", `<Show when={${android}} fallback={${div("dark")}}>${div("light")}</Show>`), ["light"], ["dark"]],
+    [page("", "", `<Switch fallback={${div("dark")}}><Match when={${android}}>${div("light")}</Match></Switch>`), ["light"], ["dark"]],
+  ] as const) {
+    const input = analyzed(context, sources);
+    assert.deepEqual([...themeOutput(input, compose, "android").blocks].sort(), ofAndroid, sources["Page.tsx"]);
+    assert.deepEqual(themeNamesOf(themeOutput(input, dom, "web").blocks), ofWeb, sources["Page.tsx"]);
+  }
+});
+
+test("a removed condition keeps the context provider around it", context => {
+  const extra = 'const Name = createContext("none");';
+  for (const body of [
+    `<Show when={usePlatform() === "android"}><span>{2}</span></Show>`,
+    `<Show when={usePlatform() === "web"} fallback={<span>{2}</span>}><span>{3}</span></Show>`,
+    `{usePlatform() === "android" ? <span>{2}</span> : <span>{3}</span>}`,
+    `<Switch><Match when={usePlatform() === "android"}><span>{2}</span></Match></Switch>`,
+  ]) {
+    const input = analyzed(context, page("", "", `<Name value={usePlatform()}>${body}</Name>`, extra));
+    const out = Object.values(files(compose.emit(targetInput(compose, input, "android")))).join("\n");
+    assert.match(out, /KilnProvide\(.*"android"/, body);
+    assert.doesNotMatch(out, /usePlatform|useTvMode/i, body);
+  }
+});
+
+test("data-theme without its theme names is a bug, not no theme", context => {
+  const input = analyzed(context, page("", "data-theme={theme()}"));
+  const main = input.views[0].components[0].body;
+  assert.ok(main.kind === "tag");
+  delete (main.attributes["data-theme"] as { themes?: string[] }).themes;
+  assert.throws(() => dom.emit(input), /data-theme without its theme names/);
 });
