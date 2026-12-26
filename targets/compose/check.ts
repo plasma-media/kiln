@@ -20,7 +20,9 @@ export function checkCompose(input: TargetInput, refused = false): Diagnostic[] 
   const cssWithLines = withMaxLines(input.css)!;
   // A table over the limit is reported below, with its position.
   let mixed: ReturnType<typeof mixedRootCalls> = [];
+  let transparent = false;
   try {
+    transparent = hasTransparentComponents(input.views, cssWithLines);
     mixed = mixedRootCalls(input.views, cssWithLines);
   } catch (err) {
     if (!(err instanceof StyleAxisLimitError)) throw err;
@@ -95,7 +97,7 @@ export function checkCompose(input: TargetInput, refused = false): Diagnostic[] 
   }
   // The trial emit only looks for tables over the limit, in styles or in the calls of components without a root
   // element of their own. A project which something else refuses is not emitted.
-  if ((viewsToDryRun.length || hasTransparentComponents(input.views, cssWithLines)) && !refused && !diagnostics.some(diagnostic => diagnostic.level === "error")) {
+  if ((viewsToDryRun.length || transparent) && !refused && !diagnostics.some(diagnostic => diagnostic.level === "error")) {
     const views = input.views.map(v => declareForward(v, v.logic));
     const logicModules = input.logic?.modules ?? [];
     withComposeThemes(input, color => parseColor(color)?.alpha ?? 1, ({ themePackage }) => {
