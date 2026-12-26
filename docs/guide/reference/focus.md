@@ -9,7 +9,7 @@ Android and web (`dom`) both drive the remote by themselves: the application wri
 - A `button` or `input` with an `id` in a group follows the group rules. In a text field left, right and Enter edit the text; up and down leave the field.
 - Back runs `useBackHandler` handlers, with or without the [router](routes.md). A Back nobody takes goes to the browser or the system; an open dialog keeps the focus.
 
-Web details: Tab, the mouse and native scrolling of a page without a `FocusGroup` are unchanged; `textarea` and `select` keep all their arrows. Back is `Escape`, `GoBack`, `BrowserBack` and the Tizen and webOS back keys. An application which calls `createDomFocus` itself keeps its own handling inside its root. On Android, controls outside every group use the standard Compose focus search; on web the arrows reach only controls listed in groups.
+Web details: Tab, the mouse and native scrolling of a page without a `FocusGroup` are unchanged; `textarea` and `select` keep all their arrows. Back is `Escape`, `GoBack`, `BrowserBack` and the Tizen and webOS back keys. An application which calls `createDomFocus` itself keeps its own handling inside its root. On both Android and web the arrows reach only controls listed in a group.
 
 ## FocusGroup
 
