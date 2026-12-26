@@ -53,7 +53,7 @@ export function Example(props: { a: string; b: string }) {
 
 ## Scrolling
 
-`overflow-x: auto` or `overflow-y: auto` on a `div`-like element makes it scroll. One axis only, the same in every state of the element; declaring it only in `@media` or in a conditional class, or `overflow` together with `overflow-x`/`-y`, is `KCSS0026`. The other axis is `hidden` on both targets (a browser would make it `auto`). Give the element a size. Long data lists use [`VirtualList`](lists.md).
+`overflow-x: auto` or `overflow-y: auto` on a `div`-like element makes it scroll. One axis only, the same in every state of the element; declaring it only in `@media` or in a conditional class, or `overflow` together with `overflow-x`/`-y`, is `KCSS0026`. The other axis is `hidden` on both targets (a browser would make it `auto`). Give the element a size. As in the browser, the element scrolls its padding box: `padding` is a part of the scrolled content, and both axes are clipped at the inner edge of the `border` (rounded with `border-radius`), so a focus ring or a shadow of a child needs room inside the padding. Long data lists use [`VirtualList`](lists.md).
 
 ```css
 .shelf { display: flex; column-gap: 12px; overflow-x: auto; scroll-padding: 24px; }

@@ -58,6 +58,7 @@ tasks.withType<Test>().configureEach {
     inputs.file(fixtureDir.file("themes.golden.json"))
     inputs.file(fixtureDir.file("variants.golden.json"))
     inputs.file(fixtureDir.file("scroll.cases.json"))
+    inputs.files(fixtureDir.file("kiln48.cases.json"), fixtureDir.file("kiln48.golden.json"))
     inputs.file(fixtureDir.file("platform.cases.json"))
     providers.systemProperty("kiln.variants.case").orNull?.let { systemProperty("kiln.variants.case", it) }
     inputs.dir(layout.projectDirectory.dir("../../../../docs/evidence/kiln-08b"))
@@ -252,6 +253,18 @@ val generateCompiledKiln34TestSources = tasks.register<GenerateContracts>("gener
         compiledKiln34Output.get().asFile)
 }
 
+// KILN-48: scroll containers with padding and lists with `itemSize`; Chromium in conformance/kiln48.mjs.
+val compiledKiln48Output = layout.buildDirectory.dir("generated/compiled-kiln48-tests")
+val generateCompiledKiln48TestSources = tasks.register<GenerateContracts>("generateCompiledKiln48TestSources") {
+    inputs.file(layout.projectDirectory.file("../../../../conformance/scripts/generate-compiled-kiln48.mjs"))
+    inputs.file(layout.projectDirectory.file("../../../../conformance/scripts/kiln48-project.mjs"))
+    inputs.dir(layout.projectDirectory.dir("../../../../fixtures/kiln48"))
+    inputs.files(compilerSources)
+    destination.set(compiledKiln48Output)
+    commandLine("node", layout.projectDirectory.file("../../../../conformance/scripts/generate-compiled-kiln48.mjs").asFile,
+        compiledKiln48Output.get().asFile)
+}
+
 val homeFixture = layout.projectDirectory.dir("../../../../bench/ui-proto/kiln-home")
 val homeOutput = layout.buildDirectory.dir("generated/home-tests")
 val generateHomeTestSources = tasks.register<GenerateContracts>("generateHomeTestSources") {
@@ -343,6 +356,7 @@ androidComponents.onVariants { variant ->
         kt.addGeneratedSourceDirectory(generatePaintCoverTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledRemoteTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledKiln34TestSources, GenerateContracts::destination)
+        kt.addGeneratedSourceDirectory(generateCompiledKiln48TestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledRootsTestSources, GenerateContracts::destination)
     }
 }

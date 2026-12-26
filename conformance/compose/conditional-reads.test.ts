@@ -53,9 +53,19 @@ function thenBranch(code: string): string {
   return code;
 }
 
+/** KILN-49: `kilnPlain` is not composed, so what it holds is left out. */
+function composed(code: string): string {
+  const opening = "kilnPlain(@androidx.compose.runtime.DontMemoize {";
+  for (let at = code.indexOf(opening); at >= 0; at = code.indexOf(opening)) {
+    const close = end(code, at + opening.length);
+    code = `${code.slice(0, at)}plain${code.slice(close + 2)}`;
+  }
+  return code;
+}
+
 export function offences(source: string): string[] {
   // Literals of the program may say anything.
-  const code = source.replace(/"(?:[^"\\\n]|\\.)*"/g, '""');
+  const code = composed(source.replace(/"(?:[^"\\\n]|\\.)*"/g, '""'));
   const found: string[] = [];
   // An `if` or a `when` which is a value: something stands before it on its line.
   for (const match of code.matchAll(/(?<=\S[ \t]*)\b(?:if \(|when \{)/g)) {
@@ -86,6 +96,8 @@ test("the reader of conditions sees the forms which break", () => {
     "x = when { a -> kilnTheme(Set); else -> null }",
   ];
   for (const code of broken) assert.notDeepEqual(offences(code), [], code);
+  assert.deepEqual(offences("x = kilnPlain(@androidx.compose.runtime.DontMemoize { (if (a) (if (b) f({ d() }) else g) else h) })"), []);
+  assert.notDeepEqual(offences("x = kilnPlain(@androidx.compose.runtime.DontMemoize { f }) + (if (a) (if (b) m({ d() }) else g) else h)"), []);
   assert.deepEqual(offences("x = when { a && b -> Modifier.drawBehind { d() }; else -> Modifier }"), []);
   assert.deepEqual(offences("x = (if (a) Modifier.drawBehind { d() } else if (b) m else n)"), []);
   assert.deepEqual(offences("    if (a) {\n        kilnText(b)\n    }"), []);

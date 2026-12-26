@@ -7,6 +7,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
 import java.time.Duration
@@ -47,7 +49,13 @@ class CompiledSwitchTest {
     private var focuses = 0
     private var blurs = 0
 
+    private var choice by mutableStateOf<ChoiceCase?>(null)
+    private var chosen = ""
+
     private fun show() = compose.setContent {
+        choice?.let { one ->
+            key(one.name) { one.screen(bits and 1 != 0, bits and 2 != 0, bits and 4 != 0, { chosen = it }, { made++ }, { gone++ }) }
+        }
         case?.let { one ->
             key(one.name) { one.screen(bits and 1 != 0, bits and 2 != 0, bits and 4 != 0, { made++ }, { gone++ }) }
         }
@@ -61,6 +69,7 @@ class CompiledSwitchTest {
     @After fun leave() {
         home = null
         case = null
+        choice = null
         settle()
     }
 
@@ -98,6 +107,67 @@ class CompiledSwitchTest {
     @Test fun twoConditionsKeepTheContent() = table(2)
 
     @Test fun threeConditionsKeepTheContent() = table(3)
+
+    private fun target() = compose.onNodeWithTag("target").fetchSemanticsNode()
+
+    /** What the node holds in this state: the function a press runs, or its label. */
+    private fun held(name: String): String {
+        val a = bits and 1 != 0
+        val b = bits and 2 != 0
+        val c = bits and 4 != 0
+        fun of(both: String, onlyA: String, none: String) = if (a) (if (b) both else onlyA) else none
+        return when (name) {
+            "Handlers" -> of("f", "g", "h")
+            "Lambdas", "Focus" -> of("1", "2", "3")
+            "Prop" -> of("1", "g", "h")
+            "Deeper" -> of(if (c) "1" else "2", "g", "3")
+            "Label" -> of("i1", "i", "i")
+            "Call" -> of("1", "2", "3")
+            "And" -> if (a && b) "1" else "2"
+            "OneCall", "Text" -> of("1", "2", "3")
+            "OneLambda" -> of("1", "g", "h")
+            "Nullish" -> if (a) "1" else "3"
+            "NullishChoice" -> if (c) "1" else if (b) "2" else "3"
+            "TextAnd" -> if (a && b) "1" else "2"
+            else -> of("1", "2", "3")
+        }
+    }
+
+    /**
+     * KILN-49: the author's nested choice with lambdas. The node with the chosen attribute, and the
+     * one after it, keep their content and the focus; the attribute is the one of the new state.
+     */
+    @Test fun theAuthorsChoiceKeepsTheContentAndTheFocus() {
+        show()
+        val broken = mutableListOf<String>()
+        for (one in compiledChoiceCases) {
+            bits = 0
+            choice = one
+            settle()
+            compose.onNodeWithTag("target").performSemanticsAction(SemanticsActions.RequestFocus)
+            settle()
+            made = 0
+            gone = 0
+            val wrong = mutableSetOf<String>()
+            for (from in 0 until 8) for (to in 0 until 8) for (next in intArrayOf(from, to)) {
+                bits = next
+                compose.waitForIdle()
+                chosen = ""
+                val focused = target().config.getOrNull(SemanticsProperties.Focused)
+                if (focused != true) wrong += "focus lost"
+                val now = when (one.name) {
+                    "Label", "Call", "OneCall", "And", "AndNested", "Nullish", "NullishChoice" -> target().config[SemanticsProperties.ContentDescription].joinToString()
+                    "Text", "TextAnd" -> target().config[SemanticsProperties.Text].joinToString { it.text }
+                    "Focus" -> null
+                    else -> { target().config[SemanticsActions.OnClick].action!!.invoke(); compose.waitForIdle(); chosen }
+                }
+                if (now != null && now != held(one.name)) wrong += "$bits holds $now instead of ${held(one.name)}"
+            }
+            if (made != 0 || gone != 0) wrong += "composed anew $made, disposed $gone"
+            if (wrong.isNotEmpty()) broken += "${one.name}: ${wrong.take(3)}"
+        }
+        assertEquals(emptyList<String>(), broken)
+    }
 
     private fun focused() = compose.onAllNodes(isFocused(), useUnmergedTree = true).fetchSemanticsNodes()
         .mapNotNull { it.config.getOrNull(SemanticsProperties.TestTag) }.joinToString("+")

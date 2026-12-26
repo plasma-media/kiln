@@ -205,6 +205,13 @@ class KilnRef<T>(private var value: T) {
 
 fun kilnUi_flush() = requireNotNull(writes.get()).flush()
 
+/**
+ * KILN-49: evaluates an expression of the screen outside composition. Compose memoizes a lambda of a
+ * composable function with a group of its own, and such a group in an `if` nested in another one
+ * disposes the content of the node which takes the value. Inside this call nothing is composed.
+ */
+fun <T> kilnPlain(compute: () -> T): T = compute()
+
 fun <T> kilnUi_untrack(compute: () -> T): T {
     val saved = depCollector.get()
     val savedReads = readCollector.get()

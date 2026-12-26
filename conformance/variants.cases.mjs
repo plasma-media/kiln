@@ -316,7 +316,9 @@ export const cases = [
     css: `.page { width: 300px; flex-direction: column } .l { width: 200px }
       .i { width: 50px; height: 50px; flex-shrink: 0; background-color: #ff0000 } .after { width: 20px; height: 20px; flex-shrink: 0 }`,
     root: box("page", "page", {
-      children: [{ tag: "VirtualList", id: "l", classes: ["l"], item: "i", count: 3, direction: "vertical" }, box("after", "after")],
+      // The plain HTML reference knows no `itemSize`, so this list has none; KILN-48 holds a list with it
+      // to the DOM list.
+      children: [{ tag: "VirtualList", id: "l", classes: ["l"], item: "i", count: 3, direction: "vertical", itemSize: null }, box("after", "after")],
     }),
     steps: still,
     probes: [],

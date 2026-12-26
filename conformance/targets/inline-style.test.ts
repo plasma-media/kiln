@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { analyze } from "../../core/parse/index.ts";
 import { checkTarget, collectUsage, type TargetInput } from "../../core/target/index.ts";
+import { foldPlatform } from "../../core/target/platform.ts";
 import { compose } from "../../targets/compose/index.ts";
 import { dom } from "../../targets/web/index.ts";
 
@@ -105,4 +106,89 @@ test("transition: width on element with inline style.width fails with KCSS0008",
     ...checkTarget(dom, input),
   ];
   assert.ok(errors.some(d => d.code === "KCSS0008"), `expected KCSS0008, got ${JSON.stringify(errors)}`);
+});
+
+// KILN-49: a type whose members are all numbers is a number, literal types included.
+test("inline style and numeric attributes take number literal types", context => {
+  const { result, input } = setup(context, {
+    "N.tsx": [
+      'import { createMemo, createSignal } from "@plasma-media/kiln";',
+      "const BASE = 16;",
+      "const AS = 12 as const;",
+      "function Sizes(props: { size?: 14 | 20; wide: boolean; items: string[] }) {",
+      "  const [s] = createSignal<14 | 20>(14);",
+      "  const m = createMemo(() => props.wide ? 14 as const : 20 as const);",
+      "  return <div>",
+      "    <div style={{ width: `${BASE}px`, height: `${AS}%` }} />",
+      "    <div style={{ width: `${props.size ?? 20}px`, height: `${props.wide ? 14 : BASE}px` }} />",
+      "    <div style={{ width: `${s()}px`, height: `${m()}px` }} />",
+      "    <VirtualList items={props.items} keyed={item => item} itemSize={props.size ?? BASE} estimatedItemSize={AS} overscan={props.wide ? 1 : 2}>",
+      "      {item => <p>{item()}</p>}",
+      "    </VirtualList>",
+      "  </div>;",
+      "}",
+      'export function N() { return <Sizes wide={true} items={["a"]} />; }',
+      "",
+    ].join("\n").replace('createSignal }', 'createSignal, VirtualList }'),
+  });
+  assert.deepEqual(result.diagnostics.filter(d => d.level === "error"), []);
+  assert.deepEqual(checkTarget(compose, input), []);
+  assert.deepEqual(checkTarget(dom, input), []);
+  const kt = String([...compose.emit(input).entries()].find(([k]) => k.endsWith("Screen_N.kt"))?.[1] ?? "");
+  assert.equal(kt.match(/kilnDynamicSize/g)?.length, 3);
+  dom.emit(input);
+});
+
+test("inline style rejects a size which may be absent or a string, at the expression", context => {
+  for (const [name, type] of [["optional", "size?: 14 | 20"], ["undefined", "size: number | undefined"],
+    ["null", "size: 14 | null"], ["string", "size: 14 | string"], ["strings", 'size: "14"']]) {
+    const line = "  return <div style={{ width: `${props.size}px` }} />;";
+    const { result } = setup(context, {
+      "A.tsx": `export function A(props: { ${type} }) {\n${line}\n}\n`,
+    });
+    const found = result.diagnostics.filter(d => d.level === "error" && /must be a number/.test(d.message));
+    assert.deepEqual(found.map(d => [d.code, d.line, d.column]), [["K127", 2, line.indexOf("props.size") + 1]],
+      `${name}: ${JSON.stringify(result.diagnostics)}`);
+  }
+});
+
+// KILN-49: the folding of the platform edits the source inside the template; the wrapper of the size must not.
+test("a platform choice in an inline size builds for every web platform and keeps its branch", context => {
+  const forms: [string, Record<"web" | "tizen" | "webos", number>][] = [
+    ['usePlatform() === "web" ? a : b', { web: 10, tizen: 20, webos: 20 }],
+    ['usePlatform() === "web" ? 11 : 22', { web: 11, tizen: 22, webos: 22 }],
+    ['(usePlatform() === "tizen" ? a : b)', { web: 20, tizen: 10, webos: 20 }],
+    ['usePlatform() === "web" ? a : usePlatform() === "tizen" ? b : 30', { web: 10, tizen: 20, webos: 30 }],
+    ['usePlatform() === "web" ? (usePlatform() !== "tizen" ? a : 0) : b + 1', { web: 10, tizen: 21, webos: 21 }],
+    ['(usePlatform() === "webos" ? a : b) + 1', { web: 21, tizen: 21, webos: 11 }],
+    ['usePlatform() === "web" && on() ? a : b', { web: 10, tizen: 20, webos: 20 }],
+    ["useTvMode()() ? a : b", { web: 20, tizen: 10, webos: 10 }],
+  ];
+  const { result, input } = setup(context, {
+    "P.tsx": [
+      'import { createSignal, usePlatform, useTvMode } from "@plasma-media/kiln";',
+      "export function P() {",
+      "  const [on] = createSignal(true);",
+      "  const a: number = 10, b: number = 20;",
+      "  return <div>",
+      ...forms.map(([form]) => `    <div style={{ width: \`\${${form}}px\` }} />`),
+      "  </div>;",
+      "}",
+      "",
+    ].join("\n"),
+  });
+  assert.deepEqual(result.diagnostics.filter(d => d.level === "error"), []);
+  for (const platform of ["web", "tizen", "webos"] as const) {
+    const folded = foldPlatform(input, platform, platform === "web" ? undefined : true);
+    const out = String([...dom.emit(folded).entries()].find(([k]) => k.endsWith("P.tsx"))?.[1] ?? "");
+    const styles = [...out.matchAll(/style=\{(\{.*?\})\} \/>/g)].map(match => match[1]);
+    assert.equal(styles.length, forms.length, out);
+    for (const [at, style] of styles.entries()) {
+      const read = new Function("a", "b", "on", "useTvMode", `return ${style};`);
+      const { width } = read(10, 20, () => true, () => () => false) as { width: string };
+      assert.equal(width, `${forms[at][1][platform]}px`, `${platform}: ${forms[at][0]}\n${style}`);
+    }
+    // Only the branch of the platform is left.
+    assert.doesNotMatch(styles.join(), /usePlatform/, platform);
+  }
 });

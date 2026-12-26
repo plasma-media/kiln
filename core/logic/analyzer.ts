@@ -165,6 +165,11 @@ function isIntType(t: LogicType): boolean {
   return t.kind === "int";
 }
 
+/** A number or `Int`, literal types included: every member of the type is a number. */
+export function isNumericType(t: LogicType): boolean {
+  return isNumberType(t) || isIntType(t);
+}
+
 function isStringType(t: LogicType): boolean {
   return t.kind === "string" || (t.kind === "literal" && typeof t.value === "string") || (t.kind === "literalUnion" && t.base === "string");
 }

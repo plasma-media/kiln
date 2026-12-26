@@ -7,6 +7,12 @@
  */
 import { THEME_SET } from "./styles/theme-colors.ts";
 
+/**
+ * KILN-49: code which Compose does not compose, for a choice the author writes: nothing in it is
+ * memoized, and the lambda itself is not either.
+ */
+export const plainKt = (code: string) => `kilnPlain(@androidx.compose.runtime.DontMemoize { ${code} })`;
+
 interface Read {
   pattern: RegExp;
   /** The variable which holds what was read. */
