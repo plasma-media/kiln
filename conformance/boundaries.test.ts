@@ -30,7 +30,7 @@ const PATH_BYPASS = ["cli/bin", "cli/src", "conformance/"];
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === "node_modules") continue;
+    if (["node_modules", "build", ".gradle"].includes(entry.name)) continue;
     const full = join(dir, entry.name);
     if (entry.isDirectory()) walk(full, out);
     else if (/\.(?:[cm]?ts|mjs)$/.test(entry.name)) out.push(full);
