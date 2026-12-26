@@ -363,6 +363,14 @@ test("KILN-41/R5.3: derived completeness check of STYLE_KEY_TO_CSS_PROPS and TEX
     "font-style": "italic", "font-family": "CustomSans", "font-variant-numeric": "tabular-nums",
     "line-height": "1.5", "letter-spacing": "2px", "text-align": "center", "text-decoration": "underline",
     "text-transform": "uppercase", "word-break": "break-all", "hyphens": "auto",
+    "background": "#112233", "font": "700 24px CustomSans", "margin-block": "4px", "outline": "none", "overflow-wrap": "anywhere",
+    "animation": "k 100ms", "animation-name": "k", "animation-duration": "100ms", "animation-delay": "10ms",
+    "animation-direction": "reverse", "animation-fill-mode": "forwards", "animation-iteration-count": "2",
+    "animation-play-state": "paused", "animation-timing-function": "linear",
+    "transition": "opacity 100ms", "transition-property": "opacity", "transition-duration": "100ms",
+    "transition-delay": "10ms", "transition-timing-function": "linear",
+    "scroll-behavior": "smooth", "scroll-padding": "4px", "scroll-padding-top": "4px", "scroll-padding-right": "4px",
+    "scroll-padding-bottom": "4px", "scroll-padding-left": "4px", "scroll-snap-align": "center", "scroll-snap-type": "x mandatory",
     "white-space": "nowrap", "text-overflow": "ellipsis", "-webkit-line-clamp": "2",
   };
   const BASES: Record<string, string>[] = [
@@ -375,9 +383,17 @@ test("KILN-41/R5.3: derived completeness check of STYLE_KEY_TO_CSS_PROPS and TEX
     },
   ];
   const missing: string[] = [];
+  // Every key has its own entry, whether or not a sample below moves it.
+  const empty = resolveDeclarations({}, "Box");
+  for (const key of Object.keys(empty)) {
+    if (key !== "raw" && key !== "dyn" && key !== "text" && !STYLE_KEY_TO_CSS_PROPS[key]) missing.push(`${key} has no entry`);
+  }
+  for (const key of Object.keys(empty.text)) if (!TEXT_KEY_TO_CSS_PROPS[key]) missing.push(`text.${key} has no entry`);
+  // Every property of the catalog is either sampled or does not reach the resolved style of an element.
+  const unsampled = Object.keys(catalog).filter(prop => !SAMPLES[prop]);
+  assert.deepEqual(unsampled, [], "add a sample for each new property of the catalog");
   for (const prop of Object.keys(catalog)) {
     const sample = SAMPLES[prop];
-    if (!sample) continue;
     for (const base of BASES) {
       const before = resolveDeclarations(base, "Box");
       const after = resolveDeclarations({ ...base, [prop]: sample }, "Box");
