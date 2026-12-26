@@ -78,4 +78,16 @@
 
 ## Проверки
 
-CHECKS
+Полный `checks.sh` на последнем коде: 21/21, все exit 0 (после него менялся только этот отчёт).
+
+| Шаг | Время, с |
+| --- | --- |
+| `pnpm typecheck` | 2 |
+| `pnpm test` (781 из 781) | 187 |
+| `rt-compose` | 201 |
+| `h-ui` (с `kiln48.mjs --check`, 35 случаев) | 308 |
+| `h-variants` | 93 |
+| `gplugin` | 159 |
+| `kilnhome`, `plasma` | 68, 45 |
+
+Последним — `python3 tools/check-privacy.py`.
