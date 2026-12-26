@@ -689,10 +689,20 @@ export function ktPaintGroup(
   index: number,
   opts: { includeClip?: boolean; isImage?: boolean } = {},
 ): string {
+  // Each group reads only its own style fields: the variants of an element are tracked by what is read.
   if (index === 0) {
-    if (opts.isImage) return ktPaintGroups(s, opts)[0];
-    return ktGraphicsLayers(s);
+    const layers = ktGraphicsLayers(s);
+    // KILN-17 item 2: a clean Image whose only paint is an alpha-bearing graphicsLayer composites
+    // with modulated alpha — an opacity animation modulates the layer at composite time instead of
+    // re-rendering the image every frame. Any other paint group (shadow, background, border, clip,
+    // polygon/filter/mask) keeps the default strategy.
+    const fades = !s.visibilityHidden && (s.dyn?.opacity != null || s.opacity !== 1);
+    if (!opts.isImage || !fades || !layers.startsWith(".graphicsLayer { ") ||
+        [1, 2, 3, 4, 5].some(group => ktPaintGroup(s, group, opts) !== "")) return layers;
+    return layers.replace(".graphicsLayer { ", ".graphicsLayer { this.compositingStrategy = CompositingStrategy.ModulateAlpha; ");
   }
+  // `clip-path`, `filter` and `mask-image` act on everything the element paints, its own shadow
+  // and background included.
   if (index === 1) {
     let effects = "";
     if (s.clipPolygon.length >= 3) {
@@ -706,30 +716,34 @@ export function ktPaintGroup(
       effects += `.kilnFilter(listOf(${flt}))`;
     }
     if (s.maskImage) effects += `.kilnMaskImage(${ktLinearGradient(s.maskImage)})`;
-    return effects + (s.shadows.length > 0 ? ktStockDropShadowChain(s.shadows, s.radii) : "");
+    return effects + ktStockDropShadowChain(s.shadows, s.radii);
   }
   if (index === 2) {
-    let background = "";
     const animatedColor = s.dyn?.["background-color"];
-    const hasBg = Boolean(animatedColor) || Boolean(s.backgroundColor && s.backgroundColor.alpha > 0) || s.backgrounds.length > 0;
-    if (!hasBg) return "";
+    const hasColor = Boolean(s.backgroundColor && s.backgroundColor.alpha > 0);
+    if (!animatedColor && !hasColor && !s.backgrounds.length) return "";
     const shapeExpr = ktShadowShape(s.radii);
     const hasRadius = !isAllZeroEdges(s.radii);
+    let background = "";
     if (animatedColor) {
+      // Read in the draw phase; `drawOutline` keeps children unclipped, as CSS does.
       background += hasRadius
         ? `.drawBehind { this.drawOutline(${shapeExpr}.createOutline(this.size, this.layoutDirection, this), ${animatedColor}) }`
         : `.drawBehind { this.drawRect(${animatedColor}) }`;
-    } else if (s.backgroundColor && s.backgroundColor.alpha > 0 && themeRef(s.backgroundColor.kt)) {
-      background += `.kilnThemeFill(${themeRef(s.backgroundColor.kt)}${hasRadius ? `, ${shapeExpr}` : ""})`;
-    } else if (s.backgroundColor && s.backgroundColor.alpha > 0) {
+    } else if (hasColor && themeRef(s.backgroundColor!.kt)) {
+      background += `.kilnThemeFill(${themeRef(s.backgroundColor!.kt)}${hasRadius ? `, ${shapeExpr}` : ""})`;
+    } else if (hasColor) {
       background += hasRadius
-        ? `.background(${s.backgroundColor.kt}, ${shapeExpr})`
-        : `.background(${s.backgroundColor.kt})`;
+        ? `.background(${s.backgroundColor!.kt}, ${shapeExpr})`
+        : `.background(${s.backgroundColor!.kt})`;
     }
     if (s.backgrounds.length > 0 && readsTheme(ktBackgroundLayersExpr(s.backgrounds))) {
       background += `.kilnThemedLayers(kilnTheme(${THEME_SET}), ${ktCorners(s.radii)}) { __kilnT -> ${
         inDraw(ktBackgroundLayersExpr(s.backgrounds))} }`;
     } else if (s.backgrounds.length > 0) {
+      // KILN-17 item 3: an axial gradient without rounded corners or duplicate stop fractions is
+      // drawn as a stretched bitmap strip (rendered once, pixel-exact) instead of a per-frame
+      // shader fill. Rounded corners and duplicate fractions keep the stock brush path.
       const axial = ktAxialGradientStrip(s.backgrounds);
       if (axial && !hasRadius && !axial.duplicate) {
         background += `.kilnAxialGradient(listOf(${axial.stopArgs}), horizontal = ${axial.horizontal}, reverse = ${axial.reverse})`;
@@ -741,100 +755,22 @@ export function ktPaintGroup(
     }
     return background;
   }
-  if (index === 3) {
-    return s.shadows.length > 0 ? ktStockInnerShadowChain(s.shadows, s.radii) : "";
-  }
+  if (index === 3) return ktStockInnerShadowChain(s.shadows, s.radii);
   if (index === 4) {
-    if (opts.includeClip === false) return "";
-    const overflow = s.overflowHidden;
-    if (!overflow && !opts.isImage) return "";
+    if (opts.includeClip === false || (!s.overflowHidden && !opts.isImage)) return "";
     const hasRadius = !isAllZeroEdges(s.radii);
-    if (!overflow && !hasRadius) return "";
+    if (!s.overflowHidden && !hasRadius) return "";
     return hasRadius ? `.clip(${ktShadowShape(s.radii)})` : ".clipToBounds()";
   }
-  if (index === 5) {
-    return ktBorderModifier(s);
-  }
-  return ktPaintGroups(s, opts)[index] ?? "";
+  return index === 5 ? ktBorderModifier(s) : "";
 }
 
+/** All the paint groups of a style, in the order of `ktPaintGroup`. */
 export function ktPaintGroups(
   s: ResolvedElementStyle,
   opts: { includeClip?: boolean; isImage?: boolean } = {},
 ): string[] {
-  const shapeExpr = ktShadowShape(s.radii);
-  const hasRadius = !isAllZeroEdges(s.radii);
-
-  let background = "";
-  const animatedColor = s.dyn?.["background-color"];
-  if (animatedColor) {
-    // Read in the draw phase; `drawOutline` keeps children unclipped, as CSS does.
-    background += hasRadius
-      ? `.drawBehind { this.drawOutline(${shapeExpr}.createOutline(this.size, this.layoutDirection, this), ${animatedColor}) }`
-      : `.drawBehind { this.drawRect(${animatedColor}) }`;
-  } else if (s.backgroundColor && s.backgroundColor.alpha > 0 && themeRef(s.backgroundColor.kt)) {
-    background += `.kilnThemeFill(${themeRef(s.backgroundColor.kt)}${hasRadius ? `, ${shapeExpr}` : ""})`;
-  } else if (s.backgroundColor && s.backgroundColor.alpha > 0) {
-    background += hasRadius
-      ? `.background(${s.backgroundColor.kt}, ${shapeExpr})`
-      : `.background(${s.backgroundColor.kt})`;
-  }
-  if (s.backgrounds.length > 0 && readsTheme(ktBackgroundLayersExpr(s.backgrounds))) {
-    background += `.kilnThemedLayers(kilnTheme(${THEME_SET}), ${ktCorners(s.radii)}) { __kilnT -> ${
-      inDraw(ktBackgroundLayersExpr(s.backgrounds))} }`;
-  } else if (s.backgrounds.length > 0) {
-    // KILN-17 item 3: an axial gradient without rounded corners or duplicate stop fractions is
-    // drawn as a stretched bitmap strip (rendered once, pixel-exact) instead of a per-frame
-    // shader fill. Rounded corners and duplicate fractions keep the stock brush path.
-    const axial = ktAxialGradientStrip(s.backgrounds);
-    if (axial && !hasRadius && !axial.duplicate) {
-      background += `.kilnAxialGradient(listOf(${axial.stopArgs}), horizontal = ${axial.horizontal}, reverse = ${axial.reverse})`;
-    } else {
-      const stockBrush = ktStockBackgroundBrush(s.backgrounds);
-      background += !stockBrush ? `.kilnBackgroundLayers(${ktBackgroundLayersExpr(s.backgrounds)}, ${ktCorners(s.radii)})`
-        : hasRadius ? `.background(${stockBrush}, ${shapeExpr})` : `.background(${stockBrush})`;
-    }
-  }
-
-  const clip = opts.includeClip !== false && (s.overflowHidden || (opts.isImage && hasRadius))
-    ? hasRadius ? `.clip(${shapeExpr})` : ".clipToBounds()"
-    : "";
-
-  let effects = "";
-  if (s.clipPolygon.length >= 3) {
-    const pts = s.clipPolygon.map(p => `KilnPosition(${ktLength(p.x)}, ${ktLength(p.y)})`).join(", ");
-    effects += `.kilnClipPolygon(listOf(${pts}))`;
-  }
-  if (s.filters.length > 0) {
-    const flt = s.filters.map(f =>
-      `KilnFilter.${f.kind === "brightness" ? "Brightness" : "Saturate"}(${ktFloat(f.amount)})`,
-    ).join(", ");
-    effects += `.kilnFilter(listOf(${flt}))`;
-  }
-  if (s.maskImage) effects += `.kilnMaskImage(${ktLinearGradient(s.maskImage)})`;
-
-  const groups = [
-    ktGraphicsLayers(s),
-    // `clip-path`, `filter` and `mask-image` act on everything the element paints, its own shadow
-    // and background included.
-    effects + ktStockDropShadowChain(s.shadows, s.radii),
-    background,
-    ktStockInnerShadowChain(s.shadows, s.radii),
-    clip,
-    ktBorderModifier(s),
-  ];
-
-  // KILN-17 item 2: a clean Image whose only paint is an alpha-bearing graphicsLayer composites
-  // with modulated alpha — an opacity animation modulates the layer at composite time instead of
-  // re-rendering the image every frame. Any other paint group (shadow, background, border, clip,
-  // polygon/filter/mask) keeps the default strategy.
-  if (opts.isImage && groups[0].startsWith(".graphicsLayer { ") && groups.slice(1).every(group => group === "")) {
-    const alpha = s.visibilityHidden ? null : s.dyn?.opacity ?? (s.opacity !== 1 ? ktFloat(s.opacity) : null);
-    if (alpha !== null) {
-      groups[0] = groups[0].replace(".graphicsLayer { ", ".graphicsLayer { this.compositingStrategy = CompositingStrategy.ModulateAlpha; ");
-    }
-  }
-  return groups;
+  return [0, 1, 2, 3, 4, 5].map(group => ktPaintGroup(s, group, opts));
 }
 
 /**

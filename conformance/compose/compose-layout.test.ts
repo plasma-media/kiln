@@ -102,7 +102,7 @@ test("symbolic Rule A/B/C emits same component cleanly under both Row and KilnFl
   const kt = readFileSync(join(out, "compose/m_screens/m_Home_2e_tsx/Screen_Home.kt"), "utf8");
   // KILN-17: `Ui_Chip` takes `text` as a read function, and the caller passes the expression
   // inside `{ … }` instead of reading it in its own scope.
-  assert.match(kt, /internal fun Ui_Chip\(text: \(\) -> String, modifier: Modifier = Modifier\)/);
+  assert.match(kt, /internal fun Ui_Chip\(u_text: \(\) -> String, modifier: Modifier = Modifier\)/);
   assert.match(kt, /Ui_Chip\([\s\S]*text = \{ __kiln_prop_label\(\) \}/);
   assert.match(kt, /Row\(/);
   assert.match(kt, /KilnFlex\(/);

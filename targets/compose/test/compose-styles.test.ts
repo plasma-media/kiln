@@ -155,7 +155,7 @@ test("compose-styles keeps 0deg distinct from 180deg (KILN-17-FIX parser fix)", 
 test("compose-styles composites clean Image alpha layers with ModulateAlpha", () => {
   const clean = resolveDeclarations({ opacity: "0.5" }, "Image");
   const groups = ktPaintGroups(clean, { isImage: true });
-  assert.match(groups[0], /^\.graphicsLayer \{ compositingStrategy = CompositingStrategy\.ModulateAlpha; alpha = 0\.5f \}$/);
+  assert.match(groups[0], /^\.graphicsLayer \{ this\.compositingStrategy = CompositingStrategy\.ModulateAlpha; this\.alpha = 0\.5f \}$/);
 
   // A non-image keeps the default strategy.
   assert.doesNotMatch(ktPaintGroups(clean, {})[0], /ModulateAlpha/);
