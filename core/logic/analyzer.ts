@@ -5831,7 +5831,8 @@ function analyzeSingleModule(
     const foreign = { records: [...recordById.values()].filter(r => foreignIds.has(r.id) || r.shape), unions: foreignUnions, types };
     for (const [ident, tsId] of pendingIdents) {
       const id = tsSymbolToLogicSymbol.get(tsId);
-      if (id !== undefined && forwardSymbols.includes(id)) ident.symbolId = id;
+      // Without the id a target takes a name used above its declaration (a hoisted function) for one of its own.
+      if (id !== undefined) ident.symbolId = id;
     }
     return { file, imports, exports, records, unions, ...(foreign.records.length || foreignUnions.length || types.length ? { foreign } : {}), vars, functions, scopes, symbols, lineStarts,
       ...(forwardSymbols.length ? { forward: forwardSymbols } : {}), ...(hoistedSymbols.length ? { hoisted: hoistedSymbols } : {}),

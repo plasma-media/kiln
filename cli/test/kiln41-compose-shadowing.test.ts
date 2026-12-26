@@ -121,3 +121,21 @@ export function Home() {
   // 4. Screen_Card qualifies rememberUpdatedState and KilnScreenHost
   assert.match(code, /androidx\.compose\.runtime\.rememberUpdatedState\(rememberUpdatedState\)/);
 });
+
+test("KILN-41/2: a name used above its declaration is isolated as well", context => {
+  const { composeErrors, domErrors, kt } = compile(context, {
+    "Forward.tsx": `
+export function Forward() {
+  const run = () => pick("a");
+  function pick(id: string) { later(id); }
+  const later = (id: string) => { id.length; };
+  return <button onClick={() => run()}>{\`\${1}\`}</button>;
+}
+`,
+  });
+  assert.deepEqual(domErrors, []);
+  assert.deepEqual(composeErrors, []);
+  const code = kt();
+  assert.match(code, /\bu_pick\("a"\)/);
+  assert.doesNotMatch(code, /(?<![\w.])(pick|later)\(/);
+});
