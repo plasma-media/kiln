@@ -15,6 +15,8 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -1184,6 +1186,8 @@ fun <T> KilnFor(
     items: List<T>?,
     selector: (T, Double) -> Any?,
     fallback: @Composable () -> Unit = {},
+    /** The border of the list and the clip at its inner edge: the viewport is inside them. */
+    scrollport: Modifier = Modifier,
     content: @Composable (() -> T, () -> Double) -> Unit,
 ) {
     if (items.isNullOrEmpty()) {
@@ -1275,6 +1279,8 @@ fun <T> KilnVirtualList(
     scrollPadding: PaddingValues = PaddingValues(0.dp),
     smoothScroll: Boolean = false,
     fallback: @Composable () -> Unit = {},
+    /** The border of the list and the clip at its inner edge: the viewport is inside them. */
+    scrollport: Modifier = Modifier,
     content: @Composable (() -> T, () -> Double) -> Unit,
 ) {
     val list = items.orEmpty()
@@ -1364,7 +1370,8 @@ fun <T> KilnVirtualList(
         }
     }
 
-    val taggedModifier = if (id != null) modifier.testTag(id) else modifier
+    // The tag names the element with its border, so the border comes after it.
+    val taggedModifier = (if (id != null) modifier.testTag(id) else modifier).then(scrollport)
     val horizontal = direction == "horizontal"
     KilnScrollContainer(horizontal, scrollSnapType, scrollPadding, { listState.canScrollForward }, smoothScroll) { host ->
         // Without mandatory snap the list keeps the default fling.
@@ -1386,6 +1393,10 @@ fun <T> KilnVirtualList(
             if (horizontal) calculateLeftPadding(direction) + calculateRightPadding(direction)
             else calculateTopPadding() + calculateBottomPadding()
         }
+        // `itemSize` is the box of each item along the list, as the DOM list gives its wrapper.
+        val extent = itemSize?.takeIf { it > 0 }?.let {
+            if (horizontal) Modifier.width(it.dp) else Modifier.height(it.dp)
+        } ?: Modifier
         val listModifier = taggedModifier.onPlaced { scroller.viewport = it }
             .then(KilnListSizes(horizontal, list.size, itemSize?.takeIf { it > 0 }, itemSpacing, ends))
         if (horizontal) {
@@ -1402,7 +1413,7 @@ fun <T> KilnVirtualList(
                     key = { index, _ -> keys[index] },
                     contentType = { _, item -> contentType?.invoke(item) ?: "default" },
                 ) { index, item ->
-                    KilnVirtualListItemWrapper(id, keys[index], parentItemScope, { activeFocusKeyRef[0] = it }) {
+                    KilnVirtualListItemWrapper(id, keys[index], parentItemScope, { activeFocusKeyRef[0] = it }, extent) {
                         val currentItem = rememberUpdatedState(item)
                         val currentIndex = rememberUpdatedState(index.toDouble())
                         content({ currentItem.value }, { currentIndex.value })
@@ -1423,7 +1434,7 @@ fun <T> KilnVirtualList(
                     key = { index, _ -> keys[index] },
                     contentType = { _, item -> contentType?.invoke(item) ?: "default" },
                 ) { index, item ->
-                    KilnVirtualListItemWrapper(id, keys[index], parentItemScope, { activeFocusKeyRef[0] = it }) {
+                    KilnVirtualListItemWrapper(id, keys[index], parentItemScope, { activeFocusKeyRef[0] = it }, extent) {
                         val currentItem = rememberUpdatedState(item)
                         val currentIndex = rememberUpdatedState(index.toDouble())
                         content({ currentItem.value }, { currentIndex.value })
@@ -1440,6 +1451,7 @@ private fun KilnVirtualListItemWrapper(
     itemKey: String,
     parentScope: VirtualListItemScope?,
     onActiveKey: (String) -> Unit,
+    extent: Modifier,
     content: @Composable () -> Unit,
 ) {
     var itemFocused by remember(itemKey) { mutableStateOf(false) }
@@ -1452,7 +1464,7 @@ private fun KilnVirtualListItemWrapper(
         if (listId != null) VirtualListItemScope(listId, itemKey, parentScope) else parentScope
     }
     val scroller = LocalKilnScroller.current
-    Box((if (scroller != null) Modifier.kilnInstantReveal(scroller) else Modifier).onFocusChanged { state ->
+    Box(extent.then(if (scroller != null) Modifier.kilnInstantReveal(scroller) else Modifier).onFocusChanged { state ->
         itemFocused = state.hasFocus
         if (state.hasFocus) onActiveKey(itemKey)
     }) {

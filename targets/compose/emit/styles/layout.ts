@@ -61,6 +61,8 @@ export interface ParentLayoutContext {
   baselineSource?: boolean;
   /** The children statically fit the main size, so none of them shrinks. */
   mainFits?: boolean;
+  /** The root of a list item: the direction of its list. */
+  listItem?: "h" | "v";
 }
 
 export interface FlowChildSummary {
