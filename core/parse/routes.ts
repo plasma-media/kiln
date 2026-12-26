@@ -3,7 +3,7 @@ import { compareText, type Span } from "../ir/index.ts";
 import type { Diagnostic } from "./index.ts";
 import { contains, relativePath } from "./config.ts";
 
-export type RouteCode = `KROUTE000${1 | 2 | 3}`;
+export type RouteCode = `KROUTE000${1 | 2 | 3 | 4}`;
 export type SearchKind = "string" | "number" | "boolean";
 export interface RouteDefinition {
   path: string;
@@ -17,6 +17,13 @@ export interface RouteDefinition {
 
 function propertyName(name: ast.PropertyName) {
   if (ast.isIdentifier(name) || ast.isStringLiteral(name)) return name.text;
+}
+
+/** `export default function Home` is the symbol `default`; the targets know the component as `Home`. */
+export function declaredName(node: ast.Node) {
+  if ((ast.isFunctionDeclaration(node) || ast.isVariableDeclaration(node)) && node.name && ast.isIdentifier(node.name)) {
+    return node.name.text;
+  }
 }
 
 function record(value: ast.Expression | undefined) {
@@ -40,6 +47,7 @@ export function compileRoutes(
   files: ReadonlyMap<string, ast.SourceFile>,
   symbolAt: (node: ast.Node) => { name: string; declaration?: ast.Node } | undefined,
   matchesType: (node: ast.Node, kind: SearchKind) => boolean,
+  requiredProps: (node: ast.Node) => string[],
   diagnostics: Diagnostic[],
 ): RouteDefinition[] {
   const routes = new Map<string, RouteDefinition>();
@@ -94,6 +102,13 @@ export function compileRoutes(
           invalid("Expected a source component, a search schema and a boolean history option.", initializer);
           continue;
         }
+        const required = requiredProps(component!);
+        if (required.length) {
+          report(source, component!.parent, "KROUTE0004", `Route component ${component!.getText(source)} requires the ` +
+            `${required.length > 1 ? "props" : "prop"} ${required.join(", ")}, and a route passes no props. ` +
+            "Hint: read route parameters with useRouteParams(), and make each prop optional " +
+            "or wrap the component in one without required props.");
+        }
         const fields: RouteDefinition["search"] = Object.create(null);
         for (const [name, schema] of search) {
           if (!ast.isStringLiteral(schema) || !/^(?:string|number|boolean)\??$/.test(schema.text)) {
@@ -104,7 +119,7 @@ export function compileRoutes(
         }
         patterns.add(pattern);
         routes.set(path, { path, parent: null, params, search: fields, history: history?.kind !== ast.SyntaxKind.FalseKeyword,
-          component: { file: fileName(componentFile), name: componentSymbol!.name },
+          component: { file: fileName(componentFile), name: declaredName(componentNode!) ?? componentSymbol!.name },
           span: { file: relativePath(sourceRoot, file), start: initializer.getStart(source), end: initializer.getEnd() } });
       }
     });

@@ -153,7 +153,8 @@ export interface Translator {
 export function useTranslation(namespace: string): Translator;
 
 export interface FileRouteConfig {
-  component: unknown;
+  /** A route passes no props: every prop of the screen, except `children`, is optional. */
+  component: ((props: {}) => unknown) | ((props: { children: any }) => unknown);
   search?: Readonly<Record<string, "string" | "string?" | "number" | "number?" | "boolean" | "boolean?">>;
   history?: boolean;
 }

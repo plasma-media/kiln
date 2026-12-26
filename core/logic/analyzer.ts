@@ -613,6 +613,15 @@ function analyzeSingleModule(
     }
   }
 
+  /** A function of a `.tsx` file with JSX in its body. */
+  function isComponentDeclaration(node: ast.Node): boolean {
+    const value = ast.isVariableDeclaration(node) ? node.initializer : node;
+    if (!value || !(ast.isFunctionDeclaration(value) || ast.isArrowFunction(value) || ast.isFunctionExpression(value))) return false;
+    const hasJsx = (item: ast.Node): boolean => ast.isJsxElement(item) || ast.isJsxSelfClosingElement(item) ||
+      ast.isJsxFragment(item) || Boolean(item.forEachChild(child => hasJsx(child) || undefined));
+    return Boolean(value.body) && node.getSourceFile().fileName.endsWith(".tsx") && hasJsx(value.body!);
+  }
+
   function unalias(sym: TsSymbol): TsSymbol {
     return sym.flags & SymbolFlags.Alias ? checker.getAliasedSymbol(sym) : sym;
   }
@@ -3632,6 +3641,7 @@ function analyzeSingleModule(
           let fnSignature: LogicExportDecl["names"][number]["fnSignature"];
           let varType: LogicType | undefined;
           let typeParams: TypeParam[] | undefined;
+          let component = false;
 
           if (targetSym) {
             const decl = targetSym.declarations[0]?.resolve();
@@ -3645,6 +3655,8 @@ function analyzeSingleModule(
               if (decl && (ast.isTypeAliasDeclaration(decl) || ast.isInterfaceDeclaration(decl)) && decl.typeParameters?.length) {
                 typeParams = lowerTypeParams(decl.typeParameters);
               }
+            } else if (decl && isComponentDeclaration(decl)) {
+              component = true;
             } else {
               const tsType = checker.getTypeOfSymbolAtLocation(targetSym, el);
               const sigs = tsType.getCallSignatures();
@@ -3680,6 +3692,7 @@ function analyzeSingleModule(
             ...(fnSignature ? { fnSignature } : {}),
             ...(varType ? { varType } : {}),
             ...(typeParams ? { typeParams } : {}),
+            ...(component ? { component: true as const } : {}),
           });
         }
         if (tsx && names.length === 0) return;

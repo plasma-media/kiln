@@ -58,6 +58,7 @@
   "KROUTE0001": "`createFileRoute(path)({ component, … })` in a file under `routeRoot`",
   "KROUTE0002": "navigate only to a declared path, written as a literal",
   "KROUTE0003": "match `params` and `search` with the route",
+  "KROUTE0004": "make the props optional, or wrap the component; read parameters with `useRouteParams()`",
   "KLOG0001": "plain objects and functions",
   "KLOG0002": "pass the object as a parameter",
   "KLOG0003": "use a function",

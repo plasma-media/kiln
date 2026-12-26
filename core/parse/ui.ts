@@ -1,4 +1,5 @@
 import { SymbolFlags, TypeFlags, type Checker, type Program, type Type, type TypeReference } from "tsrs/sync";
+import { declaredName } from "./routes.ts";
 import * as ast from "tsrs/ast";
 import { attributeHints, htmlAttributes, htmlTags, primitives, removedPrimitives, safeIdentifier, tagAttributes, type Span } from "../ir/index.ts";
 import {
@@ -372,7 +373,7 @@ export function lowerUi(
     const resolved = symbol(tag.tagName);
     if (resolved && project?.contexts.has(resolved.id)) return provider(tag, children, lowering, range);
     const intrinsic = ast.isIdentifier(tag.tagName) && /^[a-z]/.test(tag.tagName.text) ? tag.tagName.text : undefined;
-    const name = intrinsic ? htmlTags[intrinsic] ?? "Box" : resolved?.name ?? original(tag.tagName);
+    let name = intrinsic ? htmlTags[intrinsic] ?? "Box" : resolved?.name ?? original(tag.tagName);
     const declaration = intrinsic ? undefined : resolved?.declarations[0]?.resolve();
     const declaredFile = declaration?.getSourceFile().fileName;
     const fromKiln = declaredFile?.endsWith(".d.ts") && primitiveDeclaration(declaredFile);
@@ -383,6 +384,7 @@ export function lowerUi(
     const staticComponent = componentFile && declaration && (ast.isFunctionDeclaration(declaration) ||
       ast.isVariableDeclaration(declaration) && declaration.initializer &&
       (ast.isArrowFunction(declaration.initializer) || ast.isFunctionExpression(declaration.initializer)));
+    if (staticComponent) name = declaredName(declaration!) ?? name;
     if (intrinsic && !htmlTags[intrinsic]) {
       report("K126", tag.tagName, `Unsupported tag <${intrinsic}>. Hint: the tags are ${Object.keys(htmlTags).join(", ")}.`);
     } else if (category === "component" && !staticComponent) {

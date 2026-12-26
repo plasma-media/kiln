@@ -237,6 +237,8 @@ export interface LogicExportDecl {
     };
     varType?: LogicType;
     typeParams?: TypeParam[];
+    /** A component: a native target draws it where it is declared, the re-export has no code of its own. */
+    component?: true;
   }[];
   span: Span;
 }
