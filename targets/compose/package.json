@@ -11,7 +11,8 @@
     "./emit/logic": "./emit/logic.ts",
     "./emit/source-map": "./emit/source-map.ts",
     "./emit/styles/layout": "./emit/styles/layout.ts",
-    "./emit/styles/styles": "./emit/styles/styles.ts"
+    "./emit/styles/styles": "./emit/styles/styles.ts",
+    "./emit/styles/variants": "./emit/styles/variants.ts"
   },
   "dependencies": {
     "@plasma-media/kiln-core": "workspace:*"

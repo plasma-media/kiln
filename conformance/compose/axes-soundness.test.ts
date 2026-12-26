@@ -8,10 +8,10 @@ import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writ
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
-import { build } from "../src/index.ts";
+import { build } from "../../cli/src/index.ts";
 import { compileCss, catalog } from "@plasma-media/kiln-core/style";
-import { ElementRules, evaluateDecision, setForceDecomposeForTests, STYLE_KEY_TO_CSS_PROPS, TEXT_KEY_TO_CSS_PROPS } from "../../targets/compose/emit/styles/variants.ts";
-import { resolveDeclarations, type ResolvedElementStyle } from "../../targets/compose/emit/styles/styles.ts";
+import { ElementRules, evaluateDecision, setForceDecomposeForTests, STYLE_KEY_TO_CSS_PROPS, TEXT_KEY_TO_CSS_PROPS } from "@plasma-media/kiln-target-compose/emit/styles/variants";
+import { resolveDeclarations, type ResolvedElementStyle } from "@plasma-media/kiln-target-compose/emit/styles/styles";
 
 const repo = resolve(import.meta.dirname, "../..");
 
