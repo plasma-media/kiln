@@ -3,7 +3,7 @@ import { cpSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "@plasma-media/kiln/cli";
-import { cases, screens, writeSwitchScreens, wrappers } from "./switch-screens.mjs";
+import { cases, choiceNames, screens, writeSwitchScreens, wrappers } from "./switch-screens.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const outDir = resolve(process.argv[2] ?? join(repoRoot, "targets/compose/runtime/ui/build/generated/compiled-switch-tests"));
@@ -39,6 +39,14 @@ writeFileSync(join(outDir, "CompiledSwitchScreens.kt"), [
   "",
   "internal val compiledSwitchCases: List<SwitchCase> = listOf(",
   ...cases.map(each => `    SwitchCase("${each.name}", ${each.conditions}) { a, b, c, made, gone -> ${call(each.name)}(a, b, c, made, gone) },`),
+  ")",
+  "",
+  "internal class ChoiceCase(val name: String,",
+  "    val screen: @Composable (a: Boolean, b: Boolean, c: Boolean, chosen: (String) -> Unit, made: () -> Unit, gone: () -> Unit) -> Unit)",
+  "",
+  "internal val compiledChoiceCases: List<ChoiceCase> = listOf(",
+  ...choiceNames.map(name => `    ChoiceCase("${name}") { a, b, c, chosen, made, gone -> ${call(`Choice${name}`)}(items = mutableListOf("i"), one = "1", two = "2", three = "3", maybe = if (c) "1" else null,\n` +
+    `        f = { chosen("f") }, g = { chosen("g") }, h = { chosen("h") }, chosen = { chosen(it) }, a = a, b = b, c = c, made = made, gone = gone) },`),
   ")",
   "",
   ...["FieldHome", "PressHome"].flatMap(name => [

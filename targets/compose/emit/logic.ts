@@ -14,6 +14,7 @@ import type {
 
 type MethodCallNode = Extract<LogicExpr, { kind: "methodCall" }>;
 import { cloneKey, fieldOrder, recordFields, isPureExpr, offsetToLineCol, type CloneShapes, type JsCallId, type JsMethodId } from "@plasma-media/kiln-core/logic";
+import { plainKt } from "./composable-reads.ts";
 import type { KotlinSourceMap, KotlinSourceMapEntry } from "./source-map.ts";
 
 const KT_KEYWORDS = new Set([
@@ -1442,6 +1443,29 @@ export function emitKotlinModule(
     return e.kind === "ident" && e.symbolId !== undefined && refSymbols.has(e.symbolId);
   }
 
+  /**
+   * KILN-49: an expression of the screen is written in composable scope. Where the author chooses
+   * twice, a lambda in it would be memoized inside a nested `if` (see `composable-reads.ts`). The
+   * outer lambda is not memoized either: the whole expression may stand in a condition of the screen.
+   */
+  function outsideComposition(e: LogicExpr, code: string): string {
+    return choosesTwice(e, 0) && code.replace(/"(?:[^"\\\n]|\\.)*"/g, "").includes("{") ? plainKt(code) : code;
+  }
+
+  /** Whether a part of the expression is evaluated under two conditions; `&&`, `||` and `??` are conditions too. */
+  function choosesTwice(value: unknown, conditions: number): boolean {
+    if (!value || typeof value !== "object") return false;
+    if (conditions > 1) return true;
+    if (Array.isArray(value)) return value.some(item => choosesTwice(item, conditions));
+    const node = value as Record<string, unknown>;
+    // The body of a function is not composed.
+    if (node.kind === "arrowFn") return false;
+    const chosen = node.kind === "conditional" ? ["whenTrue", "whenFalse"]
+      : node.kind === "logical" || node.kind === "nullish" ? ["right"] : [];
+    return Object.entries(node).some(([key, item]) => key !== "type" && key !== "span" &&
+      choosesTwice(item, chosen.includes(key) ? conditions + 1 : conditions));
+  }
+
   function emitExpr(e: LogicExpr, ctx: EmitCtx): string {
     if (e.once) return `remember { kilnUi_untrack { ${emitExpr({ ...e, once: undefined }, ctx)} } }`;
     let code = emitExprCode(e, ctx);
@@ -2659,9 +2683,9 @@ export function emitKotlinModule(
   const fragmentContext: EmitCtx = { renames: new Map(), inCoroutineScope: false };
   options.fragments?.render({
     line: pushLine,
-    expression: expr => emitExpr(expr, fragmentContext),
+    expression: expr => outsideComposition(expr, emitExpr(expr, fragmentContext)),
     type: emitType,
-    handler: (expr, params, direct = false) => handlerValue(expr, params, direct, fragmentContext),
+    handler: (expr, params, direct = false) => outsideComposition(expr, handlerValue(expr, params, direct, fragmentContext)),
     asyncBranches: expr => asyncBranches(expr, fragmentContext),
     statement: (stmt, indent) => emitStmt(stmt, fragmentContext, indent),
   });

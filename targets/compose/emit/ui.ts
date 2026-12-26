@@ -1,4 +1,4 @@
-import { composableReads } from "./composable-reads.ts";
+import { composableReads, plainKt } from "./composable-reads.ts";
 import { readsTheme, themeRef, THEME_SET } from "./styles/theme-colors.ts";
 import { isKilnConstant } from "./constant.ts";
 import { outputName } from "@plasma-media/kiln-core/ir";
@@ -2151,8 +2151,11 @@ export function emitComposeUi(
         }
         // `{a ? b : c}` внутри текста — та же строка, что и без разбиения на ветви.
         if (ch.kind === "conditional") {
-          return `(if (kilnUiTruthy(${writer.expression(ch.test)})) ${emitTextValueExpr([ch.yes], indent)} ` +
+          const chosen = `(if (kilnUiTruthy(${writer.expression(ch.test)})) ${emitTextValueExpr([ch.yes], indent)} ` +
             `else ${emitTextValueExpr([ch.no], indent)})`;
+          // KILN-49: a choice inside a choice is read outside composition, as `writer.expression` does.
+          return flattenChildren([ch.yes]).some(inner => inner.kind === "conditional") && chosen.includes("{")
+            ? plainKt(chosen) : chosen;
         }
         return '""';
       };

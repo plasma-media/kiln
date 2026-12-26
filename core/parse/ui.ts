@@ -6,7 +6,7 @@ import {
   lowerLogicFragments, type LogicDiagnostic, type LogicExpr, type LogicLowering,
   type LogicModule, type LogicParam, type LogicSourceInput, type LogicStmt, type LogicType,
 } from "../logic/index.ts";
-import { sourceRewrites } from "../logic/analyzer.ts";
+import { isNumericType, sourceRewrites } from "../logic/analyzer.ts";
 import { exitDurationMs, type CssIr } from "../style/model.ts";
 import type { Diagnostic } from "./index.ts";
 import { isKilnTypeFile } from "./type-files.ts";
@@ -42,6 +42,11 @@ export interface UiInlineSize {
   unit: "px" | "%";
   expression: LogicExpr;
   literal?: boolean;
+  /**
+   * The expression of a `${…}` template as written. The platform folding replaces `expression` by the
+   * branch which stays and edits the source inside this range only.
+   */
+  authored?: Span;
   span: Span;
 }
 export interface UiInlineStyle {
@@ -291,11 +296,11 @@ export function lowerUi(
           continue;
         }
         const inner = lowering.expression(val.templateSpans[0].expression);
-        if (inner.type.kind !== "number" && inner.type.kind !== "int") {
+        if (!isNumericType(inner.type)) {
           report("K127", val.templateSpans[0].expression, `Inline style ${key} expression must be a number; put other styles in CSS.`);
           continue;
         }
-        out[key] = { unit: suffix, expression: inner, span: span(val) };
+        out[key] = { unit: suffix, expression: inner, authored: inner.span, span: span(val) };
       } else if (ast.isStringLiteral(val) || ast.isNoSubstitutionTemplateLiteral(val)) {
         const text = val.text.trim();
         const match = /^((?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)\s*(%|px)$/i.exec(text);

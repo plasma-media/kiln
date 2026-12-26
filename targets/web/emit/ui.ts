@@ -125,9 +125,9 @@ function tagEdits(module: UiModule, edits: UiEdit[]) {
             }
           } else {
             edits.push(
-              { start: entry.span.start, end: entry.expression.span.start,
+              { start: entry.span.start, end: entry.authored!.start,
                 text: `((__v) => Number.isFinite(__v) && __v >= 0 ? \`\${__v}${entry.unit}\` : undefined)(` },
-              { start: entry.expression.span.end, end: entry.span.end, text: ")" },
+              { start: entry.authored!.end, end: entry.span.end, text: ")" },
             );
           }
         }

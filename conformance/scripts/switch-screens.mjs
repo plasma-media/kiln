@@ -133,7 +133,98 @@ const fieldCss = `.screen { display: flex; flex-direction: column; row-gap: 16px
 .error { box-shadow: inset 0 0 0 2px #ff8080; }
 `;
 
-export const screens = ["FieldHome", "PressHome", ...cases.map(each => each.name)];
+// KILN-49: the choice with lambdas which the author writes, not one of the styles. Every form is an
+// attribute of a node with content; \`chosen\` hears which function or label the node holds now.
+export const choices = {
+  Handlers: `onClick={props.a ? (props.b ? props.f : props.g) : props.h}`,
+  Lambdas: `onClick={props.a ? (props.b ? () => props.chosen("1") : () => props.chosen("2")) : () => props.chosen("3")}`,
+  Deeper: `onClick={props.a ? (props.b ? (props.c ? () => props.chosen("1") : () => props.chosen("2")) : props.g) : () => props.chosen("3")}`,
+  Focus: `onClick={props.f} onFocus={props.a ? (props.b ? () => props.chosen("1") : () => props.chosen("2")) : () => props.chosen("3")}`,
+  Label: `onClick={props.f} aria-label={props.a ? (props.b ? props.items.map(item => item + props.one).join() : props.items.join()) : props.items.filter(item => item !== props.one).join()}`,
+  Call: `onClick={props.f} aria-label={props.a ? (props.b ? pick(() => props.one) : props.two) : pick(() => props.three)}`,
+  And: `onClick={props.f} aria-label={props.a && (props.b && pick(() => props.one) === props.one || pick(() => props.two) === props.three) ? props.one : props.two}`,
+  AndNested: `onClick={props.f} aria-label={props.a ? (props.b && pick(() => props.one) === props.one ? props.one : props.two) : props.three}`,
+  OneCall: `onClick={props.f} aria-label={props.a ? (props.b ? pick(() => props.one) : props.two) : props.three}`,
+  NullishChoice: `onClick={props.f} aria-label={props.maybe ?? (props.b ? pick(() => props.two) : props.three)}`,
+  OneLambda: `onClick={props.a ? (props.b ? () => props.chosen("1") : props.g) : props.h}`,
+  Nullish: `onClick={props.f} aria-label={props.a ? (props.maybe ?? pick(() => props.one)) : props.three}`,
+};
+
+const probeItems = `items: string[]; maybe?: string; one: string; two: string; three: string; f: () => void; g: () => void; h: () => void;
+  chosen: (value: string) => void; a: boolean; b: boolean; c: boolean; made: () => void; gone: () => void`;
+
+const picker = `function pick(read: () => string): string { return read(); }`;
+
+function choiceFiles([name, attributes]) {
+  const own = `import { Probe } from "./Probe";
+import styles from "./Choice.module.css";
+
+${picker}
+
+export function Choice${name}(props: { ${probeItems} }) {
+  return (
+    <div class={styles.screen}>
+      <button class={styles.target} id="target" ${attributes}><Probe made={props.made} gone={props.gone} /></button>
+      <div class={styles.after}><Probe made={props.made} gone={props.gone} /></div>
+    </div>
+  );
+}
+`;
+  return [[`Choice${name}.tsx`, own]];
+}
+
+// The same choices as the text inside a node.
+export const texts = {
+  Text: `{props.a ? (props.b ? pick(() => props.one) : props.two) : props.three}`,
+  TextAnd: `{props.a && (props.b && pick(() => props.one) === props.one) ? props.one : props.two}`,
+};
+
+function textFiles([name, text]) {
+  const own = `import { Probe } from "./Probe";
+import styles from "./Choice.module.css";
+
+${picker}
+
+export function Choice${name}(props: { ${probeItems} }) {
+  return (
+    <div class={styles.screen}>
+      <button class={styles.target} id="target" onClick={props.f}><Probe made={props.made} gone={props.gone} /><span>${text}</span></button>
+      <div class={styles.after}><Probe made={props.made} gone={props.gone} /></div>
+    </div>
+  );
+}
+`;
+  return [[`Choice${name}.tsx`, own]];
+}
+
+// The same choice as the property of a component.
+const choiceProp = `import { Probe } from "./Probe";
+import styles from "./Choice.module.css";
+
+function Target(props: { pick: () => void; label: string; made: () => void; gone: () => void }) {
+  return <button class={styles.target} id="target" aria-label={props.label} onClick={() => props.pick()}><Probe made={props.made} gone={props.gone} /></button>;
+}
+
+export function ChoiceProp(props: { ${probeItems} }) {
+  return (
+    <div class={styles.screen}>
+      <Target label={props.a ? (props.b ? props.items.map(item => item).join() : props.two) : props.three}
+        pick={props.a ? (props.b ? () => props.chosen("1") : props.g) : props.h}
+        made={props.made} gone={props.gone} />
+      <div class={styles.after}><Probe made={props.made} gone={props.gone} /></div>
+    </div>
+  );
+}
+`;
+
+const choiceCss = `.screen { display: flex; flex-direction: column; width: 200px; height: 100px; }
+.target { display: flex; height: 40px; }
+.after { display: flex; height: 20px; }
+`;
+
+export const choiceNames = [...Object.keys(choices), ...Object.keys(texts), "Prop"];
+
+export const screens = ["FieldHome", "PressHome", ...cases.map(each => each.name), ...choiceNames.map(name => `Choice${name}`)];
 
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -152,6 +243,7 @@ export function writeSwitchScreens(directory) {
     version: 1, sourceRoot: "src", tsconfig: "tsconfig.json", outDir: "out",
   }));
   const files = [["Probe.tsx", probe], ["themes.module.css", themes], ["Field.module.css", fieldCss], ["Field.tsx", field], ["Press.tsx", press],
-    ["FieldHome.tsx", home("FieldHome", "Field")], ["PressHome.tsx", home("PressHome", "Press")], ...cases.flatMap(caseFiles)];
+    ["FieldHome.tsx", home("FieldHome", "Field")], ["PressHome.tsx", home("PressHome", "Press")], ...cases.flatMap(caseFiles),
+    ["Choice.module.css", choiceCss], ["ChoiceProp.tsx", choiceProp], ...Object.entries(choices).flatMap(choiceFiles), ...Object.entries(texts).flatMap(textFiles)];
   for (const [file, source] of files) writeFileSync(join(target, file), source);
 }
