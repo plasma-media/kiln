@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import test from "node:test";
+import { writeKiln34Project } from "../scripts/kiln34-project.mjs";
+import { isKilnConstant } from "../../targets/compose/emit/constant.ts";
+import { build } from "../../cli/src/index.ts";
+
+test("KILN-46: only what is built of constants may be a constant of the file", () => {
+  for (const kt of [
+    "Modifier.width((400.0).dp).background(Color(0xFF00FF00), RoundedCornerShape(8.dp))",
+    "TextStyle(fontSize = 16.sp, fontWeight = FontWeight(400), platformStyle = KilnDefaultPlatformTextStyle)",
+    'KilnSvgIcon(0f, 0f, 1.0E-5f, 10f, listOf(KilnSvgShape.PathData("M0 0 u_size()", KilnSvgPaint())))',
+    "PaddingValues(start = (0.0)?.dp ?: Dp.Unspecified, top = kotlin.math.max(1.0, 2.0).dp)",
+  ]) assert.ok(isKilnConstant(kt), kt);
+  for (const kt of [
+    "Modifier.width((u_size()).dp)", "KilnFlexItem(dynamicWidth = { (u_twice()).toDouble() })",
+    "Modifier.width(u_BASE.dp)", "Modifier.width(__kiln_pageW.dp)", "Modifier.width(maxWidth)",
+    "Modifier.alpha(animated.value)", "KilnFlexStyle(rowGap = (props).toDouble())", "Modifier.then(modifier)",
+    "Modifier.graphicsLayer { translationX = size.width }", "Modifier.weight(1f)", "Modifier.align(Alignment.Center)",
+    "LocalKilnTextStyle.current.color", "Modifier.background(kilnColor(KilnAppThemes, 1))", 'Modifier.testTag("a$id")',
+  ]) assert.ok(!isKilnConstant(kt), kt);
+});
+
+test("KILN-46: a value of the component stays in the component", context => {
+  const root = mkdtempSync(join(tmpdir(), "kiln-46-"));
+  context.after(() => rmSync(root, { recursive: true, force: true }));
+  writeKiln34Project(root);
+  const before = process.env.KILN_FLEX_CONTAINER;
+  context.after(() => {
+    if (before === undefined) delete process.env.KILN_FLEX_CONTAINER; else process.env.KILN_FLEX_CONTAINER = before;
+  });
+  for (const flex of ["flexbox", "kiln", "kiln-margins"]) {
+    process.env.KILN_FLEX_CONTAINER = flex;
+    const out = join(root, flex);
+    assert.deepEqual(build({ config: join(root, "kiln.config.json"), target: "compose", out }).diagnostics, []);
+    const files = readdirSync(out, { recursive: true, encoding: "utf8" }).filter(file => /Screen_\w+\.kt$/.test(file));
+    const constants = files.flatMap(file => readFileSync(join(out, file), "utf8").split("\n"))
+      .filter(line => /^private val __kiln_(mod|item|text|svg|flexStyle|scrollPad|pad)_/.test(line));
+    assert.ok(constants.length > 100, `${constants.length} constants: what is constant stays hoisted`);
+    for (const line of constants) assert.ok(isKilnConstant(line.slice(line.indexOf("=") + 2)), line);
+    const sized = readFileSync(join(out, files.find(file => file.endsWith("Screen_Sized.kt"))!), "utf8");
+    assert.match(sized, /\(u_size\(\)\)\.toDouble\(\)/);
+  }
+});
+
+test("KILN-46: `hoist` is the only writer of a constant of the file, and it asks the rule", () => {
+  const source = readFileSync(resolve(import.meta.dirname, "../../targets/compose/emit/ui.ts"), "utf8");
+  assert.equal([...source.matchAll(/hoistedDecls\.push\(/g)].length, 1);
+  assert.match(source, /const hoist = [^\n]*\n[^\n]*\n\s*if \(!isKilnConstant\(expr\)\) return expr;/);
+  assert.equal([...source.matchAll(/`private val /g)].length, 1);
+});

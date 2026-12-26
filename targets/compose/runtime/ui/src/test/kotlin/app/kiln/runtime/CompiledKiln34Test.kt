@@ -71,6 +71,7 @@ import kiln.generated.kiln34.m_Mix_2e_tsx.Screen_Mix
 import kiln.generated.kiln34.m_Shapes_2e_tsx.Screen_Shapes
 import kiln.generated.kiln34.m_Rich_2e_tsx.Screen_Rich
 import kiln.generated.kiln34.m_BuildFixes_2e_tsx.Screen_BuildFixes
+import kiln.generated.kiln34.m_Sized_2e_tsx.Screen_Sized
 import kotlin.math.abs
 import org.json.JSONArray
 import org.json.JSONObject
@@ -159,6 +160,7 @@ class CompiledKiln34Test {
             "RootWrapped" to { Screen_RootWrapped() },
             "RootCentred" to { Screen_RootCentred() },
             "BuildFixes" to { Screen_BuildFixes() },
+            "Sized" to { Screen_Sized() },
         )
         compose.setContent { screen() }
         val failures = mutableListOf<String>()
@@ -241,6 +243,7 @@ class CompiledKiln34Test {
             "WordsLater" to listOf("open", "change", "inner"),
             "Dialogs" to listOf("n1", "n2", "n3", "n4", "n5"),
             "BuildFixes" to listOf("go"),
+            "Sized" to listOf("grow"),
         )
     }
 }
