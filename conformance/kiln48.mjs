@@ -36,7 +36,7 @@ render(() => { const Screen = screens[name + ".tsx#" + name] as any; return <Scr
 const vite = await createServer({
   root, configFile: false, logLevel: "error", cacheDir: join(root, ".vite"),
   plugins: [kiln({ config: join(project, "kiln.config.json"), out: "kiln-web", platform: "web" }), solid()],
-  server: { host: "127.0.0.1", port: 0, fs: { allow: [searchForWorkspaceRoot(root), project] } },
+  server: { host: "127.0.0.1", port: 0, watch: null, fs: { allow: [searchForWorkspaceRoot(root), project] } },
 });
 let browser;
 try {
@@ -87,7 +87,14 @@ try {
         }
         return rows;
       }, image);
-      return { rects, grid };
+      const shot = { rects, grid };
+      if (entry.checkExtent) {
+        shot.scrollExtent = await page.evaluate(id => {
+          const box = document.getElementById(id);
+          return [box.scrollWidth - box.clientWidth, box.scrollHeight - box.clientHeight];
+        }, entry.scroll);
+      }
+      return shot;
     };
     const shots = {};
     const vertical = entry.axis !== "x";

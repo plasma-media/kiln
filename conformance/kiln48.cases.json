@@ -1,4 +1,6 @@
 [
+{"name":"SheetFlex","scroll":"box","checkExtent":true,"clicks":["more","less","cap","more","less","zero","auto","more","less","x","more","less","cap","more","less","zero","auto","more","less"],"ids":["sheet","header","box","a","b","c","d","e","f","g","h","i","j","k","l"]},
+{"name":"SheetCaps","scroll":"outerBody","axis":"y","positions":["start"],"ids":["outer","outerBody","inner","box","a","b"]},
 {"name":"Pad","scroll":"box","axis":"y","ids":["box","r0","r1","r2","r3","r4","r5","r6","r7"]},
 {"name":"PadPercent","scroll":"box","axis":"y","ids":["box","r0","r1","r2","r3","r4","r5","r6","r7"]},
 {"name":"Border","scroll":"box","axis":"y","ids":["box","r0","r1","r2","r3","r4","r5","r6","r7"]},

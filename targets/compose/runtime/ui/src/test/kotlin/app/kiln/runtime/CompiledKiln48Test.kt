@@ -20,6 +20,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import java.io.File
 import java.time.Duration
+import kiln.generated.kiln48.m_SheetFlex_2e_tsx.Screen_SheetFlex
+import kiln.generated.kiln48.m_SheetCaps_2e_tsx.Screen_SheetCaps
 import kiln.generated.kiln48.m_Pad_2e_tsx.Screen_Pad
 import kiln.generated.kiln48.m_DpadShelves_2e_tsx.Screen_DpadShelves
 import kiln.generated.kiln48.m_DpadColumnAuto_2e_tsx.Screen_DpadColumnAuto
@@ -91,6 +93,8 @@ class CompiledKiln48Test {
         "Changing" to { Screen_Changing() },
         "Auto" to { Screen_Auto() },
         "Rootless" to { Screen_Rootless() },
+        "SheetFlex" to { Screen_SheetFlex() },
+        "SheetCaps" to { Screen_SheetCaps() },
         "Pad" to { Screen_Pad() },
         "PadPercent" to { Screen_PadPercent() },
         "Border" to { Screen_Border() },
@@ -197,6 +201,12 @@ class CompiledKiln48Test {
      */
     private fun compare(name: String, entry: JSONObject, expected: JSONObject, out: MutableList<String>) {
         val scroller = entry.getString("scroll")
+        expected.optJSONArray("scrollExtent")?.let { wanted ->
+            val actual = listOf(extent(scroller, false) ?: 0f, extent(scroller, true) ?: 0f)
+            if ((0..1).any { abs(actual[it] - wanted.getInt(it)) > 1f }) {
+                out.add("$name $scroller scrolls by $actual, Chromium by $wanted")
+            }
+        }
         val vertical = entry.optString("axis") != "x"
         val itemSize = entry.optInt("itemSize")
         // Where the lists inside the first one end; the DOM list keeps one more item mounted past it.

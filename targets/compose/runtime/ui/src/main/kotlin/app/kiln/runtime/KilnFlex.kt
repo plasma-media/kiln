@@ -41,6 +41,8 @@ data class KilnFlexStyle(
     val columnGap: Double = 0.0,
     /** The parent aligns this container by its baseline: report the one CSS would. */
     val reportsBaseline: Boolean = false,
+    /** An auto-width inline flex row uses its intrinsic width, capped by the available room. */
+    val shrinkWrap: Boolean = false,
 )
 
 /**
@@ -136,6 +138,7 @@ private class Item(val node: IntrinsicMeasurable, row: Boolean, rtl: Boolean, co
     val stretches = align == LayoutAlignment.Stretch && crossSize == null && crossBefore != null && crossAfter != null
 
     var base = 0f
+    var intrinsicMain: Float? = null
     var min = explicitMin ?: 0f
     var automaticMinDone = explicitMin != null || data.clips
     var main = 0f
@@ -147,6 +150,15 @@ private class Item(val node: IntrinsicMeasurable, row: Boolean, rtl: Boolean, co
     fun clampMain(value: Float) = max(min, min(value, max))
     fun clampCross(value: Float) = max(crossMin, min(value, crossMax))
     val outer get() = clampMain(base) + margins
+
+    fun contribution(content: Float): Float {
+        val basis = data.basis?.let { (it * d).toFloat() } ?: return content
+        return when {
+            data.shrink == 0.0 && content < basis -> basis
+            data.grow == 0.0 && content > basis -> basis
+            else -> content
+        }
+    }
 }
 
 private class Line(val items: List<Item>) {
@@ -177,6 +189,10 @@ private data class KilnFlexPolicy(val style: KilnFlexStyle) : MeasurePolicy {
     /** The cross size an item is asked at before its line is known. */
     private fun Item.crossHint(crossMax: Float): Float =
         crossSize ?: if (row) Float.POSITIVE_INFINITY else max(0f, crossMax - crossMargins)
+
+    private fun Item.mainContribution(cross: Float, minimum: Boolean): Float {
+        return contribution(size ?: node.mainIntrinsic(crossHint(cross), minimum))
+    }
 
     /** CSS `min-width: auto`: the content size, no more than the specified size. */
     private fun Item.applyAutomaticMin(crossMax: Float) {
@@ -267,11 +283,13 @@ private data class KilnFlexPolicy(val style: KilnFlexStyle) : MeasurePolicy {
             if (basis != null && item.size.let { it == null || item.base < it }) item.applyAutomaticMin(crossMax)
         }
         val lines = lines(items, mainMax, gap)
-        fun used(line: Line) = line.items.sumOf { it.outer.toDouble() }.toFloat() + gap * (line.items.size - 1)
+        fun used(line: Line) = line.items.sumOf {
+            (it.clampMain(it.intrinsicMain ?: it.base) + it.margins).toDouble()
+        }.toFloat() + gap * (line.items.size - 1)
         val content = lines.maxOf(::used)
         // A wrapped or growing block-level row takes the offered width; everything else is its content.
         val fill = mainMax != Float.POSITIVE_INFINITY &&
-            (lines.size > 1 || row && items.any { it.data.grow > 0.0 })
+            !style.shrinkWrap && (lines.size > 1 || row && items.any { it.data.grow > 0.0 })
         val size = max(mainMin, min(if (fill) mainMax else content, mainMax))
         for (line in lines) resolve(line, size - gap * (line.items.size - 1), crossMax)
         return lines to size
@@ -324,10 +342,19 @@ private data class KilnFlexPolicy(val style: KilnFlexStyle) : MeasurePolicy {
         // A scrolling container of a definite size measures its content with that size as the
         // minimum and without a limit along the scroll.
         val definiteScroller = highMain == Float.POSITIVE_INFINITY && lowMain > 0f
+        val contentWidth = style.shrinkWrap && lowMain != highMain
         for (item in items) {
             val basis = item.effectiveBasis
             if (basis != null) {
                 item.base = (basis * density).toFloat().roundToInt().toFloat()
+                if (contentWidth) {
+                    val contribution = item.mainContribution(highCross, minimum = false)
+                    if (contribution >= KILN_UNKNOWN_SIZE) {
+                        (unknown ?: ArrayList<Item>().also { unknown = it }) += item
+                    } else {
+                        item.intrinsicMain = contribution
+                    }
+                }
             } else if (definiteScroller && item.data.clips && item.data.shrink > 0.0 && item.size == null) {
                 // CSS shrinks it to the room of this scroller; measured last, it takes just that.
                 (unknown ?: ArrayList<Item>().also { unknown = it }) += item
@@ -348,11 +375,16 @@ private data class KilnFlexPolicy(val style: KilnFlexStyle) : MeasurePolicy {
             var room = (if (definiteScroller) lowMain else highMain) - gap * (items.size - 1)
             for (item in items) {
                 room -= item.margins
-                if (item !in waiting && !(item.data.clips && item.data.shrink > 0.0)) room -= item.clampMain(item.base)
+                if (item !in waiting && !(item.data.clips && item.data.shrink > 0.0)) {
+                    room -= item.clampMain(item.intrinsicMain ?: item.base)
+                }
             }
             for (item in waiting) {
                 val left = max(0f, room)
-                val grows = item.data.grow > 0.0 && left != Float.POSITIVE_INFINITY
+                // A loose bound also caps a content-sized container. Its growing items only fill
+                // the rest when the container itself is taking the offered size.
+                val fills = lowMain == highMain || definiteScroller || row && !style.shrinkWrap
+                val grows = fills && item.data.grow > 0.0 && left != Float.POSITIVE_INFINITY
                 val target = if (item.stretches && crossFixed && !style.wrap) {
                     item.clampCross(highCross - item.crossMargins)
                 } else null
@@ -497,11 +529,8 @@ private data class KilnFlexPolicy(val style: KilnFlexStyle) : MeasurePolicy {
         var sum = 0f
         var largest = 0f
         for (item in items(measurables, rtl = false)) {
-            var size = item.size
-                ?: item.node.mainIntrinsic(item.crossHint(cross.toLimit()), minimum)
-            val basis = item.data.basis?.let { (it * density).toFloat() }
-            if (basis != null && item.data.shrink == 0.0) size = max(size, basis)
-            if (basis != null && item.data.grow == 0.0) size = min(size, basis)
+            val size = item.mainContribution(cross.toLimit(), minimum)
+            if (size >= KILN_UNKNOWN_SIZE) return KILN_UNKNOWN_SIZE
             val outer = max(item.explicitMin ?: 0f, min(size, item.max)) + item.margins
             sum += outer
             largest = max(largest, outer)
@@ -532,10 +561,10 @@ private data class KilnFlexPolicy(val style: KilnFlexStyle) : MeasurePolicy {
             var largest = 0f
             for (item in line.items) {
                 // The narrowest a column can be is its items' min-content; a height has one answer.
-                val size = item.clampCross(
-                    item.crossSize ?: if (minimum && !row) item.node.minIntrinsicWidth(item.main.toLimit()).toFloat()
-                    else item.node.crossIntrinsic(item.main),
-                )
+                val content = item.crossSize ?: if (minimum && !row) item.node.minIntrinsicWidth(item.main.toLimit()).toFloat()
+                    else item.node.crossIntrinsic(item.main)
+                if (content >= KILN_UNKNOWN_SIZE) return KILN_UNKNOWN_SIZE
+                val size = item.clampCross(content)
                 largest = max(largest, size + item.crossMargins)
             }
             total += largest
