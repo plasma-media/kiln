@@ -157,3 +157,35 @@ test("VirtualListEngine §7: two-stage Back restoration into virtual row and dup
   assert.deepEqual(dupSnap.mountedKeys, []);
   assert.ok(errors.some(e => e.includes("K201")));
 });
+
+// KILN-53: a spacer is a flex child, so the list adds one `gap` between it and the next item.
+for (const itemSize of [100, undefined]) {
+  test(`VirtualListEngine spacers and places count gaps, itemSize ${itemSize}`, () => {
+    const engine = new VirtualListEngine<Item>({
+      items: makeItems(0, 20),
+      keyed: item => item.id,
+      itemSize,
+      estimatedItemSize: 100,
+      overscan: 0,
+      viewportSize: 300,
+    });
+    engine.setGap(10);
+    assert.equal(engine.snapshot().totalSize, 20 * 110 - 10);
+    engine.setScrollOffset(1100);
+    const snap = engine.snapshot();
+    assert.equal(snap.anchorKey, "k-10");
+    assert.equal(snap.items[0].offset, 1100);
+    // With the gap after it the first mounted item stands where the list without spacers has it.
+    assert.equal(snap.beforeSpacer + 10, 1100);
+    const last = snap.items.at(-1)!;
+    assert.equal(snap.afterSpacer + 10, snap.totalSize - (last.offset + last.size));
+  });
+}
+
+test("VirtualListEngine keeps the anchor when the gap changes", () => {
+  const engine = new VirtualListEngine<Item>({ items: makeItems(0, 20), keyed: item => item.id, itemSize: 100, viewportSize: 300 });
+  engine.setScrollOffset(530);
+  engine.setGap(10);
+  assert.equal(engine.snapshot().anchorKey, "k-5");
+  assert.equal(engine.snapshot().scrollOffset, 580);
+});

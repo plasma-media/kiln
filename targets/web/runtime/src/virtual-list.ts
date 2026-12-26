@@ -62,6 +62,7 @@ export class VirtualListEngine<T> {
   private overscan: number;
   private viewportSize: number;
   private layoutSignature: string;
+  private gap = 0;
   private scrollOffset = 0;
   private anchorKey: string | null = null;
   private anchorRelativeOffset = 0;
@@ -93,20 +94,20 @@ export class VirtualListEngine<T> {
   private rebuildOffsets(): void {
     const n = this.keys.length;
     if (this.itemSize !== undefined) {
-      this.offsets = [0, n * this.itemSize];
+      this.offsets = [0, n * (this.itemSize + this.gap)];
       return;
     }
     const next = new Array<number>(n + 1);
     next[0] = 0;
     for (let i = 0; i < n; i++) {
-      next[i + 1] = next[i] + this.sizeOfKey(this.keys[i]);
+      next[i + 1] = next[i] + this.sizeOfKey(this.keys[i]) + this.gap;
     }
     this.offsets = next;
   }
 
   offsetOf(index: number): number {
     if (index <= 0) return 0;
-    if (this.itemSize !== undefined) return index * this.itemSize;
+    if (this.itemSize !== undefined) return index * (this.itemSize + this.gap);
     return this.offsets[Math.min(index, this.keys.length)] ?? 0;
   }
 
@@ -118,8 +119,8 @@ export class VirtualListEngine<T> {
   totalSize(): number {
     const n = this.keys.length;
     if (n === 0) return 0;
-    if (this.itemSize !== undefined) return n * this.itemSize;
-    return this.offsets[n];
+    if (this.itemSize !== undefined) return n * (this.itemSize + this.gap) - this.gap;
+    return this.offsets[n] - this.gap;
   }
 
   /** O(1) for fixed step, O(log N) binary search for measured. */
@@ -128,7 +129,7 @@ export class VirtualListEngine<T> {
     if (n === 0) return 0;
     if (offset <= 0) return 0;
     if (this.itemSize !== undefined) {
-      return Math.min(n - 1, Math.floor(offset / this.itemSize));
+      return Math.min(n - 1, Math.floor(offset / (this.itemSize + this.gap)));
     }
     let lo = 0;
     let hi = n - 1;
@@ -258,6 +259,21 @@ export class VirtualListEngine<T> {
     return this.shift;
   }
 
+  /** The computed `column-gap` or `row-gap` of the list, along it. */
+  setGap(gap: number): void {
+    const next = gap > 0 ? gap : 0;
+    if (next === this.gap) return;
+    const index = this.anchorKey === null ? undefined : this.keyToIndex.get(this.anchorKey);
+    const relative = this.anchorRelativeOffset;
+    this.gap = next;
+    this.rebuildOffsets();
+    if (index !== undefined) {
+      const maxScroll = Math.max(0, this.totalSize() - this.viewportSize);
+      this.scrollOffset = Math.max(0, Math.min(maxScroll, this.offsetOf(index) - relative));
+    }
+    this.captureAnchor();
+  }
+
   /** Invalidate cached measurements when viewport size or font scale changes. */
   setViewport(viewportSize: number, layoutSignature?: string): void {
     const nextViewport = Math.max(1, viewportSize);
@@ -363,9 +379,10 @@ export class VirtualListEngine<T> {
     for (const idx of retainedAfter) addIndex(idx, true);
 
     const total = this.totalSize();
-    const beforeSpacer = this.offsetOf(startIndex);
+    // Each spacer is a flex child, so the browser puts one gap between it and the items.
+    const beforeSpacer = Math.max(0, this.offsetOf(startIndex) - this.gap);
     const afterEnd = this.offsetOf(endIndex) + this.sizeOf(endIndex);
-    const afterSpacer = Math.max(0, total - afterEnd);
+    const afterSpacer = Math.max(0, total - afterEnd - this.gap);
 
     return {
       duplicateKey: false,

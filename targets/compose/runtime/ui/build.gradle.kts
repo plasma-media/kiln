@@ -33,7 +33,7 @@ dependencies {
     api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
     api("androidx.compose.ui:ui")
     api("androidx.compose.foundation:foundation")
-    api("androidx.navigation3:navigation3-ui:1.2.1")
+    api("androidx.navigation3:navigation3-runtime:1.2.1")
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("io.coil-kt.coil3:coil-compose:3.6.3")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.6.3")
