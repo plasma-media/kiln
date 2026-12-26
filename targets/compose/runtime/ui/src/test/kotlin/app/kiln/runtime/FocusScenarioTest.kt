@@ -105,6 +105,7 @@ class FocusScenarioTest {
                     zones.getJSONObject(record.getString("zone")).optBoolean("initiallyMounted", true)
                 ) mounted[id] = true
             }
+            focus.holds = { records.getValue(it).optBoolean("menu") }
             view.setContent {
                 manager = LocalFocusManager.current
                 ScreenTree()
@@ -113,8 +114,7 @@ class FocusScenarioTest {
         }
 
         private fun activate(id: String, long: Boolean) {
-            check(!long)
-            actions += id
+            actions += if (long) "menu:$id" else id
             effect?.let { focus.open(it.getString("openScope"), it.getString("target")) }
         }
 
@@ -235,6 +235,7 @@ class FocusScenarioTest {
                 "keyUp" -> key(directionKey(event.getString("key")), up = true)
                 "okDown" -> key(KeyEvent.KEYCODE_DPAD_CENTER, repeat = event.optBoolean("repeat"))
                 "okUp" -> key(KeyEvent.KEYCODE_DPAD_CENTER, up = true)
+                "hold" -> focus.hold()
                 "pointerMove" -> focus.pointerMove(target)
                 "pointerDown" -> focus.press(target, FocusModality.Pointer)
                 "touchDown" -> touch(target!!, MotionEvent.ACTION_DOWN)

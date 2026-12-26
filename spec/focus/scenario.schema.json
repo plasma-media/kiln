@@ -175,6 +175,9 @@
               },
               "activatable": {
                 "type": "boolean"
+              },
+              "menu": {
+                "type": "boolean"
               }
             },
             "additionalProperties": false
@@ -290,6 +293,36 @@
                   },
                   "repeat": {
                     "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "const": "hold"
+                  },
+                  "effect": {
+                    "type": "object",
+                    "required": [
+                      "openScope",
+                      "target"
+                    ],
+                    "properties": {
+                      "openScope": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "target": {
+                        "type": "string",
+                        "pattern": "^[^/]+/[^/]+/[^/]+/[^/]+$"
+                      }
+                    },
+                    "additionalProperties": false
                   }
                 },
                 "additionalProperties": false

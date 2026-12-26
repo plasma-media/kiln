@@ -1,6 +1,12 @@
 package app.kiln.runtime
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.rightClick
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.geometry.Offset
+import android.view.KeyEvent
+import android.os.SystemClock
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -18,6 +24,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import org.junit.rules.ExternalResource
+import org.robolectric.Shadows.shadowOf
+import android.os.Looper
 import java.io.File
 import kotlin.math.abs
 import kotlinx.coroutines.MainScope
@@ -37,6 +46,8 @@ import org.robolectric.annotation.Config
 internal class BehaviourState {
     var src by mutableStateOf("a")
     var shown by mutableStateOf(true)
+    /** A new one composes the screen again, from nothing. */
+    var run by mutableStateOf(0)
     var mode by mutableStateOf("auto")
     var label by mutableStateOf<String?>("one")
     val seen = mutableStateListOf<String>()
@@ -50,8 +61,16 @@ internal class BehaviourState {
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w960dp-h540dp-television-mdpi")
+@OptIn(ExperimentalTestApi::class)
 class CompiledBehaviourTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    /**
+     * Outside the compose rule: what a touch left on the main looper runs out after the activity is gone.
+     * Left there, the later tests of this JVM which drive a `ComposeView` by hand get no frames.
+     */
+    @get:Rule(order = 0) val drained = object : ExternalResource() {
+        override fun after() = shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
+    }
+    @get:Rule(order = 1) val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val goals = JSONObject(File(System.getProperty("kiln.layout.fixtures"), "scroll.cases.json").readText())
         .getJSONObject("behavior").getJSONObject("goals")
@@ -66,7 +85,7 @@ class CompiledBehaviourTest {
         if (first) {
             compose.setContent {
                 CompositionLocalProvider(LocalKilnVirtualListRegistry provides registry) {
-                    key(screen) { compiledBehaviourScreens.getValue(screen)(state) }
+                    key(screen, state.run) { compiledBehaviourScreens.getValue(screen)(state) }
                 }
             }
         }
@@ -229,4 +248,176 @@ class CompiledBehaviourTest {
             assertEquals(expected, state.seen.joinToString(","))
         }
     }
+
+    // KILN-56: `onContextMenu` on the screen `Menu` of behaviour-screens.mjs, as behaviour.mjs does on the web.
+    private var downTime = 0L
+    private val groups = listOf("group", "own")
+
+    private fun menu(mode: String) {
+        compose.mainClock.autoAdvance = true
+        change { state.label = "on"; state.shown = true; state.run++; state.mode = mode }
+        if (screen.isEmpty()) show("Menu", mode)
+        compose.waitForIdle()
+        focus("a")
+        compose.waitForIdle()
+        compose.runOnUiThread { state.seen.clear() }
+        compose.mainClock.autoAdvance = false
+    }
+
+    private fun key(code: Int, action: Int, repeat: Int = 0, held: Long = 0, meta: Int = 0) {
+        compose.runOnUiThread {
+            val now = SystemClock.uptimeMillis()
+            if (action == KeyEvent.ACTION_DOWN && repeat == 0) downTime = now
+            compose.activity.window.decorView.dispatchKeyEvent(
+                KeyEvent(downTime, downTime + held, action, code, repeat, meta))
+        }
+        pass(32)
+    }
+
+    private fun down(code: Int = KeyEvent.KEYCODE_DPAD_CENTER, repeat: Int = 0, held: Long = 0, meta: Int = 0) =
+        key(code, KeyEvent.ACTION_DOWN, repeat, held, meta)
+    private fun up(code: Int = KeyEvent.KEYCODE_DPAD_CENTER, held: Long = 0) = key(code, KeyEvent.ACTION_UP, held = held)
+    private fun seen() = state.seen.toList().joinToString()
+
+    @Test fun menuByHeldOkOnceAndTheReleasePressesNothing() {
+        for (mode in groups) for (code in listOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER)) {
+            menu(mode)
+            down(code)
+            pass(200)
+            assertEquals("$mode $code: before the time", "", seen())
+            pass(400)
+            assertEquals("$mode $code: held", "menu", seen())
+            pass(100)
+            assertTrue("$mode $code: the dialog has no focus", compose.onNodeWithTag("d", useUnmergedTree = true)
+                .fetchSemanticsNode().config.getOrNull(SemanticsProperties.Focused) == true)
+            // The key is still down and repeats into the button of the dialog.
+            down(code, repeat = 1, held = 700)
+            down(code, repeat = 2, held = 750)
+            up(code, held = 800)
+            assertEquals("$mode $code: the release pressed something", "menu", seen())
+            // A button outside the focus groups takes no OK under the screen's host, with a menu or without.
+            if (mode != "group") continue
+            down(code)
+            up(code)
+            assertEquals("$mode $code: the next press", "menu, click d", seen())
+        }
+    }
+
+    @Test fun menuHoldShowsActiveUntilTheRelease() {
+        // The handler opens a dialog which takes the focus, so this looks before the hold time.
+        for (mode in groups) {
+            menu(mode)
+            val rest = node("a").size.height
+            down()
+            pass(200)
+            assertEquals("$mode held", 90, node("a").size.height)
+            up(held = 200)
+            pass(100)
+            assertEquals("$mode released", rest, node("a").size.height)
+        }
+    }
+
+    @Test fun menuShortPressClicksAtTheRelease() {
+        for (mode in groups) {
+            menu(mode)
+            down()
+            pass(100)
+            assertEquals(mode, "", seen())
+            up(held = 100)
+            pass(800)
+            assertEquals(mode, "click a", seen())
+        }
+    }
+
+    /** A device whose timers wait: the repeat, or the release alone, says how long the key was down. */
+    @Test fun menuByTheRepeatOrTheRelease() {
+        for (mode in groups) {
+            menu(mode)
+            down()
+            down(repeat = 1, held = 900)
+            assertEquals("$mode repeat", "menu", seen())
+            up(held = 950)
+            assertEquals("$mode repeat", "menu", seen())
+            menu(mode)
+            down()
+            up(held = 900)
+            assertEquals("$mode release", "menu", seen())
+        }
+    }
+
+    @Test fun menuHoldIsCancelled() {
+        val cancels: Map<String, () -> Unit> = mapOf(
+            "arrow" to { down(KeyEvent.KEYCODE_DPAD_RIGHT); up(KeyEvent.KEYCODE_DPAD_RIGHT) },
+            "back" to { down(KeyEvent.KEYCODE_BACK) },
+            "focus" to { focus("b"); pass(32) },
+            "disabled" to { change { state.label = "off" }; pass(64) },
+            "unmounted" to { change { state.shown = false }; pass(64) },
+        )
+        for (mode in groups) for ((name, cancel) in cancels) {
+            menu(mode)
+            down()
+            pass(100)
+            cancel()
+            pass(700)
+            up(held = 100)
+            assertEquals("$mode $name", "", seen())
+        }
+    }
+
+    @Test fun menuByTheMenuKeyShiftF10AndAccessibility() {
+        for (mode in groups) {
+            menu(mode)
+            down(KeyEvent.KEYCODE_MENU)
+            down(KeyEvent.KEYCODE_MENU, repeat = 1)
+            up(KeyEvent.KEYCODE_MENU)
+            assertEquals("$mode menu key", "menu", seen())
+            menu(mode)
+            down(KeyEvent.KEYCODE_F10, meta = KeyEvent.META_SHIFT_ON)
+            up(KeyEvent.KEYCODE_F10)
+            assertEquals("$mode Shift+F10", "menu", seen())
+            menu(mode)
+            compose.onNodeWithTag("a").performSemanticsAction(SemanticsActions.OnLongClick)
+            assertEquals("$mode accessibility", "menu", seen())
+            menu(mode)
+            compose.onNodeWithTag("a").performSemanticsAction(SemanticsActions.OnClick)
+            assertEquals("$mode accessibility click", "click a", seen())
+        }
+    }
+
+    @Test fun menuByLongTouchAndRightButton() {
+        for (mode in groups) {
+            menu(mode)
+            compose.onNodeWithTag("a").performTouchInput { down(center) }
+            // Outside a running application nothing tells the composition of the write by itself.
+            change {}
+            pass(700)
+            assertEquals("$mode long touch", "menu", seen())
+            compose.onNodeWithTag("a").performTouchInput { up() }
+            pass(100)
+            assertEquals("$mode lifted", "menu", seen())
+            menu(mode)
+            compose.onNodeWithTag("a").performTouchInput { click() }
+            pass(700)
+            assertEquals("$mode tap", "click a", seen())
+            menu(mode)
+            compose.onNodeWithTag("a").performTouchInput { down(center); moveBy(Offset(viewConfiguration.touchSlop + 8, 0f)) }
+            change {}
+            pass(700)
+            compose.onNodeWithTag("a").performTouchInput { up() }
+            pass(100)
+            assertTrue("$mode moved finger: ${seen()}", "menu" !in state.seen)
+            menu(mode)
+            compose.onNodeWithTag("a").performMouseInput { rightClick() }
+            pass(700)
+            assertEquals("$mode right button", "menu", seen())
+            menu(mode)
+            compose.onNodeWithTag("a").performMouseInput { moveTo(center); press() }
+            pass(700)
+            assertEquals("$mode held mouse button", "", seen())
+            compose.onNodeWithTag("a").performMouseInput { release() }
+            pass(100)
+            assertEquals("$mode mouse click", "click a", seen())
+        }
+    }
+
 }

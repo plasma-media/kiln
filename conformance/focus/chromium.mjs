@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 const scenarios = new URL("../../spec/focus/scenarios/", import.meta.url);
 const runtime = new URL("../../targets/web/runtime/src/", import.meta.url);
 const urls = new Map();
-for (const name of ["focus", "dom-focus", "focus-rows"]) {
+for (const name of ["back", "context-menu", "focus", "dom-focus", "focus-rows"]) {
   let js = stripTypeScriptTypes(await readFile(new URL(name + ".ts", runtime), "utf8"));
   js = js.replace(/"\.\/([\w-]+)\.ts"/g, (_, dependency) => JSON.stringify(urls.get(dependency)));
   urls.set(name, `data:text/javascript;base64,${Buffer.from(js).toString("base64")}`);

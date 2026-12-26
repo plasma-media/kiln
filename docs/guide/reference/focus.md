@@ -5,6 +5,7 @@
 Android and web (`dom`) both drive the remote by themselves: the application writes no focus code.
 
 - Arrows move between the controls listed in `FocusGroup` `targets`; OK activates; `initialFocus` takes focus when the screen opens.
+- OK held on a button with `onContextMenu` runs that handler instead of `onClick` ([context menu](elements.md#context-menu)).
 - A `<dialog>` keeps the focus inside, takes its own `initialFocus` and gives the focus back to the control which opened it.
 - A `button` or `input` with an `id` in a group follows the group rules. In a text field left, right and Enter edit the text; up and down leave the field.
 - Back runs `useBackHandler` handlers, with or without the [router](routes.md). A Back nobody takes goes to the browser or the system; an open dialog keeps the focus.

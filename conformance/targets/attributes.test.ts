@@ -18,7 +18,7 @@ const values: Record<string, string> = {
   "aria-label": "aria-label={props.text}", "data-theme": 'data-theme="light"', ref: "ref={element => element.focus()}", children: "children={props.text}",
   onFocus: "onFocus={() => props.act()}", onBlur: "onBlur={() => props.act()}",
   src: "src={props.url}", alt: "alt={props.text}", onLoad: "onLoad={() => props.act()}",
-  onError: "onError={() => props.act()}", disabled: "disabled={props.flag}", onClick: "onClick={() => props.act()}",
+  onError: "onError={() => props.act()}", disabled: "disabled={props.flag}", onClick: "onClick={() => props.act()}", onContextMenu: "onContextMenu={() => props.act()}",
   value: "value={props.url}", placeholder: "placeholder={props.text}",
   onInput: "onInput={() => props.act()}", onSubmit: "onSubmit={() => props.act()}",
   viewBox: 'viewBox="0 0 16 16"', preserveAspectRatio: 'preserveAspectRatio="xMidYMid meet"',

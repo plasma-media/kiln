@@ -88,6 +88,23 @@ class KilnFocus(
     private var direction: FocusDirection? = null
     private var pressSource: FocusModality? = null
     private var okHeld = false
+    /** The press has given its long action: its release gives nothing. */
+    private var held = false
+    /** Grows with every press, so that a host measuring a hold starts again. */
+    internal var presses by mutableStateOf(0)
+        private set
+    /** Whether holding this target has an action of its own, as `onContextMenu` gives. */
+    var holds: (String) -> Boolean = { false }
+    internal val pressedBy get() = pressSource
+    /** False once the finger of the press has moved: then it is no longer held. */
+    internal var steady by mutableStateOf(true)
+        private set
+    internal fun moved() { steady = false }
+    /**
+     * Set while the focused button measures its OK press itself — it has a menu and no focus group:
+     * what ends that press. The arrows and Back are taken before the button would see them.
+     */
+    internal var ownHold: (() -> Unit)? = null
     private var availability by mutableStateOf(0)
 
     init {
@@ -287,6 +304,7 @@ class KilnFocus(
     }
 
     fun arrow(direction: FocusDirection, repeat: Boolean = false) {
+        dropHold()
         val wasSpatial = modality == FocusModality.Dpad
         changeModality(FocusModality.Dpad)
         val from = pending?.target ?: dpadAnchor?.takeIf { !wasSpatial && usable(it) } ?: focus
@@ -326,15 +344,35 @@ class KilnFocus(
         changeModality(source)
         active = id?.takeIf { usable(it, true) && group(it)?.kind != FocusKind.Anchor && targets[it]?.activatable != false }
         pressSource = source.takeIf { active != null }
+        held = false
+        steady = true
+        presses++
+    }
+
+    /**
+     * The hold time of the press has passed (the host measures it): the long action, once. The press
+     * stays until the release, which then gives nothing. A mouse button is not held: it has the right one.
+     */
+    fun hold() {
+        val id = active ?: return
+        if (held || pressSource == FocusModality.Pointer || !holds(id) || !usable(id, true)) return
+        held = true
+        activate(id, true)
+    }
+
+    /** An arrow or Back ends a press which could be held; any other press is not touched. */
+    internal fun dropHold() {
+        if (active?.let(holds) == true) cancelPress()
     }
 
     fun cancelPress() {
+        held = false
         active = null
         pressSource = null
     }
 
     fun release(id: String?, source: FocusModality) {
-        val deliver = id != null && id == active && source == pressSource && usable(id, true)
+        val deliver = !held && id != null && id == active && source == pressSource && usable(id, true)
         if (source == pressSource) cancelPress()
         if (deliver) activate(id, false)
     }
@@ -377,6 +415,7 @@ class KilnFocus(
         screen: () -> Boolean = { false },
         history: () -> Boolean = { false },
     ): Boolean {
+        dropHold()
         if (system()) return true
         if (layers.isNotEmpty()) {
             if (layer()) return true

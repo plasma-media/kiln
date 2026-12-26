@@ -46,6 +46,7 @@ Screens are `.tsx` files. Elements are lowercase HTML tags and are not imported.
 | `<svg>` | `stroke-opacity` | `string \| number` |
 | `<button>` | `disabled` | `boolean \| null` |
 | `<button>` | `onClick` | `(() => void) \| ((signal: AbortSignal) => Promise<void>)` |
+| `<button>` | `onContextMenu` | `() => void` |
 | `<button>` | `onFocus` | `() => void` |
 | `<button>` | `onBlur` | `() => void` |
 | `<input>` | `value` * | `string` |
@@ -95,6 +96,51 @@ export function Example(props: { poster: string }) {
 - `dialog` is visible while it is rendered. Control it with `Show`. Focus stays inside; Back closes by your handler. No `showModal()`. With no positioned ancestor its box is the screen. On Android a dialog inside a scrolling or clipping element, or deeper than a direct child of a positioned element, is error `KCSS0027`.
 - On Android `img` loads network URLs with Coil. A host may map other `src` strings (icons) to drawables through `LocalKilnImage`.
 - **No literal text in markup**, even in a project without translations (`KI18N0008`): text children, `aria-label`, `alt`, `placeholder`, and strings in `{a ? "x" : "y"}`, `{"a" + b}`, `` {`n: ${x}`} ``. Use data or `t("key")` ([translations](routes.md#translations)). `alt=""` is allowed.
+
+## Context menu
+
+`onContextMenu` is the second action of a `button`: OK or Enter held, a long touch, the right mouse button, the menu key of a remote or keyboard, Shift+F10, the long-click action of accessibility. The handler is synchronous and takes nothing. Every `dialog` you open is your own markup:
+
+```css
+.screen { display: flex; flex-direction: column; row-gap: 12px; padding: 24px; }
+.card { width: 160px; height: 90px; border: 2px solid transparent; }
+.card:focus-visible { border-color: #ffffff; }
+.menu { display: flex; flex-direction: column; row-gap: 12px; padding: 24px; background-color: #202028; }
+```
+
+```tsx
+import { createSignal, FocusGroup, Show, useBackHandler } from "@plasma-media/kiln";
+import styles from "./Example.module.css";
+
+export function Example(props: { title: string; hide: string; openLabel: string }) {
+  const [menu, setMenu] = createSignal(false);
+  useBackHandler(() => {
+    if (!menu()) return false;
+    setMenu(false);
+    return true;
+  });
+  return <div class={styles.screen}>
+    <FocusGroup id="row" kind="shelf" targets={["card", "more"]} initialFocus="card">
+      <button id="card" class={styles.card} onClick={() => {}} onContextMenu={() => setMenu(true)}>{props.title}</button>
+      <button id="more" class={styles.card} onClick={() => setMenu(true)}>{props.openLabel}</button>
+    </FocusGroup>
+    <Show when={menu()}>
+      <dialog class={styles.menu}>
+        <FocusGroup id="actions" kind="modal" targets={["hide"]} initialFocus="hide">
+          <button id="hide" onClick={() => setMenu(false)}>{props.hide}</button>
+        </FocusGroup>
+      </dialog>
+    </Show>
+  </div>;
+}
+```
+
+- **Give the same actions without holding too** (a button on the screen of the item, or `more` above): the pointer remote of LG TVs cannot hold.
+- A held press calls the handler once, when the time passes, not at the release: 500 ms on the web, the system long-press time on Android. That press gives no `onClick`, on this button or on a button of the dialog which the handler opened.
+- With the handler, `onClick` by OK and Enter comes at the release; by touch and mouse as before. Without it nothing changes.
+- A hold ends with nothing when the focus leaves, on an arrow or Back, when the finger moves or the page scrolls, when the button is disabled, leaving or gone, and when the window loses focus.
+- On the web the browser's context menu is suppressed on this button only, and a long touch selects no text. Shift+F10 and the menu key in a text field are not taken.
+- A component prop passes it on as `onClick` does: `function Card(props: { menu: () => void })` with `onContextMenu={props.menu}`.
 
 ## Your own components
 

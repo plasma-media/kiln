@@ -94,16 +94,25 @@ fun Modifier.kilnFocusKeys(
         Key.DirectionDown -> FocusDirection.Down
         else -> null
     }
+    if (down && (direction != null || event.key == Key.Back || event.key == Key.Escape || event.key == Key.Tab)) {
+        focus.ownHold?.invoke()
+    }
     when {
         direction != null -> {
             if (down) focus.arrow(direction, repeat) else focus.arrowUp(direction)
             true
         }
         event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.Spacebar -> {
+            if (focus.ownHold != null) return@onPreviewKeyEvent false
+            if ((repeat || !down) && event.kilnHeldLong()) focus.hold()
             if (down) focus.okDown(repeat, focus.focus?.let(longOk) == true) else focus.okUp()
             true
         }
-        event.key == Key.Back || event.key == Key.Escape -> down && back()
+        event.key == Key.Back || event.key == Key.Escape -> {
+            // Whoever takes Back, it ends a hold.
+            if (down) focus.dropHold()
+            down && back()
+        }
         event.key == Key.Tab -> {
             if (down) focus.changeModality(FocusModality.Dpad)
             false

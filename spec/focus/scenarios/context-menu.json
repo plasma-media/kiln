@@ -1,0 +1,670 @@
+{
+  "version": 2,
+  "id": "context-menu",
+  "description": "onContextMenu: удержание OK и касания даёт действие один раз в момент истечения времени; отпускание после него не нажимает ничего, в том числе в открытом слое.",
+  "sources": [
+    "../../../docs/design/plasma-design-system.md#2-сетка-и-единицы",
+    "../../../docs/design/plasma-design-system.md#62-токены-фокуса-v2",
+    "../../../docs/design/plasma-Tokens.kt"
+  ],
+  "screen": {
+    "units": "dp",
+    "geometry": "Прямоугольники нормализованных сцен. Начало контента 112 dp и верх 28 dp (ДС §2); шаг X = ширина + CardGap; шаг Y = PosterHeight + PosterCaptionGap + CaptionHeight + CardGap. Прямоугольник постера здесь — область layout/hit-test картинки; внешний запас для K2 из RowEdgeH/V, проверка paint отдельно.",
+    "zones": {
+      "first": {
+        "route": "home",
+        "scope": "page",
+        "kind": "shelf",
+        "targets": [
+          "home/first/a/poster",
+          "home/first/b/poster"
+        ],
+        "edges": {}
+      },
+      "dialog": {
+        "route": "home",
+        "scope": "modal",
+        "kind": "modal",
+        "targets": [
+          "home/dialog/confirm/button"
+        ],
+        "edges": {}
+      }
+    },
+    "targets": [
+      {
+        "id": "home/first/a/poster",
+        "route": "home",
+        "zone": "first",
+        "key": "a",
+        "control": "poster",
+        "rect": [
+          112,
+          28,
+          112,
+          168
+        ],
+        "menu": true
+      },
+      {
+        "id": "home/first/b/poster",
+        "route": "home",
+        "zone": "first",
+        "key": "b",
+        "control": "poster",
+        "rect": [
+          242,
+          28,
+          112,
+          168
+        ]
+      },
+      {
+        "id": "home/dialog/confirm/button",
+        "route": "home",
+        "zone": "dialog",
+        "key": "confirm",
+        "control": "button",
+        "rect": [
+          400,
+          28,
+          112,
+          168
+        ]
+      }
+    ]
+  },
+  "initial": {
+    "focus": "home/first/a/poster",
+    "modality": "dpad",
+    "focusVisible": true,
+    "scope": "page",
+    "actions": []
+  },
+  "steps": [
+    {
+      "event": {
+        "type": "okDown"
+      },
+      "expect": {
+        "focus": "home/first/a/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "actions": [],
+        "active": "home/first/a/poster"
+      }
+    },
+    {
+      "event": {
+        "type": "hold",
+        "effect": {
+          "openScope": "modal",
+          "target": "home/dialog/confirm/button"
+        }
+      },
+      "expect": {
+        "focus": "home/dialog/confirm/button",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "modal",
+        "actions": [
+          "menu:home/first/a/poster"
+        ],
+        "active": null
+      }
+    },
+    {
+      "event": {
+        "type": "hold"
+      },
+      "expect": {
+        "focus": "home/dialog/confirm/button",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "modal",
+        "actions": [
+          "menu:home/first/a/poster"
+        ]
+      }
+    },
+    {
+      "event": {
+        "type": "okDown",
+        "repeat": true
+      },
+      "expect": {
+        "focus": "home/dialog/confirm/button",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "modal",
+        "actions": [
+          "menu:home/first/a/poster"
+        ]
+      }
+    },
+    {
+      "event": {
+        "type": "okUp"
+      },
+      "expect": {
+        "focus": "home/dialog/confirm/button",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "modal",
+        "actions": [
+          "menu:home/first/a/poster"
+        ]
+      }
+    },
+    {
+      "event": {
+        "type": "back"
+      },
+      "expect": {
+        "focus": "home/first/a/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "actions": [
+          "menu:home/first/a/poster"
+        ]
+      }
+    },
+    {
+      "event": {
+        "type": "okDown"
+      },
+      "expect": {
+        "focus": "home/first/a/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "actions": [
+          "menu:home/first/a/poster"
+        ]
+      }
+    },
+    {
+      "event": {
+        "type": "okUp"
+      },
+      "expect": {
+        "focus": "home/first/a/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "actions": [
+          "menu:home/first/a/poster",
+          "home/first/a/poster"
+        ]
+      }
+    },
+    {
+      "event": {
+        "type": "okDown"
+      },
+      "expect": {
+        "focus": "home/first/a/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "actions": [
+          "menu:home/first/a/poster",
+          "home/first/a/poster"
+        ]
+      }
+    },
+    {
+      "event": {
+        "type": "hold"
+      },
+      "expect": {
+        "focus": "home/first/a/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "actions": [
+          "menu:home/first/a/poster",
+          "home/first/a/poster",
+          "menu:home/first/a/poster"
+        ],
+        "active": "home/first/a/poster"
+      }
+    },
+    {
+      "event": {
+        "type": "hold"
+      },
+      "expect": {
+        "focus": "home/first/a/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "actions": [
+          "menu:home/first/a/poster",
+          "home/first/a/poster",
+          "menu:home/first/a/poster"
+        ]
+      }
+    },
+    {
+      "event": {
+        "type": "okDown",
+        "repeat": true
+      },
+      "expect": {
+        "focus": "home/first/a/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "actions": [
+          "menu:home/first/a/poster",
+          "home/first/a/poster",
+          "menu:home/first/a/poster"
+        ]
+      }
+    },
+    {
+      "event": {
+        "type": "okUp"
+      },
+      "expect": {
+        "focus": "home/first/a/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "actions": [
+          "menu:home/first/a/poster",
+          "home/first/a/poster",
+          "menu:home/first/a/poster"
+        ],
+        "active": null
+      }
+    },
+    {
+      "event": {
+        "type": "okDown"
+      },
+      "expect": {
+        "focus": "home/first/a/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "actions": [
+          "menu:home/first/a/poster",
+          "home/first/a/poster",
+          "menu:home/first/a/poster"
+        ]
+      }
+    },
+    {
+      "event": {
+        "type": "arrow",
+        "direction": "left"
+      },
+      "expect": {
+        "focus": "home/first/a/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "actions": [
+          "menu:home/first/a/poster",
+          "home/first/a/poster",
+          "menu:home/first/a/poster"
+        ],
+        "active": null
+      }
+    },
+    {
+      "event": {
+        "type": "hold"
+      },
+      "expect": {
+        "focus": "home/first/a/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "actions": [
+          "menu:home/first/a/poster",
+          "home/first/a/poster",
+          "menu:home/first/a/poster"
+        ]
+      }
+    },
+    {
+      "event": {
+        "type": "okUp"
+      },
+      "expect": {
+        "focus": "home/first/a/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "actions": [
+          "menu:home/first/a/poster",
+          "home/first/a/poster",
+          "menu:home/first/a/poster"
+        ]
+      }
+    },
+    {
+      "event": {
+        "type": "okDown"
+      },
+      "expect": {
+        "focus": "home/first/a/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "actions": [
+          "menu:home/first/a/poster",
+          "home/first/a/poster",
+          "menu:home/first/a/poster"
+        ]
+      }
+    },
+    {
+      "event": {
+        "type": "arrow",
+        "direction": "right"
+      },
+      "expect": {
+        "focus": "home/first/b/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "actions": [
+          "menu:home/first/a/poster",
+          "home/first/a/poster",
+          "menu:home/first/a/poster"
+        ]
+      }
+    },
+    {
+      "event": {
+        "type": "hold"
+      },
+      "expect": {
+        "focus": "home/first/b/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "actions": [
+          "menu:home/first/a/poster",
+          "home/first/a/poster",
+          "menu:home/first/a/poster"
+        ]
+      }
+    },
+    {
+      "event": {
+        "type": "okUp"
+      },
+      "expect": {
+        "focus": "home/first/b/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "actions": [
+          "menu:home/first/a/poster",
+          "home/first/a/poster",
+          "menu:home/first/a/poster"
+        ]
+      }
+    },
+    {
+      "event": {
+        "type": "okDown"
+      },
+      "expect": {
+        "focus": "home/first/b/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "actions": [
+          "menu:home/first/a/poster",
+          "home/first/a/poster",
+          "menu:home/first/a/poster"
+        ]
+      }
+    },
+    {
+      "event": {
+        "type": "hold"
+      },
+      "expect": {
+        "focus": "home/first/b/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "actions": [
+          "menu:home/first/a/poster",
+          "home/first/a/poster",
+          "menu:home/first/a/poster"
+        ]
+      }
+    },
+    {
+      "event": {
+        "type": "okUp"
+      },
+      "expect": {
+        "focus": "home/first/b/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "actions": [
+          "menu:home/first/a/poster",
+          "home/first/a/poster",
+          "menu:home/first/a/poster",
+          "home/first/b/poster"
+        ]
+      }
+    },
+    {
+      "event": {
+        "type": "arrow",
+        "direction": "left"
+      },
+      "expect": {
+        "focus": "home/first/a/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "actions": [
+          "menu:home/first/a/poster",
+          "home/first/a/poster",
+          "menu:home/first/a/poster",
+          "home/first/b/poster"
+        ]
+      }
+    },
+    {
+      "event": {
+        "type": "okDown"
+      },
+      "expect": {
+        "focus": "home/first/a/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "actions": [
+          "menu:home/first/a/poster",
+          "home/first/a/poster",
+          "menu:home/first/a/poster",
+          "home/first/b/poster"
+        ]
+      }
+    },
+    {
+      "event": {
+        "type": "targetState",
+        "target": "home/first/a/poster",
+        "leaving": true
+      },
+      "expect": {
+        "focus": "home/first/b/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "actions": [
+          "menu:home/first/a/poster",
+          "home/first/a/poster",
+          "menu:home/first/a/poster",
+          "home/first/b/poster"
+        ]
+      }
+    },
+    {
+      "event": {
+        "type": "hold"
+      },
+      "expect": {
+        "focus": "home/first/b/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "actions": [
+          "menu:home/first/a/poster",
+          "home/first/a/poster",
+          "menu:home/first/a/poster",
+          "home/first/b/poster"
+        ]
+      }
+    },
+    {
+      "event": {
+        "type": "okUp"
+      },
+      "expect": {
+        "focus": "home/first/b/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "actions": [
+          "menu:home/first/a/poster",
+          "home/first/a/poster",
+          "menu:home/first/a/poster",
+          "home/first/b/poster"
+        ]
+      }
+    },
+    {
+      "event": {
+        "type": "targetState",
+        "target": "home/first/a/poster",
+        "leaving": false
+      },
+      "expect": {
+        "focus": "home/first/b/poster",
+        "modality": "dpad",
+        "focusVisible": true,
+        "scope": "page",
+        "actions": [
+          "menu:home/first/a/poster",
+          "home/first/a/poster",
+          "menu:home/first/a/poster",
+          "home/first/b/poster"
+        ]
+      }
+    },
+    {
+      "event": {
+        "type": "touchDown",
+        "target": "home/first/a/poster"
+      },
+      "expect": {
+        "focus": "home/first/b/poster",
+        "modality": "touch",
+        "focusVisible": false,
+        "scope": "page",
+        "actions": [
+          "menu:home/first/a/poster",
+          "home/first/a/poster",
+          "menu:home/first/a/poster",
+          "home/first/b/poster"
+        ],
+        "active": "home/first/a/poster"
+      }
+    },
+    {
+      "event": {
+        "type": "hold"
+      },
+      "expect": {
+        "focus": "home/first/b/poster",
+        "modality": "touch",
+        "focusVisible": false,
+        "scope": "page",
+        "actions": [
+          "menu:home/first/a/poster",
+          "home/first/a/poster",
+          "menu:home/first/a/poster",
+          "home/first/b/poster",
+          "menu:home/first/a/poster"
+        ],
+        "active": "home/first/a/poster"
+      }
+    },
+    {
+      "event": {
+        "type": "touchUp",
+        "target": "home/first/a/poster"
+      },
+      "expect": {
+        "focus": "home/first/b/poster",
+        "modality": "touch",
+        "focusVisible": false,
+        "scope": "page",
+        "actions": [
+          "menu:home/first/a/poster",
+          "home/first/a/poster",
+          "menu:home/first/a/poster",
+          "home/first/b/poster",
+          "menu:home/first/a/poster"
+        ],
+        "active": null
+      }
+    },
+    {
+      "event": {
+        "type": "pointerDown",
+        "target": "home/first/a/poster"
+      },
+      "expect": {
+        "focus": "home/first/b/poster",
+        "modality": "pointer",
+        "focusVisible": false,
+        "scope": "page",
+        "actions": [
+          "menu:home/first/a/poster",
+          "home/first/a/poster",
+          "menu:home/first/a/poster",
+          "home/first/b/poster",
+          "menu:home/first/a/poster"
+        ],
+        "active": "home/first/a/poster"
+      }
+    },
+    {
+      "event": {
+        "type": "hold"
+      },
+      "expect": {
+        "focus": "home/first/b/poster",
+        "modality": "pointer",
+        "focusVisible": false,
+        "scope": "page",
+        "actions": [
+          "menu:home/first/a/poster",
+          "home/first/a/poster",
+          "menu:home/first/a/poster",
+          "home/first/b/poster",
+          "menu:home/first/a/poster"
+        ],
+        "active": "home/first/a/poster"
+      }
+    }
+  ]
+}

@@ -1645,7 +1645,7 @@ export function emitComposeUi(
 
     // Параметры обработчиков UI (core/api/index.d.ts) — под них подгоняется функция с меньшим числом параметров.
     const HANDLERS: Record<string, LogicType[]> = {
-      onClick: [], onFocus: [], onBlur: [], onLoad: [], onError: [], onReset: [], onReachEnd: [],
+      onClick: [], onContextMenu: [], onFocus: [], onBlur: [], onLoad: [], onError: [], onReset: [], onReachEnd: [],
       onInput: [{ kind: "string" }], onSubmit: [{ kind: "string" }],
       onAnchorChange: [{ kind: "string" }, { kind: "number" }],
       onVisibleKeys: [{ kind: "array", element: { kind: "string" } }],
@@ -3362,6 +3362,7 @@ export function emitComposeUi(
         const refExpr = readAttr(node, "ref", "null", indent);
         const onFocusExpr = readHandler(node, "onFocus", indent);
         const onBlurExpr = readHandler(node, "onBlur", indent);
+        const onContextMenuExpr = readHandler(node, "onContextMenu", indent);
         let onClickExpr = "null";
         const clickAttr = node.attributes.onClick;
         if (clickAttr?.kind === "value") {
@@ -3394,6 +3395,7 @@ export function emitComposeUi(
         if (onFocusExpr !== "null") btnArgs.push(`onFocus = ${onFocusExpr}`);
         if (onBlurExpr !== "null") btnArgs.push(`onBlur = ${onBlurExpr}`);
         if (onClickExpr !== "null") btnArgs.push(`onClick = ${onClickExpr}`);
+        if (onContextMenuExpr !== "null") btnArgs.push(`onContextMenu = ${onContextMenuExpr}`);
         boxMod += `.kilnButton(${btnArgs.join(", ")})`;
       } else if (!isVirtualList) {
         const refExpr = node.name === "Input" ? "null" : readAttr(node, "ref", "null", indent);

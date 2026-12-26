@@ -248,6 +248,187 @@ try {
     expect(Math.abs(await place() - before) <= 1, `anchor: ${before} -> ${await place()}`);
   };
 
+  // KILN-56: `onContextMenu` — once, when the hold time passes; that press clicks nothing.
+  const menuProps = grouped => ({ grouped, label: "on", shown: true });
+  const open = async grouped => {
+    await show("Menu", menuProps(grouped));
+    // A press which the previous screen left is over.
+    await page.keyboard.up("Enter");
+    await page.evaluate(() => document.getElementById("a").focus());
+    await page.evaluate(() => { window.seen.length = 0; });
+  };
+  const wait = ms => page.waitForTimeout(ms);
+  const got = async () => (await seen()).join();
+  const focusedId = () => page.evaluate(() => document.activeElement?.id ?? "");
+  cases.menuHold = async () => {
+    for (const grouped of [true, false]) {
+      for (const key of ["Enter", "Space"]) {
+        const label = `menu, ${grouped ? "group" : "no group"}, ${key}`;
+        await open(grouped);
+        await page.keyboard.down(key);
+        await wait(300);
+        expect(await got() === "", `${label}: before the time ${await got()}`);
+        await wait(350);
+        expect(await got() === "menu", `${label}: held ${await got()}`);
+        await frames();
+        expect(await focusedId() === "d", `${label}: the dialog has no focus, ${await focusedId()}`);
+        // The key is still down and repeats into the button of the dialog.
+        await page.keyboard.down(key);
+        await page.keyboard.down(key);
+        await page.keyboard.up(key);
+        await wait(50);
+        expect(await got() === "menu", `${label}: the release pressed something, ${await got()}`);
+        // The next press is an ordinary one.
+        await page.keyboard.press(key);
+        await wait(50);
+        expect(await got() === "menu,click d", `${label}: the next press ${await got()}`);
+      }
+      await open(grouped);
+      await page.keyboard.down("Enter");
+      await wait(100);
+      expect(await got() === "", `menu: click before the release, ${await got()}`);
+      await page.keyboard.up("Enter");
+      await wait(600);
+      expect(await got() === "click a", `menu: short press ${await got()}`);
+    }
+    // A button without the handler clicks on the press, as before.
+    await open(true);
+    await page.evaluate(() => document.getElementById("b").focus());
+    await page.keyboard.down("Enter");
+    await wait(20);
+    expect(await got() === "click b", `menu: a plain button waits, ${await got()}`);
+    await page.keyboard.up("Enter");
+  };
+  cases.menuCancel = async () => {
+    const cancels = {
+      arrow: () => page.keyboard.press("ArrowRight"),
+      back: () => page.keyboard.press("Escape"),
+      focus: () => page.evaluate(() => document.getElementById("b").focus()),
+      disabled: () => set({ label: "off" }),
+      unmounted: () => set({ shown: false }),
+      window: () => page.evaluate(() => window.dispatchEvent(new Event("blur"))),
+    };
+    for (const grouped of [true, false]) {
+      for (const [name, cancel] of Object.entries(cancels)) {
+        await open(grouped);
+        await page.keyboard.down("Enter");
+        await wait(100);
+        await cancel();
+        await wait(550);
+        await page.keyboard.up("Enter");
+        await wait(50);
+        expect(await got() === "", `menu cancelled by ${name}${grouped ? " in a group" : ""}: ${await got()}`);
+      }
+    }
+    // Where the leaving content of a `Show` is inert, nothing is called.
+    await open(false);
+    await page.keyboard.down("Enter");
+    await page.evaluate(() => { document.getElementById("a").setAttribute("data-kiln-leaving", ""); });
+    await wait(600);
+    await page.keyboard.up("Enter");
+    expect(await got() === "", `menu of a leaving button: ${await got()}`);
+  };
+  cases.menuKeys = async () => {
+    await page.evaluate(() => {
+      window.menus = [];
+      window.addEventListener("contextmenu", event => window.menus.push(event), { capture: true });
+    });
+    const prevented = () => page.evaluate(() => window.menus.splice(0).map(event => event.defaultPrevented).join());
+    for (const grouped of [true, false]) {
+      for (const key of ["ContextMenu", "Shift+F10"]) {
+        await open(grouped);
+        await page.keyboard.press(key);
+        await wait(100);
+        expect(await got() === "menu", `${key}: ${await got()}`);
+      }
+      await open(grouped);
+      await prevented();
+      await page.click("#a", { button: "right" });
+      await wait(600);
+      expect(await got() === "menu", `right button: ${await got()}`);
+      const suppressed = await prevented();
+      expect(suppressed === "true", `right button: the browser menu, ${suppressed}`);
+      await open(grouped);
+      await page.click("#b", { button: "right" });
+      await wait(50);
+      expect(await got() === "" && await prevented() === "false", `right button on a plain button: ${await got()}`);
+      // The click of the mouse stays at its release, however long it is held.
+      await open(grouped);
+      const box = await page.locator("#a").boundingBox();
+      await page.mouse.move(box.x + 10, box.y + 10);
+      await page.mouse.down();
+      await wait(650);
+      expect(await got() === "", `held mouse button: ${await got()}`);
+      await page.mouse.up();
+      await wait(50);
+      expect(await got() === "click a", `mouse click: ${await got()}`);
+      await open(grouped);
+      await set({ label: "off" });
+      await page.click("#a", { button: "right", force: true });
+      await wait(50);
+      expect(await got() === "", `right button on a disabled button: ${await got()}`);
+    }
+    expect(await page.evaluate(() => getComputedStyle(document.getElementById("a")).userSelect) === "none",
+      "a long touch would select text");
+  };
+  // Real touches, and the events of a browser which sends no `contextmenu` for a long touch (iOS).
+  cases.menuTouch = async () => {
+    const context = await browser.newContext({ viewport: { width: 960, height: 540 }, hasTouch: true });
+    const phone = await context.newPage();
+    phone.on("pageerror", error => errors.push(error.message));
+    await phone.goto(page.url());
+    await phone.waitForFunction(() => window.show);
+    const client = await context.newCDPSession(phone);
+    const read = async () => (await phone.evaluate(() => window.seen)).join();
+    for (const grouped of [true, false]) {
+      const start = async () => {
+        await phone.evaluate(props => window.show("Menu", props), menuProps(grouped));
+        await phone.waitForSelector("#a");
+        await phone.waitForTimeout(50);
+        const box = await phone.locator("#a").boundingBox();
+        return { x: box.x + 10, y: box.y + 10 };
+      };
+      const touch = (type, at) => client.send("Input.dispatchTouchEvent", { type, touchPoints: at ? [at] : [] });
+      let at = await start();
+      await touch("touchStart", at);
+      await phone.waitForTimeout(900);
+      expect(await read() === "menu", `long touch: ${await read()}`);
+      await touch("touchEnd");
+      await phone.waitForTimeout(200);
+      expect(await read() === "menu", `long touch, lifted: ${await read()}`);
+      at = await start();
+      await touch("touchStart", at);
+      await touch("touchEnd");
+      await phone.waitForTimeout(700);
+      expect(await read() === "click a", `tap: ${await read()}`);
+      at = await start();
+      await touch("touchStart", at);
+      await touch("touchMove", { x: at.x + 40, y: at.y });
+      await phone.waitForTimeout(700);
+      await touch("touchEnd");
+      expect((await read()).includes("menu") === false, `touch which moved: ${await read()}`);
+      // Without `contextmenu` of the browser: the timer; then the click which the browser makes of the finger.
+      for (const native of [false, true]) {
+        await start();
+        await phone.evaluate(native => {
+          const card = document.getElementById("a");
+          const options = { pointerType: "touch", pointerId: 7, isPrimary: true, bubbles: true, cancelable: true };
+          card.dispatchEvent(new PointerEvent("pointerdown", options));
+          if (native) card.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+        }, native);
+        await phone.waitForTimeout(700);
+        await phone.evaluate(() => {
+          const card = document.getElementById("a");
+          card.dispatchEvent(new PointerEvent("pointerup", { pointerType: "touch", pointerId: 7, bubbles: true }));
+          (document.getElementById("d") ?? card).dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+        });
+        await phone.waitForTimeout(50);
+        expect(await read() === "menu", `synthetic long touch, contextmenu ${native}: ${await read()}`);
+      }
+    }
+    await context.close();
+  };
+
   for (const [name, run] of Object.entries(cases)) {
     if (only && name !== only) continue;
     await run();

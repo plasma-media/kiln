@@ -38,6 +38,8 @@ export interface ImgAttributes extends Omit<Common, "children"> {
 export interface ButtonAttributes extends Common, Focusable {
   disabled?: boolean | null;
   onClick?: (() => void) | ((signal: AbortSignal) => Promise<void>);
+  /** The second action: OK held, a long touch, the right button, the menu key, Shift+F10. Synchronous. */
+  onContextMenu?: () => void;
 }
 export interface InputAttributes extends Omit<Common, "children">, Focusable {
   value: string;
