@@ -186,7 +186,7 @@ class HomePerformanceRegressionTest {
         assertFalse("Ui_PosterCard must not use KilnFlex", posterCardSection.contains("KilnFlex("))
         assertTrue("hero-text must use stock Column", homeKt.contains("Column(modifier = Modifier.align(Alignment.TopStart).offset(x = 112.dp, y = 64.dp).wrapContentHeight(Alignment.Top, unbounded = true).width((408.0).dp).testTag(__kiln_e_"))
         assertTrue("row-block must use stock Column", homeKt.contains("Column(modifier = Modifier.width((960.0).dp).testTag(__kiln_e_"))
-        val railItem = "Row(modifier = Modifier.kilnFlexItem(__kiln_item_"
+        val railItem = "Row(modifier = Modifier.kilnFlexItem(__kilnK_item_"
         assertTrue("railItem must use stock Row", homeKt.contains(railItem))
     }
 
