@@ -67,3 +67,21 @@ test("a component which calls itself at its root builds one function per kind of
   const kotlin = readFileSync(join(root, "out/compose/m_screens/m_Home_2e_tsx/Screen_Home.kt"), "utf8");
   assert.deepEqual(kotlin.match(/fun ColumnScope\.Ui\d+_Chain/g), ["fun ColumnScope.Ui1_Chain"]);
 });
+
+test("an absolute root drawn below its siblings is, through a component too", () => {
+  writeFileSync(join(root, "src/screens/Home.module.css"), [
+    ".page { display: flex; flex-direction: column; }",
+    ".holder { display: flex; position: relative; }",
+    ".under { display: flex; position: absolute; left: 0; top: 0; width: 100px; height: 40px; z-index: -1; }",
+    ".box { display: flex; width: 20px; height: 20px; }",
+  ].join("\n"));
+  const layered = (components: string, child: string) => {
+    assert.deepEqual(messages(components, `<div class={s.holder}>${child}<div class={s.box} /></div>`), []);
+    const kotlin = readFileSync(join(root, "out/compose/m_screens/m_Home_2e_tsx/Screen_Home.kt"), "utf8");
+    // The layer of the absolute children is above the flow: a child under it must not be in one.
+    return kotlin.includes("Box(modifier = Modifier.matchParentSize()) {");
+  };
+  assert.equal(layered("", "<div class={s.under} />"), false);
+  assert.equal(layered("function One() { return <div class={s.under} />; }", "<One />"), false);
+  assert.equal(layered("function Both() { return <><div class={s.under} /><div class={s.under} /></>; }", "<Both />"), false);
+});

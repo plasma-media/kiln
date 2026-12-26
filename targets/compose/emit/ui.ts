@@ -3839,8 +3839,17 @@ export function emitComposeUi(
         };
 
         /** Whether an absolute child is drawn below its siblings. */
-        const below = (child: UiNode): boolean => child.kind === "tag" && child.category === "primitive" &&
-          rulesOf(styles, child).variants(whereOf(styles, child)).any(v => v.zIndex !== null && v.zIndex < 0);
+        const below = (child: UiNode, at = styles): boolean => {
+          if (child.kind !== "tag" || child.category === "flow") return false;
+          if (child.category === "primitive") {
+            return rulesOf(at, child).variants(whereOf(at, child)).any(v => v.zIndex !== null && v.zIndex < 0);
+          }
+          const meta = compMeta.get(`${child.componentFile}::${child.name}`);
+          if (!meta) return false;
+          if (meta.rules) return meta.rules().variants(child.name).any(v => v.zIndex !== null && v.zIndex < 0);
+          return inlined(child, at, compMeta).some(root => below(root.node, root.styles)) ||
+            rootTags(meta.component.body).some(tag => tag.category === "primitive" && below(tag, meta.styles));
+        };
 
         const movers = new Map<UiNode, NonNullable<ReturnType<typeof declareMoving>>>();
         const emitFlowContainer = (fIndent: string, fMod: string) => {
@@ -3914,7 +3923,7 @@ export function emitComposeUi(
             return dims.resolvedWExpr !== null && dims.resolvedHExpr !== null;
           });
           // A negative `z-index` has to be drawn under the flow, which the layer would prevent.
-          const layered = !sized && flowSummaries.length > 0 && !absNodes.some(below);
+          const layered = !sized && flowSummaries.length > 0 && !absNodes.some(child => below(child));
           line(innerIndent, `Box(modifier = ${boxMod}${scrollSuffix}${layered ? ", propagateMinConstraints = true" : ""}) {`, node.span);
           const inner = innerIndent + "    ";
           for (const ch of moving) {

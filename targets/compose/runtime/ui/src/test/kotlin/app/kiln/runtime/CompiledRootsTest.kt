@@ -89,7 +89,7 @@ class CompiledRootsTest {
                 if (differ(markup[id], parts[id], 0.5f)) plain += "$name $id: plain ${markup[id]}, components ${parts[id]}"
                 val chromium = expected.optJSONArray(id)?.let { a -> List(4) { a.getDouble(it).toFloat() } }
                 if (!differ(chromium, parts[id], TOLERANCE)) continue
-                val case = id.drop(1).takeWhile { it.isDigit() }.toInt()
+                val case = Regex("c(\\d+)[a-z]\\w*").matchEntire(id)?.groupValues?.get(1)?.toInt() ?: -1
                 if (case in AS_PLAIN_MARKUP) known += case
                 else browser += "$name $id: Chromium $chromium, Android ${parts[id]}"
             }

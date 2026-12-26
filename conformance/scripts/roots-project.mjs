@@ -193,6 +193,59 @@ export function Switching() {
 `);
 }
 
+/** Parents which are not a plain container: the same component inside each, and the markup without it. */
+function writePlaces(source, number) {
+  writeFileSync(join(source, "places.module.css"), `.screen { display: flex; flex-direction: column; align-items: flex-start; width: 960px; height: 720px; }
+.scroll { display: flex; flex-direction: column; align-items: center; width: 200px; height: 90px; overflow-y: auto; }
+.button { display: flex; flex-direction: column; align-items: flex-end; width: 200px; height: 90px; }
+.group { display: flex; flex-direction: row; align-items: flex-end; width: 200px; height: 60px; }
+.list { width: 200px; height: 90px; }
+.around { display: flex; position: relative; width: 200px; height: 120px; }
+.pinned { position: absolute; top: 10%; bottom: 10%; left: 5px; margin: auto; width: 50%; }
+.under { position: absolute; left: 0; top: 0; width: 100px; height: 40px; z-index: -1; }
+.a { width: 40px; height: 20px; }
+.row { width: 40px; height: 40px; }
+.b { width: 90px; height: 12px; }
+`);
+  const items = id => `<div id={${id} + "a"} class={s.a} /><div id={${id} + "b"} class={s.b} />`;
+  const names = [`Parts${number}`, `Plain${number}`];
+  for (const [plain, name] of [names[0], names[1]].entries()) {
+    const at = id => plain ? `<Show when={on()}>${items(`"${id}"`)}</Show>` : `<Item n="${id}" on={on()} />`;
+    // One element an item: several roots of a list item overlap on Android, with components or without.
+    const row = plain ? `<Show when={on()}><div id={row()} class={s.row} /></Show>` : `<Row n={row()} on={on()} />`;
+    const pinned = plain ? `<Show when={on()}><div id="p" class={s.pinned} /></Show>` : `<Pinned on={on()} />`;
+    const under = plain ? `<Show when={on()}><div id="u" class={s.under} /></Show>` : `<Under on={on()} />`;
+    writeFileSync(join(source, `${name}.tsx`), `import { FocusGroup, Show, VirtualList, createSignal } from "@plasma-media/kiln";
+import s from "./places.module.css";
+${plain ? "" : `
+function Item(props: { n: string; on: boolean }) {
+  return <Show when={props.on}>${items("props.n")}</Show>;
+}
+function Row(props: { n: string; on: boolean }) {
+  return <Show when={props.on}><div id={props.n} class={s.row} /></Show>;
+}
+function Pinned(props: { on: boolean }) {
+  return <Show when={props.on}><div id="p" class={s.pinned} /></Show>;
+}
+function Under(props: { on: boolean }) {
+  return <Show when={props.on}><div id="u" class={s.under} /></Show>;
+}
+`}export function ${name}() {
+  const [on] = createSignal(true);
+  return <div class={s.screen}>
+    <div class={s.scroll}>${at("s")}</div>
+    <button id="btn" class={s.button}>${at("t")}</button>
+    <FocusGroup id="g" targets={["btn"]}><div class={s.group}>${at("g")}</div></FocusGroup>
+    <VirtualList class={s.list} items={["v", "w"]} keyed={item => item} itemSize={40}>{row => ${row}}</VirtualList>
+    <div class={s.around}>${pinned}</div>
+    <div class={s.around}>${under}<div id="over" class={s.a} /></div>
+  </div>;
+}
+`);
+  }
+  return names;
+}
+
 export function writeRootsProject(directory, cases = rootCases()) {
   const source = join(directory, "src");
   mkdirSync(source, { recursive: true });
@@ -247,6 +300,7 @@ export function writeRootsProject(directory, cases = rootCases()) {
   }
   writeFileSync(join(source, "roots.module.css"), css.join("\n") + "\n");
   writeSwitching(source);
+  screens.push(...writePlaces(source, Math.ceil(cases.length / PER_SCREEN)));
   writeFileSync(join(directory, "tsconfig.json"), JSON.stringify({
     compilerOptions: {
       target: "ES2022", lib: ["ES2023", "DOM"], module: "ESNext", moduleResolution: "bundler", jsx: "preserve", jsxImportSource: "@plasma-media/kiln", strict: true, noEmit: true,
