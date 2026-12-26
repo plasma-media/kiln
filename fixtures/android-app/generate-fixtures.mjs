@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { build as kiln, formatDiagnostic } from "../../cli/src/index.ts";
 import { writeKiln34Project } from "../../conformance/scripts/kiln34-project.mjs";
+import { writeRouteProject } from "../kiln45/project.mjs";
 import { documents } from "../../tools/docs.mjs";
 import { examples, writeExample } from "../../tools/docs-examples.mjs";
 
@@ -47,6 +48,12 @@ temporary(directory => {
   writeFileSync(join(directory, "kiln.config.json"), JSON.stringify({ sourceRoot: "src" }));
   writeFileSync(join(directory, "tsconfig.json"), JSON.stringify({ extends: "@plasma-media/kiln/tsconfig", include: ["src"] }));
   compile("kiln33", join(directory, "kiln.config.json"), join(directory, "out"));
+});
+
+// KILN-45: screens which a route renders without arguments.
+temporary(directory => {
+  writeRouteProject(directory);
+  compile("kiln45", join(directory, "kiln.config.json"), join(directory, "out"));
 });
 
 // KILN-34: screens as a person writes them from llms.txt.

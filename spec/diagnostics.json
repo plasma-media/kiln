@@ -732,6 +732,18 @@
         "en": "Invalid route parameters."
       }
     },
+    "KROUTE0004": {
+      "level": "error",
+      "message": {
+        "ru": "Компоненту маршрута нужны обязательные props.",
+        "en": "A route component requires props."
+      },
+      "example": {
+        "args": {},
+        "ru": "Компоненту маршрута нужны обязательные props.",
+        "en": "A route component requires props."
+      }
+    },
     "KLOG0001": {
       "level": "error",
       "message": {

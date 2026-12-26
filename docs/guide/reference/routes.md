@@ -7,7 +7,7 @@ Set `"routeRoot"` in `kiln.config.json`. The file path is the URL: `pages/index.
 <!-- gen:type-FileRouteConfig -->
 | name | type | default | meaning |
 | --- | --- | --- | --- |
-| `component` * | `unknown` | — | the screen component |
+| `component` * | `((props: {}) => unknown) \| ((props: { children: any }) => unknown)` | — | the screen component |
 | `search` | `Readonly<Record<string, "string" \| "string?" \| "number" \| "number?" \| "boolean" \| "boolean?">>` | none | query parameters and their types; `?` marks optional ones |
 | `history` | `boolean` | `true` | `false`: a temporary screen which Back and Forward skip |
 <!-- /gen -->
@@ -78,7 +78,7 @@ export function Example() {
 }
 ```
 
-Screens get parameters with `useRouteParams()`, not props. Types: `FileRoute`, `RouteNavigateFn`.
+Screens get parameters with `useRouteParams()`, not props: every prop of a route component except `children` is optional. Types: `FileRoute`, `RouteNavigateFn`.
 
 ## History
 
@@ -128,4 +128,5 @@ export function Example(props: { n: number }) {
 | `KROUTE0001` | Invalid route declaration. | `createFileRoute(path)({ component, … })` in a file under `routeRoot` |
 | `KROUTE0002` | Unknown route. | navigate only to a declared path, written as a literal |
 | `KROUTE0003` | Invalid route parameters. | match `params` and `search` with the route |
+| `KROUTE0004` | A route component requires props. | make the props optional, or wrap the component; read parameters with `useRouteParams()` |
 <!-- /gen -->

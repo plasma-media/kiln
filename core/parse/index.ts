@@ -520,7 +520,13 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
           const symbol = checker.getSymbolAtLocation(node);
           const resolved = symbol && (symbol.flags & SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol);
           return resolved && { name: resolved.name, declaration: resolved.declarations[0]?.resolve() };
-        }, (node, kind) => matchesType(checker.getTypeAtLocation(node), kind), diagnostics);
+        }, (node, kind) => matchesType(checker.getTypeAtLocation(node), kind), node => {
+          // The same test as the parameters of `Screen_X`: one without `?` has no default. `children` has one.
+          const signature = checker.getTypeAtLocation(node)?.getCallSignatures()[0];
+          return signature?.parameters.length ? checker.getPropertiesOfType(checker.getParameterType(signature, 0))
+            .filter(prop => prop.name !== "children" && !(prop.flags & SymbolFlags.Optional))
+            .map(prop => prop.name).sort(compareText) : [];
+        }, diagnostics);
       }
       for (const file of sourceFiles.sort(compareText)) {
         if (!applicationFiles.has(file)) {
@@ -538,6 +544,14 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
         if (!isKilnTypeFile(file, typeFiles)) inputs.add(file);
         collect(program.getSyntacticDiagnostics(file));
         collect(program.getSemanticDiagnostics(file));
+      }
+      // The type of `component` refuses such a screen too, for the editor; its text does not name the props.
+      for (const own of diagnostics.filter(item => item.code === "KROUTE0004")) {
+        for (let index = diagnostics.length - 1; index >= 0; index--) {
+          const item = diagnostics[index];
+          if (item.code === "KFR0001" && item.message.startsWith("TS2322:") && item.file === own.file &&
+              item.span!.start >= own.span!.start && item.span!.end <= own.span!.end) diagnostics.splice(index, 1);
+        }
       }
       // KILN-32: свои хуки и значения уровня модуля — до разбора модулей: им нужен весь проект.
       const hooks = findHooks(checker, new Map(compiledFiles.map(file => [file, applicationFiles.get(file)!])), typeFiles);
