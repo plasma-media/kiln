@@ -71,7 +71,8 @@ fun rememberKilnFocusMaterializer(listFor: (String) -> LazyListState?): (FocusRe
  * Composes the item focus is moving to, without choosing where it ends up: the focus request scrolls
  * to the focused element by the rule of the container, as for an item which was there already
  * (`scroll-snap-align`, `scroll-padding`, the least movement). At once (`scroll-behavior: auto`) the
- * item is put one pixel inside the side it comes from, in the frame of that request; `smooth` moves
+ * item is put one pixel inside the side it comes from; the request follows in the next frame before
+ * anything is drawn (`autoPlace`). `smooth` moves
  * towards the place of the whole item and the request takes over on the way.
  */
 internal suspend fun LazyListState.kilnReveal(index: Int, scroller: KilnScroller?): Boolean {
@@ -86,13 +87,15 @@ internal suspend fun LazyListState.kilnReveal(index: Int, scroller: KilnScroller
         if (forward) {
             scrollToItem(index, before - (main - 1))
         } else {
-            // Its length is known once it is composed.
-            scrollToItem(index)
-            val size = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.size ?: return true
+            // Without `itemSize` its length is known once it is composed.
+            val size = scroller.itemExtent() ?: run {
+                scrollToItem(index)
+                layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.size ?: return true
+            }
             scrollToItem(index, before + size - 1)
         }
     } else {
-        val size = shown.sumOf { it.size } / shown.size
+        val size = scroller.itemExtent() ?: (shown.sumOf { it.size } / shown.size)
         val place = scroller.place(main.toFloat(), size.toFloat(), forward)
         kilnAtFullMotion { animateScrollToItem(index, before - place.roundToInt()) }
     }
@@ -323,6 +326,8 @@ internal class KilnScroller(
     var viewport: LayoutCoordinates? = null
     /** `padding` of a list at its trailing edge, inside the viewport: its end rests behind it. */
     var endPadding: () -> Int = { 0 }
+    /** `itemSize` of a list, in pixels. */
+    var itemExtent: () -> Int? = { null }
 
     val instant: Boolean get() = !host.smooth || instantScrolls > 0
 

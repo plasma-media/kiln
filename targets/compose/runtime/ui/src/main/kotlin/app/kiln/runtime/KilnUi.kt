@@ -97,8 +97,6 @@ class KilnUiFocus(
                             attempts++
                         }
                     }
-                    // In the frame of the scroll: the list is seen only where focus puts it.
-                    if (!restoring) controller.placed(request)
                 }
                 ({ job.cancel() })
             } else null
