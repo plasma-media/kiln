@@ -32,5 +32,6 @@
 {"name":"KeysCenter","scroll":"box","axis":"x","focus":["b","c","d"],"ids":["box","a","b","c","d","e","f","g","h","i","j","k","l"]},
 {"name":"KeysEnd","scroll":"box","axis":"x","focus":["b","c","b"],"ids":["box","a","b","c","d","e","f","g","h","i","j","k","l"]},
 {"name":"Changing","scroll":"box","axis":"x","clicks":["more","less","more"],"bounds":[700,540],"ids":["box","after","a","b","c","d","e","f","g","h"]},
-{"name":"Auto","scroll":"box","axis":null,"ids":["box","after","a","b","c"]}
+{"name":"Auto","scroll":"box","axis":null,"ids":["box","after","a","b","c"]},
+{"name":"Rootless","scroll":"box","axis":"y","also":["halves"],"positions":["start","end"],"bounds":[720,300],"ids":["box","halves","longs","low-a","low-b","low-c","low-d","low-e","low-f","half-a","half-b","half-c","half-d","half-e","half-f","long-a","long-b","long-c","long-d","long-e","long-f"]}
 ]

@@ -28,6 +28,7 @@ import kiln.generated.kiln48.m_RadiusPlain_2e_tsx.Screen_RadiusPlain
 import kiln.generated.kiln48.m_Cross_2e_tsx.Screen_Cross
 import kiln.generated.kiln48.m_Cond_2e_tsx.Screen_Cond
 import kiln.generated.kiln48.m_Media_2e_tsx.Screen_Media
+import kiln.generated.kiln48.m_Rootless_2e_tsx.Screen_Rootless
 import kiln.generated.kiln48.m_Short_2e_tsx.Screen_Short
 import kiln.generated.kiln48.m_Footer_2e_tsx.Screen_Footer
 import kiln.generated.kiln48.m_Percent_2e_tsx.Screen_Percent
@@ -79,6 +80,7 @@ class CompiledKiln48Test {
     private val screens = mapOf<String, @Composable () -> Unit>(
         "Changing" to { Screen_Changing() },
         "Auto" to { Screen_Auto() },
+        "Rootless" to { Screen_Rootless() },
         "Pad" to { Screen_Pad() },
         "PadPercent" to { Screen_PadPercent() },
         "Border" to { Screen_Border() },

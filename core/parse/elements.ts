@@ -16,7 +16,7 @@ interface Info { node: Tag; view: UiModule; sheets: CssModule[]; styles: Styles 
 /** The component call whose children an element is. */
 interface Call { component: string; file: string; span: { start: number; end: number } }
 /** What `{props.children}` of a component body stands for in one call of it. */
-interface Slot { id: number; nodes: UiNode[]; view: UiModule; outer: Slot | undefined; call: Call }
+interface Slot { id: number; nodes: UiNode[]; view: UiModule; outer: Slot | undefined; call: Call; around?: Tag }
 interface Child {
   /** `undefined`: a text value. */
   info: Info | undefined;
@@ -417,14 +417,19 @@ export function resolveElements(views: UiModule[], css: CssIr, report: ElementRe
     else if (node.kind === "conditional") [node.yes, node.no].forEach(child => next(child));
     else if (node.kind === "callback") next(node.body);
     else if (node.kind === "slot") {
-      if (slot) for (const child of slot.nodes) walk(child, slot.view, flexItem, slot.outer, stack, { ...above, passed: true });
+      // KILN-47: put there with no element of the component around, it is laid out as written at the call.
+      if (slot) {
+        const passed = above.passed || !slot.around || above.parent !== slot.around;
+        for (const child of slot.nodes) walk(child, slot.view, flexItem, slot.outer, stack, { ...above, passed });
+      }
     } else if (node.kind === "tag") {
       if (node.category === "component") {
         const key = `${node.componentFile}::${node.name}`;
         const found = components.get(key);
         if (found && !stack.has(key)) {
           walked.add(key);
-          walk(found.body, found.view, flexItem, slotOf(node, view, slot), new Set([...stack, key]), above);
+          walk(found.body, found.view, flexItem, { ...slotOf(node, view, slot), around: above.parent },
+            new Set([...stack, key]), above);
         }
       } else if (node.category === "flow") node.children.forEach(child => next(child));
       else {
