@@ -18,3 +18,5 @@
 - DOM: тернарный оператор с `usePlatform()` прямо в inline `width` — `kiln: Overlapping UI source edits.` (веб-эмиттер, задачей не менялся).
 - Inline `height: `${BASE}px`` при `const BASE = 16` без аннотации типа — K127 «must be a number».
 - Деструктуризация props (`const { side } = props`) — ошибка KLOG0014, поэтому этот вариант из списка проверен чтением `props.x ?? …`.
+
+**Прогон.** `checks.sh` — 21/21, exit 0.
