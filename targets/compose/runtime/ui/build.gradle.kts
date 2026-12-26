@@ -54,6 +54,7 @@ tasks.withType<Test>().configureEach {
     inputs.file(fixtureDir.file("ui-trace.json"))
     inputs.file(fixtureDir.file("remote.expected.json"))
     inputs.file(fixtureDir.file("kiln34.golden.json"))
+    inputs.file(fixtureDir.file("themes.golden.json"))
     inputs.file(fixtureDir.file("variants.golden.json"))
     inputs.file(fixtureDir.file("scroll.cases.json"))
     inputs.file(fixtureDir.file("platform.cases.json"))

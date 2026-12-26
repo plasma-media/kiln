@@ -74,6 +74,20 @@ fun Modifier.kilnBorder(
     widths: LayoutEdges<Double>,
     borders: LayoutEdges<KilnBorder>,
     corners: KilnCorners = KilnCorners(LayoutLength()),
+): Modifier = kilnBorderOf(widths, corners) { borders }
+
+/** A border with themed colours: [borders] is read where it is drawn. */
+fun Modifier.kilnThemedBorder(
+    theme: KilnTheme,
+    widths: LayoutEdges<Double>,
+    corners: KilnCorners,
+    borders: (KilnTheme) -> LayoutEdges<KilnBorder>,
+): Modifier = kilnBorderOf(widths, corners) { borders(theme) }
+
+private fun Modifier.kilnBorderOf(
+    widths: LayoutEdges<Double>,
+    corners: KilnCorners,
+    read: () -> LayoutEdges<KilnBorder>,
 ): Modifier {
     if (widths.top == 0.0 && widths.right == 0.0 && widths.bottom == 0.0 && widths.left == 0.0) return this
     return this.drawWithCache {
@@ -83,6 +97,7 @@ fun Modifier.kilnBorder(
         val inner = outer.inset(edges)
         val outline = Path().apply { addRoundRect(outer) }
         val innerOutline = Path().apply { addRoundRect(inner) }
+        val borders = read()
         val sides = listOf(
             side(outer.topLeft, outer.topRight, inner.topRight, inner.topLeft, edges.top, borders.top),
             side(outer.topRight, outer.bottomRight, inner.bottomRight, inner.topRight, edges.right, borders.right),
@@ -115,7 +130,19 @@ fun Modifier.kilnBackgroundLayers(
     corners: KilnCorners = KilnCorners(LayoutLength()),
 ): Modifier {
     if (backgrounds.isEmpty()) return this
+    return kilnLayersOf(corners) { backgrounds }
+}
+
+/** Gradients with themed stops: [backgrounds] is read where they are drawn. */
+fun Modifier.kilnThemedLayers(
+    theme: KilnTheme,
+    corners: KilnCorners,
+    backgrounds: (KilnTheme) -> List<KilnBackground>,
+): Modifier = kilnLayersOf(corners) { backgrounds(theme) }
+
+private fun Modifier.kilnLayersOf(corners: KilnCorners, read: () -> List<KilnBackground>): Modifier {
     return this.drawWithCache {
+        val backgrounds = read()
         val bounds = Rect(Offset.Zero, size)
         val outer = corners.resolve(bounds, density)
         val outline = Path().apply { addRoundRect(outer) }

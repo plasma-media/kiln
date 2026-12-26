@@ -1,6 +1,9 @@
 import type { KilnTarget, TargetInput, TargetOutput } from "@plasma-media/kiln-core/target";
 import { declareForward } from "@plasma-media/kiln-core/logic";
-import { usedFontFaces } from "@plasma-media/kiln-core/style";
+import { declaredValues, outputThemes, usedFontFaces } from "@plasma-media/kiln-core/style";
+import { usedThemeNames } from "@plasma-media/kiln-core/parse";
+import { parseColor } from "./emit/styles/styles.ts";
+import { setThemeColors, themedTokens, THEME_SET } from "./emit/styles/theme-colors.ts";
 import cssSupportCatalog from "./css-support.json" with { type: "json" };
 import { countNodes, outputName, safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
 import { emitComposeUi, uiPackage } from "./emit/ui.ts";
@@ -59,13 +62,18 @@ export const compose: KilnTarget = {
   emit(input) {
     const outputs = new Map<string, TargetOutput>();
     const textOutputs = new Map<string, string>();
+    const themes = input.css && outputThemes(input.css.themes, usedThemeNames(input.views), declaredValues(input.css));
+    const themed = themedTokens(themes);
+    setThemeColors(themes, color => parseColor(color)?.alpha ?? 1);
+    const themePackage = themed.length
+      ? input.contractsPackage ? `${input.contractsPackage}.themes` : "kiln.generated.themes" : undefined;
     // KILN-33: имена, которые используют раньше объявления.
     const views = input.views.map(view => declareForward(view, view.logic));
     for (const view of views) {
       // Модуль без компонентов с хуками печатается ниже как модуль логики.
       if (view.logic.reactive) continue;
       emitComposeUi(view, views, input.css,
-        input.logic?.modules ?? [], textOutputs, input.contractsPackage);
+        input.logic?.modules ?? [], textOutputs, input.contractsPackage, themePackage);
     }
     screenStubs(input, textOutputs);
     for (const source of input.logic?.modules ?? []) {
@@ -100,6 +108,37 @@ export const compose: KilnTarget = {
       if (!module || !screen) return undefined;
       return `${uiPackage(module.file)}.Screen_${safeIdentifier(screen.name)}`;
     }, input.contractsPackage);
+    if (themePackage) {
+      const kt = (color: string) => parseColor(color)!.kt;
+      const index = new Map(themed.map((token, at) => [token.name, at]));
+      const blocks = Object.entries(themes!.themes).map(([name, values]) => {
+        const entries = Object.entries(values).flatMap(([token, value]) => {
+          const at = index.get(token);
+          if (at === undefined) return [];
+          // A token which no theme changes is its value under no theme wherever it is referred to.
+          const given = "color" in value ? kt(value.color) : index.has(value.ref)
+            ? String(index.get(value.ref)) : kt(themes!.tokens.find(item => item.name === value.ref)!.color);
+          return [`        ${at} to ${given},`];
+        });
+        return `    ${JSON.stringify(name).replaceAll("$", "\\$")} to mapOf<Int, Any>(\n${entries.join("\n")}\n    ),`;
+      });
+      textOutputs.set(`compose/${themePackage.replaceAll(".", "/")}/KilnThemes.kt`, [
+        `package ${themePackage}`,
+        "",
+        "import androidx.compose.ui.graphics.Color",
+        "import app.kiln.runtime.KilnThemeSet",
+        "",
+        `// ${themed.map((token, at) => `${at} ${token.name}`).join(", ")}`,
+        `val ${THEME_SET} = KilnThemeSet(`,
+        `    listOf(${themed.map(token => kt(token.color)).join(", ")}),`,
+        "    mapOf(",
+        ...blocks.map(block => block.replace(/^/gm, "    ")),
+        "    ),",
+        ")",
+        "",
+      ].join("\n"));
+    }
+    setThemeColors(undefined, () => 1);
     const usedFaces = input.css ? usedFontFaces(input.css) : [];
     if (usedFaces.length) {
       const byFamily = new Map<string, typeof usedFaces>();

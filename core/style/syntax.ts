@@ -7,6 +7,8 @@ export interface Token extends Range {
   value?: number;
   unit?: string;
   children?: Token[];
+  /** The colour of a themed token: printed as `var(--name)`, checked as the colour of `:root`. */
+  themed?: string;
 }
 
 export class SyntaxErrorAt extends Error {

@@ -88,6 +88,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -223,7 +224,12 @@ data class KilnInheritedTextStyle(
     val fontFamilyName: String? = null,
     /** `caret-color`; unspecified is `auto`, the text colour of the field itself. */
     val caretColor: Color = Color.Unspecified,
-)
+    /** A themed `color`, as computed by the element which declared it; [color] is then not used. */
+    val themed: ColorProducer? = null,
+) {
+    /** The colour as a value, for what cannot take a producer. Reading it in composition recomposes. */
+    val paint: Color get() = themed?.invoke() ?: color
+}
 
 val LocalKilnTextStyle = compositionLocalOf { KilnInheritedTextStyle() }
 
@@ -253,6 +259,7 @@ fun kilnInherit(
     breakAll: Boolean? = null,
     fontFamilyName: String? = null,
     caretColor: Color? = null,
+    themed: ColorProducer? = null,
 ): KilnInheritedTextStyle {
     val parent = LocalKilnTextStyle.current
     val size = fontSizeSp ?: fontSizeEm?.let { it * parent.fontSizeSp } ?: parent.fontSizeSp
@@ -260,6 +267,7 @@ fun kilnInherit(
     return parent.copy(
         caretColor = caretColor ?: parent.caretColor,
         color = color ?: parent.color,
+        themed = themed ?: if (color != null) null else parent.themed,
         fontSizeSp = size,
         fontWeight = fontWeight ?: parent.fontWeight,
         italic = italic ?: parent.italic,

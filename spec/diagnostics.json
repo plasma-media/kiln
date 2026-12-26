@@ -1087,6 +1087,77 @@
         "ru": "Image не поддержано целью outline: use Box, Text, Show, For or remove the element",
         "en": "Image is not supported by target outline: use Box, Text, Show, For or remove the element"
       }
+    },
+    "KCSS0028": {
+      "level": "error",
+      "message": {
+        "ru": "{property}: в блоке темы допустимы только пользовательские свойства. Объявите токен в :root и используйте var() в классе.",
+        "en": "{property}: a theme block holds only custom properties. Declare a token in :root and use var() in a class."
+      },
+      "example": {
+        "args": {
+          "property": "color"
+        },
+        "ru": "color: в блоке темы допустимы только пользовательские свойства. Объявите токен в :root и используйте var() в классе.",
+        "en": "color: a theme block holds only custom properties. Declare a token in :root and use var() in a class."
+      }
+    },
+    "KCSS0029": {
+      "level": "error",
+      "message": {
+        "ru": "{token} различается в теме {theme}, а темы пока меняют только цвета. Оставьте одно значение или объявите отдельный токен цвета.",
+        "en": "{token} differs in theme {theme}, and themes change only colours so far. Keep one value or declare a separate colour token."
+      },
+      "example": {
+        "args": {
+          "token": "--radius",
+          "theme": "light"
+        },
+        "ru": "--radius различается в теме light, а темы пока меняют только цвета. Оставьте одно значение или объявите отдельный токен цвета.",
+        "en": "--radius differs in theme light, and themes change only colours so far. Keep one value or declare a separate colour token."
+      }
+    },
+    "KCSS0030": {
+      "level": "error",
+      "message": {
+        "ru": "{token} зависит от темы и может стоять только как целый цвет. Объявите отдельный токен цвета для всего значения.",
+        "en": "{token} depends on the theme and can only stand as a whole colour. Declare a separate colour token for the whole value."
+      },
+      "example": {
+        "args": {
+          "token": "--rgb"
+        },
+        "ru": "--rgb зависит от темы и может стоять только как целый цвет. Объявите отдельный токен цвета для всего значения.",
+        "en": "--rgb depends on the theme and can only stand as a whole colour. Declare a separate colour token for the whole value."
+      }
+    },
+    "KCSS0031": {
+      "level": "error",
+      "message": {
+        "ru": "Селектор {selector} не поддерживается: [data-theme] пишется один, без классов, состояний и условий. Объявите токен в теме и используйте var() в классе.",
+        "en": "Unsupported selector {selector}: [data-theme] stands alone, without classes, states or conditions. Declare a token in the theme and use var() in a class."
+      },
+      "example": {
+        "args": {
+          "selector": "[data-theme=\"light\"] .card"
+        },
+        "ru": "Селектор [data-theme=\"light\"] .card не поддерживается: [data-theme] пишется один, без классов, состояний и условий. Объявите токен в теме и используйте var() в классе.",
+        "en": "Unsupported selector [data-theme=\"light\"] .card: [data-theme] stands alone, without classes, states or conditions. Declare a token in the theme and use var() in a class."
+      }
+    },
+    "KCSS0032": {
+      "level": "error",
+      "message": {
+        "ru": "data-theme: {reason}",
+        "en": "data-theme: {reason}"
+      },
+      "example": {
+        "args": {
+          "reason": "there is no [data-theme=\"sepia\"] block."
+        },
+        "ru": "data-theme: there is no [data-theme=\"sepia\"] block.",
+        "en": "data-theme: there is no [data-theme=\"sepia\"] block."
+      }
     }
   }
 }

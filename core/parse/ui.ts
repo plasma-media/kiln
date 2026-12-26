@@ -31,7 +31,7 @@ const attributes: Record<string, readonly string[]> = {
   Loading: ["when", "keepPrevious", "fallback"], Errored: ["error", "onReset", "fallback"],
 };
 
-export type UiDiagnosticCode = "K126" | "K127" | "K128" | "K201";
+export type UiDiagnosticCode = "K126" | "K127" | "K128" | "K201" | "KCSS0032";
 export type ComponentDecl = ast.FunctionDeclaration | ast.ArrowFunction | ast.FunctionExpression;
 export interface UiProp { name: string; type: LogicType; optional: boolean }
 export interface UiClass { module: string; name: string; test?: LogicExpr;
@@ -47,7 +47,7 @@ export interface UiInlineStyle {
   width?: UiInlineSize;
   height?: UiInlineSize;
 }
-export type UiValue = { kind: "value"; expression: LogicExpr } | { kind: "classes"; entries: UiClass[] }
+export type UiValue = { kind: "value"; expression: LogicExpr; themes?: string[] } | { kind: "classes"; entries: UiClass[] }
   | { kind: "style"; style: UiInlineStyle }
   | { kind: "svg"; spec: UiSvgSpec }
   | { kind: "node"; node: UiNode };
@@ -83,6 +83,8 @@ export interface UiModule {
   components: UiComponent[];
   logic: LogicModule;
   edits: UiEdit[];
+  /** Every `data-theme` of the module with the names its value may take. */
+  themeUses?: { names: string[]; span: Span }[];
   imports: { start: number; end: number; file: string | null; specifier: string;
     names: { local: string; imported: string; typeOnly: boolean }[]; css?: string; }[];
 }
@@ -102,6 +104,25 @@ const hasJsx = (node: ast.Node): boolean => {
   node.forEachChild(child => { if (!found) found = hasJsx(child); });
   return found;
 };
+
+/** The themes which the elements of the views can take: the others do not reach the output. */
+export function usedThemeNames(views: UiModule[]): Set<string> {
+  const names = new Set<string>();
+  const visit = (node: UiNode) => {
+    if (node.kind === "fragment") node.children.forEach(visit);
+    else if (node.kind === "conditional") { visit(node.yes); visit(node.no); }
+    else if (node.kind === "callback") visit(node.body);
+    else if (node.kind === "tag") {
+      node.children.forEach(visit);
+      for (const [name, value] of Object.entries(node.attributes)) {
+        if (value.kind === "node") visit(value.node);
+        else if (name === "data-theme" && value.kind === "value") value.themes?.forEach(theme => names.add(theme));
+      }
+    }
+  };
+  for (const view of views) for (const component of view.components) visit(component.body);
+  return names;
+}
 
 /**
  * KILN-24: how long the content of `<Show>` stays to leave: the longest of its direct primitive
@@ -182,6 +203,16 @@ export function lowerUi(
       const result = checker.getReturnTypeOfSignature(signature);
       return Boolean(result && isMarkupType(result, depth + 1));
     });
+  };
+  const themeUses: NonNullable<UiModule["themeUses"]> = [];
+  /** The strings a value of the type can be; undefined when it is not a closed list of them. */
+  const themeNames = (type: Type): string[] | undefined => {
+    if (type.flags & (TypeFlags.Null | TypeFlags.Undefined)) return [];
+    if (type.isUnionType()) {
+      const members = type.getTypes().map(themeNames);
+      return members.every(member => member !== undefined) ? members.flat() as string[] : undefined;
+    }
+    return type.isStringLiteralType() ? [type.value] : undefined;
   };
   const projections = new Map<number, Map<string, LogicExpr>>();
   const translationBindings = new Map<number, { varName: string; namespace: string }>();
@@ -409,11 +440,26 @@ export function lowerUi(
         }
         continue;
       }
+      if (key === "data-theme") {
+        if (category === "component") {
+          report("KCSS0032", attr.name, "data-theme goes on an HTML tag: a component would not receive it. Hint: wrap the component in a <div>.");
+          continue;
+        }
+        const written = init && ast.isJsxExpression(init) ? init.expression : init;
+        const names = written && (ast.isStringLiteral(written) ? [written.text] : themeNames(checker.getTypeAtLocation(written)));
+        if (!names) {
+          report("KCSS0032", init ?? attr.name, "data-theme takes a string literal or a union of string literals, with null or undefined. " +
+            'Hint: type the value, as in createSignal<"light" | "dark">("light").');
+        } else themeUses.push({ names, span: span(init!) });
+      }
       if (!init) props[key] = { kind: "value", expression: { kind: "booleanLiteral", value: true, type: { kind: "boolean" }, span: span(attr) } };
       else if (ast.isStringLiteral(init)) props[key] = { kind: "value", expression: { kind: "stringLiteral", value: init.text, type: { kind: "string" }, span: span(init) } };
       else if (ast.isJsxExpression(init) && init.expression) props[key] =
         key === "class" && category === "primitive" ? classes(init.expression, lowering) : value(init.expression, lowering, key);
       else if (jsx(init)) props[key] = { kind: "node", node: tree(init, lowering) };
+      const written = key === "data-theme" ? props[key] : undefined;
+      const use = themeUses.at(-1);
+      if (written?.kind === "value") written.themes = use && init && use.span.start === init.getStart(source) ? use.names : [];
     }
     if (intrinsic === "svg") {
       props.__svg = { kind: "svg", spec: parseSvgElement(node, source, (code, at, msg) => report(code, at, msg)) };
@@ -1074,7 +1120,7 @@ export function lowerUi(
   if (logicOnly) logic.reactive = true;
   diagnostics.push(...logicDiagnostics);
   edits.push(...sourceRewrites(source));
-  return { file, source: source.getFullText(), components, logic, edits, imports };
+  return { file, source: source.getFullText(), components, logic, edits, imports, ...(themeUses.length ? { themeUses } : {}) };
 
   function isModuleState(node: ast.Expression) {
     if (!ast.isCallExpression(node) || !ast.isIdentifier(node.expression)) return false;

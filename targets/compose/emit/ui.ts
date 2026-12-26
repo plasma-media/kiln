@@ -1,3 +1,4 @@
+import { readsTheme, themeRef, THEME_SET } from "./styles/theme-colors.ts";
 import { outputName } from "@plasma-media/kiln-core/ir";
 import { usedFontFaces, type CssIr, type CssModule, type Keyframes, type MediaCondition } from "@plasma-media/kiln-core/style";
 import { emitKotlinModule, kotlinFileNameForModule, kotlinPackageForModule, ktIdent, type KotlinFragments } from "./logic.ts";
@@ -1137,7 +1138,10 @@ export function emitComposeUi(
   logicModules: LogicModule[],
   outputs: Map<string, string>,
   contractsPackage = "kiln.generated.contracts",
+  /** The package of `KilnAppThemes`; absent when no theme changes a colour. */
+  themePackage?: string,
 ) {
+  const themedProject = themePackage !== undefined;
   const logicFiles = new Set(logicModules.map(item => item.file));
   // KILN-32: свойства своих хуков, влияющие на установку вызывающего компонента.
   const hooks = [...logicModules, ...modules.map(item => item.logic)].flatMap(item => item.functions.filter(fn => fn.composable));
@@ -1188,6 +1192,7 @@ export function emitComposeUi(
     "androidx.compose.ui.unit.sp",
   ];
 
+  if (themePackage) imports.push(`${themePackage}.${THEME_SET}`, "androidx.compose.ui.graphics.ColorProducer");
   const usesTranslation = module.imports.some(entry => entry.specifier === "@plasma-media/kiln" &&
     entry.names.some(name => !name.typeOnly && name.imported === "useTranslation"));
   if (usesTranslation) imports.push(`${contractsPackage}.*`);
@@ -1251,6 +1256,7 @@ export function emitComposeUi(
     const hoistedExprToName = new Map<string, string>();
     const hoistedDecls: string[] = [];
     const hoist = (prefix: string, expr: string): string => {
+      if (readsTheme(expr)) return expr;
       const key = `${prefix}::${expr}`;
       const existing = hoistedExprToName.get(key);
       if (existing) return existing;
@@ -1778,6 +1784,7 @@ export function emitComposeUi(
         `modifier = Modifier${fills ? ".fillMaxWidth()" : ""}${wholeWords(breaksWords(null))}`];
       if (inheritsWhiteSpace) args.push("softWrap = !LocalKilnTextStyle.current.nowrap",
         "maxLines = if (LocalKilnTextStyle.current.nowrap) 1 else Int.MAX_VALUE");
+      if (themedProject) args.push("color = LocalKilnTextStyle.current.themed");
       return `BasicText(${args.join(", ")})`;
     }
 
@@ -1804,7 +1811,8 @@ export function emitComposeUi(
       const float = (value: number | null) => value === null ? null : ktFloat(value);
       const named = (property: string, value: (s: ResolvedElementStyle) => string) =>
         (s: ResolvedElementStyle) => s.raw[property] === undefined ? null : value(s);
-      add("color", on(textBits.color, s => s.dyn?.color ?? s.text.colorKt));
+      add("color", on(textBits.color, s => s.dyn?.color ?? (themeRef(s.text.colorKt) ? null : s.text.colorKt)));
+      add("themed", on(textBits.color, s => s.dyn?.color ? null : themeRef(s.text.colorKt)));
       add("caretColor", s => s.text.caretKt);
       add("fontSizeSp", on(textBits.size, s => s.text.fontSizeEm === null ? s.dyn?.["font-size"] ?? ktFloat(s.text.fontSizeSp) : null));
       add("fontSizeEm", on(textBits.size, s => float(s.text.fontSizeEm)));
@@ -2506,8 +2514,28 @@ export function emitComposeUi(
         return;
       }
 
+      // `data-theme`: the element and everything below it read their colours from it. The name is read
+      // by whoever reads a colour, so a change of the theme composes nothing.
+      const theme = node.attributes["data-theme"];
+      const themeScope = theme?.kind === "value" && themedProject;
+      if (themeScope) {
+        const value = needsComposableEvaluation(theme.expression)
+          ? evalExpr(theme.expression, indent) : writer.expression(theme.expression);
+        line(indent, `KilnThemed(${THEME_SET}, { ${value} }) {`, node.span);
+        indent += "    ";
+      }
+
       // Conditional classes read signals: keep their recomposition scope local.
-      const wrapDynamicScope = rules.classAxes.length > 0 && !opts.isComponentRoot && !opts.prepared;
+      // A shadow and a field take a themed colour as a value: they compose again, so alone.
+      const moves = () => rules.variants(where).worlds.some(world => {
+        const { transitions, animations } = rules.motionAt(world, keyframes);
+        return transitions.length > 0 || animations.length > 0;
+      });
+      const composes = themedProject && moves() || themedProject && all.any(s => s.shadows.some(shadow => readsTheme(shadow.color)) ||
+        node.name === "Input" && [s.text.colorKt, s.text.caretKt, s.text.declared & textBits.color ? null : "inherited",
+          s.placeholderColor && s.placeholderColor !== "currentColor" ? s.placeholderColor.kt : null]
+          .some(kt => kt === "inherited" || Boolean(kt && readsTheme(kt))));
+      const wrapDynamicScope = (rules.classAxes.length > 0 || composes) && !opts.isComponentRoot && !opts.prepared;
       if (wrapDynamicScope) {
         line(indent, "KilnScope {");
         indent += "    ";
@@ -2570,7 +2598,11 @@ export function emitComposeUi(
         indent = indent.slice(0, -4);
         line(indent, "}");
       }
-      if (wrapDynamicScope) line(indent.slice(0, -4), "}");
+      if (wrapDynamicScope) {
+        indent = indent.slice(0, -4);
+        line(indent, "}");
+      }
+      if (themeScope) line(indent.slice(0, -4), "}");
     }
 
     interface Layout {
@@ -2999,8 +3031,15 @@ export function emitComposeUi(
             ? [`${field} = (${variants.styleAt(0).dyn![property]}).sp`] : []);
         if (overrides.length) style += `.copy(${overrides.join(", ")})`;
         const color = variants.styleAt(0).dyn?.color;
-        return [`style = ${style}`, ...(color ? [`color = { ${color} }`] : [])];
+        return [`style = ${style}`, ...(color ? [`color = { ${color} }`] : themeArg(variants))];
       };
+      /** The producer of the colour a text has from a theme, its own or an ancestor's. */
+      function themeArg(of: StyleVariants): string[] {
+        if (!themedProject) return [];
+        const value = of.expr(s => themeRef(s.text.colorKt) ??
+          (s.text.declared & textBits.color ? "null" : "LocalKilnTextStyle.current.themed"));
+        return value === "null" ? [] : [`color = ${value}`];
+      }
       /** `name = value` when any variant differs from the parameter default (null). */
       const optional = (name: string, value: (s: ResolvedElementStyle) => string | null, fallback: string) =>
         variants.all().every(s => value(s) === null) ? [] : [`${name} = ${arg(s => value(s) ?? fallback)}`];
@@ -3090,7 +3129,14 @@ export function emitComposeUi(
           const iconExpr = hoist("svg", `KilnSvgIcon(${spec.viewBox.map(ktFloat).join(", ")}, listOf(${shapeExprs.join(", ")}))`);
           const args = [`icon = ${iconExpr}`, `modifier = ${paddedMod}`];
           const hasOwnColor = variants.all().some(s => Boolean(s.dyn?.color || s.text.colorKt));
-          if (hasOwnColor) {
+          if (hasOwnColor && themedProject && !variants.styleAt(0).dyn?.color) {
+            // A theme changes the colour of the drawing alone.
+            const paint = next("__kiln_svg_");
+            line(bodyIndent, `val ${paint}: () -> Color = ${arg(s => themeRef(s.text.colorKt) !== null
+              ? `${themeRef(s.text.colorKt)}.let { ref -> { ref() } }`
+              : s.text.colorKt ? `{ ${s.text.colorKt} }` : "LocalKilnTextStyle.current.let { style -> { style.paint } }")}`);
+            args.push(`color = ${paint}`);
+          } else if (hasOwnColor) {
             const colorExpr = arg(s => s.dyn?.color ?? s.text.colorKt ?? "LocalKilnTextStyle.current.color");
             args.push(`color = { ${colorExpr} }`);
           }
@@ -3105,8 +3151,10 @@ export function emitComposeUi(
         const onSubmitExpr = readHandler(node, "onSubmit", bodyIndent);
         // A colour in motion is not in the constant style: a field takes it as a part of its style.
         const [constant, color] = textArgs();
-        const textStyle = constant.replace("style =", "textStyle =") +
-          (color ? `.copy(color = ${color.slice("color = { ".length, -" }".length)})` : "");
+        const textStyle = constant.replace("style =", "textStyle =") + (color?.startsWith("color = { ")
+          ? `.copy(color = ${color.slice("color = { ".length, -" }".length)})`
+          : themedProject ? `.kilnPainted(${arg(s => themeRef(s.text.colorKt) ?? "null")}, ${
+            arg(s => String(Boolean(s.text.declared & textBits.color)))})` : "");
         const args = [
           `value = ${valExpr}`,
           `onInput = ${onInputExpr}`,

@@ -1,3 +1,4 @@
+import { inDraw, readsTheme, themeRef, THEME_SET } from "./theme-colors.ts";
 import {
   isAllZeroDouble,
   isAllZeroEdges,
@@ -662,7 +663,8 @@ function ktBorderModifier(s: ResolvedElementStyle): string {
   const shape = ktShadowShape(s.radii);
   const styles = s.borderStyles.map(style => animated && style === "none" ? "solid" : style);
   const same = (values: string[]) => values.every(value => value === values[0]);
-  if (same(widths) && same(colors) && styles.every(style => style === "solid")) {
+  const themed = colors.some(readsTheme);
+  if (!themed && same(widths) && same(colors) && styles.every(style => style === "solid")) {
     if (!widthDyn[0]) return `.border(${ktDp(s.borderWidths[0])}, ${colors[0]}, ${shape})`;
     return `.then(if (${widths[0]} > 0f) Modifier.border((${widths[0]}).dp, ${colors[0]}, ${shape}) else Modifier)`;
   }
@@ -671,6 +673,10 @@ function ktBorderModifier(s: ResolvedElementStyle): string {
   const widthEdges = widthDyn.some(Boolean)
     ? `LayoutEdges(${widths.map((width, i) => widthDyn[i] ? `(${width}).toDouble()` : width).join(", ")})`
     : ktDoubleEdges(s.borderWidths);
+  // A themed colour is read where the border is drawn.
+  if (themed) {
+    return `.kilnThemedBorder(kilnTheme(${THEME_SET}), ${widthEdges}, ${ktCorners(s.radii)}) { __kilnT -> LayoutEdges(${inDraw(edges.join(", "))}) }`;
+  }
   return `.kilnBorder(${widthEdges}, LayoutEdges(${edges.join(", ")}), ${ktCorners(s.radii)})`;
 }
 
@@ -692,12 +698,17 @@ export function ktPaintGroups(
     background += hasRadius
       ? `.drawBehind { drawOutline(${shapeExpr}.createOutline(size, layoutDirection, this), ${animatedColor}) }`
       : `.drawBehind { drawRect(${animatedColor}) }`;
+  } else if (s.backgroundColor && s.backgroundColor.alpha > 0 && themeRef(s.backgroundColor.kt)) {
+    background += `.kilnThemeFill(${themeRef(s.backgroundColor.kt)}${hasRadius ? `, ${shapeExpr}` : ""})`;
   } else if (s.backgroundColor && s.backgroundColor.alpha > 0) {
     background += hasRadius
       ? `.background(${s.backgroundColor.kt}, ${shapeExpr})`
       : `.background(${s.backgroundColor.kt})`;
   }
-  if (s.backgrounds.length > 0) {
+  if (s.backgrounds.length > 0 && readsTheme(ktBackgroundLayersExpr(s.backgrounds))) {
+    background += `.kilnThemedLayers(kilnTheme(${THEME_SET}), ${ktCorners(s.radii)}) { __kilnT -> ${
+      inDraw(ktBackgroundLayersExpr(s.backgrounds))} }`;
+  } else if (s.backgrounds.length > 0) {
     // KILN-17 item 3: an axial gradient without rounded corners or duplicate stop fractions is
     // drawn as a stretched bitmap strip (rendered once, pixel-exact) instead of a per-frame
     // shader fill. Rounded corners and duplicate fractions keep the stock brush path.

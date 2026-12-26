@@ -1,0 +1,10 @@
+:root { --m-bg: #101014; --m-fg: #f4f3f8; --m-line: #606070; --m-cell: #202028; }
+[data-theme="paper"] { --m-bg: #ffffff; --m-fg: #15151a; --m-line: #c0c0c8; --m-cell: #e8e8ee; }
+
+.page { display: flex; flex-direction: column; width: 960px; height: 540px; overflow: hidden; background-color: var(--m-bg); color: var(--m-fg); }
+.rows { display: flex; flex-direction: row; flex-wrap: wrap; }
+.cell { display: flex; flex-direction: row; width: 96px; height: 24px; background-color: var(--m-cell); }
+.line { width: 32px; height: 20px; border: 2px solid var(--m-line); }
+.fade { background-image: linear-gradient(90deg, var(--m-cell), var(--m-line)); width: 24px; height: 20px; }
+.own { color: var(--m-line); }
+.toggle { display: flex; width: 120px; height: 30px; }
