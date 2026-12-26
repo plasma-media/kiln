@@ -24,6 +24,30 @@ function literal(expr: Node): { value: Value } | undefined {
   if (expr.kind === "stringLiteral" || expr.kind === "booleanLiteral" || expr.kind === "numberLiteral") return { value: expr.value };
 }
 
+const both = (left: string[] | undefined, right: string[] | undefined) => left && right && [...left, ...right];
+
+function typeNames(type: Node): string[] | undefined {
+  if (type.kind === "null") return [];
+  if (type.kind === "nullable") return typeNames(type.inner);
+  if (type.kind === "literal" && typeof type.value === "string") return [type.value];
+  if (type.kind === "literalUnion" && type.base === "string") return type.values;
+}
+
+/** The names which a folded `data-theme` can still be; undefined when the tree does not say. */
+function themeNames(expr: Node): string[] | undefined {
+  if (expr.kind === "stringLiteral") return [expr.value];
+  if (expr.kind === "nullLiteral") return [];
+  if (expr.kind === "conditional") return both(themeNames(expr.whenTrue), themeNames(expr.whenFalse));
+  if (expr.kind === "logical" || expr.kind === "nullish") return both(themeNames(expr.left), themeNames(expr.right));
+  return typeNames(expr.type);
+}
+
+/** Puts the context providers of a removed node on what took its place, as the parser marks children. */
+function mark(node: UiNode, marks: NonNullable<UiNode["provided"]>): UiNode {
+  return node.kind === "fragment" ? { ...node, children: node.children.map(child => mark(child, marks)) }
+    : { ...node, provided: [...marks, ...node.provided ?? []] };
+}
+
 const terminates = (stmt: Node): boolean =>
   stmt.kind === "return" || stmt.kind === "throw" || stmt.kind === "break" || stmt.kind === "continue" ||
   stmt.kind === "block" && stmt.statements.length > 0 && terminates(stmt.statements.at(-1));
@@ -285,20 +309,29 @@ class Folder {
   }
 
   private value(value: UiValue): UiValue {
-    if (value.kind === "node") return { kind: "node", node: this.node(value.node) };
-    if (value.kind === "value") return { kind: "value", expression: this.expr(value.expression) };
+    // Every branch spreads its source: a field which is not listed here must not be lost.
+    if (value.kind === "node") return { ...value, node: this.node(value.node) };
+    if (value.kind === "value") {
+      const removed = this.dead.length;
+      const expression = this.expr(value.expression);
+      // `themes` is what the authored expression can be: folding may leave fewer names.
+      const left = value.themes && this.dead.length > removed ? themeNames(expression) : undefined;
+      return { ...value, expression, ...(left ? { themes: value.themes!.filter(name => left.includes(name)) } : {}) };
+    }
     if (value.kind === "svg") return value;
     if (value.kind === "style") {
+      const { width, height } = value.style;
       return {
-        kind: "style",
+        ...value,
         style: {
-          ...(value.style.width ? { width: { ...value.style.width, expression: this.expr(value.style.width.expression) } } : {}),
-          ...(value.style.height ? { height: { ...value.style.height, expression: this.expr(value.style.height.expression) } } : {}),
+          ...value.style,
+          ...(width ? { width: { ...width, expression: this.expr(width.expression) } } : {}),
+          ...(height ? { height: { ...height, expression: this.expr(height.expression) } } : {}),
         },
       };
     }
     return {
-      kind: "classes",
+      ...value,
       entries: value.entries.flatMap(item => {
         if (!item.test) return [item];
         const test = this.decide(this.expr(item.test));
@@ -313,6 +346,15 @@ class Folder {
   }
 
   node(node: UiNode): UiNode {
+    const out = this.bare(node);
+    if (!node.provided) return out;
+    const marks = node.provided.map(item => ({ ...item, value: this.expr(item.value) }));
+    // A node which stayed, or was copied, still has the marks as written; a live branch has its own.
+    const { provided, ...rest } = out;
+    return mark(provided === node.provided ? rest as UiNode : out, marks);
+  }
+
+  private bare(node: UiNode): UiNode {
     if (node.kind === "tag" || node.kind === "fragment") node.children.forEach(child => this.jsxChildren.add(child));
     switch (node.kind) {
       case "fragment": return { ...node, children: node.children.map(child => this.node(child)) };
@@ -348,7 +390,7 @@ class Folder {
     const takesValue = node.children.some(child => child.kind === "callback" && child.parameters.length);
     const read = this.expr(when.expression);
     const expression = takesValue ? read : this.decide(read);
-    if (this.derived.has(expression)) return { truthy: Boolean(literal(expression)!.value), when: { kind: "value", expression } };
+    if (this.derived.has(expression)) return { truthy: Boolean(literal(expression)!.value), when: { ...when, expression } };
   }
 
   /** Ветка `fallback`, которая не покажется никогда. */

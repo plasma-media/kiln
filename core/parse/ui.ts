@@ -116,7 +116,11 @@ export function usedThemeNames(views: UiModule[]): Set<string> {
       node.children.forEach(visit);
       for (const [name, value] of Object.entries(node.attributes)) {
         if (value.kind === "node") visit(value.node);
-        else if (name === "data-theme" && value.kind === "value") value.themes?.forEach(theme => names.add(theme));
+        else if (name === "data-theme" && node.category !== "component" && value.kind === "value") {
+          // A pass which rebuilt the value and lost the field would prune the themes silently.
+          if (!value.themes) throw new Error(`Kiln bug: data-theme without its theme names at ${node.span.file}:${node.span.start}`);
+          value.themes.forEach(theme => names.add(theme));
+        }
       }
     }
   };
