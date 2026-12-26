@@ -204,6 +204,17 @@ val generateCompiledPlatformTestSources = tasks.register<GenerateContracts>("gen
         compiledPlatformOutput.get().asFile)
 }
 
+// KILN-50: styles which switch over content which stays; the field of Plasma walked by the remote.
+val compiledSwitchOutput = layout.buildDirectory.dir("generated/compiled-switch-tests")
+val generateCompiledSwitchTestSources = tasks.register<GenerateContracts>("generateCompiledSwitchTestSources") {
+    inputs.file(layout.projectDirectory.file("../../../../conformance/scripts/generate-compiled-switch.mjs"))
+    inputs.file(layout.projectDirectory.file("../../../../conformance/scripts/switch-screens.mjs"))
+    inputs.files(compilerSources)
+    destination.set(compiledSwitchOutput)
+    commandLine("node", layout.projectDirectory.file("../../../../conformance/scripts/generate-compiled-switch.mjs").asFile,
+        compiledSwitchOutput.get().asFile)
+}
+
 // KILN-33: the recipe of rows of cards and the form with a dialog, walked by the remote; Chromium walks them in conformance/remote.mjs.
 val compiledRemoteOutput = layout.buildDirectory.dir("generated/compiled-remote-tests")
 val generateCompiledRemoteTestSources = tasks.register<GenerateContracts>("generateCompiledRemoteTestSources") {
@@ -315,6 +326,7 @@ androidComponents.onVariants { variant ->
         kt.addGeneratedSourceDirectory(generateCompiledVariantsTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledScrollTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledBehaviourTestSources, GenerateContracts::destination)
+        kt.addGeneratedSourceDirectory(generateCompiledSwitchTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledPlatformTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generatePaintCoverTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledRemoteTestSources, GenerateContracts::destination)

@@ -62,9 +62,32 @@ export function evaluateDecision(decision: Decision, world: World): string {
   return node.value;
 }
 
+/**
+ * KILN-50: a lambda in an `if` nested in the `then` of another `if` unbalances the groups of the
+ * composition, the Compose compiler memoizes it there: the content of the node which takes the
+ * value is composed anew on a change of the branch. Such a choice is one flat `when`.
+ */
 export function renderDecision(decision: Decision): string {
+  return nestsThen(decision) && hasLambda(decision) ? `when { ${branches(decision, []).join("; ")} }` : renderNested(decision);
+}
+
+function renderNested(decision: Decision): string {
   if ("value" in decision) return decision.value;
-  return `(if (${decision.axis.kt}) ${renderDecision(decision.yes)} else ${renderDecision(decision.no)})`;
+  return `(if (${decision.axis.kt}) ${renderNested(decision.yes)} else ${renderNested(decision.no)})`;
+}
+
+const nestsThen = (decision: Decision): boolean =>
+  "axis" in decision && ("axis" in decision.yes || nestsThen(decision.no));
+
+const hasLambda = (decision: Decision): boolean =>
+  "axis" in decision ? hasLambda(decision.yes) || hasLambda(decision.no) : decision.value.includes("{");
+
+/** In order, each branch of `yes` ends with the case of all its conditions, so `no` needs no negation. */
+function branches(decision: Decision, held: string[]): string[] {
+  if ("value" in decision) {
+    return [`${held.map(kt => held.length > 1 && kt.includes(" ") ? `(${kt})` : kt).join(" && ") || "else"} -> ${decision.value}`];
+  }
+  return [...branches(decision.yes, [...held, decision.axis.kt]), ...branches(decision.no, held)];
 }
 
 /** A decision between "true" and "false" as a Kotlin boolean expression. */
