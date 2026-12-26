@@ -24,6 +24,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import org.junit.rules.ExternalResource
+import org.robolectric.Shadows.shadowOf
+import android.os.Looper
 import java.io.File
 import kotlin.math.abs
 import kotlinx.coroutines.MainScope
@@ -60,7 +63,14 @@ internal class BehaviourState {
 @Config(sdk = [35], qualifiers = "w960dp-h540dp-television-mdpi")
 @OptIn(ExperimentalTestApi::class)
 class CompiledBehaviourTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    /**
+     * Outside the compose rule: what a touch left on the main looper runs out after the activity is gone.
+     * Left there, the later tests of this JVM which drive a `ComposeView` by hand get no frames.
+     */
+    @get:Rule(order = 0) val drained = object : ExternalResource() {
+        override fun after() = shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
+    }
+    @get:Rule(order = 1) val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val goals = JSONObject(File(System.getProperty("kiln.layout.fixtures"), "scroll.cases.json").readText())
         .getJSONObject("behavior").getJSONObject("goals")
