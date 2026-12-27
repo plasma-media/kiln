@@ -1,0 +1,6 @@
+# The Kiln runtime, whole: whole packages, so that a new class needs no new rule.
+# app.kiln.logic is a plain JVM jar and cannot carry a profile of its own.
+HSPLapp/kiln/runtime/**->**(**)**
+Lapp/kiln/runtime/**;
+HSPLapp/kiln/logic/**->**(**)**
+Lapp/kiln/logic/**;
