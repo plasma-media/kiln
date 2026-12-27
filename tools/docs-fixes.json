@@ -40,6 +40,7 @@
   "KFOC0002": "point the edge to a group of the same layer",
   "KFOC0003": "put the `initialFocus`/`entry` id in `targets`",
   "KFOC0004": "give list items stable ids from `keyed`",
+  "KFOC0005": "give the control an `id` and list it in `targets`",
   "KFR0001": "fix the TypeScript error",
   "KFR0002": "fix `kiln.config.json`",
   "KFR0003": "add the file to `include` of tsconfig",

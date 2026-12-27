@@ -5,7 +5,7 @@
 Android and web (`dom`) both drive the remote by themselves: the application writes no focus code.
 
 - Arrows move between the controls listed in `FocusGroup` `targets`; OK activates; `initialFocus` takes focus when the screen opens.
-- A button outside every group takes OK once something has focused it (`ref={el => el.focus()}`, a tap, a mouse); the arrows do not reach it.
+- A button outside every group takes OK once something has focused it (`ref={el => el.focus()}`, a tap, a mouse); the arrows do not reach it. The build warns about it ([below](#warning-the-arrows-do-not-reach-a-control)).
 - `initialFocus` and a move to an item which a `VirtualList` has not rendered scroll the list by the least distance, following `scroll-snap-align`, `scroll-padding` and `scroll-behavior`. Name the list in `listId`.
 - OK held on a button with `onContextMenu` runs that handler instead of `onClick` ([context menu](elements.md#context-menu)).
 - A `<dialog>` keeps the focus inside, takes its own `initialFocus` and gives the focus back to the control which opened it.
@@ -73,6 +73,28 @@ export function Example(props: { ids: string[] }) {
 - `ref={el => …}` gives `{ focus() }` for focus from code.
 - Only `<button>` and `<input>` take focus, so only they have `onFocus`/`onBlur`; on a `<div>`, a list or a group it is a build error.
 - `onFocus`/`onBlur` are synchronous: no `await`, no async calls (`KLOG0022`). Delay work with `setTimeout`.
+
+## Warning: the arrows do not reach a control
+
+`KFOC0005` is a warning of `kiln check` and every build; output and exit code do not change. It points at a
+`<button>` or `<input>` of a screen with a `FocusGroup`, when the element has no `id`, or its literal `id`
+is in no `targets` of that screen. A screen is a route component, or one which no other component uses.
+
+With `id={props.id}` (any name, any chain of components), it points at the outermost call where the value
+stops coming from properties: that call passes no `id` (`this <Button>: it passes no id to its <button>`),
+or a literal which no `targets` lists.
+
+It is given only when certain, so silence does not prove that everything is reachable. No warning for:
+
+- a computed `id` (signal, template, `props.id ?? x`), a spread on the element or on a call which passes the `id`;
+- `id={props.id}` in a component which is itself the screen;
+- a condition reading a property the call fixes, when the build cannot work it out;
+- a literal `id` on a screen with computed `targets` (also a named array without `as const`);
+- a screen without a `FocusGroup`: it may be for mouse or touch;
+- a `disabled` or never shown element: a constant condition, a property the caller does not give, `display: none` (also under a media query);
+- a branch on `usePlatform()`, `useWindowClass()` or `useTvMode()`, except the TV branch of `useTvMode()`.
+
+A component on several screens gets one warning, and none when one of them lists the `id`.
 
 ## Look
 
@@ -144,4 +166,5 @@ Focus scenarios, and the screens of a form with a dialog and of rows of cards, a
 | `KFOC0002` | Zone {zone} is unreachable from {source} in the current scope. | point the edge to a group of the same layer |
 | `KFOC0003` | Initial target of zone {zone} is missing. | put the `initialFocus`/`entry` id in `targets` |
 | `KFOC0004` | Focus targets in list {list} require a stable key. | give list items stable ids from `keyed` |
+| `KFOC0005` (warning) | The arrow keys cannot reach {element}: {reason}. | give the control an `id` and list it in `targets` |
 <!-- /gen -->

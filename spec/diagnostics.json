@@ -474,6 +474,21 @@
         "en": "Focus targets in list posters require a stable key."
       }
     },
+    "KFOC0005": {
+      "level": "warning",
+      "message": {
+        "ru": "Стрелки не дойдут до {element}: {reason}.",
+        "en": "The arrow keys cannot reach {element}: {reason}."
+      },
+      "example": {
+        "args": {
+          "element": "<button id=\"save\">",
+          "reason": "no FocusGroup of its screen lists this id"
+        },
+        "ru": "Стрелки не дойдут до <button id=\"save\">: no FocusGroup of its screen lists this id.",
+        "en": "The arrow keys cannot reach <button id=\"save\">: no FocusGroup of its screen lists this id."
+      }
+    },
     "KFR0001": {
       "level": "error",
       "message": {

@@ -1,6 +1,6 @@
 # Errors
 
-Messages are `file:line:column: error CODE: text`. CSS codes are in [styling](styling.md), logic codes (`KLOG`) in [logic](logic.md), translations and routes in [routes](routes.md), focus in [focus](focus.md).
+Messages are `file:line:column: error CODE: text`. CSS codes are in [styling](styling.md), logic codes (`KLOG`) in [logic](logic.md), translations and routes in [routes](routes.md), focus in [focus](focus.md) (`KFOC0005` is a warning: [a control which the arrows do not reach](focus.md#warning-the-arrows-do-not-reach-a-control)).
 
 <!-- gen:codes-K-KTGT-KFR -->
 | code | message | do this |
