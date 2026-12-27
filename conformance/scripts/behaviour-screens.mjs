@@ -257,6 +257,69 @@ export function Fields(props: { label: string | null; rows: string[]; onLoaded: 
   </div>;
 }
 `,
+  // KILN-68: `createEffect` of a prop. The steps are spec/effects/prop-scenarios.json.
+  Watch: `import { createEffect, createMemo, createSignal, For, onCleanup, Show, VirtualList } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+function Probe(props: { tag: string; x: string; log: (value: string) => void }) {
+  const [y, setY] = createSignal("");
+  const [z, setZ] = createSignal("");
+  const twice = createMemo(() => y() + y());
+  createEffect(() => {
+    onCleanup(() => props.log(props.tag + " recompute"));
+    return props.x;
+  }, x => {
+    setY(x);
+    props.log(props.tag + " x " + x);
+    return () => props.log(props.tag + " off " + x);
+  });
+  createEffect(() => y(), v => { setZ(v + "!"); props.log(props.tag + " y " + v); });
+  return <div class={s.line}>
+    <input id={props.tag} class={s.cell} value={y()} onInput={v => setY(v)} />
+    <input id={props.tag + "-z"} class={s.cell} value={z()} />
+    <input id={props.tag + "-m"} class={s.cell} value={twice()} />
+  </div>;
+}
+function Middle(props: { tag: string; x: string; log: (value: string) => void }) {
+  return <Probe tag={props.tag} x={props.x} log={props.log} />;
+}
+export function Watch(props: { label: string | null; shown: boolean; rows: string[]; onLoaded: (value: string) => void }) {
+  const [own, setOwn] = createSignal("a");
+  const [typed, setTyped] = createSignal("");
+  const big = createMemo(() => own() + own());
+  const [seen, setSeen] = createSignal("");
+  createEffect(() => props.label, v => { setSeen(v ?? "none"); props.onLoaded("root " + (v ?? "none")); });
+  const log = (value: string) => props.onLoaded(value);
+  const name = createMemo(() => props.label ?? "none");
+  const [kept, setKept] = createSignal("");
+  createEffect(() => name(), v => { setKept(v); log("kept x " + v); });
+  const [both, setBoth] = createSignal("");
+  createEffect(() => own(), v => { setBoth(v); });
+  return <div id="root" class={s.form}>
+    <input id="seen" class={s.entry} value={seen()} />
+    <input id="kept" class={s.entry} value={kept()} />
+    <button id="b" class={s.entry} onClick={() => setOwn("b")} />
+    <button id="a" class={s.entry} onClick={() => setOwn("a")} />
+    <button id="two" class={s.entry} onClick={() => { setOwn("c"); setOwn("d"); }} />
+    <input id="typed" class={s.entry} value={typed()} onInput={v => { setOwn(v); setTyped(v + "?"); }} />
+    <input id="both" class={s.entry} value={both()} onInput={v => { setBoth(v); setOwn(v.toUpperCase()); }} />
+    <Probe tag="lit" x="lit" log={log} />
+    <Probe tag="sig" x={own()} log={log} />
+    <Probe tag="memo" x={big()} log={log} />
+    <Middle tag="deep" x={props.label ?? "none"} log={log} />
+    <For each={[props.label ?? "none"]} keyed={false}>{item => <Probe tag="at" x={item()} log={log} />}</For>
+    <VirtualList id="named" direction="vertical" class={s.far} items={[props.label ?? "none"]} keyed={(x: string) => "k"} estimatedItemSize={100} overscan={2} prefetch={2}>{item =>
+      <Probe tag="item" x={item()} log={log} />
+    }</VirtualList>
+    <Show when={props.label}>{value => <div class={s.leaver}><Probe tag="value" x={value()} log={log} /></div>}</Show>
+    <Show when={props.shown}><Probe tag="show" x={own()} log={log} /></Show>
+    <For each={props.rows} keyed={(x: string) => x}>{name => <Probe tag={"for" + name()} x={own()} log={log} />}</For>
+    <VirtualList id="list" direction="vertical" class={s.far} items={props.rows} keyed={(x: string) => x} estimatedItemSize={100} overscan={2} prefetch={2}>{name =>
+      <Probe tag={"v" + name()} x={own()} log={log} />
+    }</VirtualList>
+    <Show when={props.shown}><dialog class={s.sheet}><Probe tag="dlg" x={props.label ?? "none"} log={log} /></dialog></Show>
+  </div>;
+}
+`,
 };
 
 /** The props of every screen as Compose passes them from the state of the test. */
@@ -278,6 +341,7 @@ export const composeArguments = {
   Nest: "rows = state.three",
   Clip: "rows = state.six",
   Fields: "label = state.label, rows = mutableListOf(\"row\"), onLoaded = { state.seen.add(it) }",
+  Watch: "label = state.label, shown = state.shown, rows = mutableListOf(\"r\"), onLoaded = { state.seen.add(it) }",
 };
 
 export const css = `

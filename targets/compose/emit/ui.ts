@@ -4607,8 +4607,8 @@ export function emitComposeUi(
             passArgs.push(`${uId} = ${pId}`);
           } else {
             const stId = `__kiln_state_${safeIdentifier(prop.name)}`;
-            line("    ", `val ${stId} = androidx.compose.runtime.rememberUpdatedState(${pId})`);
-            passArgs.push(`${uId} = { ${stId}.value }`);
+            line("    ", `val ${stId} = app.kiln.runtime.kilnUiSource(${pId})`);
+            passArgs.push(`${uId} = ${stId}`);
           }
         }
         const rootWidth = screenRootFills(styles, component);

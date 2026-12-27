@@ -2,6 +2,8 @@ package app.kiln.runtime
 
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.text.TextRange
@@ -100,7 +102,7 @@ class CompiledBehaviourTest {
         if (first) {
             compose.setContent {
                 CompositionLocalProvider(LocalKilnVirtualListRegistry provides registry) {
-                    key(screen, state.run) { compiledBehaviourScreens.getValue(screen)(state) }
+                    key(screen, state.run) { if (screen != "") compiledBehaviourScreens.getValue(screen)(state) }
                 }
             }
         }
@@ -428,6 +430,53 @@ class CompiledBehaviourTest {
                     assertEquals(label, List(expected.length(), expected::getString), state.seen.drop(start))
                     start = state.seen.size
                 }
+            }
+        }
+    }
+
+    /** KILN-68: effects of props. Chromium runs the same steps. */
+    @Test fun effectsOfPropsFollowTheSharedContract() {
+        val contract = JSONObject(File(System.getProperty("kiln.layout.fixtures"), "../spec/effects/prop-scenarios.json").readText())
+        assertEquals(1, contract.getInt("version"))
+        val unordered = contract.getJSONArray("unordered").let { all -> List(all.length(), all::getString) }
+        val scenarios = contract.getJSONArray("scenarios")
+        for (i in 0 until scenarios.length()) {
+            val scenario = scenarios.getJSONObject(i)
+            // The screen of the last scenario leaves first: what it tells then is not of this one.
+            if (i > 0) { change { screen = "" }; pass(400) }
+            change { state.label = "one"; state.shown = true; state.seen.clear(); state.run++ }
+            if (i == 0) show(contract.getString("screen")) else change { screen = contract.getString("screen") }
+            pass(500)
+            val steps = scenario.getJSONArray("steps")
+            val text = sortedMapOf<String, String>()
+            var start = 0
+            for (j in 0 until steps.length()) {
+                val step = steps.getJSONObject(j)
+                val label = "${scenario.getString("id")} step ${j + 1}"
+                fun field(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true)
+                if (step.has("click")) field(step.getString("click")).performSemanticsAction(SemanticsActions.OnClick)
+                if (step.has("field")) {
+                    focus(step.getString("field"))
+                    field(step.getString("field")).performTextReplacement(step.getString("type"))
+                }
+                if (step.has("outside")) change { state.label = if (step.isNull("outside")) null else step.getString("outside") }
+                if (step.has("shown")) change { state.shown = step.getBoolean("shown") }
+                compose.waitForIdle()
+                // Longer than the content of `Show` takes to leave.
+                pass(500)
+                val told = state.seen.drop(start).groupBy { it.substringBefore(' ') }.filterKeys { it !in unordered }
+                start = state.seen.size
+                val expected = step.getJSONObject("seen")
+                assertEquals(label, expected.keys().asSequence().associateWith { tag ->
+                    expected.getJSONArray(tag).let { lines -> List(lines.length(), lines::getString) }
+                }, told)
+                step.getJSONObject("text").let { changed ->
+                    for (name in changed.keys()) if (changed.isNull(name)) text.remove(name) else text[name] = changed.getString(name)
+                }
+                val actual = compose.onAllNodes(hasSetTextAction(), useUnmergedTree = true).fetchSemanticsNodes().associate {
+                    it.config[SemanticsProperties.TestTag] to it.config[SemanticsProperties.EditableText].text
+                }.toSortedMap()
+                assertEquals(label, text, actual)
             }
         }
     }

@@ -167,6 +167,26 @@ fun <T> kilnUi_createSignal(initial: T): Pair<() -> T, (Any?) -> Unit> = remembe
 /** A signal of the top level of a module: one for the process, it outlives activities. */
 fun <T> kilnModule_createSignal(initial: T): Pair<() -> T, (Any?) -> Unit> = signalOf(signalState(initial))
 
+/**
+ * KILN-68: a value which composition gives — a prop of a screen, an item of a list, the value of
+ * `<Show>` — is a source like a signal: an effect or a memo which read it follows it, also when
+ * nothing in the markup does.
+ */
+@Composable
+fun <T> kilnUiSource(value: T): () -> T {
+    val state = remember { signalState(value) }
+    val told = remember { arrayOf<Any?>(value) }
+    state.value = value
+    // Effects run after the composition: what it removed is disposed by then.
+    SideEffect {
+        if (!same(told[0], value)) {
+            told[0] = value
+            kilnUiNotifyDep(state)
+        }
+    }
+    return remember { signalOf(state).first }
+}
+
 /** A memo and what it read the last time, which readers depend on. */
 private fun <T> memoOf(compute: () -> () -> T): () -> T {
     // A memo of a module may be read by a background thread while the main one computes it.
