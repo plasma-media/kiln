@@ -80,6 +80,60 @@ try {
   };
   const seen = () => page.evaluate(() => window.seen);
 
+  // KILN-67: what a controlled field shows. The same steps run on the compiled Kotlin.
+  cases.fields = async () => {
+    const contract = JSON.parse(readFileSync(new URL("../spec/input/controlled-scenarios.json", import.meta.url), "utf8"));
+    assert.equal(contract.version, 1);
+    for (const { id, steps } of contract.scenarios) {
+      await show(contract.screen, { label: null, rows: ["row"] });
+      let start = 0;
+      for (const [i, step] of steps.entries()) {
+        const label = `${id} step ${i + 1}`;
+        const field = page.locator("#" + step.field);
+        await field.focus();
+        if (step.select) await field.evaluate((element, [from, to]) => element.setSelectionRange(from, to), step.select);
+        if (step.clear) { await page.keyboard.press("ControlOrMeta+A"); await page.keyboard.press("Backspace"); }
+        if (step.type) await page.keyboard.insertText(step.type);
+        if (step.submit) await page.keyboard.press("Enter");
+        if (step.outside !== undefined) await set({ label: step.outside });
+        await frames();
+        for (const [name, text] of Object.entries(step.text ?? {})) assert.equal(await page.locator("#" + name).inputValue(), text, `${label}: ${name}`);
+        if (step.caret !== undefined) assert.deepEqual(await field.evaluate(e => [e.selectionStart, e.selectionEnd]), [step.caret, step.caret], `${label}: caret`);
+        if (step.seen) { const trace = await seen(); assert.deepEqual(trace.slice(start), step.seen, label); start = trace.length; }
+      }
+    }
+  };
+
+  // A composed word is left alone and takes `value` at its end.
+  cases.composition = async () => {
+    await show("Fields", { label: null, rows: ["row"] });
+    const ime = await page.context().newCDPSession(page);
+    const compose = text => ime.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
+    for (const [field, typed, during, after] of [["cut", "abcde", "abcde", "abc"], ["upper", "abc", "abc", "ABC"], ["only", "axb", "axb", "a"]]) {
+      await page.locator("#" + field).focus();
+      for (let end = 1; end <= typed.length; end++) await compose(typed.slice(0, end));
+      await frames();
+      assert.equal(await page.locator("#" + field).inputValue(), during, `${field}: while composed`);
+      await ime.send("Input.insertText", { text: typed });
+      await frames();
+      assert.equal(await page.locator("#" + field).inputValue(), after, `${field}: after the word`);
+    }
+    // A change from outside does not wait.
+    await page.locator("#left").focus();
+    await compose("ab");
+    await set({ label: "other" });
+    assert.equal(await page.locator("#left").inputValue(), "other", "outside change while composing");
+    await ime.detach();
+    // A handler which throws leaves no rejected text behind.
+    await show("Fields", { label: null, rows: ["row"] });
+    await page.evaluate(() => window.set({ onLoaded: () => { throw new Error("handler"); } }));
+    await page.locator("#told").focus();
+    await page.keyboard.insertText("ab");
+    await frames();
+    assert.equal(await page.locator("#told").inputValue(), "", "after a handler which throws");
+    assert.ok(errors.splice(0).some(message => message.includes("handler")), "the error is not swallowed");
+  };
+
   cases.keys = async () => {
     const contract = JSON.parse(readFileSync(new URL("../spec/focus/key-scenarios.json", import.meta.url), "utf8"));
     assert.equal(contract.version, 1);

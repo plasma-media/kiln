@@ -228,6 +228,35 @@ export function Clip(props: { rows: string[] }) {
   </div>;
 }
 `,
+  // KILN-67: a field with `value` and `onInput` shows `value`. The steps are spec/input/controlled-scenarios.json.
+  Fields: `import { createSignal, For, VirtualList } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+export function Fields(props: { label: string | null; rows: string[]; onLoaded: (value: string) => void }) {
+  const [cut, setCut] = createSignal("");
+  const [upper, setUpper] = createSignal("");
+  const [bare, setBare] = createSignal("");
+  const [only, setOnly] = createSignal("");
+  const [wiped, setWiped] = createSignal("");
+  const [shared, setShared] = createSignal("");
+  const [row, setRow] = createSignal("");
+  const [item, setItem] = createSignal("");
+  return <div id="root" class={s.form}>
+    <input id="cut" class={s.entry} value={cut()} onInput={v => setCut(v.slice(0, 3))} onSubmit={v => props.onLoaded("submit " + v)} />
+    <input id="upper" class={s.entry} value={upper()} onInput={v => setUpper(v.toUpperCase())} />
+    <input id="bare" class={s.entry} value={bare()} onInput={v => setBare(v.replaceAll(" ", ""))} />
+    <input id="only" class={s.entry} value={only()} onInput={v => { if (!v.includes("x")) setOnly(v); }} />
+    <input id="wiped" class={s.entry} value={wiped()} onInput={v => setWiped(v.includes("x") ? "" : v)} />
+    <input id="left" class={s.entry} value={props.label ?? shared()} onInput={v => setShared(v.slice(0, 5))} />
+    <input id="right" class={s.entry} value={props.label ?? shared()} onInput={setShared} />
+    <input id="told" class={s.entry} value="" onInput={v => props.onLoaded("input " + v)} />
+    <input id="free" class={s.entry} value="fixed" />
+    <For each={props.rows} keyed={(x: string) => x}>{name => <input id={name()} class={s.entry} value={row()} onInput={v => setRow(v.slice(0, 3))} />}</For>
+    <VirtualList id="list" direction="vertical" class={s.entries} items={props.rows} keyed={(x: string) => x} estimatedItemSize={24} overscan={2} prefetch={2}>{x =>
+      <input id={"v" + x()} class={s.entry} value={item()} onInput={v => setItem(v.slice(0, 3))} />
+    }</VirtualList>
+  </div>;
+}
+`,
 };
 
 /** The props of every screen as Compose passes them from the state of the test. */
@@ -248,6 +277,7 @@ export const composeArguments = {
   Grid: "rows = state.four",
   Nest: "rows = state.three",
   Clip: "rows = state.six",
+  Fields: "label = state.label, rows = mutableListOf(\"row\"), onLoaded = { state.seen.add(it) }",
 };
 
 export const css = `
@@ -282,6 +312,9 @@ export const css = `
 .tile { width: 100px; height: 48px; flex-shrink: 0; }
 .grow:focus-visible { transform: scale(1.1); }
 .clip { display: flex; flex-direction: column; height: 150px; overflow: hidden; }
+.form { display: flex; width: 500px; flex-direction: column; }
+.entry { width: 300px; height: 24px; flex-shrink: 0; }
+.entries { width: 300px; height: 60px; flex-direction: column; }
 @keyframes grow { from { width: 10px; } to { width: 210px; } }
 `;
 

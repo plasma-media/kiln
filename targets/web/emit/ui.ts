@@ -99,7 +99,11 @@ export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map
   if (presence) outputs.set("dom/ui-presence.tsx", keyHooks ? domKeyPresence : domPresence);
   if (keyHooks || keyButton) outputs.set("dom/ui-keys.tsx", domKeys(platform));
   if (contextMenu) outputs.set("dom/ui-context-menu.tsx", domContextButton);
-  if (primitiveBindings.length || usesUiHooks || contextMenu || keyHooks || keyButton) outputs.set("dom/ui-primitives.tsx", domPrimitives(platform));
+  if (primitiveBindings.length || usesUiHooks || contextMenu || keyHooks || keyButton) {
+    // One file for the whole build: a later screen without a field keeps the controlled one.
+    const input = bindings.includes("Input") || String(outputs.get("dom/ui-primitives.tsx")).includes(domControlledInput);
+    outputs.set("dom/ui-primitives.tsx", domPrimitives(platform, input));
+  }
   if (focusGroups) outputs.set("dom/ui-focus.tsx", domFocusGroup);
   if (bindings.length || usesUiHooks || module.components.length) outputs.set("dom/ui-defaults.css", uiDefaults);
 }
@@ -401,7 +405,66 @@ export function FocusGroup(props) {
 }
 `;
 
-const domPrimitives = (platform: string) => `import "./ui-defaults.css";
+// A project without `<input>` keeps this one, which nothing calls.
+const domPlainInput = `export function Input(props) {
+  return <input data-kiln-ui="" {...omit(props, "onInput", "onSubmit")}
+    onInput={event => props.onInput?.(event.currentTarget.value)}
+    onKeyDown={event => {
+      if (event.key === "Enter" && !event.isComposing) props.onSubmit?.(event.currentTarget.value);
+    }} />;
+}`;
+
+const domControlledInput = `import { createRenderEffect, flush } from "solid-js";
+export function Input(props) {
+  let element;
+  let composing = false;
+  let handling = false;
+  // A controlled field shows \`value\`. The caret stays when the text before it is unchanged,
+  // otherwise as many characters stay after it. \`KilnInput\` on Compose does the same.
+  function showValue(typed, caret) {
+    const value = untrack(() => props.value);
+    if (value == null) return;
+    if (element.value !== value) element.value = value;
+    const at = value.startsWith(typed.slice(0, caret)) ? caret : Math.max(0, value.length - (typed.length - caret));
+    if (element.selectionStart !== at || element.selectionEnd !== at) element.setSelectionRange(at, at);
+  }
+  createRenderEffect(() => props.value, value => {
+    // What the handler answers waits for the end of a composed word.
+    if (element && !(composing && handling)) element.value = value ?? "";
+  });
+  return <input data-kiln-ui="" {...omit(props, "onInput", "onSubmit", "value", "ref")}
+    ref={node => {
+      element = node;
+      node.value = untrack(() => props.value) ?? "";
+      untrack(() => props.ref?.(node));
+    }}
+    onInput={event => {
+      const handler = props.onInput;
+      if (!handler) return;
+      const typed = element.value;
+      const caret = element.selectionEnd;
+      handling = true;
+      try {
+        handler(typed);
+      } finally {
+        // Solid applies writes later: the answer is read after them.
+        try { flush(); } finally { handling = false; }
+        if (!composing && !event.isComposing) showValue(typed, caret);
+      }
+    }}
+    onCompositionStart={() => { composing = true; }}
+    onCompositionEnd={() => {
+      composing = false;
+      if (!props.onInput) return;
+      flush();
+      showValue(element.value, element.selectionEnd);
+    }}
+    onKeyDown={event => {
+      if (event.key === "Enter" && !event.isComposing) props.onSubmit?.(event.currentTarget.value);
+    }} />;
+}`;
+
+const domPrimitives = (platform: string, input: boolean) => `import "./ui-defaults.css";
 import { Errored as SolidErrored, For as SolidFor, Show, createEffect, createMemo, createSignal, omit, onCleanup, untrack } from "solid-js";
 import { Dynamic } from "@solidjs/web";
 import {
@@ -445,13 +508,7 @@ export function Button(props) {
     {props.children}
   </button>;
 }
-export function Input(props) {
-  return <input data-kiln-ui="" {...omit(props, "onInput", "onSubmit")}
-    onInput={event => props.onInput?.(event.currentTarget.value)}
-    onKeyDown={event => {
-      if (event.key === "Enter" && !event.isComposing) props.onSubmit?.(event.currentTarget.value);
-    }} />;
-}
+${input ? domControlledInput : domPlainInput}
 export function Scroll(props) {
   const horizontal = untrack(() => props.direction === "x");
   return <Dynamic data-kiln-ui="" data-kiln-scroll={props.direction} component={untrack(() => props.tag)}

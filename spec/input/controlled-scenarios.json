@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "screen": "Fields",
+  "note": "A step works on the field `field`. `select` puts the selection there first, `type` inserts text as one edit, `clear` empties the field, `submit` presses the keyboard's action, `outside` gives the shared fields another `value` from outside. `text`, `caret` and `seen` are checked after the step.",
+  "scenarios": [
+    {
+      "id": "limit",
+      "steps": [
+        {"field": "cut", "type": "abc", "text": {"cut": "abc"}, "caret": 3},
+        {"field": "cut", "type": "d", "text": {"cut": "abc"}, "caret": 3},
+        {"field": "cut", "type": "efghijklmnopqrstuvwxyz0123456789", "text": {"cut": "abc"}, "caret": 3},
+        {"field": "cut", "type": "z", "submit": true, "seen": ["submit abc"], "text": {"cut": "abc"}},
+        {"field": "cut", "select": [1, 1], "type": "X", "text": {"cut": "aXb"}, "caret": 2},
+        {"field": "cut", "clear": true, "text": {"cut": ""}},
+        {"field": "cut", "type": "0123456789", "text": {"cut": "012"}}
+      ]
+    },
+    {
+      "id": "transform-in-the-middle",
+      "steps": [
+        {"field": "upper", "type": "abd", "text": {"upper": "ABD"}, "caret": 3},
+        {"field": "upper", "select": [2, 2], "type": "c", "text": {"upper": "ABCD"}, "caret": 3},
+        {"field": "bare", "type": "abcd", "text": {"bare": "abcd"}},
+        {"field": "bare", "select": [2, 2], "type": " ", "text": {"bare": "abcd"}, "caret": 2},
+        {"field": "bare", "select": [2, 2], "type": "1 2", "text": {"bare": "ab12cd"}, "caret": 4}
+      ]
+    },
+    {
+      "id": "rejected",
+      "steps": [
+        {"field": "only", "type": "abcd", "text": {"only": "abcd"}},
+        {"field": "only", "select": [2, 2], "type": "x", "text": {"only": "abcd"}, "caret": 2},
+        {"field": "only", "select": [1, 3], "type": "x", "text": {"only": "abcd"}, "caret": 3},
+        {"field": "only", "type": "e", "text": {"only": "abced"}},
+        {"field": "wiped", "type": "ab", "text": {"wiped": "ab"}},
+        {"field": "wiped", "type": "x", "text": {"wiped": ""}, "caret": 0},
+        {"field": "wiped", "type": "c", "text": {"wiped": "c"}, "caret": 1}
+      ]
+    },
+    {
+      "id": "shared-and-outside",
+      "steps": [
+        {"field": "left", "type": "abcdefg", "text": {"left": "abcde", "right": "abcde"}},
+        {"field": "right", "type": "fg", "text": {"left": "abcdefg", "right": "abcdefg"}},
+        {"field": "left", "type": "h", "text": {"left": "abcde", "right": "abcde"}},
+        {"field": "left", "outside": "other", "text": {"left": "other", "right": "other"}},
+        {"field": "left", "type": "!", "text": {"left": "other", "right": "other"}},
+        {"field": "free", "type": "!", "text": {"free": "fixed!"}},
+        {"field": "told", "type": "ab", "seen": ["input ab"], "text": {"told": ""}}
+      ]
+    },
+    {
+      "id": "in-lists",
+      "steps": [
+        {"field": "row", "type": "abcdef", "text": {"row": "abc", "vrow": ""}},
+        {"field": "vrow", "type": "uvwxyz", "text": {"vrow": "uvw", "row": "abc"}}
+      ]
+    }
+  ]
+}

@@ -1,5 +1,12 @@
 package app.kiln.runtime
 
+import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.activity.ComponentActivity
 import app.kiln.logic.kilnSetTimerDispatcher
 import app.kiln.logic.kilnResetTimerDispatcher
@@ -384,6 +391,45 @@ class CompiledBehaviourTest {
             if (!hidden) focusedTag()?.let { if (!whole(it)) failures += "$id: $it is cut off at the end" }
         }
         assertEquals(emptyList<String>(), failures)
+    }
+
+    /** KILN-67: what a controlled field shows. Chromium runs the same steps. */
+    @Test fun controlledFieldsFollowTheSharedContract() {
+        val contract = JSONObject(File(System.getProperty("kiln.layout.fixtures"), "../spec/input/controlled-scenarios.json").readText())
+        assertEquals(1, contract.getInt("version"))
+        val scenarios = contract.getJSONArray("scenarios")
+        fun value(tag: String, key: SemanticsPropertyKey<AnnotatedString>) = node(tag).config[key].text
+        for (i in 0 until scenarios.length()) {
+            val scenario = scenarios.getJSONObject(i)
+            change { state.label = null; state.run++; state.seen.clear() }
+            if (i == 0) show(contract.getString("screen")) else compose.waitForIdle()
+            val steps = scenario.getJSONArray("steps")
+            var start = 0
+            for (j in 0 until steps.length()) {
+                val step = steps.getJSONObject(j)
+                val label = "${scenario.getString("id")} step ${j + 1}"
+                val tag = step.getString("field")
+                val field = compose.onNodeWithTag(tag, useUnmergedTree = true)
+                focus(tag)
+                step.optJSONArray("select")?.let { field.performTextInputSelection(TextRange(it.getInt(0), it.getInt(1))) }
+                if (step.optBoolean("clear")) field.performTextClearance()
+                if (step.has("type")) field.performTextInput(step.getString("type"))
+                if (step.optBoolean("submit")) field.performImeAction()
+                if (step.has("outside")) change { state.label = step.getString("outside") }
+                compose.waitForIdle()
+                pass(100)
+                step.optJSONObject("text")?.let { texts ->
+                    for (name in texts.keys()) assertEquals("$label: $name", texts.getString(name), value(name, SemanticsProperties.EditableText))
+                }
+                if (step.has("caret")) {
+                    assertEquals("$label: caret", TextRange(step.getInt("caret")), node(tag).config[SemanticsProperties.TextSelectionRange])
+                }
+                step.optJSONArray("seen")?.let { expected ->
+                    assertEquals(label, List(expected.length(), expected::getString), state.seen.drop(start))
+                    start = state.seen.size
+                }
+            }
+        }
     }
 
     @Test fun keysFollowTheSharedContract() {
