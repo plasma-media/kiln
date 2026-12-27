@@ -104,20 +104,31 @@ try {
     }
   };
 
-  // A composed word is left alone and takes `value` at its end.
+  // A rejected letter of a composed word goes at once; an accepted word is not touched.
   cases.composition = async () => {
     await show("Fields", { label: null, rows: ["row"] });
     const ime = await page.context().newCDPSession(page);
-    const compose = text => ime.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
-    for (const [field, typed, during, after] of [["cut", "abcde", "abcde", "abc"], ["upper", "abc", "abc", "ABC"], ["only", "axb", "axb", "a"]]) {
-      await page.locator("#" + field).focus();
-      for (let end = 1; end <= typed.length; end++) await compose(typed.slice(0, end));
+    const compose = async text => {
+      await ime.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
       await frames();
-      assert.equal(await page.locator("#" + field).inputValue(), during, `${field}: while composed`);
-      await ime.send("Input.insertText", { text: typed });
-      await frames();
-      assert.equal(await page.locator("#" + field).inputValue(), after, `${field}: after the word`);
-    }
+    };
+    const shows = async (field, value, label) => assert.equal(await page.locator("#" + field).inputValue(), value, `${field}: ${label}`);
+    await page.locator("#cut").focus();
+    await compose("ab");
+    // Still composed: the next text of the keyboard replaces the word.
+    await compose("abc");
+    await shows("cut", "abc", "accepted");
+    await compose("abcd");
+    await shows("cut", "abc", "rejected");
+    // The word has ended: what the keyboard composes now is new, and is rejected alone.
+    await compose("e");
+    await shows("cut", "abc", "the next letter");
+    await page.keyboard.press("Backspace");
+    await shows("cut", "ab", "Backspace");
+    await page.locator("#upper").focus();
+    await compose("a");
+    await compose("b");
+    await shows("upper", "AB", "transformed letter by letter");
     // A change from outside does not wait.
     await page.locator("#left").focus();
     await compose("ab");

@@ -414,50 +414,33 @@ const domPlainInput = `export function Input(props) {
     }} />;
 }`;
 
-const domControlledInput = `import { createRenderEffect, flush } from "solid-js";
+const domControlledInput = `import { flush } from "solid-js";
 export function Input(props) {
-  let element;
-  let composing = false;
-  let handling = false;
-  // A controlled field shows \`value\`. The caret stays when the text before it is unchanged,
-  // otherwise as many characters stay after it. \`KilnInput\` on Compose does the same.
-  function showValue(typed, caret) {
+  // A controlled field shows \`value\`, also in the middle of a composed word; an accepted text is not
+  // touched. The caret stays when the text before it is unchanged, otherwise as many characters
+  // stay after it. \`KilnInput\` on Compose does the same.
+  function showValue(element, typed, caret) {
     const value = untrack(() => props.value);
     if (value == null) return;
     if (element.value !== value) element.value = value;
+    if (value === typed) return;
     const at = value.startsWith(typed.slice(0, caret)) ? caret : Math.max(0, value.length - (typed.length - caret));
-    if (element.selectionStart !== at || element.selectionEnd !== at) element.setSelectionRange(at, at);
+    element.setSelectionRange(at, at);
   }
-  createRenderEffect(() => props.value, value => {
-    // What the handler answers waits for the end of a composed word.
-    if (element && !(composing && handling)) element.value = value ?? "";
-  });
-  return <input data-kiln-ui="" {...omit(props, "onInput", "onSubmit", "value", "ref")}
-    ref={node => {
-      element = node;
-      node.value = untrack(() => props.value) ?? "";
-      untrack(() => props.ref?.(node));
-    }}
+  return <input data-kiln-ui="" {...omit(props, "onInput", "onSubmit")}
     onInput={event => {
       const handler = props.onInput;
       if (!handler) return;
+      const element = event.currentTarget;
       const typed = element.value;
       const caret = element.selectionEnd;
-      handling = true;
       try {
         handler(typed);
       } finally {
         // Solid applies writes later: the answer is read after them.
-        try { flush(); } finally { handling = false; }
-        if (!composing && !event.isComposing) showValue(typed, caret);
+        flush();
+        showValue(element, typed, caret);
       }
-    }}
-    onCompositionStart={() => { composing = true; }}
-    onCompositionEnd={() => {
-      composing = false;
-      if (!props.onInput) return;
-      flush();
-      showValue(element.value, element.selectionEnd);
     }}
     onKeyDown={event => {
       if (event.key === "Enter" && !event.isComposing) props.onSubmit?.(event.currentTarget.value);

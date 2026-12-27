@@ -85,8 +85,8 @@ class KilnInputTest {
         assertEquals("abc", currentInputText())
     }
 
-    /** A keyboard underlines the word it composes; the field takes `value` when the word ends. */
-    @Test fun aComposedWordTakesTheValueAtItsEnd() {
+    /** A keyboard underlines the word it composes: a rejected letter ends it, an accepted one does not. */
+    @Test fun aComposedWordIsCutOnlyWhenRejected() {
         val external = mutableStateOf("")
         val submitted = mutableListOf<String>()
         lateinit var view: View
@@ -97,26 +97,29 @@ class KilnInputTest {
         compose.onNode(hasSetTextAction()).performClick()
         compose.waitForIdle()
         val keyboard = compose.runOnUiThread { view.onCreateInputConnection(EditorInfo())!! }
-        compose.runOnUiThread { keyboard.setComposingText("abcde", 1) }
-        compose.waitForIdle()
-        assertEquals("abcde", currentInputText())
-        compose.runOnUiThread { keyboard.finishComposingText() }
-        compose.waitForIdle()
+        fun composeWord(word: String) {
+            compose.runOnUiThread { keyboard.setComposingText(word, 1) }
+            compose.waitForIdle()
+        }
+        composeWord("ab")
+        // Accepted: the word is still composed, so the next text of the keyboard replaces it.
+        composeWord("abc")
+        assertEquals("abc", currentInputText())
+        composeWord("abcd")
+        assertEquals("abc", currentInputText())
+        // The word has ended: what the keyboard composes now is new, and is rejected alone.
+        composeWord("e")
         assertEquals("abc", currentInputText())
 
-        // The action of the keyboard ends the word too.
         compose.runOnUiThread { external.value = "" }
         compose.waitForIdle()
-        compose.runOnUiThread { keyboard.setComposingText("uvwxy", 1) }
-        compose.waitForIdle()
+        composeWord("uv")
         compose.onNode(hasSetTextAction()).performImeAction()
         compose.waitForIdle()
-        assertEquals(listOf("uvw"), submitted)
-        assertEquals("uvw", currentInputText())
+        assertEquals(listOf("uv"), submitted)
 
         // A change from outside does not wait for the word.
-        compose.runOnUiThread { keyboard.setComposingText("z", 1) }
-        compose.waitForIdle()
+        composeWord("z")
         compose.runOnUiThread { external.value = "other" }
         compose.waitForIdle()
         assertEquals("other", currentInputText())

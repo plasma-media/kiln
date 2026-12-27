@@ -561,11 +561,11 @@ fun KilnInput(
         }
     }
 
-    // A controlled field shows `value`. A word which the keyboard still composes is left alone,
-    // unless it is submitted.
-    fun showValue(submitting: Boolean = false) {
+    // A controlled field shows `value`, also in the middle of a composed word, which ends then. An
+    // accepted text is not touched, so the keyboard keeps its word.
+    fun showValue() {
         val shown = latestValue ?: return
-        if (latestOnInput == null || (!submitting && textFieldState.composition != null)) return
+        if (latestOnInput == null) return
         val typed = textFieldState.text.toString()
         if (typed != sync.lastSyncedText || typed == shown) return
         val caret = kilnRestoredCaret(typed, shown, textFieldState.selection.end)
@@ -599,13 +599,9 @@ fun KilnInput(
             sync.lastSyncedText = shown
             textFieldState.setTextAndPlaceCursorAtEnd(shown)
         }
-        var composed = false
-        snapshotFlow { textFieldState.text.toString() to (textFieldState.composition != null) }.collect { (current, composing) ->
-            val edited = current != sync.lastSyncedText
-            val ended = composed && !composing
-            composed = composing
-            if (edited) handle(current)
-            if (edited || ended) {
+        snapshotFlow { textFieldState.text.toString() }.collect { current ->
+            if (current != sync.lastSyncedText) {
+                handle(current)
                 sync.settling?.cancel()
                 sync.settling = launch {
                     settle()
@@ -628,12 +624,12 @@ fun KilnInput(
         onKeyboardAction = {
             val typed = textFieldState.text.toString()
             val controlled = latestValue != null && latestOnInput != null
-            if (controlled && (sync.unsettled || typed != sync.lastSyncedText || textFieldState.composition != null)) {
+            if (controlled && (sync.unsettled || typed != sync.lastSyncedText)) {
                 // `onSubmit` gets what the field shows once `value` has answered.
                 scope.launch {
                     if (textFieldState.text.toString() != sync.lastSyncedText) handle(textFieldState.text.toString())
                     settle()
-                    showValue(submitting = true)
+                    showValue()
                     latestOnSubmit?.invoke(textFieldState.text.toString())
                 }
             } else {
