@@ -176,6 +176,11 @@ export function emitShapes(modules: readonly LogicModule[], code: Iterable<strin
   return [`package ${SHAPES_PACKAGE}`, "", classes.join("\n\n"), ""].join("\n");
 }
 
+const keyCallback: Extract<LogicType, { kind: "function" }> = {
+  kind: "function", typeParams: [], async: false, returnType: { kind: "boolean" },
+  params: [{ name: "event", type: { kind: "record", id: "KilnKeyEvent", name: "KilnKeyEvent", typeArgs: [], fields: [] }, optional: false }],
+};
+
 export function emitKotlinModule(
   mod: LogicModule,
   options: { basePackage?: string; packageName?: string; fileName?: string; fragments?: KotlinFragments; importPackage?: (file: string) => string; skipImportFiles?: Set<string>; contractsPackage?: string; userIdentPrefix?: string; userImportedNames?: Set<string> } = {},
@@ -1657,10 +1662,12 @@ export function emitKotlinModule(
         const isCreateEffect =
           e.callee.kind === "ident" &&
           (e.callee.name === "kilnUi_createEffect" || e.callee.name === "createEffect");
+        const keyHook = e.callee.kind === "ident" && e.callee.name === "kilnUi_useKeyHandler";
         const calleeType = unwrap(e.callee.type);
         const args = e.args.map((a, i) => {
           const rendered = emitExpr(a, { ...ctx, directAwait: false, expectAnyReturn: isCreateEffect && i === 1 });
-          const expected = !e.builtin && calleeType.kind === "function" ? calleeType.params[i]?.type : undefined;
+          const expected = keyHook && i === 0 ? keyCallback
+            : !e.builtin && calleeType.kind === "function" ? calleeType.params[i]?.type : undefined;
           return expected ? coerce(a, expected, rendered, ctx) : rendered;
         });
         const callStr = (() => {
@@ -2493,7 +2500,7 @@ export function emitKotlinModule(
   // KILN-32: свои хуки и значения уровня модуля пользуются рантаймом интерфейса.
   if (!options.fragments) {
     const uses = JSON.stringify(mod, (key, value) => key === "symbols" || key === "scopes" ? undefined : value as unknown);
-    if (mod.reactive || /"Kiln(Ui(QueryResult|InfiniteQueryResult|Navigator|RouteContext)|ElementRef)"/.test(uses)) {
+    if (mod.reactive || /"Kiln(Ui(QueryResult|InfiniteQueryResult|Navigator|RouteContext)|ElementRef|KeyEvent)"/.test(uses)) {
       pushLine("import app.kiln.runtime.*");
       pushLine("import androidx.compose.runtime.*");
       if (uses.includes('"useTranslation"')) pushLine(`import ${options.contractsPackage ?? "kiln.generated.contracts"}.*`);

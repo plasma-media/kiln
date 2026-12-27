@@ -47,6 +47,8 @@ Screens are `.tsx` files. Elements are lowercase HTML tags and are not imported.
 | `<button>` | `disabled` | `boolean \| null` |
 | `<button>` | `onClick` | `(() => void) \| ((signal: AbortSignal) => Promise<void>)` |
 | `<button>` | `onContextMenu` | `() => void` |
+| `<button>` | `onKeyDown` | `(event: KilnKeyEvent) => void` |
+| `<button>` | `onKeyUp` | `(event: KilnKeyEvent) => void` |
 | `<button>` | `onFocus` | `() => void` |
 | `<button>` | `onBlur` | `() => void` |
 | `<input>` | `value` * | `string` |

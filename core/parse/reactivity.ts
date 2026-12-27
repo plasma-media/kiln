@@ -18,7 +18,7 @@ type FunctionNode = ast.FunctionDeclaration | ast.ArrowFunction | ast.FunctionEx
 /** Аргументы этих вызовов не читаются при установке: функция выполняется позже или это начальное значение. */
 const deferring = new Set(["untrack", "createSignal", "createMemo", "createEffect", "onCleanup", "createContext", "omit", "merge"]);
 /** Хуки API: их настройки читаются один раз на экземпляр. */
-const optionHooks = new Set(["useQuery", "useInfiniteQuery", "useBackHandler", "useTranslation"]);
+const optionHooks = new Set(["useQuery", "useInfiniteQuery", "useBackHandler", "useKeyHandler", "useTranslation"]);
 /** Колбэк этих методов выполняется сразу. */
 const immediate = new Set(["map", "filter", "find", "findIndex", "findLast", "findLastIndex", "some", "every", "reduce",
   "reduceRight", "forEach", "flatMap", "sort", "toSorted"]);

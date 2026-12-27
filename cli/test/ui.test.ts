@@ -368,3 +368,34 @@ test("KILN-56: onContextMenu is synchronous, belongs to <button> and passes thro
     assert.match(code, target === "compose" ? /onContextMenu = / : /<__kilnContextButton/);
   }
 });
+
+test("KILN-59: checks button handlers and key names, and emits media registration at the caller", context => {
+  const { source, config, out } = prepare(context);
+  const importLine = 'import { useKeyHandler } from "@plasma-media/kiln";';
+  const compile = (body: string, setup = "", platform = "tizen") => {
+    writeFileSync(source, `${importLine}\n${setup}\nexport function Home() {\n  ${body}\n}\n`);
+    return build({ config, target: "dom", platform, out });
+  };
+  for (const name of ["onKeyDown", "onKeyUp"]) {
+    const async = compile(`return <button ${name}={async () => {}} />;`);
+    assert.ok(async.diagnostics.some(d => d.code === "KLOG0022" && d.line === 4 && d.message.includes(name)));
+    const elsewhere = compile(`return <div ${name}={() => {}} />;`);
+    assert.ok(elsewhere.diagnostics.some(d => d.code === "K127" && d.line === 4 && d.message.includes(name)));
+  }
+  const typo = compile('useKeyHandler(event => event.key === "MediaPlayPauze"); return <div />;');
+  assert.ok(typo.diagnostics.some(d => d.message.includes("TS2367") && d.line === 4));
+  const used = compile(
+    'useKeyHandler(event => event.key === toggle, 2); useKeyHandler(() => false); return <div />;',
+    'const toggle = "MediaPlayPause";',
+  );
+  assert.deepEqual(used.diagnostics, []);
+  const code = readFileSync(join(out, dom), "utf8");
+  assert.match(code, /useKeyHandler\(event => event\.key === toggle, 2, \["MediaPlayPause"\]\)/);
+  assert.match(code, /useKeyHandler\(\(\) => false\)/);
+  const unused = compile('return <button onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }} />;');
+  assert.deepEqual(unused.diagnostics, []);
+  assert.match(readFileSync(join(out, dom), "utf8"), /keys=\{\[\]\}/);
+  const normal = compile("return <button />;");
+  assert.deepEqual(normal.diagnostics, []);
+  assert.ok(!normal.manifest!.outputs.includes("dom/ui-keys.tsx"));
+});

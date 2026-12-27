@@ -47,7 +47,7 @@ export const outline: KilnTarget = {
     Show: "implemented", Switch: UNSUPPORTED, Match: UNSUPPORTED, For: "implemented",
     Loading: UNSUPPORTED, Errored: UNSUPPORTED,
     useQuery: UNSUPPORTED, useInfiniteQuery: UNSUPPORTED, useTranslation: UNSUPPORTED,
-    useNavigate: UNSUPPORTED, useGoBack: UNSUPPORTED, useBackHandler: UNSUPPORTED,
+    useNavigate: UNSUPPORTED, useGoBack: UNSUPPORTED, useBackHandler: UNSUPPORTED, useKeyHandler: UNSUPPORTED,
     useRouteParams: UNSUPPORTED, useRouteContext: UNSUPPORTED, logFrame: UNSUPPORTED,
     routes: UNSUPPORTED, translations: UNSUPPORTED, timers: UNSUPPORTED,
     virtualList: UNSUPPORTED, focus: UNSUPPORTED, inlineStyle: UNSUPPORTED, placeholder: UNSUPPORTED, fontFace: UNSUPPORTED,

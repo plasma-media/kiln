@@ -2,7 +2,7 @@
  * Types of the JSX of Kiln, taken by TypeScript through `jsxImportSource: "@plasma-media/kiln"`.
  * Types only: the compiler reads the screens, no JSX factory exists at run time.
  */
-import type { Children, Class, Element as KilnElement, ElementRef } from "./index.d.ts";
+import type { Children, Class, Element as KilnElement, ElementRef, KilnKeyEvent } from "./index.d.ts";
 
 /** Inline styles: only dynamic width and height (% or px); put everything else in CSS. */
 export interface InlineStyle {
@@ -40,6 +40,8 @@ export interface ButtonAttributes extends Common, Focusable {
   onClick?: (() => void) | ((signal: AbortSignal) => Promise<void>);
   /** The second action: OK held, a long touch, the right button, the menu key, Shift+F10. Synchronous. */
   onContextMenu?: () => void;
+  onKeyDown?: (event: KilnKeyEvent) => void;
+  onKeyUp?: (event: KilnKeyEvent) => void;
 }
 export interface InputAttributes extends Omit<Common, "children">, Focusable {
   value: string;

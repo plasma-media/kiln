@@ -63,6 +63,7 @@ const CALLS: Record<string, { setup?: string; call: string }> = {
   useNavigate: { call: "const nav = useNavigate(); return String(nav !== null);" },
   useGoBack: { call: "const back = useGoBack(); return String(back !== null);" },
   useBackHandler: { call: "useBackHandler(() => true); return '1';" },
+  useKeyHandler: { call: "useKeyHandler(() => true); return '1';" },
   useRouteParams: { call: "const p = useRouteParams(); return String(p !== null);" },
   useRouteContext: { call: "const c = useRouteContext(); return String(c !== null);" },
   logFrame: { call: 'logFrame("a", "b"); return "1";' },
@@ -98,7 +99,7 @@ const CALLS: Record<string, { setup?: string; call: string }> = {
 const ALLOWED_IN_HOOK = new Set([
   "createSignal", "useContext", "createMemo", "untrack", "flush", "createEffect", "onCleanup",
   "useQueryClient", "useQuery", "useInfiniteQuery", "useTranslation",
-  "useNavigate", "useGoBack", "useBackHandler", "useRouteParams", "useRouteContext",
+  "useNavigate", "useGoBack", "useBackHandler", "useKeyHandler", "useRouteParams", "useRouteContext",
   "logFrame", "usePlatform", "useTvMode", "useWindowClass", "setTvMode",
   "int", "intAdd", "intSub", "intMul", "intDiv", "intMod", "intNeg", "intToNumber",
   "now", "monotonicNow", "delay", "withAbort", "withScopeAbort", "errorMessage",
@@ -120,7 +121,7 @@ function extraImports(name: string): string {
   // Make the function a hook even when testing a pure logic builtin.
   if (!["createSignal", "useContext", "createMemo", "createEffect", "onCleanup",
     "useQueryClient", "useQuery", "useInfiniteQuery", "useTranslation",
-    "useNavigate", "useGoBack", "useBackHandler", "useRouteParams", "useRouteContext",
+    "useNavigate", "useGoBack", "useBackHandler", "useKeyHandler", "useRouteParams", "useRouteContext",
     "usePlatform", "useTvMode", "useWindowClass"].includes(name)) {
     names.add("createSignal");
   }
@@ -133,7 +134,7 @@ for (const ext of ["ts", "tsx"] as const) {
     test(`KILN-41/1: ${name}() in a .${ext} hook builds cleanly with no unresolved Kotlin symbol`, context => {
       const hookMarker = ["createSignal", "useContext", "createMemo", "createEffect", "onCleanup",
         "useQueryClient", "useQuery", "useInfiniteQuery", "useTranslation",
-        "useNavigate", "useGoBack", "useBackHandler", "useRouteParams", "useRouteContext",
+        "useNavigate", "useGoBack", "useBackHandler", "useKeyHandler", "useRouteParams", "useRouteContext",
         "usePlatform", "useTvMode", "useWindowClass"].includes(name)
         ? "" : "const [_h] = createSignal(0); ";
       const hookSource = `${extraImports(name)}${spec.setup ?? ""}export function useProbe(): string {\n  ${hookMarker}${spec.call}\n}\n`;

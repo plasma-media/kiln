@@ -1058,6 +1058,8 @@ fun Modifier.kilnButton(
     onBlur: (() -> Unit)? = null,
     onClick: (() -> Unit)? = null,
     onContextMenu: (() -> Unit)? = null,
+    onKeyDown: ((KilnKeyEvent) -> Unit)? = null,
+    onKeyUp: ((KilnKeyEvent) -> Unit)? = null,
 ): Modifier {
     LocalKilnRecompositionObserver.current?.invoke("btn:${id ?: ""}")
     val leaving = LocalKilnLeaving.current
@@ -1102,6 +1104,9 @@ fun Modifier.kilnButton(
 
     if (interactiveNode) {
         mod = mod.hoverable(interaction, enabled = true)
+    }
+    if (interactiveNode && (onKeyDown != null || onKeyUp != null)) {
+        mod = mod.kilnKeyButton(focusHost, target == null, onKeyDown, onKeyUp)
     }
     mod = mod.onFocusChanged { state ->
         val next = state.isFocused

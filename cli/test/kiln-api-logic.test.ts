@@ -43,6 +43,7 @@ const CALLS: Record<string, string> = {
   useInfiniteQuery: 'useInfiniteQuery({ queryKey: ["a"], initialPageParam: 0, queryFn: async (p: number) => p, getNextPageParam: () => null })',
   useTranslation: 'useTranslation("a")', createFileRoute: 'createFileRoute("/a")({ component: null })',
   useNavigate: "useNavigate()", useGoBack: "useGoBack()", useBackHandler: "useBackHandler(() => true)",
+  useKeyHandler: "useKeyHandler(() => true)",
   useRouteParams: "useRouteParams()", useRouteContext: "useRouteContext()", logFrame: 'logFrame("a", "b")',
   usePlatform: "usePlatform()", useTvMode: "useTvMode()", useWindowClass: "useWindowClass()", setTvMode: "setTvMode(true)",
   int: "int(1)", intAdd: "intAdd(int(1), int(2))", intSub: "intSub(int(1), int(2))", intMul: "intMul(int(1), int(2))",

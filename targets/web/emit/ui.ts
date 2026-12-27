@@ -1,3 +1,4 @@
+import keyTable from "@plasma-media/kiln-core/api/keys" with { type: "json" };
 import { basename, dirname, posix } from "node:path";
 import { flowTags, reactiveNames, showExitDurationMs, uiHookNames, type UiEdit, type UiModule, type UiNode } from "@plasma-media/kiln-core/parse";
 import type { CssIr } from "@plasma-media/kiln-core/style";
@@ -12,7 +13,7 @@ function relativeImport(from: string, to: string) {
 }
 
 export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map<string, string>, platform = "web",
-    reactive: ReadonlySet<string> = new Set()) {
+    reactive: ReadonlySet<string> = new Set(), keyHooks = false) {
   const file = domUiPath(module.file);
   const edits: UiEdit[] = [...module.edits];
   for (const entry of module.imports) {
@@ -23,7 +24,7 @@ export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map
       text = `const ${entry.names[0].local} = ${JSON.stringify(classes ?? {})};`;
     } else if (entry.specifier === "@plasma-media/kiln") {
       const hooks = names.filter(name => reactiveNames.includes(name.imported));
-      const uiHooks = names.filter(name => uiHookNames.includes(name.imported) && !["useTranslation", "useQueryClient"].includes(name.imported));
+      const uiHooks = names.filter(name => uiHookNames.includes(name.imported) && !["useTranslation", "useQueryClient", "useKeyHandler"].includes(name.imported));
       const queryClient = names.find(name => name.imported === "useQueryClient");
       const trHook = names.filter(name => name.imported === "useTranslation");
       const logicNames = names.filter(name =>
@@ -36,6 +37,11 @@ export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map
       const lines: string[] = [];
       if (hooks.length) lines.push(`import { ${hooks.map(name => `${name.imported} as ${name.local}`).join(", ")} } from "solid-js";`);
       if (uiHooks.length) lines.push(`import { ${uiHooks.map(name => `${name.imported} as ${name.local}`).join(", ")} } from ${JSON.stringify(relativeImport(file, "dom/ui-primitives.tsx"))};`);
+      const keyHooks = names.filter(name => name.imported === "useKeyHandler");
+      if (keyHooks.length) {
+        const path = JSON.stringify(relativeImport(file, "dom/ui-keys.tsx"));
+        lines.push(`import { ${keyHooks.map(name => `useKeyHandler as ${name.local}`).join(", ")} } from ${path};`);
+      }
       if (trHook.length) lines.push(`import { ${trHook.map(name => `${name.imported} as ${name.local}`).join(", ")} } from ${JSON.stringify(relativeImport(file, "translations.mjs"))};`);
       if (logicNames.length) lines.push(`import { ${logicNames.map(name => `${name.imported} as ${name.local}`).join(", ")} } from "@plasma-media/kiln-runtime-web";`);
       if (queryClient) lines.push(`import { getKilnQueryClient as ${queryClient.local} } from "@plasma-media/kiln-runtime-web";`);
@@ -54,12 +60,17 @@ export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map
   if (module.logic.reactive) {
     edits.push(...copiedSourceEdits({ ...module.logic, imports: [], sourceEdits: [] }, module.source, reactive));
   }
+  if (platform === "tizen") for (const { at, names, needsDepth } of module.keyCalls ?? []) {
+    if (names.length) edits.push({ start: at, end: at, text: `, ${needsDepth ? "0, " : ""}${JSON.stringify(names)}` });
+  }
   const presence = presenceEdits(module, css, edits);
-  tagEdits(module, edits);
+  tagEdits(module, edits, keyHooks, platform);
   const used = new Set(edits.map(edit => edit.text));
   const customFlow = ["For", "Loading", "Errored"];
   const bindings = [...elementKinds, ...customFlow].filter(name => edits.some(edit => edit.text === `__kiln${name}` || edit.text.startsWith(`__kiln${name} `)));
   const focusGroups = bindings.includes("FocusGroup");
+  const keyButton = edits.some(edit => edit.text.startsWith("__kilnKeyButton"));
+  const keyDialog = used.has("__kilnKeyDialog");
   const contextMenu = used.has("__kilnContextButton");
   const primitiveBindings = bindings.filter(name => name !== "FocusGroup");
   const flow = flowTags.filter(name => !customFlow.includes(name) && used.has(`__kiln${name}`));
@@ -68,6 +79,7 @@ export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map
   const hasOnCleanup = module.imports.some(entry => entry.names.some(name => name.imported === "onCleanup" && !name.typeOnly));
   const imports = [
     primitiveBindings.length ? `import { ${primitiveBindings.map(name => `${name} as __kiln${name}`).join(", ")} } from ${JSON.stringify(relativeImport(file, "dom/ui-primitives.tsx"))};` : "",
+    keyButton || keyDialog ? `import { ${[keyButton && "KeyButton as __kilnKeyButton", keyDialog && "KeyDialog as __kilnKeyDialog"].filter(Boolean).join(", ")} } from ${JSON.stringify(relativeImport(file, "dom/ui-keys.tsx"))};` : "",
     contextMenu ? `import { ContextButton as __kilnContextButton } from ${JSON.stringify(relativeImport(file, "dom/ui-context-menu.tsx"))};` : "",
     focusGroups ? `import { FocusGroup as __kilnFocusGroup } from ${JSON.stringify(relativeImport(file, "dom/ui-focus.tsx"))};` : "",
     flow.length ? `import { ${flow.map(name => `${name} as __kiln${name}`).join(", ")} } from "solid-js";` : "",
@@ -81,10 +93,11 @@ export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map
   outputs.set(file, code + `\n//# sourceMappingURL=${basename(file)}.map\n`);
   outputs.set(`${file}.map`, serialize(map));
   const usesUiHooks = module.imports.some(entry => entry.specifier === "@plasma-media/kiln" &&
-    entry.names.some(name => !name.typeOnly && uiHookNames.includes(name.imported) && !["useTranslation", "useQueryClient"].includes(name.imported)));
-  if (presence) outputs.set("dom/ui-presence.tsx", domPresence);
+    entry.names.some(name => !name.typeOnly && uiHookNames.includes(name.imported) && !["useTranslation", "useQueryClient", "useKeyHandler"].includes(name.imported)));
+  if (presence) outputs.set("dom/ui-presence.tsx", keyHooks ? domKeyPresence : domPresence);
+  if (keyHooks || keyButton) outputs.set("dom/ui-keys.tsx", domKeys(platform));
   if (contextMenu) outputs.set("dom/ui-context-menu.tsx", domContextButton);
-  if (primitiveBindings.length || usesUiHooks || contextMenu) outputs.set("dom/ui-primitives.tsx", domPrimitives(platform));
+  if (primitiveBindings.length || usesUiHooks || contextMenu || keyHooks || keyButton) outputs.set("dom/ui-primitives.tsx", domPrimitives(platform));
   if (focusGroups) outputs.set("dom/ui-focus.tsx", domFocusGroup);
   if (bindings.length || usesUiHooks || module.components.length) outputs.set("dom/ui-defaults.css", uiDefaults);
 }
@@ -93,7 +106,7 @@ export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map
  * HTML tags are printed as written, with the mark of the reset. `button`, `input` and a scrolling
  * element are components of the runtime: they carry behaviour a tag has not.
  */
-function tagEdits(module: UiModule, edits: UiEdit[]) {
+function tagEdits(module: UiModule, edits: UiEdit[], keyHooks: boolean, platform: string) {
   const wrapped: Record<string, string> = { Button: "__kilnButton", Input: "__kilnInput", Scroll: "__kilnScroll" };
   function visit(node: UiNode) {
     if (node.kind === "fragment") node.children.forEach(visit);
@@ -104,12 +117,15 @@ function tagEdits(module: UiModule, edits: UiEdit[]) {
         // `<tag` opens at the start of the node; `</tag>` ends it.
         const open = node.span.start + 1;
         const after = open + node.tag.length;
-        const component = node.name === "Button" && node.attributes.onContextMenu ? "__kilnContextButton" : wrapped[node.name];
+        const keyed = node.name === "Button" && (node.attributes.onKeyDown || node.attributes.onKeyUp);
+        const component = keyed ? "__kilnKeyButton" : node.tag === "dialog" && keyHooks ? "__kilnKeyDialog"
+          : node.name === "Button" && node.attributes.onContextMenu ? "__kilnContextButton" : wrapped[node.name];
         const closed = module.source.slice(node.span.end - node.tag.length - 1, node.span.end) === `${node.tag}>`;
         const direction = node.name === "Scroll" && node.attributes.direction?.kind === "value" &&
           node.attributes.direction.expression.kind === "stringLiteral" ? node.attributes.direction.expression.value : undefined;
         const added = component
-          ? node.name === "Scroll" ? ` tag="${node.tag}" direction="${direction === "horizontal" ? "x" : "y"}"` : ""
+          ? keyed && platform === "tizen" ? ` keys={${JSON.stringify(module.keyButtons?.find(button => button.at === node.span.start)?.names ?? [])}}`
+            : node.name === "Scroll" ? ` tag="${node.tag}" direction="${direction === "horizontal" ? "x" : "y"}"` : ""
           : ` data-kiln-ui=""` + (node.tag === "dialog" ? ` open aria-modal="true"` : "") +
             (node.tag === "img" && !node.attributes.alt ? ` alt=""` : "");
         if (component) {
@@ -282,6 +298,54 @@ export function ContextButton(props) {
   }} />;
 }
 `;
+
+const domKeys = (platform: string) => `import { createContext, useContext, omit, onCleanup, untrack } from "solid-js";
+import { createKilnKeyBindings, getKilnActiveRouter, installKilnContextMenu } from "@plasma-media/kiln-runtime-web";
+import { Button } from "./ui-primitives.tsx";
+
+const bindings = createKilnKeyBindings(${JSON.stringify(keyTable)}, ${JSON.stringify(platform)});
+export const KeyScope = createContext({ dialog: () => undefined, live: () => true });
+
+export function useKeyHandler(handler, depth = 0, names = []) {
+  const scope = useContext(KeyScope);
+  const router = getKilnActiveRouter();
+  const route = router?.current;
+  const live = () => scope.live() && (!route || router.current.id === route.id);
+  onCleanup(bindings.hook(handler, depth, { dialog: scope.dialog, live }, names));
+}
+
+export function KeyDialog(props) {
+  let element;
+  const parent = useContext(KeyScope);
+  const scope = { ...parent, dialog: () => element };
+  return <dialog data-kiln-ui="" open aria-modal="true" {...omit(props, "ref", "children")} ref={node => {
+    element = node;
+    untrack(() => props.ref?.(node));
+  }}><KeyScope value={scope}>{props.children}</KeyScope></dialog>;
+}
+
+export function KeyButton(props) {
+  let disposeKeys, disposeMenu;
+  onCleanup(() => { disposeKeys?.(); disposeMenu?.(); });
+  return <Button {...omit(props, "onKeyDown", "onKeyUp", "onContextMenu", "keys", "ref")} ref={element => {
+    disposeKeys = bindings.button(element, { down: () => props.onKeyDown, up: () => props.onKeyUp }, props.keys ?? []);
+    if (props.onContextMenu) disposeMenu = installKilnContextMenu(element, () => props.onContextMenu);
+    untrack(() => props.ref?.(element));
+  }} />;
+}
+`;
+
+const domKeyPresence = `import { useContext } from "solid-js";
+import { KeyScope } from "./ui-keys.tsx";
+` + domPresence.replace("  const content = createMemo", `  const parent = useContext(KeyScope);
+  const scope = { ...parent, live: () => parent.live() && visible() };
+  const content = createMemo`).replace(
+    "    const child = props.children;\n    return typeof child === \"function\" && child.length ? untrack(() => child(() => value())) : child;",
+    `    return <KeyScope value={scope}>{(() => {
+      const child = props.children;
+      return typeof child === "function" && child.length ? untrack(() => child(() => value())) : child;
+    })()}</KeyScope>;`,
+  );
 
 const domFocusGroup = `import { createEffect, omit, onCleanup } from "solid-js";
 import { registerKilnFocusGroup } from "@plasma-media/kiln-runtime-web";

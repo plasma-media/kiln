@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "screen": "Keys",
+  "scenarios": [
+    {
+      "id": "reveal-with-held-ok",
+      "steps": [
+        {"down": "MediaPlayPause", "seen": ["MediaPlayPause"]},
+        {"up": "MediaPlayPause", "seen": []},
+        {"down": "Enter", "seen": ["reveal"], "focus": "timeline"},
+        {"down": "Enter", "repeat": 1, "seen": ["player repeat"]},
+        {"wait": 620, "seen": []},
+        {"up": "Enter", "seen": []},
+        {"down": "ArrowRight", "seen": ["preview 10"], "focus": "timeline"},
+        {"down": "ArrowRight", "repeat": 1, "seen": ["preview 20"], "focus": "timeline"},
+        {"up": "ArrowRight", "seen": []},
+        {"wait": 300, "seen": ["seek 20"]},
+        {"down": "Enter", "seen": []},
+        {"wait": 600, "seen": []},
+        {"up": "Enter", "seen": ["timeline up"]}
+      ]
+    },
+    {
+      "id": "dialog-scope-and-own-button",
+      "steps": [
+        {"down": "ArrowRight", "seen": ["reveal"]},
+        {"up": "ArrowRight", "seen": []},
+        {"down": "ArrowDown", "seen": []},
+        {"up": "ArrowDown", "seen": [], "focus": "options"},
+        {"down": "Enter"},
+        {"up": "Enter", "seen": [], "focus": "close"},
+        {"down": "MediaPlayPause", "seen": ["dialog media"]},
+        {"up": "MediaPlayPause", "seen": []},
+        {"down": "Escape"},
+        {"up": "Escape", "seen": []},
+        {"wait": 160, "seen": []},
+        {"focusTo": "stepper", "seen": [], "focus": "stepper"},
+        {"down": "ArrowLeft", "seen": ["step -1"], "focus": "stepper"},
+        {"up": "ArrowLeft", "seen": []},
+        {"down": "Delete", "seen": ["higher depth", "lower depth"]},
+        {"up": "Delete", "seen": []},
+        {"down": "3", "seen": ["pin 3"]},
+        {"up": "3", "seen": []},
+        {"focusTo": "options", "seen": [], "focus": "options"},
+        {"down": "ArrowRight", "seen": []},
+        {"up": "ArrowRight", "seen": [], "focus": "pin-input"},
+        {"down": "1"},
+        {"up": "1", "seen": ["input 1"]},
+        {"down": "MediaPlayPause", "seen": ["MediaPlayPause"]},
+        {"up": "MediaPlayPause", "seen": []},
+        {"leave": true, "seen": []},
+        {"down": "MediaPlayPause", "seen": []},
+        {"up": "MediaPlayPause", "seen": []}
+      ]
+    }
+  ]
+}

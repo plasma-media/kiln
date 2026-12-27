@@ -8,7 +8,7 @@ import { isKilnBackKey } from "./back.ts";
 
 export const kilnHoldMs = 500;
 const moveLimit = 8;
-const menus = new WeakMap<Element, () => void>();
+const menus = new WeakMap<Element, { call: () => void; cancel: () => void }>();
 
 const activationKey = (key: string) => key === "Enter" || key === " ";
 const menuKey = (event: KeyboardEvent) => event.key === "ContextMenu" || event.key === "F10" && event.shiftKey;
@@ -61,8 +61,12 @@ interface Press {
 /** The menu of a button, called for a press which a focus controller measured. */
 export function kilnHoldMenu(element: Element): boolean {
   const menu = menus.get(element);
-  if (menu) menu();
+  menu?.call();
   return !!menu;
+}
+
+export function kilnCancelMenuKeyPress(element: Element | null) {
+  if (element) menus.get(element)?.cancel();
 }
 
 export function installKilnContextMenu(element: HTMLElement, handler: () => (() => void) | undefined): () => void {
@@ -77,7 +81,7 @@ export function installKilnContextMenu(element: HTMLElement, handler: () => (() 
   const call = () => {
     if (!blocked()) handler()!();
   };
-  menus.set(element, call);
+  menus.set(element, { call, cancel: () => { if (press?.key != null) cancel(); } });
   element.setAttribute("data-kiln-context-menu", "");
   // A long touch on such a button is its own action, not a selection of its text.
   element.style.userSelect = "none";

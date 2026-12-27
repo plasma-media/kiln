@@ -33,7 +33,7 @@ class KilnTimersTest {
 
     /** Launches queue as tasks; `delay` resumes queue against `now`; `tick` drains both. */
     @OptIn(kotlinx.coroutines.InternalCoroutinesApi::class)
-    private class ManualTimerDispatcher : CoroutineDispatcher(), Delay {
+    internal class ManualTimerDispatcher : CoroutineDispatcher(), Delay {
         private val tasks = mutableListOf<Runnable>()
         private val delays = mutableListOf<Pair<Long, Runnable>>()
         var now = 0L

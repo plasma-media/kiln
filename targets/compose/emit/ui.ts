@@ -90,7 +90,7 @@ function isFunctionProp(type: LogicType): boolean {
 const COMPOSABLE_ONLY_CALLS = new Set([
   "rememberQueryClient", "rememberQuery", "rememberInfiniteQuery",
   "kilnUi_useQuery", "kilnUi_useInfiniteQuery", "kilnUi_useNavigate", "kilnUi_useGoBack",
-  "kilnUi_useBackHandler", "kilnUi_useRouteParams", "kilnUi_useRouteContext",
+  "kilnUi_useBackHandler", "kilnUi_useKeyHandler", "kilnUi_useRouteParams", "kilnUi_useRouteContext",
   "kilnUi_useTvMode", "kilnUi_useWindowClass",
   "kilnIsFocusVisible", "rememberKilnViewport", "rememberKilnTimers", "rememberKilnFontFamily",
   "rememberKilnFloatTransition", "kilnUiOwner", "kilnUi_createSignal", "kilnUi_createMemo",
@@ -1446,6 +1446,7 @@ export function emitComposeUi(
   /** Shared by all modules of one build; see `RootPlacement`. */
   placements: RootPlacements = new Map(),
 ) {
+  const keyProject = modules.some(view => view.keyCalls?.length || view.keyButtons?.length);
   const themedProject = themePackage !== undefined;
   /** An element which leaves is in no state: in a project which has leaving elements it has to be asked. */
   const leavingProject = Boolean(authoredCss?.modules.some(sheet =>
@@ -1645,7 +1646,9 @@ export function emitComposeUi(
 
     // Параметры обработчиков UI (core/api/index.d.ts) — под них подгоняется функция с меньшим числом параметров.
     const HANDLERS: Record<string, LogicType[]> = {
-      onClick: [], onContextMenu: [], onFocus: [], onBlur: [], onLoad: [], onError: [], onReset: [], onReachEnd: [],
+      onClick: [], onContextMenu: [],
+      onKeyDown: [{ kind: "record", id: "KilnKeyEvent", name: "KilnKeyEvent", typeArgs: [], fields: [] }],
+      onKeyUp: [{ kind: "record", id: "KilnKeyEvent", name: "KilnKeyEvent", typeArgs: [], fields: [] }], onFocus: [], onBlur: [], onLoad: [], onError: [], onReset: [], onReachEnd: [],
       onInput: [{ kind: "string" }], onSubmit: [{ kind: "string" }],
       onAnchorChange: [{ kind: "string" }, { kind: "number" }],
       onVisibleKeys: [{ kind: "array", element: { kind: "string" } }],
@@ -3149,7 +3152,11 @@ export function emitComposeUi(
         onScreenBlock = isDialog(node) && elVariants.every(s => s.inset.every(edge => edge !== null && !edge.dp && !edge.percent) &&
           s.width === null && s.height === null);
       }
-      emitBoxed(node, prepared, indent, parentCtx, opts);
+      if (keyProject && isDialog(node)) {
+        line(indent, "KilnKeyDialog {");
+        emitBoxed(node, prepared, indent + "    ", parentCtx, opts);
+        line(indent, "}");
+      } else emitBoxed(node, prepared, indent, parentCtx, opts);
       onScreenBlock = before;
     }
 
@@ -3396,6 +3403,10 @@ export function emitComposeUi(
         if (onBlurExpr !== "null") btnArgs.push(`onBlur = ${onBlurExpr}`);
         if (onClickExpr !== "null") btnArgs.push(`onClick = ${onClickExpr}`);
         if (onContextMenuExpr !== "null") btnArgs.push(`onContextMenu = ${onContextMenuExpr}`);
+        for (const name of ["onKeyDown", "onKeyUp"]) {
+          const handler = readHandler(node, name, indent);
+          if (handler !== "null") btnArgs.push(`${name} = ${handler}`);
+        }
         boxMod += `.kilnButton(${btnArgs.join(", ")})`;
       } else if (!isVirtualList) {
         const refExpr = node.name === "Input" ? "null" : readAttr(node, "ref", "null", indent);

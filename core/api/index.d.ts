@@ -178,6 +178,15 @@ export type RouteNavigateFn = (destination: RouteDestinationInput) => void;
 export function useNavigate(): RouteNavigateFn;
 export function useGoBack(): () => void;
 export function useBackHandler(handler: () => boolean, depth?: number): void;
+
+export type KilnKey = keyof typeof import("./keys.json");
+export interface KilnKeyEvent {
+  readonly key: KilnKey;
+  readonly repeat: boolean;
+  preventDefault(): void;
+}
+/** Called before the focused button. Returning true consumes the press through release. */
+export function useKeyHandler(handler: (event: KilnKeyEvent) => boolean, depth?: number): void;
 export function useRouteParams(): Accessor<Readonly<Record<string, string>>>;
 export function useRouteContext(): RouteContextHandle;
 export function logFrame(tag: string, message: string): void;

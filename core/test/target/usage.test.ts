@@ -93,6 +93,7 @@ const batch1: Record<string, string> = {
   "070-errored.tsx": ['import { Errored } from "@plasma-media/kiln";', "export function ErroredScreen() {", '  const err = "ошибка";', "  return <Errored error={err} fallback={<div />} />;", "}", ""].join("\n"),
   "080-query.tsx": ['import { useQuery } from "@plasma-media/kiln";', "export function QueryScreen() {", '  const data = useQuery({ queryKey: ["k"], queryFn: async () => "x" });', "  return <div />;", "}", ""].join("\n"),
   "090-infinite.tsx": ['import { useInfiniteQuery } from "@plasma-media/kiln";', "export function InfiniteScreen() {", "  const data = useInfiniteQuery<number, number>({", '    queryKey: ["k"],', "    initialPageParam: 1,", "    queryFn: async (page: number) => page,", "    getNextPageParam: (last: number) => last + 1,", "  });", "  return <div />;", "}", ""].join("\n"),
+  "101-keys.tsx": ['import { useKeyHandler } from "@plasma-media/kiln";', "export function KeysScreen() {", "  useKeyHandler(() => false);", "  return <div />;", "}"].join("\n"),
   "100-back.tsx": ['import { useBackHandler } from "@plasma-media/kiln";', "export function BackScreen() {", "  useBackHandler(() => false);", "  return <div />;", "}", ""].join("\n"),
   "110-params.tsx": ['import { useRouteParams } from "@plasma-media/kiln";', "export function ParamsScreen() {", "  const params = useRouteParams();", "  return <div />;", "}", ""].join("\n"),
   "120-context.tsx": ['import { useRouteContext } from "@plasma-media/kiln";', "export function ContextScreen() {", "  const ctx = useRouteContext();", "  return <div />;", "}", ""].join("\n"),
@@ -156,6 +157,7 @@ test("все возможности каталога найдены через a
   assertSite(first.usage, "Errored", batch1["070-errored.tsx"], "<Errored");
   assertSite(first.usage, "useQuery", batch1["080-query.tsx"], "useQuery(");
   assertSite(first.usage, "useInfiniteQuery", batch1["090-infinite.tsx"], "useInfiniteQuery<");
+  assertSite(first.usage, "useKeyHandler", batch1["101-keys.tsx"], "useKeyHandler(");
   assertSite(first.usage, "useBackHandler", batch1["100-back.tsx"], "useBackHandler(");
   assertSite(first.usage, "useRouteParams", batch1["110-params.tsx"], "useRouteParams(");
   assertSite(first.usage, "useRouteContext", batch1["120-context.tsx"], "useRouteContext(");

@@ -64,7 +64,7 @@ const values: Record<string, string> = {
   "data-theme": 'data-theme="light"',
   onFocus: "onFocus={() => {}}", onBlur: "onBlur={() => {}}", src: "src={props.text}", alt: 'alt=""',
   onLoad: "onLoad={() => {}}", onError: "onError={() => {}}", disabled: "disabled={false}",
-  onClick: "onClick={() => {}}", onContextMenu: "onContextMenu={() => {}}", value: "value={props.text}", placeholder: "placeholder={props.text}",
+  onClick: "onClick={() => {}}", onContextMenu: "onContextMenu={() => {}}", onKeyDown: "onKeyDown={() => {}}", onKeyUp: "onKeyUp={() => {}}", value: "value={props.text}", placeholder: "placeholder={props.text}",
   onInput: "onInput={() => {}}", onSubmit: "onSubmit={() => {}}", title: "title={props.text}", heading: "heading={1}",
   direction: 'direction="vertical"', modal: "modal={true}", open: "open={true}", style: 'style={{ width: "50%", height: "24px" }}',
   onclick: "onclick={() => {}}", oncontextmenu: "oncontextmenu={() => {}}",
@@ -207,8 +207,14 @@ test("the screens of bench, fixtures and conformance have no error of either lin
   const repo = fileURLToPath(new URL("../../", import.meta.url));
   // Fixtures whose purpose is to be rejected, and the web shell, which is Solid and DOM, not screens.
   const rejected = /(?:^|\/)(?:node_modules|build|out|dist|web-app|broken|item5-negative|item19a-r2-neg\d|\.[^/]+)(?:\/|$)/;
-  const files = ["bench", "fixtures", "conformance"].flatMap(top => readdirSync(join(repo, top), { recursive: true, encoding: "utf8" })
-    .map(name => `${top}/${name}`)).filter(name => !rejected.test(name));
+  function sourceFiles(directory: string): string[] {
+    return readdirSync(join(repo, directory), { withFileTypes: true }).flatMap(entry => {
+      const path = `${directory}/${entry.name}`;
+      if (rejected.test(path)) return [];
+      return entry.isDirectory() ? sourceFiles(path) : [path];
+    });
+  }
+  const files = ["bench", "fixtures", "conformance"].flatMap(sourceFiles);
   const screens = files.filter(name => name.endsWith(".tsx"));
   const sheets = files.filter(name => name.endsWith(".module.css"));
   assert.ok(screens.length > 20 && sheets.length > 10, `${screens.length} screens, ${sheets.length} sheets`);

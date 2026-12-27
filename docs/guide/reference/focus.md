@@ -78,6 +78,26 @@ Style `:focus-visible`: it appears for remote and keyboard, not for touch. Keep 
 
 `useBackHandler(() => boolean, depth?)`: return `true` when you handled it (closed a dialog); Back never closes a dialog by itself. One press closes one layer; a held key counts once, and the first Back of an open keyboard only hides it. With the [router](routes.md) the order is: system input, top layer, screen handlers, history. Without it: handlers of greater `depth` first, among equal depth the last registered first.
 
+## Player keys, a stepper, and a PIN
+
+`useKeyHandler(handler, depth?)` runs on keydown even when the screen has no focused control. Higher
+depth runs first. At equal depth the most recently registered handler runs first. Return `true` to
+reserve the press through release. The handler also receives its repeats while its route and dialog
+remain active. Return `false` to pass a new press to the focused control.
+
+A focused `<button>` can use synchronous `onKeyDown` and `onKeyUp`. The `KilnKeyEvent` has only `key`,
+`repeat` and `preventDefault()`. Preventing keydown keeps the arrow from moving focus and keeps OK
+from clicking or starting `onContextMenu`. An intercepted whole press never reaches the button.
+The `KilnKey` union checks key names at build time. D-pad center is `Enter` and the space key is `" "`.
+
+When a dialog is open, only its own key handlers run. Key handlers are inactive while their owner is
+leaving or its route is inactive. With a text field focused, the screen hook skips supported printable
+keys, Left, Right, Enter, Backspace, Delete, Tab, Home, End, PageUp, PageDown and Insert, as well as
+Ctrl, Alt and Meta combinations other than media keys. Up and Down remain available for focus
+navigation. Back goes through `useBackHandler`. Home on a remote and volume are system keys.
+
+See the [player, stepper and PIN example](key-controls.md).
+
 ## Practice
 
 - One `FocusGroup` per visual row or column.
