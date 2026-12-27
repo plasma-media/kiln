@@ -27,9 +27,34 @@ export type UiSvgShape =
   | { kind: "polyline"; points: number[]; paint: UiSvgPaint }
   | { kind: "polygon"; points: number[]; paint: UiSvgPaint };
 
+export interface UiSvgStop {
+  /** 0…1, never less than the one before. */
+  offset: number;
+  color: UiSvgColor;
+  opacity: number;
+  /** The `class` of the `<stop>`; `resolveElements` turns its CSS into `color` and `opacity`. */
+  classes?: { module: string; name: string }[];
+  span?: { file: string; start: number; end: number };
+}
+
+export interface UiSvgGradient {
+  id: string;
+  units: "objectBoundingBox" | "userSpaceOnUse";
+  /** Fractions of the box of the shape, or units of the `viewBox` with `userSpaceOnUse`. */
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  stops: UiSvgStop[];
+}
+
 export interface UiSvgSpec {
   viewBox: [number, number, number, number];
   shapes: UiSvgShape[];
+  /** The gradients of the `<defs>`; a paint names one as `url(#id)`. */
+  gradients?: UiSvgGradient[];
+  /** Where the source writes an `id` of a gradient or a `url()` of one: the web renames them per element. */
+  ids?: { start: number; end: number; id: string; url: boolean }[];
 }
 
 const DEFAULT_PAINT: UiSvgPaint = {
@@ -66,7 +91,20 @@ const ROOT_IGNORED_ATTRS = new Set([
   "viewBox", "preserveAspectRatio", "aria-hidden", "role",
 ]);
 
+const GRADIENT_ATTRS = new Set(["id", "x1", "y1", "x2", "y2", "gradientUnits", "spreadMethod"]);
+const STOP_ATTRS = new Set(["offset", "stop-color", "stop-opacity", "class"]);
+
+/** `url(#id)`, quoted or not. */
+const localUrl = /^url\(\s*(["']?)#([^"'()\s]+)\1\s*\)$/;
+/** The id which a paint of the form `url(#id)` names. */
+export const svgPaintRef = (paint: UiSvgColor): string | undefined => localUrl.exec(paint)?.[2];
+
 type ReportFn = (code: "K127", node: ast.Node, message: string) => void;
+/** What `<stop>` needs of the module being parsed: its CSS classes and the position of a node. */
+export interface SvgHost {
+  classes(expression: ast.Expression): { module: string; name: string }[];
+  span(node: ast.Node): { file: string; start: number; end: number };
+}
 
 function staticStringAttr(attr: ast.JsxAttribute, report: ReportFn): string | undefined {
   const init = attr.initializer;
@@ -76,6 +114,8 @@ function staticStringAttr(attr: ast.JsxAttribute, report: ReportFn): string | un
     const expr = init.expression;
     if (ast.isStringLiteral(expr) || ast.isNoSubstitutionTemplateLiteral(expr)) return expr.text;
     if (ast.isNumericLiteral(expr)) return expr.text;
+    if (ast.isPrefixUnaryExpression(expr) && expr.operator === ast.SyntaxKind.MinusToken &&
+      ast.isNumericLiteral(expr.operand)) return `-${expr.operand.text}`;
     if (expr.kind === ast.SyntaxKind.TrueKeyword) return "true";
     if (expr.kind === ast.SyntaxKind.FalseKeyword) return "false";
   }
@@ -181,6 +221,13 @@ function applyPresentation(
     switch (key) {
       case "fill":
       case "stroke": {
+        if (/url\s*\(/i.test(value)) {
+          const ref = localUrl.exec(value.trim());
+          if (key === "stroke") report("K127", node, "A gradient on stroke is not supported; only fill takes url(#id).");
+          else if (ref) next.fill = `url(#${ref[2]})`;
+          else report("K127", node, `Unsupported SVG fill "${value}": url(#id) names a gradient of this <svg>, with no fallback colour and no other document.`);
+          break;
+        }
         const c = parseColorValue(value);
         if (!c) report("K127", node, `Invalid SVG ${key} color "${value}".${value.startsWith("var(") ? ` An SVG attribute takes no token. Hint: ${key}="currentColor" and set color in CSS.` : ""}`);
         else next[key] = c;
@@ -237,6 +284,7 @@ export function parseSvgElement(
   node: ast.JsxElement | ast.JsxSelfClosingElement,
   source: ast.SourceFile,
   report: ReportFn,
+  host: SvgHost,
 ): UiSvgSpec {
   const opening = ast.isJsxElement(node) ? node.openingElement : node;
   const rootAttrs = new Map<string, { value: string; node: ast.Node }>();
@@ -278,6 +326,146 @@ export function parseSvgElement(
     report("K127", par.node, `Unsupported SVG preserveAspectRatio "${par.value}"; only "xMidYMid meet" is supported.`);
   }
 
+  const gradients = new Map<string, UiSvgGradient>();
+  const ids: NonNullable<UiSvgSpec["ids"]> = [];
+  const spanOf = (at: ast.Node) => ({ start: at.getStart(source), end: at.end });
+  const noteUrl = (attr: { value: string; node: ast.Node } | undefined) => {
+    const ref = attr && localUrl.exec(attr.value.trim());
+    if (ref) ids.push({ ...spanOf(attr.node), id: ref[2], url: true });
+  };
+  /** A reference may stand before its gradient, so all of them are read first. */
+  const references: { id: string; node: ast.Node }[] = [];
+  const noteReference = (attrs: Map<string, { value: string; node: ast.Node }>) => {
+    const fill = attrs.get("fill");
+    const ref = fill && localUrl.exec(fill.value.trim());
+    if (ref) references.push({ id: ref[2], node: fill.node });
+    noteUrl(fill);
+  };
+
+  /** The attributes of one tag of `<defs>`; `class` of a `<stop>` is not a literal. */
+  function literalAttrs(opening: ast.JsxOpeningLikeElement, tagName: string, allowed: ReadonlySet<string>) {
+    const attrs = new Map<string, { value: string; node: ast.Node }>();
+    let classes: UiSvgStop["classes"];
+    for (const attr of opening.attributes.properties) {
+      if (!ast.isJsxAttribute(attr)) {
+        report("K127", attr, "Spread attributes are not supported inside <svg>.");
+        continue;
+      }
+      const name = attr.name.getText(source);
+      if (!allowed.has(name)) {
+        report("K127", attr, `Unsupported attribute "${name}" on <${tagName}>.`);
+        continue;
+      }
+      if (name === "class") {
+        const init = attr.initializer;
+        if (init && ast.isJsxExpression(init) && init.expression) classes = host.classes(init.expression);
+        else report("K127", attr, "A class of <stop> is a CSS module class.");
+        continue;
+      }
+      const value = staticStringAttr(attr, report);
+      if (value !== undefined) attrs.set(name, { value, node: attr });
+    }
+    return { attrs, classes };
+  }
+
+  /** A number or a percentage; `whole` is what 100% means. */
+  function length(attr: { value: string; node: ast.Node } | undefined, name: string, fallback: number, whole: number): number {
+    if (!attr) return fallback;
+    const text = attr.value.trim();
+    const percent = text.endsWith("%");
+    const n = parseNum(percent ? text.slice(0, -1) : text);
+    if (n === undefined || (percent && text.slice(0, -1) !== text.slice(0, -1).trim())) {
+      report("K127", attr.node, `Invalid SVG ${name} "${attr.value}".`);
+      return fallback;
+    }
+    return percent ? n * whole / 100 : n;
+  }
+
+  /** The element children of a tag of `<defs>`; everything else is an error. */
+  function elementsOf(children: readonly ast.JsxChild[], parent: string): (ast.JsxElement | ast.JsxSelfClosingElement)[] {
+    return children.flatMap(child => {
+      if (ast.isJsxText(child)) {
+        if (child.text.trim()) report("K127", child, `Text inside <${parent}> is not supported.`);
+        return [];
+      }
+      if (ast.isJsxExpression(child)) {
+        if (child.expression) report("K127", child, `Dynamic expressions inside <${parent}> are not supported.`);
+        return [];
+      }
+      return ast.isJsxFragment(child) ? elementsOf(child.children, parent) : [child];
+    });
+  }
+  const childrenOfTag = (element: ast.JsxElement | ast.JsxSelfClosingElement, tagName: string) =>
+    ast.isJsxElement(element) ? elementsOf(element.children, tagName) : [];
+  const openingOf = (element: ast.JsxElement | ast.JsxSelfClosingElement) =>
+    ast.isJsxElement(element) ? element.openingElement : element;
+
+  function readStop(element: ast.JsxElement | ast.JsxSelfClosingElement, floor: number): UiSvgStop {
+    if (childrenOfTag(element, "stop").length) report("K127", element, "<stop> cannot have children.");
+    const { attrs, classes } = literalAttrs(openingOf(element), "stop", STOP_ATTRS);
+    let color: UiSvgColor = "#000000";
+    const paint = attrs.get("stop-color");
+    if (paint) {
+      const parsed = parseColorValue(paint.value);
+      if (!parsed || parsed === "none") {
+        report("K127", paint.node, `Invalid SVG stop-color "${paint.value}".${paint.value.startsWith("var(") ? " An SVG attribute takes no token. Hint: give <stop> a class and set stop-color in CSS." : ""}`);
+      } else color = parsed;
+    }
+    return {
+      offset: Math.max(floor, Math.min(1, Math.max(0, length(attrs.get("offset"), "offset", 0, 1)))),
+      color,
+      opacity: Math.max(0, Math.min(1, length(attrs.get("stop-opacity"), "stop-opacity", 1, 1))),
+      ...(classes?.length ? { classes } : {}),
+      span: host.span(element),
+    };
+  }
+
+  function readGradient(element: ast.JsxElement | ast.JsxSelfClosingElement) {
+    const open = openingOf(element);
+    const { attrs } = literalAttrs(open, "linearGradient", GRADIENT_ATTRS);
+    const units = attrs.get("gradientUnits");
+    if (units && units.value !== "objectBoundingBox" && units.value !== "userSpaceOnUse") {
+      report("K127", units.node, `Invalid SVG gradientUnits "${units.value}".`);
+    }
+    const spread = attrs.get("spreadMethod");
+    if (spread && spread.value !== "pad") report("K127", spread.node, `Unsupported SVG spreadMethod "${spread.value}"; only pad is supported.`);
+    const userSpace = units?.value === "userSpaceOnUse";
+    const [width, height] = userSpace ? [viewBox[2], viewBox[3]] : [1, 1];
+    const stops: UiSvgStop[] = [];
+    for (const child of childrenOfTag(element, "linearGradient")) {
+      const name = openingOf(child).tagName.getText(source);
+      if (name !== "stop") report("K127", openingOf(child).tagName, `<linearGradient> holds <stop> only, not <${name}>.`);
+      else stops.push(readStop(child, stops.at(-1)?.offset ?? 0));
+    }
+    const id = attrs.get("id");
+    const gradient: UiSvgGradient = {
+      id: id?.value ?? "",
+      units: userSpace ? "userSpaceOnUse" : "objectBoundingBox",
+      x1: length(attrs.get("x1"), "x1", 0, width),
+      y1: length(attrs.get("y1"), "y1", 0, height),
+      x2: length(attrs.get("x2"), "x2", width, width),
+      y2: length(attrs.get("y2"), "y2", 0, height),
+      stops,
+    };
+    if (!id) return;
+    if (!/^[A-Za-z_][\w.:-]*$/.test(id.value)) report("K127", id.node, `Invalid SVG id "${id.value}".`);
+    else if (gradients.has(id.value)) report("K127", id.node, `Duplicate id "${id.value}" in one <svg>.`);
+    else {
+      gradients.set(id.value, gradient);
+      ids.push({ ...spanOf(id.node), id: id.value, url: false });
+    }
+  }
+
+  function readDefs(element: ast.JsxElement | ast.JsxSelfClosingElement) {
+    literalAttrs(openingOf(element), "defs", new Set());
+    for (const child of childrenOfTag(element, "defs")) {
+      const name = openingOf(child).tagName.getText(source);
+      if (name === "linearGradient") readGradient(child);
+      else report("K127", openingOf(child).tagName, `<defs> holds <linearGradient> only, not <${name}>.`);
+    }
+  }
+
+  noteReference(rootAttrs);
   const rootPaint = applyPresentation(rootAttrs, DEFAULT_PAINT, report);
   const rootOpacity = rootPaint.opacity;
   const rootBasePaint: UiSvgPaint = { ...rootPaint, opacity: 1 };
@@ -319,6 +507,10 @@ export function parseSvgElement(
       }
       const open = ast.isJsxElement(child) ? child.openingElement : child;
       const tagName = open.tagName.getText(source);
+      if (tagName === "defs") {
+        readDefs(child);
+        continue;
+      }
       if (!(tagName in SHAPE_ATTRS)) {
         report("K127", open.tagName, `Unsupported SVG element <${tagName}>.`);
         continue;
@@ -342,6 +534,7 @@ export function parseSvgElement(
         const val = staticStringAttr(attr, report);
         if (val !== undefined) attrs.set(name, { value: val, node: attr });
       }
+      noteReference(attrs);
       const paint = applyPresentation(attrs, { ...inherited, opacity: 1 }, report);
       const numAttr = (k: string, def = 0): number => {
         const entry = attrs.get(k);
@@ -425,5 +618,14 @@ export function parseSvgElement(
   const shapes = rootOpacity < 1 && paintCount(rawShapes) > 1
     ? [{ kind: "group" as const, opacity: rootOpacity, children: rawShapes }]
     : rootOpacity < 1 ? applySingleOpacity(rawShapes, rootOpacity) : rawShapes;
-  return { viewBox, shapes };
+  for (const { id, node: at } of references) {
+    if (!gradients.has(id)) report("K127", at, `No <linearGradient id="${id}"> in this <svg>.`);
+  }
+  return {
+    viewBox,
+    shapes,
+    // Without a reference an id changes nothing, and the source stays as it is.
+    ...(gradients.size ? { gradients: [...gradients.values()] } : {}),
+    ...(references.length ? { ids } : {}),
+  };
 }

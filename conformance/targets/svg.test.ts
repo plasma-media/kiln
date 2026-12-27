@@ -129,8 +129,8 @@ test("<svg> rejects missing viewBox, missing a11y, dynamic attributes, unsupport
       code: "K127",
     },
     {
-      name: "unsupported child tag defs",
-      tsx: 'import s from "./A.module.css"; export function A() { return <div class={s.r}><svg class={s.i} viewBox="0 0 24 24" aria-hidden="true"><defs /></svg></div>; }\n',
+      name: "unsupported child tag use",
+      tsx: 'import s from "./A.module.css"; export function A() { return <div class={s.r}><svg class={s.i} viewBox="0 0 24 24" aria-hidden="true"><use /></svg></div>; }\n',
       code: "K127",
     },
     {

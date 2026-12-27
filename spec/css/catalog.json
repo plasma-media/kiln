@@ -1371,6 +1371,28 @@
       "cost": "normal",
       "source": "catalog:scroll-snap-type"
     },
+    "stop-color": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "<color>",
+      "units": [],
+      "initial": "#000000",
+      "inherits": false,
+      "animation": "discrete",
+      "cost": "normal",
+      "source": "catalog:stop-color"
+    },
+    "stop-opacity": {
+      "tier": 1,
+      "kind": "longhand",
+      "grammar": "<fraction>",
+      "units": [],
+      "initial": "1",
+      "inherits": false,
+      "animation": "discrete",
+      "cost": "normal",
+      "source": "catalog:stop-opacity"
+    },
     "text-align": {
       "tier": 1,
       "kind": "longhand",
