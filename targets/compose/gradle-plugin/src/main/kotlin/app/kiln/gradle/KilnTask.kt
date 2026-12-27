@@ -1,6 +1,7 @@
 package app.kiln.gradle
 
 import java.io.ByteArrayOutputStream
+import java.io.File
 import javax.inject.Inject
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
@@ -54,6 +55,10 @@ abstract class KilnTask : DefaultTask() {
     @get:OutputDirectory
     abstract val generatedAssetsDirectory: DirectoryProperty
 
+    /** Rules of the baseline profile for the packages the compiler has printed. */
+    @get:OutputDirectory
+    abstract val baselineProfileDirectory: DirectoryProperty
+
     @get:Inject
     abstract val exec: ExecOperations
 
@@ -84,5 +89,20 @@ abstract class KilnTask : DefaultTask() {
         if (emittedAssets.isDirectory) {
             emittedAssets.copyRecursively(assetsOut, overwrite = true)
         }
+        writeBaselineProfile(outDir, baselineProfileDirectory.get().asFile)
+    }
+
+    // `;` before `->`: after a single `*` profgen matches no method without it.
+    // The packages are read from the output: `contractsPackage` may put a part of it anywhere.
+    private fun writeBaselineProfile(generated: File, directory: File) {
+        val declaration = Regex("^package\\s+([A-Za-z0-9_.]+)", RegexOption.MULTILINE)
+        val packages = generated.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .mapNotNull { declaration.find(it.readText())?.groupValues?.get(1)?.replace('.', '/') }
+            .toSortedSet()
+        directory.deleteRecursively()
+        directory.mkdirs()
+        directory.resolve("kiln-baseline-prof.txt")
+            .writeText(packages.joinToString("") { "HSPL$it/*;->**(**)**\nL$it/*;\n" })
     }
 }

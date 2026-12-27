@@ -25,6 +25,8 @@ dependencies {
 
 tasks.test {
     useTestNG()
+    // KilnProfileTest reads the rules of the runtime: without this an edit of them leaves the task up to date.
+    inputs.files("../runtime/ui/src/main/baseline-prof.txt")
     systemProperty("kiln.root", project.projectDir.resolve("../../..").canonicalPath)
     maxHeapSize = "512m"
 }
