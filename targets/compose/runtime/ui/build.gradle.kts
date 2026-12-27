@@ -55,6 +55,7 @@ tasks.withType<Test>().configureEach {
     inputs.file(fixtureDir.file("ui-trace.json"))
     inputs.file(fixtureDir.file("remote.expected.json"))
     inputs.file(fixtureDir.file("kiln34.golden.json"))
+    inputs.file(fixtureDir.file("svg-gradient.golden.json"))
     inputs.file(fixtureDir.file("roots.golden.json"))
     inputs.file(fixtureDir.file("themes.golden.json"))
     inputs.file(fixtureDir.file("variants.golden.json"))
@@ -280,6 +281,18 @@ val generateCompiledKiln52TestSources = tasks.register<GenerateContracts>("gener
         compiledKiln52Output.get().asFile)
 }
 
+// KILN-62: `<linearGradient>`; Chromium in conformance/svg-gradient.mjs.
+val compiledSvgGradientOutput = layout.buildDirectory.dir("generated/compiled-svg-gradient-tests")
+val generateCompiledSvgGradientTestSources = tasks.register<GenerateContracts>("generateCompiledSvgGradientTestSources") {
+    inputs.file(layout.projectDirectory.file("../../../../conformance/scripts/generate-compiled-svg-gradient.mjs"))
+    inputs.file(layout.projectDirectory.file("../../../../conformance/scripts/svg-gradient-project.mjs"))
+    inputs.dir(layout.projectDirectory.dir("../../../../fixtures/svg-gradient"))
+    inputs.files(compilerSources)
+    destination.set(compiledSvgGradientOutput)
+    commandLine("node", layout.projectDirectory.file("../../../../conformance/scripts/generate-compiled-svg-gradient.mjs").asFile,
+        compiledSvgGradientOutput.get().asFile)
+}
+
 val homeFixture = layout.projectDirectory.dir("../../../../bench/ui-proto/kiln-home")
 val homeOutput = layout.buildDirectory.dir("generated/home-tests")
 val generateHomeTestSources = tasks.register<GenerateContracts>("generateHomeTestSources") {
@@ -401,6 +414,7 @@ androidComponents.onVariants { variant ->
         kt.addGeneratedSourceDirectory(generateCompiledKiln34TestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledKiln48TestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledKiln52TestSources, GenerateContracts::destination)
+        kt.addGeneratedSourceDirectory(generateCompiledSvgGradientTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledRootsTestSources, GenerateContracts::destination)
     }
 }

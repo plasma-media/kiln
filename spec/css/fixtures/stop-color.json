@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "css": "stop-color.css",
+  "covers": [
+    "stop-color",
+    "stop-opacity"
+  ],
+  "rules": [
+    {
+      "selector": ".from",
+      "declarations": {
+        "stop-color": "#ff0000",
+        "stop-opacity": "0.5"
+      }
+    },
+    {
+      "selector": ".to",
+      "declarations": {
+        "stop-color": "currentColor"
+      }
+    }
+  ]
+}

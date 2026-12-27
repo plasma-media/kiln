@@ -14,8 +14,9 @@ import { isKilnTypeFile } from "./type-files.ts";
 import { isPackageFile } from "./project-files.ts";
 import type { HookProject } from "./hooks.ts";
 import { runSetupOnce } from "./setup-once.ts";
-import { parseSvgElement, type UiSvgColor, type UiSvgPaint, type UiSvgShape, type UiSvgSpec } from "./svg.ts";
-export type { UiSvgColor, UiSvgPaint, UiSvgShape, UiSvgSpec };
+import { parseSvgElement, svgPaintRef, type UiSvgColor, type UiSvgGradient, type UiSvgPaint, type UiSvgShape, type UiSvgSpec, type UiSvgStop } from "./svg.ts";
+export { svgPaintRef };
+export type { UiSvgColor, UiSvgGradient, UiSvgPaint, UiSvgShape, UiSvgSpec, UiSvgStop };
 
 export const flowTags = ["Show", "Switch", "Match", "For", "Loading", "Errored"] as const;
 export const reactiveNames = ["createSignal", "createMemo", "untrack", "flush", "createEffect", "onCleanup", "omit", "merge",
@@ -509,7 +510,15 @@ export function lowerUi(
       keyButtons.push({ at: node.getStart(source), names: [...keyNames].sort() });
     }
     if (intrinsic === "svg") {
-      props.__svg = { kind: "svg", spec: parseSvgElement(node, source, (code, at, msg) => report(code, at, msg)) };
+      props.__svg = { kind: "svg", spec: parseSvgElement(node, source, (code, at, msg) => report(code, at, msg), {
+        span: at => span(at),
+        classes: expression => {
+          const value = classes(expression, lowering);
+          if (value.kind !== "classes") return [];
+          if (value.entries.some(entry => entry.test)) report("K127", expression, "The class of <stop> cannot change; switch between two <svg> icons with <Show>.");
+          return value.entries.map(({ module, name }) => ({ module, name }));
+        },
+      }) };
       // Only keep standard element props on the IR node; SVG presentation/geometry is in `__svg`.
       for (const svgOnly of tagAttributes.svg ?? []) delete props[svgOnly];
     }

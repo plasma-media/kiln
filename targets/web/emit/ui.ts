@@ -65,6 +65,7 @@ export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map
   }
   const presence = presenceEdits(module, css, edits);
   tagEdits(module, edits, keyHooks, platform);
+  const svgIds = svgIdEdits(module, edits);
   const used = new Set(edits.map(edit => edit.text));
   const customFlow = ["For", "Loading", "Errored"];
   const bindings = [...elementKinds, ...customFlow].filter(name => edits.some(edit => edit.text === `__kiln${name}` || edit.text.startsWith(`__kiln${name} `)));
@@ -86,6 +87,7 @@ export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map
     presence ? `import { Presence as __kilnPresence } from ${JSON.stringify(relativeImport(file, "dom/ui-presence.tsx"))};` : "",
     usesTimers ? `import { createKilnTimers } from "@plasma-media/kiln-runtime-web";` : "",
     usesTimers && !hasOnCleanup ? `import { onCleanup } from "solid-js";` : "",
+    svgIds ? `import { createUniqueId as __kilnUniqueId } from "solid-js";\nconst __kilnSvgIds = props => props.children(__kilnUniqueId());` : "",
   ].filter(Boolean);
   const { code, mappings, lines } = mappedEdits(module.source, edits, imports.length ? imports.join("\n") + "\n" : "");
   // Keep source path relative to the emitted map's directory so Rollup/Vite doesn't duplicate directory segments (F9).
@@ -100,6 +102,38 @@ export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map
   if (primitiveBindings.length || usesUiHooks || contextMenu || keyHooks || keyButton) outputs.set("dom/ui-primitives.tsx", domPrimitives(platform));
   if (focusGroups) outputs.set("dom/ui-focus.tsx", domFocusGroup);
   if (bindings.length || usesUiHooks || module.components.length) outputs.set("dom/ui-defaults.css", uiDefaults);
+}
+
+/**
+ * An `id` belongs to the whole document: every `<svg>` which names a gradient gets ids of its own,
+ * whether it is another component, another instance or another item of a list. With a shared one,
+ * a `url(#id)` takes the gradient of the first element, with its colour, and loses it under
+ * `display: none`. Returns whether the module has such an element.
+ */
+function svgIdEdits(module: UiModule, edits: UiEdit[]) {
+  let found = false;
+  function visit(node: UiNode) {
+    if (node.kind === "fragment") node.children.forEach(visit);
+    else if (node.kind === "conditional") { visit(node.yes); visit(node.no); }
+    else if (node.kind === "callback") visit(node.body);
+    else if (node.kind === "tag") {
+      const svg = node.attributes.__svg;
+      if (svg?.kind === "svg" && svg.spec.ids) {
+        found = true;
+        // As a JSX child, an element is wrapped as it is; elsewhere the component is an expression too.
+        edits.push({ start: node.span.start, end: node.span.start, text: "<__kilnSvgIds>{__kilnSvgId => " });
+        edits.push({ start: node.span.end, end: node.span.end, text: "}</__kilnSvgIds>" });
+        for (const { start, end, id, url } of svg.spec.ids) {
+          const name = module.source.slice(start, end).split("=")[0].trim();
+          edits.push({ start, end, text: url ? `${name}={\`url(#${id}-\${__kilnSvgId})\`}` : `${name}={\`${id}-\${__kilnSvgId}\`}` });
+        }
+      }
+      node.children.forEach(visit);
+      for (const value of Object.values(node.attributes)) if (value.kind === "node") visit(value.node);
+    }
+  }
+  for (const component of module.components) visit(component.body);
+  return found;
 }
 
 /**

@@ -95,6 +95,8 @@
  "text-overflow": "text style",
  "text-transform": "text style",
  "top": "flex-Layout",
+ "stop-color": "draw",
+ "stop-opacity": "draw",
  "transform": "graphicsLayer",
  "transform-origin": "graphicsLayer",
  "transition": "animation",
