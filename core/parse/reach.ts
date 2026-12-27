@@ -5,6 +5,7 @@
  * A screen is a route component or a component which no other component uses as a tag. Its tree is walked
  * through components and their children. An element is judged over all the screens it is on: one screen
  * where it is (or may be) listed silences it, and a screen without groups says nothing about it.
+ * When a component takes the `id` from its properties, the call which has to give it is judged instead.
  */
 import { SymbolFlags, type Checker } from "tsrs/sync";
 import * as ast from "tsrs/ast";
@@ -208,14 +209,69 @@ export function findUnreachable(
     return declaration && ast.isParameterDeclaration(declaration) &&
       keyOf(declaration.parent) === keyOf(component.declaration) ? node.name.text : undefined;
   };
+  /**
+   * The expression behind a read of an accessor: `const open = () => …` or `createMemo(() => …)` whose
+   * function only returns a value. Anything else is returned as it is.
+   */
+  const unfold = (node: ast.Expression): ast.Expression => {
+    const seen = new Set<ast.Node>();
+    for (let out = literal(node); ;) {
+      if (!ast.isCallExpression(out) || out.arguments.length || !ast.isIdentifier(out.expression)) return out;
+      const declaration = declarationOf(out.expression);
+      if (!declaration || seen.has(declaration) || !ast.isVariableDeclaration(declaration)) return out;
+      seen.add(declaration);
+      let made = declaration.initializer;
+      if (made && ast.isCallExpression(made) && kilnName(made.expression) === "createMemo") made = made.arguments[0];
+      if (!made || !ast.isArrowFunction(made) || made.parameters.length) return out;
+      let body: ast.Node | undefined = made.body;
+      if (ast.isBlock(body)) {
+        const only = body.statements.length === 1 ? body.statements[0] : undefined;
+        body = only && ast.isReturnStatement(only) ? only.expression : undefined;
+      }
+      if (!body) return out;
+      out = literal(body as ast.Expression);
+    }
+  };
+  /**
+   * Whether an expression the build cannot work out reads a property which this place of the screen
+   * fixes (not given, or a constant): its outcome may be fixed too.
+   */
+  const readsFixed = (root: ast.Node, context: Context): boolean => {
+    const seen = new Set<ast.Node>();
+    const reads = (node: ast.Node): boolean => {
+      if (ast.isPropertyAccessExpression(node) && propertyRead(node, context.component) !== undefined) {
+        return known(node, context) !== undefined;
+      }
+      // A local function reads what its body reads.
+      if (ast.isIdentifier(node)) {
+        const declaration = declarationOf(node);
+        if (!declaration || seen.has(declaration) || declaration.getSourceFile().isDeclarationFile) return false;
+        seen.add(declaration);
+        if (ast.isVariableDeclaration(declaration)) return Boolean(declaration.initializer && reads(declaration.initializer));
+        return ast.isFunctionDeclaration(declaration) && Boolean(declaration.body && reads(declaration.body));
+      }
+      let found = false;
+      node.forEachChild(child => { if (!found) found = reads(child); });
+      return found;
+    };
+    return reads(root);
+  };
   /** A value which the build knows at this place of the screen; a property which is not given is `undefined`. */
   const known = (node: ast.Expression, context: Context): { value: string | boolean | null | undefined } | undefined => {
-    const out = literal(node);
+    const out = unfold(node);
     if (ast.isStringLiteral(out) || ast.isNoSubstitutionTemplateLiteral(out)) return { value: out.text };
     if (out.kind === ast.SyntaxKind.TrueKeyword) return { value: true };
     if (out.kind === ast.SyntaxKind.FalseKeyword) return { value: false };
     if (out.kind === ast.SyntaxKind.NullKeyword) return { value: null };
     if (ast.isIdentifier(out) && out.text === "undefined") return { value: undefined };
+    if (ast.isBinaryExpression(out) && out.operatorToken.kind === ast.SyntaxKind.QuestionQuestionToken) {
+      const left = known(out.left, context);
+      return left && (left.value ?? undefined) === undefined ? known(out.right, context) : left;
+    }
+    if (ast.isConditionalExpression(out)) {
+      const test = known(out.condition, context);
+      return test && known(test.value ? out.whenTrue : out.whenFalse, context);
+    }
     const name = propertyRead(out, context.component);
     const call = context.call;
     if (name === undefined || name === "children" || !call || hasSpread(call.tag)) return;
@@ -233,9 +289,35 @@ export function findUnreachable(
     const value = declaration && ast.isVariableDeclaration(declaration) ? declaration.initializer : undefined;
     return Boolean(value && ast.isCallExpression(value) && ["merge", "omit"].includes(kilnName(value.expression) ?? ""));
   };
+  /**
+   * An `id` which a component takes from its properties, as it is known on this screen: followed up the
+   * calls to the one which gives it. Nothing is returned when it is not certain.
+   */
+  const passed = (node: ast.Expression, context: Context) => {
+    let expression = node;
+    for (let current = context; ;) {
+      const property = propertyRead(literal(expression), current.component);
+      const call = current.call;
+      if (property === undefined || property === "children" || !call || hasSpread(call.tag)) return;
+      const at = { tag: call.tag, context: call.context, property };
+      const attribute = attributeOf(call.tag, property);
+      if (!attribute) return { ...at, id: undefined };
+      const given = written(attribute);
+      if (!given) return;
+      // A value from a property further up is named at the call which writes it.
+      if (propertyRead(literal(given), call.context.component) === undefined) {
+        const value = literal(given);
+        const none = value.kind === ast.SyntaxKind.NullKeyword || ast.isIdentifier(value) && value.text === "undefined";
+        const id = text(given);
+        return id === undefined && !none ? undefined : { ...at, id };
+      }
+      expression = given;
+      current = call.context;
+    }
+  };
   const opposite: Record<string, Verdict> = { true: "false", false: "true", tv: "notTv", notTv: "tv", device: "device" };
   const judge = (node: ast.Expression, context: Context): Verdict => {
-    const value = literal(node);
+    const value = unfold(node);
     const constant = known(value, context);
     if (constant) return constant.value ? "true" : "false";
     if (ast.isPrefixUnaryExpression(value) && value.operator === ast.SyntaxKind.ExclamationToken) {
@@ -259,11 +341,28 @@ export function findUnreachable(
       }
     }
     if (isTvRead(value)) return "tv";
-    return fromDevice(value) || fromProjection(value) ? "device" : undefined;
+    // "device" stands for every condition which is not understood: both of its branches are left out.
+    return fromDevice(value) || fromProjection(value) || readsFixed(value, context) ? "device" : undefined;
   };
   /** Whether the branch of a condition is left out: `yes` is the branch of a true condition. */
   const leftOut = (verdict: Verdict, yes: boolean) =>
     verdict === "device" || verdict === (yes ? "false" : "true") || verdict === (yes ? "notTv" : "tv");
+
+  /** The words about the control, or about the component call which has to give it the id. */
+  const unreachable = (intrinsic: string, id: string | undefined,
+    through: { tag: ast.JsxOpeningLikeElement; property: string } | undefined) => {
+    const arrows = "the arrows move only to the ids in the targets of a FocusGroup";
+    if (!through) {
+      return id === undefined ? `this <${intrinsic}>: it has no id, and ${arrows}. Give it an id and add that id to targets`
+        : `<${intrinsic} id=${JSON.stringify(id)}>: no FocusGroup of its screen lists this id. Add the id to the targets of a group`;
+    }
+    const name = through.tag.tagName.getText();
+    const { property } = through;
+    return id === undefined
+      ? `this <${name}>: it passes no ${property} to its <${intrinsic}>, and ${arrows}. Pass ${property} and add that id to targets`
+      : `<${name} ${property}=${JSON.stringify(id)}>: no FocusGroup of its screen lists this id, which is the id of its ` +
+        `<${intrinsic}>. Add the id to the targets of a group`;
+  };
 
   const screenOf = (root: ReachComponent): Screen => {
     const screen: Screen = { groups: false, open: false, listed: new Set(), controls: [] };
@@ -290,19 +389,21 @@ export function findUnreachable(
           const off = disabled && (!disabled.initializer || judge(written(disabled)!, context) === "true");
           const attribute = attributeOf(tag, "id");
           const value = written(attribute);
-          const id = value && text(value);
+          let id = value && text(value);
+          const through = value && id === undefined ? passed(value, context) : undefined;
+          if (through) id = through.id;
           // A computed id may be in any list.
-          if (!off && (!attribute || id !== undefined)) {
-            const file = context.component.file;
-            const start = node.getStart(source);
-            screen.controls.push({ key: `${file}:${start}`, id, chain, report: () => {
-              const { line, character } = source.getLineAndCharacterOfPosition(start);
-              const what = id === undefined ? `this <${intrinsic}>: it has no id, and the arrows move only to the ids ` +
-                "in the targets of a FocusGroup. Give it an id and add that id to targets"
-                : `<${intrinsic} id=${JSON.stringify(id)}>: no FocusGroup of its screen lists this id. ` +
-                  "Add the id to the targets of a group";
+          if (!off && (!attribute || id !== undefined || through)) {
+            const at = through ?? { tag, context, property: undefined };
+            const file = at.context.component.file;
+            const where = at.tag.getSourceFile();
+            const start = at.tag.getStart(where);
+            const key = `${file}:${start}` + (at.property === undefined ? "" : `:${at.property}`);
+            screen.controls.push({ key, id, chain, report: () => {
+              const { line, character } = where.getLineAndCharacterOfPosition(start);
               return { code: "KFOC0005", level: "warning", file, line: line + 1, column: character + 1,
-                message: `The arrow keys cannot reach ${what}.`, span: { file, start, end: tag.getEnd() } };
+                message: `The arrow keys cannot reach ${unreachable(intrinsic, id, through)}.`,
+                span: { file, start, end: at.tag.getEnd() } };
             } });
           }
         }

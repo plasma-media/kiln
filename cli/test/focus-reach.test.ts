@@ -24,7 +24,7 @@ const states = `.row { display: flex; }
 .row:focus-within .reveal { display: flex; }
 `;
 
-const header = 'import { createSignal, createMemo, merge, FocusGroup, For, Match, Show, Switch, VirtualList, createContext, usePlatform, useTvMode, useWindowClass } from "@plasma-media/kiln";\n' +
+const header = 'import { createSignal, createMemo, merge, omit, FocusGroup, For, Match, Show, Switch, VirtualList, createContext, usePlatform, useTvMode, useWindowClass } from "@plasma-media/kiln";\n' +
   'import s from "./s.module.css";\n';
 
 function project(context: TestContext, files: Record<string, string>, config: object = {}) {
@@ -216,6 +216,105 @@ files("components: groups and controls across files", [
 const other = (group: string) => header + 'import { Card } from "./Card";\n' +
   `export function Other() { return <div class={s.base}>${group}<Card /></div>; }\n`;
 const shared = (group: string) => ({ ...parts("<Card />", { "Card.tsx": card(`<div class={s.base}>${save}</div>`) }), "Other.tsx": other(group) });
+
+const button = 'export function Button(props: { id?: string; buttonId?: string; flag?: boolean }) { ' +
+  'return <div class={s.base}><button id={props.id} /></div>; }';
+const renamed = button.replace("id={props.id}", "id={props.buttonId}");
+const through = 'import { Button } from "./Button";\n' +
+  'export function Row(props: { id?: string }) { return <div class={s.base}><Button id={props.id} /></div>; }';
+/** A screen which uses `Button`, or `Row` which passes its `id` on to `Button`. */
+const wrapped = (body: string, inner = button) => parts(body, { "Button.tsx": inner });
+const chained = (body: string) => ({ ...parts(body, { "Row.tsx": through }), "Button.tsx": header + button + "\n" });
+
+/** Each warning as its file, the marked text it points at and its message. */
+function calls(name: string, list: [string, Record<string, string>, [string, string, RegExp][]][]) {
+  test(name, async t => {
+    for (const [title, sources, expected] of list) {
+      await t.test(title, context => {
+        const { config } = project(context, sources);
+        const found = reach(config);
+        assert.deepEqual(found.map((d, index) => [d.file, sources[d.file].split("\n")[d.line - 1].slice(d.column - 1)
+          .slice(0, expected[index]?.[1].length)]), expected.map(([file, text]) => [file, text]), JSON.stringify(sources, null, 1));
+        expected.forEach(([, , message], index) => assert.match(found[index].message, message));
+      });
+    }
+  });
+}
+
+calls("a wrapper: the call which has to give the id", [
+  ["not given", wrapped("<Button />"), [["Screen.tsx", "<Button />", /this <Button>: it passes no id to its <button>.*Pass id and add/]]],
+  ["given undefined", wrapped("<Button id={undefined} />"), [["Screen.tsx", "<Button id={undefined} />", /passes no id/]]],
+  ["an unlisted literal", wrapped('<Button id="save" />'),
+    [["Screen.tsx", '<Button id="save" />', /<Button id="save">: no FocusGroup.*its <button>/]]],
+  ["listed", wrapped('<Button id="a" />'), []],
+  ["given null", wrapped("<Button id={null} />", button.replace("id?: string;", "id?: string | null;")), [["Screen.tsx", "<Button id={null} />", /passes no id/]]],
+  ["two ids of one call", wrapped("<Button />", button.replace("<button id={props.id} />",
+    "<button id={props.id} /><button id={props.buttonId} />")),
+    [["Screen.tsx", "<Button />", /passes no buttonId/], ["Screen.tsx", "<Button />", /passes no id/]]],
+  ["another name, only id given", wrapped('<Button id="save" />', renamed),
+    [["Screen.tsx", '<Button id="save" />', /this <Button>: it passes no buttonId/]]],
+  ["another name, unlisted", wrapped('<Button buttonId="save" />', renamed),
+    [["Screen.tsx", '<Button buttonId="save" />', /<Button buttonId="save">/]]],
+  ["two calls", wrapped("<Button /><Button />"), [["Screen.tsx", "<Button /><Button />", /passes no id/],
+    ["Screen.tsx", "<Button />", /passes no id/]]],
+  ["a chain, not given", chained("<Row />"), [["Screen.tsx", "<Row />", /this <Row>: it passes no id to its <button>/]]],
+  ["a chain, unlisted", chained('<Row id="save" />'), [["Screen.tsx", '<Row id="save" />', /<Row id="save">/]]],
+  ["a chain, listed", chained('<Row id="a" />'), []],
+  ["a chain, computed at the top", chained("<Row id={String(props.flag)} />"), []],
+  ["a spread on the call", { ...chained("<Row />"), "Row.tsx": header + through.replace("return", "const rest = omit(props); return")
+    .replace("<Button id={props.id} />", "<Button {...rest} />") + "\n" }, []],
+  ["a computed value", wrapped("<Button id={props.flag ? \"x\" : \"y\"} />"), []],
+  ["a property of the screen itself", { "Screen.tsx": parts("<Button id={props.name} />", { "Button.tsx": button })["Screen.tsx"]
+    .replace("flag: boolean", "flag: boolean; name?: string"), "Button.tsx": header + button + "\n" }, []],
+  ["a fallback in the wrapper", wrapped("<Button />", button.replace("id={props.id}", 'id={props.id ?? "a"}')), []],
+  ["merge in the wrapper", wrapped("<Button />",
+    button.replace("return", 'const p = merge({ id: "a" }, props); return').replace("id={props.id}", "id={p.id}")), []],
+  ["the wrapper is the screen", { "Button.tsx": header + button.replace("<button id", '<FocusGroup id="g" targets={["a"]} /><button id') + "\n" }, []],
+]);
+
+// A button behind a condition which the call decides: `interactive={false}` hides it.
+const toggled = (setup: string, when: string) => 'export function Button(props: { id?: string; on?: boolean; n?: number }) { ' +
+  `${setup} return <div class={s.base}><Show when={${when}}><button id={props.id} /></Show></div>; }`;
+const behind: [string, string, string][] = [
+  ["an accessor", "const on = () => props.on !== false;", "on()"],
+  ["a memo", "const on = createMemo(() => props.on !== false);", "on()"],
+  ["a block which returns", "const on = () => { return props.on !== false; };", "on()"],
+  ["an accessor of an accessor", "const off = () => props.on === false; const on = () => !off();", "on()"],
+  ["a function which is not followed", "const on = () => { const x = props.on; return x !== false; };", "on()"],
+  ["a helper", "const on = (x?: boolean) => x !== false;", "on(props.on)"],
+  ["a default", "const on = () => props.on ?? true;", "on()"],
+  ["a ternary", 'const on = () => (props.on ?? true) ? "yes" : "no";', 'on() === "yes"'],
+  ["a declared function", "function on() { const x = props.on; return x !== false; }", "on()"],
+  ["a parameter with a default", "const on = (x = props.on) => x !== false;", "on()"],
+];
+/** The conditions the build works out: a call which shows the button still has to give it an id. */
+const followed = ["an accessor", "a memo", "a block which returns", "an accessor of an accessor", "a default", "a ternary"];
+
+calls("a wrapper: a condition of its own", behind.flatMap(([title, setup, when]): Parameters<typeof calls>[1] => [
+  [`${title}, hidden by the call`, wrapped("<Button on={false} />", toggled(setup, when)), []],
+  [`${title}, decided by a signal of the screen`, wrapped("<Button on={String(props.flag) === \"a\"} />", toggled(setup, when)),
+    [["Screen.tsx", "<Button on=", /passes no id/]]],
+  [`${title}, the call leaves it to the wrapper`, wrapped("<Button />", toggled(setup, when)),
+    followed.includes(title) ? [["Screen.tsx", "<Button />", /passes no id/]] : []],
+]));
+
+// A button chosen by a property with a default, as a `Button` with variants does.
+const variants = 'export function Button(props: { id?: string; variant?: string }) { const variant = () => props.variant ?? "default"; ' +
+  'return <div class={s.base}><Switch fallback={<button id={props.id} />}>' +
+  '<Match when={variant() === "quiet"}><button id={props.id} /></Match></Switch></div>; }';
+
+calls("a wrapper with variants", [
+  ["the default", wrapped("<Button />", variants), [["Screen.tsx", "<Button />", /passes no id/]]],
+  ["a variant", wrapped('<Button variant="quiet" />', variants), [["Screen.tsx", "<Button variant", /passes no id/]]],
+  ["listed", wrapped('<Button id="a" />', variants), []],
+  ["a fallback value on the way", { ...chained("<Row />"), "Row.tsx": header + through.replace("id={props.id}", 'id={props.id ?? "z"}') + "\n" }, []],
+]);
+
+calls("a wrapper on several screens", [
+  ["listed on one of them by the same call", { ...parts("<Card />", { "Card.tsx": 'import { Button } from "./Button";\n' +
+    card('<div class={s.base}><Button id="save" /></div>') }), "Button.tsx": header + button + "\n",
+    "Other.tsx": other('<FocusGroup id="o" targets={["save"]} />') }, []],
+]);
 
 files("a component of several screens", [
   ["listed on neither: one warning", shared('<FocusGroup id="o" targets={["x"]} />'), ["Card.tsx"]],

@@ -76,21 +76,25 @@ export function Example(props: { ids: string[] }) {
 
 ## Warning: the arrows do not reach a control
 
-`KFOC0005` is a warning of `kiln check` and of every build; the output and the exit code do not change. It
-points at a `<button>` or `<input>` of a screen which has a `FocusGroup` (its own or one of its
-components), when the element has no `id`, or its literal `id` is in no `targets` of that screen. A screen
-is a route component, or a component which no other component uses.
+`KFOC0005` is a warning of `kiln check` and every build; output and exit code do not change. It points at a
+`<button>` or `<input>` of a screen with a `FocusGroup`, when the element has no `id`, or its literal `id`
+is in no `targets` of that screen. A screen is a route component, or one which no other component uses.
 
-It is given only when this is certain, so silence does not prove that everything is reachable. There is no
-warning for:
+With `id={props.id}` (any name, any chain of components), it points at the outermost call where the value
+stops coming from properties: that call passes no `id` (`this <Button>: it passes no id to its <button>`),
+or a literal which no `targets` lists.
 
-- a computed `id`, such as `id={props.id}`, or a spread on the element;
-- a literal `id` on a screen with computed `targets` (props, a signal, a function, a template, a named array without `as const`);
-- a screen without a `FocusGroup`: it may be for a mouse or touch;
-- a `disabled` element, and one which is never shown: a constant condition, a property which the caller does not give, `display: none`, or `display: none` under a media query;
-- a branch which depends on `usePlatform()`, `useWindowClass()` or `useTvMode()`, except the TV branch of `useTvMode()`.
+It is given only when certain, so silence does not prove that everything is reachable. No warning for:
 
-A component used on several screens gets one warning, and none when one of those screens lists the `id`.
+- a computed `id` (signal, template, `props.id ?? x`), a spread on the element or on a call which passes the `id`;
+- `id={props.id}` in a component which is itself the screen;
+- a condition reading a property the call fixes, when the build cannot work it out;
+- a literal `id` on a screen with computed `targets` (also a named array without `as const`);
+- a screen without a `FocusGroup`: it may be for mouse or touch;
+- a `disabled` or never shown element: a constant condition, a property the caller does not give, `display: none` (also under a media query);
+- a branch on `usePlatform()`, `useWindowClass()` or `useTvMode()`, except the TV branch of `useTvMode()`.
+
+A component on several screens gets one warning, and none when one of them lists the `id`.
 
 ## Look
 
