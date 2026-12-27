@@ -94,11 +94,17 @@ A focused `<button>` can use synchronous `onKeyDown` and `onKeyUp`. The `KilnKey
 from clicking or starting `onContextMenu`. An intercepted whole press never reaches the button.
 The `KilnKey` union checks key names at build time. D-pad center is `Enter` and the space key is `" "`.
 
+A key pressed with Ctrl, Alt or Meta belongs to the browser or the system. Neither `useKeyHandler` nor
+`onKeyDown` and `onKeyUp` get it, and Kiln does not cancel its default action: `Ctrl+5` is not `5`. Shift
+is not a combination (`A`, `!`), nor is AltGr when it types a printable character. Media keys are always
+delivered. The first keydown decides for the whole press: a modifier pressed or released while the key
+is down changes nothing. `KilnKeyEvent` has no modifier fields. Focus movement is a separate thing, see
+[compose differences](../../dev/compose-differences.md).
+
 When a dialog is open, only its own key handlers run. Key handlers are inactive while their owner is
 leaving or its route is inactive. With a text field focused, the screen hook skips supported printable
-keys, Left, Right, Enter, Backspace, Delete, Tab, Home, End, PageUp, PageDown and Insert, as well as
-Ctrl, Alt and Meta combinations other than media keys. Up and Down remain available for focus
-navigation. Back goes through `useBackHandler`. Home on a remote and volume are system keys.
+keys, Left, Right, Enter, Backspace, Delete, Tab, Home, End, PageUp, PageDown and Insert. Up and Down
+remain available for focus navigation. Back goes through `useBackHandler`. Home on a remote and volume are system keys.
 
 See the [player, stepper and PIN example](key-controls.md).
 

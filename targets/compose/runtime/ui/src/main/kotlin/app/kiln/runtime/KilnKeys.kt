@@ -28,6 +28,16 @@ class KilnKeyEvent internal constructor(val key: String, val repeat: Boolean) {
 
 private val LocalKeyDialog = compositionLocalOf<Any?> { null }
 
+/** A combination with Ctrl, Alt or Meta belongs to the system. Media keys, and characters typed by AltGr, do not. */
+private fun KeyEvent.isShortcut(kind: String?): Boolean =
+    kind != "media" && (isCtrlPressed || isAltPressed || isMetaPressed) &&
+        !kilnAltGr(metaState, unicodeChar, getUnicodeChar(metaState and KeyEvent.META_ALT_MASK.inv()))
+
+/** AltGr: the right Alt alone, with which the key prints another character ([typed]) than without it ([base]). */
+internal fun kilnAltGr(meta: Int, typed: Int, base: Int): Boolean =
+    meta and (KeyEvent.META_CTRL_ON or KeyEvent.META_META_ON or KeyEvent.META_ALT_LEFT_ON) == 0 &&
+        meta and KeyEvent.META_ALT_RIGHT_ON != 0 && typed in 33..126 && typed != base
+
 @Composable
 private fun keyWindow(): Window? {
     var context: Context = LocalView.current.context
@@ -51,6 +61,7 @@ private class KeyBindings private constructor(private val window: Window) {
         override fun onWindowFocusChanged(hasFocus: Boolean) {
             if (!hasFocus) {
                 bindings.taken.clear()
+                bindings.presses.clear()
                 bindings.disconnect()
             }
             next.onWindowFocusChanged(hasFocus)
@@ -83,6 +94,8 @@ private class KeyBindings private constructor(private val window: Window) {
     var buttons = 0
     var focused: Button? = null
     private val taken = mutableMapOf<Pair<Int, Int>, Hook?>()
+    /** Presses which are down: true for one which began as a combination. */
+    private val presses = mutableMapOf<Pair<Int, Int>, Boolean>()
 
     fun connect() {
         val current = window.callback
@@ -92,7 +105,8 @@ private class KeyBindings private constructor(private val window: Window) {
     }
 
     fun disconnect() {
-        if (hooks.isNotEmpty() || buttons > 0 || taken.isNotEmpty()) return
+        if (hooks.isNotEmpty() || buttons > 0 || taken.isNotEmpty() || presses.containsValue(true)) return
+        presses.clear()
         link?.let {
             if (window.callback === it) {
                 window.callback = it.next
@@ -111,6 +125,13 @@ private class KeyBindings private constructor(private val window: Window) {
         val owner = taken[physical].takeIf { owned }
         if (!repeat) taken.remove(physical)
         val row = kilnAndroidKeys[native.keyCode]
+        // Decided when the key goes down: a modifier pressed or released later changes nothing.
+        val shortcut = presses[physical].takeIf { !down || repeat } ?: native.isShortcut(row?.second)
+        if (down) presses[physical] = shortcut else presses.remove(physical)
+        if (shortcut) {
+            disconnect()
+            return next.dispatchKeyEvent(native)
+        }
         val printed = native.unicodeChar.takeIf { it in 33..126 }?.toChar()?.toString()
         val name = printed?.takeIf { row == null || row.first.length == 1 } ?: row?.first
         if (name == null) {
@@ -132,9 +153,7 @@ private class KeyBindings private constructor(private val window: Window) {
         if (down) {
             for (hook in hooks.asReversed().sortedByDescending { it.depth }) {
                 if (!hook.live() || hook.dialog !== dialog) continue
-                if (hook.host.controller.editing &&
-                    (row?.second == "editor" || printed != null ||
-                        row?.second != "media" && (native.isCtrlPressed || native.isAltPressed || native.isMetaPressed))) continue
+                if (hook.host.controller.editing && (row?.second == "editor" || printed != null)) continue
                 if (!hook.handler(KilnKeyEvent(name, repeat))) continue
                 taken[physical] = hook
                 cancelDefault(hook.host, name)

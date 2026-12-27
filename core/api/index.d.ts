@@ -185,7 +185,11 @@ export interface KilnKeyEvent {
   readonly repeat: boolean;
   preventDefault(): void;
 }
-/** Called before the focused button. Returning true consumes the press through release. */
+/**
+ * Called before the focused button. Returning true consumes the press through release.
+ * A press with Ctrl, Alt or Meta is not delivered, here or to `onKeyDown`/`onKeyUp`, and keeps its
+ * default action; media keys, Shift and characters typed by AltGr are delivered.
+ */
 export function useKeyHandler(handler: (event: KilnKeyEvent) => boolean, depth?: number): void;
 export function useRouteParams(): Accessor<Readonly<Record<string, string>>>;
 export function useRouteContext(): RouteContextHandle;

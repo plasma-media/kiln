@@ -284,7 +284,8 @@ class CompiledBehaviourTest {
 
     private fun down(code: Int = KeyEvent.KEYCODE_DPAD_CENTER, repeat: Int = 0, held: Long = 0, meta: Int = 0) =
         key(code, KeyEvent.ACTION_DOWN, repeat, held, meta)
-    private fun up(code: Int = KeyEvent.KEYCODE_DPAD_CENTER, held: Long = 0) = key(code, KeyEvent.ACTION_UP, held = held)
+    private fun up(code: Int = KeyEvent.KEYCODE_DPAD_CENTER, held: Long = 0, meta: Int = 0) =
+        key(code, KeyEvent.ACTION_UP, held = held, meta = meta)
     private fun seen() = state.seen.toList().joinToString()
 
     /** KILN-58: what the focus reaches, in the steps which Chromium runs. */
@@ -399,6 +400,12 @@ class CompiledBehaviourTest {
             "1" to KeyEvent.KEYCODE_1,
             "3" to KeyEvent.KEYCODE_3,
         )
+        val modifiers = mapOf(
+            "Control" to (KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON),
+            "Alt" to (KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON),
+            "Meta" to (KeyEvent.META_META_ON or KeyEvent.META_META_LEFT_ON),
+            "Shift" to (KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON),
+        )
         val clock = KilnTimersTest.ManualTimerDispatcher()
         kilnSetTimerDispatcher(clock)
         try {
@@ -419,8 +426,11 @@ class CompiledBehaviourTest {
                         compose.runOnUiThread { clock.tick(step.getLong("wait")) }
                     }
                     if (step.optBoolean("leave")) { change { state.shown = false }; pass(32) }
-                    if (step.has("down")) down(codes.getValue(step.getString("down")), repeat = step.optInt("repeat"))
-                    if (step.has("up")) up(codes.getValue(step.getString("up")))
+                    val meta = step.optJSONArray("mods")?.let { mods ->
+                        (0 until mods.length()).fold(0) { all, k -> all or modifiers.getValue(mods.getString(k)) }
+                    } ?: 0
+                    if (step.has("down")) down(codes.getValue(step.getString("down")), repeat = step.optInt("repeat"), meta = meta)
+                    if (step.has("up")) up(codes.getValue(step.getString("up")), meta = meta)
                     compose.runOnUiThread { clock.tick(0); Snapshot.sendApplyNotifications() }
                     val label = "${scenario.getString("id")} step ${j + 1}"
                     step.optJSONArray("seen")?.let { expected ->

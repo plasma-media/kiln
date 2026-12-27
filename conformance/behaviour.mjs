@@ -94,13 +94,19 @@ try {
         if (step.leave) await page.evaluate(() => window.set({ shown: false }));
         if (step.down || step.up) {
           const key = step.down ?? step.up;
+          const mods = step.mods ?? [];
           if (key.startsWith("Media")) {
-            await page.evaluate(({ key, down, repeat }) => {
+            await page.evaluate(({ key, down, repeat, mods }) => {
               (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent(down ? "keydown" : "keyup", {
                 key, repeat, bubbles: true, cancelable: true,
+                ctrlKey: mods.includes("Control"), altKey: mods.includes("Alt"), metaKey: mods.includes("Meta"),
               }));
-            }, { key, down: !!step.down, repeat: !!step.repeat });
-          } else await page.keyboard[step.down ? "down" : "up"](key);
+            }, { key, down: !!step.down, repeat: !!step.repeat, mods });
+          } else {
+            for (const mod of mods) await page.keyboard.down(mod);
+            await page.keyboard[step.down ? "down" : "up"](key);
+            for (const mod of mods) await page.keyboard.up(mod);
+          }
         }
         await page.clock.runFor(32);
         const label = `${id} step ${i + 1}`;
@@ -252,6 +258,83 @@ try {
       "register MediaPlayPause", false, false,
       "MediaPlayPause:false:key,preventDefault,repeat", true,
       true, "unregister MediaPlayPause", true, false,
+    ]);
+  };
+
+  // KILN-64: a combination is delivered to nothing and nothing about it is cancelled.
+  cases.keyCombinations = async () => {
+    await show("Tint", { on: false, label: "plain" });
+    const trace = await page.evaluate(() => {
+      const seen = [];
+      const keys = window.keyBindings({ "5": [[12], 53, "editor"], "@": [[77], 0, "editor"], Enter: [[23], 13],
+        MediaPlay: [[126], 415, "media"] }, "web");
+      const button = document.body.appendChild(document.createElement("button"));
+      button.focus();
+      const scope = { live: () => true, dialog: () => undefined };
+      const take = event => { seen.push("hook " + event.key + (event.repeat ? " repeat" : "")); return true; };
+      const hold = () => keys.hook(take, 0, scope, []);
+      const offButton = keys.button(button, {
+        down: () => event => seen.push("down " + event.key), up: () => event => seen.push("up " + event.key),
+      }, []);
+      let remove = hold();
+      /** Whether Kiln cancelled the default action. */
+      const send = (type, key, init = {}) => {
+        const stopped = !button.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true, cancelable: true, ...init }));
+        if (stopped) seen.push("stopped " + type + " " + key);
+      };
+      const press = (key, init) => { send("keydown", key, init); send("keyup", key, init); };
+      const part = name => seen.push("# " + name);
+      part("combinations");
+      for (const modifier of ["ctrlKey", "altKey", "metaKey"]) { press("5", { [modifier]: true }); press("Enter", { [modifier]: true }); }
+      part("modifier keys");
+      press("Control", { ctrlKey: true }); press("Alt", { altKey: true }); press("Meta", { metaKey: true });
+      part("shift");
+      press("5", { shiftKey: true });
+      part("AltGr");
+      press("@", { ctrlKey: true, altKey: true, modifierAltGraph: true });
+      press("@", { modifierAltGraph: true });
+      part("AltGr with Meta, AltGr with a named key, Ctrl+Alt");
+      press("@", { metaKey: true, modifierAltGraph: true });
+      press("Enter", { ctrlKey: true, altKey: true, modifierAltGraph: true });
+      press("@", { ctrlKey: true, altKey: true });
+      part("media");
+      press("MediaPlay", { ctrlKey: true });
+      part("the owner of a plain press");
+      send("keydown", "5"); send("keydown", "5", { repeat: true, ctrlKey: true }); send("keyup", "5", { ctrlKey: true });
+      part("plain press on the button, Ctrl later");
+      remove();
+      send("keydown", "5"); send("keydown", "5", { repeat: true, ctrlKey: true }); send("keyup", "5", { ctrlKey: true });
+      part("the listeners stay for a held combination");
+      remove = hold();
+      send("keydown", "5", { ctrlKey: true });
+      remove(); offButton();
+      remove = hold();
+      send("keydown", "5", { repeat: true }); send("keyup", "5");
+      press("5");
+      part("a lost release");
+      send("keydown", "5", { metaKey: true });
+      press("5");
+      send("keydown", "5", { ctrlKey: true });
+      window.dispatchEvent(new Event("blur"));
+      send("keydown", "5", { repeat: true });
+      remove();
+      button.remove();
+      return seen;
+    });
+    const taken = key => ["hook " + key, "stopped keydown " + key, "stopped keyup " + key];
+    assert.deepEqual(trace, [
+      "# combinations",
+      "# modifier keys",
+      "# shift", ...taken("5"),
+      "# AltGr", ...taken("@"), ...taken("@"),
+      "# AltGr with Meta, AltGr with a named key, Ctrl+Alt",
+      "# media", ...taken("MediaPlay"),
+      "# the owner of a plain press", "hook 5", "stopped keydown 5", "hook 5 repeat", "stopped keydown 5", "stopped keyup 5",
+      "# plain press on the button, Ctrl later", "down 5", "down 5", "up 5",
+      "# the listeners stay for a held combination", ...taken("5"),
+      "# a lost release", ...taken("5"),
+      // After the window lost the focus nothing is known of the press.
+      "hook 5 repeat", "stopped keydown 5",
     ]);
   };
 
