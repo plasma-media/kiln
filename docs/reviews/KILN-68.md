@@ -61,3 +61,5 @@
 Golden `cli/test/golden/ui/Screen_*.kt` и проверка имён в `kiln41-compose-shadowing.test.ts` обновлены под новую обёртку. `pnpm test` — 1002 прошли, 0 упали.
 
 Первый полный `checks.sh`: 20 из 21 с exit 0, `nodetest` упал на этих двух ожиданиях.
+
+Повторный полный `checks.sh`: 21/21, везде exit 0. Прогон переписал `docs/evidence/kiln-08b/diff-home.png`; файл возвращён.
