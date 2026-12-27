@@ -22,7 +22,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -44,7 +44,9 @@ internal fun Modifier.kilnFocusPlace(host: KilnUiFocus, id: String): Modifier {
     val zone = host.targets[id]?.zone
     if (host.controller.groups[zone]?.kind != FocusKind.Spatial) return this
     return onGloballyPositioned { coordinates ->
-        val center = coordinates.boundsInRoot().center
+        // Not `boundsInRoot()`: it is cut by the ancestors which scroll or clip, so a hidden target
+        // had its centre at (0, 0). The web measures with `getBoundingClientRect`, which is not cut.
+        val center = coordinates.findRootCoordinates().localBoundingBoxOf(coordinates, clipBounds = false).center
         host.change(id) { it.copy(centerX = center.x.toDouble(), centerY = center.y.toDouble()) }
     }
 }

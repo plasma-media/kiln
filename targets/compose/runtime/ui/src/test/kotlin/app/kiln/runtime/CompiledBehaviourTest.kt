@@ -58,6 +58,9 @@ internal class BehaviourState {
     val far = MutableList(40) { "i$it" }
     var start by mutableStateOf("go")
     var entry by mutableStateOf("i30")
+    val three = MutableList(3) { "$it" }
+    val four = MutableList(4) { "$it" }
+    val six = MutableList(6) { "$it" }
 }
 
 /**
@@ -333,6 +336,53 @@ class CompiledBehaviourTest {
                 }
             }
         }
+    }
+
+    /** KILN-63: a spatial group reaches what scrolling containers hide, in the steps which Chromium runs. */
+    @Test fun spatialFocusInScrollingContainers() {
+        val contract = JSONObject(File(System.getProperty("kiln.layout.fixtures"), "../spec/focus/spatial-scenarios.json").readText())
+        assertEquals(1, contract.getInt("version"))
+        val codes = mapOf(
+            "ArrowUp" to KeyEvent.KEYCODE_DPAD_UP,
+            "ArrowDown" to KeyEvent.KEYCODE_DPAD_DOWN,
+            "ArrowLeft" to KeyEvent.KEYCODE_DPAD_LEFT,
+            "ArrowRight" to KeyEvent.KEYCODE_DPAD_RIGHT,
+        )
+        val scenarios = contract.getJSONArray("scenarios")
+        val failures = mutableListOf<String>()
+        fun focusedTag() = compose.onAllNodes(androidx.compose.ui.test.isFocused(), useUnmergedTree = true).fetchSemanticsNodes()
+            .mapNotNull { it.config.getOrNull(SemanticsProperties.TestTag) }.singleOrNull()
+        /** Whether no ancestor cuts anything off the node: its clipped bounds keep its size. */
+        fun whole(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().let { it.boundsInRoot.width >= it.size.width - 1 && it.boundsInRoot.height >= it.size.height - 1 }
+        for (i in 0 until scenarios.length()) {
+            val scenario = scenarios.getJSONObject(i)
+            val id = scenario.getString("id")
+            val quick = scenario.optBoolean("quick")
+            val hidden = scenario.optBoolean("hidden")
+            compose.mainClock.autoAdvance = true
+            change { state.mode = scenario.optString("mode", "auto"); state.run++ }
+            screen = scenario.getString("screen").also { name -> if (screen.isEmpty()) show(name, state.mode) else screen = name }
+            compose.waitForIdle()
+            compose.mainClock.autoAdvance = false
+            pass(300)
+            var repeat = 0
+            val steps = scenario.getJSONArray("steps")
+            for (j in 0 until steps.length()) {
+                val step = steps.getJSONObject(j)
+                if (step.has("press")) codes.getValue(step.getString("press")).let { down(it); up(it) }
+                if (step.has("hold")) down(codes.getValue(step.getString("hold")), repeat = repeat++)
+                if (step.has("release")) { up(codes.getValue(step.getString("release"))); repeat = 0 }
+                if (!quick) pass(100)
+                if (!step.has("focus")) continue
+                val expected = step.getString("focus")
+                val actual = focusedTag()
+                if (actual != expected) { failures += "$id step ${j + 1}: focus $actual, not $expected"; break }
+                if (!quick && !hidden && !whole(expected)) failures += "$id step ${j + 1}: $expected is cut off"
+            }
+            pass(800)
+            if (!hidden) focusedTag()?.let { if (!whole(it)) failures += "$id: $it is cut off at the end" }
+        }
+        assertEquals(emptyList<String>(), failures)
     }
 
     @Test fun keysFollowTheSharedContract() {

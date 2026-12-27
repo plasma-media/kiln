@@ -153,6 +153,44 @@ try {
     }
   };
 
+  // KILN-63: a spatial group in scrolling containers. The same steps run on the compiled Kotlin.
+  cases.spatial = async () => {
+    const contract = JSON.parse(readFileSync(new URL("../spec/focus/spatial-scenarios.json", import.meta.url), "utf8"));
+    assert.equal(contract.version, 1);
+    const count = n => Array.from({ length: n }, (_, i) => String(i));
+    const rows = { Sheet: count(6), Grid: count(4), Nest: count(3), Clip: count(6) };
+    // Whether no ancestor cuts anything off the focused element.
+    const whole = () => page.evaluate(() => {
+      const element = document.activeElement;
+      const box = element.getBoundingClientRect();
+      for (let at = element.parentElement; at && at !== document.body; at = at.parentElement) {
+        if (getComputedStyle(at).overflowX === "visible") continue;
+        const view = at.getBoundingClientRect();
+        // A transform may stick out of the container by a tenth of the element.
+        if (box.top < view.top - 3 || box.bottom > view.bottom + 3 || box.left < view.left - 6 || box.right > view.right + 6) return false;
+      }
+      return true;
+    });
+    for (const scenario of contract.scenarios) {
+      await show(scenario.screen, { rows: rows[scenario.screen], mode: scenario.mode ?? "auto" });
+      await page.waitForTimeout(300);
+      for (const [i, step] of scenario.steps.entries()) {
+        const label = `${scenario.id} step ${i + 1}`;
+        if (step.press) await page.keyboard.press(step.press);
+        // A key which is down already repeats.
+        if (step.hold) await page.keyboard.down(step.hold);
+        if (step.release) await page.keyboard.up(step.release);
+        await page.waitForTimeout(scenario.quick ? 16 : 100);
+        if (!step.focus) continue;
+        const id = await page.evaluate(() => document.activeElement?.id);
+        expect(id === step.focus, `${label}: focus ${id}, not ${step.focus}`);
+        if (!scenario.quick && !scenario.hidden) expect(await whole(), `${label}: ${id} is cut off`);
+      }
+      await page.waitForTimeout(800);
+      if (!scenario.hidden) expect(await whole(), `${scenario.id}: cut off at the end`);
+    }
+  };
+
   // No frame shows the list on the way: where it was, and where the focus puts it.
   cases.reachFrames = async () => {
     const far = Array.from({ length: 40 }, (_, i) => "i" + i);
