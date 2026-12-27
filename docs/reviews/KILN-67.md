@@ -64,11 +64,11 @@
 
 ## Прогоны
 
-SUMS
+Полный `checks.sh` после слияния `main` (`b5f503f`): 21/21, везде exit 0. Шаги и время: install 0s, typecheck 0s, nodetest 188s, h-golden 5s, rt-logic 29s, h-variants 90s, h-focus 1s, h-contracts 2s, rt-compose 146s, gplugin 4s, androidapp 39s, kilnhome 9s, plasma 9s, testdiff 35s, h-ui 412s, h-scenario 3s, webapp 1s, why-ts 0s, why-lcss 0s, spec 0s, privacy 1s. `pnpm test` — 1002 прошли, 0 упали. Прогон переписал `docs/evidence/kiln-08b/diff-home.png`; файл возвращён.
 
 Снимок `node .orchestration/snapshot.mjs` против `base67.json` после слияния `main` (`b5f503f`): 471 запись, отличаются две — `dom/ui-primitives.tsx` у `fixtures/basic` (`kiln.config.json`, `ui.kiln.config.json`): в этих проектах есть `<input>`. Golden `cli/test/golden/ui/ui-primitives.mjs` обновлён по той же причине.
 
-FLAKES
+Ранние прогоны падали: лимит размера `elements.md` и `llms.txt` и golden `ui-primitives.mjs` (исправлено); `gplugin` из-за нехватки места и `h-ui` с `ERR_INSUFFICIENT_RESOURCES` (исправлено в `main`); один раз кейс `leaving` в `behaviour.mjs` под нагрузкой — отдельно прошёл 6 раз из 6.
 
 ## Что не проверено
 
