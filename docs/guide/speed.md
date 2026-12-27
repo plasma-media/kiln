@@ -35,6 +35,8 @@ R8 renames the classes, and the Android Gradle plugin renames the rules with the
 
 Background dexopt runs when the system decides to, normally while the device is idle and charging. Until then `profileinstaller` has only put the profile where ART will find it.
 
+On a real TV (Google TV, 4K HDR, API 34) both `adb` rows gave the same states. Two fresh installations of each kind, the same scrolling: with the `.dm` about half as many late frames, and p95 of fast scrolling 34–36 ms instead of 46–48.
+
 **What the app has to do.**
 
 - Google Play: nothing. Play applies the profile at installation ([Android documentation](https://developer.android.com/topic/performance/baselineprofiles/overview); not checked here).
