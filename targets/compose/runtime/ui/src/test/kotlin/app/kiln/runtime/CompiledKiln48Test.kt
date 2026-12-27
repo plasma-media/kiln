@@ -59,6 +59,9 @@ import kiln.generated.kiln48.m_WideGap_2e_tsx.Screen_WideGap
 import kiln.generated.kiln48.m_Tall_2e_tsx.Screen_Tall
 import kiln.generated.kiln48.m_TallGap_2e_tsx.Screen_TallGap
 import kiln.generated.kiln48.m_Parts_2e_tsx.Screen_Parts
+import kiln.generated.kiln48.m_PanelPct_2e_tsx.Screen_PanelPct
+import kiln.generated.kiln48.m_ScrollGrow_2e_tsx.Screen_ScrollGrow
+import kiln.generated.kiln48.m_ScrollGrowMore_2e_tsx.Screen_ScrollGrowMore
 import kiln.generated.kiln48.m_Shelf_2e_tsx.Screen_Shelf
 import kiln.generated.kiln48.m_KeysNone_2e_tsx.Screen_KeysNone
 import kiln.generated.kiln48.m_KeysStart_2e_tsx.Screen_KeysStart
@@ -134,6 +137,9 @@ class CompiledKiln48Test {
         "DpadCenter" to { Screen_DpadCenter() },
         "DpadStart" to { Screen_DpadStart() },
         "DpadNone" to { Screen_DpadNone() },
+        "PanelPct" to { Screen_PanelPct() },
+        "ScrollGrow" to { Screen_ScrollGrow() },
+        "ScrollGrowMore" to { Screen_ScrollGrowMore() },
     )
 
     private fun settle() {

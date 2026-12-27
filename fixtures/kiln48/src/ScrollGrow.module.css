@@ -1,0 +1,23 @@
+.screen { display: flex; flex-direction: column; gap: 10px; width: 100%; height: 100%; background-color: #000; }
+.controls { display: flex; flex-direction: row; gap: 8px; height: 30px; flex: none; }
+.button { width: 48px; height: 30px; margin: 0; padding: 0; border: none; background-color: #f00; }
+.row { display: flex; flex-direction: row; gap: 10px; flex: none; }
+.box { display: flex; flex-direction: column; flex: none; width: 150px; height: 200px; overflow-y: auto; background-color: #333; }
+.spaced { gap: 10px; padding: 12px 8px; scroll-padding: 20px; }
+.centred { justify-content: center; }
+.head { flex: none; height: 20px; background-color: #f0f; }
+.centre { display: flex; flex-direction: column; justify-content: center; align-items: center; background-color: #00f; }
+.other { display: flex; flex-direction: column; background-color: #0f0; }
+.fit { flex: 1 0 auto; }
+.one { flex: 1; }
+.auto { flex: 1 1 auto; }
+.two { flex: 2 0 auto; }
+.capped { max-height: 60px; }
+.floor { min-height: 140px; }
+.margin { margin: auto; }
+.text { flex: none; width: 60px; height: 40px; background-color: #fff; }
+.exact { height: 180px; }
+.long { height: 300px; }
+.percent { display: flex; flex-direction: column; width: 100%; height: 40px; flex: none; }
+.tallPercent { height: 300px; }
+.half { width: 50%; height: 20px; flex: none; background-color: #0ff; }

@@ -343,9 +343,17 @@ private data class KilnFlexPolicy(val style: KilnFlexStyle) : MeasurePolicy {
         // minimum and without a limit along the scroll.
         val definiteScroller = highMain == Float.POSITIVE_INFINITY && lowMain > 0f
         val contentWidth = style.shrinkWrap && lowMain != highMain
+        // A growing item of such a scroller takes its share after the others are known. Content which only
+        // a measurement can size gets that share as its minimum, so that a longer one still scrolls.
+        var growing: ArrayList<Item>? = null
         for (item in items) {
             val basis = item.effectiveBasis
-            if (basis != null) {
+            val grows = definiteScroller && item.data.grow > 0.0
+            if (grows && !item.data.clips && item.size == null &&
+                item.node.mainIntrinsic(item.crossHint(highCross), minimum = true) >= KILN_UNKNOWN_SIZE
+            ) {
+                (growing ?: ArrayList<Item>().also { growing = it }) += item
+            } else if (basis != null) {
                 item.base = (basis * density).toFloat().roundToInt().toFloat()
                 if (contentWidth) {
                     val contribution = item.mainContribution(highCross, minimum = false)
@@ -358,7 +366,7 @@ private data class KilnFlexPolicy(val style: KilnFlexStyle) : MeasurePolicy {
             } else if (definiteScroller && item.data.clips && item.data.shrink > 0.0 && item.size == null) {
                 // CSS shrinks it to the room of this scroller; measured last, it takes just that.
                 (unknown ?: ArrayList<Item>().also { unknown = it }) += item
-            } else if (!flexible && (!item.stretches || crossFixed && !style.wrap)) {
+            } else if (!flexible && !grows && (!item.stretches || crossFixed && !style.wrap)) {
                 val target = if (item.stretches) item.clampCross(highCross - item.crossMargins) else null
                 item.measureNow(item.min, item.max, target)
                 item.base = item.main
@@ -393,6 +401,25 @@ private data class KilnFlexPolicy(val style: KilnFlexStyle) : MeasurePolicy {
                 item.min = item.main
                 item.automaticMinDone = true
                 room -= item.main
+            }
+        }
+
+        growing?.let { waiting ->
+            var room = lowMain - gap * (items.size - 1)
+            for (item in items) {
+                room -= item.margins
+                if (item !in waiting) room -= item.clampMain(item.intrinsicMain ?: item.base)
+            }
+            val factors = waiting.sumOf { it.data.grow }.coerceAtLeast(1.0).toFloat()
+            for (item in waiting) {
+                val share = max(0f, room) * item.data.grow.toFloat() / factors
+                val target = if (item.stretches && crossFixed && !style.wrap) {
+                    item.clampCross(highCross - item.crossMargins)
+                } else null
+                item.measureNow(item.clampMain(share), item.max, target)
+                item.base = item.main
+                item.min = item.main
+                item.automaticMinDone = true
             }
         }
 
@@ -461,15 +488,16 @@ private data class KilnFlexPolicy(val style: KilnFlexStyle) : MeasurePolicy {
         val (crossLead, crossBetween) =
             if (style.wrap) distribute(style.alignContent, crossSize - linesCross, lines.size) else 0f to 0f
 
-        val width = (if (row) mainSize else crossSize).roundToInt().coerceIn(constraints.minWidth, constraints.maxWidth)
-        val height = (if (row) crossSize else mainSize).roundToInt().coerceIn(constraints.minHeight, constraints.maxHeight)
-
         val positions = IntArray(items.size * 2)
         var index = 0
         var crossCursor = crossLead
         var baseline: Int? = null
+        // CSS distributes from the size of a scroller, not of its content: `center` and `end` move a longer
+        // content before the start, where the scroll does not reach.
+        val from = if (definiteScroller && !style.wrap) lowMain else mainSize
+        var cut = 0f
         for (line in lines) {
-            var free = mainSize - gap * (line.items.size - 1)
+            var free = from - gap * (line.items.size - 1)
             var autos = 0
             for (item in line.items) {
                 free -= item.main + item.margins
@@ -479,6 +507,7 @@ private data class KilnFlexPolicy(val style: KilnFlexStyle) : MeasurePolicy {
             val auto = if (autos > 0) max(0f, free) / autos else 0f
             val (lead, between) =
                 if (auto > 0f) 0f to 0f else distribute(style.justify, free, line.items.size)
+            if (from < mainSize) cut = min(0f, lead)
             var cursor = lead
             var aligned: Int? = null
             var first: Int? = null
@@ -506,6 +535,10 @@ private data class KilnFlexPolicy(val style: KilnFlexStyle) : MeasurePolicy {
             if (line === lines[0]) baseline = aligned ?: first.takeIf { style.reportsBaseline }
             crossCursor += line.cross + crossGap + crossBetween
         }
+
+        val length = max(from, mainSize + cut)
+        val width = (if (row) length else crossSize).roundToInt().coerceIn(constraints.minWidth, constraints.maxWidth)
+        val height = (if (row) crossSize else length).roundToInt().coerceIn(constraints.minHeight, constraints.maxHeight)
 
         // Where neither applies, Compose passes on the first baseline of the children by itself.
         val alignment: Map<AlignmentLine, Int> = baseline?.let { mapOf(FirstBaseline to it) } ?: emptyMap()

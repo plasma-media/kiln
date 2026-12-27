@@ -25,7 +25,7 @@ internal const val KILN_UNKNOWN_SIZE = 1 shl 16
 private const val LONGEST_KNOWN = 48_000
 
 /** Stands for "no limit" along a scrolling axis, within what `Constraints` can hold. */
-private const val UNBOUNDED_ROOM = 1 shl 17
+internal const val UNBOUNDED_ROOM = 1 shl 17
 
 /**
  * What a `VirtualList` answers to its parents. A lazy layout of Compose throws on an intrinsic
@@ -44,15 +44,7 @@ internal data class KilnListSizes(
     override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
         val bounded = if (horizontal) constraints.hasBoundedWidth else constraints.hasBoundedHeight
         val placeable = measurable.measure(
-            when {
-                bounded -> constraints
-                horizontal -> Constraints.fitPrioritizingWidth(
-                    constraints.minWidth, UNBOUNDED_ROOM, constraints.minHeight, constraints.maxHeight,
-                )
-                else -> Constraints.fitPrioritizingHeight(
-                    constraints.minWidth, constraints.maxWidth, constraints.minHeight, UNBOUNDED_ROOM,
-                )
-            },
+            if (bounded) constraints else constraints.unbounded(horizontal),
         )
         return layout(placeable.width, placeable.height) { placeable.place(0, 0) }
     }
@@ -72,6 +64,31 @@ internal data class KilnListSizes(
     override fun IntrinsicMeasureScope.minIntrinsicHeight(measurable: IntrinsicMeasurable, width: Int) = height()
     override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurable: IntrinsicMeasurable, width: Int) = height()
 }
+
+/**
+ * Before the scroll of a `Scroll`: Compose throws when a scroll is measured without a limit along its
+ * axis, as inside another scroll. CSS gives such an element the size of its content.
+ */
+internal data class KilnUnboundedScroll(val horizontal: Boolean) : LayoutModifier {
+    override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
+        val bounded = if (horizontal) constraints.hasBoundedWidth else constraints.hasBoundedHeight
+        val placeable = measurable.measure(if (bounded) constraints else constraints.unbounded(horizontal))
+        return layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }
+
+    override fun IntrinsicMeasureScope.minIntrinsicWidth(measurable: IntrinsicMeasurable, height: Int) =
+        measurable.minIntrinsicWidth(height)
+    override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurable: IntrinsicMeasurable, height: Int) =
+        measurable.maxIntrinsicWidth(height)
+    override fun IntrinsicMeasureScope.minIntrinsicHeight(measurable: IntrinsicMeasurable, width: Int) =
+        measurable.minIntrinsicHeight(width)
+    override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurable: IntrinsicMeasurable, width: Int) =
+        measurable.maxIntrinsicHeight(width)
+}
+
+private fun Constraints.unbounded(horizontal: Boolean) =
+    if (horizontal) Constraints.fitPrioritizingWidth(minWidth, UNBOUNDED_ROOM, minHeight, maxHeight)
+    else Constraints.fitPrioritizingHeight(minWidth, maxWidth, minHeight, UNBOUNDED_ROOM)
 
 /**
  * `widthIn` of a list. The stock modifier clamps the intrinsic answer too, so
