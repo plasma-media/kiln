@@ -6,7 +6,7 @@ import { usedFontFaces, type CssIr, type CssModule, type Keyframes, type MediaCo
 import { emitKotlinModule, kotlinFileNameForModule, kotlinPackageForModule, ktIdent, ktUserIdent, type KotlinFragments } from "./logic.ts";
 import type { LogicExpr, LogicModule, LogicType } from "@plasma-media/kiln-core/logic";
 import { safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
-import { findAncestors, showExitDurationMs, type AncestorCondition, type UiComponent, type UiInlineSize, type UiInlineStyle, type UiModule,
+import { findAncestors, showExitDurationMs, svgPaintRef, type AncestorCondition, type UiComponent, type UiInlineSize, type UiInlineStyle, type UiModule,
   type UiNode, type UiValue } from "@plasma-media/kiln-core/parse";
 import {
   analyzeElementStyles,
@@ -3611,6 +3611,27 @@ export function emitComposeUi(
         const svgAttr = node.attributes.__svg;
         if (svgAttr?.kind === "svg") {
           const spec = svgAttr.spec;
+          // Themed colours of stops, in the order `KilnSvgThemed` counts them.
+          const themedStops: string[] = [];
+          let gradientUsed = false;
+          const ktStopColor = (c: string): string => {
+            if (c === "currentColor") return "KilnSvgColor.CurrentColor";
+            const parsed = parseColor(c);
+            const themed = themeRef(parsed?.kt);
+            if (!themed) return `KilnSvgColor.Fixed(${parsed?.kt ?? "Color.Black"})`;
+            if (!themedStops.includes(themed)) themedStops.push(themed);
+            return `KilnSvgThemed(${themedStops.indexOf(themed)})`;
+          };
+          const ktGradient = (id: string): string => {
+            const g = spec.gradients!.find(item => item.id === id)!;
+            // A gradient without stops paints nothing.
+            if (!g.stops.length) return "KilnSvgColor.None";
+            gradientUsed = true;
+            const stops = g.stops.map(stop => `KilnSvgStop(${ktFloat(stop.offset)}, ${ktStopColor(stop.color)}${
+              stop.opacity !== 1 ? `, ${ktFloat(stop.opacity)}` : ""})`);
+            return `KilnSvgGradientFill(KilnSvgGradient(${g.units === "userSpaceOnUse"}, ${
+              [g.x1, g.y1, g.x2, g.y2].map(ktFloat).join(", ")}, listOf(${stops.join(", ")})))`;
+          };
           const ktSvgColor = (c: string): string => {
             if (c === "none") return "KilnSvgColor.None";
             if (c === "currentColor") return "KilnSvgColor.CurrentColor";
@@ -3625,7 +3646,9 @@ export function emitComposeUi(
             }
             const p = sh.paint;
             const pArgs: string[] = [];
-            const fillKt = ktSvgColor(p.fill);
+            const ref = svgPaintRef(p.fill);
+            // A line has no area to fill.
+            const fillKt = ref === undefined ? ktSvgColor(p.fill) : sh.kind === "line" ? "KilnSvgColor.None" : ktGradient(ref);
             if (fillKt !== "KilnSvgColor.Fixed(Color(0xFF000000))") pArgs.push(`fill = ${fillKt}`);
             if (p.fillRule === "evenodd") pArgs.push("evenOdd = true");
             const strokeKt = ktSvgColor(p.stroke);
@@ -3664,6 +3687,9 @@ export function emitComposeUi(
             args.push(`color = { ${colorExpr} }`);
           }
           if (titleExprVal) args.push(`contentDescription = ${titleExprVal}`);
+          if (gradientUsed) {
+            args.push(`brushes = rememberKilnSvgBrushes(${iconExpr}${themedStops.length ? `, listOf(${themedStops.join(", ")})` : ""})`);
+          }
           line(bodyIndent, `KilnSvg(${args.join(", ")})`, node.span);
         }
       } else if (node.name === "Input") {

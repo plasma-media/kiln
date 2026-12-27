@@ -20,6 +20,8 @@ export const htmlTags: Readonly<Record<string, typeof elementKinds[number]>> = {
 
 /** Static vector tags allowed inside `<svg>`. */
 export const svgShapeTags = ["g", "path", "circle", "ellipse", "rect", "line", "polyline", "polygon"] as const;
+/** Tags of a gradient: `<defs><linearGradient><stop /></linearGradient></defs>`. */
+export const svgPaintTags = ["defs", "linearGradient", "stop"] as const;
 
 /** Attributes of every tag, then of one tag. `core/api/jsx-runtime.d.ts` types the same lists. */
 export const htmlAttributes = ["id", "class", "style", "aria-label", "data-theme", "ref", "children"] as const;

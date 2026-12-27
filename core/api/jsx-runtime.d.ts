@@ -77,6 +77,21 @@ export interface SvgRectAttributes extends SvgPresentationAttributes { x?: strin
 export interface SvgLineAttributes extends SvgPresentationAttributes { x1?: string | number; y1?: string | number; x2?: string | number; y2?: string | number }
 export interface SvgPointsAttributes extends SvgPresentationAttributes { points: string }
 
+export interface SvgDefsAttributes { children?: Children }
+export interface SvgLinearGradientAttributes {
+  id?: string;
+  x1?: string | number; y1?: string | number; x2?: string | number; y2?: string | number;
+  gradientUnits?: "objectBoundingBox" | "userSpaceOnUse";
+  spreadMethod?: "pad";
+  children?: Children;
+}
+export interface SvgStopAttributes {
+  offset?: string | number;
+  "stop-color"?: string;
+  "stop-opacity"?: string | number;
+  class?: Class;
+}
+
 export namespace JSX {
   interface Element extends KilnElement {}
   interface ElementChildrenAttribute { children: {} }
@@ -93,6 +108,9 @@ export namespace JSX {
     line: SvgLineAttributes;
     polyline: SvgPointsAttributes;
     polygon: SvgPointsAttributes;
+    defs: SvgDefsAttributes;
+    linearGradient: SvgLinearGradientAttributes;
+    stop: SvgStopAttributes;
     button: ButtonAttributes;
     input: InputAttributes;
     dialog: Common;

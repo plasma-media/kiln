@@ -10,6 +10,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
@@ -42,6 +43,12 @@ sealed interface KilnSvgColor {
     data object None : KilnSvgColor
     data object CurrentColor : KilnSvgColor
     data class Fixed(val color: Color) : KilnSvgColor
+}
+
+/** The gradients of one drawn icon; see [rememberKilnSvgBrushes]. */
+interface KilnSvgBrushes {
+    /** The brush of the fill of [shape]; null when a colour or nothing fills it. */
+    fun brush(shape: KilnSvgShape, current: Color): Brush?
 }
 
 @Immutable
@@ -140,6 +147,7 @@ fun KilnSvg(
     modifier: Modifier = Modifier,
     color: (() -> Color)? = null,
     contentDescription: String? = null,
+    brushes: KilnSvgBrushes? = null,
 ) {
     val inherited = if (color == null) LocalKilnTextStyle.current else null
     val colorState = rememberUpdatedState(color ?: { inherited!!.paint })
@@ -164,14 +172,14 @@ fun KilnSvg(
                     translate(left = dx, top = dy)
                     scale(scaleX = scale, scaleY = scale, pivot = Offset.Zero)
                 }) {
-                    for (shape in icon.shapes) drawSvgShape(shape, current, layerBounds)
+                    for (shape in icon.shapes) drawSvgShape(shape, current, layerBounds, brushes)
                 }
             }
         },
     )
 }
 
-private fun DrawScope.drawSvgShape(shape: KilnSvgShape, current: Color, layerBounds: Rect) {
+private fun DrawScope.drawSvgShape(shape: KilnSvgShape, current: Color, layerBounds: Rect, brushes: KilnSvgBrushes?) {
     if (shape is KilnSvgShape.Group) {
         if (shape.opacity <= 0f) return
         if (shape.opacity < 1f) {
@@ -179,13 +187,13 @@ private fun DrawScope.drawSvgShape(shape: KilnSvgShape, current: Color, layerBou
                 val layerPaint = Paint().apply { alpha = shape.opacity }
                 canvas.saveLayer(layerBounds, layerPaint)
                 try {
-                    for (child in shape.children) drawSvgShape(child, current, layerBounds)
+                    for (child in shape.children) drawSvgShape(child, current, layerBounds, brushes)
                 } finally {
                     canvas.restore()
                 }
             }
         } else {
-            for (child in shape.children) drawSvgShape(child, current, layerBounds)
+            for (child in shape.children) drawSvgShape(child, current, layerBounds, brushes)
         }
         return
     }
@@ -200,9 +208,7 @@ private fun DrawScope.drawSvgShape(shape: KilnSvgShape, current: Color, layerBou
             val layerPaint = Paint().apply { alpha = p.opacity }
             canvas.saveLayer(layerBounds, layerPaint)
             try {
-                resolveSvgColor(p.fill, current, p.fillOpacity)?.let {
-                    drawPath(path = path, color = it, style = Fill)
-                }
+                fillSvgShape(shape, path, current, p.fillOpacity, brushes)
                 resolveSvgColor(p.stroke, current, p.strokeOpacity)?.let {
                     drawPath(
                         path = path,
@@ -216,11 +222,7 @@ private fun DrawScope.drawSvgShape(shape: KilnSvgShape, current: Color, layerBou
         }
     } else {
         // Single paint (or opacity == 1): no offscreen layer needed.
-        if (hasFill) {
-            resolveSvgColor(p.fill, current, p.opacity * p.fillOpacity)?.let {
-                drawPath(path = path, color = it, style = Fill)
-            }
-        }
+        if (hasFill) fillSvgShape(shape, path, current, p.opacity * p.fillOpacity, brushes)
         if (hasStroke) {
             resolveSvgColor(p.stroke, current, p.opacity * p.strokeOpacity)?.let {
                 drawPath(
@@ -233,11 +235,24 @@ private fun DrawScope.drawSvgShape(shape: KilnSvgShape, current: Color, layerBou
     }
 }
 
+private fun DrawScope.fillSvgShape(
+    shape: KilnSvgShape, path: Path, current: Color, alpha: Float, brushes: KilnSvgBrushes?,
+) {
+    val brush = brushes?.brush(shape, current)
+    if (brush != null) {
+        drawPath(path = path, brush = brush, alpha = alpha.coerceIn(0f, 1f), style = Fill)
+    } else {
+        resolveSvgColor(shape.paint.fill, current, alpha)?.let { drawPath(path = path, color = it, style = Fill) }
+    }
+}
+
 private fun resolveSvgColor(spec: KilnSvgColor, currentColor: Color, alphaFactor: Float): Color? {
     val base = when (spec) {
         KilnSvgColor.None -> return null
         KilnSvgColor.CurrentColor -> currentColor
         is KilnSvgColor.Fixed -> spec.color
+        // A gradient is a brush.
+        else -> return null
     }
     val finalAlpha = (base.alpha * alphaFactor).coerceIn(0f, 1f)
     return if (finalAlpha == base.alpha) base else base.copy(alpha = finalAlpha)

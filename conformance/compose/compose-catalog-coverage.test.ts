@@ -187,6 +187,9 @@ const exceptions: Record<string, { places: Place[] | "*"; reason: string }> = {
   },
 };
 
+/** Properties of `<stop>` alone, a build error on an element: `svg-gradient.test.ts`, `CompiledSvgGradientTest`. */
+const ofStop = ["stop-color", "stop-opacity"];
+
 /** Values of a catalog property which Compose handles differently from the rest of its values. */
 const extraSamples: Record<string, Sample & { property: string }> = {
   "margin-left (negative)": { property: "margin-left", values: ["-5px", "-10px"] },
@@ -278,9 +281,10 @@ function compile(cases: Map<string, { tsx: string; css: string }>) {
 }
 
 test("every catalog property reaches Compose from each of the four places", () => {
-  assert.deepEqual(Object.keys(catalog.properties).filter(name => !samples[name]), [],
+  const ofElements = Object.keys(catalog.properties).filter(name => !ofStop.includes(name));
+  assert.deepEqual(ofElements.filter(name => !samples[name]), [],
     "add two values for the new catalog properties");
-  const properties = [...Object.keys(catalog.properties), ...Object.keys(extraSamples)];
+  const properties = [...ofElements, ...Object.keys(extraSamples)];
   const sampleOf = (name: string) => extraSamples[name] ?? samples[name];
 
   const cases = new Map<string, { tsx: string; css: string }>();

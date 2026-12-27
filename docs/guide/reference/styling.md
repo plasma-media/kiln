@@ -20,6 +20,10 @@ export function Example() {
 }
 ```
 
+## Gradients
+
+`<defs><linearGradient id="g"><stop offset stop-color stop-opacity class /></linearGradient></defs>` in an `<svg>`, `fill="url(#g)"` on its shapes, `<g>` or itself; SVG defaults and `gradientUnits`; ids are local to the `<svg>`. Anything else is `K127`. Theme colours need a class: `.from { stop-color: var(--brand); }` (also `stop-opacity`; plain `.class` rules only, `KCSS0027`).
+
 ## Motion
 
 The screen decides every movement: duration, delay, fade and smooth scroll come from your CSS and code. The runtime adds none.

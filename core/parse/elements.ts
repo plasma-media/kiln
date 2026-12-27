@@ -3,9 +3,9 @@
  * without `display` is a block container, and Kiln builds it as a column of full-width children. Where
  * a browser would lay the children out differently, it is an error here.
  */
-import type { CssIr, CssModule, CssValue } from "../style/index.ts";
+import { cascade, type CssIr, type CssModule, type CssValue } from "../style/index.ts";
 import { elementStyles } from "./index.ts";
-import type { UiModule, UiNode } from "./ui.ts";
+import type { UiModule, UiNode, UiSvgSpec } from "./ui.ts";
 
 type Tag = Extract<UiNode, { kind: "tag" }>;
 type Styles = NonNullable<ReturnType<typeof elementStyles>>;
@@ -58,6 +58,7 @@ function orderOf(tree: Tree): Order {
   }), { empty: true, first: new Set<Child>(), last: new Set<Child>(), pairs: [], all: [] } as Order);
 }
 
+const stopProperties = new Set(["stop-color", "stop-opacity"]);
 const flexOnly = ["flex-direction", "flex-wrap", "justify-content", "align-items", "align-content", "row-gap", "column-gap"];
 const itemOnly = ["flex-grow", "flex-shrink", "flex-basis", "align-self", "order"];
 /** What makes a lone `span` in a block container look different from a block. */
@@ -341,6 +342,42 @@ export function resolveElements(views: UiModule[], css: CssIr, report: ElementRe
     }
   }
 
+  /**
+   * The CSS of a `<stop>`: its colour and opacity, over the attributes, as in a browser. A gradient has
+   * no states of its own, so only a plain `.class` rule can style a stop: a theme and `currentColor`
+   * change its colour.
+   */
+  function stopStyles(spec: UiSvgSpec, sheets: CssModule[]) {
+    for (const stop of spec.gradients?.flatMap(gradient => gradient.stops) ?? []) {
+      if (!stop.classes) continue;
+      const names = stop.classes.flatMap(({ module, name }) =>
+        sheets.filter(sheet => sheet.file === module).flatMap(sheet => sheet.classes[name] ?? []));
+      let bad: { file: string; value: { span: { start: number; end: number } }; reason: string } | undefined;
+      for (const sheet of sheets) for (const rule of sheet.rules) {
+        for (const selector of rule.selectors) {
+          if (!names.includes(selector.scoped)) continue;
+          if (selector.state !== "base" || selector.ancestor || selector.pseudoElement || rule.media.length || rule.phase !== "normal") {
+            bad ??= { file: sheet.file, value: rule, reason: "a <stop> takes a plain .class rule only: a theme (var()) or currentColor changes its colour" };
+          }
+          const other = Object.entries(rule.declarations).find(([property]) => !stopProperties.has(property));
+          if (other) bad ??= { file: sheet.file, value: other[1], reason: `<stop> takes stop-color and stop-opacity only, not ${other[0]}` };
+        }
+      }
+      if (bad) {
+        fail("KCSS0027", bad.reason, bad.file, bad.value);
+        continue;
+      }
+      const computed = cascade({ version: css.version, statePriority: css.statePriority, modules: sheets }, { classes: names });
+      const value = (property: string) => {
+        const text = computed[property]?.css;
+        return text === "initial" || text === "unset" ? undefined : text;
+      };
+      const color = value("stop-color");
+      if (computed["stop-color"]) stop.color = color === undefined ? "#000000" : color.toLowerCase() === "currentcolor" ? "currentColor" : color;
+      if (computed["stop-opacity"]) stop.opacity = Math.max(0, Math.min(1, Number(value("stop-opacity") ?? 1)));
+    }
+  }
+
   /** Every element once, wherever it is written: what it is does not depend on its place. */
   const called = new Set<string>();
   function each(node: UiNode, view: UiModule) {
@@ -352,7 +389,12 @@ export function resolveElements(views: UiModule[], css: CssIr, report: ElementRe
         const own = info(node, view);
         scroller(own);
         if (own.node.name === "Text") textOnly(node, node.children);
+        const stopOnly = own.styles?.worlds.flatMap(world => Object.entries(world.declarations))
+          .find(([property]) => stopProperties.has(property));
+        if (stopOnly) failAt("KCSS0027", `${stopOnly[0]} applies to <stop> of an <svg> gradient only`, own, stopOnly[1]);
         if (own.node.name === "Svg") {
+          const spec = own.node.attributes.__svg;
+          if (spec?.kind === "svg") stopStyles(spec.spec, own.sheets);
           const inlineStyle = node.attributes.style?.kind === "style" ? node.attributes.style.style : undefined;
           const visible = (own.styles?.worlds ?? [{ declarations: {} as Styles["worlds"][number]["declarations"] }])
             .filter(({ declarations }) => displayOf(declarations) !== "none");
