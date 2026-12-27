@@ -65,7 +65,6 @@ class KilnFocus(
         private set
     /** A text field has the system focus: its own keys are not navigation. */
     var editing = false
-    internal var unmanagedKeyButton = false
     var modality by mutableStateOf(FocusModality.Dpad)
         private set
     var pending by mutableStateOf<FocusRequest?>(null)
@@ -104,10 +103,10 @@ class KilnFocus(
         private set
     internal fun moved() { steady = false }
     /**
-     * Set while the focused button measures its OK press itself — it has a menu and no focus group:
-     * what ends that press. The arrows and Back are taken before the button would see them.
+     * Set while the focused button is outside the focus groups and takes OK itself: what ends a press
+     * which it has in progress. The arrows and Back are taken before the button would see them.
      */
-    internal var ownHold: (() -> Unit)? = null
+    internal var ownPress: (() -> Unit)? = null
     private var availability by mutableStateOf(0)
 
     init {

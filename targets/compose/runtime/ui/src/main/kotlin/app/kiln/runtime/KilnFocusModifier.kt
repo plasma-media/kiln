@@ -95,7 +95,7 @@ fun Modifier.kilnFocusKeys(
         else -> null
     }
     if (down && (direction != null || event.key == Key.Back || event.key == Key.Escape || event.key == Key.Tab)) {
-        focus.ownHold?.invoke()
+        focus.ownPress?.invoke()
     }
     when {
         direction != null -> {
@@ -103,7 +103,11 @@ fun Modifier.kilnFocusKeys(
             true
         }
         event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.Spacebar -> {
-            if (focus.ownHold != null || focus.unmanagedKeyButton) return@onPreviewKeyEvent false
+            if (focus.ownPress != null) {
+                // A press which began on a target of a group ends here without delivery.
+                if (!down) focus.resetKeyboardActivation()
+                return@onPreviewKeyEvent false
+            }
             if ((repeat || !down) && event.kilnHeldLong()) focus.hold()
             if (down) focus.okDown(repeat, focus.focus?.let(longOk) == true) else focus.okUp()
             true

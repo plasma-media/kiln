@@ -43,7 +43,12 @@ class KilnUiFocus(
     private val initialFocusClaimed = mutableMapOf<String, Set<Any>>()
     /** One entry for each `FocusGroup` which is on the screen now. */
     internal val liveGroups = mutableSetOf<Any>()
-    internal fun forgetInitialFocus(scope: String) { initialFocusClaimed.remove(scope) }
+    /** The layer and the target of an initial focus which waits for its list to compose the target. */
+    private var initialRequest: Pair<String, String>? = null
+    internal fun forgetInitialFocus(scope: String) {
+        initialFocusClaimed.remove(scope)
+        if (initialRequest?.first == scope) initialRequest = null
+    }
     internal fun update(target: FocusTarget) {
         if (published.put(target.id, target) != target) controller.updateTarget(target)
     }
@@ -94,7 +99,12 @@ class KilnUiFocus(
                     if (binding.listId != null) {
                         var attempts = 0
                         while (attempts < 20) {
-                            if (bring(binding.listId, request.target)) break
+                            if (bring(binding.listId, request.target)) {
+                                // An initial focus is asked for inside a frame: left to the next one,
+                                // the list would be drawn once where the item is only being brought in.
+                                if (initialRequest?.second == request.target) controller.placed(request)
+                                break
+                            }
                             withFrameNanos { }
                             attempts++
                         }
@@ -146,9 +156,21 @@ class KilnUiFocus(
     internal fun claimInitialFocus(targetId: String): Boolean {
         val layer = controller.scope ?: "page"
         if (initialFocusClaimed[layer]?.any { it in liveGroups } == true) return true
-        if (!controller.usable(targetId, live = true)) return false
-        controller.request(targetId)
-        if (controller.focus == targetId) {
+        val asked = initialRequest == layer to targetId
+        if (asked && controller.pending?.target == targetId) return false
+        if (!asked) {
+            if (!controller.usable(targetId, live = true)) {
+                // An item which the list has not composed: the list scrolls to it, as for a move.
+                if (controller.usable(targetId) && registry != null && zoneBindings[targets[targetId]?.zone]?.listId != null) {
+                    initialRequest = layer to targetId
+                    controller.request(targetId)
+                }
+                return false
+            }
+            controller.request(targetId)
+        }
+        // Once asked for, a focus which went elsewhere instead is not taken back.
+        if (asked || controller.focus == targetId) {
             initialFocusClaimed[layer] = liveGroups.toSet()
             return true
         }

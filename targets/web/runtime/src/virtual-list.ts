@@ -426,6 +426,12 @@ export function restoreVirtualRowBack<R, I>(
 
 export interface DomVirtualListHandle {
   scrollToKey(key: string): boolean;
+  /**
+   * Puts the item focus is moving to into the document and leaves the scroll position alone: the focus
+   * then brings it into view from the side it is on. `settle` follows the position again.
+   */
+  revealKey(key: string): boolean;
+  settle(): void;
   focusKey(key: string): string | null;
   getKeys(): readonly string[];
 }

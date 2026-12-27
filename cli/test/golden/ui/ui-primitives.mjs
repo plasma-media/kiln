@@ -372,6 +372,17 @@ export function VirtualList(props) {
 					bump();
 					return true;
 				},
+				revealKey(key) {
+					if (engine.snapshot().mountedKeys.includes(String(key))) return true;
+					if (engine.scrollToKey(String(key)) === null) return false;
+					engine.setFocusRetention(String(key), String(key));
+					bump();
+					return true;
+				},
+				settle() {
+					engine.setScrollOffset(horizontal ? el.scrollLeft : el.scrollTop);
+					bump();
+				},
 				focusKey(key) {
 					return focusExactKey(String(key));
 				},

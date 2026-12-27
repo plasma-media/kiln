@@ -42,7 +42,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val okKeys = setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.Spacebar)
+internal val okKeys = setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.Spacebar)
 private val cancelKeys = setOf(Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown, Key.Back, Key.Escape, Key.Tab)
 
 /** A repeat or a release which comes after the hold time: there the timer may have had no chance to run. */
@@ -130,7 +130,29 @@ private class Press {
     var menuGiven = false
 }
 
-/** A button outside the focus groups, which has no controller: the whole press is here. */
+/**
+ * Every button outside the focus groups: while it has the focus, the host of the screen leaves OK to
+ * it; [end] drops a press which it has in progress.
+ */
+@Composable
+internal fun Modifier.kilnOwnPress(focus: KilnFocus?, end: () -> Unit): Modifier {
+    val latest by rememberUpdatedState(end)
+    val own = remember { { latest() } }
+    val focused = remember { BooleanArray(1) }
+    DisposableEffect(focus) { onDispose { if (focus?.ownPress === own) focus.ownPress = null } }
+    return onFocusChanged { state ->
+        if (state.isFocused == focused[0]) return@onFocusChanged
+        focused[0] = state.isFocused
+        if (state.isFocused) {
+            focus?.ownPress = own
+        } else {
+            latest()
+            if (focus?.ownPress === own) focus.ownPress = null
+        }
+    }
+}
+
+/** A button outside the focus groups with a menu, which has no controller: the whole press is here. */
 @Composable
 internal fun Modifier.kilnOwnHold(
     focus: KilnFocus?,
@@ -144,7 +166,6 @@ internal fun Modifier.kilnOwnHold(
     val latestClick by rememberUpdatedState(onClick)
     val latestMenu by rememberUpdatedState(menu)
     val press = remember { Press() }
-    val focused = remember { BooleanArray(1) }
     fun cancel() {
         press.job?.cancel()
         press.job = null
@@ -180,15 +201,7 @@ internal fun Modifier.kilnOwnHold(
     }
     val windowFocused = LocalWindowInfo.current.isWindowFocused
     DisposableEffect(windowFocused, disabled) { onDispose(::cancel) }
-    val end = remember { ::cancel }
-    DisposableEffect(focus) { onDispose { if (focus?.ownHold === end) focus.ownHold = null } }
-    return onFocusChanged { state ->
-        if (state.isFocused != focused[0]) {
-            focused[0] = state.isFocused
-            if (state.isFocused) focus?.ownHold = end else if (focus?.ownHold === end) focus.ownHold = null
-        }
-        if (!state.isFocused && press.key != null) cancel()
-    }.onPreviewKeyEvent { event ->
+    return kilnOwnPress(focus) { if (press.key != null) cancel() }.onPreviewKeyEvent { event ->
         if (event.key in cancelKeys && event.type == KeyEventType.KeyDown) cancel()
         if (event.key !in okKeys || disabled) return@onPreviewKeyEvent false
         val mine = press.shown != null && press.key == event.key
