@@ -62,7 +62,7 @@
 2. `h-ui`, `h-contracts`, `rt-compose` — тайм-ауты при load average 14–19 (параллельно шли другие сборки).
 3. `h-focus` — сбой Chromium `Unable to capture screenshot`; отдельный запуск `exit=0`.
 
-`check-spec.py` и сборка тестов переписывают `docs/evidence/kiln-08b/diff-home.png` или соседние снимки; изменения откатывал, в коммиты они не входят.
+Шаги `checks.sh` переписывают `docs/evidence/kiln-08b/diff-home.png` и соседние снимки; изменения откатывал, в коммиты они не входят.
 
 ## Пример Plasma
 
