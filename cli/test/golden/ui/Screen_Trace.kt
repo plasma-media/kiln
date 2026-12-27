@@ -44,8 +44,8 @@ import kiln.generated.logic.m_model.m_pending.pending as u_pending
 
 @Composable
 fun Screen_Trace(label: String? = null, record: (String, Double) -> Unit) {
-    val __kiln_state_label = androidx.compose.runtime.rememberUpdatedState(label)
-    app.kiln.runtime.KilnScreenHost { Ui_Trace(u_label = { __kiln_state_label.value }, u_record = record, modifier = androidx.compose.ui.Modifier.fillMaxWidth()) }
+    val __kiln_state_label = app.kiln.runtime.kilnUiSource(label)
+    app.kiln.runtime.KilnScreenHost { Ui_Trace(u_label = __kiln_state_label, u_record = record, modifier = androidx.compose.ui.Modifier.fillMaxWidth()) }
 }
 @Composable
 internal fun Ui_Trace(u_label: () -> String? = { null }, u_record: (String, Double) -> Unit, modifier: Modifier = Modifier) {
@@ -168,8 +168,8 @@ internal fun Ui_Trace(u_label: () -> String? = { null }, u_record: (String, Doub
 }
 @Composable
 fun Screen_TraceBranch(record: (String, Double) -> Unit, value: Double) {
-    val __kiln_state_value = androidx.compose.runtime.rememberUpdatedState(value)
-    app.kiln.runtime.KilnScreenHost { Ui_TraceBranch(u_record = record, u_value = { __kiln_state_value.value }, modifier = androidx.compose.ui.Modifier.fillMaxWidth()) }
+    val __kiln_state_value = app.kiln.runtime.kilnUiSource(value)
+    app.kiln.runtime.KilnScreenHost { Ui_TraceBranch(u_record = record, u_value = __kiln_state_value, modifier = androidx.compose.ui.Modifier.fillMaxWidth()) }
 }
 @Composable
 internal fun Ui_TraceBranch(u_record: (String, Double) -> Unit, u_value: () -> Double, modifier: Modifier = Modifier) {

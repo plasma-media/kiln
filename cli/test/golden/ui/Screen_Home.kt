@@ -43,9 +43,9 @@ import androidx.compose.ui.unit.sp
 
 @Composable
 fun Screen_Home(label: String, count: Double? = null) {
-    val __kiln_state_label = androidx.compose.runtime.rememberUpdatedState(label)
-    val __kiln_state_count = androidx.compose.runtime.rememberUpdatedState(count)
-    app.kiln.runtime.KilnScreenHost { Ui_Home(u_label = { __kiln_state_label.value }, u_count = { __kiln_state_count.value }) }
+    val __kiln_state_label = app.kiln.runtime.kilnUiSource(label)
+    val __kiln_state_count = app.kiln.runtime.kilnUiSource(count)
+    app.kiln.runtime.KilnScreenHost { Ui_Home(u_label = __kiln_state_label, u_count = __kiln_state_count) }
 }
 @Composable
 internal fun Ui_Home(u_label: () -> String, u_count: () -> Double? = { null }, modifier: Modifier = Modifier, __kilnParent: ((Int) -> Modifier)? = null) {
