@@ -34,7 +34,9 @@ test("KILN-46: a value of the component stays in the component", context => {
   for (const flex of ["flexbox", "kiln", "kiln-margins"]) {
     process.env.KILN_FLEX_CONTAINER = flex;
     const out = join(root, flex);
-    assert.deepEqual(build({ config: join(root, "kiln.config.json"), target: "compose", out }).diagnostics, []);
+    // `Focusing` has a button for clicks outside its group, which the build warns about.
+    assert.deepEqual(build({ config: join(root, "kiln.config.json"), target: "compose", out }).diagnostics
+      .map(d => `${d.level} ${d.code} ${d.file}:${d.line}`), ["warning KFOC0005 Focusing.tsx:18"]);
     const files = readdirSync(out, { recursive: true, encoding: "utf8" }).filter(file => /Screen_\w+\.kt$/.test(file));
     const constants = files.flatMap(file => readFileSync(join(out, file), "utf8").split("\n"))
       .filter(line => /^private val __kilnK_(mod|item|text|svg|flexStyle|scrollPad|pad)_/.test(line));

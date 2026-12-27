@@ -22,6 +22,7 @@ import { readTranslations, type TranslationCatalog, type TranslationCode } from 
 import { findHooks } from "./hooks.ts";
 import { findAncestors } from "./ancestors.ts";
 import { findUntrackedReads } from "./reactivity.ts";
+import { findUnreachable, reachDiagnostics, type ReachCandidate, type ReachComponent } from "./reach.ts";
 import { findEarlyCalls } from "./initialization.ts";
 import { kilnTypes, lowerUi, type ComponentDecl, type UiDiagnosticCode, type UiModule, type UiNode } from "./ui.ts";
 export { contains, readConfig, relativePath };
@@ -262,7 +263,7 @@ export function incompatibleTransitions(views: UiModule[], css: CssIr) {
 }
 
 export interface Diagnostic {
-  code: "KFR0001" | "KFR0002" | "KFR0003" | "KFR0004" | "KFR0005" | "KFR0006" | "KFR0007" | "KFR0008" | "KTGT0001" | CssDiagnostic["code"] | TranslationCode | RouteCode | LogicDiagnostic["code"] | UiDiagnosticCode;
+  code: "KFR0001" | "KFR0002" | "KFR0003" | "KFR0004" | "KFR0005" | "KFR0006" | "KFR0007" | "KFR0008" | "KFOC0005" | "KTGT0001" | CssDiagnostic["code"] | TranslationCode | RouteCode | LogicDiagnostic["code"] | UiDiagnosticCode;
   level: "error" | "warning";
   file: string;
   line: number;
@@ -356,6 +357,8 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
   const cssInputs = new Map<string, CssInput>();
   const cssAbsolutePaths = new Map<string, string>();
   const uiSources = new Map<string, string>();
+  const reachComponents: ReachComponent[] = [];
+  let reach: ReachCandidate[] = [];
   const cssReferences: {
     module: string; name: string; attribute: JsxNode["attributes"][number]; span: Span; source: string;
   }[] = [];
@@ -883,10 +886,17 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
           const view = uiDeclarations.length ? lowerUi(program, checker, { file: module.file, absoluteFile: file, source },
             fileName, uiDeclarations, cssBindings, diagnostics, typeFiles, config.contractsPackage, hooks) : undefined;
           if (view) (result.ui ??= []).push(view);
+          if (view) reachComponents.push(...uiDeclarations.map(item => ({ file: module.file, ...item })));
         }
         // KILN-19a/1: файл с компонентами не кандидат в логические модули (даже без представления).
         // Локальный (без export) компонент — тоже компонент: файл понижает парсер UI.
         if (module.components.length > 0 || uiDeclarations.length > 0) componentAbsFiles.add(file);
+      }
+
+      // A project without a group has nothing to be unreachable from.
+      if (reachComponents.some(item => item.declaration.getSourceFile().text.includes("FocusGroup"))) {
+        reach = findUnreachable(checker, reachComponents, (result.routes ?? []).map(route => route.component),
+          declaration => isKilnTypeFile(declaration.getSourceFile().fileName, typeFiles));
       }
 
       // Collect logic modules: explicit config.logic + value-imported .ts files under sourceRoot
@@ -1065,6 +1075,7 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
       result.cssSources = Object.fromEntries([...cssInputs].map(([file, input]) => [file, input.source]));
     }
     diagnostics.push(...compiled.diagnostics);
+    diagnostics.push(...reachDiagnostics(reach, result.ui ?? [], compiled.ir));
     // Every name which `data-theme` can take has a block; `:root` has no name.
     const declaredThemes = compiled.ir.themes?.themes ?? {};
     for (const view of result.ui ?? []) {
