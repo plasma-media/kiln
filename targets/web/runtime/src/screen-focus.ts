@@ -7,6 +7,7 @@
 import { FocusController } from "./focus.ts";
 import type { Direction, FocusGroup, FocusRequest, FocusTarget, Rect } from "./focus.ts";
 import { getDomVirtualList } from "./virtual-list.ts";
+import type { DomVirtualListHandle } from "./virtual-list.ts";
 import { getKilnActiveRouter } from "./ui-hooks.ts";
 import { isKilnBackKey } from "./back.ts";
 
@@ -48,6 +49,8 @@ class ScreenFocus {
   private readonly dialogs: { element: Element; scope: string }[] = [];
   /** Layers which have had their initial focus, with the groups of that time. */
   private readonly claimed = new Map<string, HTMLElement[]>();
+  /** The initial focus which waits for its list to render the target. */
+  private asked: { layer: string; id: string } | null = null;
   private layers = 0;
   private queued = false;
   private syncing = false;
@@ -140,6 +143,7 @@ class ScreenFocus {
       const { scope } = this.dialogs.pop()!;
       for (const [id, group] of this.registered) if (controller.groups[id]?.scope === scope) this.unregister(id, group);
       this.claimed.delete(scope);
+      if (this.asked?.layer === scope) this.asked = null;
       controller.back();
     }
     for (const dialog of open) {
@@ -227,9 +231,22 @@ class ScreenFocus {
     if (active && active !== this.document.body && !this.targetId(active)) return;
     for (const [, props] of live) {
       const id = props.initialFocus;
-      if (!id || !controller.usable(id, true)) continue;
-      controller.request(id);
-      if (controller.focus !== id) continue;
+      if (!id) continue;
+      const asked = this.asked?.layer === layer && this.asked.id === id;
+      if (asked && controller.pending?.target === id) continue;
+      // Once asked for, a focus which went elsewhere instead is not taken back.
+      if (!asked) {
+        if (!controller.usable(id, true)) {
+          // An item which the list has not rendered: the list scrolls to it, as for a move.
+          if (controller.usable(id) && live.some(([, group]) => group.listId && group.targets!.includes(id))) {
+            this.asked = { layer, id };
+            controller.request(id);
+          }
+          continue;
+        }
+        controller.request(id);
+        if (controller.focus !== id) continue;
+      }
       this.claimed.set(layer, live.map(([element]) => element));
       return;
     }
@@ -243,17 +260,27 @@ class ScreenFocus {
     const view = this.document.defaultView!;
     let frame = 0;
     let attempts = 0;
+    const revealed = new Set<DomVirtualListHandle>();
+    const reveal = (list: DomVirtualListHandle | undefined, key: string) => {
+      if (list?.revealKey(key)) revealed.add(list);
+    };
     const step = () => {
       if (this.controller.pending !== request || attempts++ > 40) return;
       const list = listId ? getDomVirtualList(listId) : undefined;
-      if (!list && outerListId && outerKey) getDomVirtualList(outerListId)?.scrollToKey(outerKey);
-      list?.scrollToKey(request.target);
+      if (!list && outerListId && outerKey) reveal(getDomVirtualList(outerListId), outerKey);
+      reveal(list, request.target);
       this.mountTargets();
       if (this.controller.pending === request) frame = view.requestAnimationFrame(step);
     };
     // Not now: the controller is in the middle of the request.
     frame = view.requestAnimationFrame(step);
-    return () => view.cancelAnimationFrame(frame);
+    return () => {
+      view.cancelAnimationFrame(frame);
+      // After the focus has scrolled; a newer move keeps what it has revealed.
+      queueMicrotask(() => {
+        if (!this.controller.pending) for (const list of revealed) list.settle();
+      });
+    };
   }
 
   private key(event: KeyboardEvent, down: boolean) {

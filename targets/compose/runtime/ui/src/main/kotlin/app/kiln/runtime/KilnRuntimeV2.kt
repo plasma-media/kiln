@@ -1106,7 +1106,7 @@ fun Modifier.kilnButton(
         mod = mod.hoverable(interaction, enabled = true)
     }
     if (interactiveNode && (onKeyDown != null || onKeyUp != null)) {
-        mod = mod.kilnKeyButton(focusHost, target == null, onKeyDown, onKeyUp)
+        mod = mod.kilnKeyButton(focusHost, onKeyDown, onKeyUp)
     }
     mod = mod.onFocusChanged { state ->
         val next = state.isFocused
@@ -1162,16 +1162,20 @@ fun Modifier.kilnButton(
     } else if (onContextMenu != null) {
         mod.kilnOwnHold(focusHost?.controller, disabled, interaction, { latestOnClick.value?.invoke() }, menu)
     } else {
+        // Whether OK went down on this button: the release of a press begun elsewhere is not a click.
+        val down = remember { BooleanArray(1) }
         mod
+            .kilnOwnPress(focusHost?.controller) { down[0] = false }
             .onPreviewKeyEvent(KilnMenuKey::swallow)
             .onKeyEvent { event ->
-                if (event.type == KeyEventType.KeyUp &&
-                    (event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.NumPadEnter) &&
-                    !disabled
-                ) {
+                if (event.key !in okKeys || disabled) return@onKeyEvent false
+                if (event.type == KeyEventType.KeyDown) {
+                    if (event.nativeKeyEvent.repeatCount == 0) down[0] = true
+                } else if (down[0]) {
+                    down[0] = false
                     latestOnClick.value?.invoke()
-                    true
-                } else false
+                }
+                true
             }
             .focusable(enabled = !disabled, interactionSource = interaction)
             .clickable(interaction, null, enabled = !disabled, role = Role.Button) {

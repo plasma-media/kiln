@@ -115,6 +115,72 @@ try {
     }
   };
 
+  // KILN-58: what the focus reaches. The same steps run on the compiled Kotlin.
+  cases.reach = async () => {
+    const contract = JSON.parse(readFileSync(new URL("../spec/focus/reach-scenarios.json", import.meta.url), "utf8"));
+    assert.equal(contract.version, 1);
+    const far = Array.from({ length: 40 }, (_, i) => "i" + i);
+    for (const scenario of contract.scenarios) {
+      await show(scenario.screen, { items: far, start: scenario.start ?? "go", entry: "i30", mode: scenario.mode ?? "auto" });
+      await page.waitForTimeout(300);
+      // A press which the previous screen left is over.
+      await page.keyboard.up("Enter");
+      await page.evaluate(() => { window.seen.length = 0; });
+      let start = 0;
+      for (const [i, step] of scenario.steps.entries()) {
+        const label = `${scenario.id} step ${i + 1}`;
+        if (step.focusTo) await page.locator("#" + step.focusTo).focus();
+        if (step.listTo !== undefined) await page.evaluate(to => { document.getElementById("list").scrollLeft = to * 120; }, step.listTo);
+        if (step.down) await page.keyboard.down(step.down);
+        if (step.up) await page.keyboard.up(step.up);
+        await page.waitForTimeout(step.wait ?? 50);
+        if (step.seen) {
+          const trace = await seen();
+          expect(JSON.stringify(trace.slice(start)) === JSON.stringify(step.seen), `${label}: seen ${trace.slice(start)}`);
+          start = trace.length;
+        }
+        if (step.focus) {
+          const id = await page.evaluate(() => document.activeElement?.id);
+          expect(id === step.focus, `${label}: focus ${id}`);
+        }
+        for (const [name, side] of [["left", "left"], ["height", "height"]]) {
+          for (const [id, expected] of Object.entries(step[name] ?? {})) {
+            const actual = await page.evaluate(([id, side]) => document.getElementById(id)?.getBoundingClientRect()[side], [id, side]);
+            expect(Math.abs(actual - expected) <= 1, `${label}: ${side} of ${id} ${actual}`);
+          }
+        }
+      }
+    }
+  };
+
+  // No frame shows the list on the way: where it was, and where the focus puts it.
+  cases.reachFrames = async () => {
+    const far = Array.from({ length: 40 }, (_, i) => "i" + i);
+    for (const mode of ["auto", "smooth"]) {
+      await show("Far", { items: far, start: "go", entry: "i30", mode });
+      await page.waitForTimeout(300);
+      await page.evaluate(() => {
+        window.frames_ = [];
+        const read = () => {
+          const list = document.getElementById("list");
+          const shown = [...list.querySelectorAll("button")].some(b => {
+            const r = b.getBoundingClientRect();
+            return r.right > 0 && r.left < 500;
+          });
+          window.frames_.push([Math.round(list.scrollLeft), shown]);
+          if (window.frames_.length < 120) requestAnimationFrame(read);
+        };
+        requestAnimationFrame(read);
+      });
+      await page.keyboard.press("ArrowDown");
+      await page.waitForTimeout(2500);
+      const trace = await page.evaluate(() => window.frames_);
+      const places = [...new Set(trace.map(([at]) => at))];
+      expect(trace.every(([, shown]) => shown), `reach frames ${mode}: a frame with a blank list`);
+      expect(places.at(-1) === 3220 && (mode === "smooth" || places.length === 2), `reach frames ${mode}: ${places}`);
+    }
+  };
+
   cases.keysTizen = async () => {
     await show("Tint", { on: false, label: "plain" });
     const trace = await page.evaluate(() => {
