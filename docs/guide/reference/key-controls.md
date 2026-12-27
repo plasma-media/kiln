@@ -115,12 +115,14 @@ function PlayerKeys(props: { onLoaded: (value: string) => void }) {
           onKeyUp={event => { if (event.key === "Enter") props.onLoaded("timeline up"); }}
           onClick={() => props.onLoaded("timeline click")} onContextMenu={() => props.onLoaded("timeline menu")} />
       </FocusGroup>
-      <FocusGroup id="player-options" targets={["options", "pin-input"]} up="controls" class={s.line}>
+      <FocusGroup id="player-options" targets={["options", "pin-input"]} up="controls" down="stepper-row" class={s.line}>
         <button id="options" class={s.card} onClick={() => setDialog(true)} />
         <input id="pin-input" class={s.card} value={text()}
           onInput={value => { setText(value); props.onLoaded(`input ${value}`); }} />
       </FocusGroup>
-      <button id="stepper" class={s.card} onKeyDown={step} />
+      <FocusGroup id="stepper-row" targets={["stepper"]} up="player-options" class={s.line}>
+        <button id="stepper" class={s.card} onKeyDown={step} />
+      </FocusGroup>
     </Show>
     <Show when={dialog()}>
       <dialog class={s.sheet}><KeyDialogContent onLoaded={props.onLoaded} /></dialog>
