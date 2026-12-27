@@ -34,12 +34,12 @@ class KilnRevealTest {
     private var compositions = 0
     private var host: KilnUiFocus? = null
 
-    private fun show(smooth: Boolean) {
+    private fun show(smooth: Boolean, initial: String = "i0", settle: Boolean = true) {
         compose.setContent {
             CompositionLocalProvider(LocalKilnVirtualListRegistry provides registry) {
                 KilnScreenHost {
                     host = LocalKilnUiFocus.current
-                    KilnFocusGroupHost(id = "g", targets = ids, listId = "l", initialFocus = "i0")
+                    KilnFocusGroupHost(id = "g", targets = ids, listId = "l", initialFocus = initial)
                     KilnVirtualList(
                         items = ids, keyed = { it }, direction = "horizontal", itemSize = 156.0,
                         overscan = 0.0, prefetch = 0.0, id = "l", smoothScroll = smooth,
@@ -51,7 +51,7 @@ class KilnRevealTest {
                 }
             }
         }
-        compose.waitForIdle()
+        if (settle) compose.waitForIdle()
         compose.mainClock.autoAdvance = false
     }
 
@@ -71,6 +71,36 @@ class KilnRevealTest {
             compose.mainClock.advanceTimeByFrame()
             compose.runOnIdle { scrolled() }
         }
+    }
+
+    /** KILN-58: `initialFocus` on an item which the list has not composed. */
+    @Test fun initialFocusOnAnItemNotComposedScrollsThereAtOnce() {
+        ids = (0 until 40).map { "i$it" }
+        compose.mainClock.autoAdvance = false
+        show(smooth = false, initial = "i30", settle = false)
+        val frames = (0 until 90).map {
+            compose.mainClock.advanceTimeByFrame()
+            compose.runOnIdle { (if (registry.lists["l"] == null) 0 else scrolled()) to host?.controller?.focus }
+        }
+        val end = 30 * 156 + 100 - 500
+        assertTrue("${frames.distinct()}", frames.all { it == (0 to null) || it == (end to "i30") })
+        assertEquals(end to "i30", frames.last())
+    }
+
+    /** A move made while the initial focus still waits for its item is not undone. */
+    @Test fun aMoveOvertakesTheInitialFocus() {
+        ids = (0 until 40).map { "i$it" }
+        compose.mainClock.autoAdvance = false
+        show(smooth = true, initial = "i30", settle = false)
+        var waited = 0
+        while (compose.runOnIdle { host?.controller?.pending?.target } != "i30") {
+            check(++waited < 60)
+            compose.mainClock.advanceTimeByFrame()
+        }
+        compose.runOnUiThread { host!!.controller.request("i2") }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertEquals("i2", compose.runOnIdle { host!!.controller.focus })
     }
 
     private fun sweep(code: Int, check: (before: Int, frames: List<Int>) -> Unit) {

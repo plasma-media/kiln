@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "scenarios": [
+    {
+      "id": "ok-on-a-button-outside-the-groups",
+      "screen": "Loose",
+      "steps": [
+        {"focus": "a"},
+        {"focusTo": "p", "focus": "p"},
+        {"down": "Enter", "height": {"p": 100}},
+        {"up": "Enter", "seen": ["click p"], "focus": "p"},
+        {"focusTo": "q"},
+        {"down": "Space", "seen": []},
+        {"up": "Space", "seen": ["click q"]}
+      ]
+    },
+    {
+      "id": "initial-focus-on-an-item-which-is-not-rendered",
+      "screen": "Far",
+      "start": "i30",
+      "steps": [
+        {"wait": 500, "focus": "i30", "left": {"i30": 380}}
+      ]
+    },
+    {
+      "id": "move-forward-beyond-overscan",
+      "screen": "Far",
+      "steps": [
+        {"focus": "go"},
+        {"down": "ArrowDown"},
+        {"up": "ArrowDown"},
+        {"wait": 500, "focus": "i30", "left": {"i30": 380}}
+      ]
+    },
+    {
+      "id": "move-backward-beyond-overscan",
+      "screen": "Far",
+      "steps": [
+        {"focus": "go"},
+        {"listTo": 38},
+        {"down": "ArrowDown"},
+        {"up": "ArrowDown"},
+        {"wait": 500, "focus": "i30", "left": {"i30": 0}}
+      ]
+    },
+    {
+      "id": "smooth-move-beyond-overscan",
+      "screen": "Far",
+      "mode": "smooth",
+      "steps": [
+        {"focus": "go"},
+        {"down": "ArrowDown"},
+        {"up": "ArrowDown"},
+        {"wait": 2000, "focus": "i30", "left": {"i30": 380}}
+      ]
+    }
+  ]
+}

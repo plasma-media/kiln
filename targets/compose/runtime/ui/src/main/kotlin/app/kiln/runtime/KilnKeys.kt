@@ -17,6 +17,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.KeyEvent as ComposeKeyEvent
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.platform.LocalView
+import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
 class KilnKeyEvent internal constructor(val key: String, val repeat: Boolean) {
@@ -40,8 +41,31 @@ private fun keyWindow(): Window? {
 /** Installed only while there is a key binding (or a press whose release still belongs to it).
  * The window sees media keys and keys with no Compose focus target, before Compose preview and IME.
  */
-private class KeyBindings private constructor(private val window: Window, private val next: Window.Callback) :
-    Window.Callback by next {
+private class KeyBindings private constructor(private val window: Window) {
+    /**
+     * Our link in the chain of `Window.Callback`. Another library may wrap it, and then it stays where
+     * it is: with nothing registered it passes everything on. Should a chain hold two of our links, the
+     * outer one delivers and the inner one passes the key on.
+     */
+    private class Link(val bindings: KeyBindings, val next: Window.Callback) : Window.Callback by next {
+        override fun onWindowFocusChanged(hasFocus: Boolean) {
+            if (!hasFocus) {
+                bindings.taken.clear()
+                bindings.disconnect()
+            }
+            next.onWindowFocusChanged(hasFocus)
+        }
+
+        override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+            if (bindings.delivering) return next.dispatchKeyEvent(event)
+            bindings.delivering = true
+            return try { bindings.dispatch(event, next) } finally { bindings.delivering = false }
+        }
+    }
+
+    private var link: Link? = null
+    private var delivering = false
+
     class Hook(
         val host: KilnUiFocus,
         val dialog: Any?,
@@ -61,24 +85,24 @@ private class KeyBindings private constructor(private val window: Window, privat
     private val taken = mutableMapOf<Pair<Int, Int>, Hook?>()
 
     fun connect() {
-        if (window.callback !== this) window.callback = this
+        val current = window.callback
+        // Anything but what was under our link, or the activity itself, has the link inside it.
+        link?.let { if (current !== it.next && current !is Activity) return }
+        link = Link(this, current).also { window.callback = it }
     }
 
     fun disconnect() {
         if (hooks.isNotEmpty() || buttons > 0 || taken.isNotEmpty()) return
-        if (window.callback === this) window.callback = next
-        if (dialogs.isEmpty()) windows.remove(window)
-    }
-
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        if (!hasFocus) {
-            taken.clear()
-            disconnect()
+        link?.let {
+            if (window.callback === it) {
+                window.callback = it.next
+                link = null
+            }
         }
-        next.onWindowFocusChanged(hasFocus)
+        if (dialogs.isEmpty() && link == null) windows.remove(window)
     }
 
-    override fun dispatchKeyEvent(native: KeyEvent): Boolean {
+    private fun dispatch(native: KeyEvent, next: Window.Callback): Boolean {
         val down = native.action == KeyEvent.ACTION_DOWN
         if (!down && native.action != KeyEvent.ACTION_UP) return next.dispatchKeyEvent(native)
         val repeat = down && native.repeatCount > 0
@@ -132,17 +156,17 @@ private class KeyBindings private constructor(private val window: Window, privat
     private fun cancelDefault(host: KilnUiFocus?, name: String) {
         val focus = host?.controller ?: return
         if (name == "Enter" || name == " ") {
-            focus.ownHold?.invoke()
+            focus.ownPress?.invoke()
             focus.resetKeyboardActivation()
         }
     }
 
     companion object {
-        private val windows = WeakHashMap<Window, KeyBindings>()
-        fun current(window: Window) = windows[window]
-        fun forWindow(window: Window): KeyBindings = windows.getOrPut(window) {
-            KeyBindings(window, window.callback)
-        }
+        // Weak also in the value, which holds its window: the chain and the effects keep it alive.
+        private val windows = WeakHashMap<Window, WeakReference<KeyBindings>>()
+        fun current(window: Window) = windows[window]?.get()
+        fun forWindow(window: Window): KeyBindings =
+            current(window) ?: KeyBindings(window).also { windows[window] = WeakReference(it) }
     }
 }
 
@@ -188,7 +212,6 @@ fun KilnKeyDialog(content: @Composable () -> Unit) {
 @Composable
 internal fun Modifier.kilnKeyButton(
     host: KilnUiFocus?,
-    ungrouped: Boolean,
     onKeyDown: ((KilnKeyEvent) -> Unit)?,
     onKeyUp: ((KilnKeyEvent) -> Unit)?,
 ): Modifier {
@@ -203,18 +226,13 @@ internal fun Modifier.kilnKeyButton(
     }
     val focus = remember { BooleanArray(1) }
     fun clear(owner: KeyBindings?) {
-        if (owner?.focused !== button) return
-        owner.focused = null
-        if (ungrouped) host?.controller?.unmanagedKeyButton = false
+        if (owner?.focused === button) owner.focused = null
     }
-    DisposableEffect(window, button, ungrouped) {
+    DisposableEffect(window, button) {
         val current = KeyBindings.forWindow(window)
         current.buttons++
         current.connect()
-        if (focus[0]) {
-            current.focused = button
-            if (ungrouped) host?.controller?.unmanagedKeyButton = true
-        }
+        if (focus[0]) current.focused = button
         onDispose {
             clear(current)
             current.buttons--
@@ -224,9 +242,6 @@ internal fun Modifier.kilnKeyButton(
     return onFocusChanged {
         focus[0] = it.isFocused
         val owner = KeyBindings.current(window) ?: return@onFocusChanged
-        if (it.isFocused) {
-            owner.focused = button
-            if (ungrouped) host?.controller?.unmanagedKeyButton = true
-        } else clear(owner)
+        if (it.isFocused) owner.focused = button else clear(owner)
     }
 }

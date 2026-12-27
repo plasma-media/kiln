@@ -55,6 +55,9 @@ internal class BehaviourState {
     val seen = mutableStateListOf<String>()
     val items = MutableList(20) { "i$it" }
     val rows = MutableList(8) { "r$it" }
+    val far = MutableList(40) { "i$it" }
+    var start by mutableStateOf("go")
+    var entry by mutableStateOf("i30")
 }
 
 /**
@@ -280,6 +283,57 @@ class CompiledBehaviourTest {
         key(code, KeyEvent.ACTION_DOWN, repeat, held, meta)
     private fun up(code: Int = KeyEvent.KEYCODE_DPAD_CENTER, held: Long = 0) = key(code, KeyEvent.ACTION_UP, held = held)
     private fun seen() = state.seen.toList().joinToString()
+
+    /** KILN-58: what the focus reaches, in the steps which Chromium runs. */
+    @Test fun focusReachesAsTheSharedContractSays() {
+        val contract = JSONObject(File(System.getProperty("kiln.layout.fixtures"), "../spec/focus/reach-scenarios.json").readText())
+        assertEquals(1, contract.getInt("version"))
+        val codes = mapOf(
+            "Enter" to KeyEvent.KEYCODE_DPAD_CENTER,
+            "Space" to KeyEvent.KEYCODE_SPACE,
+            "ArrowDown" to KeyEvent.KEYCODE_DPAD_DOWN,
+        )
+        val scenarios = contract.getJSONArray("scenarios")
+        for (i in 0 until scenarios.length()) {
+            val scenario = scenarios.getJSONObject(i)
+            compose.mainClock.autoAdvance = true
+            change {
+                state.start = scenario.optString("start", "go")
+                state.mode = scenario.optString("mode", "auto")
+                state.run++
+                state.seen.clear()
+            }
+            screen = scenario.getString("screen").also { name -> if (screen.isEmpty()) show(name, state.mode) else screen = name }
+            compose.waitForIdle()
+            compose.mainClock.autoAdvance = false
+            pass(300)
+            var start = 0
+            val steps = scenario.getJSONArray("steps")
+            for (j in 0 until steps.length()) {
+                val step = steps.getJSONObject(j)
+                val label = "${scenario.getString("id")} step ${j + 1}"
+                if (step.has("focusTo")) { focus(step.getString("focusTo")); pass(32) }
+                if (step.has("listTo")) {
+                    compose.runOnUiThread { registry.lists.getValue("list").state.requestScrollToItem(step.getInt("listTo")) }
+                    pass(96)
+                }
+                if (step.has("down")) down(codes.getValue(step.getString("down")))
+                if (step.has("up")) up(codes.getValue(step.getString("up")))
+                pass(step.optLong("wait", 50))
+                step.optJSONArray("seen")?.let { expected ->
+                    assertEquals(label, List(expected.length(), expected::getString), state.seen.drop(start))
+                    start = state.seen.size
+                }
+                if (step.has("focus")) assertTrue("$label: focus", focused(step.getString("focus")))
+                step.optJSONObject("left")?.let { expected ->
+                    expected.keys().forEach { assertEquals("$label: left of $it", expected.getDouble(it).toFloat(), x(it), 1f) }
+                }
+                step.optJSONObject("height")?.let { expected ->
+                    expected.keys().forEach { assertEquals("$label: height of $it", expected.getInt(it), node(it).size.height) }
+                }
+            }
+        }
+    }
 
     @Test fun keysFollowTheSharedContract() {
         val contract = JSONObject(File(System.getProperty("kiln.layout.fixtures"), "../spec/focus/key-scenarios.json").readText())

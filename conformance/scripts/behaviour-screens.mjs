@@ -128,6 +128,36 @@ export function Menu(props: { grouped: boolean; label: string | null; shown: boo
   </div>;
 }
 `,
+  // KILN-58: a button outside the focus groups, which only `focus()` reaches, on a screen with a group.
+  Loose: `import { FocusGroup } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+export function Loose(props: { onLoaded: (value: string) => void }) {
+  return <div id="root" class={s.root}>
+    <FocusGroup id="g" kind="shelf" targets={["a"]} initialFocus="a" class={s.line}>
+      <button id="a" class={s.card} onClick={() => props.onLoaded("click a")} />
+    </FocusGroup>
+    <div class={s.line}>
+      <button id="p" class={[s.card, s.press]} onClick={() => props.onLoaded("click p")} />
+      <button id="q" class={s.card} onClick={() => props.onLoaded("click q")} />
+    </div>
+  </div>;
+}
+`,
+  // KILN-58: targets which the list has not composed: the initial focus, and a move further than `overscan`.
+  Far: `import { FocusGroup, VirtualList } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+export function Far(props: { items: string[]; start: string; entry: string; mode: string }) {
+  return <div id="root" class={s.root}>
+    <FocusGroup id="top" targets={["go"]} down="far" initialFocus={props.start} class={s.line}>
+      <button id="go" class={s.cell} />
+    </FocusGroup>
+    <FocusGroup id="far" kind="shelf" targets={props.items} entry={props.entry} up="top" initialFocus={props.start} listId="list">
+      <VirtualList id="list" direction="horizontal" class={[s.far, { [s.smooth]: props.mode === "smooth" }]}
+        items={props.items} keyed={(x: string) => x} itemSize={120} overscan={1} prefetch={1}>{(x) => <button id={x()} class={s.cell} />}</VirtualList>
+    </FocusGroup>
+  </div>;
+}
+`,
   // KILN-25: an animated colour which the texts inherit is read below the component.
   Tint: `import s from "./Behaviour.module.css";
 export function Tint(props: { on: boolean; label: string }) {
@@ -148,6 +178,8 @@ export const composeArguments = {
   Leaving: "shown = state.shown, label = state.label, onLoaded = { state.seen.add(it) }",
   Menu: "grouped = state.mode == \"group\", label = state.label, shown = state.shown, onLoaded = { state.seen.add(it) }",
   Tint: "on = state.shown, label = state.label.orEmpty()",
+  Loose: "onLoaded = { state.seen.add(it) }",
+  Far: "items = state.far, start = state.start, entry = state.entry, mode = state.mode",
 };
 
 export const css = `
@@ -169,6 +201,8 @@ export const css = `
 .press:active { height: 90px; }
 .line { display: flex; width: 500px; height: 100px; }
 .sheet { display: flex; width: 300px; height: 100px; }
+.far { display: flex; width: 500px; height: 100px; }
+.cell { width: 120px; height: 100px; flex-shrink: 0; }
 .tint { color: #ff0000; transition: color 200ms linear; }
 .tinted { color: #00ff00; }
 .runs { width: 10px; height: 10px; animation: grow 200ms linear 100ms both; }
