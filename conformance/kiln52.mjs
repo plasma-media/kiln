@@ -41,13 +41,18 @@ let browser;
 try {
   await vite.listen();
   browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
   const errors = [];
-  page.on("pageerror", error => errors.push(error.message));
-  page.on("console", message => {
-    if (["error", "warning"].includes(message.type()) && !message.text().startsWith("[EFFECT_RELAY_TEAR]")) errors.push(message.text());
-  });
-    const settle = () => page.waitForTimeout(150);
+  let page;
+  // A tab for each screen: one tab keeps the buffers of every module it has loaded, gigabytes of shared memory.
+  const newTab = async () => {
+    await page?.close();
+    page = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    page.on("pageerror", error => errors.push(error.message));
+    page.on("console", message => {
+      if (["error", "warning"].includes(message.type()) && !message.text().startsWith("[EFFECT_RELAY_TEAR]")) errors.push(message.text());
+    });
+  };
+  const settle = () => page.waitForTimeout(150);
   const read = async ids => {
     await settle();
     const rects = await page.evaluate(ids => Object.fromEntries(ids.flatMap(id => {
@@ -88,9 +93,9 @@ try {
   const cases = JSON.parse(readFileSync(new URL("kiln52.cases.json", import.meta.url), "utf8"));
   const found = {};
   for (const entry of cases) {
+    await newTab();
     await page.mouse.move(955, 535);
     await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}/#${entry.name}`);
-    await page.reload();
     await page.waitForLoadState("networkidle");
     await page.waitForFunction(id => document.getElementById(id), entry.ids[0]);
     const shots = { start: await read(entry.ids) };
