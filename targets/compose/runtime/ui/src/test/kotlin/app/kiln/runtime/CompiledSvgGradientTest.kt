@@ -99,6 +99,24 @@ class CompiledSvgGradientTest {
         assertTrue(out.joinToString("\n"), out.isEmpty())
     }
 
+    /** `transition` of the `color` of a button recolours the gradient on its way, as it does a solid fill. */
+    @Test fun aGradientFollowsTheTransitionOfTheColour() {
+        compose.setContent { Screen_Gradients("button") }
+        settle()
+        val box = compose.onNodeWithTag("focused", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        fun top() = (picture().getPixel(box.center.x.toInt(), box.top.toInt() + 1) shr 16) and 255
+        val before = top()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithTag("focus", useUnmergedTree = true).performSemanticsAction(SemanticsActions.RequestFocus)
+        compose.mainClock.advanceTimeBy(50)
+        shadowOf(Looper.getMainLooper()).idle()
+        val halfway = top()
+        compose.mainClock.advanceTimeBy(1000)
+        shadowOf(Looper.getMainLooper()).idle()
+        val after = top()
+        assertTrue("$before $halfway $after", before < 30 && after > 220 && halfway in 40..215)
+    }
+
     /** A brush is made once: again only when a colour of its stops changes. */
     @Test fun aBrushIsKeptWhileItsColoursStay() {
         val gradient = KilnSvgGradient(

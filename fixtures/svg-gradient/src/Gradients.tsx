@@ -1,4 +1,4 @@
-import { createSignal } from "@plasma-media/kiln";
+import { createSignal, For, Show } from "@plasma-media/kiln";
 import styles from "./Gradients.module.css";
 
 /** A component with a gradient, shown twice: each takes its own colour. */
@@ -105,6 +105,23 @@ export function Gradients(props: { label: string }) {
       <svg id="over" class={styles.s} viewBox="0 0 10 10" aria-hidden="true">
         <defs><linearGradient id="g"><stop stop-color="#000000" stop-opacity="1" class={styles.over} /><stop offset="1" stop-color="#0000ff" /></linearGradient></defs><rect width="10" height="10" fill="url(#g)" />
       </svg>
+    </div>
+    <div class={styles.row}>
+      <For each={["item0", "item1"]}>{item =>
+        <svg id={item} class={styles.s} viewBox="0 0 10 10" aria-hidden="true">
+          <defs><linearGradient id="g"><stop stop-color="#00ff00" /><stop offset="1" stop-color="#0000ff" /></linearGradient></defs>
+          <rect width="10" height="10" fill="url(#g)" />
+        </svg>
+      }</For>
+      <Show when={theme() === "night"} fallback={<svg id="day" class={styles.s} viewBox="0 0 10 10" aria-hidden="true">
+          <defs><linearGradient id="g"><stop stop-color="#ff0000" /><stop offset="1" stop-color="#0000ff" /></linearGradient></defs>
+          <rect width="10" height="10" fill="url(#g)" />
+        </svg>}>
+        <svg id="later" class={styles.s} viewBox="0 0 10 10" aria-hidden="true">
+          <defs><linearGradient id="g"><stop stop-color="#00ff00" /><stop offset="1" stop-color="#0000ff" /></linearGradient></defs>
+          <rect width="10" height="10" fill="url(#g)" />
+        </svg>
+      </Show>
     </div>
     <div class={styles.row}>
       <div class={styles.gone}><Mark id="hidden" /></div>
