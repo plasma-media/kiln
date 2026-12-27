@@ -70,7 +70,19 @@ export function Button(props) {
 	});
 	return _el$;
 }
+import { flush } from "solid-js";
 export function Input(props) {
+	// A controlled field shows `value`, also in the middle of a composed word; an accepted text is not
+	// touched. The caret stays when the text before it is unchanged, otherwise as many characters
+	// stay after it. `KilnInput` on Compose does the same.
+	function showValue(element, typed, caret) {
+		const value = untrack(() => props.value);
+		if (value == null) return;
+		if (element.value !== value) element.value = value;
+		if (value === typed) return;
+		const at = value.startsWith(typed.slice(0, caret)) ? caret : Math.max(0, value.length - (typed.length - caret));
+		element.setSelectionRange(at, at);
+	}
 	var _el$2 = _tmpl$2();
 	_$spread(_el$2, [
 		{ "data-kiln-ui": "" },
@@ -78,7 +90,20 @@ export function Input(props) {
 			return omit(props, "onInput", "onSubmit");
 		},
 		{
-			onInput: (event) => props.onInput?.(event.currentTarget.value),
+			onInput: (event) => {
+				const handler = props.onInput;
+				if (!handler) return;
+				const element = event.currentTarget;
+				const typed = element.value;
+				const caret = element.selectionEnd;
+				try {
+					handler(typed);
+				} finally {
+					// Solid applies writes later: the answer is read after them.
+					flush();
+					showValue(element, typed, caret);
+				}
+			},
 			onKeyDown: (event) => {
 				if (event.key === "Enter" && !event.isComposing) props.onSubmit?.(event.currentTarget.value);
 			}
