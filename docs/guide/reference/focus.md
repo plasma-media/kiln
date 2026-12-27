@@ -48,6 +48,8 @@ Web details: Tab, the mouse and native scrolling of a page without a `FocusGroup
 
 A group does not scroll: for a row of cards use a horizontal `VirtualList`, recipe in [lists](lists.md#rows-of-focusable-cards).
 
+`spatial` measures where each target really is, also outside the visible part of a scrolling container: the focus moves to it and the container scrolls. It does not work over a `VirtualList`: an item which the list has not composed has no position, and a disposed one keeps its old position, so the arrows can stop or jump. For a long list use `shelf` with `listId`.
+
 A group needs `id` and `targets`; without them it has no effect. A group may be an empty declaration next to a list:
 
 ```tsx

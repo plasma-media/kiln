@@ -164,6 +164,70 @@ export function Tint(props: { on: boolean; label: string }) {
   return <div id="root" class={[s.root, s.tint, { [s.tinted]: props.on }]}><span>{props.label}</span></div>;
 }
 `,
+  // KILN-63: a spatial group reaches what a scrolling ancestor hides. Plasma's sheet first.
+  Sheet: `import { FocusGroup, For } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+export function Sheet(props: { rows: string[]; mode: string }) {
+  return <div id="root" class={s.root}>
+    <dialog class={s.modal}>
+      <FocusGroup id="g" kind="spatial" targets={["s0", "s1", "s2", "s3", "s4", "s5"]} initialFocus="s0">
+        <div class={[s.body, { [s.smooth]: props.mode === "smooth" }]}>
+          <For each={props.rows} keyed={(x: string) => x}>{(x) => <button id={"s" + x()} class={s.item} />}</For>
+        </div>
+      </FocusGroup>
+    </dialog>
+  </div>;
+}
+`,
+  // Several columns, the focused tile grown by a transform, in a plain scrolling \`div\`.
+  Grid: `import { FocusGroup, For } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+export function Grid(props: { rows: string[] }) {
+  return <div id="root" class={s.root}>
+    <FocusGroup id="g" kind="spatial" targets={["g00", "g01", "g02", "g10", "g11", "g12", "g20", "g21", "g22", "g30", "g31", "g32"]} initialFocus="g00">
+      <div class={s.body}>
+        <For each={props.rows} keyed={(x: string) => x}>{(x) => <div class={s.gridRow}>
+          <button id={"g" + x() + "0"} class={[s.tile, s.grow]} />
+          <button id={"g" + x() + "1"} class={[s.tile, s.grow]} />
+          <button id={"g" + x() + "2"} class={[s.tile, s.grow]} />
+        </div>}</For>
+      </div>
+    </FocusGroup>
+  </div>;
+}
+`,
+  // Horizontal scrollers inside a vertical one; the third tile of a row is partly visible.
+  Nest: `import { FocusGroup, For } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+export function Nest(props: { rows: string[] }) {
+  return <div id="root" class={s.root}>
+    <FocusGroup id="g" kind="spatial" targets={["n00", "n01", "n02", "n03", "n04", "n10", "n11", "n12", "n13", "n14", "n20", "n21", "n22", "n23", "n24"]} initialFocus="n00">
+      <div class={s.body}>
+        <For each={props.rows} keyed={(x: string) => x}>{(x) => <div class={s.wide}>
+          <button id={"n" + x() + "0"} class={s.tile} />
+          <button id={"n" + x() + "1"} class={s.tile} />
+          <button id={"n" + x() + "2"} class={s.tile} />
+          <button id={"n" + x() + "3"} class={s.tile} />
+          <button id={"n" + x() + "4"} class={s.tile} />
+        </div>}</For>
+      </div>
+    </FocusGroup>
+  </div>;
+}
+`,
+  // \`overflow: hidden\` does not scroll by itself; its hidden buttons are targets all the same.
+  Clip: `import { FocusGroup, For } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+export function Clip(props: { rows: string[] }) {
+  return <div id="root" class={s.root}>
+    <FocusGroup id="g" kind="spatial" targets={["c0", "c1", "c2", "c3", "c4", "c5"]} initialFocus="c0">
+      <div class={s.clip}>
+        <For each={props.rows} keyed={(x: string) => x}>{(x) => <button id={"c" + x()} class={s.item} />}</For>
+      </div>
+    </FocusGroup>
+  </div>;
+}
+`,
 };
 
 /** The props of every screen as Compose passes them from the state of the test. */
@@ -180,6 +244,10 @@ export const composeArguments = {
   Tint: "on = state.shown, label = state.label.orEmpty()",
   Loose: "onLoaded = { state.seen.add(it) }",
   Far: "items = state.far, start = state.start, entry = state.entry, mode = state.mode",
+  Sheet: "rows = state.six, mode = state.mode",
+  Grid: "rows = state.four",
+  Nest: "rows = state.three",
+  Clip: "rows = state.six",
 };
 
 export const css = `
@@ -206,6 +274,14 @@ export const css = `
 .tint { color: #ff0000; transition: color 200ms linear; }
 .tinted { color: #00ff00; }
 .runs { width: 10px; height: 10px; animation: grow 200ms linear 100ms both; }
+.modal { position: absolute; inset: 0; display: flex; flex-direction: column; background-color: #222222; }
+.body { display: flex; flex-direction: column; row-gap: 8px; width: 340px; height: 150px; overflow-y: auto; }
+.item { width: 200px; height: 48px; flex-shrink: 0; }
+.gridRow { display: flex; column-gap: 8px; height: 48px; flex-shrink: 0; }
+.wide { display: flex; align-items: flex-start; width: 260px; height: 120px; flex-shrink: 0; overflow-x: auto; }
+.tile { width: 100px; height: 48px; flex-shrink: 0; }
+.grow:focus-visible { transform: scale(1.1); }
+.clip { display: flex; flex-direction: column; height: 150px; overflow: hidden; }
 @keyframes grow { from { width: 10px; } to { width: 210px; } }
 `;
 
