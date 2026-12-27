@@ -253,6 +253,8 @@
 | `scroll-snap-type` | `none` | initial value, as if not written |
 | `scroll-snap-type` | `x mandatory` | scroll pair: `scroll-screens.mjs` |
 | `scroll-snap-type` | `y mandatory` | scroll pair: `scroll-screens.mjs` |
+| `stop-color` | `#ff0000` | behaviour: `CompiledSvgGradientTest.kt` — class of `<stop>`, pixels against Chromium |
+| `stop-opacity` | `0.5` | behaviour: `Gradients.module.css` — class of `<stop>`, pixels against Chromium in CompiledSvgGradientTest |
 | `text-align` | `left` | pair: `overflow-wrap-normal-left` |
 | `text-align` | `right` | pair: `inherit-text-align` |
 | `text-align` | `center` | pair: `inherit-text-align` |

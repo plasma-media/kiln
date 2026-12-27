@@ -372,6 +372,7 @@ test("KILN-41/R5.3: derived completeness check of STYLE_KEY_TO_CSS_PROPS and TEX
     "scroll-behavior": "smooth", "scroll-padding": "4px", "scroll-padding-top": "4px", "scroll-padding-right": "4px",
     "scroll-padding-bottom": "4px", "scroll-padding-left": "4px", "scroll-snap-align": "center", "scroll-snap-type": "x mandatory",
     "white-space": "nowrap", "text-overflow": "ellipsis", "-webkit-line-clamp": "2",
+    "stop-color": "#112233", "stop-opacity": "0.5",
   };
   const BASES: Record<string, string>[] = [
     {},

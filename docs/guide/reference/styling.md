@@ -20,16 +20,9 @@ export function Example() {
 }
 ```
 
-## Gradient stops
+## Gradients
 
-A `<stop>` of an `<svg>` [gradient](elements.md) takes `stop-color` and `stop-opacity` from a class, over its attributes:
-
-```css
-.from { stop-color: var(--brand-from); }
-.to { stop-color: currentColor; stop-opacity: 0.4; }
-```
-
-The class is a plain `.class` rule: no states, ancestor, `@media` or `@starting-style`, and no other property (`KCSS0027`); these two properties on anything but a `<stop>` are the same error. A change of theme recolours the gradient through `var()`, and `:focus-visible` of a button (with its `transition` of `color`) through `currentColor`.
+`<defs><linearGradient id="g"><stop offset stop-color stop-opacity class /></linearGradient></defs>` in an `<svg>`, `fill="url(#g)"` on its shapes, `<g>` or itself; SVG defaults and `gradientUnits`; ids are local to the `<svg>`. Anything else is `K127`. Theme colours need a class: `.from { stop-color: var(--brand); }` (also `stop-opacity`; plain `.class` rules only, `KCSS0027`).
 
 ## Motion
 
