@@ -52,6 +52,68 @@
         {"down": "MediaPlayPause", "seen": []},
         {"up": "MediaPlayPause", "seen": []}
       ]
+    },
+    {
+      "id": "combinations-are-not-delivered",
+      "steps": [
+        {"down": "ArrowRight", "mods": ["Control"], "seen": []},
+        {"up": "ArrowRight", "mods": ["Control"], "seen": []},
+        {"down": "3", "mods": ["Control"], "seen": []},
+        {"up": "3", "mods": ["Control"], "seen": []},
+        {"down": "3", "mods": ["Alt"], "seen": []},
+        {"up": "3", "mods": ["Alt"], "seen": []},
+        {"down": "3", "mods": ["Meta"], "seen": []},
+        {"up": "3", "mods": ["Meta"], "seen": []},
+        {"down": "Delete", "mods": ["Control"], "seen": []},
+        {"up": "Delete", "mods": ["Control"], "seen": []},
+        {"down": "Delete", "mods": ["Shift"], "seen": ["higher depth", "lower depth"]},
+        {"up": "Delete", "mods": ["Shift"], "seen": []},
+        {"down": "MediaPlayPause", "mods": ["Control"], "seen": ["MediaPlayPause"]},
+        {"up": "MediaPlayPause", "mods": ["Control"], "seen": []},
+        {"down": "3", "seen": ["pin 3"]},
+        {"up": "3", "seen": []}
+      ]
+    },
+    {
+      "id": "modifier-pressed-or-released-midway",
+      "steps": [
+        {"down": "3", "seen": ["pin 3"]},
+        {"down": "3", "mods": ["Control"], "repeat": 1, "seen": ["pin 33"]},
+        {"up": "3", "mods": ["Control"], "seen": []},
+        {"down": "3", "mods": ["Control"], "seen": []},
+        {"down": "3", "repeat": 1, "seen": []},
+        {"up": "3", "seen": []},
+        {"down": "3", "seen": ["pin 333"]},
+        {"up": "3", "seen": []}
+      ]
+    },
+    {
+      "id": "combinations-on-a-button",
+      "steps": [
+        {"down": "ArrowRight", "seen": ["reveal"]},
+        {"up": "ArrowRight", "seen": []},
+        {"focusTo": "timeline", "seen": [], "focus": "timeline"},
+        {"down": "ArrowRight", "mods": ["Control"], "seen": []},
+        {"up": "ArrowRight", "mods": ["Control"], "seen": []},
+        {"down": "Enter", "mods": ["Control"], "seen": []},
+        {"up": "Enter", "mods": ["Control"], "seen": ["timeline click"]},
+        {"down": "Enter", "mods": ["Alt"], "seen": []},
+        {"wait": 620, "seen": ["timeline menu"]},
+        {"up": "Enter", "mods": ["Alt"], "seen": []},
+        {"down": "ArrowRight", "seen": ["preview 10"]},
+        {"down": "ArrowRight", "mods": ["Control"], "repeat": 1, "seen": ["preview 20"]},
+        {"up": "ArrowRight", "mods": ["Control"], "seen": []},
+        {"wait": 300, "seen": ["seek 20"]},
+        {"down": "Enter", "mods": ["Control"], "seen": []},
+        {"up": "Enter", "seen": ["timeline click"]},
+        {"focusTo": "options", "seen": [], "focus": "options"},
+        {"down": "Enter"},
+        {"up": "Enter", "seen": [], "focus": "close"},
+        {"down": "MediaPlayPause", "mods": ["Control"], "seen": ["dialog media"]},
+        {"up": "MediaPlayPause", "mods": ["Control"], "seen": []},
+        {"down": "Escape"},
+        {"up": "Escape", "seen": []}
+      ]
     }
   ]
 }

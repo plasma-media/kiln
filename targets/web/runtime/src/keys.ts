@@ -13,14 +13,23 @@ export function createKilnKeyBindings(table: KeyTable, platform: string) {
   const hooks: Hook[] = [];
   const buttons = new Map<Element, Button>();
   const taken = new Map<string, Hook | null>();
+  // Presses which are down: true for one which began as a combination with Ctrl, Alt or Meta.
+  const presses = new Map<string, boolean>();
   const legacy = new Map(Object.entries(table).filter(([, row]) => row[1]).map(([name, row]) => [row[1], name]));
   const registrations = new Map<string, number>();
   let listeners: AbortController | undefined;
 
   function disconnect() {
-    if (hooks.length || buttons.size || taken.size) return;
+    if (hooks.length || buttons.size || taken.size || [...presses.values()].includes(true)) return;
     listeners?.abort();
     listeners = undefined;
+    presses.clear();
+  }
+
+  /** A combination belongs to the browser or the system. Media keys, and characters typed by AltGr, do not. */
+  function isShortcut(native: KeyboardEvent, key: string) {
+    if (!(native.ctrlKey || native.altKey || native.metaKey) || table[key]?.[2] === "media") return false;
+    return !(key.length === 1 && !native.metaKey && native.getModifierState("AltGraph"));
   }
 
   function dispatch(native: KeyboardEvent) {
@@ -35,6 +44,14 @@ export function createKilnKeyBindings(table: KeyTable, platform: string) {
     const repeat = down && native.repeat;
     const owner = repeat || !down ? taken.get(physical) : undefined;
     if (!repeat) taken.delete(physical);
+    // Decided when the key goes down: a modifier pressed or released later changes nothing.
+    const shortcut = (repeat || !down ? presses.get(physical) : undefined) ?? isShortcut(native, key);
+    if (down) presses.set(physical, shortcut);
+    else presses.delete(physical);
+    if (shortcut) {
+      disconnect();
+      return;
+    }
     const stop = () => {
       native.preventDefault();
       native.stopImmediatePropagation();
@@ -56,8 +73,7 @@ export function createKilnKeyBindings(table: KeyTable, platform: string) {
     }
     const active = document.activeElement;
     const editing = active?.matches("input,textarea,[contenteditable]:not([contenteditable=false])");
-    const editorKey = editing && (table[key][2] === "editor" ||
-      (native.altKey || native.ctrlKey || native.metaKey) && table[key][2] !== "media");
+    const editorKey = editing && table[key][2] === "editor";
     if (down && !editorKey) {
       for (const hook of [...hooks].reverse().sort((a, b) => b.depth - a.depth)) {
         if (!hook.live() || hook.dialog() !== dialog) continue;
@@ -91,7 +107,7 @@ export function createKilnKeyBindings(table: KeyTable, platform: string) {
     const capture = { capture: true, signal: listeners.signal };
     document.addEventListener("keydown", dispatch, capture);
     document.addEventListener("keyup", dispatch, capture);
-    window.addEventListener("blur", () => { taken.clear(); disconnect(); }, { signal: listeners.signal });
+    window.addEventListener("blur", () => { taken.clear(); presses.clear(); disconnect(); }, { signal: listeners.signal });
   }
 
   function registerRemoteKeys(names: readonly string[]) {
