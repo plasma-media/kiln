@@ -43,24 +43,29 @@ let browser;
 try {
   await vite.listen();
   browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
   const errors = [];
-  page.on("pageerror", error => errors.push(error.message));
-  page.on("console", message => {
-    // `VirtualList` itself writes its window from an effect and Solid says so; it did before the remote.
-    if (["error", "warning"].includes(message.type()) && !message.text().startsWith("[EFFECT_RELAY_TEAR]")) errors.push(message.text());
-  });
+  let page;
+  // A tab for each screen: one tab keeps the buffers of every module it has loaded, gigabytes of shared memory.
+  const newTab = async () => {
+    await page?.close();
+    page = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    page.on("pageerror", error => errors.push(error.message));
+    page.on("console", message => {
+      // `VirtualList` itself writes its window from an effect and Solid says so; it did before the remote.
+      if (["error", "warning"].includes(message.type()) && !message.text().startsWith("[EFFECT_RELAY_TEAR]")) errors.push(message.text());
+    });
+  };
   const open = async hash => {
+    await newTab();
     await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}/#${hash}`);
-    await page.reload();
     await page.waitForLoadState("networkidle");
     await settle();
   };
 
   const found = {};
   for (const name of SCREENS) {
+    await newTab();
     await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}/#${name}`);
-    await page.reload();
     await page.waitForLoadState("networkidle");
     await page.waitForTimeout(300);
     // Every text which is at least partly on screen, with the top left corner of its element.

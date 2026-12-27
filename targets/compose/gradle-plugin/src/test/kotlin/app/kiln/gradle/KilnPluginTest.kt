@@ -65,6 +65,20 @@ class KilnPluginTest {
         } finally { temp.deleteRecursively() }
     }
 
+    // A warning of the compiler is printed and the build succeeds.
+    @Test fun compilerWarningsReachTheBuildLog() {
+        val temp = Files.createTempDirectory("kiln-warning-").toFile()
+        try {
+            val dir = project(temp, "first", File(temp, "cache"))
+            File(dir, "basic/src/screens/Home.tsx").writeText(
+                "import { FocusGroup } from \"@plasma-media/kiln\";\n" +
+                "export function Home() { return <div><FocusGroup id=\"g\" targets={[\"a\"]} /><button id=\"a\" /><button id=\"lost\" /></div>; }\n")
+            val result = run(dir)
+            assertEquals(TaskOutcome.SUCCESS, result.task(":compileKilnDebug")!!.outcome)
+            assertTrue(Regex("screens/Home\\.tsx:2:\\d+: warning KFOC0005: ").containsMatchIn(result.output), result.output)
+        } finally { temp.deleteRecursively() }
+    }
+
     // A file outside the project folder is an input of the up-to-date check and of the cache key.
     @Test fun externalSourcesAreInputs() {
         val temp = Files.createTempDirectory("kiln-external-").toFile()
