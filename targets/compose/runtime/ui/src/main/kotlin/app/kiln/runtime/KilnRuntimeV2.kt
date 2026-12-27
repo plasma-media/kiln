@@ -1,5 +1,8 @@
 package app.kiln.runtime
 
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.positionInRoot
 import android.graphics.ColorMatrix
@@ -475,6 +478,14 @@ fun kilnMergeTextStyle(
     }
 }
 
+/**
+ * The caret after a field takes `value` instead of what was typed: it stays when the text before it
+ * is unchanged, otherwise as many characters stay after it. `Input` on the web does the same.
+ */
+private fun kilnRestoredCaret(typed: String, value: String, caret: Int): Int =
+    if (value.startsWith(typed.substring(0, caret))) caret
+    else (value.length - (typed.length - caret)).coerceAtLeast(0)
+
 @Composable
 fun KilnInput(
     value: String?,
@@ -525,21 +536,23 @@ fun KilnInput(
         object {
             var lastExternal: String = externalText
             var lastSyncedText: String = externalText
-            val pendingEchoes = ArrayDeque<String>()
+            /** `onInput` has run and the screen has not been composed with its writes yet. */
+            var unsettled = false
+            var settling: Job? = null
         }
     }
+    val latestValue by rememberUpdatedState(value)
     val latestOnInput by rememberUpdatedState(onInput)
     val latestOnSubmit by rememberUpdatedState(onSubmit)
+    val scope = rememberCoroutineScope()
 
     SideEffect {
         if (externalText != sync.lastExternal) {
-            val echoIndex = sync.pendingEchoes.indexOf(externalText)
-            if (echoIndex >= 0) {
-                repeat(echoIndex + 1) { sync.pendingEchoes.removeFirst() }
-                sync.lastExternal = externalText
-            } else {
-                sync.pendingEchoes.clear()
-                sync.lastExternal = externalText
+            sync.lastExternal = externalText
+            // A `value` composed before the last keystroke is stale: `settle` reads the one which answers it.
+            val answering = value != null && onInput != null &&
+                (sync.unsettled || textFieldState.text.toString() != sync.lastSyncedText)
+            if (!answering) {
                 sync.lastSyncedText = externalText
                 if (textFieldState.text.toString() != externalText) {
                     textFieldState.setTextAndPlaceCursorAtEnd(externalText)
@@ -548,26 +561,52 @@ fun KilnInput(
         }
     }
 
+    // A controlled field shows `value`, also in the middle of a composed word, which ends then. An
+    // accepted text is not touched, so the keyboard keeps its word.
+    fun showValue() {
+        val shown = latestValue ?: return
+        if (latestOnInput == null) return
+        val typed = textFieldState.text.toString()
+        if (typed != sync.lastSyncedText || typed == shown) return
+        val caret = kilnRestoredCaret(typed, shown, textFieldState.selection.end)
+        sync.lastSyncedText = shown
+        textFieldState.edit {
+            replace(0, length, shown)
+            selection = TextRange(caret)
+        }
+    }
+
+    // Two frames: the first recomposes and lays out (lazy items compose there) with the writes of
+    // the handler, so at the second `value` is its answer.
+    suspend fun settle() {
+        withFrameNanos {}
+        withFrameNanos {}
+        sync.unsettled = false
+    }
+
+    fun handle(text: String) {
+        sync.lastSyncedText = text
+        sync.unsettled = latestValue != null && latestOnInput != null
+        latestOnInput?.invoke(text)
+        // The setters queue their writes: apply them now, so the next frame composes the answer.
+        if (sync.unsettled) kilnUi_flush()
+    }
+
     LaunchedEffect(textFieldState) {
+        // A field which comes back (a lazy item) restores its old text: `value` is newer.
+        val shown = latestValue
+        if (shown != null && latestOnInput != null && textFieldState.text.toString() != shown) {
+            sync.lastSyncedText = shown
+            textFieldState.setTextAndPlaceCursorAtEnd(shown)
+        }
         snapshotFlow { textFieldState.text.toString() }.collect { current ->
             if (current != sync.lastSyncedText) {
-                sync.lastSyncedText = current
-                if (current == sync.lastExternal) {
-                    // User returned to the last acknowledged external value -> discard stale rejected echoes.
-                    sync.pendingEchoes.clear()
-                } else {
-                    // Drop rejected/divergent pending echoes that are neither prefixes of nor prefixed by `current`.
-                    val iter = sync.pendingEchoes.iterator()
-                    while (iter.hasNext()) {
-                        val pending = iter.next()
-                        if (!current.startsWith(pending) && !pending.startsWith(current)) {
-                            iter.remove()
-                        }
-                    }
-                    if (sync.pendingEchoes.size >= 64) sync.pendingEchoes.removeFirst()
-                    sync.pendingEchoes.addLast(current)
+                handle(current)
+                sync.settling?.cancel()
+                sync.settling = launch {
+                    settle()
+                    showValue()
                 }
-                latestOnInput?.invoke(current)
             }
         }
     }
@@ -582,7 +621,21 @@ fun KilnInput(
         enabled = interactive,
         lineLimits = TextFieldLineLimits.SingleLine,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-        onKeyboardAction = { latestOnSubmit?.invoke(textFieldState.text.toString()) },
+        onKeyboardAction = {
+            val typed = textFieldState.text.toString()
+            val controlled = latestValue != null && latestOnInput != null
+            if (controlled && (sync.unsettled || typed != sync.lastSyncedText)) {
+                // `onSubmit` gets what the field shows once `value` has answered.
+                scope.launch {
+                    if (textFieldState.text.toString() != sync.lastSyncedText) handle(textFieldState.text.toString())
+                    settle()
+                    showValue()
+                    latestOnSubmit?.invoke(textFieldState.text.toString())
+                }
+            } else {
+                latestOnSubmit?.invoke(typed)
+            }
+        },
         decorator = { innerTextField ->
             Box {
                 if (textFieldState.text.isEmpty() && placeholder != null) {

@@ -92,7 +92,8 @@ export function Example(props: { poster: string }) {
 - Spaces between expressions (`{a} {b}`) are part of the text, by the JSX rules.
 - `p` and `h1`…`h6` have no browser margins or font size; CSS sets them.
 - `button` is a flex container: children in a row, stretched, packed at the start. Center with `justify-content` and `align-items`. A long label wraps; keep one line with `white-space: nowrap`.
-- `input` is controlled: it shows `value`; `onInput` gets the new string. It has no default border on either target; declare `border` in CSS if needed. Style placeholder text with `.field::placeholder { color; opacity; }`.
+- `input` is controlled: it shows `value`; `onInput` gets the new string. With both, the field shows `value` again right after the handler: slice to limit, skip the setter to reject, `toUpperCase` to rewrite. Set the signal in the handler; delay the request, never the text, or typed characters are lost. A rejected text ends the keyboard's composed word, so filtering fields break Japanese, Chinese and Korean input.
+- An `input` has no default border on either target; declare `border` in CSS if needed. Style placeholder text with `.field::placeholder { color; opacity; }`.
 - `svg` draws a static vector icon (`g`, `path`, `circle`, `ellipse`, `rect`, `line`, `polyline`, `polygon`). It requires `viewBox`, CSS `width`/`height`, and either `aria-hidden="true"` or `role="img"` with `aria-label`. All attributes inside `<svg>` are static literals; switch between two icons with `<Show>`. Use `fill="currentColor"` / `stroke="currentColor"` to inherit CSS `color`.
 - `fill="url(#g)"` takes a linear gradient of the same `<svg>`: [gradients](styling.md#gradients).
 - `style` accepts only an object literal with `width` and/or `height` as `` `${number}%` ``, `` `${number}px` ``, or a string literal. Negative, `NaN`, or infinite values are ignored so the CSS class applies. Do not combine with `transition: width` or `transition: height`.

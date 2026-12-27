@@ -44,6 +44,11 @@ export interface ButtonAttributes extends Common, Focusable {
   onKeyUp?: (event: KilnKeyEvent) => void;
 }
 export interface InputAttributes extends Omit<Common, "children">, Focusable {
+  /**
+   * What the field shows. With `onInput` it is shown again after the handler has run, so set it in the
+   * handler itself: a text stored later (`setTimeout`, after `await`) is taken back. A rejected or
+   * rewritten text ends the word the keyboard is composing.
+   */
   value: string;
   placeholder?: string | null;
   disabled?: boolean | null;

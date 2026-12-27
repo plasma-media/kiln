@@ -1,5 +1,11 @@
 package app.kiln.runtime
 
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.platform.LocalView
+import android.view.inputmethod.EditorInfo
+import android.view.View
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.activity.ComponentActivity
@@ -40,38 +46,105 @@ class KilnInputTest {
         return node.config[SemanticsProperties.EditableText].text
     }
 
-    @Test fun fastTypingWithDelayedEchoDoesNotDropCharacters() {
+    /** The screen composes "a" after "b" has been typed: the old `value` must not take it back. */
+    @Test fun fastTypingBeforeRecompositionDropsNothing() {
         val external = mutableStateOf("")
         val received = mutableListOf<String>()
         compose.setContent {
-            KilnInput(
-                id = "search",
-                value = external.value,
-                onInput = { received.add(it) },
-            )
+            KilnInput(id = "search", value = external.value, onInput = { received.add(it); external.value = it })
         }
         compose.waitForIdle()
-
-        compose.onNode(hasSetTextAction()).performTextInput("a")
+        compose.mainClock.autoAdvance = false
+        var typed = ""
+        for (char in "abcdefgh") {
+            compose.onNode(hasSetTextAction()).performTextInput(char.toString())
+            typed += char
+            compose.mainClock.advanceTimeByFrame()
+            assertEquals(typed, currentInputText())
+        }
+        compose.mainClock.autoAdvance = true
         compose.waitForIdle()
-        assertEquals(listOf("a"), received)
-        assertEquals("a", currentInputText())
+        assertEquals(typed, currentInputText())
+        assertEquals(typed, external.value)
+        assertEquals(typed.length, received.size)
+    }
 
-        compose.onNode(hasSetTextAction()).performTextInput("b")
+    /** The item of a lazy list gets `value` from its list, which composes it after the screen. */
+    @Test fun aFieldOfALazyItemKeepsWhatTheScreenAccepts() {
+        val external = mutableStateOf("")
+        compose.setContent {
+            val value = external.value
+            LazyColumn { item { KilnInput(id = "f", value = value, onInput = { external.value = it.take(3) }) } }
+        }
         compose.waitForIdle()
-        assertEquals(listOf("a", "ab"), received)
+        compose.onNode(hasSetTextAction()).performTextInput("ab")
+        compose.waitForIdle()
         assertEquals("ab", currentInputText())
-
-        // Delayed echo "a" arrives: must NOT overwrite "ab" back to "a".
-        compose.runOnIdle { external.value = "a" }
+        compose.onNode(hasSetTextAction()).performTextInput("cd")
         compose.waitForIdle()
-        assertEquals("ab", currentInputText())
+        assertEquals("abc", currentInputText())
+    }
 
-        // Subsequent echo "ab" arrives: field stays "ab" with no extra onInput.
-        compose.runOnIdle { external.value = "ab" }
+    /** A keyboard underlines the word it composes: a rejected letter ends it, an accepted one does not. */
+    @Test fun aComposedWordIsCutOnlyWhenRejected() {
+        val external = mutableStateOf("")
+        val submitted = mutableListOf<String>()
+        lateinit var view: View
+        compose.setContent {
+            view = LocalView.current
+            KilnInput(id = "f", value = external.value, onInput = { external.value = it.take(3) }, onSubmit = { submitted.add(it) })
+        }
+        compose.onNode(hasSetTextAction()).performClick()
         compose.waitForIdle()
-        assertEquals("ab", currentInputText())
-        assertEquals(listOf("a", "ab"), received)
+        val keyboard = compose.runOnUiThread { view.onCreateInputConnection(EditorInfo())!! }
+        fun composeWord(word: String) {
+            compose.runOnUiThread { keyboard.setComposingText(word, 1) }
+            compose.waitForIdle()
+        }
+        composeWord("ab")
+        // Accepted: the word is still composed, so the next text of the keyboard replaces it.
+        composeWord("abc")
+        assertEquals("abc", currentInputText())
+        composeWord("abcd")
+        assertEquals("abc", currentInputText())
+        // The word has ended: what the keyboard composes now is new, and is rejected alone.
+        composeWord("e")
+        assertEquals("abc", currentInputText())
+
+        compose.runOnUiThread { external.value = "" }
+        compose.waitForIdle()
+        composeWord("uv")
+        compose.onNode(hasSetTextAction()).performImeAction()
+        compose.waitForIdle()
+        assertEquals(listOf("uv"), submitted)
+
+        // A change from outside does not wait for the word.
+        composeWord("z")
+        compose.runOnUiThread { external.value = "other" }
+        compose.waitForIdle()
+        assertEquals("other", currentInputText())
+    }
+
+    /** A lazy item comes back with the text it saved: the newer `value` wins, without `onInput`. */
+    @Test fun aRestoredFieldShowsTheValueOfNow() {
+        val external = mutableStateOf("")
+        var shown by mutableStateOf(true)
+        val received = mutableListOf<String>()
+        compose.setContent {
+            val holder = rememberSaveableStateHolder()
+            if (shown) holder.SaveableStateProvider("field") {
+                KilnInput(id = "f", value = external.value, onInput = { received.add(it); external.value = it })
+            }
+        }
+        compose.onNode(hasSetTextAction()).performTextInput("old")
+        compose.waitForIdle()
+        compose.runOnUiThread { shown = false }
+        compose.waitForIdle()
+        compose.runOnUiThread { external.value = "new"; received.clear() }
+        compose.runOnUiThread { shown = true }
+        compose.waitForIdle()
+        assertEquals("new", currentInputText())
+        assertEquals(emptyList<String>(), received)
     }
 
     @Test fun programmaticClearAfterTypingReplacesTextWithoutOnInput() {
@@ -122,24 +195,20 @@ class KilnInputTest {
         assertEquals(listOf("ab"), received)
     }
 
-    @Test fun onSubmitReceivesLatestTextEvenBeforeEcho() {
-        val external = mutableStateOf("")
+    @Test fun onSubmitReceivesWhatTheFieldShows() {
         val submitted = mutableListOf<String>()
         compose.setContent {
-            KilnInput(
-                id = "search",
-                value = external.value,
-                onInput = { /* delayed echo */ },
-                onSubmit = { submitted.add(it) },
-            )
+            KilnInput(id = "search", value = "", onInput = {}, onSubmit = { submitted.add(it) })
         }
         compose.waitForIdle()
-
+        compose.mainClock.autoAdvance = false
         compose.onNode(hasSetTextAction()).performTextInput("plasma")
-        compose.waitForIdle()
+        // Before the field has taken `value` back.
         compose.onNode(hasSetTextAction()).performImeAction()
+        compose.mainClock.autoAdvance = true
         compose.waitForIdle()
-        assertEquals(listOf("plasma"), submitted)
+        assertEquals(listOf(""), submitted)
+        assertEquals("", currentInputText())
     }
 
     @Test fun programmaticValueChangeDoesNotInvokeOnInput() {
@@ -165,64 +234,32 @@ class KilnInputTest {
         assertEquals(emptyList<String>(), received)
     }
 
-    @Test fun unchangedExternalValueAfterOnInputKeepsTypedTextLikeDom() {
-        val external = mutableStateOf("fixed")
+    @Test fun unchangedValueAfterOnInputTakesTheTypedTextBack() {
         val received = mutableListOf<String>()
         compose.setContent {
-            KilnInput(
-                id = "readonly-ish",
-                value = external.value,
-                onInput = { received.add(it) },
-            )
+            KilnInput(id = "readonly-ish", value = "fixed", onInput = { received.add(it) })
         }
         compose.waitForIdle()
-
         compose.onNode(hasSetTextAction()).performTextInput("x")
         compose.waitForIdle()
         assertEquals(listOf("fixedx"), received)
-        assertEquals("fixedx", currentInputText())
+        assertEquals("fixed", currentInputText())
     }
 
-    @Test fun rejectedValueStillAppliesOnLaterProgrammaticChange() {
+    @Test fun aRejectedTextAppliesWhenTheScreenSetsItLater() {
         val external = mutableStateOf("")
         val received = mutableListOf<String>()
         compose.setContent {
-            KilnInput(
-                id = "search",
-                value = external.value,
-                onInput = { received.add(it) },
-            )
+            KilnInput(id = "search", value = external.value, onInput = { received.add(it) })
         }
         compose.waitForIdle()
-
-        // Subcase A: user types "bad" (app rejects, external stays ""), then clears back to ""
         compose.onNode(hasSetTextAction()).performTextInput("bad")
         compose.waitForIdle()
-        assertEquals("bad", currentInputText())
-        compose.onNode(hasSetTextAction()).performTextClearance()
-        compose.waitForIdle()
         assertEquals("", currentInputText())
-
-        // Later programmatic change to "bad" must be applied (not swallowed as stale echo)
         received.clear()
         compose.runOnIdle { external.value = "bad" }
         compose.waitForIdle()
         assertEquals("bad", currentInputText())
-        assertEquals(emptyList<String>(), received)
-
-        // Subcase B: user replaces with "other" (app rejects, external stays "bad"), then replaces with "zzz"
-        compose.onNode(hasSetTextAction()).performTextReplacement("other")
-        compose.waitForIdle()
-        assertEquals("other", currentInputText())
-        compose.onNode(hasSetTextAction()).performTextReplacement("zzz")
-        compose.waitForIdle()
-        assertEquals("zzz", currentInputText())
-
-        // Later programmatic change to "other" must be applied!
-        received.clear()
-        compose.runOnIdle { external.value = "other" }
-        compose.waitForIdle()
-        assertEquals("other", currentInputText())
         assertEquals(emptyList<String>(), received)
     }
 
