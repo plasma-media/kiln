@@ -2592,7 +2592,6 @@ export function emitComposeUi(
       if (node.kind === "callback") return slotContext(owner, node.body, seen);
       if (node.kind !== "tag") return null;
       if (node.category === "primitive" && holdsSlot(node.children)) {
-        if (node.name === "Scroll") return null;
         const own = moduleStyles(owner, css);
         const v = rulesOf(own, node).variants(whereOf(own, node));
         const found = v.collect(s => !s.isHidden ? {
@@ -3817,8 +3816,13 @@ export function emitComposeUi(
         if (!decided.has(key)) {
           const visible = shown ??= variants.stylesFor(LAYOUT_CSS_PROPS).filter(v => !v.isHidden);
           // The content of a slot knows its parent only as `KilnFlex`, which reads the items' own data.
-          decided.set(key, holdsSlot(node.children) && node.name !== "Scroll"
+          // Along a scroll `weight` divides what is left of the viewport, which is nothing once the content is
+          // longer; CSS keeps the content of a growing item.
+          const growsInScroll = node.name === "Scroll" &&
+            flowSummaries.some(child => child.variants.some(v => v.grow > 0));
+          decided.set(key, holdsSlot(node.children)
             ? { kind: "flex", reason: "slot", singleFlexMaxIndex: null }
+            : growsInScroll ? { kind: "flex", reason: "scroll+grow", singleFlexMaxIndex: null }
             : pickStockContainer(visible, ctx, flowSummaries, root, definiteCross));
         }
       });
@@ -4021,10 +4025,16 @@ export function emitComposeUi(
             if (!found) parsed.set(value, found = JSON.parse(value) as ParentLayoutContext);
             return found;
           };
-          return {
-            ...lookup(variants.worlds[0]),
-            dyn: { axes, at: lookup },
-          };
+          // A slot, a call and a list read the block without asking `dyn`: what differs between the
+          // variants is chosen when the screen runs, not taken from the first of them.
+          const merged: Ctx = { ...lookup(variants.worlds[0]), dyn: { axes, at: lookup } };
+          const over = new StyleVariants(axes, () => resolveDeclarations({}, "Box"), "containing block");
+          for (const side of ["basisWExpr", "basisHExpr"] as const) {
+            if (new Set(over.worlds.map(world => lookup(world)[side])).size > 1) {
+              merged[side] = `(${over.expr((_, world) => lookup(world)[side] ?? "null")})`;
+            }
+          }
+          return merged;
         };
 
         /** Declares a movable child and returns how to place it in the flow and in the absolute layer. */

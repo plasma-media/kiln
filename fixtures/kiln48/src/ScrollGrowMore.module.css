@@ -1,0 +1,19 @@
+.screen { display: flex; flex-direction: column; gap: 10px; width: 100%; height: 100%; background-color: #000; }
+.button { flex: none; width: 48px; height: 30px; margin: 0; padding: 0; border: none; background-color: #f00; }
+.across { display: flex; flex-direction: row; flex: none; width: 300px; height: 60px; overflow-x: auto; background-color: #333; }
+.side { flex: none; width: 40px; background-color: #f0f; }
+.row { display: flex; flex-direction: row; gap: 10px; flex: none; align-items: flex-start; }
+.box { display: flex; flex-direction: column; flex: none; width: 150px; overflow-y: auto; background-color: #333; }
+.cap { max-height: 200px; }
+.floor { min-height: 200px; max-height: 260px; }
+.fixed { height: 200px; }
+.zero { display: flex; flex-direction: column; flex: 1; background-color: #0ff; }
+.grown { display: flex; flex-direction: column; flex: 1 0 auto; justify-content: center; align-items: center; background-color: #00f; }
+.outer { display: flex; flex-direction: column; width: 150px; height: 240px; }
+.head { flex: none; height: 30px; background-color: #f0f; }
+.fill { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.inner { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto; background-color: #333; }
+.text { flex: none; width: 60px; height: 40px; background-color: #fff; }
+.long { height: 300px; }
+.wide { width: 500px; }
+.item { flex: none; width: 100px; height: 40px; margin: 0; padding: 0; border: none; background-color: #0f0; }

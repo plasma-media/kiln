@@ -418,7 +418,7 @@ fun Modifier.kilnScroll(horizontal: Boolean): Modifier {
     val state = rememberScrollState()
     val scroller = LocalKilnScroller.current ?: return this
     scroller.state = state
-    val placed = this.onPlaced { scroller.viewport = it }
+    val placed = this.onPlaced { scroller.viewport = it }.then(KilnUnboundedScroll(horizontal))
     return (if (horizontal) placed.horizontalScroll(state) else placed.verticalScroll(state))
         .kilnInstantReveal(scroller)
 }
