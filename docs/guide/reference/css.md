@@ -90,6 +90,8 @@ Kiln accepts this list; anything else is `KCSS0001`, another value `KCSS0002`. A
 - `box-shadow`: `none | <shadow>#`
 - `clip-path`: `none | polygon(<polygon-coordinate> <polygon-coordinate>, <polygon-coordinate> <polygon-coordinate>, <polygon-coordinate> <polygon-coordinate> [, <polygon-coordinate> <polygon-coordinate>]*)` (expensive on TV)
 - `outline`: `0 | none`
+- `stop-color`: `<color>`
+- `stop-opacity`: `<fraction>`
 
 ### Text
 
