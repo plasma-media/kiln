@@ -1472,10 +1472,10 @@ async function task(log: string[], label: string, ms: number): Promise<string> {
 }
 export async function run(): Promise<string> {
   const log: string[] = [];
-  const slow = task(log, "slow", 60);
+  const slow = task(log, "slow", 800);
   const fast = task(log, "fast", 5);
   log.push(await Promise.race([slow, fast]));
-  await delay(100);
+  await delay(1000);
   return log.join("|");
 }
 `,
