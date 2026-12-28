@@ -187,7 +187,8 @@ function memoReads(component: UiComponent): Map<UiNode, string[]> {
           if (value.kind === "node") part(value.node);
           else if (!/^on[A-Z]/.test(name)) found(value, own);
         }
-        const inline = node.category === "primitive" && node.name !== "Overlay";
+        // `Switch` evaluates the `when` of every `Match` itself.
+        const inline = node.category === "primitive" && node.name !== "Overlay" || node.name === "Switch";
         node.children.forEach(child => child.kind === "callback" ? parts.push(child) : inline ? visit(child) : part(child));
       }
     };
