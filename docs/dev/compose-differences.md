@@ -411,3 +411,11 @@ Compose не умеет перехватить исключение композ
 | `VirtualList` в колонке, которую растит `@media` или класс (`flex-grow`) | После роста: 400 | До роста: 100 | `Lists queried`, `classed` |
 | `VirtualList { width: 150% }` | Выходит за край: 300 | Обрезан до родителя: 200 | `Lists wider` |
 | `VirtualList { width: 100%; margin-left: 20px }` | 200 | 180 | `Lists pushed` |
+
+## `calc()` и значения рядом (KILN-78, 2026-12-28)
+
+| Случай | Веб | Kiln в Compose | Замер |
+| --- | --- | --- | --- |
+| `width: calc(10px / 0)`, `calc(10px / (1 - 1))` | Chromium принимает: бесконечность (33554428 px) | Обе цели: `KCSS0002` | Chromium, ширина блока |
+| `transform: scale(0)`, `scaleX(0)`, `scaleY(0)` | Элемент не виден | Масштаб 1 (`parseTransform`: `|| 1`) | По коду генератора, на экране не мерялось; не исправлялось |
+| `background-position: top` или `bottom` одним словом | По горизонтали `center` | По горизонтали левый край | По коду генератора (`parsePosition`), на экране не мерялось; не исправлялось |
