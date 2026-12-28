@@ -175,6 +175,22 @@ try {
     }
   };
 
+  // KILN-68: the open difference of the order of effects; Compose has its own expectation of the same steps.
+  cases.effectOrder = async () => {
+    const contract = JSON.parse(readFileSync(new URL("../spec/effects/order-scenarios.json", import.meta.url), "utf8"));
+    assert.equal(contract.version, 1);
+    await show(contract.screen, {});
+    let start = 0;
+    for (const [i, step] of contract.steps.entries()) {
+      if (step.click) await page.locator("#" + step.click).evaluate(element => element.click());
+      await frames();
+      const trace = await seen();
+      assert.deepEqual(trace.slice(start), step.web.seen, `order step ${i + 1}`);
+      start = trace.length;
+      for (const [name, value] of Object.entries(step.web.text)) assert.equal(await page.locator("#" + name).inputValue(), value, `order step ${i + 1}: ${name}`);
+    }
+  };
+
   cases.keys = async () => {
     const contract = JSON.parse(readFileSync(new URL("../spec/focus/key-scenarios.json", import.meta.url), "utf8"));
     assert.equal(contract.version, 1);

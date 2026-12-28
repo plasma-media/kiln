@@ -481,6 +481,29 @@ class CompiledBehaviourTest {
         }
     }
 
+    /** KILN-68: the open difference of the order of effects; Chromium has its own expectation. */
+    @Test fun effectOrderDiffersFromTheWebAsRecorded() {
+        val contract = JSONObject(File(System.getProperty("kiln.layout.fixtures"), "../spec/effects/order-scenarios.json").readText())
+        assertEquals(1, contract.getInt("version"))
+        show(contract.getString("screen"))
+        val steps = contract.getJSONArray("steps")
+        var start = 0
+        for (i in 0 until steps.length()) {
+            val step = steps.getJSONObject(i)
+            val label = "order step ${i + 1}"
+            if (step.has("click")) compose.onNodeWithTag(step.getString("click"), useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
+            pass(300)
+            val expected = step.getJSONObject("compose")
+            val lines = expected.getJSONArray("seen")
+            assertEquals(label, List(lines.length(), lines::getString), state.seen.drop(start))
+            start = state.seen.size
+            val text = expected.getJSONObject("text")
+            for (name in text.keys()) {
+                assertEquals("$label: $name", text.getString(name), node(name).config[SemanticsProperties.EditableText].text)
+            }
+        }
+    }
+
     @Test fun keysFollowTheSharedContract() {
         val contract = JSONObject(File(System.getProperty("kiln.layout.fixtures"), "../spec/focus/key-scenarios.json").readText())
         assertEquals(1, contract.getInt("version"))

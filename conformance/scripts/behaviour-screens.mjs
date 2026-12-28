@@ -320,6 +320,30 @@ export function Watch(props: { label: string | null; shown: boolean; rows: strin
   </div>;
 }
 `,
+  // KILN-68: where the order of effects shows. The steps are spec/effects/order-scenarios.json.
+  Order: `import { createEffect, createSignal } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+export function Order(props: { onLoaded: (value: string) => void }) {
+  const [source, setSource] = createSignal("a");
+  const [written, setWritten] = createSignal("-");
+  const [bySignal, setBySignal] = createSignal("");
+  const [byPlain, setByPlain] = createSignal("");
+  let plain = "-";
+  createEffect(() => source(), v => {
+    plain = v;
+    setWritten(v);
+    props.onLoaded("first apply " + v);
+    return () => props.onLoaded("first off " + v);
+  });
+  createEffect(() => source() + "/" + written(), v => { setBySignal(v); props.onLoaded("signal apply " + v); });
+  createEffect(() => source() + "/" + plain, v => { setByPlain(v); props.onLoaded("plain apply " + v); });
+  return <div id="root" class={s.form}>
+    <button id="b" class={s.entry} onClick={() => setSource("b")} />
+    <input id="signal" class={s.entry} value={bySignal()} />
+    <input id="plain" class={s.entry} value={byPlain()} />
+  </div>;
+}
+`,
 };
 
 /** The props of every screen as Compose passes them from the state of the test. */
@@ -341,6 +365,7 @@ export const composeArguments = {
   Nest: "rows = state.three",
   Clip: "rows = state.six",
   Fields: "label = state.label, rows = mutableListOf(\"row\"), onLoaded = { state.seen.add(it) }",
+  Order: "onLoaded = { state.seen.add(it) }",
   Watch: "label = state.label, shown = state.shown, rows = mutableListOf(\"r\"), onLoaded = { state.seen.add(it) }",
 };
 
