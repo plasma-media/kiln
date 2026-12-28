@@ -62,6 +62,8 @@ class KilnMemoErrorTest {
         // A handler, and a thread of its own, read the memo as the logic of the web does.
         compose.runOnUiThread { assertSame(failure, failed { memo() }) }
         compose.runOnUiThread { assertSame(failure, failed { chain() }) }
+        // `untrack` in a handler is not the markup.
+        compose.runOnUiThread { assertSame(failure, failed { kilnUi_untrack { memo() } }) }
         var background: Throwable? = null
         thread { background = failed { memo() } }.join()
         assertSame(failure, background)

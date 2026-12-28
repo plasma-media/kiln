@@ -1246,6 +1246,68 @@ export function MemoParts(props: { onLoaded: (value: string) => void }) {
   </div>;
 }
 `,
+  MemoMaybe: `import { createMemo, createSignal, Match, Switch } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+function MemoQuiet(props: { label: string; get: () => string }) {
+  return <input id="quiet" class={s.entry} value="quiet" />;
+}
+export function MemoMaybe(props: { onLoaded: (value: string) => void }) {
+  const log = (value: string) => props.onLoaded(value);
+  const [n, setN] = createSignal(0);
+  const title = createMemo(() => {
+    log("memo title");
+    if (n() === 0) throw new Error("no item");
+    return "t" + String(n());
+  });
+  const wide = createMemo(() => {
+    log("memo wide");
+    if (n() === 0) throw new Error("no item");
+    return n() > 2;
+  });
+  const kept = createMemo(() => {
+    log("memo kept");
+    if (n() === 0) throw new Error("no item");
+    return "k" + String(n());
+  });
+  const text = () => n() === 0 ? String(n()) : title();
+  const early = () => {
+    if (n() === 0) return "early";
+    return title();
+  };
+  return <div class={[s.form, { [s.tinted]: n() > 0 && wide() }]}>
+    <button id="up" class={s.entry} onClick={() => setN(1)} />
+    <button id="down" class={s.entry} onClick={() => setN(0)} />
+    <input id="ternary" class={s.entry} value={n() > 0 ? title() : String(n())} />
+    <input id="helper" class={s.entry} value={text()} />
+    <input id="and" class={s.entry} value={n() > 0 && title() !== "" ? "yes" : "no"} />
+    <input id="or" class={s.entry} value={n() === 0 || title() === "" ? "none" : "some"} />
+    <input id="nullish" class={s.entry} value={(n() === 0 ? "none" : null) ?? title()} />
+    <input id="early" class={s.entry} value={early()} />
+    <Switch>
+      <Match when={n() === 0}><input id="first" class={s.entry} value="zero" /></Match>
+      <Match when={kept() === "k1"}><input id="second" class={s.entry} value={kept()} /></Match>
+    </Switch>
+    <MemoQuiet label={title()} get={title} />
+  </div>;
+}
+`,
+  MemoMaybeBad: `import { createMemo, createSignal, Errored } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+function MemoMaybeBadBody(props: { n: () => number }) {
+  const bad = createMemo(() => {
+    if (props.n() > -1) throw new Error("bad");
+    return "never";
+  });
+  return <input id="body" class={s.entry} value={props.n() > 0 ? bad() : "-"} />;
+}
+export function MemoMaybeBad(props: { onLoaded: (value: string) => void }) {
+  const [n, setN] = createSignal(0);
+  return <div class={s.form}>
+    <button id="up" class={s.entry} onClick={() => setN(1)} />
+    <Errored fallback={(message: string) => <input id="caught" class={s.entry} value={message} />}><MemoMaybeBadBody n={n} /></Errored>
+  </div>;
+}
+`,
   MemoBare: `import { createEffect, createMemo, createSignal, Errored, Show } from "@plasma-media/kiln";
 import s from "./Behaviour.module.css";
 function MemoRead(props: { get: () => string }) {
@@ -1393,6 +1455,8 @@ export const composeArguments = {
   MemoRetry: "onLoaded = { state.seen.add(it) }",
   MemoLate: "onLoaded = { state.seen.add(it) }",
   MemoParts: "onLoaded = { state.seen.add(it) }",
+  MemoMaybe: "onLoaded = { state.seen.add(it) }",
+  MemoMaybeBad: "onLoaded = { state.seen.add(it) }",
   MemoBare: "onLoaded = { state.seen.add(it) }",
   MemoCaught: "onLoaded = { state.seen.add(it) }",
   MemoGone: "onLoaded = { state.seen.add(it) }",

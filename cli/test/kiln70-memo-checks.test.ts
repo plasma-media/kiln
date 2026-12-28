@@ -37,7 +37,9 @@ export function Cover(props: { n: number; onPick: (value: string) => void }) {
   const file = readdirSync(out, { recursive: true, encoding: "utf8" }).find(name => name.endsWith("Screen_Cover.kt"))!;
   const kotlin = readFileSync(join(out, file), "utf8");
   const checks = [...kotlin.matchAll(/kilnUiMemosReady\(([^)]*)\)/g)].map(match => match[1]);
-  // The component: its class, a function of the setup and a `Match`. Then the content of `Show`.
-  assert.deepEqual(checks, ["u_styled, u_helped, u_matched", "u_branch"], kotlin);
-  assert.match(kotlin, /if \(!kilnUiMemosReady\(u_styled, u_helped, u_matched\)\) return/);
+  // The component: its class and a `Match`; then the content of `Show`. What a function reads is probed.
+  assert.deepEqual(checks, ["u_styled, u_matched", "u_branch"], kotlin);
+  assert.match(kotlin, /if \(!kilnUiMemosReady\(u_styled, u_matched\)\) return/);
+  assert.match(kotlin, /kilnUiMemosHadValue\(u_helped\) \|\| kilnUiProbe/);
+  assert.doesNotMatch(kotlin, /kilnUiMemos\w+\([^)]*u_(effected|handled)/);
 });

@@ -92,6 +92,12 @@ private inline fun <T> graph(block: () -> T): T {
  */
 private fun rendering() = inGraph.get() != true && Snapshot.isInSnapshot
 
+/** KILN-70: true while the markup evaluates ahead what it may read on a condition. */
+private val probing = ThreadLocal<Boolean>()
+
+/** A read of the markup met a memo which has never had a value. */
+private class MemoMissing : RuntimeException(null, null, false, false)
+
 private val effectCleanup = ThreadLocal<MutableList<() -> Any?>?>()
 @PublishedApi internal val activeOwner = ThreadLocal<KilnUiOwner?>()
 
@@ -317,6 +323,10 @@ private fun <T> memoOf(boundary: KilnErrorBoundaryState?, compute: () -> () -> T
             is Value -> recordRead(computed.value, ::current)
             is Failure -> {
                 val previous = last.get()
+                if (previous == null && probing.get() == true && rendering()) {
+                    if (computed.reported.compareAndSet(false, true)) report(boundary, computed.error)
+                    throw MemoMissing()
+                }
                 if (previous == null || !rendering()) {
                     // A read which failed has nothing to compare with: it counts as changed.
                     readCollector.get()?.add { false }
@@ -327,7 +337,7 @@ private fun <T> memoOf(boundary: KilnErrorBoundaryState?, compute: () -> () -> T
             }
         }
     }
-    return KilnMemo(::read) {
+    return KilnMemo(::read, { last.get() != null }) {
         // Nothing is read once there was a value: what asks does not follow the memo.
         if (last.get() != null || Snapshot.withoutReadObservation { memo.value } is Value) true
         else when (val computed = memo.value) {
@@ -340,7 +350,7 @@ private fun <T> memoOf(boundary: KilnErrorBoundaryState?, compute: () -> () -> T
     }
 }
 
-private class KilnMemo<T>(private val read: () -> T, val ready: () -> Boolean) : () -> T {
+private class KilnMemo<T>(private val read: () -> T, val hadValue: () -> Boolean, val ready: () -> Boolean) : () -> T {
     override fun invoke(): T = read()
 }
 
@@ -365,6 +375,26 @@ private fun report(boundary: KilnErrorBoundaryState?, error: Exception) {
 
 fun <T> kilnModule_createMemo(compute: () -> T): () -> T = memoOf(null) { compute }
 
+/** KILN-70: whether each of these memos has had a value; none is computed to tell. */
+fun kilnUiMemosHadValue(vararg memos: () -> Any?): Boolean = memos.all { it !is KilnMemo<*> || it.hadValue() }
+
+/**
+ * KILN-70: evaluates what the markup reads on a condition: false if it read a memo which has never had
+ * a value, and then that part is not composed. A memo which the condition leaves unread is not computed.
+ */
+fun kilnUiProbe(compute: () -> Unit): Boolean {
+    val saved = probing.get()
+    probing.set(true)
+    return try {
+        compute()
+        true
+    } catch (missing: MemoMissing) {
+        false
+    } finally {
+        probing.set(saved)
+    }
+}
+
 /** A `let` of a setup: one for the instance of the component, and not reactive, as in Solid. */
 class KilnRef<T>(private var value: T) {
     operator fun getValue(thisRef: Any?, property: KProperty<*>): T = value
@@ -388,8 +418,10 @@ fun <T> kilnUi_untrack(compute: () -> T): T {
     val savedReads = readCollector.get()
     depCollector.set(null)
     readCollector.set(null)
+    // A handler has no snapshot, and the one which stops the observation would make it look like markup.
     return try {
-        Snapshot.withoutReadObservation(compute)
+        if (Snapshot.isInSnapshot) Snapshot.withoutReadObservation(compute)
+        else graph { Snapshot.withoutReadObservation(compute) }
     } finally {
         depCollector.set(saved)
         readCollector.set(savedReads)

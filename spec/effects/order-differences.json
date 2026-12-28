@@ -106,5 +106,14 @@
         {"click": "reset", "seen": ["setup", "memo first", "effect", "cleanup"], "text": {"caught": "boom", "x": "1"}},
         {"click": "reset", "seen": ["setup", "memo first", "effect", "cleanup"], "text": {"caught": "boom", "x": "1"}},
         {"click": "two", "seen": [], "text": {"caught": "boom", "x": "2"}},
-        {"click": "reset", "seen": ["setup", "memo first", "effect"], "text": {"second": "v2!", "x": "2"}} ] }
+        {"click": "reset", "seen": ["setup", "memo first", "effect"], "text": {"second": "v2!", "x": "2"}} ] },
+    { "screen": "MemoMaybe",
+      "web": [
+        {"seen": ["memo title", "memo wide", "memo kept"], "text": {"ternary": "0", "helper": "0", "and": "no", "or": "none", "nullish": "none", "early": "early", "first": "zero", "quiet": "quiet"}},
+        {"click": "up", "seen": ["memo title", "memo wide", "memo kept"], "text": {"ternary": "t1", "helper": "t1", "and": "yes", "or": "some", "nullish": "t1", "early": "t1", "second": "k1", "quiet": "quiet"}},
+        {"click": "down", "seen": ["memo title", "memo wide", "memo kept"], "text": {"ternary": "t1", "helper": "t1", "and": "yes", "or": "some", "nullish": "t1", "early": "t1", "second": "k1", "quiet": "quiet"}} ],
+      "compose": [
+        {"seen": [], "text": {"ternary": "0", "helper": "0", "and": "no", "or": "none", "nullish": "none", "early": "early", "first": "zero", "quiet": "quiet"}},
+        {"click": "up", "seen": ["memo wide", "memo title", "memo kept"], "text": {"ternary": "t1", "helper": "t1", "and": "yes", "or": "some", "nullish": "t1", "early": "t1", "second": "k1", "quiet": "quiet"}},
+        {"click": "down", "seen": [], "text": {"ternary": "0", "helper": "0", "and": "no", "or": "none", "nullish": "none", "early": "early", "first": "zero", "quiet": "quiet"}} ] }
   ] }

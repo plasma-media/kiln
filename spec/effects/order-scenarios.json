@@ -69,5 +69,9 @@
     { "screen": "MemoParts", "steps": [
         {"seen": [], "text": {"r": "root", "a": "a!", "caught-b": "bad b", "c": "c!", "d": "d!", "caught-e": "bad e"}},
         {"click": "open", "seen": [], "text": {"f": "f!", "caught-g": "bad g", "a": "a!"}}
+    ] },
+    { "screen": "MemoMaybeBad", "steps": [
+        {"seen": [], "text": {"body": "-"}},
+        {"click": "up", "seen": [], "text": {"caught": "bad"}}
     ] }
   ] }
