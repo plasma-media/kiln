@@ -35,7 +35,8 @@ import kotlin.math.abs
 @Config(sdk = [35], qualifiers = "w960dp-h720dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CompiledWidthTransitionTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule(order = 0) val drain = DrainMainLooper()
+    @get:Rule(order = 1) val compose = createAndroidComposeRule<ComponentActivity>()
 
     private fun read(): Map<String, List<Float>> {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1))
