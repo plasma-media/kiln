@@ -65,7 +65,7 @@ const KILN_QUERY_RECORDS = new Set([
 const KILN_REACTIVE = new Set([
   "createSignal", "createMemo", "createEffect", "onCleanup", "untrack", "flush", "createContext", "useContext",
   "useQueryClient", "useQuery", "useInfiniteQuery", "useTranslation", "useNavigate", "useGoBack", "useBackHandler", "useKeyHandler",
-  "useRouteParams", "useRouteContext", "usePlatform", "useTvMode", "useWindowClass",
+  "useRouteParams", "useSearch", "useRouteContext", "usePlatform", "useTvMode", "useWindowClass",
 ]);
 
 const KILN_QUERY_METHODS = new Set([
@@ -1843,6 +1843,13 @@ function analyzeSingleModule(
         if ((name === "Response" || name === "Headers") && sym && isGlobalSymbol(sym, name)) {
           const portable = name === "Response" ? "KilnFetchResponse" : "KilnFetchHeaders";
           return { kind: "record", id: portable, name: portable, typeArgs: [], fields: [] };
+        }
+
+        // `Readonly<X>` of an object is the class of `X`: there is no class of its own on a native target.
+        const readonlyOf = tsType.getAliasSymbol();
+        if (readonlyOf?.name === "Readonly" && isDefaultLibSymbol(readonlyOf)) {
+          const [given] = tsType.getAliasTypeArguments();
+          if (given && given.flags & (TypeFlags.Object | TypeFlags.Intersection)) return resolveType(given, node, visiting);
         }
 
         if (checker.isTupleType(tsType)) {

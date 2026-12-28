@@ -1,5 +1,6 @@
 import type { RouteDefinition } from "@plasma-media/kiln-core/parse";
 import { serialize } from "@plasma-media/kiln-core/ir";
+import { domPage } from "./ui.ts";
 
 export function emitDomRoutes(routes: RouteDefinition[], outputs: Map<string, string>) {
   outputs.set("routes.mjs", `import { createSignal, onCleanup } from "solid-js";
@@ -51,9 +52,11 @@ export function createRouter(browser = window, options) {
     "export function href(destination: RouteDestination): string;",
     "export function createRouter(browser?: Window, options?: Parameters<typeof createBrowserRouter>[2]): Router;", "",
   ].join("\n"));
+  outputs.set("dom/ui-page.mjs", domPage);
   outputs.set("route-components.tsx", `import { Show, onCleanup } from "solid-js";
 import { setKilnActiveRouter } from "@plasma-media/kiln-runtime-web";
 import { screens } from "./index.tsx";
+import { KilnPage } from "./dom/ui-page.mjs";
 import { href, routes, type RouteDestination, type Router } from "./routes.mjs";
 import type { JSX } from "@solidjs/web";
 
@@ -72,7 +75,7 @@ export function RouteOutlet(props: { router: Router }) {
     const route = routes.find(candidate => candidate.path === entry.destination.to);
     if (!route) return null;
     const Screen = (screens as Record<string, () => JSX.Element>)[route.component.file + "#" + route.component.name];
-    return Screen ? <Screen /> : null;
+    return Screen ? <KilnPage value={entry}><Screen /></KilnPage> : null;
   }}</Show>;
 }
 `);

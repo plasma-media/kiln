@@ -36,7 +36,7 @@ function compile(context: TestContext, files: Record<string, string>, target: "c
 }
 
 /** Every value exported by core/api/index.d.ts with a type-checked call inside a hook body. */
-const CALLS: Record<string, { setup?: string; call: string }> = {
+const CALLS: Record<string, { setup?: string; call: string; error?: string }> = {
   VirtualList: { call: "VirtualList({ items: [1], keyed: i => i, children: () => null })" },
   FocusGroup: { call: "FocusGroup({})" },
   Show: { call: "Show({ when: true })" },
@@ -65,6 +65,7 @@ const CALLS: Record<string, { setup?: string; call: string }> = {
   useBackHandler: { call: "useBackHandler(() => true); return '1';" },
   useKeyHandler: { call: "useKeyHandler(() => true); return '1';" },
   useRouteParams: { call: "const p = useRouteParams(); return String(p !== null);" },
+  useSearch: { call: "const s = useSearch<{ from?: string }>(); return String(s !== null);", error: "KROUTE0005" },
   useRouteContext: { call: "const c = useRouteContext(); return String(c !== null);" },
   logFrame: { call: 'logFrame("a", "b"); return "1";' },
   usePlatform: { call: 'return usePlatform() === "android" ? "a" : "w";' },
@@ -99,7 +100,7 @@ const CALLS: Record<string, { setup?: string; call: string }> = {
 const ALLOWED_IN_HOOK = new Set([
   "createSignal", "useContext", "createMemo", "untrack", "flush", "createEffect", "onCleanup",
   "useQueryClient", "useQuery", "useInfiniteQuery", "useTranslation",
-  "useNavigate", "useGoBack", "useBackHandler", "useKeyHandler", "useRouteParams", "useRouteContext",
+  "useNavigate", "useGoBack", "useBackHandler", "useKeyHandler", "useRouteParams", "useSearch", "useRouteContext",
   "logFrame", "usePlatform", "useTvMode", "useWindowClass", "setTvMode",
   "int", "intAdd", "intSub", "intMul", "intDiv", "intMod", "intNeg", "intToNumber",
   "now", "monotonicNow", "delay", "withAbort", "withScopeAbort", "errorMessage",
@@ -121,7 +122,7 @@ function extraImports(name: string): string {
   // Make the function a hook even when testing a pure logic builtin.
   if (!["createSignal", "useContext", "createMemo", "createEffect", "onCleanup",
     "useQueryClient", "useQuery", "useInfiniteQuery", "useTranslation",
-    "useNavigate", "useGoBack", "useBackHandler", "useKeyHandler", "useRouteParams", "useRouteContext",
+    "useNavigate", "useGoBack", "useBackHandler", "useKeyHandler", "useRouteParams", "useSearch", "useRouteContext",
     "usePlatform", "useTvMode", "useWindowClass"].includes(name)) {
     names.add("createSignal");
   }
@@ -134,15 +135,16 @@ for (const ext of ["ts", "tsx"] as const) {
     test(`KILN-41/1: ${name}() in a .${ext} hook builds cleanly with no unresolved Kotlin symbol`, context => {
       const hookMarker = ["createSignal", "useContext", "createMemo", "createEffect", "onCleanup",
         "useQueryClient", "useQuery", "useInfiniteQuery", "useTranslation",
-        "useNavigate", "useGoBack", "useBackHandler", "useKeyHandler", "useRouteParams", "useRouteContext",
+        "useNavigate", "useGoBack", "useBackHandler", "useKeyHandler", "useRouteParams", "useSearch", "useRouteContext",
         "usePlatform", "useTvMode", "useWindowClass"].includes(name)
         ? "" : "const [_h] = createSignal(0); ";
       const hookSource = `${extraImports(name)}${spec.setup ?? ""}export function useProbe(): string {\n  ${hookMarker}${spec.call}\n}\n`;
       const screenSource = `import { useProbe } from "./useProbe";\nexport function Home() { const v = useProbe(); return <div>{v}</div>; }\n`;
       for (const target of ["compose", "dom"] as const) {
         const { errors, output } = compile(context, { [`useProbe.${ext}`]: hookSource, "Home.tsx": screenSource }, target);
-        assert.deepEqual(errors, [], `${name} in .${ext} (${target}): ${JSON.stringify(errors)}`);
-        if (target === "compose") {
+        // The project here has no routes, which `useSearch` needs; a build with routes is in kiln75-search.test.ts.
+        assert.deepEqual(errors.map(error => error.code), spec.error ? [spec.error] : [], `${name} in .${ext} (${target}): ${JSON.stringify(errors)}`);
+        if (target === "compose" && !spec.error) {
           const kt = output(/\.kt$/);
           assert.doesNotMatch(kt, /\bkilnUi_usePlatform\b/, `unfolded kilnUi_usePlatform in Kotlin:\n${kt}`);
         }

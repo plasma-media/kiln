@@ -23,7 +23,7 @@ const primitiveCapability: Record<string, Capability> = { VirtualList: "virtualL
 const capabilitySet = new Set<string>(capabilities);
 const hookNames = new Set<string>([
   "useQuery", "useInfiniteQuery", "useTranslation", "useNavigate", "useGoBack",
-  "useBackHandler", "useKeyHandler", "useRouteParams", "useRouteContext", "logFrame",
+  "useBackHandler", "useKeyHandler", "useRouteParams", "useSearch", "useRouteContext", "logFrame",
   "usePlatform", "useTvMode", "useWindowClass", "setTvMode", "createContext", "useContext", "useQueryClient",
 ]);
 const timerNames = new Set(["setTimeout", "setInterval", "clearTimeout", "clearInterval"]);

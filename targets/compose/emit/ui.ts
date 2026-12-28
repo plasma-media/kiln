@@ -91,7 +91,7 @@ function isFunctionProp(type: LogicType): boolean {
 const COMPOSABLE_ONLY_CALLS = new Set([
   "rememberQueryClient", "rememberQuery", "rememberInfiniteQuery",
   "kilnUi_useQuery", "kilnUi_useInfiniteQuery", "kilnUi_useNavigate", "kilnUi_useGoBack",
-  "kilnUi_useBackHandler", "kilnUi_useKeyHandler", "kilnUi_useRouteParams", "kilnUi_useRouteContext",
+  "kilnUi_useBackHandler", "kilnUi_useKeyHandler", "kilnUi_useRouteParams", "kilnUi_useSearch", "kilnUi_useRouteContext",
   "kilnUi_useTvMode", "kilnUi_useWindowClass",
   "kilnIsFocusVisible", "rememberKilnViewport", "rememberKilnTimers", "rememberKilnFontFamily",
   "rememberKilnFloatTransition", "kilnUiOwner", "kilnUi_createSignal", "kilnUi_createMemo",

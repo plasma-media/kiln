@@ -30,6 +30,38 @@ export const Route = createFileRoute("/title/$id")({
 });
 ```
 
+## Search parameters
+
+`useSearch<T>()` returns an accessor of the `search` of the page: `search().page`. Values have their own kinds: `"number"` is a number, `"boolean"` a boolean. `T` is written in the call, and the build checks it against the routes from which the call is reached (`KROUTE0005`, with the call to write as its hint).
+
+```tsx file=Listing.tsx
+import { useSearch } from "@plasma-media/kiln";
+
+export function Listing() {
+  const search = useSearch<{ from?: string; page?: number }>();
+  return <div>
+    <span>{`${search().from ?? ""} ${search().page ?? 1}`}</span>
+  </div>;
+}
+```
+
+```ts route=listing.ts
+import { createFileRoute } from "@plasma-media/kiln";
+import { Listing } from "../Listing";
+
+export const Route = createFileRoute("/listing")({
+  component: Listing,
+  search: { from: "string?", page: "number?" },
+});
+```
+
+- `T` is an object of `string`, `number` and `boolean` fields: a `type`, an `interface`, an intersection, also imported. No `any`, `Record`, union of types or of literals: an address can give any string.
+- A field is required only if every reaching route declares it without `?`. What the build cannot follow (a component passed as a value, or one no route reaches) is checked against all routes.
+- The value belongs to the history entry of the page: `navigate` or `replace` to the same path with another `search` shows a new page with it, and a page which is left still reads its own. Outside a page it follows the current entry. Without a router, optional fields are `undefined`, required ones `""`, `0`, `false`.
+- An address with a value of another kind (`?page=abc`) or a repeated key matches no route; unknown keys are ignored.
+- `Object.keys`, `values`, `entries`, `JSON.stringify` and `invoke` do not take a value with optional fields: read the fields by name.
+- In a logic `.ts` module compare an absent field with `?? null`, not with `undefined`.
+
 ## Navigation
 
 <!-- gen:type-RouteDestinationInput -->
@@ -128,5 +160,6 @@ export function Example(props: { n: number }) {
 | `KROUTE0001` | Invalid route declaration. | `createFileRoute(path)({ component, … })` in a file under `routeRoot` |
 | `KROUTE0002` | Unknown route. | navigate only to a declared path, written as a literal |
 | `KROUTE0003` | Invalid route parameters. | match `params` and `search` with the route |
-| `KROUTE0004` | A route component requires props. | make the props optional, or wrap the component; read parameters with `useRouteParams()` |
+| `KROUTE0004` | A route component requires props. | make the props optional, or wrap the component; read parameters with `useRouteParams()` or `useSearch()` |
+| `KROUTE0005` | The type of useSearch() does not fit the routes. | write the `T` of the hint: its fields must fit every route which reaches the call |
 <!-- /gen -->

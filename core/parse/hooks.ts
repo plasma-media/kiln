@@ -12,12 +12,12 @@ import { isKilnTypeFile } from "./type-files.ts";
 const hookPrimitives = new Set([
   "createSignal", "createMemo", "createEffect", "onCleanup", "useContext", "useQueryClient",
   "useQuery", "useInfiniteQuery", "useTranslation", "useNavigate", "useGoBack", "useBackHandler", "useKeyHandler",
-  "useRouteParams", "useRouteContext", "usePlatform", "useTvMode", "useWindowClass",
+  "useRouteParams", "useSearch", "useRouteContext", "usePlatform", "useTvMode", "useWindowClass",
 ]);
 /** `usePlatform` — постоянная сборки: место вызова ей безразлично. */
 const placedPrimitives = new Set([...hookPrimitives].filter(name => name !== "usePlatform"));
 /** Читают готовое и своего состояния не заводят: их место в разметке и в условии безразлично. */
-const readingPrimitives = new Set(["useTvMode", "useWindowClass", "useRouteParams", "useRouteContext", "useNavigate",
+const readingPrimitives = new Set(["useTvMode", "useWindowClass", "useRouteParams", "useSearch", "useRouteContext", "useNavigate",
   "useGoBack", "useTranslation", "useQueryClient", "usePlatform"]);
 /** Значения уровня модуля: одно на приложение. */
 const moduleStateCalls = new Set(["createSignal", "createMemo", "createContext"]);

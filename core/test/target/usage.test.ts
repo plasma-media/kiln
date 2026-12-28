@@ -96,6 +96,7 @@ const batch1: Record<string, string> = {
   "101-keys.tsx": ['import { useKeyHandler } from "@plasma-media/kiln";', "export function KeysScreen() {", "  useKeyHandler(() => false);", "  return <div />;", "}"].join("\n"),
   "100-back.tsx": ['import { useBackHandler } from "@plasma-media/kiln";', "export function BackScreen() {", "  useBackHandler(() => false);", "  return <div />;", "}", ""].join("\n"),
   "110-params.tsx": ['import { useRouteParams } from "@plasma-media/kiln";', "export function ParamsScreen() {", "  const params = useRouteParams();", "  return <div />;", "}", ""].join("\n"),
+  "111-search.tsx": ['import { useSearch } from "@plasma-media/kiln";', "export function SearchScreen() {", "  const search = useSearch<{ from?: string }>();", "  return <div />;", "}", ""].join("\n"),
   "120-context.tsx": ['import { useRouteContext } from "@plasma-media/kiln";', "export function ContextScreen() {", "  const ctx = useRouteContext();", "  return <div />;", "}", ""].join("\n"),
   "130-focus.tsx": ['import { FocusGroup } from "@plasma-media/kiln";', "export function FocusScreen() {", "  return <FocusGroup><div /></FocusGroup>;", "}", ""].join("\n"),
   "150-shared.tsx": ['import { createContext, useContext, useQueryClient } from "@plasma-media/kiln";', 'const Theme = createContext<string>("light");', "export function SharedScreen() {", "  const theme = useContext(Theme);", "  const client = useQueryClient();", '  return <Theme value="dark"><div id={theme} /></Theme>;', "}", ""].join("\n"),
@@ -107,7 +108,7 @@ const batch1: Record<string, string> = {
 const routeSource = [
   'import { Home } from "../screens/000-probe";',
   'import { createFileRoute } from "@plasma-media/kiln";',
-  'export const Route = createFileRoute("/")({ component: Home });',
+  'export const Route = createFileRoute("/")({ component: Home, search: { from: "string?" } });',
   "",
 ].join("\n");
 
@@ -160,6 +161,7 @@ test("все возможности каталога найдены через a
   assertSite(first.usage, "useKeyHandler", batch1["101-keys.tsx"], "useKeyHandler(");
   assertSite(first.usage, "useBackHandler", batch1["100-back.tsx"], "useBackHandler(");
   assertSite(first.usage, "useRouteParams", batch1["110-params.tsx"], "useRouteParams(");
+  assertSite(first.usage, "useSearch", batch1["111-search.tsx"], "useSearch<");
   assertSite(first.usage, "useRouteContext", batch1["120-context.tsx"], "useRouteContext(");
   for (const hook of ["usePlatform", "useTvMode", "useWindowClass", "setTvMode"] as const) {
     assertSite(first.usage, hook, batch1["140-platform.tsx"], `${hook}(`);

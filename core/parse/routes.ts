@@ -3,7 +3,7 @@ import { compareText, type Span } from "../ir/index.ts";
 import type { Diagnostic } from "./index.ts";
 import { contains, relativePath } from "./config.ts";
 
-export type RouteCode = `KROUTE000${1 | 2 | 3 | 4}`;
+export type RouteCode = `KROUTE000${1 | 2 | 3 | 4 | 5}`;
 export type SearchKind = "string" | "number" | "boolean";
 export interface RouteDefinition {
   path: string;
@@ -49,6 +49,8 @@ export function compileRoutes(
   matchesType: (node: ast.Node, kind: SearchKind) => boolean,
   requiredProps: (node: ast.Node) => string[],
   diagnostics: Diagnostic[],
+  /** Gets the declaration of the component of every route. */
+  components = new Map<string, ast.Node>(),
 ): RouteDefinition[] {
   const routes = new Map<string, RouteDefinition>();
   const patterns = new Set<string>();
@@ -106,7 +108,7 @@ export function compileRoutes(
         if (required.length) {
           report(source, component!.parent, "KROUTE0004", `Route component ${component!.getText(source)} requires the ` +
             `${required.length > 1 ? "props" : "prop"} ${required.join(", ")}, and a route passes no props. ` +
-            "Hint: read route parameters with useRouteParams(), and make each prop optional " +
+            "Hint: read route parameters with useRouteParams() or useSearch(), and make each prop optional " +
             "or wrap the component in one without required props.");
         }
         const fields: RouteDefinition["search"] = Object.create(null);
@@ -118,6 +120,7 @@ export function compileRoutes(
           }
         }
         patterns.add(pattern);
+        components.set(path, componentNode!);
         routes.set(path, { path, parent: null, params, search: fields, history: history?.kind !== ast.SyntaxKind.FalseKeyword,
           component: { file: fileName(componentFile), name: declaredName(componentNode!) ?? componentSymbol!.name },
           span: { file: relativePath(sourceRoot, file), start: initializer.getStart(source), end: initializer.getEnd() } });
@@ -160,6 +163,12 @@ export function compileRoutes(
             const value = options?.get(section);
             const fields = value ? record(value) : new Map<string, ast.Expression>();
             if (!fields) return report(source, value!, "KROUTE0003", `Expected a literal ${section} object.`);
+            const prototype = value && ast.isObjectLiteralExpression(value) && value.properties.find(item =>
+              ast.isPropertyAssignment(item) && propertyName(item.name) === "__proto__");
+            if (prototype) {
+              report(source, prototype, "KROUTE0003", "JavaScript reads __proto__: in an object literal as the " +
+                "prototype, not as a field. Hint: write the shorthand, { __proto__ }, with a variable of that name.");
+            }
             for (const [key, field] of fields) {
               const kind = Object.hasOwn(expected, key) ? expected[key].kind : undefined;
               if (!kind || !matchesType(field, kind)) {

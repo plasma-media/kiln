@@ -195,7 +195,17 @@ function collect(program: Program, checker: Checker): Destinations {
     return fitting.length === 1 ? fitting[0] : undefined;
   }
 
+  /** `Readonly<X>` of an object is the class of `X`. */
+  const writable = (type: TsType): TsType => {
+    const alias = type.getAliasSymbol();
+    if (alias?.name !== "Readonly" || !isLibrary(declarationOf(alias)?.getSourceFile().fileName ?? "")) return type;
+    const [given] = type.getAliasTypeArguments();
+    return given && given.flags & (TypeFlags.Object | TypeFlags.Intersection) ? writable(given) : type;
+  };
+
   function flow(source: TsType, target: TsType, node: ast.Node, top = true, targetFile?: string): void {
+    source = writable(source);
+    target = writable(target);
     const fileName = node.getSourceFile().fileName;
     const tgtUnion = unionInfo(target, targetFile ?? fileName);
     const srcUnion = unionInfo(source, fileName);
