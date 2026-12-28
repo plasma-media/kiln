@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -33,9 +34,20 @@ class EarlyFocusTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private var grouped by mutableStateOf(false)
+    private var shown by mutableStateOf(true)
     private var ref: KilnElementRef? = null
     private var controller: KilnFocus? = null
     private val clicks = mutableListOf<String>()
+
+    /** A focused text field which outlives its test breaks focus tests later in the same process (KILN-33). */
+    @After fun leave() {
+        shown = false
+        compose.mainClock.advanceTimeBy(100)
+        compose.waitForIdle()
+    }
+
+    private fun content(screen: @Composable () -> Unit) =
+        compose.setContent { if (shown) KilnScreenHost(screen) }
 
     @Composable
     private fun Button(id: String, menu: Boolean = false, keys: Boolean = false, initial: Boolean = false) {
@@ -52,16 +64,14 @@ class EarlyFocusTest {
     }
 
     private fun screen(initialFocus: String?, first: String = "one", menu: Boolean = false, keys: Boolean = false) {
-        compose.setContent {
-            KilnScreenHost {
-                controller = LocalKilnUiFocus.current!!.controller
-                if (grouped) {
-                    KilnFocusGroupHost(id = "row", targets = listOf("one", "two"), initialFocus = initialFocus)
-                }
-                Column {
-                    Button("one", menu, keys, initial = first == "one")
-                    Button("two", menu, keys, initial = first == "two")
-                }
+        content {
+            controller = LocalKilnUiFocus.current!!.controller
+            if (grouped) {
+                KilnFocusGroupHost(id = "row", targets = listOf("one", "two"), initialFocus = initialFocus)
+            }
+            Column {
+                Button("one", menu, keys, initial = first == "one")
+                Button("two", menu, keys, initial = first == "two")
             }
         }
         compose.runOnIdle { ref!!.focus() }
@@ -130,13 +140,11 @@ class EarlyFocusTest {
 
     @Test
     fun aPressBeforeTheGroupIsNotAClickAfterIt() {
-        compose.setContent {
-            KilnScreenHost {
-                if (grouped) KilnFocusGroupHost(id = "row", targets = listOf("one", "two"), initialFocus = "one")
-                Column {
-                    Button("one", initial = true)
-                    Button("two")
-                }
+        content {
+            if (grouped) KilnFocusGroupHost(id = "row", targets = listOf("one", "two"), initialFocus = "one")
+            Column {
+                Button("one", initial = true)
+                Button("two")
             }
         }
         compose.runOnIdle { ref!!.focus() }
@@ -149,12 +157,10 @@ class EarlyFocusTest {
 
     @Test
     fun anInputWithTheFocusIsKnownToItsGroup() {
-        compose.setContent {
-            KilnScreenHost {
-                controller = LocalKilnUiFocus.current!!.controller
-                if (grouped) KilnFocusGroupHost(id = "row", targets = listOf("field"), initialFocus = "field")
-                KilnInput(id = "field", ref = { ref = it }, value = "", onInput = {}, modifier = Modifier.size(200.dp, 40.dp))
-            }
+        content {
+            controller = LocalKilnUiFocus.current!!.controller
+            if (grouped) KilnFocusGroupHost(id = "row", targets = listOf("field"), initialFocus = "field")
+            KilnInput(id = "field", ref = { ref = it }, value = "", onInput = {}, modifier = Modifier.size(200.dp, 40.dp))
         }
         compose.runOnIdle { ref!!.focus() }
         compose.runOnIdle { grouped = true }
@@ -166,12 +172,10 @@ class EarlyFocusTest {
 
     @Test
     fun anInputWithoutTheFocusIsNotReported() {
-        compose.setContent {
-            KilnScreenHost {
-                controller = LocalKilnUiFocus.current!!.controller
-                if (grouped) KilnFocusGroupHost(id = "row", targets = listOf("field"))
-                KilnInput(id = "field", value = "", onInput = {}, modifier = Modifier.size(200.dp, 40.dp))
-            }
+        content {
+            controller = LocalKilnUiFocus.current!!.controller
+            if (grouped) KilnFocusGroupHost(id = "row", targets = listOf("field"))
+            KilnInput(id = "field", value = "", onInput = {}, modifier = Modifier.size(200.dp, 40.dp))
         }
         compose.runOnIdle { grouped = true }
         compose.waitForIdle()
