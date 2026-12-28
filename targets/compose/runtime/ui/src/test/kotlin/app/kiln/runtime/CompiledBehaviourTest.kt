@@ -549,6 +549,42 @@ class CompiledBehaviourTest {
         assertEquals(listOf(0, 4), seen.toList())
     }
 
+    /** KILN-70: no value yet — the component is not composed, and appears when the memo gives one. */
+    @Test fun aMemoWithoutAValueHidesItsComponentAloneUntilItHasOne() {
+        show("MemoLate")
+        pass(300)
+        assertTrue(!exists("second"))
+        assertEquals("1", node("x").config[SemanticsProperties.EditableText].text)
+        compose.onNodeWithTag("two", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
+        pass(300)
+        assertEquals("v2", node("second").config[SemanticsProperties.EditableText].text)
+        // Its effects ran while it had nothing to show.
+        assertEquals(listOf("effect"), state.seen.toList())
+    }
+
+    /** KILN-70: «retry» while the memo still throws keeps the fallback; the focus is not lost. */
+    @Test fun retryOfABrokenMemoKeepsTheFallbackAndTheFocus() {
+        show("MemoRetry")
+        pass(300)
+        focus("reset")
+        pass(100)
+        repeat(3) {
+            key(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.ACTION_DOWN)
+            key(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.ACTION_UP)
+            pass(300)
+            assertTrue("fallback after press ${it + 1}", exists("caught"))
+            assertTrue("focus after press ${it + 1}", focused("reset"))
+        }
+        assertEquals(4, state.seen.count { it == "memo first" })
+        compose.onNodeWithTag("two", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
+        pass(300)
+        key(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.ACTION_DOWN)
+        key(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.ACTION_UP)
+        pass(300)
+        assertEquals("v2!", node("second").config[SemanticsProperties.EditableText].text)
+        assertTrue(!exists("caught"))
+    }
+
     /** KILN-68/69: the order of effects. Chromium runs the same steps. */
     @Test fun effectOrderFollowsTheSharedContract() = effectScenarios("order-scenarios.json", 2, "steps")
 

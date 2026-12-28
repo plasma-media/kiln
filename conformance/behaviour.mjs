@@ -206,6 +206,23 @@ try {
     expect((await seen()).join() === "click a", `initialFocusOk: the first Enter gave ${(await seen()).join() || "nothing"}`);
   };
 
+  // KILN-70: «retry» while a memo still throws keeps the fallback and the focus. Compose: CompiledBehaviourTest.
+  cases.memoRetry = async () => {
+    await show("MemoRetry", {});
+    await page.locator("#reset").focus();
+    for (let press = 1; press <= 3; press++) {
+      await page.keyboard.press("Enter");
+      await frames();
+      assert.equal(await page.locator("#caught").count(), 1, `memoRetry: fallback after press ${press}`);
+      assert.equal(await page.evaluate(() => document.activeElement?.id), "reset", `memoRetry: focus after press ${press}`);
+    }
+    await page.locator("#two").evaluate(element => element.click());
+    await frames();
+    assert.equal(await page.locator("#second").inputValue(), "v2!");
+    assert.equal(await page.locator("#caught").count(), 0);
+    errors.splice(0);
+  };
+
   cases.keys = async () => {
     const contract = JSON.parse(readFileSync(new URL("../spec/focus/key-scenarios.json", import.meta.url), "utf8"));
     assert.equal(contract.version, 1);

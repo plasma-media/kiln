@@ -98,6 +98,8 @@ export function Example(props: { rows: { id: string; title: string }[] }) {
 
 `Errored` catches errors of its content (async `onClick`, timers, missing context) and shows the `error` prop. `reset` clears it and calls `onReset`.
 
+An error of `createMemo` read by the markup is caught too. Create the memo inside `Errored`: on Android the error goes to the boundary of the component which made the memo, not of the one which reads it. There the markup keeps the last value of the memo (without `Errored`, the error is only logged), and a part which has never had a value is not shown. On Android, do not let a memo of a module or of your own hook throw on its first run, or an expression written right in the markup: both crash the app.
+
 ```tsx
 import { Errored, Loading, useQuery } from "@plasma-media/kiln";
 

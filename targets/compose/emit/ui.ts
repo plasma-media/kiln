@@ -3,8 +3,9 @@ import { readsTheme, themeRef, THEME_SET } from "./styles/theme-colors.ts";
 import { isKilnConstant } from "./constant.ts";
 import { outputName } from "@plasma-media/kiln-core/ir";
 import { usedFontFaces, type CssIr, type CssModule, type Keyframes, type MediaCondition } from "@plasma-media/kiln-core/style";
+import { alwaysReadProps, memoChecks, type MemoChecks, type Probe } from "./memo-checks.ts";
 import { emitKotlinModule, kotlinFileNameForModule, kotlinPackageForModule, ktIdent, ktUserIdent, type KotlinFragments } from "./logic.ts";
-import type { LogicExpr, LogicModule, LogicType } from "@plasma-media/kiln-core/logic";
+import type { LogicExpr, LogicModule, LogicStmt, LogicType } from "@plasma-media/kiln-core/logic";
 import { safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
 import { findAncestors, showExitDurationMs, svgPaintRef, type AncestorCondition, type UiComponent, type UiInlineSize, type UiInlineStyle, type UiModule,
   type UiNode, type UiValue } from "@plasma-media/kiln-core/parse";
@@ -95,6 +96,7 @@ const COMPOSABLE_ONLY_CALLS = new Set([
   "kilnIsFocusVisible", "rememberKilnViewport", "rememberKilnTimers", "rememberKilnFontFamily",
   "rememberKilnFloatTransition", "kilnUiOwner", "kilnUi_createSignal", "kilnUi_createMemo",
   "kilnUi_createEffect", "kilnUiAsyncHandler", "kilnUi_useContext", "kilnUi_useQueryClient", "kilnUiHasContexts",
+  "kilnUiMemosReady", "kilnUiMemosHadValue", "kilnUiProbe",
 ]);
 
 /** Whether an expression contains a call allowed only in `@Composable`, or a composition local read. */
@@ -1617,6 +1619,10 @@ export function emitComposeUi(
   let asScreen = false;
   /** KILN-21: accessors of `useTvMode`/`useWindowClass` in it, and the memos over them. */
   let windowReaders = new Set<number>();
+  let checks: MemoChecks = { parts: new Map(), probes: new Map() };
+  const componentOf = (tag: Extract<UiNode, { kind: "tag" }>) =>
+    modules.find(m => m.file === tag.componentFile)?.components.find(c => c.name === tag.name);
+  const readProps = alwaysReadProps(componentOf);
   /** KILN-22: covered and baked elements of the component being emitted, and their Kotlin groups. */
   let cover: CoverPlan = { groups: [], roles: new Map(), rejected: [] };
   let coverNames = new Map<CoverGroup, string>();
@@ -2303,12 +2309,59 @@ export function emitComposeUi(
     }
 
     function emitNode(node: UiNode, indent: string, parentCtx: Ctx, opts: PrimitiveOpts = {}) {
+      // Outside the check of the memos: the nodes after this one paint with the same group.
+      for (const group of cover.groups) if (group.anchor === node) declareCover(group, indent);
+      const memos = checks.parts.get(node);
+      if (!memos) return emitProbed(node, indent, parentCtx, opts);
+      line(indent, `if (${memosReady(memos)}) {`, node.span);
+      emitProbed(node, indent + "    ", parentCtx, opts);
+      line(indent, "}");
+    }
+
+    /** The memos a node reads on some condition: once they all had a value, nothing is evaluated ahead. */
+    function emitProbed(node: UiNode, indent: string, parentCtx: Ctx, opts: PrimitiveOpts) {
+      const probed = checks.probes.get(node);
+      // A composable call cannot be evaluated ahead; markup has no memo of such a read.
+      if (!probed || probed.probes.some(composable)) return emitShown(node, indent, parentCtx, opts);
+      const pad = indent + "    ";
+      const ready = next("__kiln_ready_");
+      line(indent, "KilnScope {", node.span);
+      line(pad, `val ${ready} = kilnPlain {`);
+      line(pad + "    ", `kilnUiMemosHadValue(${probed.memos.map(uName).join(", ")}) || kilnUiProbe {`);
+      emitProbes(probed.probes, pad + "        ");
+      line(pad + "    ", "}");
+      line(pad, "}");
+      line(pad, `if (${ready}) {`);
+      emitShown(node, pad + "    ", parentCtx, opts);
+      line(pad, "}");
+      line(indent, "}");
+    }
+
+    function composable(probe: Probe): boolean {
+      return "expr" in probe ? needsComposableEvaluation(probe.expr) : needsComposableEvaluation(probe.when) || probe.then.some(composable);
+    }
+
+    function emitProbes(probes: Probe[], indent: string) {
+      for (const probe of probes) {
+        if ("expr" in probe) line(indent, `val ${next("__kiln_p_")} = ${writer.expression(probe.expr)}`, probe.expr.span);
+        else {
+          line(indent, `if (${probe.is ? "" : "!"}kilnUiTruthy(${writer.expression(probe.when)})) {`, probe.when.span);
+          emitProbes(probe.then, indent + "    ");
+          line(indent, "}");
+        }
+      }
+    }
+
+    function memosReady(names: string[]) {
+      return `kilnUiMemosReady(${names.map(uName).join(", ")})`;
+    }
+
+    function emitShown(node: UiNode, indent: string, parentCtx: Ctx, opts: PrimitiveOpts) {
       if (node.provided) return provide(node, indent, inner => emitProvidedNode(node, inner, parentCtx, opts));
       emitProvidedNode(node, indent, parentCtx, opts);
     }
 
     function emitProvidedNode(node: UiNode, indent: string, parentCtx: Ctx, opts: PrimitiveOpts) {
-      for (const group of cover.groups) if (group.anchor === node) declareCover(group, indent);
       // The containers are inline: without a scope of its own, a new mode or window class read by
       // one element would recompose the whole component.
       if (windowReaders.size && elementReads(node, windowReaders)) {
@@ -4866,6 +4919,12 @@ export function emitComposeUi(
         line("    ", "val __kiln_timers = rememberKilnTimers()");
       }
       runSetup(component.setup, "    ");
+      checks = memoChecks(component, componentOf, readProps);
+      const rootMemos = checks.parts.get(component.body);
+      if (rootMemos) {
+        line("    ", `if (!${memosReady(rootMemos)}) return`, component.span);
+        checks.parts.delete(component.body);
+      }
       emitting = component;
       windowReaders = windowAccessors(component.setup, windowNames);
       cover = planPaintCover(component.body, { rules: node => rulesOf(styles, node), keyframes });

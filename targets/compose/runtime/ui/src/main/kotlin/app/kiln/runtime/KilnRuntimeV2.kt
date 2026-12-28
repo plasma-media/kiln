@@ -1474,7 +1474,13 @@ fun KilnErrored(
             onReset?.invoke()
         }
         fallback(effectiveError, reset)
-    } else {
+    }
+    if (boundary.retrying) {
+        // Posted after what the content posts while it is composed: an error of a memo comes first.
+        val handler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+        SideEffect { handler.post(boundary::retried) }
+    }
+    if (effectiveError == null || boundary.retrying) {
         CompositionLocalProvider(LocalKilnErrorBoundary provides boundary) {
             key(boundary.resetEpoch) { content() }
         }

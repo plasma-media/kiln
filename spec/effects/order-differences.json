@@ -57,5 +57,63 @@
       "compose": [
         {"seen": ["compute parent", "compute child", "apply parent item", "apply child a"]},
         {"click": "go", "seen": ["compute parent", "compute child", "onCleanup parent", "onCleanup child", "off parent item", "apply parent none", "onCleanup child", "off child a"]},
-        {"click": "again", "seen": ["compute parent", "onCleanup parent", "off parent none", "apply parent item", "compute child", "apply child b"]} ] }
+        {"click": "again", "seen": ["compute parent", "onCleanup parent", "off parent none", "apply parent item", "compute child", "apply child b"]} ] },
+    { "screen": "MemoBare",
+      "web": [
+        {"seen": ["memo 2", "apply 2"], "text": {"label": "v2", "second": "v2!", "prop": "v2", "x": "2", "shown": "v2"}},
+        {"click": "go", "seen": ["memo 1"], "text": {"label": "v2", "second": "v2!", "prop": "v2", "x": "2", "shown": "v2"}},
+        {"click": "two", "seen": [], "text": {"label": "v2", "second": "v2!", "prop": "v2", "x": "2", "shown": "v2"}} ],
+      "compose": [
+        {"seen": ["memo 2", "apply 2"], "text": {"label": "v2", "second": "v2!", "prop": "v2", "x": "2", "shown": "v2"}},
+        {"click": "go", "seen": ["apply 1", "memo 1"], "text": {"label": "v2", "second": "v2!", "prop": "v2", "x": "1", "shown": "v2"}},
+        {"click": "three", "seen": ["apply 3", "memo 3"], "text": {"label": "v3", "second": "v3!", "prop": "v3", "x": "3"}},
+        {"click": "go", "seen": ["apply 1", "memo 1"], "text": {"label": "v3", "second": "v3!", "prop": "v3", "x": "1", "shown": "v3"}},
+        {"click": "two", "seen": ["apply 2", "memo 2"], "text": {"label": "v2", "second": "v2!", "prop": "v2", "x": "2", "shown": "v2"}} ] },
+    { "screen": "MemoCaught",
+      "web": [
+        {"seen": ["memo 2"], "text": {"label": "v2", "x": "2"}},
+        {"click": "go", "seen": ["memo 1"], "text": {"caught": "boom", "x": "1"}},
+        {"click": "two", "seen": ["memo 2"], "text": {"label": "v2", "x": "2"}} ],
+      "compose": [
+        {"seen": ["memo 2"], "text": {"label": "v2", "x": "2"}},
+        {"click": "go", "seen": ["memo 1"], "text": {"caught": "boom", "x": "1"}},
+        {"click": "two", "seen": [], "text": {"caught": "boom", "x": "2"}},
+        {"click": "reset", "seen": ["memo 2"], "text": {"label": "v2", "x": "2"}} ] },
+    { "screen": "MemoGone",
+      "web": [
+        {"seen": ["memo 2"], "text": {"label": "v2", "x": "2"}},
+        {"click": "go", "seen": [], "text": {"x": "1"}},
+        {"click": "two", "seen": ["memo 2"], "text": {"label": "v2", "x": "2"}} ],
+      "compose": [
+        {"seen": ["memo 2"], "text": {"label": "v2", "x": "2"}},
+        {"click": "go", "seen": [], "text": {"x": "1"}},
+        {"click": "two", "seen": ["memo 2"], "text": {"label": "v2", "x": "2"}} ] },
+    { "screen": "MemoAbove",
+      "web": [
+        {"seen": ["memo 2"], "text": {"label": "v2", "x": "2"}},
+        {"click": "go", "seen": ["memo 1"], "text": {"caught": "boom", "x": "1"}} ],
+      "compose": [
+        {"seen": ["memo 2"], "text": {"label": "v2", "x": "2"}},
+        {"click": "go", "seen": ["memo 1"], "text": {"label": "v2", "x": "1"}} ] },
+    { "screen": "MemoRetry",
+      "web": [
+        {"seen": ["setup", "memo first"], "text": {"caught": "boom", "x": "1"}},
+        {"click": "reset", "seen": ["memo first"], "text": {"caught": "boom", "x": "1"}},
+        {"click": "reset", "seen": ["memo first"], "text": {"caught": "boom", "x": "1"}},
+        {"click": "two", "seen": ["memo first", "effect"], "text": {"second": "v2!", "x": "2"}} ],
+      "compose": [
+        {"seen": ["setup", "memo first", "effect", "cleanup"], "text": {"caught": "boom", "x": "1"}},
+        {"click": "reset", "seen": ["setup", "memo first", "effect", "cleanup"], "text": {"caught": "boom", "x": "1"}},
+        {"click": "reset", "seen": ["setup", "memo first", "effect", "cleanup"], "text": {"caught": "boom", "x": "1"}},
+        {"click": "two", "seen": [], "text": {"caught": "boom", "x": "2"}},
+        {"click": "reset", "seen": ["setup", "memo first", "effect"], "text": {"second": "v2!", "x": "2"}} ] },
+    { "screen": "MemoMaybe",
+      "web": [
+        {"seen": ["memo title", "memo wide", "memo kept"], "text": {"ternary": "0", "helper": "0", "and": "no", "or": "none", "nullish": "none", "early": "early", "first": "zero", "quiet": "quiet"}},
+        {"click": "up", "seen": ["memo title", "memo wide", "memo kept"], "text": {"ternary": "t1", "helper": "t1", "and": "yes", "or": "some", "nullish": "t1", "early": "t1", "second": "k1", "quiet": "quiet"}},
+        {"click": "down", "seen": ["memo title", "memo wide", "memo kept"], "text": {"ternary": "t1", "helper": "t1", "and": "yes", "or": "some", "nullish": "t1", "early": "t1", "second": "k1", "quiet": "quiet"}} ],
+      "compose": [
+        {"seen": [], "text": {"ternary": "0", "helper": "0", "and": "no", "or": "none", "nullish": "none", "early": "early", "first": "zero", "quiet": "quiet"}},
+        {"click": "up", "seen": ["memo wide", "memo title", "memo kept"], "text": {"ternary": "t1", "helper": "t1", "and": "yes", "or": "some", "nullish": "t1", "early": "t1", "second": "k1", "quiet": "quiet"}},
+        {"click": "down", "seen": [], "text": {"ternary": "0", "helper": "0", "and": "no", "or": "none", "nullish": "none", "early": "early", "first": "zero", "quiet": "quiet"}} ] }
   ] }

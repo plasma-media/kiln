@@ -17,13 +17,33 @@ class KilnErrorBoundaryState internal constructor() {
     var resetEpoch by mutableIntStateOf(0)
         internal set
 
-    fun report(message: String) {
+    /** KILN-70: the error shown is that of a memo which the markup read. */
+    private var ofMemo = false
+    /** The content is tried again while the fallback stays: true until a frame has passed without an error. */
+    internal var retrying by mutableStateOf(false)
+        private set
+
+    fun report(message: String) = caught(message, false)
+
+    internal fun reportMemo(message: String) = caught(message, true)
+
+    private fun caught(message: String, memo: Boolean) {
         caughtError = message
+        ofMemo = memo
+        retrying = false
     }
 
     fun reset() {
-        caughtError = null
+        // A memo which still throws says so as soon as the content is composed: the fallback, and the
+        // focus in it, stay, as on the web.
+        if (ofMemo && caughtError != null) retrying = true else caughtError = null
         resetEpoch++
+    }
+
+    internal fun retried() {
+        if (!retrying) return
+        retrying = false
+        caughtError = null
     }
 }
 

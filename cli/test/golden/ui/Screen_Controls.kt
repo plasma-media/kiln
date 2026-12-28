@@ -80,7 +80,9 @@ internal fun Ui_Controls(u_label: () -> String, u_image: () -> String, modifier:
             kiln.generated.m_screens.m_Label_2e_tsx.Ui_Label(
                 u_label = { __kiln_prop_label() },
                 u_children = {
-                    BasicText(text = kilnCollapseWhitespace(kilnTextValue(u_next()), preLine = false, uppercase = false), modifier = Modifier.kilnWholeWords(), style = kilnMergeTextStyle(__kilnK_text_2, declared = 0))
+                    if (kilnUiMemosReady(u_next)) {
+                        BasicText(text = kilnCollapseWhitespace(kilnTextValue(u_next()), preLine = false, uppercase = false), modifier = Modifier.kilnWholeWords(), style = kilnMergeTextStyle(__kilnK_text_2, declared = 0))
+                    }
                 },
             )
             Box(modifier = Modifier.kilnButton(onClick = u_change), contentAlignment = Alignment.TopStart) {
@@ -100,7 +102,9 @@ internal fun Ui_Controls(u_label: () -> String, u_image: () -> String, modifier:
                     }
                 } else if (kilnUiTruthy((u_count() == 2.0))) {
                     key(1) {
-                        BasicText(text = kilnCollapseWhitespace(kilnTextValue(u_next()), preLine = false, uppercase = false), modifier = Modifier.kilnWholeWords(), style = kilnMergeTextStyle(__kilnK_text_2, declared = 0))
+                        if (kilnUiMemosReady(u_next)) {
+                            BasicText(text = kilnCollapseWhitespace(kilnTextValue(u_next()), preLine = false, uppercase = false), modifier = Modifier.kilnWholeWords(), style = kilnMergeTextStyle(__kilnK_text_2, declared = 0))
+                        }
                     }
                 } else {
                     BasicText(text = kilnCollapseWhitespace(kilnTextValue(__kiln_prop_label()), preLine = false, uppercase = false), modifier = Modifier.kilnWholeWords(), style = kilnMergeTextStyle(__kilnK_text_2, declared = 0))
@@ -109,7 +113,9 @@ internal fun Ui_Controls(u_label: () -> String, u_image: () -> String, modifier:
             KilnScope {
                 val __kiln_e_5 = (u_count() > 0.0)
                 if (kilnUiTruthy(__kiln_e_5)) {
-                    BasicText(text = kilnCollapseWhitespace(kilnTextValue(u_next()), preLine = false, uppercase = false), modifier = Modifier.kilnWholeWords(), style = kilnMergeTextStyle(__kilnK_text_2, declared = 0))
+                    if (kilnUiMemosReady(u_next)) {
+                        BasicText(text = kilnCollapseWhitespace(kilnTextValue(u_next()), preLine = false, uppercase = false), modifier = Modifier.kilnWholeWords(), style = kilnMergeTextStyle(__kilnK_text_2, declared = 0))
+                    }
                 } else {
                     BasicText(text = kilnCollapseWhitespace(kilnTextValue(__kiln_prop_label()), preLine = false, uppercase = false), modifier = Modifier.kilnWholeWords(), style = kilnMergeTextStyle(__kilnK_text_2, declared = 0))
                 }
