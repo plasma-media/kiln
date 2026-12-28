@@ -18,8 +18,10 @@ import app.kiln.logic.KilnAbortController
 import app.kiln.logic.KilnAbortSignal
 import app.kiln.logic.KilnTimers
 import app.kiln.logic.kilnWithOwnerScope
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.reflect.KProperty
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
@@ -68,6 +70,28 @@ private fun <T> recordRead(value: T, read: () -> T): T {
     return value
 }
 
+/**
+ * KILN-70: true while the graph runs — a memo computes, effects and queued updaters run. A memo which
+ * throws is thrown to such a reader, as in Solid, also when the run began inside composition.
+ */
+private val inGraph = ThreadLocal<Boolean>()
+
+private inline fun <T> graph(block: () -> T): T {
+    val saved = inGraph.get()
+    inGraph.set(true)
+    return try {
+        block()
+    } finally {
+        inGraph.set(saved)
+    }
+}
+
+/**
+ * Composition, measure and draw run in a snapshot; a handler, a timer, a coroutine and a background
+ * thread run outside one. `untrack` in the markup stays a read of the markup.
+ */
+private fun rendering() = inGraph.get() != true && Snapshot.isInSnapshot
+
 private val effectCleanup = ThreadLocal<MutableList<() -> Any?>?>()
 @PublishedApi internal val activeOwner = ThreadLocal<KilnUiOwner?>()
 
@@ -100,6 +124,8 @@ private class UiWrites {
     private fun run(commit: Boolean) {
         if (flushing) return
         flushing = true
+        val wasGraph = inGraph.get()
+        inGraph.set(true)
         try {
             var rounds = 0
             while (true) {
@@ -123,6 +149,7 @@ private class UiWrites {
             throw error
         } finally {
             flushing = false
+            inGraph.set(wasGraph)
         }
         // Nothing posted them: they were written while this ran.
         if (!commit && queue.isNotEmpty()) mainThread.post { flush() }
@@ -233,44 +260,84 @@ fun <T> kilnUiSource(value: T): () -> T {
     return remember { signalOf(state).first }
 }
 
-/** A memo and what it read the last time, which readers depend on. */
-private fun <T> memoOf(compute: () -> () -> T): () -> T {
+/** What a memo gave the last time: a failure is kept like a value until what was read changes. */
+private sealed interface Computed<out T>
+private data class Value<T>(val value: T) : Computed<T>
+private class Failure(val error: Exception) : Computed<Nothing> {
+    /** The markup has read it: one failure is one report, however many read it and however often. */
+    val reported = AtomicBoolean()
+}
+
+/** An error of Compose itself is not one of the screen. */
+private fun fromCompose(error: Exception) =
+    error.stackTrace.firstOrNull()?.className?.startsWith("androidx.compose.") == true
+
+/**
+ * A memo and what it read the last time, which readers depend on.
+ *
+ * KILN-70: the markup gets the last value of a memo which throws, and the error goes to [boundary] —
+ * that of the component which made the memo — or to the log. Every other reader gets the error.
+ */
+private fun <T> memoOf(boundary: KilnErrorBoundaryState?, compute: () -> () -> T): () -> T {
     // A memo of a module may be read by a background thread while the main one computes it.
     val deps = AtomicReference(Deps())
-    val memo = derivedStateOf {
+    // Lives as long as the memo: nothing holds it after the component.
+    val last = AtomicReference<Value<T>?>()
+    // It never throws: Compose itself reads a derived state when it decides what to recompose.
+    val memo = derivedStateOf<Computed<T>> {
         val captured = Deps()
         val saved = depCollector.get()
         val savedReads = readCollector.get()
         depCollector.set(captured)
         readCollector.set(null)
         try {
-            compute()()
+            graph { Value(compute()()).also(last::set) }
+        } catch (error: Exception) {
+            if (error is CancellationException || fromCompose(error)) throw error
+            Failure(error)
         } finally {
             depCollector.set(saved)
             readCollector.set(savedReads)
             deps.set(captured)
         }
     }
+    fun current(): T = when (val computed = memo.value) {
+        is Value -> computed.value
+        is Failure -> throw computed.error
+    }
     return {
-        val value = try {
-            memo.value
-        } catch (error: Throwable) {
-            // A read which failed has nothing to compare with: it counts as changed.
-            readCollector.get()?.add { false }
-            throw error
-        } finally {
-            // Also of a failed read, so that a change which mends the memo wakes its reader.
-            depCollector.get()?.let { reader ->
-                val own = deps.get()
-                reader.all.addAll(own.all)
-                reader.height = maxOf(reader.height, own.height + 1)
+        val computed = memo.value
+        // Also of a failed memo, so that a change which mends it wakes its reader.
+        depCollector.get()?.let { reader ->
+            val own = deps.get()
+            reader.all.addAll(own.all)
+            reader.height = maxOf(reader.height, own.height + 1)
+        }
+        when (computed) {
+            is Value -> recordRead(computed.value, ::current)
+            is Failure -> {
+                val previous = last.get()
+                if (previous == null || !rendering()) {
+                    // A read which failed has nothing to compare with: it counts as changed.
+                    readCollector.get()?.add { false }
+                    throw computed.error
+                }
+                if (computed.reported.compareAndSet(false, true)) report(boundary, computed.error)
+                previous.value
             }
         }
-        recordRead(value) { memo.value }
     }
 }
 
-fun <T> kilnModule_createMemo(compute: () -> T): () -> T = memoOf { compute }
+/** Not now: composition writes no state which it may have read. */
+private fun report(boundary: KilnErrorBoundaryState?, error: Exception) {
+    mainThread.post {
+        if (boundary != null) boundary.report(error.message ?: error.toString())
+        else android.util.Log.e("Kiln", "Error in createMemo read by the markup", error)
+    }
+}
+
+fun <T> kilnModule_createMemo(compute: () -> T): () -> T = memoOf(null) { compute }
 
 /** A `let` of a setup: one for the instance of the component, and not reactive, as in Solid. */
 class KilnRef<T>(private var value: T) {
@@ -306,7 +373,8 @@ fun <T> kilnUi_untrack(compute: () -> T): T {
 @Composable
 fun <T> kilnUi_createMemo(compute: () -> T): () -> T {
     val latest = rememberUpdatedState(compute)
-    return remember { memoOf { latest.value } }
+    val boundary = LocalKilnErrorBoundary.current
+    return remember { memoOf(boundary) { latest.value } }
 }
 
 class KilnUiOwner internal constructor() {
