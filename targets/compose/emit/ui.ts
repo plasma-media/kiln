@@ -4,7 +4,7 @@ import { isKilnConstant } from "./constant.ts";
 import { outputName } from "@plasma-media/kiln-core/ir";
 import { usedFontFaces, type CssIr, type CssModule, type Keyframes, type MediaCondition } from "@plasma-media/kiln-core/style";
 import { alwaysReadProps, memoChecks, type MemoChecks, type Probe } from "./memo-checks.ts";
-import { emitKotlinModule, kotlinFileNameForModule, kotlinPackageForModule, ktIdent, ktUserIdent, ktValueName, type KotlinFragments } from "./logic.ts";
+import { emitKotlinModule, kotlinFileNameForModule, kotlinPackageForModule, ktIdent, ktNullableType, ktUserIdent, ktValueName, type KotlinFragments } from "./logic.ts";
 import type { LogicExpr, LogicModule, LogicStmt, LogicType } from "@plasma-media/kiln-core/logic";
 import { safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
 import { findAncestors, showExitDurationMs, svgPaintRef, type AncestorCondition, type UiComponent, type UiInlineSize, type UiInlineStyle, type UiModule,
@@ -4934,10 +4934,10 @@ export function emitComposeUi(
           // KILN-17: `Ui_X` takes properties as read functions, so the signal is read in the
           // component's own scope and only the readers recompose. Handlers stay values.
           if (includeModifier && !isFunctionProp(prop.type)) {
-            const ret = prop.optional && !type.endsWith("?") ? `${type}?` : type;
+            const ret = prop.optional ? ktNullableType(type, prop.type) : type;
             return `${pName}: () -> ${ret}${prop.optional ? " = { null }" : ""}`;
           }
-          const nullable = prop.optional && !type.endsWith("?") ? (type.includes("->") ? `(${type})?` : type + "?") : type;
+          const nullable = prop.optional ? ktNullableType(type, prop.type) : type;
           return `${pName}: ${nullable}${prop.optional ? " = null" : ""}`;
         });
         if (includeModifier) ps.push("modifier: Modifier = Modifier");

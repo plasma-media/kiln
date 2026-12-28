@@ -164,6 +164,17 @@ val generateKiln79TestSources = tasks.register<GenerateContracts>("generateKiln7
         "--config", kiln79Fixture.file("kiln.config.json").asFile, "--target", "compose", "--out", kiln79Output.get().asFile)
 }
 
+// KILN-82: optional / nullable function props whose return type is nullable.
+val kiln82Fixture = layout.projectDirectory.dir("../../../../conformance/kiln82-project")
+val kiln82Output = layout.buildDirectory.dir("generated/kiln82-tests")
+val generateKiln82TestSources = tasks.register<GenerateContracts>("generateKiln82TestSources") {
+    inputs.files(fileTree(kiln82Fixture) { exclude("node_modules/**") })
+    inputs.files(compilerSources)
+    destination.set(kiln82Output)
+    commandLine("node", contractCompiler.file("bin/kiln.mjs").asFile, "build",
+        "--config", kiln82Fixture.file("kiln.config.json").asFile, "--target", "compose", "--out", kiln82Output.get().asFile)
+}
+
 val propLazyFixture = layout.projectDirectory.dir("../../../../fixtures/prop-lazy")
 val propLazyOutput = layout.buildDirectory.dir("generated/prop-lazy-tests")
 val generatePropLazyTestSources = tasks.register<GenerateContracts>("generatePropLazyTestSources") {
@@ -487,6 +498,7 @@ androidComponents.onVariants { variant ->
         kt.addGeneratedSourceDirectory(generateCompiledParityTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateHomeTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateKiln79TestSources, GenerateContracts::destination)
+        kt.addGeneratedSourceDirectory(generateKiln82TestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generatePlasmaTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledVariantsTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledScrollTestSources, GenerateContracts::destination)
