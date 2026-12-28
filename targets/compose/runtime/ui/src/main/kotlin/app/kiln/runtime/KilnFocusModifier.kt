@@ -66,6 +66,8 @@ internal fun Modifier.kilnFocusEditor(focus: KilnFocus, id: String?): Modifier {
     if (id != null) {
         DisposableEffect(focus, id) {
             val unmount = focus.mount(id) { runCatching { requester.requestFocus() } }
+            // The field was focused before it became a target: no event follows (see `kilnButton`).
+            if (focused) focus.confirm(id)
             onDispose(unmount)
         }
     }

@@ -1207,11 +1207,19 @@ fun Modifier.kilnButton(
         val observed = if (interactionSource != null && !disabled) mod.kilnPressSource(interaction) else mod
         val pressed = if (onContextMenu == null) observed
             else observed.kilnGroupHold(focusHost.controller, target.id, interaction)
-        pressed.kilnFocusPlace(focusHost, target.id)
+        val targeted = pressed.kilnFocusPlace(focusHost, target.id)
             .kilnFocusTarget(focusHost.controller, target.id, requester).semantics {
             role = Role.Button
             onClick { if (disabled) false else { focusHost.actions[target.id]?.invoke(); true } }
         }
+        // The system can focus the button before its group is registered. The observers of the target
+        // come with the group and get no event for a focus which is already held: tell the controller.
+        // After the target, so that it is mounted by now.
+        DisposableEffect(focusHost, target.id) {
+            if (wasFocused) focusHost.controller.confirm(target.id)
+            onDispose {}
+        }
+        targeted
     } else if (onContextMenu != null) {
         mod.kilnOwnHold(focusHost?.controller, disabled, interaction, { latestOnClick.value?.invoke() }, menu)
     } else {

@@ -197,6 +197,15 @@ try {
     }
   };
 
+  // KILN-71: the first press on a screen with an initial focus clicks, with nothing moved before it.
+  cases.initialFocusOk = async () => {
+    await show("Menu", { grouped: true, label: null, shown: true });
+    await page.waitForFunction(() => document.activeElement?.id === "a");
+    await page.keyboard.press("Enter");
+    await frames();
+    expect((await seen()).join() === "click a", `initialFocusOk: the first Enter gave ${(await seen()).join() || "nothing"}`);
+  };
+
   cases.keys = async () => {
     const contract = JSON.parse(readFileSync(new URL("../spec/focus/key-scenarios.json", import.meta.url), "utf8"));
     assert.equal(contract.version, 1);
