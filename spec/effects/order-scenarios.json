@@ -1,0 +1,9 @@
+{ "version": 1, "screen": "Order",
+  "about": "KILN-68, an open difference (docs/dev/compose-differences.md): the order of the effects of one change, and what a `compute` reads of a plain value which the `apply` of another effect changed. Each target has its own expectation.",
+  "steps": [
+    { "web": { "seen": ["first apply a", "signal apply a/-", "plain apply a/-", "signal apply a/a"], "text": { "signal": "a/a", "plain": "a/-" } },
+      "compose": { "seen": ["first apply a", "signal apply a/-", "plain apply a/a", "signal apply a/a"], "text": { "signal": "a/a", "plain": "a/a" } } },
+    { "click": "b",
+      "web": { "seen": ["first off a", "first apply b", "signal apply b/a", "plain apply b/a", "signal apply b/b"], "text": { "signal": "b/b", "plain": "b/a" } },
+      "compose": { "seen": ["first off a", "first apply b", "signal apply b/a", "plain apply b/b", "signal apply b/b"], "text": { "signal": "b/b", "plain": "b/b" } } }
+  ] }

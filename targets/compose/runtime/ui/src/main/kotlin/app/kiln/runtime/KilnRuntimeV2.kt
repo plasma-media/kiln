@@ -1303,9 +1303,7 @@ fun <T> KilnFor(
     }
     items.forEachIndexed { index, item ->
         key(keys[index]) {
-            val current = rememberUpdatedState(item)
-            val position = rememberUpdatedState(index.toDouble())
-            content({ current.value }, { position.value })
+            content(kilnUiSource(item), kilnUiSource(index.toDouble()))
         }
     }
 }
@@ -1316,13 +1314,13 @@ fun <T> KilnFor(
  */
 @Composable
 fun <T> kilnShowValue(value: T): () -> (T & Any) {
-    val current = rememberUpdatedState(value)
     val last = remember { arrayOfNulls<Any>(1) }
+    if (kilnUiTruthy(value)) last[0] = value
+    val current = kilnUiSource(last[0])
     return remember {
         {
-            current.value.also { if (kilnUiTruthy(it)) last[0] = it }
             @Suppress("UNCHECKED_CAST")
-            (requireNotNull(last[0]) as (T & Any))
+            (requireNotNull(current()) as (T & Any))
         }
     }
 }
@@ -1518,9 +1516,7 @@ fun <T> KilnVirtualList(
                     contentType = { _, item -> contentType?.invoke(item) ?: "default" },
                 ) { index, item ->
                     KilnVirtualListItemWrapper(id, keys[index], parentItemScope, { activeFocusKeyRef[0] = it }, extent) {
-                        val currentItem = rememberUpdatedState(item)
-                        val currentIndex = rememberUpdatedState(index.toDouble())
-                        content({ currentItem.value }, { currentIndex.value })
+                        content(kilnUiSource(item), kilnUiSource(index.toDouble()))
                     }
                 }
             }
@@ -1539,9 +1535,7 @@ fun <T> KilnVirtualList(
                     contentType = { _, item -> contentType?.invoke(item) ?: "default" },
                 ) { index, item ->
                     KilnVirtualListItemWrapper(id, keys[index], parentItemScope, { activeFocusKeyRef[0] = it }, extent) {
-                        val currentItem = rememberUpdatedState(item)
-                        val currentIndex = rememberUpdatedState(index.toDouble())
-                        content({ currentItem.value }, { currentIndex.value })
+                        content(kilnUiSource(item), kilnUiSource(index.toDouble()))
                     }
                 }
             }

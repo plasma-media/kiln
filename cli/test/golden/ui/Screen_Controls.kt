@@ -44,9 +44,9 @@ import kiln.generated.logic.m_model.m_increment.increment as u_increment
 
 @Composable
 fun Screen_Controls(label: String, image: String) {
-    val __kiln_state_label = androidx.compose.runtime.rememberUpdatedState(label)
-    val __kiln_state_image = androidx.compose.runtime.rememberUpdatedState(image)
-    app.kiln.runtime.KilnScreenHost { Ui_Controls(u_label = { __kiln_state_label.value }, u_image = { __kiln_state_image.value }, modifier = androidx.compose.ui.Modifier.fillMaxWidth()) }
+    val __kiln_state_label = app.kiln.runtime.kilnUiSource(label)
+    val __kiln_state_image = app.kiln.runtime.kilnUiSource(image)
+    app.kiln.runtime.KilnScreenHost { Ui_Controls(u_label = __kiln_state_label, u_image = __kiln_state_image, modifier = androidx.compose.ui.Modifier.fillMaxWidth()) }
 }
 @Composable
 internal fun Ui_Controls(u_label: () -> String, u_image: () -> String, modifier: Modifier = Modifier) {

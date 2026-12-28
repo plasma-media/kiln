@@ -145,6 +145,52 @@ try {
     assert.ok(errors.splice(0).some(message => message.includes("handler")), "the error is not swallowed");
   };
 
+  // KILN-68: effects of props. The same steps run on the compiled Kotlin.
+  cases.effectProps = async () => {
+    const contract = JSON.parse(readFileSync(new URL("../spec/effects/prop-scenarios.json", import.meta.url), "utf8"));
+    assert.equal(contract.version, 1);
+    for (const { id, steps } of contract.scenarios) {
+      await show(contract.screen, { label: "one", shown: true, rows: ["r"] });
+      const text = {};
+      let start = 0;
+      for (const [i, step] of steps.entries()) {
+        const label = `${id} step ${i + 1}`;
+        if (step.click) await page.locator("#" + step.click).evaluate(element => element.click());
+        if (step.field) await page.locator("#" + step.field).fill(step.type);
+        if (step.outside !== undefined) await set({ label: step.outside });
+        if (step.shown !== undefined) await set({ shown: step.shown });
+        // Longer than the content of `Show` takes to leave.
+        await page.waitForTimeout(400);
+        const trace = await seen();
+        const told = {};
+        for (const line of trace.slice(start)) {
+          const tag = line.split(" ")[0];
+          if (!contract.unordered.includes(tag)) (told[tag] ??= []).push(line);
+        }
+        start = trace.length;
+        assert.deepEqual(told, step.seen, label);
+        for (const [name, value] of Object.entries(step.text)) if (value === null) delete text[name]; else text[name] = value;
+        assert.deepEqual(await page.evaluate(() => Object.fromEntries([...document.querySelectorAll("input")].map(e => [e.id, e.value]))), text, label);
+      }
+    }
+  };
+
+  // KILN-68: the open difference of the order of effects; Compose has its own expectation of the same steps.
+  cases.effectOrder = async () => {
+    const contract = JSON.parse(readFileSync(new URL("../spec/effects/order-scenarios.json", import.meta.url), "utf8"));
+    assert.equal(contract.version, 1);
+    await show(contract.screen, {});
+    let start = 0;
+    for (const [i, step] of contract.steps.entries()) {
+      if (step.click) await page.locator("#" + step.click).evaluate(element => element.click());
+      await frames();
+      const trace = await seen();
+      assert.deepEqual(trace.slice(start), step.web.seen, `order step ${i + 1}`);
+      start = trace.length;
+      for (const [name, value] of Object.entries(step.web.text)) assert.equal(await page.locator("#" + name).inputValue(), value, `order step ${i + 1}: ${name}`);
+    }
+  };
+
   cases.keys = async () => {
     const contract = JSON.parse(readFileSync(new URL("../spec/focus/key-scenarios.json", import.meta.url), "utf8"));
     assert.equal(contract.version, 1);

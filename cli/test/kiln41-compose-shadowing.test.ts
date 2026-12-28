@@ -118,8 +118,8 @@ export function Home() {
   assert.match(code, /u_Box\(\)/);
   assert.match(code, /u_remember\(\)/);
   assert.match(code, /u_Color\(\)/);
-  // 4. Screen_Card qualifies rememberUpdatedState and KilnScreenHost
-  assert.match(code, /androidx\.compose\.runtime\.rememberUpdatedState\(rememberUpdatedState\)/);
+  // 4. Screen_Card qualifies kilnUiSource and KilnScreenHost
+  assert.match(code, /app\.kiln\.runtime\.kilnUiSource\(rememberUpdatedState\)/);
 });
 
 test("KILN-41/2: a name used above its declaration is isolated as well", context => {

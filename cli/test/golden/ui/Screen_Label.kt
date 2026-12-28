@@ -43,8 +43,8 @@ import androidx.compose.ui.unit.sp
 
 @Composable
 fun Screen_Label(label: String, children: @Composable () -> Unit = {}) {
-    val __kiln_state_label = androidx.compose.runtime.rememberUpdatedState(label)
-    app.kiln.runtime.KilnScreenHost { Ui_Label(u_label = { __kiln_state_label.value }, u_children = children, modifier = androidx.compose.ui.Modifier.fillMaxWidth()) }
+    val __kiln_state_label = app.kiln.runtime.kilnUiSource(label)
+    app.kiln.runtime.KilnScreenHost { Ui_Label(u_label = __kiln_state_label, u_children = children, modifier = androidx.compose.ui.Modifier.fillMaxWidth()) }
 }
 @Composable
 internal fun Ui_Label(u_label: () -> String, u_children: @Composable () -> Unit = {}, modifier: Modifier = Modifier) {
