@@ -1,6 +1,7 @@
 import keyTable from "../api/keys.json" with { type: "json" };
 import { SymbolFlags, TypeFlags, type Checker, type Program, type Type, type TypeReference } from "tsrs/sync";
 import { declaredName } from "./routes.ts";
+import { searchFields } from "./search.ts";
 import * as ast from "tsrs/ast";
 import { attributeHints, htmlAttributes, htmlTags, primitives, removedPrimitives, safeIdentifier, tagAttributes, type Span } from "../ir/index.ts";
 import {
@@ -23,7 +24,7 @@ export const reactiveNames = ["createSignal", "createMemo", "untrack", "flush", 
   "createContext", "useContext"];
 export const uiHookNames = [
   "useQuery", "useInfiniteQuery", "useTranslation",
-  "useNavigate", "useGoBack", "useBackHandler", "useKeyHandler", "useRouteParams", "useRouteContext", "logFrame", "useQueryClient",
+  "useNavigate", "useGoBack", "useBackHandler", "useKeyHandler", "useRouteParams", "useSearch", "useRouteContext", "logFrame", "useQueryClient",
   "usePlatform", "useTvMode", "useWindowClass", "setTvMode",
 ];
 const primitiveAttrs = ["id", "class", "aria-label", "ref", "children"];
@@ -702,7 +703,7 @@ export function lowerUi(
     if (!ast.isVariableStatement(stmt)) return;
     const lowered = lowering.statement(stmt);
     if (lowered?.kind === "varDecl" && lowered.init.kind === "call" && lowered.init.callee.kind === "ident" &&
-        (lowered.init.callee.name === "kilnUi_useQuery" || lowered.init.callee.name === "kilnUi_useInfiniteQuery")) {
+        ["kilnUi_useQuery", "kilnUi_useInfiniteQuery", "kilnUi_useSearch"].includes(lowered.init.callee.name)) {
       return [{ ...lowered, type: lowered.init.type }];
     }
     return lowered ? [lowered] : [];
@@ -1020,11 +1021,28 @@ export function lowerUi(
         const navCall = call(node.expression.text, [
           fields.has("to") ? lowering.expression(fields.get("to")!) : { kind: "stringLiteral", value: "/", type: { kind: "string" }, span: range },
           fields.has("params") ? lowering.expression(fields.get("params")!) : emptyMapExpr(),
-          fields.has("search") ? lowering.expression(fields.get("search")!) : emptyMapExpr(),
+          fields.has("search") ? lowerSearchValues(fields.get("search")!) : emptyMapExpr(),
           fields.has("replace") ? lowering.expression(fields.get("replace")!) : falseExpr(),
         ], { kind: "void" }, range);
         if (navCall.kind === "call") navCall.callee = lowering.expression(node.expression);
         return navCall;
+
+        // The values of one search are of different kinds, which no dictionary of the logic holds: they are
+        // passed one by one. An absent value (`undefined`) adds no key.
+        function lowerSearchValues(value: ast.Expression): LogicExpr {
+          // A spread or a computed key is left to the common lowering, so that no key is dropped silently.
+          const plain = (item: ast.ObjectLiteralElementLike): boolean => ast.isShorthandPropertyAssignment(item) ||
+            ast.isPropertyAssignment(item) && (ast.isIdentifier(item.name) || ast.isStringLiteral(item.name));
+          if (!ast.isObjectLiteralExpression(value) || !value.properties.every(plain)) return lowering.expression(value);
+          const pairs = value.properties.flatMap(item => {
+            if (!ast.isPropertyAssignment(item) && !ast.isShorthandPropertyAssignment(item)) return [];
+            const given = ast.isPropertyAssignment(item) ? item.initializer : ast.isIdentifier(item.name) ? item.name : undefined;
+            if (!given || !(ast.isIdentifier(item.name) || ast.isStringLiteral(item.name))) return [];
+            const key: LogicExpr = { kind: "stringLiteral", value: item.name.text, type: { kind: "string" }, span: range };
+            return [key, lowering.expression(given)];
+          });
+          return pairs.length ? call("kilnSearchOf", pairs, unknown, range) : emptyMapExpr();
+        }
       }
       const tr = binding !== undefined ? translationBindings.get(binding) : undefined;
       if (tr) {
@@ -1138,6 +1156,7 @@ export function lowerUi(
             returnType: { kind: "record", id: record, name: record, typeArgs: args, fields: [] },
           }, range);
         }
+        if (name === "useSearch") return lowerSearch(node, lowering, range);
         if (name === "useNavigate") {
           return call("kilnUi_useNavigate", [], { kind: "record", id: "KilnUiNavigator", name: "KilnUiNavigator", typeArgs: [], fields: [] }, range);
         }
@@ -1177,6 +1196,40 @@ export function lowerUi(
       }
     }
   };
+  /**
+   * `useSearch<T>()`: Android builds the class of `T` from the search of the page; the web takes the list of
+   * the fields, to give an object with the keys of `T` which are there. A required field has an empty value
+   * when there is none, which only happens without a router.
+   */
+  function lowerSearch(node: ast.CallExpression, lowering: LogicLowering, range: Span): LogicExpr {
+    const typeNode = node.typeArguments?.[0];
+    const fields = typeNode && searchFields(checker, typeNode);
+    const type: LogicType = typeNode && typeof fields === "object"
+      ? lowering.typeFor(checker.getTypeFromTypeNode(typeNode), typeNode) : unknown;
+    const result: LogicType = { kind: "function", typeParams: [], params: [], async: false, returnType: type };
+    // The error of a wrong `T` is already reported.
+    if (!fields || typeof fields !== "object" || type.kind !== "record") return call("kilnUi_useSearch", [], result, range);
+    const at = node.getEnd() - 1;
+    if (!edits.some(edit => edit.start === at && edit.end === at)) {
+      edits.push({ start: at, end: at, text: JSON.stringify(fields.map(field => [field.name, field.kind, field.optional ? 0 : 1])) });
+    }
+    const source: LogicExpr = { kind: "ident", name: "__kiln_search", type: { kind: "dict", value: unknown }, span: range };
+    const parts = fields.map(field => {
+      const declared = type.fields.find(item => item.name === field.name)!.type;
+      const nullable = declared.kind === "nullable";
+      const kind = field.kind[0].toUpperCase() + field.kind.slice(1);
+      return { kind: "field" as const, name: field.name, value: call(`kilnSearch${nullable ? "" : "Required"}${kind}`,
+        [source, { kind: "stringLiteral", value: field.name, type: { kind: "string" }, span: range }], declared, range) };
+    });
+    const build: LogicExpr = {
+      kind: "arrowFn", params: [{ name: "__kiln_search", symbolId: -1, type: { kind: "dict", value: unknown }, optional: false, span: range }],
+      scopeId: -1,
+      body: { kind: "expr", expr: { kind: "objectLiteral", recordId: type.id, recordName: type.name, typeArgs: type.typeArgs, parts, type, span: range } },
+      returnType: type, effects: sync, type: { kind: "function", typeParams: [], params: [], async: false, returnType: type },
+      span: range,
+    };
+    return call("kilnUi_useSearch", [build], result, range);
+  }
   const logic = lowerLogicFragments(program, checker, input, fileName, logicDiagnostics,
     logicOnly ? undefined : lowerViews,
     // В модуле без компонентов обычные функции понижаются как логика: замены действуют только в хуках.

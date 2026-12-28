@@ -234,10 +234,36 @@ fun kilnUi_useBackHandler(handler: () -> Boolean, depth: Double = 0.0) {
 
 @Composable
 fun kilnUi_useRouteParams(): () -> LinkedHashMap<String, String> {
-    val router = LocalKilnRouter.current
-    val entry = LocalKilnRouteEntry.current ?: router?.current
-    return { LinkedHashMap(entry?.destination?.params ?: emptyMap()) }
+    val entry = kilnRouteEntry()
+    return { LinkedHashMap(entry()?.destination?.params ?: emptyMap()) }
 }
+
+/** The entry of the page, which never changes; outside a page, the current one, read when asked for. */
+@Composable
+private fun kilnRouteEntry(): () -> RouteEntry? {
+    val router = LocalKilnRouter.current
+    val page = LocalKilnRouteEntry.current
+    return { page ?: router?.current }
+}
+
+/** `read` builds the type of the call from the search; its required fields are empty without a router. */
+@Composable
+fun <T> kilnUi_useSearch(read: (LinkedHashMap<String, Any?>) -> T): () -> T {
+    val entry = kilnRouteEntry()
+    return { read(LinkedHashMap<String, Any?>(entry()?.destination?.search ?: emptyMap())) }
+}
+
+/** The search of `navigate`: names and values in turns; a `null` value is an absent field. */
+fun kilnSearchOf(vararg pairs: Any?): Map<String, Any> = buildMap {
+    for (i in pairs.indices step 2) pairs[i + 1]?.let { put(pairs[i] as String, it) }
+}
+
+fun kilnSearchString(search: Map<String, Any?>, name: String): String? = search[name] as? String
+fun kilnSearchNumber(search: Map<String, Any?>, name: String): Double? = search[name] as? Double
+fun kilnSearchBoolean(search: Map<String, Any?>, name: String): Boolean? = search[name] as? Boolean
+fun kilnSearchRequiredString(search: Map<String, Any?>, name: String): String = kilnSearchString(search, name) ?: ""
+fun kilnSearchRequiredNumber(search: Map<String, Any?>, name: String): Double = kilnSearchNumber(search, name) ?: 0.0
+fun kilnSearchRequiredBoolean(search: Map<String, Any?>, name: String): Boolean = kilnSearchBoolean(search, name) ?: false
 
 @Composable
 fun kilnUi_useRouteContext(): KilnUiRouteContext {

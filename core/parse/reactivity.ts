@@ -184,7 +184,7 @@ export function findUntrackedReads(checker: Checker, files: ReadonlyMap<string, 
   const text = (node: ast.Node) => node.getText(node.getSourceFile()).replace(/\s+/g, " ");
   const routeParams = (node: ast.Expression): boolean => {
     node = unwrap(node);
-    if (!ast.isIdentifier(node)) return ast.isCallExpression(node) && kilnName(node.expression) === "useRouteParams";
+    if (!ast.isIdentifier(node)) return ast.isCallExpression(node) && ["useRouteParams", "useSearch"].includes(kilnName(node.expression) ?? "");
     const declaration = declarationOf(resolve(node));
     return Boolean(declaration && ast.isVariableDeclaration(declaration) && declaration.initializer &&
       routeParams(declaration.initializer));

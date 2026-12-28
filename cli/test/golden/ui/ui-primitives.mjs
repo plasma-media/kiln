@@ -19,7 +19,8 @@ var _tmpl$4 = /* @__PURE__ */ _$template(`<div data-kiln-spacer=before>`);
 var _tmpl$5 = /* @__PURE__ */ _$template(`<div data-kiln-spacer=after>`);
 var _tmpl$6 = /* @__PURE__ */ _$template(`<div>`);
 import "./ui-defaults.css";
-import { Errored as SolidErrored, For as SolidFor, Show, createEffect, createMemo, createSignal, omit, onCleanup, untrack } from "solid-js";
+import { Errored as SolidErrored, For as SolidFor, Show, createEffect, createMemo, createSignal, omit, onCleanup, untrack, useContext as usePageContext } from "solid-js";
+import { KilnPage } from "./ui-page.mjs";
 import { Dynamic } from "@solidjs/web";
 import { VirtualListEngine, createKilnInfiniteQuerySubscription, createKilnQuerySubscription, getDomNestedFocus, getKilnActiveRouter, installKilnScroll, kilnInstantly, recordDomNestedFocus, registerDomVirtualList, registerKilnBackHandler } from "@plasma-media/kiln-runtime-web";
 export function Button(props) {
@@ -692,14 +693,32 @@ export function useBackHandler(handler, depth = 0) {
 	const dispose = router ? router.useBackHandler(handler, depth) : registerKilnBackHandler(handler, depth);
 	if (typeof dispose === "function") onCleanup(dispose);
 }
-export function useRouteParams() {
-	const router = getKilnActiveRouter();
-	const [params, setParams] = createSignal(router?.current.destination.params ?? {});
-	if (router) {
-		const unsub = router.subscribe((entry) => setParams(entry.destination.params ?? {}));
-		onCleanup(unsub);
+// A page reads its own entry, which never changes; what is outside a page follows the current one.
+function routeValue(read) {
+	const page = usePageContext(KilnPage);
+	if (page) {
+		const value = read(page);
+		return () => value;
 	}
-	return params;
+	const router = getKilnActiveRouter();
+	const [value, setValue] = createSignal(read(router?.current));
+	if (router) onCleanup(router.subscribe((entry) => setValue(read(entry))));
+	return value;
+}
+export function useRouteParams() {
+	return routeValue((entry) => entry?.destination.params ?? {});
+}
+// `fields` are those of the type of the call, written by the build: name, kind, whether it is required.
+export function useSearch(fields = []) {
+	return routeValue((entry) => {
+		const given = entry?.destination.search ?? {};
+		const search = Object.create(null);
+		for (const [name, kind, required] of fields) {
+			if (Object.hasOwn(given, name) && typeof given[name] === kind) search[name] = given[name];
+			else if (required) search[name] = kind === "string" ? "" : kind === "number" ? 0 : false;
+		}
+		return search;
+	});
 }
 export function useRouteContext() {
 	const router = getKilnActiveRouter();

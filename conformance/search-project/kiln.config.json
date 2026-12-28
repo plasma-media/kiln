@@ -1,0 +1,2 @@
+{ "sourceRoot": "src", "routeRoot": "src/routes", "tsconfig": "tsconfig.json", "translations": { "root": "locale", "locales": ["ru"] },
+  "contractsPackage": "kiln.generated.search.contracts" }

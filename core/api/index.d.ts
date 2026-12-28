@@ -192,6 +192,11 @@ export interface KilnKeyEvent {
  */
 export function useKeyHandler(handler: (event: KilnKeyEvent) => boolean, depth?: number): void;
 export function useRouteParams(): Accessor<Readonly<Record<string, string>>>;
+/**
+ * The search of the route of this page, with values of their own types: `useSearch<{ page?: number }>()`.
+ * The build checks `T` against the routes which reach the call.
+ */
+export function useSearch<T = never>(): Accessor<Readonly<T>>;
 export function useRouteContext(): RouteContextHandle;
 export function logFrame(tag: string, message: string): void;
 

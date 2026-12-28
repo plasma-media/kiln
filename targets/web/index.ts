@@ -27,7 +27,7 @@ export const dom: KilnTarget = {
     Loading: "implemented", Errored: "implemented",
     useQuery: "implemented", useInfiniteQuery: "implemented", useTranslation: "implemented",
     useNavigate: "implemented", useGoBack: "implemented", useBackHandler: "implemented", useKeyHandler: "implemented",
-    useRouteParams: "implemented", useRouteContext: "implemented", logFrame: "implemented",
+    useRouteParams: "implemented", useSearch: "implemented", useRouteContext: "implemented", logFrame: "implemented",
     routes: "implemented", translations: "implemented", timers: "implemented",
     virtualList: "implemented", focus: "implemented", inlineStyle: "implemented", placeholder: "implemented", fontFace: "implemented",
     usePlatform: "implemented", useTvMode: "implemented", useWindowClass: "implemented", setTvMode: "implemented",

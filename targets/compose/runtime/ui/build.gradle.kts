@@ -142,6 +142,17 @@ val generateHooksTestSources = tasks.register<GenerateContracts>("generateHooksT
         "--config", hooksFixture.file("kiln.config.json").asFile, "--target", "compose", "--out", hooksOutput.get().asFile)
 }
 
+// KILN-75: `useSearch()` of the pages of a router; Chromium runs the same project in conformance/search.mjs.
+val searchFixture = layout.projectDirectory.dir("../../../../conformance/search-project")
+val searchOutput = layout.buildDirectory.dir("generated/search-tests")
+val generateSearchTestSources = tasks.register<GenerateContracts>("generateSearchTestSources") {
+    inputs.files(fileTree(searchFixture) { exclude("node_modules/**") })
+    inputs.files(compilerSources)
+    destination.set(searchOutput)
+    commandLine("node", contractCompiler.file("bin/kiln.mjs").asFile, "build",
+        "--config", searchFixture.file("kiln.config.json").asFile, "--target", "compose", "--out", searchOutput.get().asFile)
+}
+
 val propLazyFixture = layout.projectDirectory.dir("../../../../fixtures/prop-lazy")
 val propLazyOutput = layout.buildDirectory.dir("generated/prop-lazy-tests")
 val generatePropLazyTestSources = tasks.register<GenerateContracts>("generatePropLazyTestSources") {
@@ -428,6 +439,7 @@ androidComponents.onVariants { variant ->
         kt.addGeneratedSourceDirectory(generateScenarioTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generatePropLazyTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateHooksTestSources, GenerateContracts::destination)
+        kt.addGeneratedSourceDirectory(generateSearchTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledParityTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateHomeTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generatePlasmaTestSources, GenerateContracts::destination)

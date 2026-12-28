@@ -139,7 +139,8 @@ class KilnRouter(
     }
 
     private fun normalizeSearch(search: Map<String, Any>): Map<String, Any> =
-        search.mapValues { (_, value) -> if (value is Number) value.toDouble() else value }
+        // `-0.0 + 0.0` is `0.0`: the address of the web has no negative zero.
+        search.mapValues { (_, value) -> if (value is Number) value.toDouble() + 0.0 else value }
 
     private fun validateDestination(destination: Destination): Destination {
         val spec = requireNotNull(specs[destination.to]) { "Unknown route" }
