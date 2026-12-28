@@ -163,10 +163,150 @@ ${rows.join("\n")}
 /** A percentage in a box of an unknown size: every level asks for it again. */
 const chain = (id, outer) => `    <div ${outer}><div id="${id}" class={s.shrunk}><div id="${id}_in" class={s.inner} /></div></div>`;
 
+// KILN-77: `flex-basis: 0%` in containers which only the layout can size. Every case is a component of
+// its own, whose root has no size it knows about, inside a box of the screen.
+const ZERO_CSS = [
+  ".zs { display: flex; flex-direction: column; width: 300px; }",
+  ".zh { display: flex; flex-direction: column; }",
+  ".zrow { display: flex; }",
+  ".zcol { display: flex; flex-direction: column; }",
+  ".blk { display: flex; flex-shrink: 0; width: 30px; height: 10px; background-color: #3a3a4a; }",
+  ".big { display: flex; flex-shrink: 0; width: 200px; height: 10px; }",
+  ".tall { display: flex; flex-shrink: 0; width: 30px; height: 30px; }",
+  ".f1 { display: flex; flex-direction: column; flex: 1; }",
+  ".f2 { display: flex; flex-direction: column; flex: 2; }",
+  ".f000 { display: flex; flex-direction: column; flex: 0 0 0%; }",
+  ".f100 { display: flex; flex-direction: column; flex: 1 0 0%; }",
+  ".f001 { display: flex; flex-direction: column; flex: 0 1 0%; }",
+  ".sized { width: 100px; height: 20px; }",
+  ".min0 { min-width: 0; min-height: 0; }",
+  ".padded { padding: 3px 6px; border: 2px solid #888888; }",
+  ".cbox { box-sizing: content-box; }",
+  ".gap { column-gap: 7px; row-gap: 5px; }",
+  ".margins { margin: 2px 9px; }",
+  ".autoleft { margin-left: auto; margin-top: auto; }",
+  ".wrapped { flex-wrap: wrap; }",
+  ".fixed200 { height: 200px; }",
+  ".least { min-height: 90px; }",
+  ".most { max-height: 25px; }",
+  ".scrollx { display: flex; overflow-x: auto; width: 100%; height: 30px; }",
+  ".scrolly { display: flex; flex-direction: column; overflow-y: auto; height: 60px; }",
+  ".inline { display: inline-flex; }",
+  ".inlinew { display: inline-flex; width: 150px; }",
+  ".rel { display: flex; position: relative; width: 100%; height: 60px; }",
+  ".abs { display: flex; position: absolute; left: 0; top: 0; }",
+  ".switched { flex: 0 0 120px; }",
+  ".media0 { display: flex; flex-direction: column; flex: 1; }",
+  "@media (min-width: 500px) { .media0 { flex: 0 0 80px; } }",
+  ".gliding0 { display: flex; flex-direction: column; flex: 1; transition: flex-grow 1000ms linear; }",
+  ".grow3 { flex-grow: 3; }",
+  ".indent { padding-left: 8px; }",
+  ".gone { display: none; }",
+  ".side { display: flex; height: 120px; }",
+  ".listed { display: flex; width: 100%; height: 40px; }",
+  ".listy { display: flex; flex-direction: column; width: 100%; height: 100px; }",
+  ".badge0 { display: flex; position: absolute; right: 0; top: 0; width: 6px; height: 6px; }",
+  ".start { align-items: flex-start; }",
+  ".scrollgrow { display: flex; flex-direction: column; flex: 1; overflow-y: auto; }",
+  ".most250 { max-width: 250px; }",
+  ".host { display: flex; flex-direction: column; position: relative; }",
+];
+
+const ids = id => `id="${id}"`;
+/** An item of the classes `cls` with blocks inside. */
+const item = (id, cls, inside = "blk", more = "") =>
+  `<div ${ids(id)} class={[${cls.split(" ").map(name => `s.${name}`).join(", ")}]}${more}>` +
+  inside.split(" ").filter(Boolean).map((name, i) => `<div ${ids(`${id}_${i}`)} class={s.${name}} />`).join("") + "</div>";
+const box = (id, cls, items) => `<div ${ids(id)} class={[${cls.split(" ").map(name => `s.${name}`).join(", ")}]}>${items.join("")}</div>`;
+const pair = (id, a, b = "zh", inside = "blk", container = "zrow") =>
+  box(id, container, [item(`${id}_a`, a, inside), item(`${id}_b`, b)]);
+
+/** name -> what the root of the case holds. */
+const ZERO_ROWS = {
+  one: pair("one", "f1"),
+  two: box("two", "zrow", [item("two_a", "f1"), item("two_b", "f2", "big"), item("two_c", "blk", "")]),
+  rigid: pair("rigid", "f000"),
+  rigidSized: pair("rigidSized", "f000 sized"),
+  rigidPadded: pair("rigidPadded", "f000 padded"),
+  rigidContent: pair("rigidContent", "f000 padded cbox"),
+  floor: pair("floor", "f100", "zh", "tall"),
+  shrinking: pair("shrinking", "f001", "big", "blk"),
+  sized: pair("sized", "f1 sized"),
+  automatic: pair("automatic", "f1", "zh", "big"),
+  zeroMin: pair("zeroMin", "f1 min0", "zh", "big"),
+  padded: box("padded", "zrow gap", [item("padded_a", "f1 padded"), item("padded_b", "f1 padded cbox"), item("padded_c", "f1")]),
+  margins: box("margins", "zrow gap", [item("margins_a", "f1 margins"), item("margins_b", "blk autoleft", "")]),
+  auto: box("auto", "zrow", [item("auto_a", "f000"), item("auto_b", "blk autoleft", "")]),
+  wrap: box("wrap", "zrow wrapped gap", [item("wrap_a", "f1", "big"), item("wrap_b", "f1", "big"), item("wrap_c", "f1")]),
+  squeezed: box("squeezed", "zrow", [item("squeezed_a", "f1"), item("squeezed_b", "zh", "big"), item("squeezed_c", "zh", "big")]),
+  media: box("media", "zrow", [item("media_a", "media0"), item("media_b", "f1")]),
+  classed: box("classed", "zrow", [
+    `<div ${ids("classed_a")} class={[s.f1, { [s.switched]: props.on }]}><div class={s.blk} /></div>`, item("classed_b", "f1")]),
+  styled: box("styled", "zrow", [item("styled_a", "f1", "blk", " style={{ width: `${props.on ? 90 : 50}px` }}"), item("styled_b", "f1")]),
+  glided: box("glided", "zrow", [
+    `<div ${ids("glided_a")} class={[s.gliding0, { [s.grow3]: props.on }]}><div class={s.blk} /></div>`, item("glided_b", "f1")]),
+  both: `<div ${ids("both")} class={[s.zrow, { [s.indent]: props.on }]}>${item("both_a", "f1 min0")}${item("both_b", "zh")}</div>`,
+  gone: box("gone", "zrow", [item("gone_a", "f1"), `<div class={[s.zh, { [s.gone]: props.on }]}><div class={s.blk} /></div>`]),
+  called: box("called", "zrow", [`<Grown id={"called_a"} />`, item("called_b", "zh")]),
+  held: `<Held>${item("held_a", "f1")}${item("held_b", "zh")}</Held>`,
+  sideways: box("sideways", "scrollx", [pair("sideways_r", "f1")]),
+  listed: box("listed", "listed", [`<VirtualList direction="horizontal" items={["listed_r"]} keyed={(key: string) => key}>` +
+    `{key => <div id={key()} class={s.zrow}><div id={key() + "_a"} class={s.f1}><div class={s.blk} /></div><div id={key() + "_b"} class={s.zh}><div class={s.tall} /></div></div>}</VirtualList>`]),
+  inline: pair("inline", "f1", "zh", "blk", "inline"),
+  inlineSized: pair("inlineSized", "f1", "zh", "blk", "inlinew"),
+  inlineUneven: box("inlineUneven", "inline", [item("inlineUneven_a", "f1"), item("inlineUneven_b", "f1", "big")]),
+  inlineRigid: box("inlineRigid", "inline", [item("inlineRigid_a", "f000"), item("inlineRigid_b", "zh")]),
+  scroller: box("scroller", "scrollx", [item("scroller_a", "f1"), item("scroller_b", "f1", "big")]),
+  inlineFree: box("inlineFree", "zcol start", [box("inlineFree_r", "inline", [item("inlineFree_r_a", "f1"), item("inlineFree_r_b", "f1", "big")])]),
+  inlineMost: box("inlineMost", "zcol start", [box("inlineMost_r", "inline most250", [item("inlineMost_r_a", "f1"), item("inlineMost_r_b", "f1", "big")])]),
+  inlineAlone: box("inlineAlone", "zcol start", [box("inlineAlone_r", "inline", [item("inlineAlone_r_a", "f000"), item("inlineAlone_r_b", "zh")])]),
+  floating: box("floating", "rel", [box("floating_abs", "abs", [item("floating_a", "f1"), item("floating_b", "zh")])]),
+  badged: box("badged", "zrow host", [item("badged_a", "f1"), item("badged_b", "zh"), item("badged_c", "badge0", "")]),
+  nested: box("nested", "zrow", [pair("nested_r", "f1"), item("nested_b", "zh")]).replace(`id="nested_r" class={[s.zrow]}`, `id="nested_r" class={[s.f1, s.zrow]}`),
+};
+
+const column = (id, extra, items) => box(id, `zcol ${extra}`.trim(), items);
+const uneven = id => [item(`${id}_a`, "f1"), item(`${id}_b`, "f1", "tall")];
+const ZERO_COLUMNS = {
+  auto: column("auto", "", uneven("auto")),
+  autoRatio: column("autoRatio", "", [item("autoRatio_a", "f1"), item("autoRatio_b", "f2", "tall"), item("autoRatio_c", "blk", "")]),
+  fixed: column("fixed", "fixed200", [item("fixed_a", "f1"), item("fixed_b", "f2", "tall"), item("fixed_c", "blk", "")]),
+  least: column("least", "least", uneven("least")),
+  most: column("most", "most", uneven("most")),
+  rigid: column("rigid", "", [item("rigid_a", "f000"), item("rigid_b", "blk", "")]),
+  rigidFixed: column("rigidFixed", "fixed200", [item("rigidFixed_a", "f000 padded"), item("rigidFixed_b", "blk", "")]),
+  floor: column("floor", "fixed200", [item("floor_a", "f100", "tall"), item("floor_b", "blk", "")]),
+  padded: column("padded", "fixed200 gap", [item("padded_a", "f1 padded margins"), item("padded_b", "f1 padded cbox"), item("padded_c", "blk autoleft", "")]),
+  scrolled: box("scrolled", "scrolly", [column("scrolled_r", "", uneven("scrolled_r"))]),
+  scroller: box("scroller", "scrolly", [item("scroller_a", "f1"), item("scroller_b", "f1", "tall")]),
+  scrollGrown: box("scrollGrown", "zcol fixed200", [box("scrollGrown_r", "scrollgrow", [item("scrollGrown_a", "f1"), item("scrollGrown_b", "f1", "tall")])]),
+  side: box("side", "side", [column("side_r", "", uneven("side_r"))]),
+  inner: column("inner", "gap", [column("inner_r", "", uneven("inner_r")), item("inner_b", "blk", "")]),
+  innerFixed: column("innerFixed", "fixed200", [column("innerFixed_r", "f1", uneven("innerFixed_r")), item("innerFixed_b", "blk", "")]),
+  listed: box("listed", "listy", [`<VirtualList items={["listed_r"]} keyed={(key: string) => key}>` +
+    `{key => <div id={key()} class={s.zcol}><div id={key() + "_a"} class={s.f1}><div class={s.blk} /></div><div id={key() + "_b"} class={s.f1}><div class={s.tall} /></div></div>}</VirtualList>`]),
+  inline: column("inline", "inline", uneven("inline")),
+};
+
+const zeroScreen = (name, cases) => screen(name,
+  Object.keys(cases).map(key => `    <div class={s.zs}><Case_${key} on={on()} /></div>`),
+  `function Grown(props: { id: string }) {
+  return <div id={props.id} class={s.f1}><div class={s.blk} /></div>;
+}
+
+function Held(props: { children?: Children }) {
+  return <div id="held" class={s.zrow}>{props.children}</div>;
+}
+` + Object.entries(cases).map(([key, content]) => `
+function Case_${key}(props: { on: boolean }) {
+  return <div class={s.zh}>${content}</div>;
+}
+`).join(""));
+
 export function writePercentProject(directory) {
   const source = join(directory, "src");
   mkdirSync(source, { recursive: true });
-  writeFileSync(join(source, "percent.module.css"), CSS.join("\n") + "\n");
+  writeFileSync(join(source, "percent.module.css"), [...CSS, ...ZERO_CSS].join("\n") + "\n");
   writeFileSync(join(source, "Cards.tsx"), CARDS);
 
   writeFileSync(join(source, "Matrix.tsx"), screen("Matrix",
@@ -222,6 +362,14 @@ function Held(props: { children?: Children }) {
       `    <div class={s.line}><For each={["a", "b", "c", "d", "e"]}>{item => <${kind} id={item} title={item} />}</For></div>`,
     ], "", `import { For } from "@plasma-media/kiln";\nimport { ${kind} } from "./Cards";\n`));
   }
+  // KILN-77: the header of the report, which is as wide as its row, five times.
+  writeFileSync(join(source, "SiblingRow.tsx"), screen("SiblingRow",
+    ["a", "b", "c", "d", "e"].map(id => `    <div class={s.zs}><Head id="${id}" on={on()} /></div>`),
+    `function Head(props: { id: string; on: boolean }) {
+  return <div class={s.zcol}><div id={props.id} class={[s.head, { [s.indent]: props.on }]}>` +
+      `<div id={props.id + "_a"} class={[s.f1, s.min0]}><div class={s.blk} /></div><div id={props.id + "_b"} class={s.blk} /></div></div>;
+}
+`));
   const list = (id, cls, extra = "") =>
     `<VirtualList class={${cls}} items={["${id}"]} keyed={(item: string) => item}${extra}>\n` +
     `        {item => <div id={item()} class={s.entry}><div id={item() + "_in"} class={s.half3} /></div>}\n      </VirtualList>`;
@@ -273,5 +421,7 @@ function Shelf(props: { id: string }) {
   </div>;
 }
 `, `import { Percent } from "./Cards";\n`));
-  return ["Lists", "Rows", "Matrix", "Deck", "Around", "FixedRow", "PercentRow", "ConditionalRow"];
+  writeFileSync(join(source, "ZeroRows.tsx"), zeroScreen("ZeroRows", ZERO_ROWS));
+  writeFileSync(join(source, "ZeroColumns.tsx"), zeroScreen("ZeroColumns", ZERO_COLUMNS));
+  return ["ZeroRows", "ZeroColumns", "SiblingRow", "Lists", "Rows", "Matrix", "Deck", "Around", "FixedRow", "PercentRow", "ConditionalRow"];
 }

@@ -617,6 +617,9 @@ try {
       return { leaver: of("leaver"), named: of("named"), plain: !!document.getElementById("plain"), fallback: !!document.getElementById("fallback") };
     });
     await set({ shown: false, label: null });
+    // Two frames may pass before the first step of the transition; a leaver already gone fails below.
+    await page.waitForFunction(() => !(document.getElementById("leaver")?.getBoundingClientRect().width === 200), null, { timeout: 5000 })
+      .catch(() => {});
     const going = await read();
     expect(going.leaver?.leaving && !going.leaver.focusable && going.leaver.same && going.leaver.width > 0 && going.leaver.width < 200 &&
       !going.fallback && !going.plain && going.named?.leaving && going.named.title === "one", `leaving: ${JSON.stringify(going)}`);

@@ -75,6 +75,7 @@ class CompiledPercentTest {
         for (id in expected.keys()) {
             val rect = expected.getJSONArray(id).let { a -> MutableList(4) { a.getDouble(it).toFloat() } }
             (OTHER_WIDTHS["$screen $state $id"] ?: OTHER_WIDTHS["$screen $id"])?.let { rect[2] = it }
+            OTHER_BOXES["$screen $id"]?.forEachIndexed { index, value -> rect[index] = value }
             val found = boxes[id]
             if (found == null) {
                 // What Chromium lays out empty may have no node.
@@ -103,6 +104,10 @@ class CompiledPercentTest {
 
     @Test fun theCardsOfTheReport() = states("Deck")
 
+    @Test fun zeroPercentBasisInRows() = states("ZeroRows")
+
+    @Test fun zeroPercentBasisInColumns() = states("ZeroColumns")
+
     /** Compositions under the one of the screen: each is content composed while it is measured. */
     private fun subcompositions(screen: String, most: Int) {
         show(screen)
@@ -128,6 +133,11 @@ class CompiledPercentTest {
         assertTrue("a row adds ${compositions.size - two}", compositions.size - two <= 4)
     }
 
+    /** KILN-77: a `0%` basis beside a sibling asks for no composition of its own. */
+    @Test fun aZeroBasisBesideASiblingIsNotSubcomposed() = subcompositions("SiblingRow", 0)
+
+    @Test fun headersBesideASiblingAreWhereChromiumHasThem() = states("SiblingRow")
+
     @Test fun itemsOfAListHaveTheWidthTheListHas() = states("Lists")
 
     @Test fun rowsOfAListArePlacedAsInChromium() = states("Rows")
@@ -142,6 +152,33 @@ class CompiledPercentTest {
     }
 
     private companion object {
+        private fun box(x: Int, y: Int, width: Int, height: Int) =
+            listOf(x.toFloat(), y.toFloat(), width.toFloat(), height.toFloat())
+
+        /**
+         * KILN-77: boxes of `flex-basis: 0%` which are not Chromium's, on the generator before the task
+         * too (docs/dev/compose-differences.md): an item which cannot flex has no content minimum, a
+         * zero basis is not floored at its padding, and a row in an absolute box takes the whole width.
+         */
+        val OTHER_BOXES: Map<String, List<Float>> = mapOf(
+            "ZeroRows rigid_a" to box(0, 40, 0, 10), "ZeroRows rigid_b" to box(0, 40, 30, 10),
+            "ZeroRows rigid_b_0" to box(0, 40, 30, 10), "ZeroRows rigidSized_a" to box(0, 50, 0, 20),
+            "ZeroRows rigidSized_a_0" to box(0, 50, 0, 10), "ZeroRows rigidSized_b" to box(0, 50, 30, 20),
+            "ZeroRows rigidSized_b_0" to box(0, 50, 30, 10), "ZeroRows rigidPadded_a" to box(0, 70, 0, 20),
+            "ZeroRows rigidPadded_b" to box(0, 70, 30, 20), "ZeroRows rigidPadded_b_0" to box(0, 70, 30, 10),
+            "ZeroRows rigidContent_a" to box(0, 90, 16, 20), "ZeroRows rigidContent_b" to box(16, 90, 30, 20),
+            "ZeroRows rigidContent_b_0" to box(16, 90, 30, 10), "ZeroRows padded_a" to box(0, 190, 90, 20),
+            "ZeroRows padded_b" to box(97, 190, 106, 20), "ZeroRows padded_b_0" to box(105, 195, 30, 10),
+            "ZeroRows padded_c" to box(210, 190, 90, 20), "ZeroRows padded_c_0" to box(210, 190, 30, 10),
+            "ZeroRows auto_a" to box(0, 224, 0, 10), "ZeroRows inlineRigid_a" to box(0, 449, 0, 10),
+            "ZeroRows inlineRigid_b" to box(0, 449, 30, 10), "ZeroRows inlineRigid_b_0" to box(0, 449, 30, 10),
+            "ZeroRows floating_abs" to box(0, 519, 300, 10), "ZeroRows floating_a" to box(0, 519, 270, 10),
+            "ZeroRows floating_b" to box(270, 519, 30, 10), "ZeroRows floating_b_0" to box(270, 519, 30, 10),
+            "ZeroColumns rigidFixed_a" to box(0, 445, 300, 0),
+            "ZeroColumns rigidFixed_b" to box(0, 445, 30, 10), "ZeroColumns padded_a" to box(9, 847, 282, 83),
+            "ZeroColumns padded_b" to box(0, 937, 300, 93), "ZeroColumns padded_b_0" to box(8, 942, 30, 10),
+        )
+
         /**
          * Widths where Android differs from Chromium, the same before KILN-76 (docs/dev/compose-differences.md):
          * a child larger than its box is cut to it, and a percentage is of the declared width of the box,
