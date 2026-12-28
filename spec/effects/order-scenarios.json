@@ -54,8 +54,8 @@
       {"click": "again", "seen": ["compute one", "compute two", "onCleanup one", "onCleanup two", "off one a", "apply one c", "off two b", "apply two c"]}
     ] },
     { "screen": "PhaseTwoWrites", "steps": [
-      {"seen": ["compute memo", "compute first", "compute second", "apply memo a!", "apply first a", "apply second x"]},
-      {"click": "go", "seen": ["compute second", "compute first", "compute memo", "onCleanup second", "onCleanup first", "onCleanup memo", "off second x", "apply second y", "off first a", "apply first b", "off memo a!", "apply memo b!"]}
+      {"seen": ["compute deep", "compute memo", "compute first", "compute second", "apply deep a!?", "apply memo a!", "apply first a", "apply second x"]},
+      {"click": "go", "seen": ["compute second", "compute first", "compute memo", "compute deep", "onCleanup second", "onCleanup first", "onCleanup memo", "onCleanup deep", "off second x", "apply second y", "off first a", "apply first b", "off memo a!", "apply memo b!", "off deep a!?", "apply deep b!?"]}
     ] },
     { "screen": "PhaseItems", "steps": [
       {"seen": ["first compute", "second compute", "first apply a1", "second apply a2"]},

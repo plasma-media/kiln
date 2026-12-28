@@ -715,6 +715,15 @@ export function PhaseTwoWrites(props: { onLoaded: (value: string) => void }) {
   const [first, setFirst] = createSignal("a");
   const [second, setSecond] = createSignal("x");
   const upper = createMemo(() => first() + "!");
+  const deep = createMemo(() => upper() + "?");
+  createEffect(() => {
+    log("compute deep");
+    onCleanup(() => log("onCleanup deep"));
+    return deep();
+  }, v => {
+    log("apply deep " + v);
+    return () => log("off deep " + v);
+  });
   createEffect(() => {
     log("compute memo");
     onCleanup(() => log("onCleanup memo"));

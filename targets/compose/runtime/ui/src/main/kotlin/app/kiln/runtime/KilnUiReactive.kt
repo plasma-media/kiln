@@ -459,7 +459,7 @@ private class EffectNode<T>(
 
     /** The second phase: the cleanup of the previous `apply`, then `apply`. */
     fun commit() {
-        if (disposed || !pending) return
+        if (!pending) return
         pending = false
         val cleanup = applyCleanup
         applyCleanup = null
@@ -520,8 +520,8 @@ fun <T> kilnUi_createEffect(compute: () -> T, apply: (T) -> Any?) {
     node.apply = apply
     node.errorBoundary = errorBoundary
     val batch = requireNotNull(writes.get())
-    // A component which appears has nothing to compare with yet.
-    if (node.initialized) batch.rechecks.add(node)
+    // Skipped for an effect which appears: the same round runs it as due.
+    batch.rechecks.add(node)
     DisposableEffect(node) {
         batch.effects.add(node)
         if (!node.initialized) {
