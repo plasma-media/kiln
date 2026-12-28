@@ -61,6 +61,7 @@ tasks.withType<Test>().configureEach {
     inputs.file(fixtureDir.file("svg-gradient.golden.json"))
     inputs.file(fixtureDir.file("roots.golden.json"))
     inputs.file(fixtureDir.file("width.golden.json"))
+    inputs.file(fixtureDir.file("placed.golden.json"))
     inputs.file(fixtureDir.file("themes.golden.json"))
     inputs.file(fixtureDir.file("variants.golden.json"))
     inputs.file(fixtureDir.file("scroll.cases.json"))
@@ -260,6 +261,17 @@ val generateCompiledWidthTestSources = tasks.register<GenerateContracts>("genera
         compiledWidthOutput.get().asFile)
 }
 
+// KILN-74: absolute component roots whose geometry their state selects; Chromium in conformance/placed.mjs.
+val compiledPlacedOutput = layout.buildDirectory.dir("generated/compiled-placed-tests")
+val generateCompiledPlacedTestSources = tasks.register<GenerateContracts>("generateCompiledPlacedTestSources") {
+    inputs.file(layout.projectDirectory.file("../../../../conformance/scripts/generate-compiled-placed.mjs"))
+    inputs.file(layout.projectDirectory.file("../../../../conformance/scripts/placed-project.mjs"))
+    inputs.files(compilerSources)
+    destination.set(compiledPlacedOutput)
+    commandLine("node", layout.projectDirectory.file("../../../../conformance/scripts/generate-compiled-placed.mjs").asFile,
+        compiledPlacedOutput.get().asFile)
+}
+
 // KILN-34: screens as a person writes them from llms.txt; Chromium shows the same ones in conformance/kiln34.mjs.
 val compiledKiln34Output = layout.buildDirectory.dir("generated/compiled-kiln34-tests")
 val generateCompiledKiln34TestSources = tasks.register<GenerateContracts>("generateCompiledKiln34TestSources") {
@@ -432,5 +444,6 @@ androidComponents.onVariants { variant ->
         kt.addGeneratedSourceDirectory(generateCompiledSvgGradientTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledRootsTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledWidthTestSources, GenerateContracts::destination)
+        kt.addGeneratedSourceDirectory(generateCompiledPlacedTestSources, GenerateContracts::destination)
     }
 }

@@ -68,6 +68,7 @@ import androidx.compose.ui.zIndex
 import app.kiln.logic.kilnToString
 import kotlin.math.floor
 import kotlin.math.max
+import kotlin.math.min
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -939,6 +940,136 @@ fun BoxScope.KilnAbsoluteSlot(
                 moved(false, false, null, null)
             }
         }
+    }
+}
+
+/** The geometry of [kilnAbsolutePlace]; lengths are border-box dp, `null` is `auto` or none. */
+class KilnAbsoluteBox(
+    val left: Double? = null,
+    val top: Double? = null,
+    val right: Double? = null,
+    val bottom: Double? = null,
+    val marginLeft: Double? = 0.0,
+    val marginTop: Double? = 0.0,
+    val marginRight: Double? = 0.0,
+    val marginBottom: Double? = 0.0,
+    val width: Double? = null,
+    val height: Double? = null,
+    val minWidth: Double? = null,
+    val maxWidth: Double? = null,
+    val minHeight: Double? = null,
+    val maxHeight: Double? = null,
+    /** `style` of the component sets the size: the root has it, this does not. */
+    val ownWidth: Boolean = false,
+    val ownHeight: Boolean = false,
+    val aspectRatio: Double? = null,
+    val alignSelf: LayoutAlignment = LayoutAlignment.Auto,
+    val parentAlignItems: LayoutAlignment = LayoutAlignment.Stretch,
+    val parentJustify: LayoutAlignment = LayoutAlignment.Start,
+    val parentIsRow: Boolean = true,
+    val parentPadLeft: Double = 0.0,
+    val parentPadTop: Double = 0.0,
+    val parentPadRight: Double = 0.0,
+    val parentPadBottom: Double = 0.0,
+)
+
+private fun staticShare(a: LayoutAlignment): Double = when (a) {
+    LayoutAlignment.End -> 1.0
+    LayoutAlignment.Center, LayoutAlignment.SpaceAround, LayoutAlignment.SpaceEvenly -> 0.5
+    else -> 0.0
+}
+
+/** Where a box of [size] starts in a containing block of [block], along one axis, by CSS 2.1 10.3.7 and 10.6.4. */
+private fun absolutePosition(
+    block: Double, size: Double, start: Double?, end: Double?, marginStart: Double?, marginEnd: Double?,
+    padStart: Double, padEnd: Double, share: Double, horizontal: Boolean, alignShare: Double,
+): Double {
+    val before = marginStart ?: 0.0
+    val after = marginEnd ?: 0.0
+    val autos = (if (marginStart == null) 1 else 0) + (if (marginEnd == null) 1 else 0)
+    fun auto(free: Double): Double = when {
+        marginStart != null -> before
+        marginEnd != null -> free
+        // Too wide a box with both margins `auto` starts at its left edge, and overflows evenly upwards.
+        horizontal && free < 0 -> 0.0
+        else -> free / 2
+    }
+    if (start != null && end != null) {
+        val free = block - start - end - size - before - after
+        if (autos > 0) return start + auto(free)
+        val moved = start + before + free * alignShare
+        return if (alignShare != 0.0 && free < 0) moved.coerceIn(0.0, max(0.0, block - size)) else moved
+    }
+    if (start != null) return start + before
+    if (end != null) return block - end - after - size
+    // With neither inset an `auto` margin is zero: the static position decides.
+    return padStart + before + (block - padStart - padEnd - size - before - after) * share
+}
+
+/**
+ * CSS `position: absolute` of a component root whose geometry its own state selects, which the
+ * caller learns only inside the modifier it hands to the component. The node is as large as the
+ * containing block ([BoxScope.matchParentSize] goes with it) and places what follows in the chain.
+ */
+fun Modifier.kilnAbsolutePlace(
+    borderLeft: Double = 0.0,
+    borderTop: Double = 0.0,
+    borderRight: Double = 0.0,
+    borderBottom: Double = 0.0,
+    geometry: (blockWidth: Double, blockHeight: Double) -> KilnAbsoluteBox,
+): Modifier = layout { measurable, constraints ->
+    val blockWidth = max(0.0, constraints.maxWidth.toDp().value - borderLeft - borderRight)
+    val blockHeight = max(0.0, constraints.maxHeight.toDp().value - borderTop - borderBottom)
+    val g = geometry(blockWidth, blockHeight)
+    fun px(value: Double) = value.coerceAtLeast(0.0).dp.roundToPx()
+    fun limit(value: Double, min: Double?, max: Double?) = max(min(value, max ?: value), min ?: 0.0)
+    val dualX = g.left != null && g.right != null
+    val dualY = g.top != null && g.bottom != null
+    val availableW = max(0.0, blockWidth - (g.left ?: 0.0) - (g.right ?: 0.0) - (g.marginLeft ?: 0.0) - (g.marginRight ?: 0.0))
+    val availableH = max(0.0, blockHeight - (g.top ?: 0.0) - (g.bottom ?: 0.0) - (g.marginTop ?: 0.0) - (g.marginBottom ?: 0.0))
+    val blockStretch = g.alignSelf == LayoutAlignment.Auto ||
+        (g.alignSelf == LayoutAlignment.Stretch && g.marginTop != null && g.marginBottom != null)
+    val stretchH = dualY && g.height == null && !g.ownHeight && blockStretch &&
+        (g.aspectRatio == null || g.alignSelf == LayoutAlignment.Stretch || (!dualX && g.width == null))
+    val stretchW = dualX && g.width == null && !g.ownWidth && (g.aspectRatio == null || (!stretchH && g.height == null))
+    var width = g.width ?: if (stretchW) limit(availableW, g.minWidth, g.maxWidth) else null
+    var height = g.height ?: if (stretchH) limit(availableH, g.minHeight, g.maxHeight) else null
+    if (g.aspectRatio != null) {
+        // A `max-height` of a box with a ratio limits its width too, and the other way round.
+        width = width?.let { if (g.width == null) limit(min(it, g.maxHeight?.times(g.aspectRatio) ?: it), g.minWidth, g.maxWidth) else it }
+        height = height?.let { if (g.height == null) limit(min(it, g.maxWidth?.div(g.aspectRatio) ?: it), g.minHeight, g.maxHeight) else it }
+        if (height == null && !g.ownHeight) height = width?.let { limit(it / g.aspectRatio, g.minHeight, g.maxHeight) }
+        if (width == null && !g.ownWidth) width = height?.let { limit(it * g.aspectRatio, g.minWidth, g.maxWidth) }
+    }
+    // An `auto` size between two insets shrinks to the room there; otherwise the content decides.
+    fun range(size: Double?, own: Boolean, dual: Boolean, available: Double, block: Double, min: Double?, max: Double?): Pair<Int, Int> {
+        if (size != null) return px(size).let { it to it }
+        val room = when {
+            own -> block
+            dual -> available
+            else -> null
+        }
+        val most = if (max == null) room else min(room ?: max, max)
+        val least = px(min ?: 0.0)
+        return least to (most?.let { px(it).coerceAtLeast(least) } ?: Constraints.Infinity)
+    }
+    val (minW, maxW) = range(width, g.ownWidth, dualX, availableW, blockWidth, g.minWidth, g.maxWidth)
+    val (minH, maxH) = range(height, g.ownHeight, dualY, availableH, blockHeight, g.minHeight, g.maxHeight)
+    val placeable = measurable.measure(Constraints(minW, maxW, minH, maxH))
+    val x = absolutePosition(
+        blockWidth, placeable.width.toDp().value.toDouble(), g.left, g.right, g.marginLeft, g.marginRight,
+        g.parentPadLeft, g.parentPadRight,
+        staticShare(if (g.parentIsRow) g.parentJustify else if (g.alignSelf != LayoutAlignment.Auto) g.alignSelf else g.parentAlignItems),
+        true, 0.0,
+    )
+    val y = absolutePosition(
+        blockHeight, placeable.height.toDp().value.toDouble(), g.top, g.bottom, g.marginTop, g.marginBottom,
+        g.parentPadTop, g.parentPadBottom,
+        staticShare(if (!g.parentIsRow) g.parentJustify else if (g.alignSelf != LayoutAlignment.Auto) g.alignSelf else g.parentAlignItems),
+        false, if (g.alignSelf == LayoutAlignment.Auto) 0.0 else staticShare(g.alignSelf),
+    )
+    layout(constraints.maxWidth, constraints.maxHeight) {
+        placeable.place((borderLeft + x).dp.roundToPx(), (borderTop + y).dp.roundToPx())
     }
 }
 

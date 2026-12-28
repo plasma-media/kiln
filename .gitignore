@@ -37,7 +37,9 @@ conformance/.themes-generated/
 fixtures/web-app/.themes-generated/
 conformance/.roots-generated/
 conformance/.width-generated/
+conformance/.placed-generated/
 fixtures/web-app/.roots-generated/
 fixtures/web-app/.width-generated/
+fixtures/web-app/.placed-generated/
 conformance/.svg-gradient-generated/
 fixtures/web-app/.svg-gradient-generated/
