@@ -395,7 +395,7 @@ inline fun KilnFlex(
 
 `KilnFocus` уже использует штатные `focusGroup()`, `focusRestorer()`, `focusProperties { canFocus = ... }`, `FocusRequester`, `onFocusChanged` и `BringIntoViewSpec`. Места, где `KilnFocus` дублирует встроенный 2D-поиск Compose (`focusProperties { up / down / left / right }`):
 1. `Modifier.kilnFocusKeys` перехватывает все стрелки в `onPreviewKeyEvent` и запускает `KilnFocus.navigateFrom` (линейный обход индексов для `Shelf`/`Grid`/`Rail` и переходы по `group.edges`), вместо делегирования 2D-перемещения между смонтированными узлами Compose `FocusOwner` + `focusProperties { up/down/left/right }`.
-2. Режим `FocusKind.Spatial` в `KilnFocus.navigateFrom` вручную считает евклидово расстояние по `FocusTarget.centerX`/`centerY`, что дублирует встроенный геометрический 2D-поиск Compose.
+2. Режим `FocusKind.Spatial` в `KilnFocus.navigateFrom` сам выбирает цель по `FocusTarget.rect` (правило `FocusFinder`, KILN-72), что дублирует встроенный геометрический 2D-поиск Compose.
 3. `KilnFocus.memory[zone]` для `Shelf` частично пересекается со штатным `focusRestorer()`.
 
 Причина сохранения `KilnFocus`: штатные `focusRestorer()` и 2D-поиск работают только по смонтированным composable-узлам и не покрывают виртуализированные off-screen карточки (`LazyRow`/`LazyColumn` с отложенной материализацией и отменой по `epoch`/`revision`/`generation`), сохранение индекса колонки `Grid` при переходе между строками, возврат `Rail → content`, стек модальных `layers` и детерминированные headless-сценарии `spec/focus/scenarios` (общие с DOM).

@@ -28,6 +28,45 @@ export interface FocusTarget {
   activatable?: boolean;
 }
 
+/**
+ * A rectangle as an arrow sees it: `near` and `far` grow in the direction of the arrow, `low` and
+ * `high` lie across it. One set of comparisons then serves the four directions.
+ */
+function seen([left, top, width, height]: Rect, direction: Direction) {
+  const horizontal = direction === "left" || direction === "right";
+  const back = direction === "left" || direction === "up";
+  const start = horizontal ? left : top;
+  const end = start + (horizontal ? width : height);
+  const low = horizontal ? top : left;
+  return { near: back ? -end : start, far: back ? -start : end, low, high: low + (horizontal ? height : width) };
+}
+
+/**
+ * The target which an arrow of a spatial group goes to, as `FocusFinder` of Android chooses it
+ * (`docs/guide/reference/focus.md`): the first of `candidates` which none that follows it beats.
+ */
+function aim(source: Rect, direction: Direction, candidates: readonly (readonly [string, Rect])[]): string | undefined {
+  const from = seen(source, direction);
+  const vertical = direction === "up" || direction === "down";
+  type Seen = typeof from;
+  // The candidate reaches further than the source, and begins further or behind its far edge.
+  const ahead = (to: Seen) => (from.near < to.near || from.far <= to.near) && from.far < to.far;
+  const inBeam = (to: Seen) => to.high > from.low && to.low < from.high;
+  const gap = (to: Seen) => Math.max(0, to.near - from.far);
+  // `a` is in the row (or column) of the source and `b` is not, and that decides. Up and down:
+  // unless `b` lies wholly ahead and ends before `a` begins.
+  const beamBeats = (a: Seen, b: Seen) => inBeam(a) && !inBeam(b)
+    && (!vertical || from.far > b.near || gap(a) < Math.max(1, b.far - from.far));
+  const score = (to: Seen) => 13 * gap(to) ** 2 + ((to.low + to.high - from.low - from.high) / 2) ** 2;
+  let best: { id: string; to: Seen } | undefined;
+  for (const [id, rect] of candidates) {
+    const to = seen(rect, direction);
+    if (!ahead(to)) continue;
+    if (!best || beamBeats(to, best.to) || !beamBeats(best.to, to) && score(to) < score(best.to)) best = { id, to };
+  }
+  return best?.id;
+}
+
 export interface FocusRequest {
   target: string;
   epoch: number;
@@ -272,15 +311,9 @@ export class FocusController {
     const index = ids.indexOf(id);
     const horizontal = direction === "left" || direction === "right";
     if (group.kind === "spatial") {
-      const [x, y, w, h] = target.rect;
-      const forward = direction === "right" || direction === "down";
-      const next = ids.filter(candidate => candidate !== id && this.usable(candidate)).map(candidate => {
-        const [left, top, width, height] = this.targets.get(candidate)!.rect;
-        const dx = left + width / 2 - x - w / 2;
-        const dy = top + height / 2 - y - h / 2;
-        return { id: candidate, advance: (horizontal ? dx : dy) * (forward ? 1 : -1), distance: dx * dx + dy * dy };
-      }).filter(candidate => candidate.advance > 0).sort((a, b) => a.distance - b.distance)[0];
-      if (next) return next.id;
+      const next = aim(target.rect, direction, ids.filter(candidate => candidate !== id && this.usable(candidate))
+        .map(candidate => [candidate, this.targets.get(candidate)!.rect] as const));
+      if (next) return next;
     } else if ((group.kind === "rail") !== horizontal) {
       const forward = direction === "down" || (horizontal && (direction === "right") !== !!group.rtl);
       const step = forward ? 1 : -1;

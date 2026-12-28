@@ -77,7 +77,7 @@ class KilnFocusModifierTest {
     fun requestFocusOnDetachedTargetDoesNotThrowAndStaysPending() {
         val id = "home/row/a/button"
         val groups = mapOf("row" to FocusGroup("home", "page", FocusKind.Shelf, listOf(id)))
-        val targets = listOf(FocusTarget(id, "row", centerX = 50.0, centerY = 30.0))
+        val targets = listOf(FocusTarget(id, "row", rect = FocusRect(0.0, 0.0, 100.0, 60.0)))
         val focus = KilnFocus(groups, targets, "home", clearFocus = {})
         var attachModifier by mutableStateOf(false)
 
@@ -111,7 +111,7 @@ class KilnFocusModifierTest {
     fun requestFocusCatchesIllegalStateExceptionAndStaysPending() {
         val id = "home/row/a/button"
         val groups = mapOf("row" to FocusGroup("home", "page", FocusKind.Shelf, listOf(id)))
-        val targets = listOf(FocusTarget(id, "row", centerX = 50.0, centerY = 30.0))
+        val targets = listOf(FocusTarget(id, "row", rect = FocusRect(0.0, 0.0, 100.0, 60.0)))
         val focus = KilnFocus(groups, targets, "home", clearFocus = {})
 
         Robolectric.buildActivity(ComponentActivity::class.java).use { controller ->
@@ -136,7 +136,7 @@ class KilnFocusModifierTest {
     fun mouseHoverOnEnterAndOnlyPrimaryButtonActivates() {
         val id = "home/row/a/button"
         val groups = mapOf("row" to FocusGroup("home", "page", FocusKind.Shelf, listOf(id)))
-        val targets = listOf(FocusTarget(id, "row", centerX = 50.0, centerY = 30.0))
+        val targets = listOf(FocusTarget(id, "row", rect = FocusRect(0.0, 0.0, 100.0, 60.0)))
         val activated = mutableListOf<String>()
         val focus = KilnFocus(groups, targets, "home", clearFocus = {}, activate = { target, _ ->
             activated += target

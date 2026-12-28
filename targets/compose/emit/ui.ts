@@ -3621,7 +3621,9 @@ export function emitComposeUi(
           : "";
       };
       const padSuffix = isVirtualList ? "" : part(padGroup);
-      const paddedMod = `${boxMod}${padSuffix}`;
+      // A field measures itself inside its padding; a spatial group needs the border box.
+      const focusBox = node.name === "Input" && idExpr && padSuffix ? `.kilnFocusBox(${idExpr})` : "";
+      const paddedMod = `${boxMod}${focusBox}${padSuffix}`;
 
       // Inherited properties reach the texts inside through a composition local, also across
       // components, slots and lists; a new value recomposes only those which read it.

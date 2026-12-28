@@ -585,7 +585,7 @@ fun KilnInput(
     val target = if (!leaving && id != null) focusHost?.targets?.get(id) else null
     if (focusHost != null) mod = mod.kilnFocusEditor(focusHost.controller, target?.id)
     if (focusHost != null && target != null) {
-        mod = mod.kilnFocusPlace(focusHost, target.id)
+        mod = mod.kilnFocusFieldPlace(focusHost, target.id)
         SideEffect {
             focusHost.change(target.id) { it.copy(disabled = !interactive, leaving = false) }
         }
