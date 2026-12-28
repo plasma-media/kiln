@@ -278,7 +278,7 @@ private fun fromCompose(error: Exception) =
  * KILN-70: the markup gets the last value of a memo which throws, and the error goes to [boundary] —
  * that of the component which made the memo — or to the log. Every other reader gets the error.
  */
-private fun <T> memoOf(boundary: KilnErrorBoundaryState?, compute: () -> () -> T): () -> T {
+private fun <T> memoOf(boundary: KilnErrorBoundaryState?, compute: () -> () -> T): KilnMemo<T> {
     // A memo of a module may be read by a background thread while the main one computes it.
     val deps = AtomicReference(Deps())
     // Lives as long as the memo: nothing holds it after the component.
@@ -305,7 +305,7 @@ private fun <T> memoOf(boundary: KilnErrorBoundaryState?, compute: () -> () -> T
         is Value -> computed.value
         is Failure -> throw computed.error
     }
-    return {
+    fun read(): T {
         val computed = memo.value
         // Also of a failed memo, so that a change which mends it wakes its reader.
         depCollector.get()?.let { reader ->
@@ -313,7 +313,7 @@ private fun <T> memoOf(boundary: KilnErrorBoundaryState?, compute: () -> () -> T
             reader.all.addAll(own.all)
             reader.height = maxOf(reader.height, own.height + 1)
         }
-        when (computed) {
+        return when (computed) {
             is Value -> recordRead(computed.value, ::current)
             is Failure -> {
                 val previous = last.get()
@@ -327,12 +327,38 @@ private fun <T> memoOf(boundary: KilnErrorBoundaryState?, compute: () -> () -> T
             }
         }
     }
+    return KilnMemo(::read) {
+        // Nothing is read once there was a value: what asks does not follow the memo.
+        if (last.get() != null || Snapshot.withoutReadObservation { memo.value } is Value) true
+        else when (val computed = memo.value) {
+            is Value -> true
+            is Failure -> {
+                if (computed.reported.compareAndSet(false, true)) report(boundary, computed.error)
+                false
+            }
+        }
+    }
+}
+
+private class KilnMemo<T>(private val read: () -> T, val ready: () -> Boolean) : () -> T {
+    override fun invoke(): T = read()
+}
+
+/**
+ * KILN-70: whether each memo which the markup is about to read has ever given a value. Until then there
+ * is nothing to show, so that part of the markup is not composed, as without a required context; the
+ * error goes where a failed read of the markup sends it.
+ */
+fun kilnUiMemosReady(vararg memos: () -> Any?): Boolean {
+    var ready = true
+    for (memo in memos) if (memo is KilnMemo<*> && !memo.ready()) ready = false
+    return ready
 }
 
 /** Not now: composition writes no state which it may have read. */
 private fun report(boundary: KilnErrorBoundaryState?, error: Exception) {
     mainThread.post {
-        if (boundary != null) boundary.report(error.message ?: error.toString())
+        if (boundary != null) boundary.reportMemo(error.message ?: error.toString())
         else android.util.Log.e("Kiln", "Error in createMemo read by the markup", error)
     }
 }

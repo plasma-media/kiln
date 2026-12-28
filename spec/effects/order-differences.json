@@ -94,5 +94,17 @@
         {"click": "go", "seen": ["memo 1"], "text": {"caught": "boom", "x": "1"}} ],
       "compose": [
         {"seen": ["memo 2"], "text": {"label": "v2", "x": "2"}},
-        {"click": "go", "seen": ["memo 1"], "text": {"label": "v2", "x": "1"}} ] }
+        {"click": "go", "seen": ["memo 1"], "text": {"label": "v2", "x": "1"}} ] },
+    { "screen": "MemoRetry",
+      "web": [
+        {"seen": ["setup", "memo first"], "text": {"caught": "boom", "x": "1"}},
+        {"click": "reset", "seen": ["memo first"], "text": {"caught": "boom", "x": "1"}},
+        {"click": "reset", "seen": ["memo first"], "text": {"caught": "boom", "x": "1"}},
+        {"click": "two", "seen": ["memo first", "effect"], "text": {"second": "v2!", "x": "2"}} ],
+      "compose": [
+        {"seen": ["setup", "memo first", "effect", "cleanup"], "text": {"caught": "boom", "x": "1"}},
+        {"click": "reset", "seen": ["setup", "memo first", "effect", "cleanup"], "text": {"caught": "boom", "x": "1"}},
+        {"click": "reset", "seen": ["setup", "memo first", "effect", "cleanup"], "text": {"caught": "boom", "x": "1"}},
+        {"click": "two", "seen": [], "text": {"caught": "boom", "x": "2"}},
+        {"click": "reset", "seen": ["setup", "memo first", "effect"], "text": {"second": "v2!", "x": "2"}} ] }
   ] }

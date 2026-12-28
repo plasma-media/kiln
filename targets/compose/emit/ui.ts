@@ -4,7 +4,7 @@ import { isKilnConstant } from "./constant.ts";
 import { outputName } from "@plasma-media/kiln-core/ir";
 import { usedFontFaces, type CssIr, type CssModule, type Keyframes, type MediaCondition } from "@plasma-media/kiln-core/style";
 import { emitKotlinModule, kotlinFileNameForModule, kotlinPackageForModule, ktIdent, ktUserIdent, type KotlinFragments } from "./logic.ts";
-import type { LogicExpr, LogicModule, LogicType } from "@plasma-media/kiln-core/logic";
+import type { LogicExpr, LogicModule, LogicStmt, LogicType } from "@plasma-media/kiln-core/logic";
 import { safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
 import { findAncestors, showExitDurationMs, svgPaintRef, type AncestorCondition, type UiComponent, type UiInlineSize, type UiInlineStyle, type UiModule,
   type UiNode, type UiValue } from "@plasma-media/kiln-core/parse";
@@ -95,6 +95,7 @@ const COMPOSABLE_ONLY_CALLS = new Set([
   "kilnIsFocusVisible", "rememberKilnViewport", "rememberKilnTimers", "rememberKilnFontFamily",
   "rememberKilnFloatTransition", "kilnUiOwner", "kilnUi_createSignal", "kilnUi_createMemo",
   "kilnUi_createEffect", "kilnUiAsyncHandler", "kilnUi_useContext", "kilnUi_useQueryClient", "kilnUiHasContexts",
+  "kilnUiMemosReady",
 ]);
 
 /** Whether an expression contains a call allowed only in `@Composable`, or a composition local read. */
@@ -138,6 +139,71 @@ function windowAccessors(setup: UiComponent["setup"], hooks: ReadonlySet<string>
         memoBody && readsDuringComposition(memoBody, ids)) ids.add(stmt.symbolId);
   }
   return ids;
+}
+
+/**
+ * KILN-70: the memos the markup reads, by the node which reads them: the body of the component, or a part
+ * of it which composition may leave out — a branch, the content of `Show`, a callback, the content of
+ * another component. A memo which has never given a value has nothing to show there: that part is not
+ * composed. What effects and handlers alone read is not here.
+ */
+function memoReads(component: UiComponent): Map<UiNode, string[]> {
+  /** The memos each local name reads: a memo itself, or a function or a value of the setup which reads them. */
+  const reach = new Map<number, string[]>();
+  const found = (value: unknown, into: Set<string>): void => {
+    if (!value || typeof value !== "object") return;
+    const node = value as Record<string, unknown>;
+    if (node.kind === "ident") reach.get(node.symbolId as number)?.forEach(name => into.add(name));
+    Object.values(node).forEach(item => found(item, into));
+  };
+  const declare = (setup: LogicStmt[]) => {
+    for (const stmt of setup) {
+      if (stmt.kind !== "varDecl") continue;
+      if (stmt.init.kind === "call" && stmt.init.callee.kind === "ident" && stmt.init.callee.name === "kilnUi_createMemo") {
+        reach.set(stmt.symbolId, [stmt.name]);
+        continue;
+      }
+      const read = new Set<string>();
+      found(stmt.init, read);
+      if (read.size) reach.set(stmt.symbolId, [...read]);
+    }
+  };
+  declare(component.setup);
+
+  const scopes = new Map<UiNode, string[]>();
+  const scope = (root: UiNode, above: ReadonlySet<string>) => {
+    const own = new Set<string>();
+    const parts: UiNode[] = [];
+    // Text is evaluated by the node which holds it; an element and a callback are composed by themselves.
+    const part = (node: UiNode) => node.kind === "value" ? found(node.expression, own) : parts.push(node);
+    const visit = (node: UiNode) => {
+      for (const provided of node.provided ?? []) found(provided.value, own);
+      if (node.kind === "value") found(node.expression, own);
+      else if (node.kind === "conditional") { found(node.test, own); part(node.yes); part(node.no); }
+      else if (node.kind === "fragment") node.children.forEach(visit);
+      else if (node.kind === "callback") parts.push(node);
+      else if (node.kind === "tag") {
+        for (const [name, value] of Object.entries(node.attributes)) {
+          if (value.kind === "node") part(value.node);
+          else if (!/^on[A-Z]/.test(name)) found(value, own);
+        }
+        const inline = node.category === "primitive" && node.name !== "Overlay";
+        node.children.forEach(child => child.kind === "callback" ? parts.push(child) : inline ? visit(child) : part(child));
+      }
+    };
+    if (root.kind === "callback") {
+      declare(root.setup);
+      scope(root.body, above);
+      return;
+    }
+    visit(root);
+    const fresh = [...own].filter(name => !above.has(name));
+    if (fresh.length) scopes.set(root, fresh);
+    const inner = new Set([...above, ...fresh]);
+    parts.forEach(node => scope(node, inner));
+  };
+  scope(component.body, new Set());
+  return scopes;
 }
 
 /** The expressions which a primitive or a text evaluates itself; child elements answer for their own. */
@@ -1580,6 +1646,7 @@ export function emitComposeUi(
   let asScreen = false;
   /** KILN-21: accessors of `useTvMode`/`useWindowClass` in it, and the memos over them. */
   let windowReaders = new Set<number>();
+  let memoScopes = new Map<UiNode, string[]>();
   /** KILN-22: covered and baked elements of the component being emitted, and their Kotlin groups. */
   let cover: CoverPlan = { groups: [], roles: new Map(), rejected: [] };
   let coverNames = new Map<CoverGroup, string>();
@@ -2262,12 +2329,25 @@ export function emitComposeUi(
     }
 
     function emitNode(node: UiNode, indent: string, parentCtx: Ctx, opts: PrimitiveOpts = {}) {
+      // Outside the check of the memos: the nodes after this one paint with the same group.
+      for (const group of cover.groups) if (group.anchor === node) declareCover(group, indent);
+      const memos = memoScopes.get(node);
+      if (!memos) return emitShown(node, indent, parentCtx, opts);
+      line(indent, `if (${memosReady(memos)}) {`, node.span);
+      emitShown(node, indent + "    ", parentCtx, opts);
+      line(indent, "}");
+    }
+
+    function memosReady(names: string[]) {
+      return `kilnUiMemosReady(${names.map(uName).join(", ")})`;
+    }
+
+    function emitShown(node: UiNode, indent: string, parentCtx: Ctx, opts: PrimitiveOpts) {
       if (node.provided) return provide(node, indent, inner => emitProvidedNode(node, inner, parentCtx, opts));
       emitProvidedNode(node, indent, parentCtx, opts);
     }
 
     function emitProvidedNode(node: UiNode, indent: string, parentCtx: Ctx, opts: PrimitiveOpts) {
-      for (const group of cover.groups) if (group.anchor === node) declareCover(group, indent);
       // The containers are inline: without a scope of its own, a new mode or window class read by
       // one element would recompose the whole component.
       if (windowReaders.size && elementReads(node, windowReaders)) {
@@ -4660,6 +4740,12 @@ export function emitComposeUi(
         line("    ", "val __kiln_timers = rememberKilnTimers()");
       }
       runSetup(component.setup, "    ");
+      memoScopes = memoReads(component);
+      const rootMemos = memoScopes.get(component.body);
+      if (rootMemos) {
+        line("    ", `if (!${memosReady(rootMemos)}) return`, component.span);
+        memoScopes.delete(component.body);
+      }
       emitting = component;
       windowReaders = windowAccessors(component.setup, windowNames);
       cover = planPaintCover(component.body, { rules: node => rulesOf(styles, node), keyframes });

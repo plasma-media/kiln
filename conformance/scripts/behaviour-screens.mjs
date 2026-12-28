@@ -1128,6 +1128,80 @@ export function PhaseShowRead(props: { onLoaded: (value: string) => void }) {
   </div>;
 }
 `,
+  MemoRetry: `import { createEffect, createMemo, createSignal, onCleanup, Errored } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+function MemoRetryBody(props: { x: () => number; log: (value: string) => void }) {
+  const log = (value: string) => props.log(value);
+  log("setup");
+  onCleanup(() => log("cleanup"));
+  createEffect(() => 1, () => { log("effect"); });
+  const first = createMemo(() => {
+    log("memo first");
+    if (props.x() === 1) throw new Error("boom");
+    return "v" + String(props.x());
+  });
+  const second = createMemo(() => first() + "!");
+  return <div class={s.form}><input id="second" class={s.entry} value={second()} /><button id="inner" class={s.entry} /></div>;
+}
+export function MemoRetry(props: { onLoaded: (value: string) => void }) {
+  const log = (value: string) => props.onLoaded(value);
+  const [x, setX] = createSignal(1);
+  return <div class={s.form}>
+    <button id="two" class={s.entry} onClick={() => setX(2)} />
+    <Errored fallback={(message: string, reset: () => void) => <div class={s.form}><input id="caught" class={s.entry} value={message} /><button id="reset" class={s.entry} onClick={reset} /></div>}>
+      <MemoRetryBody x={x} log={log} />
+    </Errored>
+    <input id="x" class={s.entry} value={String(x())} />
+  </div>;
+}
+`,
+  MemoLate: `import { createEffect, createMemo, createSignal } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+function MemoLateBody(props: { x: () => number; log: (value: string) => void }) {
+  const log = (value: string) => props.log(value);
+  createEffect(() => 1, () => { log("effect"); });
+  const first = createMemo(() => {
+    if (props.x() === 1) throw new Error("late");
+    return "v" + String(props.x());
+  });
+  return <input id="second" class={s.entry} value={first()} />;
+}
+export function MemoLate(props: { onLoaded: (value: string) => void }) {
+  const log = (value: string) => props.onLoaded(value);
+  const [x, setX] = createSignal(1);
+  return <div class={s.form}>
+    <button id="two" class={s.entry} onClick={() => setX(2)} />
+    <MemoLateBody x={x} log={log} />
+    <input id="x" class={s.entry} value={String(x())} />
+  </div>;
+}
+`,
+  MemoParts: `import { createMemo, createSignal, Errored, For, Show, VirtualList } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+function MemoItem(props: { tag: string }) {
+  const label = createMemo(() => {
+    if (props.tag === "b" || props.tag === "e" || props.tag === "g") throw new Error("bad " + props.tag);
+    return props.tag + "!";
+  });
+  return <input id={props.tag} class={s.entry} value={label()} />;
+}
+function MemoGuard(props: { tag: string }) {
+  return <Errored fallback={(message: string) => <input id={"caught-" + props.tag} class={s.entry} value={message} />}><MemoItem tag={props.tag} /></Errored>;
+}
+export function MemoParts(props: { onLoaded: (value: string) => void }) {
+  const [open, setOpen] = createSignal(false);
+  const root = createMemo(() => "root");
+  return <div class={s.root}>
+    <button id="open" class={s.entry} onClick={() => setOpen(true)} />
+    <input id="r" class={s.entry} value={root()} />
+    <For each={["a", "b", "c"]} keyed={(x: string) => x}>{(x) => <MemoGuard tag={x()} />}</For>
+    <VirtualList id="v" direction="vertical" class={s.column} items={["d", "e"]} keyed={(x: string) => x} estimatedItemSize={60}>{(x) =>
+      <div class={s.form}><MemoGuard tag={x()} /></div>
+    }</VirtualList>
+    <Show when={open()}><dialog class={s.sheet}><div class={s.form}><MemoGuard tag="f" /><MemoGuard tag="g" /></div></dialog></Show>
+  </div>;
+}
+`,
   MemoBare: `import { createEffect, createMemo, createSignal, Errored, Show } from "@plasma-media/kiln";
 import s from "./Behaviour.module.css";
 function MemoRead(props: { get: () => string }) {
@@ -1269,6 +1343,9 @@ export const composeArguments = {
   PhaseMemoCaught: "onLoaded = { state.seen.add(it) }",
   PhaseShowMemo: "onLoaded = { state.seen.add(it) }",
   PhaseShowRead: "onLoaded = { state.seen.add(it) }",
+  MemoRetry: "onLoaded = { state.seen.add(it) }",
+  MemoLate: "onLoaded = { state.seen.add(it) }",
+  MemoParts: "onLoaded = { state.seen.add(it) }",
   MemoBare: "onLoaded = { state.seen.add(it) }",
   MemoCaught: "onLoaded = { state.seen.add(it) }",
   MemoGone: "onLoaded = { state.seen.add(it) }",

@@ -65,5 +65,9 @@
       {"seen": ["compute memo", "compute both", "compute direct", "apply direct 1"]},
       {"click": "go", "seen": []},
       {"click": "again", "seen": ["compute direct", "compute memo", "compute both", "onCleanup direct", "onCleanup memo", "onCleanup both", "off direct 1", "apply direct 2", "apply memo 2", "apply both small2"]}
+    ] },
+    { "screen": "MemoParts", "steps": [
+        {"seen": [], "text": {"r": "root", "a": "a!", "caught-b": "bad b", "c": "c!", "d": "d!", "caught-e": "bad e"}},
+        {"click": "open", "seen": [], "text": {"f": "f!", "caught-g": "bad g", "a": "a!"}}
     ] }
   ] }
