@@ -62,6 +62,50 @@ export function ktUserIdent(name: string, prefix = ""): string {
   return /^[A-Za-z0-9_]+$/.test(mangled) ? `${prefix}${mangled}` : `\`${prefix}${mangled}\``;
 }
 
+/** Whether a Kotlin type string has a function arrow `->` outside `(...)` and `<...>`. */
+function hasTopLevelArrow(type: string): boolean {
+  let paren = 0;
+  let angle = 0;
+  for (let i = 0; i < type.length; i++) {
+    const ch = type[i];
+    if (ch === "-" && type[i + 1] === ">") {
+      if (paren === 0 && angle === 0) return true;
+      i++;
+      continue;
+    }
+    if (ch === "(") paren++;
+    else if (ch === ")") paren = Math.max(0, paren - 1);
+    else if (ch === "<") angle++;
+    else if (ch === ">") angle = Math.max(0, angle - 1);
+  }
+  return false;
+}
+
+/**
+ * Make a Kotlin type nullable without double `?` or redundant parentheses.
+ * Decides by `LogicType` when available, otherwise parses top-level `->` and trailing `?`
+ * with balanced `(...)` / `<...>` so `(A) -> B?`, `suspend () -> String?`, and `@Composable () -> String?`
+ * become `((...) -> ...)?`, while `Map<String, () -> String?>` becomes `Map<String, () -> String?>?`.
+ */
+export function ktNullableType(kotlinType: string, logicType?: LogicType): string {
+  const trimmed = kotlinType.trim();
+  if (logicType) {
+    switch (logicType.kind) {
+      case "nullable":
+      case "null":
+      case "unknown":
+      case "queryKeyPart":
+        return trimmed;
+      case "function":
+        return `(${trimmed})?`;
+      default:
+        return trimmed.endsWith("?") ? trimmed : `${trimmed}?`;
+    }
+  }
+  if (hasTopLevelArrow(trimmed)) return `(${trimmed})?`;
+  return trimmed.endsWith("?") ? trimmed : `${trimmed}?`;
+}
+
 /** KILN-41: every type of the program, and every type parameter, is prefixed, so none can shadow Kotlin, Compose or Kiln. */
 function ktProgramType(name: string): string {
   return ktUserIdent(name, "T_");
@@ -632,10 +676,8 @@ export function emitKotlinModule(
         if (t.base === "string") return "String";
         if (t.base === "number") return "Double";
         return "Boolean";
-      case "nullable": {
-        const inner = emitType(t.inner);
-        return inner.endsWith("?") ? inner : inner.includes("->") ? `(${inner})?` : `${inner}?`;
-      }
+      case "nullable":
+        return ktNullableType(emitType(t.inner), t.inner);
       case "array":
         return `MutableList<${emitType(t.element)}>`;
       case "tuple":
@@ -1092,7 +1134,7 @@ export function emitKotlinModule(
         const raw = `__p_${ktSafeSuffix(p.name)}`;
         const value = emitExpr(p.defaultValue, { ...ctx, directAwait: false });
         prologue += `var ${uId(p.name)}: ${type} = ${raw} ?: (${value}); `;
-        return `${raw}: ${type.endsWith("?") ? type : type.includes("->") ? `(${type})?` : `${type}?`}`;
+        return `${raw}: ${ktNullableType(type, p.type)}`;
       }
       if (reassigned.has(p.symbolId)) {
         const raw = `__p_${ktSafeSuffix(p.name)}`;
@@ -2615,7 +2657,7 @@ export function emitKotlinModule(
         const tps = emitTypeParams(sig.typeParams);
         const tpSpace = tps ? `${tps} ` : "";
         const params = sig.params
-          .map(p => `${ktValueName(p.name)}: ${emitType(p.type)}${p.optional ? " = null" : ""}`)
+          .map(p => `${ktValueName(p.name)}: ${p.optional ? ktNullableType(emitType(p.type), p.type) : emitType(p.type)}${p.optional ? " = null" : ""}`)
           .join(", ");
         const callArgs = sig.params.map(p => ktValueName(p.name)).join(", ");
         const retTy = emitType(sig.returnType, true);
@@ -2662,7 +2704,7 @@ export function emitKotlinModule(
       const isDisc = r.discriminantField === f.name;
       const overrideKw = isDisc ? "override " : "";
       const rawTy = emitType(f.type);
-      const ty = f.optional ? (rawTy.endsWith("?") ? rawTy : rawTy.includes("->") ? `(${rawTy})?` : `${rawTy}?`) : rawTy;
+      const ty = f.optional ? ktNullableType(rawTy, f.type) : rawTy;
       let def = "";
       if (isDisc && r.discriminantValue !== undefined) {
         if (typeof r.discriminantValue === "string") def = ` = ${escapeString(r.discriminantValue)}`;
@@ -2695,13 +2737,13 @@ export function emitKotlinModule(
         }
         if (p.defaultValue) {
           const ty = emitType(p.type);
-          const nullTy = ty.endsWith("?") ? ty : `${ty}?`;
+          const nullTy = ktNullableType(ty, p.type);
           const rawName = `__p_${ktSafeSuffix(p.name)}`;
           const defExpr = emitExpr(p.defaultValue, { renames: local?.outer.renames ?? new Map(), inCoroutineScope: false });
           paramPrologue.push(`var ${uId(p.name)}: ${ty} = ${rawName} ?: (${defExpr})`);
           return `${rawName}: ${nullTy} = null`;
         }
-        const ty = emitType(p.type);
+        const ty = p.optional ? ktNullableType(emitType(p.type), p.type) : emitType(p.type);
         const def = p.optional ? " = null" : "";
         if (reassigned.has(p.symbolId)) {
           const rawName = `__p_${ktSafeSuffix(p.name)}`;
