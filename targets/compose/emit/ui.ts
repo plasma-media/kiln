@@ -2465,7 +2465,9 @@ export function emitComposeUi(
           };
           return size("width", s.width, ctx.basisWExpr) + size("height", s.height, ctx.basisHExpr);
         };
-        if (rest.every((s, world) => Boolean(simple(s, world)))) {
+        // Neither the modifiers nor the slot know a percentage `min-` or `max-` size.
+        const limited = rest.any(s => [s.minWidth, s.maxWidth, s.minHeight, s.maxHeight].some(length => length?.percent != null));
+        if (!limited && rest.every((s, world) => Boolean(simple(s, world)))) {
           const mod = chainPart(rest, (s, world) => simple(s, world)!.mod + shift(s, world) + percentSizes(s, world)) + motion(false);
           const forced = wraps.flatMap(axis => {
             const value = booleanExpression(rest.decide((s, world) =>
@@ -2473,6 +2475,25 @@ export function emitComposeUi(
             return value === "false" ? [] : [forcedArg(axis, value)];
           });
           invoke(indent, [...scoped.args(`Modifier${mod}`, indent), ...forced]);
+          return;
+        }
+        const slotArgs = absoluteSlotArgs(rest, parentCtx);
+        if (meta.ownsZIndex || limited || slotArgs.some(arg => arg.includes("__kiln_v"))) {
+          // A `min-` size which the ratio cannot keep beside a `max-` size of the other side breaks the ratio
+          // in the browser; the root's own `aspectRatio` in Compose would not.
+          const opposed = (min: ParsedLength | null, max: ParsedLength | null) =>
+            min !== null && max !== null && (min.percent !== null || max.percent !== null);
+          if (visible.any(s => s.aspectRatio !== null &&
+              (opposed(s.minWidth, s.maxHeight) || opposed(s.minHeight, s.maxWidth)))) {
+            throw new ComponentRootError("KCSS0027", { reason: `<${node.name}> has \`position: absolute\`, \`aspect-ratio\`, ` +
+              "a `min-` size and a `max-` size of the other side, one of them in percent, on its root: keep one of the two" }, node.span);
+          }
+          const placed = absolutePlaced(meta, visible, parentCtx);
+          const forced = wraps.flatMap(axis => {
+            const value = placed.stretched(axis);
+            return value === "false" ? [] : [forcedArg(axis, value)];
+          });
+          invoke(indent, [...scoped.args(`Modifier${placed.modifier}`, indent), ...forced]);
         } else {
           const moved = chainPart(rest, (s, world) => shift(s, world) + percentSizes(s, world)) + motion(true);
           // As an element in place, the root takes a size from the insets only if told; `style` overrides them.
@@ -2483,7 +2504,7 @@ export function emitComposeUi(
               filled(sh, "fillMaxHeight", meta.inline?.height) + moved;
             invoke(indent + "    ", [...(mod ? scoped.args(`Modifier${mod}`, indent + "    ") : []),
               ...wraps.map(axis => forcedArg(axis, axis === "v" ? sh : sw))]);
-          });
+          }, slotArgs);
         }
         return;
       }
@@ -2891,13 +2912,7 @@ export function emitComposeUi(
     }
 
     /** `variants` holds only worlds where the element is absolute in a `Box` parent. */
-    function emitAbsoluteWrapper(
-      node: Tag,
-      variants: StyleVariants,
-      indent: string,
-      parentCtx: Ctx,
-      renderInner: (stretchWExpr: string, stretchHExpr: string, ratioWExpr: string, ratioHExpr: string) => void,
-    ) {
+    function absoluteSlotArgs(variants: StyleVariants, parentCtx: Ctx): string[] {
       type Argument = (s: ResolvedElementStyle, ctx: ParentLayoutContext) => string | null;
       const args: string[] = [];
       /** Adds an argument when any variant needs it; `absent` is the slot's default. */
@@ -2936,11 +2951,87 @@ export function emitComposeUi(
       argument("zIndex", s => s.zIndex !== null ? ktFloat(s.zIndex) : null);
       argument("aspectRatio", s => s.aspectRatio !== null ? ktDouble(s.aspectRatio) : null);
 
+      return args;
+    }
+
+    function emitAbsoluteWrapper(
+      node: Tag,
+      variants: StyleVariants,
+      indent: string,
+      parentCtx: Ctx,
+      renderInner: (stretchWExpr: string, stretchHExpr: string, ratioWExpr: string, ratioHExpr: string) => void,
+      args = absoluteSlotArgs(variants, parentCtx),
+    ) {
       const swVar = next("__kiln_sw_");
       const shVar = next("__kiln_sh_");
       line(indent, `KilnAbsoluteSlot(${args.join(", ")}) { ${swVar}, ${shVar}, __kiln_rw, __kiln_rh ->`, node.span);
       renderInner(swVar, shVar, "__kiln_rw", "__kiln_rh");
       line(indent, "}");
+    }
+
+    /**
+     * An absolute component root which `KilnAbsoluteSlot` cannot take: the component's state selects the
+     * slot's arguments, or its `z-index`, and only the component knows it. The same geometry is computed
+     * inside the modifier of the root, from the running values. `variants` as in `emitAbsoluteWrapper`.
+     */
+    function absolutePlaced(meta: ComponentRootMeta, variants: StyleVariants, parentCtx: Ctx) {
+      const BLOCK_W = "__kiln_bw", BLOCK_H = "__kiln_bh";
+      const contextAt = (world: World): ParentLayoutContext =>
+        ({ ...ctxAt(parentCtx, world), basisWExpr: BLOCK_W, basisHExpr: BLOCK_H, staticW: null, staticH: null });
+      type Value = (s: ResolvedElementStyle, ctx: ParentLayoutContext) => string | null;
+      const cache = new Map<World, ReturnType<typeof computeBoxDimensions>>();
+      const dims = (s: ResolvedElementStyle, world: World) => {
+        let found = cache.get(world);
+        if (!found) cache.set(world, found = computeBoxDimensions(s, contextAt(world), false));
+        return found;
+      };
+      const args: string[] = [];
+      const argument = (name: string, value: (s: ResolvedElementStyle, world: World) => string, absent: string) => {
+        if (variants.every((s, world) => value(s, world) === absent)) return;
+        args.push(`${name} = ${variants.expr(value)}`);
+      };
+      const of = (value: Value, absent = "null") => (s: ResolvedElementStyle, world: World) => value(s, contextAt(world)) ?? absent;
+      const inset = (side: 0 | 1 | 2 | 3) => of(s => ktResolveLenDouble(s.inset[side], side % 2 ? BLOCK_W : BLOCK_H));
+      argument("left", inset(3), "null");
+      argument("top", inset(0), "null");
+      argument("right", inset(1), "null");
+      argument("bottom", inset(2), "null");
+      // A percentage margin is of the width, on every side; `null` is `auto`.
+      for (const [name, side] of [["marginLeft", 3], ["marginTop", 0], ["marginRight", 1], ["marginBottom", 2]] as const) {
+        argument(name, of(s => ktResolveLenDouble(s.margin[side], BLOCK_W)), "0.0");
+      }
+      argument("width", (s, w) => meta.inline?.width ? "null" : dims(s, w).resolvedWExpr ?? "null", "null");
+      argument("height", (s, w) => meta.inline?.height ? "null" : dims(s, w).resolvedHExpr ?? "null", "null");
+      argument("minWidth", (s, w) => dims(s, w).effMinWExpr ?? "null", "null");
+      argument("maxWidth", (s, w) => dims(s, w).effMaxWExpr ?? "null", "null");
+      argument("minHeight", (s, w) => dims(s, w).effMinHExpr ?? "null", "null");
+      argument("maxHeight", (s, w) => dims(s, w).effMaxHExpr ?? "null", "null");
+      if (meta.inline?.width) args.push("ownWidth = true");
+      if (meta.inline?.height) args.push("ownHeight = true");
+      argument("aspectRatio", of(s => s.aspectRatio !== null ? ktDouble(s.aspectRatio) : null), "null");
+      argument("alignSelf", of(s => s.alignSelf !== "auto" ? ktAlignEnum(s.alignSelf) : null, "LayoutAlignment.Auto"), "LayoutAlignment.Auto");
+      argument("parentAlignItems", of((_, c) => c.alignItems !== "stretch" ? ktAlignEnum(c.alignItems) : null, "LayoutAlignment.Stretch"),
+        "LayoutAlignment.Stretch");
+      argument("parentJustify", of((_, c) => c.justifyContent !== "start" ? ktAlignEnum(c.justifyContent) : null, "LayoutAlignment.Start"),
+        "LayoutAlignment.Start");
+      argument("parentIsRow", of((_, c) => String(c.isRow)), "true");
+      for (const [name, side] of [["Left", 3], ["Top", 0], ["Right", 1], ["Bottom", 2]] as const) {
+        argument(`parentPad${name}`, of((_, c) => ktDouble(c.parentPad[side])), "0.0");
+      }
+      const borders = ([["borderLeft", 3], ["borderTop", 0], ["borderRight", 1], ["borderBottom", 2]] as const)
+        .flatMap(([name, side]) => {
+          const value = of((_, c) => ktDouble(c.parentBorder[side]));
+          return variants.every((s, world) => value(s, world) === "0.0") ? [] : [`${name} = ${variants.expr(value)}`];
+        });
+      const zIndex = chainPart(variants, s => meta.ownsZIndex || s.zIndex === null ? "" : `.zIndex(${ktFloat(s.zIndex)})`);
+      /** Whether the root fills the room between two insets, so that its content knows its size is given. */
+      const stretched = (axis: Axis) => booleanExpression(variants.decide(s => {
+        const [from, to, size] = axis === "v" ? [0, 2, s.height] : [3, 1, s.width];
+        return String(s.inset[from] !== null && s.inset[to] !== null && size === null);
+      }));
+      const modifier = `.matchParentSize()${zIndex}.kilnAbsolutePlace(${borders.map(b => `${b}, `).join("")}` +
+        `geometry = { ${BLOCK_W}, ${BLOCK_H} -> KilnAbsoluteBox(${args.join(", ")}) })`;
+      return { modifier, stretched };
     }
 
     interface Prepared {
