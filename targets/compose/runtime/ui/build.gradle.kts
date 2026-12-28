@@ -316,6 +316,17 @@ val generateCompiledCalcTestSources = tasks.register<GenerateContracts>("generat
         compiledCalcOutput.get().asFile)
 }
 
+// KILN-80: single-value positions and `scale(0)` as Chromium renders them; Chromium in conformance/position-scale.mjs.
+val compiledPositionScaleOutput = layout.buildDirectory.dir("generated/compiled-position-scale-tests")
+val generateCompiledPositionScaleTestSources = tasks.register<GenerateContracts>("generateCompiledPositionScaleTestSources") {
+    inputs.file(layout.projectDirectory.file("../../../../conformance/scripts/generate-compiled-position-scale.mjs"))
+    inputs.file(layout.projectDirectory.file("../../../../conformance/scripts/position-scale-project.mjs"))
+    inputs.files(compilerSources)
+    destination.set(compiledPositionScaleOutput)
+    commandLine("node", layout.projectDirectory.file("../../../../conformance/scripts/generate-compiled-position-scale.mjs").asFile,
+        compiledPositionScaleOutput.get().asFile)
+}
+
 // KILN-34: screens as a person writes them from llms.txt; Chromium shows the same ones in conformance/kiln34.mjs.
 val compiledKiln34Output = layout.buildDirectory.dir("generated/compiled-kiln34-tests")
 val generateCompiledKiln34TestSources = tasks.register<GenerateContracts>("generateCompiledKiln34TestSources") {
@@ -493,5 +504,6 @@ androidComponents.onVariants { variant ->
         kt.addGeneratedSourceDirectory(generateCompiledPlacedTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledPercentTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledCalcTestSources, GenerateContracts::destination)
+        kt.addGeneratedSourceDirectory(generateCompiledPositionScaleTestSources, GenerateContracts::destination)
     }
 }

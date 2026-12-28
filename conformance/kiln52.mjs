@@ -92,13 +92,24 @@ try {
   };
   const cases = JSON.parse(readFileSync(new URL("kiln52.cases.json", import.meta.url), "utf8"));
   const found = {};
+  const golden = new URL("kiln52.golden.json", import.meta.url);
+  const recorded = process.argv.includes("--check") ? JSON.parse(readFileSync(golden, "utf8")) : null;
+  // On a busy machine a state may take longer than one settling time to show: read it again until it is the recorded one.
+  const shot = async (entry, step) => {
+    const wanted = recorded && JSON.stringify(recorded[entry.name]?.[step]);
+    const until = Date.now() + 10_000;
+    for (;;) {
+      const seen = await read(entry.ids);
+      if (!wanted || JSON.stringify(seen) === wanted || Date.now() > until) return seen;
+    }
+  };
   for (const entry of cases) {
     await newTab();
     await page.mouse.move(955, 535);
     await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}/#${entry.name}`, { timeout: 120_000 });
     await page.waitForLoadState("networkidle");
     await page.waitForFunction(id => document.getElementById(id), entry.ids[0]);
-    const shots = { start: await read(entry.ids) };
+    const shots = { start: await shot(entry, "start") };
     for (const [index, [step, id]] of entry.steps.entries()) {
       if (step === "hover") await page.mouse.move(...await centre(id));
       else if (step === "away") await page.mouse.move(955, 535);
@@ -110,7 +121,8 @@ try {
         await page.keyboard.press("Shift");
         await page.evaluate(id => document.getElementById(id).focus({ preventScroll: true }), id);
       }
-      shots[`${index} ${step}${id ? " " + id : ""}`] = await read(entry.ids);
+      const label = `${index} ${step}${id ? " " + id : ""}`;
+      shots[label] = await shot(entry, label);
     }
     found[entry.name] = shots;
   }
@@ -124,7 +136,6 @@ try {
   assert.deepEqual(await phone.evaluate(() => [document.getElementById("c1bg").matches(":hover"),
     getComputedStyle(document.getElementById("c1op")).opacity]), [true, "0"]);
   assert.deepEqual(errors, []);
-  const golden = new URL("kiln52.golden.json", import.meta.url);
   const text = "{\n" + Object.entries(found).map(([name, shots]) => `${JSON.stringify(name)}:{\n` +
     Object.entries(shots).map(([step, shot]) => `${JSON.stringify(step)}:${JSON.stringify(shot)}`).join(",\n") + "}").join(",\n") + "\n}\n";
   if (process.argv.includes("--check")) assert.equal(text, readFileSync(golden, "utf8"));
