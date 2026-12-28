@@ -23,10 +23,10 @@
     "placed": "node placed.mjs",
     "percent": "node percent.mjs",
     "contracts": "node contracts.mjs",
-    "ui": "node ui.mjs && node scroll.mjs && node platform.mjs && node plasma-row.mjs && node behaviour.mjs && node hooks.mjs && node remote.mjs && node kiln34.mjs --check && node kiln48.mjs --check && node kiln52.mjs --check && node roots.mjs --check && node width.mjs --check && node placed.mjs --check && node percent.mjs --check && node themes.mjs --check && node svg-gradient.mjs --check",
+    "ui": "node ui.mjs && node scroll.mjs && node platform.mjs && node plasma-row.mjs && node behaviour.mjs && node hooks.mjs && node search.mjs && node remote.mjs && node kiln34.mjs --check && node kiln48.mjs --check && node kiln52.mjs --check && node roots.mjs --check && node width.mjs --check && node placed.mjs --check && node percent.mjs --check && node themes.mjs --check && node svg-gradient.mjs --check",
     "plasma-row": "node plasma-row.mjs",
     "platform": "node platform.mjs",
-    "behaviour": "node behaviour.mjs && node hooks.mjs",
+    "behaviour": "node behaviour.mjs && node hooks.mjs && node search.mjs",
     "scroll": "node scroll.mjs",
     "scenario": "node scenario.mjs",
     "test:diff": "KILN_DIFF_JVM=1 node --test logic/differential.test.ts"

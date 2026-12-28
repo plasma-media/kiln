@@ -759,6 +759,18 @@
         "en": "A route component requires props."
       }
     },
+    "KROUTE0005": {
+      "level": "error",
+      "message": {
+        "ru": "Тип useSearch() не подходит маршрутам.",
+        "en": "The type of useSearch() does not fit the routes."
+      },
+      "example": {
+        "args": {},
+        "ru": "Тип useSearch() не подходит маршрутам.",
+        "en": "The type of useSearch() does not fit the routes."
+      }
+    },
     "KLOG0001": {
       "level": "error",
       "message": {

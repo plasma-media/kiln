@@ -67,7 +67,7 @@ for (const target of ["compose", "dom"]) {
       assert.deepEqual(result.diagnostics.map(({ code, file, line, column }) => ({ code, file, line, column })),
         [{ code: "KROUTE0004", file: "pages/index.ts", line: 4, column: 45 }]);
       assert.equal(result.diagnostics[0].message, `Route component Plain requires the ${item.names}, ` +
-        "and a route passes no props. Hint: read route parameters with useRouteParams(), " +
+        "and a route passes no props. Hint: read route parameters with useRouteParams() or useSearch(), " +
         "and make each prop optional or wrap the component in one without required props.");
       assert.equal(result.manifest, undefined);
     });

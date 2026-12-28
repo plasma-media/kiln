@@ -103,6 +103,7 @@ export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map
     // One file for the whole build: a later screen without a field keeps the controlled one.
     const input = bindings.includes("Input") || String(outputs.get("dom/ui-primitives.tsx")).includes(domControlledInput);
     outputs.set("dom/ui-primitives.tsx", domPrimitives(platform, input));
+    outputs.set("dom/ui-page.mjs", domPage);
   }
   if (focusGroups) outputs.set("dom/ui-focus.tsx", domFocusGroup);
   if (bindings.length || usesUiHooks || module.components.length) outputs.set("dom/ui-defaults.css", uiDefaults);
@@ -447,8 +448,14 @@ export function Input(props) {
     }} />;
 }`;
 
+/** The entry of the history of the page around: a page which is left keeps reading its own. */
+export const domPage = `import { createContext } from "solid-js";
+export const KilnPage = createContext(null);
+`;
+
 const domPrimitives = (platform: string, input: boolean) => `import "./ui-defaults.css";
-import { Errored as SolidErrored, For as SolidFor, Show, createEffect, createMemo, createSignal, omit, onCleanup, untrack } from "solid-js";
+import { Errored as SolidErrored, For as SolidFor, Show, createEffect, createMemo, createSignal, omit, onCleanup, untrack, useContext as usePageContext } from "solid-js";
+import { KilnPage } from "./ui-page.mjs";
 import { Dynamic } from "@solidjs/web";
 import {
   VirtualListEngine,
@@ -938,14 +945,32 @@ export function useBackHandler(handler, depth = 0) {
   const dispose = router ? router.useBackHandler(handler, depth) : registerKilnBackHandler(handler, depth);
   if (typeof dispose === "function") onCleanup(dispose);
 }
-export function useRouteParams() {
-  const router = getKilnActiveRouter();
-  const [params, setParams] = createSignal(router?.current.destination.params ?? {});
-  if (router) {
-    const unsub = router.subscribe(entry => setParams(entry.destination.params ?? {}));
-    onCleanup(unsub);
+// A page reads its own entry, which never changes; what is outside a page follows the current one.
+function routeValue(read) {
+  const page = usePageContext(KilnPage);
+  if (page) {
+    const value = read(page);
+    return () => value;
   }
-  return params;
+  const router = getKilnActiveRouter();
+  const [value, setValue] = createSignal(read(router?.current));
+  if (router) onCleanup(router.subscribe(entry => setValue(read(entry))));
+  return value;
+}
+export function useRouteParams() {
+  return routeValue(entry => entry?.destination.params ?? {});
+}
+// \`fields\` are those of the type of the call, written by the build: name, kind, whether it is required.
+export function useSearch(fields = []) {
+  return routeValue(entry => {
+    const given = entry?.destination.search ?? {};
+    const search = Object.create(null);
+    for (const [name, kind, required] of fields) {
+      if (Object.hasOwn(given, name) && typeof given[name] === kind) search[name] = given[name];
+      else if (required) search[name] = kind === "string" ? "" : kind === "number" ? 0 : false;
+    }
+    return search;
+  });
 }
 export function useRouteContext() {
   const router = getKilnActiveRouter();

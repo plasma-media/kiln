@@ -2001,6 +2001,11 @@ export function emitKotlinModule(
           const dot = e.optional || e.object.type.kind === "nullable" ? "?." : ".";
           return `${obj}${dot}get(${idx})`;
         }
+        // `value["a-b"]`: the only way to read a field whose name is no identifier.
+        if (objBase.kind === "record" && e.index.kind === "stringLiteral") {
+          const dot = e.optional || e.object.type.kind === "nullable" ? "?." : ".";
+          return `${obj}${dot}${ktIdent(e.index.value)}`;
+        }
         const idx = emitExpr(e.index, { ...ctx, directAwait: false });
         const idxInt = e.index.type.kind === "int" ? idx : `(${idx}).toInt()`;
         if (objBase.kind === "array" && (e.safe || e.optional)) {

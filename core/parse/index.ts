@@ -20,6 +20,7 @@ import { buildGraph, type ProjectGraph } from "./graph.ts";
 import { readTranslations, type TranslationCatalog, type TranslationCode } from "./translations.ts";
 
 import { findHooks } from "./hooks.ts";
+import { checkSearch } from "./search.ts";
 import { findAncestors } from "./ancestors.ts";
 import { findUntrackedReads } from "./reactivity.ts";
 import { findUnreachable, reachDiagnostics, type ReachCandidate, type ReachComponent } from "./reach.ts";
@@ -526,6 +527,7 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
       };
       const compiledFiles = [...compiled].sort((a, b) => compareText(fileName(a), fileName(b)));
 
+      const routeComponents = new Map<string, ast.Node>();
       if (routeRoot) {
         result.routes = compileRoutes(routeRoot, sourceRoot, fileName, file => compiled.has(instanceOf(file)), applicationFiles, node => {
           const symbol = checker.getSymbolAtLocation(node);
@@ -537,7 +539,7 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
           return signature?.parameters.length ? checker.getPropertiesOfType(checker.getParameterType(signature, 0))
             .filter(prop => prop.name !== "children" && !(prop.flags & SymbolFlags.Optional))
             .map(prop => prop.name).sort(compareText) : [];
-        }, diagnostics);
+        }, diagnostics, routeComponents);
       }
       for (const file of sourceFiles.sort(compareText)) {
         if (!applicationFiles.has(file)) {
@@ -575,6 +577,20 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
         const where = { file: fileName(problem.file), start: problem.node.getStart(source), end: problem.node.getEnd() };
         const { line, character } = source.getLineAndCharacterOfPosition(where.start);
         diagnostics.push({ code: problem.code, level: "error", file: where.file, line: line + 1, column: character + 1,
+          message: problem.message, span: where });
+      }
+      const kilnExport = (node: ast.Node) => {
+        let symbol = checker.getSymbolAtLocation(node);
+        if (symbol && symbol.flags & SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
+        const declared = symbol?.declarations[0]?.resolve()?.getSourceFile().fileName;
+        return declared !== undefined && isKilnTypeFile(declared, typeFiles) ? symbol!.name : undefined;
+      };
+      for (const problem of checkSearch(checker, new Map(compiledFiles.map(file => [file, applicationFiles.get(file)!])),
+        result.routes ?? [], routeComponents, kilnExport)) {
+        const source = applicationFiles.get(problem.file)!;
+        const where = { file: fileName(problem.file), start: problem.node.getStart(source), end: problem.node.getEnd() };
+        const { line, character } = source.getLineAndCharacterOfPosition(where.start);
+        diagnostics.push({ code: "KROUTE0005", level: "error", file: where.file, line: line + 1, column: character + 1,
           message: problem.message, span: where });
       }
       for (const file of compiledFiles) {
