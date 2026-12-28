@@ -398,3 +398,8 @@ Compose не умеет перехватить исключение композ
 | Процент внутри блока, ширину которого меняет `flex-grow` / `flex-shrink` | От итоговой ширины: 300 | От заявленной: 100 и 400 | `Around grows_in`, `shrinks_in` |
 | Процент внутри блока с `style={{ width }}` | От ширины из `style` | От ширины из CSS: 112 вместо 180 и 480 | `Around styled_in`, `share_in` |
 | Блок без ширины в колонке с `align-items: flex-start`, внутри `width: 100%` | По содержимому: 0 | Вся ширина колонки: 300 | `Around unknown` |
+| `VirtualList` в колонке, которую сжимает ряд (`flex-shrink`) | Сжатая ширина: 200 | Заявленная: 300 | `Lists shrunk` |
+| `VirtualList { width: 100% }` в корне компонента шириной 300 внутри блока 200 | 200 | 300 | `Lists called` |
+| `VirtualList` в колонке, которую растит `@media` или класс (`flex-grow`) | После роста: 400 | До роста: 100 | `Lists queried`, `classed` |
+| `VirtualList { width: 150% }` | Выходит за край: 300 | Обрезан до родителя: 200 | `Lists wider` |
+| `VirtualList { width: 100%; margin-left: 20px }` | 200 | 180 | `Lists pushed` |

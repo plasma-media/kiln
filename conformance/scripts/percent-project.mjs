@@ -105,7 +105,7 @@ const CSS = [
   ".half2 { display: flex; width: 50%; height: 10px; }",
   ".auto { display: flex; flex-direction: column; align-items: flex-start; width: 300px; }",
   ".shrunk { display: flex; flex-direction: column; }",
-  ".rows { display: flex; flex-direction: column; width: 600px; height: 700px; }",
+  ".rows { display: flex; flex-direction: column; align-self: stretch; height: 700px; }",
   ".rowsList { flex: 1; width: 100%; }",
   ".entry { display: flex; flex-direction: column; }",
   ".full { display: flex; flex-direction: column; width: 100%; }",
@@ -116,6 +116,29 @@ const CSS = [
   ".shelfList { display: flex; width: 100%; height: 72px; }",
   // A list which is not as wide as it says: its items measure their room.
   ".grownList { display: flex; flex-grow: 1; width: 100px; height: 40px; }",
+  // Lists which are not as wide as they, or the boxes around them, declare: every item is `.half3`.
+  ".lists { display: flex; flex-direction: column; align-self: stretch; }",
+  ".half3 { display: flex; width: 50%; height: 10px; }",
+  ".short { display: flex; height: 20px; }",
+  ".maxed { display: flex; width: 300px; max-width: 200px; height: 20px; }",
+  ".minned { display: flex; width: 100px; min-width: 200px; height: 20px; }",
+  ".wider { display: flex; width: 150%; height: 20px; }",
+  ".pushed { display: flex; width: 100%; margin-left: 20px; height: 20px; }",
+  ".whole { display: flex; width: 100%; height: 20px; }",
+  ".gliding { display: flex; width: 100%; height: 20px; transition: width 1000ms linear; }",
+  ".narrowed { display: flex; width: 50%; height: 20px; }",
+  ".w300 { display: flex; flex-direction: column; width: 300px; }",
+  ".w200 { display: flex; flex-direction: column; width: 200px; }",
+  ".filled { display: flex; flex: 1; height: 20px; }",
+  ".row400 { display: flex; width: 400px; }",
+  ".row200 { display: flex; width: 200px; }",
+  ".grower { display: flex; flex-direction: column; flex: 1; width: 100px; }",
+  ".plain { display: flex; flex-direction: column; width: 100px; flex-shrink: 0; }",
+  ".growing { flex-grow: 1; }",
+  ".queried { display: flex; flex-direction: column; width: 100px; }",
+  "@media (min-width: 500px) { .queried { flex-grow: 1; } }",
+  ".requeried { display: flex; flex-direction: column; width: 100px; }",
+  "@media (min-width: 500px) { .requeried { width: 260px; } }",
   ...Object.entries(PARENTS).map(([name, css]) => `.p_${name} { ${css}; }`),
   ...Object.entries(CHILDREN).map(([name, css]) => `.c_${name} { display: flex; flex-direction: column; ${css}; }`),
 ];
@@ -199,11 +222,49 @@ function Held(props: { children?: Children }) {
       `    <div class={s.line}><For each={["a", "b", "c", "d", "e"]}>{item => <${kind} id={item} title={item} />}</For></div>`,
     ], "", `import { For } from "@plasma-media/kiln";\nimport { ${kind} } from "./Cards";\n`));
   }
+  const list = (id, cls, extra = "") =>
+    `<VirtualList class={${cls}} items={["${id}"]} keyed={(item: string) => item}${extra}>\n` +
+    `        {item => <div id={item()} class={s.entry}><div id={item() + "_in"} class={s.half3} /></div>}\n      </VirtualList>`;
+  const cases = [
+    `<div class={s.w300}>${list("maxed", "s.maxed")}</div>`,
+    `<div class={s.w300} style={{ width: \`\${props.on ? 180 : 240}px\` }}><div class={s.short}>${list("styledRow", "s.filled")}</div></div>`,
+    `<div class={s.w300} style={{ width: \`\${props.on ? 180 : 240}px\` }}>${list("styled", "s.short")}</div>`,
+    `<div class={s.row400}><div class={s.grower}>${list("grown", "s.short")}</div></div>`,
+    `<div class={s.row200}><div class={s.w300}>${list("shrunk", "s.whole")}</div></div>`,
+    `<div class={s.w300}>${list("minned", "s.minned")}</div>`,
+    `<div class={s.row200}><Sized3 /></div>`,
+    `<div class={s.row400}><div class={s.queried}>${list("queried", "s.whole")}</div></div>`,
+    `<div class={s.w300}><div class={s.requeried}>${list("requeried", "s.whole")}</div></div>`,
+    `<div class={s.row400}><div class={[s.plain, { [s.growing]: props.on }]}>${list("classed", "s.whole")}</div></div>`,
+    `<div class={s.w200}>${list("wider", "s.wider")}</div>`,
+    `<div class={s.w300}><div class={s.w200}>${list("pushed", "s.pushed")}</div></div>`,
+    `<div class={s.w300}>${list("gliding", "[s.gliding, { [s.narrowed]: props.on }]")}</div>`,
+    `<div class={s.w300}>${list("whole", "s.whole")}</div>`,
+  ];
+  // All inside a block which measures itself, so that widths are known from there on.
+  writeFileSync(join(source, "Lists.tsx"), screen("Lists", [`    <Cases on={on()} />`], `function Sized3() {
+  return <div class={s.w300}>
+    ${list("called", "s.whole")}
+  </div>;
+}
+
+function Cases(props: { on: boolean }) {
+  return <div class={s.lists}><div class={s.full}>
+    ${cases.join("\n    ")}
+  </div></div>;
+}
+`));
+
   // The shape of a catalogue: a list of rows, each a component with a header and a list of cards.
   writeFileSync(join(source, "Rows.tsx"), screen("Rows", [
-    `    <div class={s.rows}><div class={s.rowsList}><VirtualList items={on() ? ["r1", "r2", "r3"] : ["r1", "r2"]} keyed={(row: string) => row}>\n` +
-      `      {row => <div id={row()} class={s.entry}><div class={s.full}><Shelf id={row() + "_shelf"} /></div></div>}\n    </VirtualList></div></div>`,
-  ], `function Shelf(props: { id: string }) {
+    `    <Catalog more={on()} />`,
+  ], `function Catalog(props: { more: boolean }) {
+  return <div class={s.rows}><div class={s.rowsList}><VirtualList items={props.more ? ["r1", "r2", "r3"] : ["r1", "r2"]} keyed={(row: string) => row}>
+    {row => <div id={row()} class={s.entry}><div class={s.full}><Shelf id={row() + "_shelf"} /></div></div>}
+  </VirtualList></div></div>;
+}
+
+function Shelf(props: { id: string }) {
   return <div id={props.id} class={s.shelf}>
     <div id={props.id + "_head"} class={s.head}><div id={props.id + "_title"} class={s.title} /><div id={props.id + "_action"} class={s.action} /></div>
     <div class={s.shelfList}><VirtualList direction="horizontal" itemSize={112} items={[props.id + "_a", props.id + "_b"]} keyed={(card: string) => card}>
@@ -212,5 +273,5 @@ function Held(props: { children?: Children }) {
   </div>;
 }
 `, `import { Percent } from "./Cards";\n`));
-  return ["Rows", "Matrix", "Deck", "Around", "FixedRow", "PercentRow", "ConditionalRow"];
+  return ["Lists", "Rows", "Matrix", "Deck", "Around", "FixedRow", "PercentRow", "ConditionalRow"];
 }

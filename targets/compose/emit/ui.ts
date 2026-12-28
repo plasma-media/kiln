@@ -38,6 +38,7 @@ import {
   resolveStaticLength,
   resolveStaticOuterSize,
   staticContentMain,
+  isLengthZero,
   styleUsesPercent,
   trySimpleAbsoluteModifier,
   insetsWithMargins,
@@ -1264,6 +1265,32 @@ function summarizeFlowChildren(
 
   for (const ch of flat) for (const placed of inlined(ch, styles, compMeta)) inspect(placed);
   return { flowSummaries, hasAbsolute, childUsesPercent };
+}
+
+/**
+ * KILN-76: whether the width which `s` declares, or takes by stretching, is the one it has when laid
+ * out. Where this cannot be told it is not, and whoever needs the width measures it.
+ */
+function finalWidth(s: ResolvedElementStyle, ctx: ParentLayoutContext, inline: boolean): boolean {
+  if (!ctx.exactW || inline || s.position === "absolute" || ctx.wraps) return false;
+  // A width in motion is not the declared one.
+  if (MOTION_PROPS.some(property => s.raw[property] !== undefined)) return false;
+  if (s.maxWidth !== null || s.minWidth !== null && !isLengthZero(s.minWidth)) return false;
+  // In a row `flex` has the last word.
+  if (ctx.isRow && (s.width === null || s.grow !== 0 || s.shrink !== 0 || s.basis !== null ||
+    Boolean(s.dyn?.["flex-grow"]) || Boolean(s.dyn?.["flex-shrink"]))) return false;
+  const width = s.width;
+  if (width === null) {
+    if (s.aspectRatio !== null) return false;
+    // The root of a screen or of a list item is a block; elsewhere only stretching gives a width.
+    if (ctx.kind === "root") return s.display !== "inline-flex" && s.display !== "inline-block";
+    const align = s.alignSelf === "auto" ? ctx.alignItems : s.alignSelf;
+    return align === "stretch" && s.margin[1] !== null && s.margin[3] !== null;
+  }
+  // A box wider than its parent is cut to it, so only a width which surely fits is kept.
+  if (width.dyn || [s.margin[1], s.margin[3]].some(margin => margin !== null && !isLengthZero(margin))) return false;
+  if (width.percent !== null) return width.percent <= 100 && width.dp <= 0;
+  return ctx.staticW !== null && width.dp <= ctx.staticW;
 }
 
 /** Parent layout seen by a child, which can differ between the variants of the parent. */
@@ -3857,8 +3884,11 @@ export function emitComposeUi(
       // === Emit Leaf Primitives ===
       if (isVirtualList) {
         emitVirtualList(node, variants, bodyIndent, boxMod, `Modifier${scrollport}`, (s, w) => layoutOf(s, w).ctx,
-          // The content width of the list, where nothing can flex it away from the declared one.
-          (s, w) => layoutOf(s, w).ctx.isRow ? null : layoutOf(s, w).dims.ownBasisWExpr);
+          // The content width of the list, where that is surely the width it gets.
+          (s, w) => {
+            const { ctx, dims } = layoutOf(s, w);
+            return finalWidth(s, ctx, false) ? dims.ownBasisWExpr : null;
+          });
       } else if (node.name === "Text") {
         const rawText = emitTextValueExpr(node.children, bodyIndent);
         const textVal = arg(s => textExpr(rawText, s));
@@ -4287,6 +4317,9 @@ export function emitComposeUi(
               alignItems: s.alignItems,
               justifyContent: s.justifyContent,
               basisWExpr: childBasisWExpr,
+              // Without a declared basis it is what the element measured, if it did.
+              exactW: dims.ownBasisWExpr === null ? bwcW !== null
+                : finalWidth(s, ctx, Boolean(inlineSizes(node)?.width)),
               basisHExpr: childBasisHExpr,
               staticW: dims.ownStaticW,
               staticH: dims.ownStaticH,
@@ -4830,6 +4863,7 @@ export function emitComposeUi(
       // without measuring and nothing can flex it, the item does not ask for it again.
       if (!isHoriz && variants.every((s, world) => widthOf(s, world) !== null)) {
         itemCtx.basisWExpr = variants.expr((s, world) => widthOf(s, world)!);
+        itemCtx.exactW = true;
       }
       // Across the list, the room of an item is the content box of the list, when every variant
       // gives the same one: a root which fits it needs nothing.
@@ -4991,6 +5025,7 @@ export function emitComposeUi(
         pad += "    ";
         page.value(pad, "__kiln_pageW", "kilnPageWidth()");
         pageContext.basisWExpr = "__kiln_pageW";
+        pageContext.exactW = true;
         if (ofHeight) {
           page.value(pad, "__kiln_pageH", "if (constraints.hasBoundedHeight) maxHeight.value.toDouble() else null");
           pageContext.basisHExpr = "__kiln_pageH";
@@ -5007,7 +5042,7 @@ export function emitComposeUi(
         pad += "    ";
         window.value(pad, "__kiln_winW", "maxWidth.value.toDouble()");
         window.value(pad, "__kiln_winH", "maxHeight.value.toDouble()");
-        Object.assign(pageContext, { kind: "box", basisWExpr: "__kiln_winW", basisHExpr: "__kiln_winH" });
+        Object.assign(pageContext, { kind: "box", basisWExpr: "__kiln_winW", exactW: true, basisHExpr: "__kiln_winH" });
       }
       emitNode(component.body, pad, pageContext, {
         isComponentRoot: !onWindow && !several && !placement,

@@ -128,6 +128,8 @@ class CompiledPercentTest {
         assertTrue("a row adds ${compositions.size - two}", compositions.size - two <= 4)
     }
 
+    @Test fun itemsOfAListHaveTheWidthTheListHas() = states("Lists")
+
     @Test fun rowsOfAListArePlacedAsInChromium() = states("Rows")
 
     @Test fun theFocusStaysWhenTheWidthChanges() {
@@ -154,6 +156,11 @@ class CompiledPercentTest {
             "Around share_in" to 112f, "Around on styled_in" to 112f,
             // A box of an unknown width which measures itself takes its whole room.
             "Around unknown" to 300f, "Around unknown_in" to 300f,
+            // Items measure their list; the list itself is not what Chromium makes of these.
+            "Lists shrunk" to 300f, "Lists shrunk_in" to 150f, "Lists called" to 300f, "Lists called_in" to 150f,
+            "Lists queried" to 100f, "Lists queried_in" to 50f,
+            "Lists on classed" to 100f, "Lists on classed_in" to 50f,
+            "Lists wider" to 200f, "Lists wider_in" to 100f, "Lists pushed" to 180f, "Lists pushed_in" to 90f,
         )
     }
 }

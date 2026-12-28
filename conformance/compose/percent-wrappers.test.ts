@@ -111,3 +111,36 @@ test("the cards of the report: none for known widths, one for a card which is fl
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+// The width of a vertical list is handed to its items only where it is surely the final one.
+const listWidths: [string, boolean, string, string?][] = [
+  ["the whole width", true, "width: 100%"],
+  ["stretched", true, ""],
+  ["a smaller share with a zero minimum", true, "width: 50%; min-width: 0"],
+  ["a maximum", false, "width: 100%; max-width: 200px"],
+  ["a minimum", false, "width: 100%; min-width: 200px"],
+  ["wider than its parent", false, "width: 150%"],
+  ["a length which may not fit", false, "width: 300px"],
+  ["a margin beside its width", false, "width: 100%; margin-left: 20px"],
+  ["a transition", false, "width: 100%; transition: width 100ms linear"],
+  ["in a row with flex", false, "flex: 1", "display: flex; width: 100%"],
+  ["in a box which grows in a row", false, "width: 100%", "row:flex: 1; width: 100px"],
+  ["in a box which shrinks in a row", false, "width: 100%", "row:width: 100%"],
+  ["in a box with a maximum", false, "width: 100%", "max-width: 200px"],
+];
+
+for (const [name, handed, list, around = ""] of listWidths) {
+  test(`a list ${name}: its items ${handed ? "are told" : "measure"} its width`, () => {
+    const nested = around.startsWith("row:");
+    const box = nested ? around.slice(4) : around;
+    const kotlin = compile(
+      `import { VirtualList } from "@plasma-media/kiln";\nexport function Probe() {\n  return <div class={s.root}><div class={s.fill}>` +
+        `${nested ? "<div class={s.row}>" : ""}<div class={s.around}><VirtualList class={s.list} items={["x"]} keyed={(item: string) => item}>` +
+        `{item => <div id={item()} class={s.entry}><div class={s.half} /></div>}</VirtualList></div>${nested ? "</div>" : ""}</div></div>;\n}\n`,
+      `.root { display: flex; flex-direction: column; }\n.fill { display: flex; flex-direction: column; width: 100%; }\n` +
+        `.row { display: flex; width: 100%; }\n.around { display: flex; flex-direction: column; ${box} }\n` +
+        `.list { height: 100px; ${list} }\n.entry { display: flex; flex-direction: column; }\n.half { width: 50%; height: 10px; }\n`);
+    // One for the root, whose width its caller alone knows; one for the item which has to ask.
+    assert.equal(wrappers(kotlin), handed ? 1 : 2);
+  });
+}
