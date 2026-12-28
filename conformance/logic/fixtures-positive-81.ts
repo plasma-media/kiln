@@ -85,6 +85,18 @@ export function kilnMonotonicNow(): number { return 5; }
   return String(Math) + "," + String(Object.a) + "," + Number + "," + String(Array.length) + "," + String(Map) + "," + String(Set) + "," + String(Error) + "," + String(String_);
 }
 export function uses(): string { return ""; }`, "2.5,1,7,1,1,4,5,0"),
+  // The generator writes a global the author did not: `String` of a log, `Number.parseInt`, `Array.from`.
+  one("globals_printed", `export function run(): string {
+  const String = "s";
+  const Number = 2;
+  const Array = 3;
+  const m = new Map<string, number>([["a", 1]]);
+  console.log(Number);
+  let out = String + Number.toFixed(0) + Array.toFixed(0);
+  out += parseInt("12", 10).toFixed(0);
+  for (const [key, value] of m.entries()) out += key + value.toFixed(0);
+  return out;
+}`, "s2312a1|out:2\n|err:", { console: true }),
   one("globals_used", `function other(): string {
   const source: Record<string, number> = { k: 1 };
   const all = [Math.floor(2.5), Math.max(1, 3), Number.parseInt("12", 10), Array.from([1]).length];
