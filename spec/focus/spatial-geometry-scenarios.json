@@ -25,6 +25,8 @@
       "moves": [["a", "down", "aside"]]},
     {"id": "below-the-row-ends-after-the-one-in-the-column-begins", "zone": [["a", [0, 0, 100, 50]], ["column", [0, 200, 100, 50]], ["aside", [120, 60, 100, 200]]],
       "moves": [["a", "down", "column"]]},
+    {"id": "distance-along-the-arrow-weighs-more", "zone": [["s", [0, 0, 20, 50]], ["near", [100, 60, 20, 50]], ["straight", [30, 90, 20, 50]]],
+      "moves": [["s", "down", "near"]]},
     {"id": "nested", "zone": [["outer", [0, 0, 300, 200]], ["inner", [100, 50, 100, 100]], ["side", [400, 50, 100, 100]]],
       "moves": [["inner", "right", "side"], ["inner", "left", "inner"], ["inner", "up", "inner"], ["outer", "right", "side"],
         ["outer", "down", "outer"], ["side", "left", "outer"]]},

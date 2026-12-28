@@ -42,13 +42,23 @@ Web details: Tab, the mouse and native scrolling of a page without a `FocusGroup
 | `shelf` | one row; first entry goes to `entry` or the first usable target, later entries restore the last one |
 | `grid` | moving up/down keeps the column |
 | `rail` | vertical menu; right returns to the last content position |
-| `spatial` | nearest element by position |
+| `spatial` | by position: the neighbour in the same row or column first, else the nearest one that way |
 | `modal` | own focus layer with an initial target |
 | `anchor` | system placeholder while a target loads; arrows and OK skip it |
 
 A group does not scroll: for a row of cards use a horizontal `VirtualList`, recipe in [lists](lists.md#rows-of-focusable-cards).
 
-`spatial` measures where each target really is, also outside the visible part of a scrolling container: the focus moves to it and the container scrolls. It does not work over a `VirtualList`: an item which the list has not composed has no position, and a disposed one keeps its old position, so the arrows can stop or jump. For a long list use `shelf` with `listId`.
+`spatial` chooses as `FocusFinder` of Android does, the same on both targets. It compares the border boxes of the targets; for `ArrowRight` (the other arrows mirror it):
+
+1. A target is a candidate when both its left and right edges are further right than those of the focused one (a focused target of zero width may share its left edge).
+2. A candidate in the row of the focused target, overlapping it vertically by more than nothing, beats one outside the row. For `ArrowUp` and `ArrowDown` the column wins the same way, except against a candidate which lies wholly beyond the focused target and ends sooner: when the gap to the one in the column is not smaller than the distance to the far edge of the other (counted as at least 1 px), rule 3 decides between them.
+3. Otherwise the smallest `13 × major² + minor²` wins: `major` is the gap between the facing edges (0 when they overlap), `minor` the distance between the centres across the arrow. Equal values keep the earlier one in `targets`.
+
+Targets are compared one after another in the order of `targets`, each with the best so far. There is no wrapping: with no candidate the arrow takes `left`, `right`, `up` or `down` of the group, else the focus stays. So a target which lies inside another does not lead out of it by an arrow towards an edge they do not cross, and the opposite arrow does not always return. Directions are those of the screen.
+
+The box is measured where the target is drawn, without its own `scale`: a tile which grows on focus keeps its row. It is measured also outside the visible part of a scrolling container: the focus moves there and the container scrolls. `spatial` does not work over a `VirtualList`: an item which the list has not composed has no position, and a disposed one keeps its old position, so the arrows can stop or jump. For a long list use `shelf` with `listId`.
+
+Entering a `spatial` group from another group goes to its `entry`, else to the target whose centre is nearest horizontally to the one left; only `spatial` groups are measured, so coming from another kind it is the leftmost target.
 
 A group needs `id` and `targets`; without them it has no effect. A group may be an empty declaration next to a list:
 
