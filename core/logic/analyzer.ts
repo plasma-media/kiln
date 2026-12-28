@@ -1578,6 +1578,45 @@ function analyzeSingleModule(
     return like ? checker.getTypeArguments(like as TypeReference)[0] : expected;
   }
 
+  /** A type TypeScript took from an empty literal alone: `never[]` or `never[][]`. */
+  function saysNothing(type: TsType): boolean {
+    if (type.isUnionType()) return type.getTypes().every(saysNothing);
+    if (type.flags & TypeFlags.Never) return true;
+    return checker.isArrayType(type) && checker.getTypeArguments(type as TypeReference).some(saysNothing);
+  }
+
+  /**
+   * The type which an empty `[]` shares with what stands beside it: the other
+   * side of `??` or `||`, the other branch of `?:`, the list it is an item of, the name it is the
+   * default of. TypeScript gives the literal no contextual type there, and a typed target needs one.
+   */
+  function neighbourType(node: ast.Expression): TsType | undefined {
+    let child: ast.Node = node;
+    let parent: ast.Node = node.parent;
+    while (ast.isParenthesizedExpression(parent)) { child = parent; parent = parent.parent; }
+    const known = (type: TsType | undefined): TsType | undefined => {
+      if (!type) return undefined;
+      const value = checker.getNonNullableType(type);
+      const members = value.isUnionType() ? value.getTypes().filter(member => !saysNothing(member)) : [value];
+      return members.length === 1 && !saysNothing(members[0]) ? members[0] : undefined;
+    };
+    if (ast.isBinaryExpression(parent) && (parent.operatorToken.kind === ast.SyntaxKind.QuestionQuestionToken ||
+        parent.operatorToken.kind === ast.SyntaxKind.BarBarToken)) {
+      const other = child === parent.right ? parent.left : parent.right;
+      return known(checker.getTypeAtLocation(other)) ?? neighbourType(parent);
+    }
+    if (ast.isConditionalExpression(parent) && child !== parent.condition) {
+      const other = child === parent.whenTrue ? parent.whenFalse : parent.whenTrue;
+      return known(checker.getTypeAtLocation(other)) ?? neighbourType(parent);
+    }
+    if (ast.isArrayLiteralExpression(parent)) {
+      const list = known(contextualType(parent)) ?? neighbourType(parent) ?? known(checker.getTypeAtLocation(parent));
+      return list && checker.isArrayType(list) ? known(checker.getTypeArguments(list as TypeReference)[0]) : undefined;
+    }
+    if (ast.isBindingElement(parent) && parent.initializer === child) return known(checker.getTypeAtLocation(parent.name!));
+    return undefined;
+  }
+
   /** A record type as a use names it; the class of a shape takes the types of the fields as arguments. */
   function recordType(rec: LogicRecordDecl, typeArgs: LogicType[] = []): Extract<LogicType, { kind: "record" }> {
     const order = rec.shape && rec.declFieldOrder?.some((name, i) => name !== rec.fields[i].name) ? { order: rec.declFieldOrder } : {};
@@ -4319,6 +4358,13 @@ function analyzeSingleModule(
           type: resolveType(checker.getTypeAtLocation(expr), expr), span: spanOf(expr),
         };
       }
+      // Nothing tells what an untyped one holds: `x ?? new Map()` is `Map<any, any>` to TypeScript.
+      if (targetName === "Map" && !expr.typeArguments && !expr.arguments?.length) {
+        const own = checker.getTypeAtLocation(expr);
+        if (own.isTypeReference() && checker.getTypeArguments(own).some(type => type.flags & TypeFlags.Any)) {
+          report("KLOG0006", expr, `The any type is not supported in the Kiln logic profile. Hint: write the types: new Map<string, Item>().`);
+        }
+      }
       if (targetName === "Map") {
         const resType = resolveType(checker.getTypeAtLocation(expr), expr);
         const keyType = resType.kind === "map" ? resType.key : { kind: "string" as const };
@@ -5242,7 +5288,9 @@ function analyzeSingleModule(
       // Под ожиданием кортежа, который не пара и не тройка, литерал — обычный список.
       const useContextual = contextual && (checker.isArrayType(contextual) || (checker.isTupleType(contextual) && !isFixedTuple(contextual)))
         ? contextual : undefined;
-      const type = resolveType(useContextual ?? checker.getTypeAtLocation(expr), expr);
+      const own = useContextual ?? checker.getTypeAtLocation(expr);
+      const beside = saysNothing(own) ? neighbourType(expr) : undefined;
+      const type = resolveType(beside && checker.isArrayType(beside) ? beside : own, expr);
       return { kind: "arrayLiteral", elements, type, span: spanOf(expr) };
     }
 

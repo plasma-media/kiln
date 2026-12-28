@@ -36,6 +36,8 @@ fixtures/web-app/.kiln48-generated/
 conformance/.themes-generated/
 fixtures/web-app/.themes-generated/
 conformance/.roots-generated/
+conformance/.width-generated/
 fixtures/web-app/.roots-generated/
+fixtures/web-app/.width-generated/
 conformance/.svg-gradient-generated/
 fixtures/web-app/.svg-gradient-generated/
