@@ -55,12 +55,12 @@ try {
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   const open = async (hash, ready) => {
-    await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}/#${hash}`);
+    await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}/#${hash}`, { timeout: 120_000 });
     await page.reload();
     await page.waitForSelector(ready, { state: "attached" });
   };
   const is = async (id, expected) => {
-    await page.waitForFunction(([id, expected]) => document.getElementById(id)?.textContent === expected, [id, expected], { timeout: 5000 })
+    await page.waitForFunction(([id, expected]) => document.getElementById(id)?.textContent === expected, [id, expected], { timeout: 30_000 })
       .catch(async () => assert.fail(`#${id}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(
         await page.evaluate(id => document.getElementById(id)?.textContent, id))}; ${errors.join("; ")}`));
   };

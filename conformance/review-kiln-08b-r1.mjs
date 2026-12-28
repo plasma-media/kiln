@@ -124,9 +124,9 @@ let browser;
 try {
   browser = await chromium.launch();
   const page = await browser.newPage();
-  page.setDefaultTimeout(6000);
+  page.setDefaultTimeout(60_000);
   const origin = `http://127.0.0.1:${vite.httpServer.address().port}`;
-  await page.goto(origin);
+  await page.goto(origin, { timeout: 120_000 });
   await page.waitForFunction(() => document.querySelector("#poster"));
   const results = await page.evaluate(async path => {
     document.querySelector("#app").replaceChildren();

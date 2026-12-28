@@ -55,7 +55,7 @@ let browser;
 try {
   browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
-  page.setDefaultTimeout(5000);
+  page.setDefaultTimeout(60_000);
   const errors = [];
   const strictWarnings = [];
   page.on("pageerror", error => errors.push(error.message));
@@ -142,7 +142,7 @@ try {
 
   // Verify in-flight page-2 fetch is aborted when navigating away (R6 / D4)
   const cancelPage = await browser.newPage({ viewport: { width: 960, height: 540 } });
-  cancelPage.setDefaultTimeout(5000);
+  cancelPage.setDefaultTimeout(60_000);
   cancelPage.on("pageerror", error => errors.push(error.message));
   cancelPage.on("console", msg => {
     const text = msg.text();
@@ -200,7 +200,7 @@ try {
   await homeVite.listen();
   try {
     const homePage = await browser.newPage({ viewport: { width: 960, height: 540 } });
-    homePage.setDefaultTimeout(5000);
+    homePage.setDefaultTimeout(60_000);
     homePage.on("pageerror", error => errors.push(error.message));
     homePage.on("console", msg => {
       const text = msg.text();

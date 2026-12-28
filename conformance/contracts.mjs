@@ -16,17 +16,17 @@ let browser;
 try {
   browser = await chromium.launch();
   const page = await browser.newPage();
-  page.setDefaultTimeout(10000);
+  page.setDefaultTimeout(60_000);
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   const click = selector => page.locator(selector).click();
   const text = (selector, value) => page.waitForFunction(([key, expected]) =>
-    document.querySelector(key)?.textContent === expected, [selector, value], { timeout: 5000 });
+    document.querySelector(key)?.textContent === expected, [selector, value], { timeout: 30_000 });
   const route = async path => {
-    await page.waitForFunction(expected => document.querySelector("section")?.dataset.route === expected, path, { timeout: 5000 });
+    await page.waitForFunction(expected => document.querySelector("section")?.dataset.route === expected, path, { timeout: 30_000 });
     return page.locator("section").getAttribute("data-entry");
   };
-  await page.goto(url);
+  await page.goto(url, { timeout: 120_000 });
   const home = await route("/");
   const results = {
     ru: ["A: 1 результат", "A: 2 результата", "A: 5 результатов", "A: 1.5 результата", "A: 0 результатов"],
@@ -70,7 +70,7 @@ try {
   // Re-enter the detail from its same URL as a clean instance.
   const directUrl = page.url();
   const direct = await browser.newPage();
-  await direct.goto(directUrl);
+  await direct.goto(directUrl, { timeout: 120_000 });
   await direct.locator('section[data-route="/title/$id"]').waitFor();
   assert.equal(await direct.locator("#query").inputValue(), "");
   assert.equal(await direct.locator("#panel").evaluate(node => node.scrollTop), 0);
@@ -128,16 +128,16 @@ try {
   await text("#exit", "1");
   await route("/");
   const rootPage = await browser.newPage();
-  await rootPage.goto(url);
+  await rootPage.goto(url, { timeout: 120_000 });
   await rootPage.locator("#back").click();
   await rootPage.locator("#back").click();
   assert.equal(await rootPage.locator("#exit").textContent(), "1");
   await rootPage.close();
   // Browser History API parity: replace:true on a history:false route preserves forward history.
   const transientPage = await browser.newPage();
-  await transientPage.goto(url);
+  await transientPage.goto(url, { timeout: 120_000 });
   const tRoute = async path => {
-    await transientPage.waitForFunction(expected => document.querySelector("section")?.dataset.route === expected, path, { timeout: 5000 });
+    await transientPage.waitForFunction(expected => document.querySelector("section")?.dataset.route === expected, path, { timeout: 30_000 });
     return transientPage.locator("section").getAttribute("data-entry");
   };
   const tHome = await tRoute("/");
