@@ -84,6 +84,7 @@ internal fun Ui_Trace(u_label: () -> String? = { null }, u_record: (String, Doub
     Unit
 }
     __kiln_owner_1.leave(__kiln_prev_2)
+    if (!kilnUiMemosReady(u_rows)) return
     KilnFlex(modifier = modifier.kilnFocusGroup(), style = __kilnK_flexStyle_1) {
         val __kiln_e_3 = "advance"
         val __kiln_e_4 = {  u_log("focus", 1.0); Unit }

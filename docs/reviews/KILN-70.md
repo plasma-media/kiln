@@ -67,6 +67,8 @@
 
 ## Проверки
 
+Golden `Screen_Controls.kt` и `Screen_Trace.kt` обновлены: добавились только проверки.
+
 Сценарии: `order-scenarios.json` (`MemoParts`: корень, `For`, `VirtualList`, `dialog`), `order-differences.json` (`MemoBare`, `MemoCaught`, `MemoGone`, `MemoAbove`, `MemoRetry`), `memoRetry` в `behaviour.mjs`; тесты `KilnMemoErrorTest`, два в `CompiledBehaviourTest`, `kiln70-memo-checks.test.ts`.
 
 | Мутация | Результат |
