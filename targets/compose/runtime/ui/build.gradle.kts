@@ -52,6 +52,7 @@ tasks.withType<Test>().configureEach {
     inputs.dir(layout.projectDirectory.dir("../../../../spec/focus/scenarios"))
     inputs.file(layout.projectDirectory.file("../../../../spec/focus/key-scenarios.json"))
     inputs.files(layout.projectDirectory.file("../../../../spec/focus/reach-scenarios.json"), layout.projectDirectory.file("../../../../spec/focus/spatial-scenarios.json"))
+    inputs.file(layout.projectDirectory.file("../../../../spec/focus/spatial-geometry-scenarios.json"))
     inputs.file(layout.projectDirectory.file("../../../../spec/input/controlled-scenarios.json"))
     inputs.file(fixtureDir.file("focus/paint.json"))
     inputs.file(fixtureDir.file("ui-trace.json"))
@@ -59,6 +60,7 @@ tasks.withType<Test>().configureEach {
     inputs.file(fixtureDir.file("kiln34.golden.json"))
     inputs.file(fixtureDir.file("svg-gradient.golden.json"))
     inputs.file(fixtureDir.file("roots.golden.json"))
+    inputs.file(fixtureDir.file("width.golden.json"))
     inputs.file(fixtureDir.file("themes.golden.json"))
     inputs.file(fixtureDir.file("variants.golden.json"))
     inputs.file(fixtureDir.file("scroll.cases.json"))
@@ -247,6 +249,17 @@ val generateCompiledRootsTestSources = tasks.register<GenerateContracts>("genera
         compiledRootsOutput.get().asFile)
 }
 
+// KILN-73: sizes in motion between lengths and percentages; Chromium in conformance/width.mjs.
+val compiledWidthOutput = layout.buildDirectory.dir("generated/compiled-width-tests")
+val generateCompiledWidthTestSources = tasks.register<GenerateContracts>("generateCompiledWidthTestSources") {
+    inputs.file(layout.projectDirectory.file("../../../../conformance/scripts/generate-compiled-width.mjs"))
+    inputs.file(layout.projectDirectory.file("../../../../conformance/scripts/width-project.mjs"))
+    inputs.files(compilerSources)
+    destination.set(compiledWidthOutput)
+    commandLine("node", layout.projectDirectory.file("../../../../conformance/scripts/generate-compiled-width.mjs").asFile,
+        compiledWidthOutput.get().asFile)
+}
+
 // KILN-34: screens as a person writes them from llms.txt; Chromium shows the same ones in conformance/kiln34.mjs.
 val compiledKiln34Output = layout.buildDirectory.dir("generated/compiled-kiln34-tests")
 val generateCompiledKiln34TestSources = tasks.register<GenerateContracts>("generateCompiledKiln34TestSources") {
@@ -418,5 +431,6 @@ androidComponents.onVariants { variant ->
         kt.addGeneratedSourceDirectory(generateCompiledKiln52TestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledSvgGradientTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledRootsTestSources, GenerateContracts::destination)
+        kt.addGeneratedSourceDirectory(generateCompiledWidthTestSources, GenerateContracts::destination)
     }
 }

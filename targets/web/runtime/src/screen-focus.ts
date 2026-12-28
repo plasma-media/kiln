@@ -29,6 +29,22 @@ export interface KilnFocusGroupProps {
 const directions: Readonly<Partial<Record<string, Direction>>> = {
   ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down",
 };
+/**
+ * The border box of a target for a spatial group: the centre where it is drawn, the size without the
+ * `scale` of the element itself, so that growing on focus does not change which targets are in its
+ * row. Edges to 1/64 px, the unit of Chromium.
+ */
+function layoutRect(element: HTMLElement): Rect {
+  const box = element.getBoundingClientRect();
+  const matrix = /^matrix\(([^,]+), 0, 0, ([^,]+),/.exec(element.ownerDocument.defaultView!.getComputedStyle(element).transform);
+  const width = box.width / (Math.abs(Number(matrix?.[1])) || 1);
+  const height = box.height / (Math.abs(Number(matrix?.[2])) || 1);
+  const snap = (value: number) => Math.round(value * 64) / 64;
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  const left = snap(x - width / 2), top = snap(y - height / 2);
+  return [left, top, snap(x + width / 2) - left, snap(y + height / 2) - top];
+}
+
 const kinds = new Set(["shelf", "grid", "rail", "modal", "anchor", "spatial"]);
 /** Inputs where up and down have no meaning of their own: a remote leaves them that way. */
 const lineInputs = new Set(["", "text", "email", "password", "search", "tel", "url"]);
@@ -204,8 +220,7 @@ class ScreenFocus {
         hidden: !element.getClientRects().length,
       };
       if (controller.groups[zone]?.kind === "spatial") {
-        const box = element.getBoundingClientRect();
-        change.rect = [box.x, box.y, box.width, box.height] as Rect;
+        change.rect = layoutRect(element);
       }
       controller.updateTarget(id, change);
       if (!this.mounted.has(id)) {

@@ -601,6 +601,8 @@ export function styleUsesPercent(s: ResolvedElementStyle): boolean {
 export function ktResolveLenDouble(len: ParsedLength | null, basisExpr: string | null): string | null {
   if (!len) return null;
   if (len.percent === null) return ktLenDouble(len);
+  // A running percentage part is zero while the value at rest is a length: that needs no parent.
+  if (len.dyn?.pct) return `(${basisExpr ?? "null as Double?"}).kilnCalc(${len.dyn.pct}, ${ktLenDouble(len)})`;
   if (basisExpr === null) return null;
   return `(${basisExpr}).kilnPct(${len.dyn?.pct ?? ktDouble(len.percent / 100)}, ${ktLenDouble(len)})`;
 }

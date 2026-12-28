@@ -372,6 +372,66 @@ fun kilnFloorPxDp(dpValue: Double, density: Float): Dp =
     (floor(dpValue * density.toDouble()) / density.toDouble()).dp
 
 fun Double?.kilnPct(pct: Double, dp: Double): Double? = this?.let { it * pct + dp }
+/**
+ * `calc(dp + pct)` of a value in motion. A parent size which is unknown makes it `auto`, as in the
+ * browser, unless the percentage part is zero: then it is the length it rests at.
+ */
+fun Double?.kilnCalc(pct: Double, dp: Double): Double? = if (this != null) this * pct + dp else dp.takeIf { pct == 0.0 }
+
+/** [kilnCalc] across a list, where only the layout knows the size the percentage is of. */
+fun Modifier.kilnCalcWidth(pct: Double, dp: Double): Modifier = layout { measurable, constraints ->
+    val basis = if (constraints.hasBoundedWidth) constraints.maxWidth.toDouble() / density else null
+    val size = basis.kilnCalc(pct, dp)?.let { (it * density).roundToInt().coerceAtLeast(0) }
+    val placeable = measurable.measure(if (size == null) constraints else constraints.copy(
+        minWidth = constraints.constrainWidth(size), maxWidth = constraints.constrainWidth(size),
+    ))
+    layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+}
+
+fun Modifier.kilnCalcHeight(pct: Double, dp: Double): Modifier = layout { measurable, constraints ->
+    val basis = if (constraints.hasBoundedHeight) constraints.maxHeight.toDouble() / density else null
+    val size = basis.kilnCalc(pct, dp)?.let { (it * density).roundToInt().coerceAtLeast(0) }
+    val placeable = measurable.measure(if (size == null) constraints else constraints.copy(
+        minHeight = constraints.constrainHeight(size), maxHeight = constraints.constrainHeight(size),
+    ))
+    layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+}
+
+/**
+ * An absolute component root in motion inside a slot which holds its target: moved by [x] and [y] dp,
+ * and of the running size. [atEndX]: it is anchored at `right`, so it keeps that edge.
+ */
+fun Modifier.kilnAbsoluteMotion(
+    x: Double = 0.0,
+    y: Double = 0.0,
+    width: Double? = null,
+    height: Double? = null,
+    growWidth: Double = 0.0,
+    growHeight: Double = 0.0,
+    atEndX: Boolean = false,
+    atEndY: Boolean = false,
+): Modifier = layout { measurable, constraints ->
+    fun size(given: Double?, grow: Double, max: Int): Int? = when {
+        given != null -> (given * density).roundToInt().coerceAtLeast(0)
+        grow != 0.0 && max != Constraints.Infinity -> (max + grow * density).roundToInt().coerceAtLeast(0)
+        else -> null
+    }
+    val w = size(width, growWidth, constraints.maxWidth)
+    val h = size(height, growHeight, constraints.maxHeight)
+    val placeable = measurable.measure(Constraints(
+        minWidth = w ?: constraints.minWidth, maxWidth = w ?: constraints.maxWidth,
+        minHeight = h ?: constraints.minHeight, maxHeight = h ?: constraints.maxHeight,
+    ))
+    val outerWidth = constraints.constrainWidth(placeable.width)
+    val outerHeight = constraints.constrainHeight(placeable.height)
+    layout(outerWidth, outerHeight) {
+        placeable.place(
+            (if (atEndX) outerWidth - placeable.width else 0) + (x * density).roundToInt(),
+            (if (atEndY) outerHeight - placeable.height else 0) + (y * density).roundToInt(),
+        )
+    }
+}
+
 fun Double?.kilnOuter(contentBox: Boolean, edge: Double): Double? =
     this?.let { if (contentBox) it.coerceAtLeast(0.0) + edge else max(it, edge) }
 fun Double?.kilnClamp(min: Double?, max: Double?, floorEdge: Double): Double? =
@@ -525,7 +585,7 @@ fun KilnInput(
     val target = if (!leaving && id != null) focusHost?.targets?.get(id) else null
     if (focusHost != null) mod = mod.kilnFocusEditor(focusHost.controller, target?.id)
     if (focusHost != null && target != null) {
-        mod = mod.kilnFocusPlace(focusHost, target.id)
+        mod = mod.kilnFocusFieldPlace(focusHost, target.id)
         SideEffect {
             focusHost.change(target.id) { it.copy(disabled = !interactive, leaving = false) }
         }

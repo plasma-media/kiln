@@ -19,10 +19,12 @@ import type { StyleVariants, World } from "./variants.ts";
 type Style = ResolvedElementStyle;
 export type Motion = ReturnType<typeof motion>;
 
-interface Channel {
+export interface Channel {
   /** CSS property matched against `transition-property` and keyframe declarations. */
   property: string;
   color?: boolean;
+  /** The half of a length, which `calc()` adds: the percentage part follows the `dp` one. */
+  half?: "dp" | "percent";
   /** Kotlin `Float` or `Color` of the value, or null when it cannot be interpolated. */
   get(style: Style): string | null;
   /** `peak` is the largest constant of the channel, for emitters which test for presence. */
@@ -39,6 +41,7 @@ function lengthChannels(
   return [
     {
       property,
+      half: "dp",
       get: style => {
         const length = read(style);
         return length ? length.dyn?.dp ?? ktFloat(length.dp) : null;
@@ -50,6 +53,7 @@ function lengthChannels(
     },
     {
       property,
+      half: "percent",
       get: style => {
         const length = read(style);
         return length ? length.dyn?.pct ?? ktFloat((length.percent ?? 0) / 100) : null;
@@ -163,7 +167,18 @@ export interface MotionInput {
   tag: string;
   name(prefix: string): string;
   line(code: string): void;
+  /** Told each longhand channel which now reads a running value, with its largest constant. */
+  patched?(channel: Channel, peak: number): void;
 }
+
+/**
+ * Properties of a component root which its caller applies: sizes and offsets which count from the
+ * parent, and the data of a flex item.
+ */
+export const CALLER_PROPERTIES: ReadonlySet<string> = new Set([
+  "width", "height", "min-width", "min-height", "max-width", "max-height", "flex-basis", "flex-grow", "flex-shrink",
+  "margin-top", "margin-right", "margin-bottom", "margin-left", "top", "right", "bottom", "left",
+]);
 
 const millis = (value: number | undefined) => String(Math.round(value ?? 0));
 const iterationCount = (value: number | "infinite") => value === "infinite" ? "Float.POSITIVE_INFINITY" : ktFloat(value);
@@ -218,37 +233,59 @@ export function applyMotion(input: MotionInput): StyleVariants {
   const patches: ((style: Style) => Style)[] = [];
   const states = new Map<string, string>();
 
-  for (const channel of all) {
-    if (!transitioned.has(channel.property)) continue;
+  const transition = (channel: Channel) => {
+    if (!transitioned.has(channel.property)) return null;
     const values = variants.collect(s => channel.get(s));
-    if (values.some(value => value === null)) continue;
+    if (values.some(value => value === null)) return null;
     const starts = startingAt ? variants.collect((_, world) => channel.get(
       transform.length ? padTransform(startingAt(world), variants.styleAt(0).transform.map(identity)) : startingAt(world))) : [];
     const startDiffers = starts.length > 0 && starts.every(value => value !== null) &&
       (starts.length !== values.length || starts.some((value, i) => value !== values[i]));
     // One themed expression still has a value of its own under each theme.
-    if (values.every(value => value === values[0]) && !startDiffers && !values.some(value => readsTheme(value!))) continue;
-
+    const moves = startDiffers || !values.every(value => value === values[0]) || values.some(value => readsTheme(value!));
+    const target = variants.expr(style => channel.get(style)!);
+    const starting = startDiffers ? variants.expr((_, world) =>
+      channel.get(padTransform(startingAt!(world), variants.styleAt(0).transform.map(identity)))!) : null;
+    return { channel, peak: peakOf(values), moves, target, starting };
+  };
+  const paired = new Set<Channel>();
+  for (const channel of all) {
+    if (paired.has(channel)) continue;
+    let parts = [transition(channel)];
+    // Both halves of a length change: in CSS they are one value, which retargets as one.
+    if (channel.half === "dp") {
+      const other = all[all.indexOf(channel) + 1];
+      paired.add(other);
+      parts.push(transition(other));
+    }
+    const moving = parts.filter(part => part !== null && part.moves).map(part => part!);
+    if (!moving.length) continue;
     const timing = (s: Style, world: World) => readMotion(s, world).transitions.find(t => t.property === channel.property);
+    const pair = moving.length === 2;
+    const value = (read: (part: typeof moving[number]) => string) =>
+      pair ? `androidx.compose.ui.geometry.Offset(${moving.map(read).join(", ")})` : read(moving[0]);
     const args = [
-      `targetValue = ${variants.expr(style => channel.get(style)!)}`,
+      `targetValue = ${value(part => part.target)}`,
       `durationMs = ${variants.expr((s, world) => millis(timing(s, world)?.durationMs))}`,
       `delayMs = ${variants.expr((s, world) => millis(timing(s, world)?.delayMs))}`,
       `easing = ${variants.expr((s, world) => ktEasing(timing(s, world)?.easing ?? "ease"))}`,
     ];
-    if (startDiffers) {
-      args.push(`startingValue = ${variants.expr((_, world) =>
-        channel.get(padTransform(startingAt!(world), variants.styleAt(0).transform.map(identity)))!)}`);
+    if (moving.some(part => part.starting !== null)) {
+      args.push(`startingValue = ${value(part => part.starting ?? part.target)}`);
     }
     // Channels with equal values and timing (four equal border sides) share one state.
-    const call = `rememberKiln${channel.color ? "Color" : "Float"}Transition(${args.join(", ")})`;
+    const kind = pair ? "Calc" : channel.color ? "Color" : "Float";
+    const call = `rememberKiln${kind}Transition(${args.join(", ")})`;
     let state = states.get(call);
     if (!state) {
       states.set(call, state = name("__kiln_an_"));
       line(`val ${state} = ${call}`);
     }
-    const peak = peakOf(values);
-    patches.push(style => channel.set(style, `${state}.value`, peak));
+    moving.forEach((part, i) => {
+      const running = pair ? `${state}.value.${i ? "y" : "x"}` : `${state}.value`;
+      input.patched?.(part.channel, part.peak);
+      patches.push(style => part.channel.set(style, running, part.peak));
+    });
   }
   if (patches.length) variants = variants.extend([], style => patches.reduce((s, patch) => patch(s), style));
 
@@ -284,6 +321,7 @@ export function applyMotion(input: MotionInput): StyleVariants {
       if (stops.every(stop => stop.value === underlying[0]) && underlying.every(value => value === underlying[0])) continue;
       const list = stops.map(stop => `${ktFloat(stop.offset)} to ${local(stop.value!)}`).join(", ");
       const peak = peakOf([...underlying, ...stops.map(stop => stop.value)]);
+      input.patched?.(channel, peak);
       tracks.push(style => channel.set(style,
         `${clock}.${channel.color ? "color" : "float"}(${local(channel.get(style)!)}, ${list})`, peak));
     }

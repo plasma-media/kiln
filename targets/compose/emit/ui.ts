@@ -57,7 +57,7 @@ import {
   type VariantAxis,
   type World,
 } from "./styles/variants.ts";
-import { applyMotion, MOTION_PROPS } from "./styles/motion.ts";
+import { applyMotion, CALLER_PROPERTIES, MOTION_PROPS, type Channel } from "./styles/motion.ts";
 import { planPaintCover, type CoverGroup, type CoverPlan } from "./paint-cover.ts";
 
 export const uiPackage = (file: string) =>
@@ -235,8 +235,42 @@ interface ComponentRootMeta {
   needsParent: boolean;
   /** `style={{ width, height }}` of the root. */
   inline?: UiInlineStyle;
+  /** Running values of the root which its caller applies: the component hands them over through `__kilnParent`. */
+  motion: CallerChannel[];
   /** `z-index` depends on a class or state, so the component applies it itself. */
   ownsZIndex: boolean;
+}
+
+/** The style of a component root in motion as its caller sees it, with the target it moves to. */
+type InMotion = ResolvedElementStyle & { atRest: ResolvedElementStyle };
+
+interface CallerChannel {
+  channel: Channel;
+  peak: number;
+}
+
+/**
+ * What `transition` and `animation` of a component root change in the sizes and offsets its caller
+ * applies. The same selection as the component makes, without keeping the code.
+ */
+function callerMotion(rules: ElementRules, where: string, tag: string, keyframes: Keyframes[]): CallerChannel[] {
+  const found = new Map<Channel, number>();
+  let variants = rules.variants(where);
+  if (variants.every(s => s.isHidden)) return [];
+  variants = variants.restrict(s => !s.isHidden);
+  applyMotion({
+    variants,
+    motionAt: world => rules.motionAt(world, keyframes),
+    startingAt: rules.hasStarting ? world => rules.at(world, true).style : undefined,
+    keyframes,
+    tag,
+    name: prefix => prefix,
+    line: () => {},
+    patched: (channel, peak) => {
+      if (CALLER_PROPERTIES.has(channel.property)) found.set(channel, Math.max(peak, found.get(channel) ?? 0));
+    },
+  });
+  return [...found].map(([channel, peak]) => ({ channel, peak }));
 }
 
 interface ModuleStyles {
@@ -628,17 +662,19 @@ function buildComponentMetaMap(modules: UiModule[], css: CssIr | undefined): Map
         const variants = rules.variants(whereOf(styles, body));
         const dependsOnOwnState = (project: (s: ResolvedElementStyle) => string) =>
           decisionAxes(variants.decide(project)).some(axis => axis.kind !== "media");
+        const motion = callerMotion(rules, whereOf(styles, body), body.name, styles.keyframes);
         map.set(key, {
           component: comp,
           moduleFile: mod.file,
           styles,
+          motion,
           rules: () => rulesOf(styles, body),
           variants: withInlineSizes(variants.stylesFor(LAYOUT_CSS_PROPS), inlineSizes(body)),
           inline: inlineSizes(body),
           isText: body.name === "Text",
           isEmptyLeaf: body.children.length === 0 && body.name !== "Text" && body.name !== "Image" && body.name !== "Input",
           isSinglePrimitiveRoot: true,
-          needsParent: Boolean(inlineSizes(body)) || dependsOnOwnState(parentSignature),
+          needsParent: Boolean(inlineSizes(body)) || motion.length > 0 || dependsOnOwnState(parentSignature),
           ownsZIndex: dependsOnOwnState(s => String(s.zIndex)),
         });
       } else {
@@ -647,6 +683,7 @@ function buildComponentMetaMap(modules: UiModule[], css: CssIr | undefined): Map
           component: comp,
           moduleFile: mod.file,
           styles,
+          motion: [],
           rules: null,
           // `<></>` renders nothing: a component of effects only is no item of any layout.
           variants: body.kind === "fragment" && !body.children.length ? [] : [empty],
@@ -1879,7 +1916,8 @@ export function emitComposeUi(
       if (along && !kiln && s.position !== "absolute") {
         // A size which is known to fit needs nothing.
         const longer = (length: ParsedLength | null, room: number | null) =>
-          length !== null && length.percent == null && (room === null || length.dp > room);
+          length !== null && (length.percent == null || length.percent === 0 && Boolean(length.dyn?.pct)) &&
+          (room === null || length.dp > room);
         const item = parentCtx.listItem !== undefined;
         if (longer(s.width, parentCtx.staticW) && (along === "v" || item)) {
           mod += ".wrapContentWidth(Alignment.Start, unbounded = true)";
@@ -1891,7 +1929,10 @@ export function emitComposeUi(
         // layout knows that size.
         const cross = along === "h" ? s.height : s.width;
         if (item && cross?.percent != null && (along === "h" ? parentCtx.basisHExpr : parentCtx.basisWExpr) === null) {
-          mod += `.fillMax${along === "h" ? "Height" : "Width"}(${ktFloat(cross.percent / 100)})`;
+          const axis = along === "h" ? "Height" : "Width";
+          mod += cross.dyn?.pct
+            ? `.kilnCalc${axis}(${cross.dyn.pct}, ${ktResolveLenDouble({ ...cross, percent: null }, null)})`
+            : `.fillMax${axis}(${ktFloat(cross.percent / 100)})`;
         }
       }
 
@@ -2144,7 +2185,7 @@ export function emitComposeUi(
       if (wObj.num !== null && edgeHNum !== null) {
         ownStaticW = Math.max(0, wObj.num - edgeHNum);
         ownBasisWExpr = ktDouble(ownStaticW);
-      } else if (wObj.expr !== null) {
+      } else if (wObj.expr !== null && !(pW === null && [s.width, s.minWidth, s.maxWidth].some(length => length?.dyn?.pct))) {
         ownBasisWExpr = `(${wObj.expr}).kilnSub(${edgeHExpr})`;
       } else if (isParentFlex && s.position !== "absolute" && !parentCtx.isRow && effectiveAlign === "stretch" && pW !== null) {
         if (stW !== null && mLeft.num !== null && mRight.num !== null && edgeHNum !== null) {
@@ -2167,7 +2208,7 @@ export function emitComposeUi(
       if (hObj.num !== null && edgeVNum !== null) {
         ownStaticH = Math.max(0, hObj.num - edgeVNum);
         ownBasisHExpr = ktDouble(ownStaticH);
-      } else if (hObj.expr !== null) {
+      } else if (hObj.expr !== null && !(pH === null && [s.height, s.minHeight, s.maxHeight].some(length => length?.dyn?.pct))) {
         ownBasisHExpr = `(${hObj.expr}).kilnSub(${edgeVExpr})`;
       } else if (isParentFlex && s.position !== "absolute" && parentCtx.isRow && effectiveAlign === "stretch" && pH !== null) {
         if (stH !== null && mTop.num !== null && mBottom.num !== null && edgeVNum !== null) {
@@ -2486,24 +2527,39 @@ export function emitComposeUi(
         variants.every(s => s.position === "absolute" || s.isHidden) && !variants.every(s => s.isHidden);
       if (inAbsolute) {
         const visible = variants.restrict(s => !s.isHidden);
+        // Where the root is at rest decides how it is placed: that is outside the lambda, which alone
+        // knows the running values. They are added to the target inside it.
+        const rest = meta.motion.length ? scoped.atRest.restrict(s => !s.isHidden) : visible;
+        const motion = (slot: boolean) => meta.motion.length
+          ? chainPart(visible, (s, world) => absoluteMotion(s, (s as InMotion).atRest, ctxAt(parentCtx, world), slot))
+          : "";
         const simple = (s: ResolvedElementStyle, world: World) =>
-          trySimpleAbsoluteModifier(s, ctxAt(parentCtx, world), borderVaries(visible, parentCtx));
+          trySimpleAbsoluteModifier(s, ctxAt(parentCtx, world), borderVaries(rest, parentCtx));
         const shift = (s: ResolvedElementStyle, world: World) =>
           absoluteShift(s, computeBoxDimensions(s, ctxAt(parentCtx, world), false).margins);
-        if (visible.every((s, world) => Boolean(simple(s, world)))) {
-          const mod = chainPart(visible, (s, world) => simple(s, world)!.mod + shift(s, world));
+        // Only the caller knows what a percentage size of the component's root is of.
+        const percentSizes = (s: ResolvedElementStyle, world: World) => {
+          const ctx = ctxAt(parentCtx, world);
+          const size = (name: "width" | "height", length: ParsedLength | null, basis: string | null) => {
+            const kt = length?.percent != null && !meta.inline?.[name] ? ktResolveLenDouble(length, basis) : null;
+            return !kt ? "" : kt.includes(".kiln") ? `.let { __m -> (${kt})?.let { __m.${name}(it.dp) } ?: __m }` : `.${name}((${kt}).dp)`;
+          };
+          return size("width", s.width, ctx.basisWExpr) + size("height", s.height, ctx.basisHExpr);
+        };
+        if (rest.every((s, world) => Boolean(simple(s, world)))) {
+          const mod = chainPart(rest, (s, world) => simple(s, world)!.mod + shift(s, world) + percentSizes(s, world)) + motion(false);
           const forced = wraps.flatMap(axis => {
-            const value = booleanExpression(visible.decide((s, world) =>
+            const value = booleanExpression(rest.decide((s, world) =>
               String(simple(s, world)![axis === "v" ? "stretchH" : "stretchW"])));
             return value === "false" ? [] : [forcedArg(axis, value)];
           });
           invoke(indent, [...scoped.args(`Modifier${mod}`, indent), ...forced]);
         } else {
-          const moved = chainPart(visible, shift);
+          const moved = chainPart(rest, (s, world) => shift(s, world) + percentSizes(s, world)) + motion(true);
           // As an element in place, the root takes a size from the insets only if told; `style` overrides them.
           const filled = (flag: string, call: string, given?: UiInlineSize) =>
             given ? "" : `.let { __m -> if (${flag}) __m.${call}() else __m }`;
-          emitAbsoluteWrapper(node, visible, indent, parentCtx, (sw, sh) => {
+          emitAbsoluteWrapper(node, rest, indent, parentCtx, (sw, sh) => {
             const mod = filled(sw, "fillMaxWidth", meta.inline?.width) +
               filled(sh, "fillMaxHeight", meta.inline?.height) + moved;
             invoke(indent + "    ", [...(mod ? scoped.args(`Modifier${mod}`, indent + "    ") : []),
@@ -2543,6 +2599,7 @@ export function emitComposeUi(
      * class and state conditions are numbered and supplied by the component through `__kilnParent`.
      */
     function callerVariants(meta: ComponentRootMeta, rules: ElementRules, where: string, parentCtx: Ctx) {
+      // A value in motion is the component's and arrives through `__kilnParent`; `atRest` are the targets.
       const own = rules.axes.filter(axis => axis.kind !== "media");
       if (meta.needsParent && own.length > 31) {
         throw new StyleAxisLimitError(where, own.length, ["component-root-states"]);
@@ -2553,16 +2610,22 @@ export function emitComposeUi(
       const withZ = meta.ownsZIndex
         ? base.override(style => new Proxy(style, { get(t, p, r) { return p === "zIndex" ? null : Reflect.get(t, p, r); } }))
         : base;
-      const variants = withZ.extend(parentCtx.dyn?.axes ?? [], undefined, where);
+      const running = meta.motion.length
+        ? withZ.override((style): InMotion => ({ ...meta.motion.reduce(
+          (s, { channel, peak }, i) => channel.set(s, `__kiln_mv${i}`, peak), style), atRest: style }))
+        : withZ;
+      const variants = running.extend(parentCtx.dyn?.axes ?? [], undefined, where);
+      const atRest = withZ.extend(parentCtx.dyn?.axes ?? [], undefined, where);
       const args = (modifier: string, indent: string): string[] => {
         if (!meta.needsParent) return [`modifier = ${modifier}`];
         const name = next("__kiln_pm_");
         const params = ["__kiln_v: Int", ...(meta.inline?.width ? ["__kiln_w: () -> Double"] : []),
-          ...(meta.inline?.height ? ["__kiln_h: () -> Double"] : [])];
+          ...(meta.inline?.height ? ["__kiln_h: () -> Double"] : []),
+          ...meta.motion.map((_, i) => `__kiln_mv${i}: Double`)];
         line(indent, `val ${name} = { ${params.join(", ")} -> ${modifier} }`);
         return [`__kilnParent = ${name}`];
       };
-      return { variants, args };
+      return { variants, atRest, args };
     }
 
     /**
@@ -2869,6 +2932,45 @@ export function emitComposeUi(
       line(indent, "}");
     }
 
+    /**
+     * How an absolute component root in motion differs from the slot, which holds the target: an offset,
+     * and the size where it moves.
+     */
+    function absoluteMotion(s: ResolvedElementStyle, target: ResolvedElementStyle, ctx: ParentLayoutContext, slot: boolean): string {
+      const moved = (now: ParsedLength | null, then: ParsedLength | null, basis: string | null) => {
+        const a = ktResolveLenDouble(now, basis), b = ktResolveLenDouble(then, basis);
+        return !a || !b || a === b ? null : `(((${a}) ?: 0.0) - ((${b}) ?: 0.0))`;
+      };
+      const sum = (...parts: (string | null)[]) => parts.filter(Boolean).join(" + ") || null;
+      const axis = (name: "width" | "height", from: 0 | 3, to: 2 | 1) => {
+        const basis = name === "width" ? ctx.basisWExpr : ctx.basisHExpr;
+        const side = (index: number) => sum(moved(s.inset[index], target.inset[index], index % 2 ? ctx.basisWExpr : ctx.basisHExpr),
+          moved(s.margin[index], target.margin[index], ctx.basisWExpr));
+        const atEnd = s.inset[from] === null && s.inset[to] !== null;
+        const end = side(to);
+        // Without a slot the root applies its own running length; a percentage of the parent is added here.
+        const size = !(slot || s[name]?.dyn?.pct) || moved(s[name], target[name], basis) === null
+          ? null : ktResolveLenDouble(s[name], basis);
+        const stretched = s[name] === null && s.inset[from] !== null && s.inset[to] !== null;
+        const both = stretched ? sum(side(from), end) : null;
+        return {
+          offset: atEnd ? end && `-(${end})` : side(from),
+          size,
+          grow: both && `-(${both})`,
+          atEnd,
+        };
+      };
+      const h = axis("width", 3, 1), v = axis("height", 0, 2);
+      const args = [
+        h.offset && `x = ${h.offset}`, v.offset && `y = ${v.offset}`, h.size && `width = ${h.size}`, v.size && `height = ${v.size}`,
+        h.grow && `growWidth = ${h.grow}`, v.grow && `growHeight = ${v.grow}`,
+      ].filter(Boolean);
+      if (!args.length) return "";
+      if (h.atEnd) args.push("atEndX = true");
+      if (v.atEnd) args.push("atEndY = true");
+      return `.kilnAbsoluteMotion(${args.join(", ")})`;
+    }
+
     /** `variants` holds only worlds where the element is absolute in a `Box` parent. */
     function emitAbsoluteWrapper(
       node: Tag,
@@ -3087,6 +3189,7 @@ export function emitComposeUi(
       ownsZIndex?: boolean;
       /** Component root only: its caller supplies parent modifiers by variant. */
       needsParent?: boolean;
+      callerMotion?: CallerChannel[];
       prepared?: Prepared;
       absStretchW?: string;
       absStretchH?: string;
@@ -3259,6 +3362,8 @@ export function emitComposeUi(
       }
 
 
+      // The targets, for what is placed by them: an absolute element in motion.
+      const still = variants;
       if (prepared.moving) {
         variants = applyMotion({
           variants,
@@ -3289,10 +3394,14 @@ export function emitComposeUi(
         const ctx = ctxAt(parentCtx, world);
         const dims = computeBoxDimensions(s, ctx, root);
         const simple = s.position === "absolute" && ctx.kind === "box" && !isComponentRoot && !injected
-          ? trySimpleAbsoluteModifier(s, ctx, borderVaries(variants, parentCtx)) : null;
+          ? trySimpleAbsoluteModifier(prepared.moving ? still.inWorld(world) : s, ctx, borderVaries(variants, parentCtx)) : null;
+        const moving = prepared.moving && s.position === "absolute" && !isComponentRoot && !injected;
+        const rest = moving ? still.inWorld(world) : s;
         const scope = isComponentRoot || injected || s.position === "absolute"
           ? {
-              outerMod: (simple?.mod ?? "") + (isComponentRoot ? "" : absoluteShift(s, dims.margins)),
+              outerMod: (simple?.mod ?? "") +
+                (isComponentRoot ? "" : absoluteShift(rest, moving ? computeBoxDimensions(rest, ctx, root).margins : dims.margins)) +
+                (moving ? absoluteMotion(s, rest, ctx, !simple) : ""),
               mainHandledByParent: false,
               crossStretchViaModifier: false,
               overlaps: { h: false, v: false },
@@ -3372,6 +3481,9 @@ export function emitComposeUi(
         line(indent, `val ${index} = ${own.map((axis, i) => `(if (${axis.kt}) ${1 << i} else 0)`).join(" or ") || "0"}`);
         variantIndex = index;
         const sizes = [inlineStyle?.width, inlineStyle?.height].flatMap(size => size ? [`, { (${size.kt}).toDouble() }`] : []);
+        for (const { channel } of opts.callerMotion ?? []) {
+          sizes.push(`, ${variants.expr(s => `(${channel.get(s)!}).toDouble()`)}`);
+        }
         base += `.then(__kilnParent?.invoke(${index}${sizes.join("")}) ?: Modifier)`;
       }
       const scopePart = part((_, l) => l.scope.outerMod);
@@ -3590,7 +3702,9 @@ export function emitComposeUi(
           : "";
       };
       const padSuffix = isVirtualList ? "" : part(padGroup);
-      const paddedMod = `${boxMod}${padSuffix}`;
+      // A field measures itself inside its padding; a spatial group needs the border box.
+      const focusBox = node.name === "Input" && idExpr && padSuffix ? `.kilnFocusBox(${idExpr})` : "";
+      const paddedMod = `${boxMod}${focusBox}${padSuffix}`;
 
       // Inherited properties reach the texts inside through a composition local, also across
       // components, slots and lists; a new value recomposes only those which read it.
@@ -4665,7 +4779,8 @@ export function emitComposeUi(
         });
         if (includeModifier) ps.push("modifier: Modifier = Modifier");
         if (includeModifier && meta.needsParent) {
-          const sizes = [meta.inline?.width, meta.inline?.height].flatMap(size => size ? [", () -> Double"] : []);
+          const sizes = [meta.inline?.width, meta.inline?.height].flatMap(size => size ? [", () -> Double"] : [])
+            .concat(meta.motion.map(() => ", Double"));
           ps.push(`__kilnParent: ((Int${sizes.join("")}) -> Modifier)? = null`);
         }
         if (includeModifier) {
@@ -4795,6 +4910,7 @@ export function emitComposeUi(
       emitNode(component.body, pad, pageContext, {
         isComponentRoot: !onWindow && !several && !placement,
         needsParent: meta.needsParent,
+        callerMotion: meta.motion,
         ownsZIndex: meta.ownsZIndex,
       });
       while (pad.length > 4) {

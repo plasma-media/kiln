@@ -12,7 +12,7 @@ Android and web (`dom`) both drive the remote by themselves: the application wri
 - A `button` or `input` with an `id` in a group follows the group rules. In a text field left, right and Enter edit the text; up and down leave the field.
 - Back runs `useBackHandler` handlers, with or without the [router](routes.md). A Back nobody takes goes to the browser or the system; an open dialog keeps the focus.
 
-Web details: Tab, the mouse and native scrolling of a page without a `FocusGroup` are unchanged; `textarea` and `select` keep all their arrows. Back is `Escape`, `GoBack`, `BrowserBack` and the Tizen and webOS back keys. An application which calls `createDomFocus` itself keeps its own handling inside its root. On both Android and web the arrows reach only controls listed in a group.
+Web details: Tab, the mouse and native scrolling of a page without a `FocusGroup` are unchanged; `textarea` and `select` keep all their arrows. Back is `Escape`, `GoBack`, `BrowserBack` and the Tizen and webOS back keys. An application which calls `createDomFocus` itself keeps its own handling inside its root.
 
 ## FocusGroup
 
@@ -42,15 +42,15 @@ Web details: Tab, the mouse and native scrolling of a page without a `FocusGroup
 | `shelf` | one row; first entry goes to `entry` or the first usable target, later entries restore the last one |
 | `grid` | moving up/down keeps the column |
 | `rail` | vertical menu; right returns to the last content position |
-| `spatial` | nearest element by position |
+| `spatial` | by position, the same row or column first |
 | `modal` | own focus layer with an initial target |
 | `anchor` | system placeholder while a target loads; arrows and OK skip it |
 
 A group does not scroll: for a row of cards use a horizontal `VirtualList`, recipe in [lists](lists.md#rows-of-focusable-cards).
 
-`spatial` measures where each target really is, also outside the visible part of a scrolling container: the focus moves to it and the container scrolls. It does not work over a `VirtualList`: an item which the list has not composed has no position, and a disposed one keeps its old position, so the arrows can stop or jump. For a long list use `shelf` with `listId`.
+`spatial` follows Android's `FocusFinder`. It compares border boxes, without a target's own `scale`, also those scrolled out of view. For right (mirrored for the rest), a candidate has both side edges further right. One overlapping the focused row beats one outside it; up and down prefer the column likewise, unless the other lies wholly ahead and ends before the column one begins (its end counts as at least 1 px). Else the least `13 × gap² + offset²` wins (gap between facing edges, offset between centres across), then `targets` order. No candidate: the edge of the group. Not over a `VirtualList` (use `shelf` with `listId`).
 
-A group needs `id` and `targets`; without them it has no effect. A group may be an empty declaration next to a list:
+A group may be an empty declaration next to a list:
 
 ```tsx
 import { FocusGroup, VirtualList } from "@plasma-media/kiln";
@@ -120,7 +120,7 @@ A key pressed with Ctrl, Alt or Meta belongs to the browser or the system. Neith
 `onKeyDown` and `onKeyUp` get it, and Kiln does not cancel its default action: `Ctrl+5` is not `5`. Shift
 is not a combination (`A`, `!`), nor is AltGr when it types a printable character. Media keys are always
 delivered. The first keydown decides for the whole press: a modifier pressed or released while the key
-is down changes nothing. `KilnKeyEvent` has no modifier fields. Focus movement is a separate thing, see
+is down changes nothing. Focus movement is a separate thing, see
 [compose differences](../../dev/compose-differences.md).
 
 When a dialog is open, only its own key handlers run. Key handlers are inactive while their owner is

@@ -23,14 +23,70 @@ data class FocusGroup(
     val rtl: Boolean = false,
 )
 
+/** The border box of a target in the coordinates of the root, not cut by what scrolls or clips. */
+data class FocusRect(val left: Double = 0.0, val top: Double = 0.0, val width: Double = 0.0, val height: Double = 0.0) {
+    internal val centerX get() = left + width / 2
+}
+
+/**
+ * A rectangle as an arrow sees it: [near] and [far] grow in the direction of the arrow, [low] and
+ * [high] lie across it. One set of comparisons then serves the four directions.
+ */
+private class Seen(rect: FocusRect, direction: FocusDirection) {
+    private val horizontal = direction == FocusDirection.Left || direction == FocusDirection.Right
+    private val back = direction == FocusDirection.Left || direction == FocusDirection.Up
+    private val start = if (horizontal) rect.left else rect.top
+    private val end = start + if (horizontal) rect.width else rect.height
+    val near = if (back) -end else start
+    val far = if (back) -start else end
+    val low = if (horizontal) rect.top else rect.left
+    val high = low + if (horizontal) rect.height else rect.width
+}
+
+/**
+ * Which of two targets an arrow of a spatial group prefers, as `FocusFinder` of Android does
+ * (`docs/guide/reference/focus.md`): the source is [from].
+ */
+private class Aim(rect: FocusRect, private val direction: FocusDirection) {
+    private val from = Seen(rect, direction)
+    private val vertical = direction == FocusDirection.Up || direction == FocusDirection.Down
+
+    /** The candidate reaches further than the source, and begins further or behind its far edge. */
+    private fun ahead(to: Seen) = (from.near < to.near || from.far <= to.near) && from.far < to.far
+    private fun inBeam(to: Seen) = to.high > from.low && to.low < from.high
+    private fun gap(to: Seen) = (to.near - from.far).coerceAtLeast(0.0)
+
+    /** [a] is in the row (or column) of the source and [b] is not, and that decides. */
+    private fun beamBeats(a: Seen, b: Seen) = inBeam(a) && !inBeam(b) &&
+        // Up and down: unless [b] lies wholly ahead and ends before [a] begins.
+        (!vertical || from.far > b.near || gap(a) < (b.far - from.far).coerceAtLeast(1.0))
+
+    private fun score(to: Seen): Double {
+        val major = gap(to)
+        val minor = (to.low + to.high - from.low - from.high) / 2
+        return 13 * major * major + minor * minor
+    }
+
+    /** The first of [candidates] which none that follows it beats. */
+    fun best(candidates: List<Pair<String, FocusRect>>): String? {
+        var best: Pair<String, Seen>? = null
+        for ((id, rect) in candidates) {
+            val next = Seen(rect, direction)
+            if (!ahead(next)) continue
+            val held = best?.second
+            if (held == null || beamBeats(next, held) || !beamBeats(held, next) && score(next) < score(held)) best = id to next
+        }
+        return best?.first
+    }
+}
+
 data class FocusTarget(
     val id: String,
     val zone: String,
-    val centerX: Double = 0.0,
+    val rect: FocusRect = FocusRect(),
     val disabled: Boolean = false,
     val leaving: Boolean = false,
     val hidden: Boolean = false,
-    val centerY: Double = 0.0,
     val activatable: Boolean = true,
 )
 
@@ -178,7 +234,7 @@ class KilnFocus(
         group.entry?.takeIf { usable(it) }?.let { return it }
         val origin = targets[from]
         if (group.kind == FocusKind.Spatial && origin != null) {
-            return ids.filter { usable(it) }.minByOrNull { abs(targets.getValue(it).centerX - origin.centerX) }
+            return ids.filter { usable(it) }.minByOrNull { abs(targets.getValue(it).rect.centerX - origin.rect.centerX) }
         }
         return ids.firstOrNull { usable(it) }
     }
@@ -269,22 +325,9 @@ class KilnFocus(
         val index = ids.indexOf(id)
         val horizontal = direction == FocusDirection.Left || direction == FocusDirection.Right
         if (group.kind == FocusKind.Spatial) {
-            val origin = targets.getValue(id)
-            val sign = if (direction == FocusDirection.Right || direction == FocusDirection.Down) 1 else -1
-            var best: String? = null
-            var distance = Double.POSITIVE_INFINITY
-            for (candidate in ids) {
-                if (candidate == id || !usable(candidate)) continue
-                val target = targets.getValue(candidate)
-                val dx = target.centerX - origin.centerX
-                val dy = target.centerY - origin.centerY
-                val squared = dx * dx + dy * dy
-                if ((if (horizontal) dx else dy) * sign > 0 && squared < distance) {
-                    distance = squared
-                    best = candidate
-                }
-            }
-            if (best != null) return best
+            Aim(targets.getValue(id).rect, direction)
+                .best(ids.filter { it != id && usable(it) }.map { it to targets.getValue(it).rect })
+                ?.let { return it }
         } else if ((group.kind == FocusKind.Rail) != horizontal) {
             val forward = direction == FocusDirection.Down ||
                 (horizontal && ((direction == FocusDirection.Right) != group.rtl))

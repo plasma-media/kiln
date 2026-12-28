@@ -228,6 +228,50 @@ export function Clip(props: { rows: string[] }) {
   </div>;
 }
 `,
+  // KILN-72: the neighbour in the row beats a nearer button below. Plasma's project.
+  Pair: `import { FocusGroup } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+export function Pair() {
+  return <div id="root" class={[s.root, s.pair]}>
+    <FocusGroup id="g" kind="spatial" targets={["left", "right", "below"]} initialFocus="left" />
+    <div class={s.pairRow}>
+      <button id="left" class={[s.tile, s.half]} />
+      <button id="right" class={[s.tile, s.half]} />
+    </div>
+    <button id="below" class={[s.tile, s.half]} />
+  </div>;
+}
+`,
+  // The focused tile grows over the row below; that must not put the row below into its row.
+  Grown: `import { FocusGroup } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+export function Grown() {
+  return <div id="root" class={s.root}>
+    <FocusGroup id="g" kind="spatial" targets={["a", "b", "c"]} initialFocus="a" />
+    <div class={s.apart}>
+      <button id="a" class={[s.tile, s.huge]} />
+      <button id="b" class={s.tile} />
+    </div>
+    <button id="c" class={[s.tile, s.offset]} />
+  </div>;
+}
+`,
+  // Only the padding of the field reaches over the nearer button below: the field is its border box.
+  Padded: `import { FocusGroup } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+export function Padded() {
+  return <div id="root" class={s.root}>
+    <FocusGroup id="g" kind="spatial" targets={["field", "far", "low"]} initialFocus="low" />
+    <div class={s.fields}>
+      <input id="field" class={s.padded} value="" />
+      <div class={s.under}>
+        <button id="far" class={[s.tile, s.level]} />
+        <button id="low" class={[s.tile, s.lower]} />
+      </div>
+    </div>
+  </div>;
+}
+`,
   // KILN-67: a field with `value` and `onInput` shows `value`. The steps are spec/input/controlled-scenarios.json.
   Fields: `import { createSignal, For, VirtualList } from "@plasma-media/kiln";
 import s from "./Behaviour.module.css";
@@ -1319,6 +1363,9 @@ export const composeArguments = {
   Grid: "rows = state.four",
   Nest: "rows = state.three",
   Clip: "rows = state.six",
+  Pair: "",
+  Grown: "",
+  Padded: "",
   Fields: "label = state.label, rows = mutableListOf(\"row\"), onLoaded = { state.seen.add(it) }",
   Order: "onLoaded = { state.seen.add(it) }",
   PhaseChain: "onLoaded = { state.seen.add(it) }",
@@ -1385,6 +1432,17 @@ export const css = `
 .tile { width: 100px; height: 48px; flex-shrink: 0; }
 .grow:focus-visible { transform: scale(1.1); }
 .clip { display: flex; flex-direction: column; height: 150px; overflow: hidden; }
+.pair { row-gap: 16px; align-items: center; }
+.pairRow { display: flex; column-gap: 16px; }
+.half { width: 200px; }
+.apart { display: flex; column-gap: 250px; }
+.huge:focus-visible { transform: scale(1.6); }
+.offset { margin-top: 10px; margin-left: 110px; }
+.fields { display: flex; flex-direction: column; align-items: flex-start; row-gap: 10px; }
+.under { display: flex; align-items: flex-start; }
+.padded { width: 100px; height: 30px; padding: 0 40px; box-sizing: border-box; flex-shrink: 0; }
+.level { width: 20px; height: 20px; margin-left: 40px; margin-top: 20px; }
+.lower { width: 40px; margin-left: 10px; }
 .form { display: flex; width: 500px; flex-direction: column; }
 .entry { width: 300px; height: 24px; flex-shrink: 0; }
 .entries { width: 300px; height: 60px; flex-direction: column; }
