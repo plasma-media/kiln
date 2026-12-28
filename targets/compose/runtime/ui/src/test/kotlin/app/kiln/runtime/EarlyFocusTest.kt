@@ -163,4 +163,18 @@ class EarlyFocusTest {
         compose.waitForIdle()
         assertEquals("field", controller!!.focus)
     }
+
+    @Test
+    fun anInputWithoutTheFocusIsNotReported() {
+        compose.setContent {
+            KilnScreenHost {
+                controller = LocalKilnUiFocus.current!!.controller
+                if (grouped) KilnFocusGroupHost(id = "row", targets = listOf("field"))
+                KilnInput(id = "field", value = "", onInput = {}, modifier = Modifier.size(200.dp, 40.dp))
+            }
+        }
+        compose.runOnIdle { grouped = true }
+        compose.waitForIdle()
+        assertEquals(null, controller!!.focus)
+    }
 }
