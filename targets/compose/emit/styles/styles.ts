@@ -8,8 +8,10 @@ import {
   type Keyframes,
   type MediaCondition,
   exitDurationMs,
+  calculate,
   catalog,
   isInherited,
+  tokenize,
 } from "@plasma-media/kiln-core/style";
 
 export interface ParsedLength {
@@ -192,28 +194,32 @@ function splitWhitespaceTopLevel(value: string): string[] {
   return result;
 }
 
-export function parseLength(raw: string | undefined): ParsedLength | null {
+const LENGTH = /^([+-]?(?:\d*\.)?\d+(?:e[+-]?\d+)?)(px|%)?$/;
+
+const usesPercent = (tokens: ReturnType<typeof tokenize>): boolean =>
+  tokens.some(token => token.unit === "%" || usesPercent(token.children ?? []));
+
+/**
+ * A length of a validated declaration; null where it names none. A value which is not read as a whole is an
+ * error of the compiler, never a number made of a part of it. `property` names the declaration: its negative
+ * `calc()` result is cut to zero where CSS has no negative values.
+ */
+export function parseLength(raw: string | undefined, property = "a length"): ParsedLength | null {
   if (!raw) return null;
   const trimmed = raw.trim();
   if (trimmed === "auto" || trimmed === "none" || trimmed === "normal") return null;
-  if (trimmed.startsWith("calc(") && trimmed.endsWith(")")) {
-    const inner = trimmed.slice(5, -1).trim();
-    let dp = 0;
-    let pct: number | null = null;
-    const matches = inner.matchAll(/([+-]?\s*[\d.]+(?:px|%))/g);
-    for (const m of matches) {
-      const tok = m[1].replace(/\s+/g, "");
-      if (tok.endsWith("%")) pct = (pct ?? 0) + Number.parseFloat(tok.slice(0, -1));
-      else dp += Number.parseFloat(tok.slice(0, -2));
-    }
-    return { dp, percent: pct };
+  const unread = () => new Error(`Kiln internal error: \`${property}\` has a length which is not read: ${raw}`);
+  if (trimmed.startsWith("calc(")) {
+    const tokens = tokenize(trimmed);
+    const value = tokens.length === 1 && tokens[0].children ? calculate(tokens[0].children) : undefined;
+    if (!value) throw unread();
+    // A mixed result is known only against its basis: the runtime cuts it there.
+    const floor = !usesPercent(tokens) && catalog[property]?.grammar.includes("nonnegative-");
+    return { dp: floor ? Math.max(0, value.dp) : value.dp, percent: usesPercent(tokens) ? value.percent : null };
   }
-  if (trimmed.endsWith("%")) {
-    const n = Number.parseFloat(trimmed.slice(0, -1));
-    return Number.isFinite(n) ? { dp: 0, percent: n } : null;
-  }
-  const n = Number.parseFloat(trimmed.replace(/px$/, ""));
-  return Number.isFinite(n) ? { dp: n, percent: null } : null;
+  const [, number, unit] = LENGTH.exec(trimmed) ?? [];
+  if (number === undefined || !Number.isFinite(Number(number))) throw unread();
+  return unit === "%" ? { dp: 0, percent: Number(number) } : { dp: Number(number), percent: null };
 }
 
 export function parseNumber(raw: string | undefined, fallback = 0): number {
@@ -487,20 +493,21 @@ export function resolveDeclarations(authored: Record<string, string>, tag: strin
   const raw = withoutGlobals(authored);
   const isOverlay = tag === "Overlay";
   const display = raw.display ?? "flex";
+  const length = (name: string) => parseLength(raw[name], name);
   const edgeLen = (prefix: string): [ParsedLength, ParsedLength, ParsedLength, ParsedLength] => [
-    parseLength(raw[`${prefix}-top`]) ?? { dp: 0, percent: null },
-    parseLength(raw[`${prefix}-right`]) ?? { dp: 0, percent: null },
-    parseLength(raw[`${prefix}-bottom`]) ?? { dp: 0, percent: null },
-    parseLength(raw[`${prefix}-left`]) ?? { dp: 0, percent: null },
+    length(`${prefix}-top`) ?? { dp: 0, percent: null },
+    length(`${prefix}-right`) ?? { dp: 0, percent: null },
+    length(`${prefix}-bottom`) ?? { dp: 0, percent: null },
+    length(`${prefix}-left`) ?? { dp: 0, percent: null },
   ];
   const marginEdge = (side: string): ParsedLength | null =>
-    raw[`margin-${side}`] === "auto" ? null : (parseLength(raw[`margin-${side}`]) ?? { dp: 0, percent: null });
+    raw[`margin-${side}`] === "auto" ? null : (length(`margin-${side}`) ?? { dp: 0, percent: null });
   const borderWidth = (side: string): number =>
     raw[`border-${side}-style`] === "none" || !raw[`border-${side}-style`] ? 0 : parseNumber(raw[`border-${side}-width`], 0);
   const borderColor = (side: string): string => parseColor(raw[`border-${side}-color`])?.kt ?? "Color.Black";
   const borderStyle = (side: string): string => raw[`border-${side}-style`] ?? "none";
   const insetEdge = (side: string): ParsedLength | null =>
-    parseLength(raw[side]) ?? (isOverlay ? { dp: 0, percent: null } : null);
+    length(side) ?? (isOverlay ? { dp: 0, percent: null } : null);
 
   let aspectRatio: number | null = null;
   if (raw["aspect-ratio"] && raw["aspect-ratio"] !== "auto") {
@@ -623,13 +630,13 @@ export function resolveDeclarations(authored: Record<string, string>, tag: strin
     columnGap: parseNumber(raw["column-gap"], 0),
     grow: parseNumber(raw["flex-grow"], 0),
     shrink: parseNumber(raw["flex-shrink"], 1),
-    basis: parseLength(raw["flex-basis"]),
-    width: parseLength(raw.width),
-    height: parseLength(raw.height),
-    minWidth: parseLength(raw["min-width"]),
-    minHeight: parseLength(raw["min-height"]),
-    maxWidth: parseLength(raw["max-width"]),
-    maxHeight: parseLength(raw["max-height"]),
+    basis: length("flex-basis"),
+    width: length("width"),
+    height: length("height"),
+    minWidth: length("min-width"),
+    minHeight: length("min-height"),
+    maxWidth: length("max-width"),
+    maxHeight: length("max-height"),
     margin: [marginEdge("top"), marginEdge("right"), marginEdge("bottom"), marginEdge("left")],
     padding: edgeLen("padding"),
     borderWidths: [borderWidth("top"), borderWidth("right"), borderWidth("bottom"), borderWidth("left")],
@@ -645,10 +652,10 @@ export function resolveDeclarations(authored: Record<string, string>, tag: strin
     backgroundColor: parseColor(raw["background-color"]),
     backgrounds: parseBackgrounds(raw),
     radii: [
-      parseLength(raw["border-top-left-radius"]) ?? { dp: 0, percent: null },
-      parseLength(raw["border-top-right-radius"]) ?? { dp: 0, percent: null },
-      parseLength(raw["border-bottom-right-radius"]) ?? { dp: 0, percent: null },
-      parseLength(raw["border-bottom-left-radius"]) ?? { dp: 0, percent: null },
+      length("border-top-left-radius") ?? { dp: 0, percent: null },
+      length("border-top-right-radius") ?? { dp: 0, percent: null },
+      length("border-bottom-right-radius") ?? { dp: 0, percent: null },
+      length("border-bottom-left-radius") ?? { dp: 0, percent: null },
     ],
     shadows: parseShadows(raw["box-shadow"]),
     opacity: parseNumber(raw.opacity, 1),

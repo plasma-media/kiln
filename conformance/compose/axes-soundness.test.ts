@@ -379,7 +379,7 @@ test("KILN-41/R5.3: derived completeness check of STYLE_KEY_TO_CSS_PROPS and TEX
     {
       "display": "flex", "color": "#123456", "font-size": "16px",
       "border": "2px solid currentColor", "box-shadow": "0 2px 4px currentColor",
-      "line-height": "1.2em", "letter-spacing": "0.1em", "width": "10em", "padding": "1em",
+      "line-height": "1.2em", "letter-spacing": "0.1em", "width": "160px", "padding": "16px",
       "background-image": "linear-gradient(90deg, #111111, #222222)",
     },
   ];

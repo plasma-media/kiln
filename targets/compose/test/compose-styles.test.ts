@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { compileCss } from "@plasma-media/kiln-core/style";
+import { calculate, compileCss, tokenize } from "@plasma-media/kiln-core/style";
 import {
   analyzeElementStyles,
   ktComposeShape,
@@ -255,4 +255,53 @@ test("compose-styles analyzes compile-time focus-visible, media, starting-style,
 
   const compact = rules.at({ bits: new Set(), width: 400 }).style;
   assert.deepEqual(compact.width, { dp: 120, percent: null });
+});
+
+// KILN-78: one arithmetic of `calc()`. The numbers of Compose are those of the core, which a second reading
+// of the string would not give.
+const CALCULATIONS: [expression: string, dp: number, percent: number | null][] = [
+  ["100px * 0.4", 40, null], ["0.4 * 100px", 40, null], ["100px / 4", 25, null], ["100px * 0", 0, null],
+  ["100px - (20px - 5px)", 85, null], ["(100% - 20px) / 3", -20 / 3, 100 / 3], ["1e2px + 1px", 101, null],
+  ["100px * (1 / 4)", 25, null], ["calc(100px * 0.4) + 1px", 41, null], ["((10px)) * (2 + 1)", 30, null],
+  ["2 * (3px + 1px) * -1", -8, null], ["-1 * -40px", 40, null], ["100px / -2 + 80px", 30, null],
+  ["100px - 100px / 3 * 3", 0, null], ["100% - 100%", 0, 0], ["50% - 6px", -6, 50], ["100% * -1", 0, -100],
+  ["10px / (3 - 1) / calc(1 + 1)", 2.5, null],
+];
+
+test("compose lengths of calc() are those of the core", () => {
+  for (const [expression, dp, percent] of CALCULATIONS) {
+    const css = `calc(${expression})`;
+    const core = calculate(tokenize(css)[0].children!);
+    // Thirds differ in the last digit from the same written as a fraction.
+    const round = (value: number) => Math.round(value * 1e9);
+    assert.deepEqual([round(core!.dp), round(core!.percent)], [round(dp), round(percent ?? 0)], css);
+    // `left` may be negative: nothing is cut.
+    assert.deepEqual(parseLength(css, "left"), { dp: core!.dp, percent: percent === null ? null : core!.percent }, css);
+    const { ir, diagnostics } = compileCss([{ file: "a.module.css", source: `.a { left: ${css}; }` }]);
+    assert.deepEqual(diagnostics, [], css);
+    assert.deepEqual(ir.modules[0].rules[0].declarations.left.measurements,
+      [{ dp: core!.dp, percent: core!.percent, clampNonnegative: false }], css);
+  }
+});
+
+test("an expression which is not a length is refused, not turned into a number", () => {
+  for (const value of ["calc(0)", "calc(5)", "calc(0 * 5)", "calc(10px / 0)", "calc(10px / (1 - 1))", "calc(10px / (1 / 0))", "calc(10px * 10px)",
+    "calc(10px / 2px)", "calc(10px+5px)", "calc(5 + 10px)", "calc(0 + 10px)", "calc(-(10px))", "calc(10px 5px)"]) {
+    assert.deepEqual(compileCss([{ file: "a.module.css", source: `.a { width: ${value}; }` }]).diagnostics
+      .map(diagnostic => diagnostic.code), ["KCSS0002"], value);
+  }
+  for (const value of ["10foo", "10px 5px", "calc(10px * 10px)", "calc(1px) + 1px", "1em"]) {
+    assert.throws(() => parseLength(value, "width"), /`width` has a length which is not read/, value);
+  }
+});
+
+test("a negative calc() of a property without negative values is zero", () => {
+  for (const property of ["width", "height", "min-width", "min-height", "max-width", "max-height", "flex-basis"]) {
+    assert.deepEqual(parseLength("calc(100px * -0.4)", property), { dp: 0, percent: null }, property);
+  }
+  for (const property of ["top", "right", "bottom", "left"]) {
+    assert.deepEqual(parseLength("calc(100px * -0.4)", property), { dp: -40, percent: null }, property);
+  }
+  // A mixed one is cut where its basis is known, by the runtime.
+  assert.deepEqual(parseLength("calc(10% - 50px)", "width"), { dp: -50, percent: 10 });
 });

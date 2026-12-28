@@ -10,6 +10,8 @@ import { position, rangeOf, rules, split, SyntaxErrorAt, tokenize, type Range, t
 
 export { fontContentHeight } from "./font-metrics.ts";
 export { cssSpecUrls, defaultTheme, position };
+export { calculate } from "./calc.ts";
+export { tokenize } from "./syntax.ts";
 export { ancestorKey, cascade, cssIrVersion, exitDurationMs, motion, usedFontFaces } from "./model.ts";
 export { outputThemes } from "./theme.ts";
 export { declaredValues } from "./model.ts";

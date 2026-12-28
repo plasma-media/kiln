@@ -305,6 +305,17 @@ val generateCompiledPercentTestSources = tasks.register<GenerateContracts>("gene
         compiledPercentOutput.get().asFile)
 }
 
+// KILN-78: `calc()` as Chromium computes it; Chromium in conformance/calc.mjs.
+val compiledCalcOutput = layout.buildDirectory.dir("generated/compiled-calc-tests")
+val generateCompiledCalcTestSources = tasks.register<GenerateContracts>("generateCompiledCalcTestSources") {
+    inputs.file(layout.projectDirectory.file("../../../../conformance/scripts/generate-compiled-calc.mjs"))
+    inputs.file(layout.projectDirectory.file("../../../../conformance/scripts/calc-project.mjs"))
+    inputs.files(compilerSources)
+    destination.set(compiledCalcOutput)
+    commandLine("node", layout.projectDirectory.file("../../../../conformance/scripts/generate-compiled-calc.mjs").asFile,
+        compiledCalcOutput.get().asFile)
+}
+
 // KILN-34: screens as a person writes them from llms.txt; Chromium shows the same ones in conformance/kiln34.mjs.
 val compiledKiln34Output = layout.buildDirectory.dir("generated/compiled-kiln34-tests")
 val generateCompiledKiln34TestSources = tasks.register<GenerateContracts>("generateCompiledKiln34TestSources") {
@@ -481,5 +492,6 @@ androidComponents.onVariants { variant ->
         kt.addGeneratedSourceDirectory(generateCompiledWidthTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledPlacedTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledPercentTestSources, GenerateContracts::destination)
+        kt.addGeneratedSourceDirectory(generateCompiledCalcTestSources, GenerateContracts::destination)
     }
 }
