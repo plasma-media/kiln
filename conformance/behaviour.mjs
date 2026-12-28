@@ -304,7 +304,7 @@ try {
       return true;
     });
     for (const scenario of contract.scenarios) {
-      await show(scenario.screen, { rows: rows[scenario.screen], mode: scenario.mode ?? "auto" });
+      await show(scenario.screen, { rows: rows[scenario.screen] ?? [], mode: scenario.mode ?? "auto" });
       await page.waitForTimeout(300);
       for (const [i, step] of scenario.steps.entries()) {
         const label = `${scenario.id} step ${i + 1}`;

@@ -22,8 +22,12 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.modifier.modifierLocalConsumer
+import androidx.compose.ui.modifier.modifierLocalOf
+import androidx.compose.ui.modifier.modifierLocalProvider
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -36,19 +40,59 @@ import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalWindowInfo
+import kotlin.math.floor
 
 fun Modifier.kilnFocusGroup(): Modifier = focusRestorer().focusGroup()
 
 /** A spatial group finds the next target by where targets are; other groups go by their order. */
 internal fun Modifier.kilnFocusPlace(host: KilnUiFocus, id: String): Modifier {
-    val zone = host.targets[id]?.zone
-    if (host.controller.groups[zone]?.kind != FocusKind.Spatial) return this
-    return onGloballyPositioned { coordinates ->
-        // Not `boundsInRoot()`: it is cut by the ancestors which scroll or clip, so a hidden target
-        // had its centre at (0, 0). The web measures with `getBoundingClientRect`, which is not cut.
-        val center = coordinates.findRootCoordinates().localBoundingBoxOf(coordinates, clipBounds = false).center
-        host.change(id) { it.copy(centerX = center.x.toDouble(), centerY = center.y.toDouble()) }
-    }
+    if (!host.isSpatial(id)) return this
+    return onGloballyPositioned { host.measure(id, it) }
+}
+
+private fun KilnUiFocus.isSpatial(id: String) = controller.groups[targets[id]?.zone]?.kind == FocusKind.Spatial
+
+private fun KilnUiFocus.measure(id: String, coordinates: LayoutCoordinates) {
+    // Not `boundsInRoot()`: it is cut by the ancestors which scroll or clip, so a hidden target
+    // had its centre at (0, 0). The web measures with `getBoundingClientRect`, which is not cut.
+    val root = coordinates.findRootCoordinates()
+    val center = root.localBoundingBoxOf(coordinates, clipBounds = false).center
+    // The size is the layout one, scaled as the ancestors are: a `scale` of the target itself,
+    // as a focused tile has, must not change which targets are in its row.
+    val parent = coordinates.parentLayoutCoordinates
+    val around = parent?.let { root.localBoundingBoxOf(it, clipBounds = false) }
+    val scaleX = if (around != null && parent.size.width > 0) around.width / parent.size.width else 1f
+    val scaleY = if (around != null && parent.size.height > 0) around.height / parent.size.height else 1f
+    val width = coordinates.size.width * scaleX.toDouble()
+    val height = coordinates.size.height * scaleY.toDouble()
+    // Edges to 1/64 px, the unit of Chromium: rounding errors of a transform must not make two
+    // targets which touch overlap.
+    fun snap(value: Double) = floor(value * 64 + 0.5) / 64
+    val left = snap(center.x - width / 2)
+    val top = snap(center.y - height / 2)
+    val rect = FocusRect(left, top, snap(center.x + width / 2) - left, snap(center.y + height / 2) - top)
+    change(id) { it.copy(rect = rect) }
+}
+
+private val LocalKilnBorderBox = modifierLocalOf { false }
+
+/**
+ * The border box of a field, ahead of the padding which the screen gives it: the field itself sees
+ * only what is inside. Generated code puts it there; a button needs none, its padding comes after it.
+ */
+@Composable
+fun Modifier.kilnFocusBox(id: String?): Modifier {
+    val host = LocalKilnUiFocus.current
+    if (host == null || id == null || !host.isSpatial(id)) return this
+    return onGloballyPositioned { host.measure(id, it) }.modifierLocalProvider(LocalKilnBorderBox) { true }
+}
+
+/** [kilnFocusPlace] of a field: nothing when [kilnFocusBox] has measured it already. */
+internal fun Modifier.kilnFocusFieldPlace(host: KilnUiFocus, id: String): Modifier {
+    if (!host.isSpatial(id)) return this
+    val boxed = BooleanArray(1)
+    return modifierLocalConsumer { boxed[0] = LocalKilnBorderBox.current }
+        .onGloballyPositioned { if (!boxed[0]) host.measure(id, it) }
 }
 
 /** What a single-line editor needs itself: the caret, typing a space and submitting. */
