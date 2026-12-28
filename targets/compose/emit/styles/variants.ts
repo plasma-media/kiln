@@ -232,6 +232,11 @@ export class StyleVariants {
   readonly axes: VariantAxis[];
   readonly worlds: World[];
   private readonly resolve: (world: World) => ResolvedElementStyle;
+
+  /** The style in one world, for a second set of variants of the same axes. */
+  inWorld(world: World): ResolvedElementStyle {
+    return this.resolve(world);
+  }
   private readonly cache: ResolvedElementStyle[] = [];
   private readonly where: string;
   private readonly groupMeta: StyleGroupMeta | undefined;

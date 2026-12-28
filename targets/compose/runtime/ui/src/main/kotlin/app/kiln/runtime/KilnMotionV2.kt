@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.colorspace.ColorSpaces
@@ -205,6 +206,66 @@ fun rememberKilnFloatTransition(
     val initial = startingValue ?: targetValue
     val animatable = remember { Animatable(initial) }
     val track = remember { KilnReversingTrack(initial, Float.VectorConverter) }
+
+    // As in CSS, a change of timing alone does not restart a running transition.
+    val duration by rememberUpdatedState(durationMs)
+    val delayed by rememberUpdatedState(delayMs)
+    val curve by rememberUpdatedState(easing)
+    LaunchedEffect(targetValue) {
+        val durationMs = duration
+        val delayMs = delayed
+        val easing = curve
+        val nowMs = withFrameNanos { it / 1_000_000.0 }
+        val timing = track.update(
+            nextTarget = targetValue,
+            durationMs = if (durationMs > 0) durationMs.toDouble() else null,
+            delayMs = delayMs.toDouble(),
+            easing = easing,
+            nowMs = nowMs,
+        )
+        if (timing == null) {
+            animatable.snapTo(targetValue)
+        } else {
+            val (adjDur, adjDelay) = timing
+            if (adjDelay >= 0.0) {
+                kilnAtFullMotion {
+                    animatable.animateTo(
+                        targetValue = targetValue,
+                        animationSpec = tween(
+                            durationMillis = adjDur.roundToInt().coerceAtLeast(1),
+                            delayMillis = adjDelay.roundToInt(),
+                            easing = easing,
+                        ),
+                    )
+                }
+            } else {
+                // Negative CSS delay: start mid-curve at -adjDelay using Compose TargetBasedAnimation
+                while (true) {
+                    val t = withFrameNanos { it / 1_000_000.0 }
+                    animatable.snapTo(track.sample(t))
+                    if (!track.isRunning(t)) break
+                }
+            }
+        }
+    }
+    return animatable.asState()
+}
+
+/**
+ * A length in motion between lengths and percentages: `calc(x dp + y * 100%)`. One property in CSS, so a
+ * change of either part restarts both from where they are.
+ */
+@Composable
+fun rememberKilnCalcTransition(
+    targetValue: Offset,
+    durationMs: Int,
+    delayMs: Int = 0,
+    easing: Easing = KilnEase,
+    startingValue: Offset? = null,
+): State<Offset> {
+    val initial = startingValue ?: targetValue
+    val animatable = remember { Animatable(initial, Offset.VectorConverter) }
+    val track = remember { KilnReversingTrack(initial, Offset.VectorConverter) }
 
     // As in CSS, a change of timing alone does not restart a running transition.
     val duration by rememberUpdatedState(durationMs)
