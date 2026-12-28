@@ -942,6 +942,192 @@ export function PhaseUncaughtCompute(props: { onLoaded: (value: string) => void 
   </div>;
 }
 `,
+  PhaseMemoThrows: `import { createEffect, createSignal, onCleanup, createMemo } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+function PhaseMemoThrowsBody(props: { log: (value: string) => void; x: () => number }) {
+  const log = (value: string) => props.log(value);
+  const label = createMemo(() => {
+    if (props.x() === 1) throw new Error("boom");
+    return String(props.x());
+  });
+  createEffect(() => {
+    log("compute memo");
+    onCleanup(() => log("onCleanup memo"));
+    return label();
+  }, v => {
+    log("apply memo " + v);
+    return () => log("off memo " + v);
+  });
+  createEffect(() => {
+    log("compute direct");
+    onCleanup(() => log("onCleanup direct"));
+    return String(props.x());
+  }, v => {
+    log("apply direct " + v);
+    return () => log("off direct " + v);
+  });
+  return <div class={s.entry} />;
+}
+export function PhaseMemoThrows(props: { onLoaded: (value: string) => void }) {
+  const log = (value: string) => props.onLoaded(value);
+  const [source, setSource] = createSignal(0);
+  return <div class={s.form}>
+    <button id="go" class={s.entry} onClick={() => setSource(1)} />
+    <button id="again" class={s.entry} onClick={() => setSource(2)} />
+    <PhaseMemoThrowsBody log={log} x={source} />
+  </div>;
+}
+`,
+  PhaseMemoFirst: `import { createEffect, createSignal, onCleanup, createMemo } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+function PhaseMemoFirstBody(props: { log: (value: string) => void; x: () => number }) {
+  const log = (value: string) => props.log(value);
+  const label = createMemo(() => {
+    if (props.x() === 1) throw new Error("boom");
+    return String(props.x());
+  });
+  createEffect(() => {
+    log("compute memo");
+    onCleanup(() => log("onCleanup memo"));
+    return label();
+  }, v => {
+    log("apply memo " + v);
+    return () => log("off memo " + v);
+  });
+  const steady = createMemo(() => props.x() > 5 ? "big" : "small");
+  createEffect(() => {
+    log("compute both");
+    onCleanup(() => log("onCleanup both"));
+    return steady() + label();
+  }, v => {
+    log("apply both " + v);
+    return () => log("off both " + v);
+  });
+  createEffect(() => {
+    log("compute direct");
+    onCleanup(() => log("onCleanup direct"));
+    return String(props.x());
+  }, v => {
+    log("apply direct " + v);
+    return () => log("off direct " + v);
+  });
+  return <div class={s.entry} />;
+}
+export function PhaseMemoFirst(props: { onLoaded: (value: string) => void }) {
+  const log = (value: string) => props.onLoaded(value);
+  const [source, setSource] = createSignal(1);
+  return <div class={s.form}>
+    <button id="go" class={s.entry} onClick={() => setSource(1)} />
+    <button id="again" class={s.entry} onClick={() => setSource(2)} />
+    <PhaseMemoFirstBody log={log} x={source} />
+  </div>;
+}
+`,
+  PhaseMemoCaught: `import { createEffect, createSignal, onCleanup, createMemo, Errored } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+function PhaseMemoCaughtBody(props: { log: (value: string) => void; x: () => number }) {
+  const log = (value: string) => props.log(value);
+  const label = createMemo(() => {
+    if (props.x() === 1) throw new Error("boom");
+    return String(props.x());
+  });
+  createEffect(() => {
+    log("compute memo");
+    onCleanup(() => log("onCleanup memo"));
+    return label();
+  }, v => {
+    log("apply memo " + v);
+    return () => log("off memo " + v);
+  });
+  createEffect(() => {
+    log("compute direct");
+    onCleanup(() => log("onCleanup direct"));
+    return String(props.x());
+  }, v => {
+    log("apply direct " + v);
+    return () => log("off direct " + v);
+  });
+  return <div class={s.entry} />;
+}
+export function PhaseMemoCaught(props: { onLoaded: (value: string) => void }) {
+  const log = (value: string) => props.onLoaded(value);
+  const [source, setSource] = createSignal(0);
+  return <div class={s.form}>
+    <button id="go" class={s.entry} onClick={() => setSource(1)} />
+    <button id="again" class={s.entry} onClick={() => setSource(2)} />
+    <Errored fallback={<input id="caught" class={s.entry} value="caught" />}><PhaseMemoCaughtBody log={log} x={source} /></Errored>
+  </div>;
+}
+`,
+  PhaseShowMemo: `import { createEffect, createSignal, onCleanup, Show, createMemo } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+type PhaseShowMemoItem = { title: string };
+function PhaseShowMemoChild(props: { log: (value: string) => void; item: () => PhaseShowMemoItem | null }) {
+  const log = (value: string) => props.log(value);
+  const title = createMemo(() => { const item = props.item(); if (item === null) throw new Error("gone"); return item.title; });
+  createEffect(() => {
+    log("compute child");
+    onCleanup(() => log("onCleanup child"));
+    return title();
+  }, v => {
+    log("apply child " + v);
+    return () => log("off child " + v);
+  });
+  return <div class={s.entry} />;
+}
+export function PhaseShowMemo(props: { onLoaded: (value: string) => void }) {
+  const log = (value: string) => props.onLoaded(value);
+  const [item, setItem] = createSignal<PhaseShowMemoItem | null>({ title: "a" });
+  createEffect(() => {
+    log("compute parent");
+    onCleanup(() => log("onCleanup parent"));
+    return item() === null ? "none" : "item";
+  }, v => {
+    log("apply parent " + v);
+    return () => log("off parent " + v);
+  });
+  return <div class={s.form}>
+    <button id="go" class={s.entry} onClick={() => setItem(null)} />
+    <button id="again" class={s.entry} onClick={() => setItem({ title: "b" })} />
+    <Show when={item()}><PhaseShowMemoChild log={log} item={item} /></Show>
+  </div>;
+}
+`,
+  PhaseShowRead: `import { createEffect, createSignal, onCleanup, Show } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+type PhaseShowReadItem = { title: string };
+function PhaseShowReadChild(props: { log: (value: string) => void; item: () => PhaseShowReadItem | null }) {
+  const log = (value: string) => props.log(value);
+  createEffect(() => {
+    log("compute child");
+    onCleanup(() => log("onCleanup child"));
+    const item = props.item();
+    if (item === null) throw new Error("gone");
+    return item.title;
+  }, v => {
+    log("apply child " + v);
+    return () => log("off child " + v);
+  });
+  return <div class={s.entry} />;
+}
+export function PhaseShowRead(props: { onLoaded: (value: string) => void }) {
+  const log = (value: string) => props.onLoaded(value);
+  const [item, setItem] = createSignal<PhaseShowReadItem | null>({ title: "a" });
+  createEffect(() => {
+    log("compute parent");
+    onCleanup(() => log("onCleanup parent"));
+    return item() === null ? "none" : "item";
+  }, v => {
+    log("apply parent " + v);
+    return () => log("off parent " + v);
+  });
+  return <div class={s.form}>
+    <button id="go" class={s.entry} onClick={() => setItem(null)} />
+    <button id="again" class={s.entry} onClick={() => setItem({ title: "b" })} />
+    <Show when={item()}><PhaseShowReadChild log={log} item={item} /></Show>
+  </div>;
+}
+`,
 };
 
 /** The props of every screen as Compose passes them from the state of the test. */
@@ -981,6 +1167,11 @@ export const composeArguments = {
   PhaseCaughtCompute: "onLoaded = { state.seen.add(it) }",
   PhaseUncaughtApply: "onLoaded = { state.seen.add(it) }",
   PhaseUncaughtCompute: "onLoaded = { state.seen.add(it) }",
+  PhaseMemoFirst: "onLoaded = { state.seen.add(it) }",
+  PhaseMemoThrows: "onLoaded = { state.seen.add(it) }",
+  PhaseMemoCaught: "onLoaded = { state.seen.add(it) }",
+  PhaseShowMemo: "onLoaded = { state.seen.add(it) }",
+  PhaseShowRead: "onLoaded = { state.seen.add(it) }",
   Watch: "label = state.label, shown = state.shown, rows = mutableListOf(\"r\"), onLoaded = { state.seen.add(it) }",
 };
 

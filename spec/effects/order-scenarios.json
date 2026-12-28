@@ -60,5 +60,10 @@
     { "screen": "PhaseItems", "steps": [
       {"seen": ["first compute", "second compute", "first apply a1", "second apply a2"]},
       {"click": "go", "seen": ["first compute", "second compute", "first onCleanup", "second onCleanup", "first off a1", "first apply b1", "second off a2", "second apply b2"]}
+    ] },
+    { "screen": "PhaseMemoFirst", "steps": [
+      {"seen": ["compute memo", "compute both", "compute direct", "apply direct 1"]},
+      {"click": "go", "seen": []},
+      {"click": "again", "seen": ["compute direct", "compute memo", "compute both", "onCleanup direct", "onCleanup memo", "onCleanup both", "off direct 1", "apply direct 2", "apply memo 2", "apply both small2"]}
     ] }
   ] }

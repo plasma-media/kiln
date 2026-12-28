@@ -532,6 +532,23 @@ class CompiledBehaviourTest {
         }
     }
 
+    /** KILN-69: a memo which throws when an effect is checked again after composition is an error of `compute`. */
+    @Test fun effectRecheckOfAThrowingMemoDoesNotCrash() {
+        var source by mutableStateOf(0)
+        val memo = kilnModule_createMemo { if (source == 1) error("boom") else source }
+        val seen = mutableListOf<Int>()
+        compose.setContent {
+            val composed = source
+            kilnUi_createEffect({ composed + memo() }) { value -> seen.add(value) }
+        }
+        compose.waitForIdle()
+        compose.runOnUiThread { source = 1 }
+        compose.waitForIdle()
+        compose.runOnUiThread { source = 2 }
+        compose.waitForIdle()
+        assertEquals(listOf(0, 4), seen.toList())
+    }
+
     /** KILN-68/69: the order of effects. Chromium runs the same steps. */
     @Test fun effectOrderFollowsTheSharedContract() = effectScenarios("order-scenarios.json", 2, "steps")
 

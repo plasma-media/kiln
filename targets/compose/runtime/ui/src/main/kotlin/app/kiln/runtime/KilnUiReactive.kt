@@ -252,11 +252,19 @@ private fun <T> memoOf(compute: () -> () -> T): () -> T {
         }
     }
     return {
-        val value = memo.value
-        depCollector.get()?.let { reader ->
-            val own = deps.get()
-            reader.all.addAll(own.all)
-            reader.height = maxOf(reader.height, own.height + 1)
+        val value = try {
+            memo.value
+        } catch (error: Throwable) {
+            // A read which failed has nothing to compare with: it counts as changed.
+            readCollector.get()?.add { false }
+            throw error
+        } finally {
+            // Also of a failed read, so that a change which mends the memo wakes its reader.
+            depCollector.get()?.let { reader ->
+                val own = deps.get()
+                reader.all.addAll(own.all)
+                reader.height = maxOf(reader.height, own.height + 1)
+            }
         }
         recordRead(value) { memo.value }
     }
@@ -395,7 +403,15 @@ private class EffectNode<T>(
     var initialized = false
 
     /** As in Solid: a memo which gives the same value does not run its readers again. */
-    fun stale() = reads.isEmpty() || reads.any { !it() }
+    fun stale() = reads.isEmpty() || reads.any { unchanged ->
+        try {
+            !unchanged()
+        } catch (error: Throwable) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            // A memo which throws now: `compute` meets the same error and handles it.
+            true
+        }
+    }
 
     /** The first phase. An error leaves the other effects of the round running, as in Solid. */
     fun compute() {
