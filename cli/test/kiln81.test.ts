@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
 import { analyzeLogicSources } from "@plasma-media/kiln-core/logic";
+import { emitKotlinModule } from "@plasma-media/kiln-target-compose/emit/logic";
 import { emitJsModule } from "@plasma-media/kiln-target-web/emit/logic";
 import { build } from "../src/index.ts";
 import { POSITIVE_FIXTURES } from "../../conformance/logic/fixtures-positive.ts";
@@ -118,4 +119,13 @@ test("KILN-81: Kotlin переименовывает только kiln*, сво�
   for (const line of ["fun kilnNow__d2(", "val kilnInt__d2", "val now: Double = kilnNow()", "val run: () -> String", "fun listOf("]) {
     assert.ok(code.includes(line), `${line}\n${code}`);
   }
+});
+
+test("KILN-81: занятое имя функции Kotlin — генератор пишет свою с пакетом, свободное — как прежде", () => {
+  const kotlin = (source: string) => emitKotlinModule(analyzeLogicSources({ "a.ts": source }).ir.modules[0]).code;
+  const body = "export function f(): number { const xs: number[] = []; xs.push(1); return xs.length; }\n";
+  assert.doesNotMatch(kotlin(body), /kotlin\.(?:run|collections)/);
+  const taken = kotlin(`${body}export function mutableListOf(): number { return 1; }\nexport function run_(): number { const run = 1; return run; }\n`);
+  assert.match(taken, /= kotlin\.collections\.mutableListOf</);
+  assert.match(taken, /kotlin\.run \{ xs\.add/);
 });
