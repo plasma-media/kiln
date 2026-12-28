@@ -77,7 +77,6 @@ export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map
   const flow = flowTags.filter(name => !customFlow.includes(name) && used.has(`__kiln${name}`));
   // Свёртка могла убрать все вызовы, а объявление `__kiln_timers` остаётся.
   const usesTimers = module.edits.some(edit => edit.text.includes("__kiln_timers"));
-  const hasOnCleanup = module.imports.some(entry => entry.names.some(name => name.imported === "onCleanup" && !name.typeOnly));
   const imports = [
     primitiveBindings.length ? `import { ${primitiveBindings.map(name => `${name} as __kiln${name}`).join(", ")} } from ${JSON.stringify(relativeImport(file, "dom/ui-primitives.tsx"))};` : "",
     keyButton || keyDialog ? `import { ${[keyButton && "KeyButton as __kilnKeyButton", keyDialog && "KeyDialog as __kilnKeyDialog"].filter(Boolean).join(", ")} } from ${JSON.stringify(relativeImport(file, "dom/ui-keys.tsx"))};` : "",
@@ -85,8 +84,7 @@ export function emitDomUi(module: UiModule, css: CssIr | undefined, outputs: Map
     focusGroups ? `import { FocusGroup as __kilnFocusGroup } from ${JSON.stringify(relativeImport(file, "dom/ui-focus.tsx"))};` : "",
     flow.length ? `import { ${flow.map(name => `${name} as __kiln${name}`).join(", ")} } from "solid-js";` : "",
     presence ? `import { Presence as __kilnPresence } from ${JSON.stringify(relativeImport(file, "dom/ui-presence.tsx"))};` : "",
-    usesTimers ? `import { createKilnTimers } from "@plasma-media/kiln-runtime-web";` : "",
-    usesTimers && !hasOnCleanup ? `import { onCleanup } from "solid-js";` : "",
+    usesTimers ? `import { createKilnTimers as __kiln_createKilnTimers } from "@plasma-media/kiln-runtime-web";\nimport { onCleanup as __kiln_onCleanup } from "solid-js";` : "",
     svgIds ? `import { createUniqueId as __kilnUniqueId } from "solid-js";\nconst __kilnSvgIds = props => props.children(__kilnUniqueId());` : "",
   ].filter(Boolean);
   const { code, mappings, lines } = mappedEdits(module.source, edits, imports.length ? imports.join("\n") + "\n" : "");
@@ -184,7 +182,8 @@ function tagEdits(module: UiModule, edits: UiEdit[], keyHooks: boolean, platform
           } else {
             edits.push(
               { start: entry.span.start, end: entry.authored!.start,
-                text: `((__v) => Number.isFinite(__v) && __v >= 0 ? \`\${__v}${entry.unit}\` : undefined)(` },
+                // An author's own `Number` would hide the global one.
+                text: `((__v) => ${module.logic.symbols.some(symbol => symbol.name === "Number") ? "globalThis." : ""}Number.isFinite(__v) && __v >= 0 ? \`\${__v}${entry.unit}\` : undefined)(` },
               { start: entry.authored!.end, end: entry.span.end, text: ")" },
             );
           }

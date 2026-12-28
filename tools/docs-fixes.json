@@ -91,5 +91,6 @@
   "KLOG0026": "call hooks at the top of the component body; see state",
   "KLOG0027": "read in markup or `createMemo`; `untrack` for a one-time value; see state",
   "KLOG0028": "call the function below the declarations it uses",
+  "KLOG0029": "rename: `__kiln…` belongs to Kiln",
   "KTGT0001": "remove it, or guard with `usePlatform()`"
 }

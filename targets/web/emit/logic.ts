@@ -87,13 +87,19 @@ export function emitJsModule(
   const lines: string[] = [];
   const mappings: LineMapping[] = [];
   const usedHelpers = new Set<string>();
-  // Aliased: the module may have a function of its own named `untrack` or `flush`.
   const usedSolid = new Set<string>();
-  const solid = (name: "untrack" | "flush"): string => {
-    const local = `__kiln${name[0].toUpperCase()}${name.slice(1)}`;
-    usedSolid.add(`${name} as ${local}`);
-    return local;
-  };
+  const solid = (name: "untrack" | "flush"): string => imported(usedSolid, name);
+  // Every name the module imports for itself is taken under an alias: `__kiln` is closed to
+  // the author (KLOG0029), so no name of theirs can hide it.
+  function imported(into: Set<string>, name: string): string {
+    into.add(name);
+    return `__kiln_${name}`;
+  }
+  // A global is not imported: it is taken aside only where the module has the name for itself.
+  const bound = new Set([...mod.symbols.map(s => s.name), ...mod.functions.map(f => f.name), ...mod.vars.map(v => v.name),
+    ...mod.imports.flatMap(i => i.names.map(n => n.local))]);
+  const takenGlobals = new Set<string>();
+  const global = (name: string): string => bound.has(name) ? imported(takenGlobals, name) : name;
   const recordById = new Map(mod.records.map(r => [r.id, r]));
   const mayBeOmitted = (holder: LogicType, property: string): boolean => {
     const type = holder.kind === "nullable" ? holder.inner : holder;
@@ -227,8 +233,7 @@ export function emitJsModule(
   }
 
   function helper(name: string): string {
-    usedHelpers.add(name);
-    return name;
+    return imported(usedHelpers, name);
   }
 
   /**
@@ -283,7 +288,7 @@ export function emitJsModule(
     "Array.at": (e, obj, dot, args) => `(${obj}${dot}${e.method}(${args.join(", ")}) ?? null)`,
     "Array.pop": (e, obj, dot) => `(${obj}${dot}pop() ?? null)`,
     "Map.get": (e, obj, dot, args) => `(${obj}${dot}get(${args[0]}) ?? null)`,
-    "Map.entries": (e, obj, dot) => `Array.from(${obj}${dot}entries())`,
+    "Map.entries": (e, obj, dot) => `${global("Array")}.from(${obj}${dot}entries())`,
     "String.at": (e, obj, dot, args) => `(${obj}${dot}at(${args[0]}) ?? null)`,
     "String.localeCompare": (e, obj, dot, args) => `${helper("kilnLocaleCompare")}(${obj}, ${args[0]})`,
     "AbortSignal.throwIfAborted": (e, obj, dot) => `${helper("kilnThrowIfAborted")}(${obj})`,
@@ -391,9 +396,9 @@ export function emitJsModule(
   function emitExpr(e: LogicExpr, directAwait = false): string {
     switch (e.kind) {
       case "numberLiteral":
-        if (Number.isNaN(e.value)) return "NaN";
-        if (e.value === Number.POSITIVE_INFINITY) return "Infinity";
-        if (e.value === Number.NEGATIVE_INFINITY) return "-Infinity";
+        if (Number.isNaN(e.value)) return global("NaN");
+        if (e.value === Number.POSITIVE_INFINITY) return global("Infinity");
+        if (e.value === Number.NEGATIVE_INFINITY) return `-${global("Infinity")}`;
         if (Object.is(e.value, -0)) return "(-0)";
         return String(e.value);
       case "stringLiteral":
@@ -466,11 +471,11 @@ export function emitJsModule(
               case "global.setTimeout":
               case "global.setInterval": {
                 const timerName = e.builtin === "global.setTimeout" ? "setTimeout" : "setInterval";
-                return `${timerName}(${args[0]}, ${args.length > 1 ? `${helper("kilnTimerMs")}(${args[1]})` : "0"})`;
+                return `${global(timerName)}(${args[0]}, ${args.length > 1 ? `${helper("kilnTimerMs")}(${args[1]})` : "0"})`;
               }
               case "global.clearTimeout":
               case "global.clearInterval":
-                return `clearTimeout(${args.join(", ")})`;
+                return `${global("clearTimeout")}(${args.join(", ")})`;
               case "nonNull":
                 return `${helper("kilnNonNull")}(${args[0]})`;
               case "int":
@@ -491,50 +496,49 @@ export function emitJsModule(
               case "flush":
                 return `${solid(e.builtin)}(${args.join(", ")})`;
               case "logFrame":
-                usedHelpers.add("logFrame as __kilnLogFrame");
-                return `__kilnLogFrame(${args.join(", ")})`;
+                return `${helper("logFrame")}(${args.join(", ")})`;
               case "Array.from":
                 return args.length > 1
                   ? `${helper("kilnArrayFrom")}(${args[0]}, ${args[1]})`
-                  : `Array.from(${args[0]})`;
-              case "Number.isNaN": return `Number.isNaN(${args[0]})`;
-              case "Number.isFinite": return `Number.isFinite(${args[0]})`;
-              case "Number.isInteger": return `Number.isInteger(${args[0]})`;
+                  : `${global("Array")}.from(${args[0]})`;
+              case "Number.isNaN": return `${global("Number")}.isNaN(${args[0]})`;
+              case "Number.isFinite": return `${global("Number")}.isFinite(${args[0]})`;
+              case "Number.isInteger": return `${global("Number")}.isInteger(${args[0]})`;
               case "global.parseInt":
-              case "Number.parseInt": return `Number.parseInt(${args.join(", ")})`;
+              case "Number.parseInt": return `${global("Number")}.parseInt(${args.join(", ")})`;
               case "global.parseFloat":
-              case "Number.parseFloat": return `Number.parseFloat(${args[0]})`;
-              case "Math.floor": return `Math.floor(${args[0]})`;
-              case "Math.ceil": return `Math.ceil(${args[0]})`;
-              case "Math.round": return `Math.round(${args[0]})`;
-              case "Math.abs": return `Math.abs(${args[0]})`;
-              case "Math.trunc": return `Math.trunc(${args[0]})`;
-              case "Math.sign": return `Math.sign(${args[0]})`;
-              case "Math.sqrt": return `Math.sqrt(${args[0]})`;
-              case "Math.pow": return `Math.pow(${args[0]}, ${args[1]})`;
-              case "Math.log": return `Math.log(${args[0]})`;
-              case "Math.exp": return `Math.exp(${args[0]})`;
-              case "Math.clz32": return `Math.clz32(${args[0]})`;
-              case "Math.min": return `Math.min(${args.join(", ")})`;
-              case "Math.max": return `Math.max(${args.join(", ")})`;
-              case "global.String": return `String(${args[0]})`;
-              case "global.structuredClone": return `structuredClone(${args[0]})`;
+              case "Number.parseFloat": return `${global("Number")}.parseFloat(${args[0]})`;
+              case "Math.floor": return `${global("Math")}.floor(${args[0]})`;
+              case "Math.ceil": return `${global("Math")}.ceil(${args[0]})`;
+              case "Math.round": return `${global("Math")}.round(${args[0]})`;
+              case "Math.abs": return `${global("Math")}.abs(${args[0]})`;
+              case "Math.trunc": return `${global("Math")}.trunc(${args[0]})`;
+              case "Math.sign": return `${global("Math")}.sign(${args[0]})`;
+              case "Math.sqrt": return `${global("Math")}.sqrt(${args[0]})`;
+              case "Math.pow": return `${global("Math")}.pow(${args[0]}, ${args[1]})`;
+              case "Math.log": return `${global("Math")}.log(${args[0]})`;
+              case "Math.exp": return `${global("Math")}.exp(${args[0]})`;
+              case "Math.clz32": return `${global("Math")}.clz32(${args[0]})`;
+              case "Math.min": return `${global("Math")}.min(${args.join(", ")})`;
+              case "Math.max": return `${global("Math")}.max(${args.join(", ")})`;
+              case "global.String": return `${global("String")}(${args[0]})`;
+              case "global.structuredClone": return `${global("structuredClone")}(${args[0]})`;
               case "Date.now": return `${helper("now")}()`;
               case "console.log":
               case "console.error":
                 // Одной строкой: `%s` в первом аргументе не подставляется, как и в Compose.
-                return `${e.builtin}([${args.map(a => `String(${a})`).join(", ")}].join(" "))`;
-              case "global.Number": return `Number(${args[0]})`;
+                return `${global("console")}.${e.builtin.slice("console.".length)}([${args.map(a => `${global("String")}(${a})`).join(", ")}].join(" "))`;
+              case "global.Number": return `${global("Number")}(${args[0]})`;
               case "global.encodeURIComponent": return `${helper("kilnEncodeURIComponent")}(${args[0]})`;
               case "global.decodeURIComponent": return `${helper("kilnDecodeURIComponent")}(${args[0]})`;
-              case "String.fromCharCode": return `String.fromCharCode(${args.join(", ")})`;
-              case "Math.random": return `Math.random()`;
-              case "Math.sin": return `Math.sin(${args[0]})`;
-              case "Math.cos": return `Math.cos(${args[0]})`;
-              case "Object.keys": return `Object.keys(${args[0]})`;
-              case "Object.values": return `Object.values(${args[0]})`;
-              case "Object.entries": return `Object.entries(${args[0]})`;
-              case "Object.fromEntries": return `Object.fromEntries(${args[0]})`;
+              case "String.fromCharCode": return `${global("String")}.fromCharCode(${args.join(", ")})`;
+              case "Math.random": return `${global("Math")}.random()`;
+              case "Math.sin": return `${global("Math")}.sin(${args[0]})`;
+              case "Math.cos": return `${global("Math")}.cos(${args[0]})`;
+              case "Object.keys": return `${global("Object")}.keys(${args[0]})`;
+              case "Object.values": return `${global("Object")}.values(${args[0]})`;
+              case "Object.entries": return `${global("Object")}.entries(${args[0]})`;
+              case "Object.fromEntries": return `${global("Object")}.fromEntries(${args[0]})`;
               case "newQueryClient": return `new ${helper("KilnQueryClient")}()`;
               case "queryOptions": case "infiniteQueryOptions": case "mutationOptions":
                 return args[0];
@@ -683,13 +687,13 @@ export function emitJsModule(
       case "arrowFn":
         return emitFunctionValue(e);
       case "newMap":
-        return e.entries ? `new Map(${emitExpr(e.entries)})` : "new Map()";
+        return `new ${global("Map")}(${e.entries ? emitExpr(e.entries) : ""})`;
       case "newSet":
-        return e.values ? `new Set(${emitExpr(e.values)})` : "new Set()";
+        return `new ${global("Set")}(${e.values ? emitExpr(e.values) : ""})`;
       case "newAbortController":
-        return "new AbortController()";
+        return `new ${global("AbortController")}()`;
       case "newError":
-        return `new Error(${emitExpr(e.message)})`;
+        return `new ${global("Error")}(${emitExpr(e.message)})`;
     }
   }
 
@@ -933,13 +937,9 @@ export function emitJsModule(
 
   // Prepend imports and shift line mappings accordingly
   const headerLines: string[] = [];
-  if (usedHelpers.size > 0) {
-    const sorted = [...usedHelpers].sort();
-    headerLines.push(`import { ${sorted.join(", ")} } from ${JSON.stringify(runtimeImport)};`);
-  }
-  if (usedSolid.size > 0) {
-    headerLines.push(`import { ${[...usedSolid].sort().join(", ")} } from ${JSON.stringify(options.solidImport ?? "solid-js")};`);
-  }
+  const aliased = (names: Set<string>) => [...names].sort().map(name => `${name} as __kiln_${name}`).join(", ");
+  if (usedHelpers.size > 0) headerLines.push(`import { ${aliased(usedHelpers)} } from ${JSON.stringify(runtimeImport)};`);
+  if (usedSolid.size > 0) headerLines.push(`import { ${aliased(usedSolid)} } from ${JSON.stringify(options.solidImport ?? "solid-js")};`);
   for (const imp of mod.imports) {
     if (imp.kind === "local") {
       const valueNames = imp.names.filter(n => !n.isTypeOnly);
@@ -949,6 +949,7 @@ export function emitJsModule(
       headerLines.push(`import { ${specs} } from ${JSON.stringify(targetSpec)};`);
     }
   }
+  for (const name of [...takenGlobals].sort()) headerLines.push(`const __kiln_${name} = globalThis.${name};`);
   if (headerLines.length > 0) {
     headerLines.push("");
     const shift = headerLines.length;

@@ -96,4 +96,5 @@ Write `"Items: " + String(count)`.
 | `KLOG0026` | {what} can not be called {place} | call hooks at the top of the component body; see state |
 | `KLOG0027` | {what} is read once here: {place} runs its body one time, so the value never updates (Solid warns STRICT_READ_UNTRACKED). Hint: read it in markup, wrap it in createMemo(() => …) or a function; for a deliberate one-time value write untrack(() => …). | read in markup or `createMemo`; `untrack` for a one-time value; see state |
 | `KLOG0028` | {call} runs before {name} is initialized: JavaScript throws ReferenceError here. Hint: move this line below the declaration of {name}. | call the function below the declarations it uses |
+| `KLOG0029` | Name {name} is reserved: names which start with __kiln belong to Kiln. Rename it. | rename: `__kiln…` belongs to Kiln |
 <!-- /gen -->

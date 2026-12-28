@@ -62,9 +62,9 @@ val generateScenarioSources = tasks.register<GenerateScenario>("generateScenario
         "--out", scenarioOutput.get().asFile,
     )
 }
-// Фикстуры компилятора (item5, item19a-*, item19b): их Kotlin обязан компилироваться.
+// Фикстуры компилятора (item5, item19a-*, item19b, item81): их Kotlin обязан компилироваться.
 val generateFixtureSources = tasks.register<GenerateScenario>("generateFixtureSources") {
-    inputs.files(fileTree("..") { include("item5/**", "item19a-r2/**", "item19a-r3/**", "item19b/**"); exclude("**/node_modules/**") })
+    inputs.files(fileTree("..") { include("item5/**", "item19a-r2/**", "item19a-r3/**", "item19b/**", "item81/**"); exclude("**/node_modules/**") })
     inputs.files("generate-fixtures.mjs", compilerSources)
     inputs.files(fileTree("../eval28"), fileTree("../kiln33"), fileTree("../kiln34"), file("../../conformance/scripts/kiln34-project.mjs"), fileTree("../basic") { include("package.json") })
     inputs.files(fileTree("../../docs/guide"), "../../README.md", "../../llms.txt")
