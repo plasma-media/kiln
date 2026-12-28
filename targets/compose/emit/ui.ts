@@ -1661,6 +1661,32 @@ export function emitComposeUi(
       writer.line(indent + read.code, span);
     };
 
+    /**
+     * KILN-76: a `BoxWithConstraints` whose sizes nothing reads is a composition paid for nothing: it
+     * becomes the `Box` it wraps, with a scope of its own so that no more is recomposed than before.
+     */
+    function openMeasured(indent: string, header: string, span?: UiNode["span"]) {
+      line(indent, header, span);
+      const at = writer.position() - 1;
+      const values: { name: string; at: number }[] = [];
+      return {
+        indent,
+        value(pad: string, name: string, expr: string) {
+          line(pad, `val ${name} = ${expr}`);
+          values.push({ name, at: writer.position() - 1 });
+        },
+        close() {
+          const after = values.at(-1)!.at + 1;
+          const read = values.some(value => writer.mentions(value.name, after));
+          if (!read) {
+            for (const value of [...values].reverse()) writer.remove(value.at);
+            writer.edit(at, text => text.replace("BoxWithConstraints(", "KilnScope { Box(").replace(".kilnSubcomposed()", ""));
+          }
+          line(indent, read ? "}" : "} }");
+        },
+      };
+    }
+
     function runSetup(statements: UiComponent["setup"], indent: string) {
       const needsOwner = hasOnCleanup(statements);
       const owner = needsOwner ? next("__kiln_owner_") : undefined;
@@ -1825,11 +1851,13 @@ export function emitComposeUi(
           (s.inset[1] ? ktResolveLenDouble(s.inset[1], opts.basisWExpr)?.replace(/^/, "-(")?.concat(")") ?? null : null);
         const dy = ktResolveLenDouble(s.inset[0], opts.basisHExpr) ??
           (s.inset[2] ? ktResolveLenDouble(s.inset[2], opts.basisHExpr)?.replace(/^/, "-(")?.concat(")") ?? null : null);
+        // A percentage is `Double?` in Kotlin, whatever it is a percentage of.
+        const [x, y] = [dx, dy].map(d => d === null ? "0.0" : d.includes(".kiln") ? `(${d}) ?: 0.0` : d);
         if ((dx || dy) && moving) {
           // Animated insets are read in the placement phase.
-          mod += `.offset { androidx.compose.ui.unit.IntOffset((${dx ?? "0.0"}).dp.roundToPx(), (${dy ?? "0.0"}).dp.roundToPx()) }`;
+          mod += `.offset { androidx.compose.ui.unit.IntOffset((${x}).dp.roundToPx(), (${y}).dp.roundToPx()) }`;
         } else if (dx || dy) {
-          mod += `.offset(x = (${dx ?? "0.0"}).dp, y = (${dy ?? "0.0"}).dp)`;
+          mod += `.offset(x = (${x}).dp, y = (${y}).dp)`;
         }
       }
       if (!kiln && (opts.mLeftExpr !== "0.0" || opts.mTopExpr !== "0.0" || opts.mRightExpr !== "0.0" || opts.mBottomExpr !== "0.0")) {
@@ -3828,7 +3856,9 @@ export function emitComposeUi(
 
       // === Emit Leaf Primitives ===
       if (isVirtualList) {
-        emitVirtualList(node, variants, bodyIndent, boxMod, `Modifier${scrollport}`, (s, w) => layoutOf(s, w).ctx);
+        emitVirtualList(node, variants, bodyIndent, boxMod, `Modifier${scrollport}`, (s, w) => layoutOf(s, w).ctx,
+          // The content width of the list, where nothing can flex it away from the declared one.
+          (s, w) => layoutOf(s, w).ctx.isRow ? null : layoutOf(s, w).dims.ownBasisWExpr);
       } else if (node.name === "Text") {
         const rawText = emitTextValueExpr(node.children, bodyIndent);
         const textVal = arg(s => textExpr(rawText, s));
@@ -4494,7 +4524,7 @@ export function emitComposeUi(
           // Scrolled content has no bounds, so a scroll container measures its room outside too.
           const paddingInside = hasAbsolute || isScroll;
           const outer = paddingInside ? boxMod : paddedMod;
-          line(at, `BoxWithConstraints(modifier = ${outer}.kilnSubcomposed(), propagateMinConstraints = true) {`, node.span);
+          const measured = openMeasured(at, `BoxWithConstraints(modifier = ${outer}.kilnSubcomposed(), propagateMinConstraints = true) {`, node.span);
           const pad = at + "    ";
           const edge = (side: "edgeHExpr" | "edgeVExpr") => {
             if (!paddingInside) return "";
@@ -4514,8 +4544,8 @@ export function emitComposeUi(
           const inlineWidth = (s: ResolvedElementStyle) => s.display === "inline-flex" && s.width === null;
           const widthKnown = slotOnly ? "constraints.hasFixedWidth" : variants.expr(s =>
             inlineWidth(s) ? "constraints.hasFixedWidth" : "constraints.hasBoundedWidth");
-          line(pad, `val ${bwcW} = if (${widthKnown}) ${room("maxWidth", "edgeHExpr")} else null`);
-          line(pad, `val ${bwcH} = if (constraints.hasFixedHeight) ${room("maxHeight", "edgeVExpr")} else null`);
+          measured.value(pad, bwcW, `if (${widthKnown}) ${room("maxWidth", "edgeHExpr")} else null`);
+          measured.value(pad, bwcH, `if (constraints.hasFixedHeight) ${room("maxHeight", "edgeVExpr")} else null`);
           const fill = chainPart(variants, (s, world) => {
               const { dims, ctx } = layoutOf(s, world);
               const grows = ctx.kind === "column" && s.grow > 0;
@@ -4525,7 +4555,7 @@ export function emitComposeUi(
           const inner = `Modifier${fillWidth}${fill}`;
           if (paddingInside) emitContainerBody(pad, `${inner}${padSuffix}`, bwcW, bwcH, { boxMod: inner, padSuffix });
           else emitContainerBody(pad, inner, bwcW, bwcH);
-          line(at, "}");
+          measured.close();
         } else {
           emitContainerBody(at, paddedMod, null, null);
         }
@@ -4731,6 +4761,7 @@ export function emitComposeUi(
       modifier: string,
       scrollport: string,
       ctxOf: (s: ResolvedElementStyle, world: World) => ParentLayoutContext,
+      widthOf: (s: ResolvedElementStyle, world: World) => string | null,
     ) {
       const dirAttr = node.attributes.direction;
       const isHoriz = dirAttr?.kind === "value" && dirAttr.expression.kind === "stringLiteral" && dirAttr.expression.value === "horizontal";
@@ -4795,6 +4826,11 @@ export function emitComposeUi(
         ...defaultRootContext(),
         ...listItemExtent(node, isHoriz, itemSizeArg),
       };
+      // KILN-76: across a vertical list an item has the width of its content box. Where that is known
+      // without measuring and nothing can flex it, the item does not ask for it again.
+      if (!isHoriz && variants.every((s, world) => widthOf(s, world) !== null)) {
+        itemCtx.basisWExpr = variants.expr((s, world) => widthOf(s, world)!);
+      }
       // Across the list, the room of an item is the content box of the list, when every variant
       // gives the same one: a root which fits it needs nothing.
       if (itemCtx.listItem) {
@@ -4948,13 +4984,15 @@ export function emitComposeUi(
       // A root which is one of several things stacks them as blocks.
       const several = inPage && (component.body.kind !== "tag" || component.body.category === "flow");
       let pad = "    ";
+      const screens: ReturnType<typeof openMeasured>[] = [];
       if (inPage) {
-        line(pad, ofHeight ? PAGE_OPEN.replace("fillMaxWidth", "fillMaxSize") : PAGE_OPEN);
+        const page = openMeasured(pad, ofHeight ? PAGE_OPEN.replace("fillMaxWidth", "fillMaxSize") : PAGE_OPEN);
+        screens.push(page);
         pad += "    ";
-        line(pad, "val __kiln_pageW = kilnPageWidth()");
+        page.value(pad, "__kiln_pageW", "kilnPageWidth()");
         pageContext.basisWExpr = "__kiln_pageW";
         if (ofHeight) {
-          line(pad, "val __kiln_pageH = if (constraints.hasBoundedHeight) maxHeight.value.toDouble() else null");
+          page.value(pad, "__kiln_pageH", "if (constraints.hasBoundedHeight) maxHeight.value.toDouble() else null");
           pageContext.basisHExpr = "__kiln_pageH";
         }
         if (several) {
@@ -4964,10 +5002,11 @@ export function emitComposeUi(
         }
       }
       if (onWindow) {
-        line(pad, "BoxWithConstraints(modifier = Modifier.fillMaxSize().kilnSubcomposed()) {");
+        const window = openMeasured(pad, "BoxWithConstraints(modifier = Modifier.fillMaxSize().kilnSubcomposed()) {");
+        screens.push(window);
         pad += "    ";
-        line(pad, "val __kiln_winW = maxWidth.value.toDouble()");
-        line(pad, "val __kiln_winH = maxHeight.value.toDouble()");
+        window.value(pad, "__kiln_winW", "maxWidth.value.toDouble()");
+        window.value(pad, "__kiln_winH", "maxHeight.value.toDouble()");
         Object.assign(pageContext, { kind: "box", basisWExpr: "__kiln_winW", basisHExpr: "__kiln_winH" });
       }
       emitNode(component.body, pad, pageContext, {
@@ -4978,7 +5017,9 @@ export function emitComposeUi(
       });
       while (pad.length > 4) {
         pad = pad.slice(4);
-        line(pad, "}");
+        const screen = screens.find(found => found.indent === pad);
+        if (screen) screen.close();
+        else line(pad, "}");
       }
       line("", "}");
       };

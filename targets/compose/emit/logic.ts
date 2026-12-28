@@ -141,6 +141,13 @@ export interface KotlinFragments {
   imports: string[];
   render(writer: {
     line(text: string, span?: Span): void;
+    /** How many lines are written; with `edit` and `remove`, for what only the code after a line decides. */
+    position(): number;
+    /** Whether a line from `from` on names `name`. */
+    mentions(name: string, from: number): boolean;
+    edit(at: number, change: (text: string) => string): void;
+    /** Only with authored spans in the text itself (`fragments`): later line numbers move. */
+    remove(at: number): void;
     expression(expr: LogicExpr): string;
     type(type: LogicType): string;
     /**
@@ -2690,6 +2697,10 @@ export function emitKotlinModule(
   const fragmentContext: EmitCtx = { renames: new Map(), inCoroutineScope: false };
   options.fragments?.render({
     line: pushLine,
+    position: () => lines.length,
+    mentions: (name, from) => { const word = new RegExp(`\\b${name}\\b`); return lines.slice(from).some(text => word.test(text)); },
+    edit: (at, change) => { lines[at] = change(lines[at]); },
+    remove: at => { lines.splice(at, 1); },
     expression: expr => outsideComposition(expr, emitExpr(expr, fragmentContext)),
     type: emitType,
     handler: (expr, params, direct = false) => outsideComposition(expr, handlerValue(expr, params, direct, fragmentContext)),

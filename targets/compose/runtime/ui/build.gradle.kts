@@ -272,6 +272,17 @@ val generateCompiledPlacedTestSources = tasks.register<GenerateContracts>("gener
         compiledPlacedOutput.get().asFile)
 }
 
+// KILN-76: percentages of known and unknown sizes; Chromium in conformance/percent.mjs.
+val compiledPercentOutput = layout.buildDirectory.dir("generated/compiled-percent-tests")
+val generateCompiledPercentTestSources = tasks.register<GenerateContracts>("generateCompiledPercentTestSources") {
+    inputs.file(layout.projectDirectory.file("../../../../conformance/scripts/generate-compiled-percent.mjs"))
+    inputs.file(layout.projectDirectory.file("../../../../conformance/scripts/percent-project.mjs"))
+    inputs.files(compilerSources)
+    destination.set(compiledPercentOutput)
+    commandLine("node", layout.projectDirectory.file("../../../../conformance/scripts/generate-compiled-percent.mjs").asFile,
+        compiledPercentOutput.get().asFile)
+}
+
 // KILN-34: screens as a person writes them from llms.txt; Chromium shows the same ones in conformance/kiln34.mjs.
 val compiledKiln34Output = layout.buildDirectory.dir("generated/compiled-kiln34-tests")
 val generateCompiledKiln34TestSources = tasks.register<GenerateContracts>("generateCompiledKiln34TestSources") {
@@ -445,5 +456,6 @@ androidComponents.onVariants { variant ->
         kt.addGeneratedSourceDirectory(generateCompiledRootsTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledWidthTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledPlacedTestSources, GenerateContracts::destination)
+        kt.addGeneratedSourceDirectory(generateCompiledPercentTestSources, GenerateContracts::destination)
     }
 }
