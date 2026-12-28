@@ -344,6 +344,595 @@ export function Order(props: { onLoaded: (value: string) => void }) {
   </div>;
 }
 `,
+  PhaseChain: `import { createEffect, createSignal, onCleanup } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+export function PhaseChain(props: { onLoaded: (value: string) => void }) {
+  const log = (value: string) => props.onLoaded(value);
+  const [source, setSource] = createSignal("a");
+  const [second, setSecond] = createSignal("-");
+  const [third, setThird] = createSignal("-");
+  let plain = "-";
+  createEffect(() => {
+    log("compute one");
+    onCleanup(() => log("onCleanup one"));
+    return source();
+  }, v => {
+    log("apply one " + v);
+    plain = v;
+    setSecond(v);
+    return () => log("off one " + v);
+  });
+  createEffect(() => {
+    log("compute two");
+    onCleanup(() => log("onCleanup two"));
+    return second();
+  }, v => {
+    log("apply two " + v);
+    setThird(v);
+    return () => log("off two " + v);
+  });
+  createEffect(() => {
+    log("compute three");
+    onCleanup(() => log("onCleanup three"));
+    return third() + "/" + plain;
+  }, v => {
+    log("apply three " + v);
+    return () => log("off three " + v);
+  });
+  createEffect(() => {
+    log("compute four");
+    onCleanup(() => log("onCleanup four"));
+    return source() + "/" + plain;
+  }, v => {
+    log("apply four " + v);
+    return () => log("off four " + v);
+  });
+  return <div class={s.form}>
+    <button id="go" class={s.entry} onClick={() => setSource("b")} />
+  </div>;
+}
+`,
+  PhaseCycle: `import { createEffect, createSignal, onCleanup } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+export function PhaseCycle(props: { onLoaded: (value: string) => void }) {
+  const log = (value: string) => props.onLoaded(value);
+  const [count, setCount] = createSignal(0);
+  createEffect(() => {
+    log("compute one");
+    onCleanup(() => log("onCleanup one"));
+    return count();
+  }, v => {
+    log("apply one " + String(v));
+    if (v > 0 && v < 3) setCount(v + 1);
+    return () => log("off one " + String(v));
+  });
+  createEffect(() => {
+    log("compute two");
+    onCleanup(() => log("onCleanup two"));
+    return count();
+  }, v => {
+    log("apply two " + String(v));
+    return () => log("off two " + String(v));
+  });
+  return <div class={s.form}>
+    <button id="go" class={s.entry} onClick={() => setCount(1)} />
+  </div>;
+}
+`,
+  PhaseFlushHandler: `import { createEffect, createSignal, onCleanup, flush } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+export function PhaseFlushHandler(props: { onLoaded: (value: string) => void }) {
+  const log = (value: string) => props.onLoaded(value);
+  const [source, setSource] = createSignal("a");
+  createEffect(() => {
+    log("compute one");
+    onCleanup(() => log("onCleanup one"));
+    return source();
+  }, v => {
+    log("apply one " + v);
+    return () => log("off one " + v);
+  });
+  createEffect(() => {
+    log("compute two");
+    onCleanup(() => log("onCleanup two"));
+    return source();
+  }, v => {
+    log("apply two " + v);
+    return () => log("off two " + v);
+  });
+  return <div class={s.form}>
+    <button id="go" class={s.entry} onClick={() => { setSource("b"); log("before flush"); flush(); log("after flush"); }} />
+  </div>;
+}
+`,
+  PhaseFlushApply: `import { createEffect, createSignal, onCleanup, flush } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+export function PhaseFlushApply(props: { onLoaded: (value: string) => void }) {
+  const log = (value: string) => props.onLoaded(value);
+  const [source, setSource] = createSignal("a");
+  const [other, setOther] = createSignal("-");
+  createEffect(() => {
+    log("compute one");
+    onCleanup(() => log("onCleanup one"));
+    return source();
+  }, v => {
+    log("apply one " + v);
+    setOther(v);
+    flush();
+    log("one flushed " + v);
+    return () => log("off one " + v);
+  });
+  createEffect(() => {
+    log("compute two");
+    onCleanup(() => log("onCleanup two"));
+    return source();
+  }, v => {
+    log("apply two " + v);
+    return () => log("off two " + v);
+  });
+  createEffect(() => {
+    log("compute three");
+    onCleanup(() => log("onCleanup three"));
+    return other();
+  }, v => {
+    log("apply three " + v);
+    return () => log("off three " + v);
+  });
+  return <div class={s.form}>
+    <button id="go" class={s.entry} onClick={() => setSource("b")} />
+  </div>;
+}
+`,
+  PhaseFlushCompute: `import { createEffect, createSignal, onCleanup, flush } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+export function PhaseFlushCompute(props: { onLoaded: (value: string) => void }) {
+  const log = (value: string) => props.onLoaded(value);
+  const [source, setSource] = createSignal("a");
+  createEffect(() => {
+    log("compute one");
+    onCleanup(() => log("onCleanup one"));
+    flush();
+    log("one flushed");
+    return source();
+  }, v => {
+    log("apply one " + v);
+    return () => log("off one " + v);
+  });
+  createEffect(() => {
+    log("compute two");
+    onCleanup(() => log("onCleanup two"));
+    return source();
+  }, v => {
+    log("apply two " + v);
+    return () => log("off two " + v);
+  });
+  return <div class={s.form}>
+    <button id="go" class={s.entry} onClick={() => setSource("b")} />
+  </div>;
+}
+`,
+  PhaseUntrack: `import { createEffect, createSignal, onCleanup, untrack } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+export function PhaseUntrack(props: { onLoaded: (value: string) => void }) {
+  const log = (value: string) => props.onLoaded(value);
+  const [source, setSource] = createSignal("a");
+  const [other, setOther] = createSignal("x");
+  createEffect(() => {
+    log("compute one");
+    onCleanup(() => log("onCleanup one"));
+    return source() + untrack(() => other());
+  }, v => {
+    log("apply one " + v);
+    return () => log("off one " + v);
+  });
+  createEffect(() => {
+    log("compute two");
+    onCleanup(() => log("onCleanup two"));
+    return other();
+  }, v => {
+    log("apply two " + v);
+    untrack(() => source());
+    return () => log("off two " + v);
+  });
+  return <div class={s.form}>
+    <button id="other" class={s.entry} onClick={() => setOther("y")} />
+    <button id="go" class={s.entry} onClick={() => setSource("b")} />
+  </div>;
+}
+`,
+  PhaseGone: `import { createEffect, createSignal, onCleanup, flush, Show } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+function PhaseGoneChild(props: { log: (value: string) => void; x: () => string }) {
+  const log = (value: string) => props.log(value);
+  createEffect(() => {
+    log("compute child");
+    onCleanup(() => log("onCleanup child"));
+    return props.x();
+  }, v => {
+    log("apply child " + v);
+    return () => log("off child " + v);
+  });
+  return <div class={s.entry} />;
+}
+export function PhaseGone(props: { onLoaded: (value: string) => void }) {
+  const log = (value: string) => props.onLoaded(value);
+  const [source, setSource] = createSignal("a");
+  const [shown, setShown] = createSignal(true);
+  createEffect(() => {
+    log("compute one");
+    onCleanup(() => log("onCleanup one"));
+    return source();
+  }, v => {
+    log("apply one " + v);
+    if (v === "b") setShown(false);
+    return () => log("off one " + v);
+  });
+  return <div class={s.form}>
+    <button id="go" class={s.entry} onClick={() => setSource("b")} />
+    <Show when={shown()}><PhaseGoneChild log={log} x={source} /></Show>
+  </div>;
+}
+`,
+  PhaseGoneSame: `import { createEffect, createSignal, onCleanup, createMemo, Show } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+function PhaseGoneSameChild(props: { log: (value: string) => void; x: () => string }) {
+  const log = (value: string) => props.log(value);
+  createEffect(() => {
+    log("compute child");
+    onCleanup(() => log("onCleanup child"));
+    return props.x();
+  }, v => {
+    log("apply child " + v);
+    return () => log("off child " + v);
+  });
+  return <div class={s.entry} />;
+}
+export function PhaseGoneSame(props: { onLoaded: (value: string) => void }) {
+  const log = (value: string) => props.onLoaded(value);
+  const [source, setSource] = createSignal("a");
+  const shown = createMemo(() => source() === "a");
+  createEffect(() => {
+    log("compute one");
+    onCleanup(() => log("onCleanup one"));
+    return source();
+  }, v => {
+    log("apply one " + v);
+    return () => log("off one " + v);
+  });
+  return <div class={s.form}>
+    <button id="go" class={s.entry} onClick={() => setSource("b")} />
+    <Show when={shown()}><PhaseGoneSameChild log={log} x={source} /></Show>
+  </div>;
+}
+`,
+  PhaseGoneFlush: `import { createEffect, createSignal, onCleanup, flush, Show } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+function PhaseGoneFlushChild(props: { log: (value: string) => void; x: () => string }) {
+  const log = (value: string) => props.log(value);
+  createEffect(() => {
+    log("compute child");
+    onCleanup(() => log("onCleanup child"));
+    return props.x();
+  }, v => {
+    log("apply child " + v);
+    return () => log("off child " + v);
+  });
+  return <div class={s.entry} />;
+}
+export function PhaseGoneFlush(props: { onLoaded: (value: string) => void }) {
+  const log = (value: string) => props.onLoaded(value);
+  const [source, setSource] = createSignal("a");
+  const [shown, setShown] = createSignal(true);
+  createEffect(() => {
+    log("compute one");
+    onCleanup(() => log("onCleanup one"));
+    return source();
+  }, v => {
+    log("apply one " + v);
+    if (v === "b") setShown(false);
+    flush();
+    return () => log("off one " + v);
+  });
+  return <div class={s.form}>
+    <button id="go" class={s.entry} onClick={() => setSource("b")} />
+    <Show when={shown()}><PhaseGoneFlushChild log={log} x={source} /></Show>
+  </div>;
+}
+`,
+  PhaseTree: `import { createEffect, createSignal, onCleanup, Show } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+function PhaseTreeChild(props: { log: (value: string) => void; x: () => string }) {
+  const log = (value: string) => props.log(value);
+  createEffect(() => {
+    log("compute child");
+    onCleanup(() => log("onCleanup child"));
+    return props.x();
+  }, v => {
+    log("apply child " + v);
+    return () => log("off child " + v);
+  });
+  return <div class={s.entry} />;
+}
+function PhaseTreeParent(props: { log: (value: string) => void; x: () => string }) {
+  const log = (value: string) => props.log(value);
+  createEffect(() => {
+    log("compute parent");
+    onCleanup(() => log("onCleanup parent"));
+    return props.x();
+  }, v => {
+    log("apply parent " + v);
+    return () => log("off parent " + v);
+  });
+  return <div class={s.form}><PhaseTreeChild log={log} x={props.x} /></div>;
+}
+export function PhaseTree(props: { onLoaded: (value: string) => void }) {
+  const log = (value: string) => props.onLoaded(value);
+  const [source, setSource] = createSignal("a");
+  const [shown, setShown] = createSignal(true);
+  createEffect(() => {
+    log("compute root");
+    onCleanup(() => log("onCleanup root"));
+    return source();
+  }, v => {
+    log("apply root " + v);
+    return () => log("off root " + v);
+  });
+  return <div class={s.form}>
+    <button id="go" class={s.entry} onClick={() => setSource("b")} />
+    <button id="hide" class={s.entry} onClick={() => setShown(false)} />
+    <Show when={shown()}><PhaseTreeParent log={log} x={source} /></Show>
+  </div>;
+}
+`,
+  PhaseItems: `import { createEffect, createSignal, For, onCleanup } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+function PhaseItem(props: { tag: string; log: (value: string) => void; x: () => string }) {
+  const log = (value: string) => props.log(props.tag + " " + value);
+  createEffect(() => {
+    onCleanup(() => log("onCleanup"));
+    log("compute");
+    return props.x();
+  }, v => {
+    log("apply " + v);
+    return () => log("off " + v);
+  });
+  return <div class={s.entry} />;
+}
+export function PhaseItems(props: { onLoaded: (value: string) => void }) {
+  const log = (value: string) => props.onLoaded(value);
+  const [source, setSource] = createSignal("a");
+  return <div class={s.form}>
+    <button id="go" class={s.entry} onClick={() => setSource("b")} />
+    <For each={[source() + "1"]} keyed={false}>{item => <PhaseItem tag="first" log={log} x={item} />}</For>
+    <For each={[source() + "2"]} keyed={false}>{item => <PhaseItem tag="second" log={log} x={item} />}</For>
+  </div>;
+}
+`,
+  PhaseTwoWrites: `import { createEffect, createMemo, createSignal, onCleanup } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+export function PhaseTwoWrites(props: { onLoaded: (value: string) => void }) {
+  const log = (value: string) => props.onLoaded(value);
+  const [first, setFirst] = createSignal("a");
+  const [second, setSecond] = createSignal("x");
+  const upper = createMemo(() => first() + "!");
+  createEffect(() => {
+    log("compute memo");
+    onCleanup(() => log("onCleanup memo"));
+    return upper();
+  }, v => {
+    log("apply memo " + v);
+    return () => log("off memo " + v);
+  });
+  createEffect(() => {
+    log("compute first");
+    onCleanup(() => log("onCleanup first"));
+    return first();
+  }, v => {
+    log("apply first " + v);
+    return () => log("off first " + v);
+  });
+  createEffect(() => {
+    log("compute second");
+    onCleanup(() => log("onCleanup second"));
+    return second();
+  }, v => {
+    log("apply second " + v);
+    return () => log("off second " + v);
+  });
+  return <div class={s.form}>
+    <button id="go" class={s.entry} onClick={() => { setSecond("y"); setFirst("b"); }} />
+  </div>;
+}
+`,
+  PhaseMemo: `import { createEffect, createSignal, onCleanup, createMemo } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+export function PhaseMemo(props: { onLoaded: (value: string) => void }) {
+  const log = (value: string) => props.onLoaded(value);
+  const [source, setSource] = createSignal("a");
+  const twice = createMemo(() => source() + source());
+  const kept = createMemo(() => source().length);
+  createEffect(() => {
+    log("compute memo");
+    onCleanup(() => log("onCleanup memo"));
+    return twice();
+  }, v => {
+    log("apply memo " + String(v));
+    return () => log("off memo " + String(v));
+  });
+  createEffect(() => {
+    log("compute direct");
+    onCleanup(() => log("onCleanup direct"));
+    return source();
+  }, v => {
+    log("apply direct " + String(v));
+    return () => log("off direct " + String(v));
+  });
+  createEffect(() => {
+    log("compute kept");
+    onCleanup(() => log("onCleanup kept"));
+    return kept();
+  }, v => {
+    log("apply kept " + String(v));
+    return () => log("off kept " + String(v));
+  });
+  createEffect(() => {
+    log("compute length");
+    onCleanup(() => log("onCleanup length"));
+    return source().length;
+  }, v => {
+    log("apply length " + String(v));
+    return () => log("off length " + String(v));
+  });
+  createEffect(() => {
+    log("compute both");
+    onCleanup(() => log("onCleanup both"));
+    return twice() + "/" + source();
+  }, v => {
+    log("apply both " + String(v));
+    return () => log("off both " + String(v));
+  });
+  return <div class={s.form}>
+    <button id="go" class={s.entry} onClick={() => setSource("b")} />
+    <button id="back" class={s.entry} onClick={() => setSource("a")} />
+  </div>;
+}
+`,
+  PhaseCaughtApply: `import { createEffect, createSignal, onCleanup, Errored } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+function PhaseCaughtApplyBody(props: { log: (value: string) => void; source: () => string }) {
+  const source = () => props.source();
+  const log = (value: string) => props.log(value);
+  createEffect(() => {
+    log("compute one");
+    onCleanup(() => log("onCleanup one"));
+    return source();
+  }, v => {
+    log("apply one " + v);
+    if (v === "b") throw new Error("boom");
+    return () => log("off one " + v);
+  });
+  createEffect(() => {
+    log("compute two");
+    onCleanup(() => log("onCleanup two"));
+    return source();
+  }, v => {
+    log("apply two " + v);
+    return () => log("off two " + v);
+  });
+  return <div class={s.entry} />;
+}
+export function PhaseCaughtApply(props: { onLoaded: (value: string) => void }) {
+  const log = (value: string) => props.onLoaded(value);
+  const [source, setSource] = createSignal("a");
+  return <div class={s.form}>
+    <button id="go" class={s.entry} onClick={() => setSource("b")} />
+    <button id="again" class={s.entry} onClick={() => setSource("c")} />
+    <Errored fallback={<input id="caught" class={s.entry} value="caught" />}><PhaseCaughtApplyBody log={log} source={source} /></Errored>
+  </div>;
+}
+`,
+  PhaseCaughtCompute: `import { createEffect, createSignal, onCleanup, Errored } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+function PhaseCaughtComputeBody(props: { log: (value: string) => void; source: () => string }) {
+  const source = () => props.source();
+  const log = (value: string) => props.log(value);
+  createEffect(() => {
+    log("compute one");
+    onCleanup(() => log("onCleanup one"));
+    if (source() === "b") throw new Error("boom");
+    return source();
+  }, v => {
+    log("apply one " + v);
+    return () => log("off one " + v);
+  });
+  createEffect(() => {
+    log("compute two");
+    onCleanup(() => log("onCleanup two"));
+    return source();
+  }, v => {
+    log("apply two " + v);
+    return () => log("off two " + v);
+  });
+  return <div class={s.entry} />;
+}
+export function PhaseCaughtCompute(props: { onLoaded: (value: string) => void }) {
+  const log = (value: string) => props.onLoaded(value);
+  const [source, setSource] = createSignal("a");
+  return <div class={s.form}>
+    <button id="go" class={s.entry} onClick={() => setSource("b")} />
+    <button id="again" class={s.entry} onClick={() => setSource("c")} />
+    <Errored fallback={<input id="caught" class={s.entry} value="caught" />}><PhaseCaughtComputeBody log={log} source={source} /></Errored>
+  </div>;
+}
+`,
+  PhaseUncaughtApply: `import { createEffect, createSignal, onCleanup } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+function PhaseUncaughtApplyBody(props: { log: (value: string) => void; source: () => string }) {
+  const source = () => props.source();
+  const log = (value: string) => props.log(value);
+  createEffect(() => {
+    log("compute one");
+    onCleanup(() => log("onCleanup one"));
+    return source();
+  }, v => {
+    log("apply one " + v);
+    if (v === "b") throw new Error("boom");
+    return () => log("off one " + v);
+  });
+  createEffect(() => {
+    log("compute two");
+    onCleanup(() => log("onCleanup two"));
+    return source();
+  }, v => {
+    log("apply two " + v);
+    return () => log("off two " + v);
+  });
+  return <div class={s.entry} />;
+}
+export function PhaseUncaughtApply(props: { onLoaded: (value: string) => void }) {
+  const log = (value: string) => props.onLoaded(value);
+  const [source, setSource] = createSignal("a");
+  return <div class={s.form}>
+    <button id="go" class={s.entry} onClick={() => setSource("b")} />
+    <button id="again" class={s.entry} onClick={() => setSource("c")} />
+    <PhaseUncaughtApplyBody log={log} source={source} />
+  </div>;
+}
+`,
+  PhaseUncaughtCompute: `import { createEffect, createSignal, onCleanup } from "@plasma-media/kiln";
+import s from "./Behaviour.module.css";
+function PhaseUncaughtComputeBody(props: { log: (value: string) => void; source: () => string }) {
+  const source = () => props.source();
+  const log = (value: string) => props.log(value);
+  createEffect(() => {
+    log("compute one");
+    onCleanup(() => log("onCleanup one"));
+    if (source() === "b") throw new Error("boom");
+    return source();
+  }, v => {
+    log("apply one " + v);
+    return () => log("off one " + v);
+  });
+  createEffect(() => {
+    log("compute two");
+    onCleanup(() => log("onCleanup two"));
+    return source();
+  }, v => {
+    log("apply two " + v);
+    return () => log("off two " + v);
+  });
+  return <div class={s.entry} />;
+}
+export function PhaseUncaughtCompute(props: { onLoaded: (value: string) => void }) {
+  const log = (value: string) => props.onLoaded(value);
+  const [source, setSource] = createSignal("a");
+  return <div class={s.form}>
+    <button id="go" class={s.entry} onClick={() => setSource("b")} />
+    <button id="again" class={s.entry} onClick={() => setSource("c")} />
+    <PhaseUncaughtComputeBody log={log} source={source} />
+  </div>;
+}
+`,
 };
 
 /** The props of every screen as Compose passes them from the state of the test. */
@@ -366,6 +955,23 @@ export const composeArguments = {
   Clip: "rows = state.six",
   Fields: "label = state.label, rows = mutableListOf(\"row\"), onLoaded = { state.seen.add(it) }",
   Order: "onLoaded = { state.seen.add(it) }",
+  PhaseChain: "onLoaded = { state.seen.add(it) }",
+  PhaseCycle: "onLoaded = { state.seen.add(it) }",
+  PhaseFlushHandler: "onLoaded = { state.seen.add(it) }",
+  PhaseFlushApply: "onLoaded = { state.seen.add(it) }",
+  PhaseFlushCompute: "onLoaded = { state.seen.add(it) }",
+  PhaseUntrack: "onLoaded = { state.seen.add(it) }",
+  PhaseGone: "onLoaded = { state.seen.add(it) }",
+  PhaseGoneSame: "onLoaded = { state.seen.add(it) }",
+  PhaseGoneFlush: "onLoaded = { state.seen.add(it) }",
+  PhaseTree: "onLoaded = { state.seen.add(it) }",
+  PhaseItems: "onLoaded = { state.seen.add(it) }",
+  PhaseTwoWrites: "onLoaded = { state.seen.add(it) }",
+  PhaseMemo: "onLoaded = { state.seen.add(it) }",
+  PhaseCaughtApply: "onLoaded = { state.seen.add(it) }",
+  PhaseCaughtCompute: "onLoaded = { state.seen.add(it) }",
+  PhaseUncaughtApply: "onLoaded = { state.seen.add(it) }",
+  PhaseUncaughtCompute: "onLoaded = { state.seen.add(it) }",
   Watch: "label = state.label, shown = state.shown, rows = mutableListOf(\"r\"), onLoaded = { state.seen.add(it) }",
 };
 

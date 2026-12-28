@@ -175,19 +175,29 @@ try {
     }
   };
 
-  // KILN-68: the open difference of the order of effects; Compose has its own expectation of the same steps.
+  // KILN-68/69: the order of effects. The same steps run on the compiled Kotlin.
   cases.effectOrder = async () => {
-    const contract = JSON.parse(readFileSync(new URL("../spec/effects/order-scenarios.json", import.meta.url), "utf8"));
-    assert.equal(contract.version, 1);
-    await show(contract.screen, {});
-    let start = 0;
-    for (const [i, step] of contract.steps.entries()) {
-      if (step.click) await page.locator("#" + step.click).evaluate(element => element.click());
-      await frames();
-      const trace = await seen();
-      assert.deepEqual(trace.slice(start), step.web.seen, `order step ${i + 1}`);
-      start = trace.length;
-      for (const [name, value] of Object.entries(step.web.text)) assert.equal(await page.locator("#" + name).inputValue(), value, `order step ${i + 1}: ${name}`);
+    const read = name => JSON.parse(readFileSync(new URL("../spec/effects/" + name, import.meta.url), "utf8"));
+    const shared = read("order-scenarios.json"), differences = read("order-differences.json");
+    assert.equal(shared.version, 2);
+    assert.equal(differences.version, 1);
+    for (const { screen, steps, web } of [...shared.scenarios, ...differences.scenarios]) {
+      // An error nothing takes may stop the reactive system of the page for good.
+      await page.reload();
+      await page.waitForLoadState("networkidle");
+      await page.waitForFunction(() => window.show);
+      await show(screen, {});
+      let start = 0;
+      for (const [i, step] of (steps ?? web).entries()) {
+        const label = `${screen} step ${i + 1}`;
+        if (step.click) await page.locator("#" + step.click).evaluate(element => element.click());
+        await frames();
+        const trace = await seen();
+        assert.deepEqual(trace.slice(start), step.seen, label);
+        start = trace.length;
+        for (const [name, value] of Object.entries(step.text ?? {})) assert.equal(await page.locator("#" + name).inputValue(), value, `${label}: ${name}`);
+      }
+      errors.splice(0);
     }
   };
 

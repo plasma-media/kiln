@@ -1,5 +1,9 @@
 package app.kiln.runtime
 
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -481,25 +485,90 @@ class CompiledBehaviourTest {
         }
     }
 
-    /** KILN-68: the open difference of the order of effects; Chromium has its own expectation. */
-    @Test fun effectOrderDiffersFromTheWebAsRecorded() {
-        val contract = JSONObject(File(System.getProperty("kiln.layout.fixtures"), "../spec/effects/order-scenarios.json").readText())
-        assertEquals(1, contract.getInt("version"))
-        show(contract.getString("screen"))
-        val steps = contract.getJSONArray("steps")
+    /** KILN-69: a component which an `apply` removes between the phases is not applied, and is cleaned once. */
+    @Test fun effectRemovedBetweenItsPhasesIsNotApplied() {
+        val seen = mutableListOf<String>()
+        val (read, write) = kilnModule_createSignal(0)
+        lateinit var removed: ComposeView
+        var gone = false
+
+        @Composable fun effect(name: String, apply: (Int) -> Unit) = kilnUi_createEffect({
+            kilnUi_onCleanup { seen.add("onCleanup $name") }
+            seen.add("compute $name")
+            read()
+        }) { value ->
+            seen.add("apply $name $value")
+            apply(value)
+            val off: () -> Unit = { seen.add("off $name $value") }
+            off
+        }
+
+        compose.setContent {
+            Column {
+                effect("one") { if (it == 1) { gone = true; removed.disposeComposition() } }
+                AndroidView({ context -> ComposeView(context).also { removed = it; it.setContent { if (!gone) effect("two") {} } } })
+            }
+        }
+        compose.waitForIdle()
+        compose.runOnUiThread { seen.clear(); write(1) }
+        compose.waitForIdle()
+        assertEquals(
+            listOf("compute one", "compute two", "onCleanup one", "onCleanup two", "off one 0", "apply one 1", "onCleanup two", "off two 0"),
+            seen,
+        )
+    }
+
+    /** KILN-69: a cycle of writes which never ends stops with an error, as in Solid, and does not hang. */
+    @Test fun effectCycleOfWritesIsStopped() {
+        val (read, write) = kilnModule_createSignal(0)
+        compose.setContent {
+            kilnUi_createEffect({ read() }) { value -> if (value > 0) write(value + 1) }
+        }
+        compose.waitForIdle()
+        compose.runOnUiThread {
+            write(1)
+            val error = runCatching { kilnUi_flush() }.exceptionOrNull()
+            assertEquals("Potential infinite loop detected.", error?.message)
+        }
+    }
+
+    /** KILN-68/69: the order of effects. Chromium runs the same steps. */
+    @Test fun effectOrderFollowsTheSharedContract() = effectScenarios("order-scenarios.json", 2, "steps")
+
+    /** Where the targets still differ: this is what Compose does. */
+    @Test fun effectOrderKeepsTheRecordedDifferences() = effectScenarios("order-differences.json", 1, "compose")
+
+    private fun effectScenarios(file: String, version: Int, expectation: String) {
+        val contract = JSONObject(File(System.getProperty("kiln.layout.fixtures"), "../spec/effects/$file").readText())
+        assertEquals(version, contract.getInt("version"))
+        val scenarios = contract.getJSONArray("scenarios")
+        for (i in 0 until scenarios.length()) {
+            val scenario = scenarios.getJSONObject(i)
+            val name = scenario.getString("screen")
+            // The screen before leaves first: what it tells then is not of this one.
+            if (i > 0) { change { screen = "" }; pass(300) }
+            change { state.seen.clear(); state.run++ }
+            if (i == 0) show(name) else change { screen = name }
+            pass(300)
+            checkSteps(name, scenario.getJSONArray(expectation))
+        }
+    }
+
+    private fun checkSteps(name: String, steps: org.json.JSONArray) {
         var start = 0
         for (i in 0 until steps.length()) {
             val step = steps.getJSONObject(i)
-            val label = "order step ${i + 1}"
-            if (step.has("click")) compose.onNodeWithTag(step.getString("click"), useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
-            pass(300)
-            val expected = step.getJSONObject("compose")
-            val lines = expected.getJSONArray("seen")
+            val label = "$name step ${i + 1}"
+            if (step.has("click")) {
+                compose.onNodeWithTag(step.getString("click"), useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
+                pass(300)
+            }
+            val lines = step.getJSONArray("seen")
             assertEquals(label, List(lines.length(), lines::getString), state.seen.drop(start))
             start = state.seen.size
-            val text = expected.getJSONObject("text")
-            for (name in text.keys()) {
-                assertEquals("$label: $name", text.getString(name), node(name).config[SemanticsProperties.EditableText].text)
+            val text = step.optJSONObject("text") ?: continue
+            for (field in text.keys()) {
+                assertEquals("$label: $field", text.getString(field), node(field).config[SemanticsProperties.EditableText].text)
             }
         }
     }

@@ -1,0 +1,25 @@
+{ "version": 1,
+  "about": "KILN-69: where the targets still differ, one expectation per target (docs/dev/compose-differences.md).",
+  "scenarios": [
+    { "screen": "PhaseGoneSame",
+      "web": [
+        {"seen": ["compute one", "compute child", "apply one a", "apply child a"]},
+        {"click": "go", "seen": ["compute one", "onCleanup one", "onCleanup child", "off child a", "off one a", "apply one b"]} ],
+      "compose": [
+        {"seen": ["compute one", "compute child", "apply one a", "apply child a"]},
+        {"click": "go", "seen": ["compute one", "compute child", "onCleanup one", "onCleanup child", "off one a", "apply one b", "off child a", "apply child b", "onCleanup child", "off child b"]} ] },
+    { "screen": "PhaseCaughtApply",
+      "web": [
+        {"seen": ["compute one", "compute two", "apply one a", "apply two a"]},
+        {"click": "go", "seen": ["compute one", "compute two", "onCleanup one", "onCleanup two", "off one a", "apply one b", "off two a", "apply two b"]} ],
+      "compose": [
+        {"seen": ["compute one", "compute two", "apply one a", "apply two a"]},
+        {"click": "go", "seen": ["compute one", "compute two", "onCleanup one", "onCleanup two", "off one a", "apply one b", "off two a", "apply two b", "onCleanup two", "off two b", "onCleanup one"]} ] },
+    { "screen": "PhaseCaughtCompute",
+      "web": [
+        {"seen": ["compute one", "compute two", "apply one a", "apply two a"]},
+        {"click": "go", "seen": ["compute one", "compute two", "onCleanup one", "onCleanup two", "off two a", "apply two b"]} ],
+      "compose": [
+        {"seen": ["compute one", "compute two", "apply one a", "apply two a"]},
+        {"click": "go", "seen": ["compute one", "compute two", "onCleanup one", "onCleanup two", "off two a", "apply two b", "onCleanup two", "off two b", "onCleanup one", "off one a"]} ] }
+  ] }
