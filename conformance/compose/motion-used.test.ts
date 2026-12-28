@@ -6,10 +6,10 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { build } from "../../../cli/src/index.ts";
-import { writeWidthProject } from "../../../conformance/scripts/width-project.mjs";
+import { build } from "@plasma-media/kiln/cli";
+import { writeWidthProject } from "../scripts/width-project.mjs";
 
-const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 /** Every Kiln project of the repository; the negative ones do not build and give nothing to look at. */
 const FIXTURES = ["fixtures", "bench", "bench/ui-proto", "conformance"].flatMap(root =>
   readdirSync(join(repo, root), { withFileTypes: true }).filter(entry => entry.isDirectory() && entry.name !== "node_modules")

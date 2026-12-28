@@ -87,6 +87,7 @@ ${rows.join("\n")}
 }
 `);
   writeDrift(source);
+  writeLists(source);
   writeFileSync(join(directory, "tsconfig.json"), JSON.stringify({
     compilerOptions: {
       target: "ES2022", lib: ["ES2023", "DOM"], module: "ESNext", moduleResolution: "bundler", jsx: "preserve", jsxImportSource: "@plasma-media/kiln", strict: true, noEmit: true,
@@ -96,7 +97,7 @@ ${rows.join("\n")}
   }));
   writeFileSync(join(directory, "theme.json"), JSON.stringify({ version: 1, tokens: { "--w": "90px" } }));
   writeFileSync(join(directory, "kiln.config.json"), JSON.stringify({ tokens: "theme.json", sourceRoot: "src", tsconfig: "tsconfig.json" }));
-  return ["Widths", "Drift"];
+  return ["Widths", "Drift", "Lists"];
 }
 
 /** An absolute component root whose width is a percentage and whose place a \`@keyframes\` moves. */
@@ -113,6 +114,37 @@ function Mover() {
 
 export function Drift() {
   return <div class={s.screen}><Mover /></div>;
+}
+`);
+}
+
+/** Part 2: an empty literal beside a list, in a signal, a memo, \`each\` and a handler. */
+function writeLists(source) {
+  writeFileSync(join(source, "lists.module.css"), ".lists { display: flex; flex-direction: column; }\n");
+  writeFileSync(join(source, "Lists.tsx"), `import { createMemo, createSignal, For } from "@plasma-media/kiln";
+import s from "./lists.module.css";
+
+interface Card { id: string }
+interface Row { id: string; cards: Card[] }
+
+export function Lists() {
+  const [rows] = createSignal<Row[]>([{ id: "a", cards: [{ id: "b" }] }]);
+  const [want, setWant] = createSignal("a");
+  const [picked, setPicked] = createSignal<Card[]>([]);
+  const found = createMemo(() => rows().find((row: Row) => row.id === want())?.cards ?? []);
+  const either = createMemo(() => want() === "a" ? found() : []);
+  return <div class={s.lists}>
+    <For each={rows().find((row: Row) => row.id === want())?.cards ?? []} keyed={(item: Card) => item.id}>
+      {item => <span id={"each_" + item().id}>{item().id}</span>}
+    </For>
+    <span id="memo">{String(found().length) + String(either().length) + String(picked().length)}</span>
+    <button id="next" onClick={() => {
+      const next = rows().find((row: Row) => row.id === "z")?.cards ?? [];
+      next.push({ id: "n" });
+      setPicked(want() === "a" ? next : []);
+      setWant("z");
+    }} />
+  </div>;
 }
 `);
 }

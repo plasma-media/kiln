@@ -11,6 +11,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performSemanticsAction
 import org.json.JSONObject
@@ -128,6 +129,17 @@ class CompiledWidthTransitionTest {
         advance(2000)
         val end = read().getValue("mover")
         assertTrue("$end", abs(end[0] - 200f) <= 4f && end[1] == 100f)
+    }
+
+    /** Part 2: `?? []` in a memo, in `each`, in a signal and in a handler of a screen. */
+    @Test fun anEmptyListBesideAListIsOfItsType() {
+        compose.setContent { compiledWidthScreens.getValue("Lists")() }
+        compose.onNodeWithText("110").assertExists()
+        compose.onNodeWithTag("each_b").assertExists()
+        compose.onNodeWithTag("next").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.onNodeWithText("001").assertExists()
+        compose.onNodeWithTag("each_b").assertDoesNotExist()
     }
 
     /** A percentage transition composes no more than a length transition of the same component. */
