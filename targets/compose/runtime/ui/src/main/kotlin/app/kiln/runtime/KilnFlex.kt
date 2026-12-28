@@ -76,6 +76,11 @@ data class KilnFlexItem(
     val dynamicEdgeW: Double = 0.0,
     val dynamicEdgeH: Double = 0.0,
     val dynamicContentBox: Boolean = false,
+    /**
+     * [basis] is that of `flex-basis: 0%`: it holds where the main size of the container is definite,
+     * and the item has its content size where it is not.
+     */
+    val basisIfDefinite: Boolean = false,
 )
 
 fun Modifier.kilnFlexItem(item: KilnFlexItem): Modifier = then(KilnFlexItemModifier(item))
@@ -97,7 +102,14 @@ private const val EPSILON = 0.001f
 private val DefaultItem = KilnFlexItem()
 
 /** An item with its lengths in px, `main` and `cross` following the direction of the container. */
-private class Item(val node: IntrinsicMeasurable, row: Boolean, rtl: Boolean, containerAlign: LayoutAlignment, density: Density) {
+private class Item(
+    val node: IntrinsicMeasurable,
+    row: Boolean,
+    rtl: Boolean,
+    containerAlign: LayoutAlignment,
+    density: Density,
+    definiteMain: Boolean,
+) {
     val data = node.parentData as? KilnFlexItem ?: DefaultItem
     private val d = density.density
     private fun px(dp: Double): Float = (dp * d).toFloat().roundToInt().toFloat()
@@ -117,7 +129,8 @@ private class Item(val node: IntrinsicMeasurable, row: Boolean, rtl: Boolean, co
     private val effH = resolveDynamic(data.dynamicHeight, data.dynamicHeightPercent, data.dynamicBasisH, data.dynamicEdgeH, data.height)
     val size = optional(if (row) effW else effH)
     val crossSize = optional(if (row) effH else effW)
-    val effectiveBasis = data.basis ?: if (row) (if (data.dynamicWidth != null) effW else null) else (if (data.dynamicHeight != null) effH else null)
+    private val declaredBasis = data.basis?.takeIf { definiteMain || !data.basisIfDefinite }
+    val effectiveBasis = declaredBasis ?: if (row) (if (data.dynamicWidth != null) effW else null) else (if (data.dynamicHeight != null) effH else null)
     val explicitMin = optional(if (row) data.minWidth else data.minHeight)
     val max = optional(if (row) data.maxWidth else data.maxHeight) ?: Float.POSITIVE_INFINITY
     val crossMin = optional(if (row) data.minHeight else data.minWidth) ?: 0f
@@ -141,18 +154,28 @@ private class Item(val node: IntrinsicMeasurable, row: Boolean, rtl: Boolean, co
     var intrinsicMain: Float? = null
     var min = explicitMin ?: 0f
     var automaticMinDone = explicitMin != null || data.clips
+
+    init {
+        // An item which cannot flex was given `width(0)` here, which left it no content to be held at.
+        if (!automaticMinDone && data.basisIfDefinite && declaredBasis != null && data.grow == 0.0 && data.shrink == 0.0) {
+            min = minOf(px(declaredBasis), size ?: Float.POSITIVE_INFINITY, max)
+            automaticMinDone = true
+        }
+    }
     var main = 0f
     var frozen = false
     var cross = 0f
     var baseline = 0f
     var placeable: Placeable? = null
 
+    val basisPx get() = declaredBasis?.let { (it * d).toFloat() }
+
     fun clampMain(value: Float) = max(min, min(value, max))
     fun clampCross(value: Float) = max(crossMin, min(value, crossMax))
     val outer get() = clampMain(base) + margins
 
     fun contribution(content: Float): Float {
-        val basis = data.basis?.let { (it * d).toFloat() } ?: return content
+        val basis = declaredBasis?.let { (it * d).toFloat() } ?: return content
         return when {
             data.shrink == 0.0 && content < basis -> basis
             data.grow == 0.0 && content > basis -> basis
@@ -175,8 +198,12 @@ private data class KilnFlexPolicy(val style: KilnFlexStyle) : MeasurePolicy {
     private fun Density.gap(main: Boolean): Float =
         ((if (main == row) style.columnGap else style.rowGap) * density).toFloat().roundToInt().toFloat()
 
-    private fun Density.items(measurables: List<IntrinsicMeasurable>, rtl: Boolean): List<Item> =
-        measurables.map { Item(it, row, rtl, style.alignItems, this) }
+    /**
+     * [definiteMain] matters to `flex-basis: 0%` alone. An intrinsic size is asked without it: the
+     * compiler hides a container with such an item from the questions of its parents.
+     */
+    private fun Density.items(measurables: List<IntrinsicMeasurable>, rtl: Boolean, definiteMain: Boolean = false): List<Item> =
+        measurables.map { Item(it, row, rtl, style.alignItems, this, definiteMain) }
 
     private fun IntrinsicMeasurable.mainIntrinsic(cross: Float, minimum: Boolean): Float = when {
         row -> if (minimum) minIntrinsicWidth(cross.toLimit()) else maxIntrinsicWidth(cross.toLimit())
@@ -303,7 +330,10 @@ private data class KilnFlexPolicy(val style: KilnFlexStyle) : MeasurePolicy {
         val crossFixed = lowCross == highCross
         val gap = gap(main = true)
         val crossGap = gap(main = false)
-        val items = items(measurables, layoutDirection == ComposeDirection.Rtl)
+        // A width is definite when bounded, unless the container is as wide as its content; a height
+        // only when it is given.
+        val definiteMain = if (row && !style.shrinkWrap) highMain != Float.POSITIVE_INFINITY else lowMain == highMain
+        val items = items(measurables, layoutDirection == ComposeDirection.Rtl, definiteMain)
         if (items.isEmpty()) return layout(constraints.minWidth, constraints.minHeight) {}
 
         val flexible = highMain != Float.POSITIVE_INFINITY &&
@@ -579,11 +609,11 @@ private data class KilnFlexPolicy(val style: KilnFlexStyle) : MeasurePolicy {
         val limit = main.toLimit()
         val lines = if (limit == Float.POSITIVE_INFINITY && !style.wrap) {
             // Without a main size the items keep their own: nothing to ask for it.
-            items.forEach { item -> item.main = item.data.basis?.let { item.clampMain((it * density).toFloat()) } ?: limit }
+            items.forEach { item -> item.main = item.basisPx?.let(item::clampMain) ?: limit }
             listOf(Line(items))
         } else {
             for (item in items) {
-                item.base = item.data.basis?.let { (it * density).toFloat() }
+                item.base = item.basisPx
                     ?: item.node.mainIntrinsic(item.crossHint(Float.POSITIVE_INFINITY), minimum = false)
                         .let { if (it >= KILN_UNKNOWN_SIZE) 0f else it }
             }

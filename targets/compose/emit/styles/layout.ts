@@ -66,6 +66,11 @@ export interface ParentLayoutContext {
   baselineSource?: boolean;
   /** The children statically fit the main size, so none of them shrinks. */
   mainFits?: boolean;
+  /**
+   * KILN-77: the variable in which the parent, a `KilnFlex`, measures its own main size; unset where
+   * that size is declared, or where the constraints of the `KilnFlex` may not be the measured ones.
+   */
+  selfMeasured?: string;
   /** The root of a list item: the direction of its list. */
   listItem?: "h" | "v";
   /** A child of a `Scroll`: the direction of the scrolling. */
