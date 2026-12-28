@@ -610,12 +610,25 @@ export function lowerUi(
     return node.kind === "value" ? { ...node, expression: take(node.expression) } : node;
   }
 
-  /** Имена своих хуков в этом файле, включая псевдонимы импорта. */
+  /** Имена своих хуков в этом файле, включая псевдонимы импорта и реэкспорта. */
   const hookNames = new Set([...project?.byName.keys() ?? []]);
-  for (const stmt of source.statements) {
-    const bindings = ast.isImportDeclaration(stmt) ? stmt.importClause?.namedBindings : undefined;
-    if (bindings && ast.isNamedImports(bindings)) for (const item of bindings.elements) {
-      if (item.propertyName && project?.byName.has((item.propertyName as ast.Identifier).text)) hookNames.add(item.name.text);
+  if (project) {
+    for (const stmt of source.statements) {
+      const bindings = ast.isImportDeclaration(stmt) ? stmt.importClause?.namedBindings : undefined;
+      if (bindings && ast.isNamedImports(bindings)) for (const item of bindings.elements) {
+        const raw = checker.getSymbolAtLocation(item.name);
+        const target = raw && (raw.flags & SymbolFlags.Alias ? checker.getAliasedSymbol(raw) : raw);
+        const decl = target?.declarations[0]?.resolve();
+        const isHook = decl && (
+          project.hooks.has(decl) ||
+          (ast.isVariableDeclaration(decl) && (() => {
+            let init = decl.initializer;
+            while (init && ast.isParenthesizedExpression(init)) init = init.expression;
+            return Boolean(init && project.hooks.has(init));
+          })())
+        );
+        if (isHook) hookNames.add(item.name.text);
+      }
     }
   }
   const once = (statements: LogicStmt[]) => runSetupOnce(statements, hookNames, refused => {
