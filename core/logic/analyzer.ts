@@ -179,6 +179,30 @@ function unwrapNullable(t: LogicType): LogicType {
 }
 
 /**
+ * KLOG0029: `__kiln` начинаются имена, которые Kiln пишет в вывод обеих целей: импорты рантайма,
+ * сигнал отмены, таймеры. Имя автора с таким началом перекрыло бы их.
+ */
+export function reservedNames(source: ast.SourceFile, file: string): LogicDiagnostic[] {
+  const found: LogicDiagnostic[] = [];
+  const walk = (node: ast.Node): void => {
+    // Имя объявления: переменная, параметр, функция, часть деструктуризации, импорт, экспорт.
+    const name = ast.isVariableDeclaration(node) || ast.isParameterDeclaration(node) || ast.isFunctionDeclaration(node) ||
+      ast.isFunctionExpression(node) || ast.isBindingElement(node) || ast.isImportSpecifier(node) || ast.isImportClause(node) ||
+      ast.isNamespaceImport(node) || ast.isExportSpecifier(node) || ast.isClassDeclaration(node) ? node.name : undefined;
+    if (name && ast.isIdentifier(name) && name.text.startsWith("__kiln")) {
+      const start = name.getStart(source);
+      const { line, character } = source.getLineAndCharacterOfPosition(start);
+      found.push({ code: "KLOG0029", level: "error", file, line: line + 1, column: character + 1,
+        message: `${name.text}: __kiln names belong to Kiln.`,
+        span: { file, start, end: name.getEnd() } });
+    }
+    node.forEachChild(walk);
+  };
+  walk(source);
+  return found;
+}
+
+/**
  * KILN-19a/R3: `let v: T | undefined;` в `.tsx` на другой цели — `null`, а веб печатает исходник, где это
  * `undefined`. В модуле с таким `let` пишем `= null`, сравнения с `undefined` становятся
  * нестрогими (`== null`), прочие значения `undefined` — `null`, как в `.ts`.
@@ -189,12 +213,12 @@ export function sourceRewrites(source: ast.SourceFile): { start: number; end: nu
   const findClock = (node: ast.Node): void => {
     if (ast.isCallExpression(node) && node.arguments.length === 0 && ast.isPropertyAccessExpression(node.expression) &&
         ast.isIdentifier(node.expression.expression) && node.expression.expression.text === "Date" && node.expression.name.text === "now") {
-      clock.push({ start: node.getStart(source), end: node.getEnd(), text: "__kilnDateNow()" });
+      clock.push({ start: node.getStart(source), end: node.getEnd(), text: "__kiln_now()" });
     }
     node.forEachChild(findClock);
   };
   findClock(source);
-  if (clock.length) clock.unshift({ start: 0, end: 0, text: 'import { now as __kilnDateNow } from "@plasma-media/kiln-runtime-web";\n' });
+  if (clock.length) clock.unshift({ start: 0, end: 0, text: 'import { now as __kiln_now } from "@plasma-media/kiln-runtime-web";\n' });
   return [...clock, ...undefinedEdits(source)];
 }
 

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { API, DiagnosticCategory } from "tsrs/sync";
 import { compareText } from "../ir/index.ts";
-import { analyzeLogicProject, type LogicAnalysisResult, type LogicSourceInput } from "./analyzer.ts";
+import { analyzeLogicProject, reservedNames, type LogicAnalysisResult, type LogicSourceInput } from "./analyzer.ts";
 import { KILN_LOGIC_DTS } from "./kiln-logic-dts.ts";
 
 export interface AnalyzeSourcesOptions {
@@ -83,6 +83,7 @@ export function analyzeLogicSources(
         const analysis = analyzeLogicProject(program, checker, inputs, absPath =>
           relative(srcDir, absPath).split(sep).join("/"),
         );
+        analysis.diagnostics.push(...inputs.flatMap(input => reservedNames(input.source, input.file)));
         return { ...analysis, tsDiagnostics };
       } finally {
         snapshot.dispose();

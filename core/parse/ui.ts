@@ -794,11 +794,11 @@ export function lowerUi(
     if (ast.isBlock(body)) {
       const start = body.getStart(source);
       edits.push({ start: start + 1, end: start + 1,
-        text: `\n  const __kiln_timers = createKilnTimers();\n  onCleanup(() => __kiln_timers.clearAll());\n  ` });
+        text: `\n  const __kiln_timers = __kiln_createKilnTimers();\n  __kiln_onCleanup(() => __kiln_timers.clearAll());\n  ` });
     } else {
       const start = body.getStart(source);
       const end = body.getEnd();
-      edits.push({ start, end: start, text: `{ const __kiln_timers = createKilnTimers(); onCleanup(() => __kiln_timers.clearAll()); return ` });
+      edits.push({ start, end: start, text: `{ const __kiln_timers = __kiln_createKilnTimers(); __kiln_onCleanup(() => __kiln_timers.clearAll()); return ` });
       edits.push({ start: end, end, text: `; }` });
     }
   }

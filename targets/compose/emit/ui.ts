@@ -4,7 +4,7 @@ import { isKilnConstant } from "./constant.ts";
 import { outputName } from "@plasma-media/kiln-core/ir";
 import { usedFontFaces, type CssIr, type CssModule, type Keyframes, type MediaCondition } from "@plasma-media/kiln-core/style";
 import { alwaysReadProps, memoChecks, type MemoChecks, type Probe } from "./memo-checks.ts";
-import { emitKotlinModule, kotlinFileNameForModule, kotlinPackageForModule, ktIdent, ktUserIdent, type KotlinFragments } from "./logic.ts";
+import { emitKotlinModule, kotlinFileNameForModule, kotlinPackageForModule, ktIdent, ktUserIdent, ktValueName, type KotlinFragments } from "./logic.ts";
 import type { LogicExpr, LogicModule, LogicStmt, LogicType } from "@plasma-media/kiln-core/logic";
 import { safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
 import { findAncestors, showExitDurationMs, svgPaintRef, type AncestorCondition, type UiComponent, type UiInlineSize, type UiInlineStyle, type UiModule,
@@ -1614,7 +1614,7 @@ export function emitComposeUi(
     for (const name of entry.names) {
       if (!name.typeOnly && valueNames.has(name.imported)) {
         importedUserNames.add(name.local);
-        imports.push(`${pkg}.${ktIdent(name.imported)} as ${uName(name.local)}`);
+        imports.push(`${pkg}.${ktValueName(name.imported)} as ${uName(name.local)}`);
       }
     }
   }
@@ -5007,7 +5007,7 @@ export function emitComposeUi(
       if (component.requires) {
         const contexts = component.requires.map(item => {
           const inUi = item.file.endsWith(".tsx") && !logicFiles.has(item.file);
-          return `${item.file.endsWith(".tsx") ? uiPackage(item.file) : kotlinPackageForModule(item.file)}.${inUi ? uName(item.name) : ktIdent(item.name)}`;
+          return `${item.file.endsWith(".tsx") ? uiPackage(item.file) : kotlinPackageForModule(item.file)}.${inUi ? uName(item.name) : ktValueName(item.name)}`;
         });
         line("    ", `if (!kilnUiHasContexts(${contexts.join(", ")})) return`, component.span);
       }

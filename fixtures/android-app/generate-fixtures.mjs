@@ -9,7 +9,7 @@ import { writeRouteProject } from "../kiln45/project.mjs";
 import { documents } from "../../tools/docs.mjs";
 import { examples, writeExample } from "../../tools/docs-examples.mjs";
 
-export const FIXTURES = ["item5", "item19a-r2", "item19a-r3", "item19b"];
+export const FIXTURES = ["item5", "item19a-r2", "item19a-r3", "item19b", "item81"];
 
 const root = resolve(import.meta.dirname, "../..");
 const out = resolve(process.argv[2]);
