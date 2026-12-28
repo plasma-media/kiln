@@ -68,7 +68,15 @@
 
 ## Прогоны
 
-CHECKS
+`checks.sh` на коде коммита `1c3dea8` (`PLAYWRIGHT_BROWSERS_PATH` задаёт сам скрипт): 18 из 21 — exit 0, три шага упали по тайм-ауту Chromium при нагрузке (load ≈ 12, машину делили с другими задачами). Повторены отдельно, файлы не менялись.
+
+| Шаг | В общем прогоне | Отдельно |
+| --- | --- | --- |
+| `h-variants` | exit 1, 245 с: `frame.setContent: Timeout 30000ms` | `pnpm --dir conformance variants --check`: exit 0, 144 с |
+| `h-ui` | exit 1, 383 с | `pnpm --dir conformance ui`: exit 0, 643 с |
+| `h-scenario` | exit 1, 356 с: `page.goto: Timeout 120000ms` | `pnpm --dir conformance scenario`: exit 0, 5 с |
+
+Остальное в общем прогоне: install 2 с, typecheck 11, nodetest 419, rt-logic 61, h-golden 627, h-focus 327, h-contracts 64, rt-compose 1334, webapp 182, gplugin 2853, androidapp 55, kilnhome 62, plasma 74, testdiff 31, why-ts, why-lcss, spec, privacy 9. `testdiff` переписывает два снимка в `docs/evidence/kiln-08b`; они возвращены и не закоммичены.
 
 ## Не проверено
 
