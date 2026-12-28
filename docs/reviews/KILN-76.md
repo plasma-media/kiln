@@ -60,7 +60,7 @@
 
 ## Снимок и наборы тестов
 
-Снимок против `base76.json`: 471 запись, 0 отличий. В проектах снимка, включая `bench` и `kiln-plasma`, обёрток было 0 и осталось 0.
+Снимок против `base76.json` до слияния `main`: 471 запись, 0 отличий. После слияния: 478 записей, 18 отличий, все в DOM (KILN-75), в коде Compose отличий нет. В проектах снимка, включая `bench` и `kiln-plasma`, обёрток было 0 и осталось 0.
 
 | Набор сгенерированного кода | Было | Стало |
 | --- | --- | --- |
@@ -73,7 +73,7 @@
 | variants | 5 | 3 |
 | remote | 2 | 2 |
 | behaviour, kiln52, placed, platform, scroll, svg-gradient | 0 | 0 |
-| percent (новый) | 107 | 31 |
+| percent (новый) | 133 | 47 |
 
 Отличия кода — только замена обёртки на `Box`, удаление строк измерения и ширина списка у элементов.
 
@@ -113,15 +113,15 @@
 
 ## Прогоны
 
-`K=<worktree> bash .orchestration/checks.sh` на финальном коде: 21/21 exit 0, повторных запусков не понадобилось. Скрипт берёт браузеры Playwright из своего каталога (`PLAYWRIGHT_BROWSERS_PATH`).
+`K=<worktree> bash .orchestration/checks.sh` на коде со слитым `main` (`70188fc`, KILN-75): 21/21 exit 0, повторных запусков не понадобилось. Скрипт берёт браузеры Playwright из своего каталога (`PLAYWRIGHT_BROWSERS_PATH`).
 
 | Шаг | Время | Шаг | Время |
 | --- | --- | --- | --- |
-| nodetest | 211 с | gplugin | 306 с |
-| rt-compose | 178 с | h-ui (с `percent.mjs --check`) | 515 с |
-| h-variants | 91 с | androidapp, kilnhome, plasma | 49, 52, 47 с |
+| nodetest | 209 с | h-ui (с `percent.mjs --check`) | 514 с |
+| rt-compose | 219 с | h-variants | 87 с |
+| plasma | 86 с | androidapp, kilnhome | 50, 62 с |
 
-Остальные шаги (install, typecheck, h-golden, rt-logic, h-focus, h-contracts, h-scenario, webapp, testdiff, why-ts, why-lcss, spec, privacy) — тоже exit 0.
+Остальные шаги (install, typecheck, h-golden, rt-logic, h-focus, h-contracts, h-scenario, gplugin, webapp, testdiff, why-ts, why-lcss, spec, privacy) — тоже exit 0. `gplugin` прошёл за 6 с из кэша Gradle.
 
 ## Не проверено
 
