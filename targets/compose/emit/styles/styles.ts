@@ -271,16 +271,23 @@ export function parseColor(raw: string | undefined): ParsedColor | null {
   return null;
 }
 
+const CENTER_LENGTH: ParsedLength = { dp: 0, percent: 50 };
+
 function parsePosition(raw: string | undefined, defX: ParsedLength, defY: ParsedLength): { x: ParsedLength; y: ParsedLength } {
   if (!raw) return { x: defX, y: defY };
   const parts = splitWhitespaceTopLevel(raw);
+  if (parts.length === 0) return { x: defX, y: defY };
   const axis = (tok: string | undefined, isX: boolean): ParsedLength => {
     if (tok === "left" || tok === "top") return { dp: 0, percent: 0 };
-    if (tok === "center") return { dp: 0, percent: 50 };
+    if (tok === "center") return CENTER_LENGTH;
     if (tok === "right" || tok === "bottom") return { dp: 0, percent: 100 };
     return parseLength(tok) ?? (isX ? defX : defY);
   };
-  return { x: axis(parts[0], true), y: axis(parts[1] ?? parts[0], false) };
+  if (parts.length === 1) {
+    if (parts[0] === "top" || parts[0] === "bottom") return { x: CENTER_LENGTH, y: axis(parts[0], false) };
+    return { x: axis(parts[0], true), y: CENTER_LENGTH };
+  }
+  return { x: axis(parts[0], true), y: axis(parts[1], false) };
 }
 
 function parseLinearGradient(raw: string): ParsedLinearGradient | null {
@@ -421,15 +428,22 @@ export function parseTransform(raw: string | undefined): ParsedTransformOp[] {
     } else if (name === "translatey") {
       out.push({ kind: "translate", x: { dp: 0, percent: null }, y: parseLength(args[0]) ?? { dp: 0, percent: null } });
     } else if (name === "scale") {
-      const sx = Number.parseFloat(args[0] ?? "1") || 1;
-      const sy = args[1] !== undefined ? (Number.parseFloat(args[1]) || 1) : sx;
+      const parseScale = (arg: string | undefined) => {
+        const n = Number.parseFloat(arg ?? "");
+        return Number.isFinite(n) ? (n === 0 ? 0 : n) : 1;
+      };
+      const sx = parseScale(args[0]);
+      const sy = args[1] !== undefined ? parseScale(args[1]) : sx;
       out.push({ kind: "scale", sx, sy });
     } else if (name === "scalex") {
-      out.push({ kind: "scale", sx: Number.parseFloat(args[0] ?? "1") || 1, sy: 1 });
+      const n = Number.parseFloat(args[0] ?? "");
+      out.push({ kind: "scale", sx: Number.isFinite(n) ? (n === 0 ? 0 : n) : 1, sy: 1 });
     } else if (name === "scaley") {
-      out.push({ kind: "scale", sx: 1, sy: Number.parseFloat(args[0] ?? "1") || 1 });
+      const n = Number.parseFloat(args[0] ?? "");
+      out.push({ kind: "scale", sx: 1, sy: Number.isFinite(n) ? (n === 0 ? 0 : n) : 1 });
     } else if (name === "rotate") {
-      out.push({ kind: "rotate", deg: Number.parseFloat((args[0] ?? "0").replace(/deg$/, "")) || 0 });
+      const n = Number.parseFloat((args[0] ?? "").replace(/deg$/, ""));
+      out.push({ kind: "rotate", deg: Number.isFinite(n) ? (n === 0 ? 0 : n) : 0 });
     }
   }
   return out;

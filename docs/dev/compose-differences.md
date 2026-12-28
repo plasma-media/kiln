@@ -2,7 +2,7 @@
 
 > **Цель:** журнал спорных мест, где Compose не повторяет CSS: что решили, почему и когда пересмотреть.
 > **Статус:** действует
-> **Обновлено:** 2026-12-28 (KILN-24, KILN-25, KILN-27, KILN-34, KILN-47, KILN-48, KILN-52, KILN-53, KILN-58, KILN-64, KILN-67, KILN-68, KILN-73, KILN-76, KILN-77) · **Решения:** 2026-12-22
+> **Обновлено:** 2026-12-29 (KILN-24, KILN-25, KILN-27, KILN-34, KILN-47, KILN-48, KILN-52, KILN-53, KILN-58, KILN-64, KILN-67, KILN-68, KILN-73, KILN-76, KILN-77, KILN-80) · **Решения:** 2026-12-22
 > **Связанные:** [решения](../decisions.md), [раскладка](layout.md), [каталог и диагностика](../../spec/README.md)
 
 Правило: новый спорный случай сначала попадает сюда с замером, потом решается. Решённые записи не удаляются, меняется их состояние. Номера `#…` — кейсы раскладки из `conformance`. Замеры ниже проверены воркером KILN-10 на Compose 1.13.1 (Robolectric) против Chromium 145 и подтверждены на реально сгенерированном компилятором Kotlin (`CompiledLayoutParityTest`: 53/57 валидных кейсов раскладки ≤ 4 dp, из них 52 ≤ 1 dp; `phone-360` 0.00 dp, `phone-411` 0.50 dp; 6/6 реальных экранных кейсов ≤ 1 dp; 4/4 символьных кейса ≤ 0.09 dp; 5/5 диагностических кейсов отклоняются компилятором с `KCSS0002`/`KCSS0014`/`KCSS0016`/`KCSS0017`). На физическом ТВ проверит оркестратор при приёмке.
@@ -429,5 +429,5 @@ Compose не умеет перехватить исключение композ
 | Случай | Веб | Kiln в Compose | Замер |
 | --- | --- | --- | --- |
 | `width: calc(10px / 0)`, `calc(10px / (1 - 1))` | Chromium принимает: бесконечность (33554428 px) | Обе цели: `KCSS0002` | Chromium, ширина блока |
-| `transform: scale(0)`, `scaleX(0)`, `scaleY(0)` | Элемент не виден | Масштаб 1 (`parseTransform`: `|| 1`) | По коду генератора, на экране не мерялось; не исправлялось |
-| `background-position: top` или `bottom` одним словом | По горизонтали `center` | По горизонтали левый край | По коду генератора (`parsePosition`), на экране не мерялось; не исправлялось |
+| ~~`transform: scale(0)`, `scaleX(0)`, `scaleY(0)`~~ **Закрыто KILN-80** | Элемент не виден | Так же (было: масштаб 1 из-за `\|\| 1` в `parseTransform`) | `conformance/position-scale.mjs`, `CompiledPositionScaleTest` |
+| ~~`background-position: top` или `bottom` одним словом~~ **Закрыто KILN-80** | По горизонтали `center` | Так же (было: повтор единственного значения по второй оси в `parsePosition` для `background-position`, `radial-gradient(… at …)` и `transform-origin`) | `conformance/position-scale.mjs`, `CompiledPositionScaleTest` |
