@@ -1657,6 +1657,8 @@ export function emitComposeUi(
   const render: KotlinFragments["render"] = writer => {
     let tempId = 0;
     const next = (prefix = "__kiln_v") => `${prefix}${++tempId}`;
+    /** KILN-77: the measuring variables of which some item takes `0%`. */
+    const zeroBases = new Set<string>();
 
     // Hoisted file-level constants collected across all components, emitted BEFORE functions
     const hoistedExprToName = new Map<string, string>();
@@ -1706,8 +1708,14 @@ export function emitComposeUi(
           const after = values.at(-1)!.at + 1;
           const read = values.some(value => writer.mentions(value.name, after));
           if (!read) {
+            // KILN-77: a container with a `0%` basis goes on hiding its size from its parents, which
+            // then give it the same constraints as when it was subcomposed.
+            const hidden = values.some(value => zeroBases.has(value.name));
             for (const value of [...values].reverse()) writer.remove(value.at);
-            writer.edit(at, text => text.replace("BoxWithConstraints(", "KilnScope { Box(").replace(".kilnSubcomposed()", ""));
+            writer.edit(at, text => {
+              const box = text.replace("BoxWithConstraints(", "KilnScope { Box(");
+              return hidden ? box : box.replace(".kilnSubcomposed()", "");
+            });
           }
           line(indent, read ? "}" : "} }");
         },
@@ -1786,6 +1794,8 @@ export function emitComposeUi(
         /** For a `KilnFlex` parent: the item scrolls or clips; unclamped sizes and signed margins. */
         clips: boolean;
         rawBasisExpr: string | null;
+        /** `ParentLayoutContext.selfMeasured`, where the basis is `0%` of it. */
+        zeroBasis?: string;
         rawWExpr: string | null;
         rawHExpr: string | null;
         signedMargins: (string | null)[];
@@ -1961,12 +1971,16 @@ export function emitComposeUi(
       let basis = s.basis !== null ? opts.rawBasisExpr
         : parentIsRow ? opts.rawWExpr ?? opts.resolvedWExpr : opts.rawHExpr ?? opts.resolvedHExpr;
       const percent = s.basis?.percent != null || (parentIsRow ? s.width : s.height)?.percent != null;
-      if (basis !== null && wraps && percent && opts.densityExpr) {
+      if (basis !== null && wraps && percent && opts.densityExpr && !(opts.zeroBasis && basis === "0.0")) {
         basis = basis.includes(".kiln")
           ? `(${basis})?.let { kilnFloorPxDp(it, ${opts.densityExpr}).value.toDouble() }`
           : `kilnFloorPxDp(${basis}, ${opts.densityExpr}).value.toDouble()`;
       }
       optional("basis", basis);
+      if (opts.zeroBasis) {
+        args.push("basisIfDefinite = true");
+        zeroBases.add(opts.zeroBasis);
+      }
       if (s.alignSelf !== "auto") args.push(`alignSelf = ${ktAlignEnum(s.alignSelf)}`);
       optional("width", opts.resolvedWExpr);
       optional("height", opts.resolvedHExpr);
@@ -2153,7 +2167,12 @@ export function emitComposeUi(
         margin.num !== null && margin.num < 0 ? `(${ktDouble(margin.num)})` : clamped;
 
       // flex-basis
-      const basisRes = resolveD(s.basis, parentCtx.isRow ? pW : pH, parentCtx.isRow ? stW : stH);
+      // KILN-77: of `0%` of a size which the parent would measure, only whether it is definite is used,
+      // and the `KilnFlex` knows that itself.
+      const zeroBasis = parentCtx.kind === "flex" && parentCtx.selfMeasured !== undefined && s.position !== "absolute" &&
+        s.basis !== null && !s.basis.dyn && s.basis.dp === 0 && s.basis.percent === 0;
+      const basisRes = zeroBasis ? { expr: "0.0", num: 0 }
+        : resolveD(s.basis, parentCtx.isRow ? pW : pH, parentCtx.isRow ? stW : stH);
       let resolvedBasisExpr: string | null = null;
       let rawBasisExpr: string | null = null;
       if (basisRes.expr !== null) {
@@ -2219,6 +2238,7 @@ export function emitComposeUi(
         resolvedWExpr: wObj.expr, resolvedWNum: wObj.num,
         resolvedHExpr: hObj.expr, resolvedHNum: hObj.num,
         resolvedBasisExpr,
+        zeroBasis: zeroBasis ? parentCtx.selfMeasured : undefined,
         rawBasisExpr, rawWExpr, rawHExpr,
         signedMargins: [mTop, mRight, mBottom, mLeft].map((m, i) => s.margin[i] === null ? null
           : m.num !== null ? ktDouble(m.num) : m.expr ? `((${m.expr}) ?: 0.0)` : "0.0"),
@@ -2718,6 +2738,7 @@ export function emitComposeUi(
             densityExpr,
             clips: s.overflowHidden,
             rawBasisExpr: dims.rawBasisExpr,
+            zeroBasis: dims.zeroBasis,
             rawWExpr: dims.rawWExpr,
             rawHExpr: dims.rawHExpr,
             signedMargins: dims.signedMargins,
@@ -3547,6 +3568,7 @@ export function emitComposeUi(
               densityExpr,
               clips: s.overflowHidden || node.name === "Scroll" || node.name === "VirtualList",
               rawBasisExpr: dims.rawBasisExpr,
+              zeroBasis: dims.zeroBasis,
               rawWExpr: dims.rawWExpr,
               rawHExpr: dims.rawHExpr,
               signedMargins: dims.signedMargins,
@@ -4317,6 +4339,11 @@ export function emitComposeUi(
               alignItems: s.alignItems,
               justifyContent: s.justifyContent,
               basisWExpr: childBasisWExpr,
+              // A scroll measures its content without a bound, and `matchParentSize` under a negative
+              // `z-index` gives a fixed size: there the basis stays the measured one.
+              selfMeasured: childKind !== "flex" || isScroll || absNodes.some(child => below(child)) ? undefined
+                : (s.direction === "row" ? dims.ownBasisWExpr === null ? bwcW : null
+                  : dims.ownBasisHExpr === null ? bwcH : null) ?? undefined,
               // Without a declared basis it is what the element measured, if it did.
               exactW: dims.ownBasisWExpr === null ? bwcW !== null
                 : finalWidth(s, ctx, Boolean(inlineSizes(node)?.width)),
@@ -4613,6 +4640,8 @@ export function emitComposeUi(
       if (scope.overlaps.h) return "";
       if (scope.mainHandledByParent && parentIsRow) return "";
       const fromBasis = parentIsRow && s.basis !== null && role !== "root";
+      // The `KilnFlex` gives a `0%` basis, or the content size, to the item itself.
+      if (fromBasis && dims.zeroBasis) return "";
       const wForMain = fromBasis ? dims.resolvedBasisExpr : dims.resolvedWExpr;
       if (wForMain !== null && (role !== "caller" || fromBasis || s.width?.percent != null)) {
         const useFloor = densityExpr && parentIsRow && ((s.basis?.percent != null) || (s.width?.percent != null));
@@ -4686,6 +4715,7 @@ export function emitComposeUi(
       if (scope.overlaps.v) return "";
       if (scope.mainHandledByParent && !parentIsRow) return "";
       const fromBasis = !parentIsRow && s.basis !== null && role !== "root";
+      if (fromBasis && dims.zeroBasis) return "";
       const hForMain = fromBasis ? dims.resolvedBasisExpr : dims.resolvedHExpr;
       if (hForMain !== null && (role !== "caller" || fromBasis || s.height?.percent != null)) {
         const useFloor = densityExpr && !parentIsRow && ((s.basis?.percent != null) || (s.height?.percent != null));

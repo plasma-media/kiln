@@ -123,7 +123,7 @@ const listWidths: [string, boolean, string, string?][] = [
   ["a length which may not fit", false, "width: 300px"],
   ["a margin beside its width", false, "width: 100%; margin-left: 20px"],
   ["a transition", false, "width: 100%; transition: width 100ms linear"],
-  ["in a row with flex", false, "flex: 1", "display: flex; width: 100%"],
+  ["in a row with flex", false, "flex: 1", "flex-direction: row; width: 100%"],
   ["in a box which grows in a row", false, "width: 100%", "row:flex: 1; width: 100px"],
   ["in a box which shrinks in a row", false, "width: 100%", "row:width: 100%"],
   ["in a box with a maximum", false, "width: 100%", "max-width: 200px"],
@@ -144,3 +144,64 @@ for (const [name, handed, list, around = ""] of listWidths) {
     assert.equal(wrappers(kotlin), handed ? 1 : 2);
   });
 }
+
+// KILN-77: of `flex-basis: 0%` only whether the size is definite is used, which `KilnFlex` knows.
+const zero = (item: string, container = "", parent = "") => compile(
+  `export function Probe() {\n  return <div class={s.parent}><div class={s.box}>` +
+    `<div class={s.item}><div class={s.mark} /></div><div class={s.mark} /></div></div>;\n}\n`,
+  `.parent { display: flex; flex-direction: column; ${parent} }\n.box { display: flex; ${container} }\n` +
+    `.item { display: flex; flex-direction: column; ${item}; }\n.mark { width: 10px; height: 10px; }\n`);
+
+for (const item of ["flex: 1", "flex: 2", "flex: 1 0 0%", "flex: 0 0 0%", "flex-basis: 0%; width: 40px"]) {
+  for (const container of ["", "flex-direction: column", "display: inline-flex", "padding: 4px; column-gap: 8px"]) {
+    test(`${item} beside a sibling measures nothing (${container || "a row"})`, () => {
+      const kotlin = zero(item, container);
+      // An item which cannot flex leaves a column a stock `Column`, which has no one to ask but the box.
+      const stock = container === "flex-direction: column" && /0 0 0%|flex-basis/.test(item);
+      assert.equal(wrappers(kotlin), stock ? 1 : 0);
+      // Where the container is a `KilnFlex`, it decides, and its parents are told what they were.
+      if (kotlin.includes("basisIfDefinite")) {
+        assert.match(kotlin, /basisIfDefinite = true/);
+        assert.match(kotlin, /KilnScope \{ Box\(.*kilnSubcomposed\(\)/);
+        assert.doesNotMatch(kotlin, /\.(width|height)\(\(\(0\.0\)/);
+      }
+    });
+  }
+}
+
+test("a row with a zero basis beside a sibling is left to the KilnFlex", () => {
+  assert.match(zero("flex: 1"), /basisIfDefinite = true/);
+  assert.match(zero("flex: 1", "flex-direction: column"), /basisIfDefinite = true/);
+});
+
+test("another percentage of an unknown width goes on being measured", () => {
+  for (const item of ["flex: 1 0 50%", "flex: 1 0 calc(0% + 10px)"]) assert.equal(wrappers(zero(item)), 1, item);
+});
+
+test("a zero basis of a size declared at build time is the number", () => {
+  const kotlin = zero("flex: 1", "width: 100px");
+  assert.equal(wrappers(kotlin), 0);
+  assert.doesNotMatch(kotlin, /basisIfDefinite/);
+});
+
+// The `KilnFlex` of a scroll has no bound along it, which the box around it has.
+test("a zero basis in a scroll is measured as before", () => {
+  const kotlin = compile(
+    `export function Probe() {\n  return <div class={s.parent}><div class={s.box}>` +
+      `<div class={s.item} /><div class={s.mark} /></div></div>;\n}\n`,
+    ".parent { display: flex; flex-direction: column; }\n.box { display: flex; flex-direction: column; height: 50%; overflow-y: auto; }\n" +
+      ".item { flex: 1; }\n.mark { width: 10px; height: 10px; }\n");
+  assert.equal(wrappers(kotlin), 1);
+  assert.doesNotMatch(kotlin, /basisIfDefinite/);
+});
+
+test("a zero basis under a child below the flow is measured as before", () => {
+  const kotlin = compile(
+    `export function Probe() {\n  return <div class={s.parent}><div class={s.box}>` +
+      `<div class={s.item} /><div class={s.mark} /><div class={s.under} /></div></div>;\n}\n`,
+    ".parent { display: flex; flex-direction: column; }\n.box { display: flex; position: relative; }\n" +
+      ".item { flex: 1; }\n.mark { width: 10px; height: 10px; }\n" +
+      ".under { position: absolute; z-index: -1; left: 0; top: 0; width: 5px; height: 5px; }\n");
+  assert.equal(wrappers(kotlin), 1);
+  assert.doesNotMatch(kotlin, /basisIfDefinite/);
+});
