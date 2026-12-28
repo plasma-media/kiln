@@ -37,6 +37,11 @@ export interface ParentLayoutContext {
   justifyContent: string;
   /** Kotlin Double? expression for parent's content-box width in dp (or null if indefinite/unknown). */
   basisWExpr: string | null;
+  /**
+   * `basisWExpr` is the width the box ends up with: measured, or declared along a chain from a
+   * measurement in which nothing can make another width of it (KILN-76).
+   */
+  exactW?: boolean;
   /** Kotlin Double? expression for parent's content-box height in dp (or null if indefinite/unknown). */
   basisHExpr: string | null;
   /** Compile-time constant content-box width in dp, if statically known. */

@@ -41,5 +41,7 @@ conformance/.placed-generated/
 fixtures/web-app/.roots-generated/
 fixtures/web-app/.width-generated/
 fixtures/web-app/.placed-generated/
+conformance/.percent-generated/
+fixtures/web-app/.percent-generated/
 conformance/.svg-gradient-generated/
 fixtures/web-app/.svg-gradient-generated/
