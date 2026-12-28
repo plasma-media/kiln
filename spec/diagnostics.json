@@ -1131,6 +1131,18 @@
         "en": "load() runs before limit is initialized: JavaScript throws ReferenceError here. Hint: move this line below the declaration of limit."
       }
     },
+    "KLOG0029": {
+      "level": "error",
+      "message": {
+        "ru": "Имя {name} занято: имена на __kiln принадлежат Kiln. Переименуйте.",
+        "en": "{name}: __kiln names belong to Kiln."
+      },
+      "example": {
+        "args": { "name": "__kiln_signal" },
+        "ru": "Имя __kiln_signal занято: имена на __kiln принадлежат Kiln. Переименуйте.",
+        "en": "__kiln_signal: __kiln names belong to Kiln."
+      }
+    },
     "KTGT0001": {
       "level": "error",
       "message": {

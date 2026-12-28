@@ -113,8 +113,8 @@ test("KILN-36: untrack, flush and logFrame are imported and renamed in the outpu
   const source = 'import { flush as f, logFrame, untrack } from "@plasma-media/kiln";\n' +
     'export function note(n: number): string { f(); logFrame("a", "b"); return String(untrack(() => n)); }\n';
   const web = compile(context, { "m.ts": source, "A.tsx": SCREEN }, "dom").output(/logic[\\/]m\.mjs$/);
-  assert.match(web, /import \{ flush as __kilnFlush, untrack as __kilnUntrack \} from "solid-js";/);
-  assert.match(web, /import \{ logFrame as __kilnLogFrame \} from "@plasma-media\/kiln-runtime-web";/);
+  assert.match(web, /import \{ flush as __kiln_flush, untrack as __kiln_untrack \} from "solid-js";/);
+  assert.match(web, /import \{ logFrame as __kiln_logFrame \} from "@plasma-media\/kiln-runtime-web";/);
   const kotlin = compile(context, { "m.ts": source, "A.tsx": SCREEN }, "compose").output(/MLogic\.kt$/);
   for (const call of ["kilnFlush()", 'kilnLogFrame("a", "b")', "kilnUntrack({"]) assert.ok(kotlin.includes(call), kotlin);
   assert.doesNotMatch(kotlin, /app\.kiln\.runtime|androidx/, "logic must not depend on the interface");

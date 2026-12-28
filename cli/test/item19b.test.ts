@@ -25,7 +25,7 @@ test("KILN-19b: console, Date.now и structuredClone в .tsx — на обеих
   assert.deepEqual(build({ config, target: "dom", out: join(root, "dom") }).diagnostics, []);
   const web = readFileSync(join(root, "dom/dom/ui/screens/Main.tsx"), "utf8");
   // `Date.now()` читает часы Kiln, которые подменяет тест.
-  assert.match(web, /import \{ now as __kilnDateNow \} from "@plasma-media\/kiln-runtime-web";/);
-  assert.equal(web.match(/__kilnDateNow\(\)/g)?.length, 2);
+  assert.match(web, /import \{ now as __kiln_now \} from "@plasma-media\/kiln-runtime-web";/);
+  assert.equal(web.match(/__kiln_now\(\)/g)?.length, 2);
   assert.doesNotMatch(web, /Date\.now/);
 });

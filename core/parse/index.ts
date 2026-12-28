@@ -11,6 +11,7 @@ import type { Component, JsxNode, Module, ProjectIr, Span } from "../ir/index.ts
 import { ancestorKey, cascade, compileCss, cssDiagnostic, defaultTheme, fontContentHeight, motion, readTheme } from "../style/index.ts";
 import type { CssDiagnostic, CssInput, CssIr, CssModule, MediaCondition } from "../style/index.ts";
 import { analyzeLogicProject, type LogicDiagnostic, type LogicModule, type LogicProjectIr, type LogicSourceInput } from "../logic/index.ts";
+import { reservedNames } from "../logic/analyzer.ts";
 import { contains, filesBelow, readConfig, relativePath } from "./config.ts";
 import { canonicalPaths, isPackageFile, resolvePathAlias } from "./project-files.ts";
 import { apiTypeUrls, isKilnTypeFile } from "./type-files.ts";
@@ -998,6 +999,9 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
         if (symbol && symbol.flags & SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
         return !symbol || Boolean(symbol.flags & SymbolFlags.Value);
       };
+      for (const file of compiledFiles.filter(file => visited.has(file) && !isKilnTypeFile(file, typeFiles))) {
+        diagnostics.push(...reservedNames(applicationFiles.get(file)!, fileName(file)));
+      }
       // Только то, что попадает в вывод: `.ts`, до которого не доходит ни один импорт, не выводится.
       for (const file of compiledFiles.filter(file => visited.has(file))) {
         const source = applicationFiles.get(file)!;
