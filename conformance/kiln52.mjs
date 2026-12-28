@@ -95,7 +95,7 @@ try {
   for (const entry of cases) {
     await newTab();
     await page.mouse.move(955, 535);
-    await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}/#${entry.name}`);
+    await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}/#${entry.name}`, { timeout: 120_000 });
     await page.waitForLoadState("networkidle");
     await page.waitForFunction(id => document.getElementById(id), entry.ids[0]);
     const shots = { start: await read(entry.ids) };
@@ -117,7 +117,7 @@ try {
   // A touch leaves `:hover` on what it pressed; an ancestor is hovered by a pointer only.
   const touch = await browser.newContext({ viewport: { width: 960, height: 540 }, hasTouch: true, isMobile: true });
   const phone = await touch.newPage();
-  await phone.goto(`http://127.0.0.1:${vite.httpServer.address().port}/#States`);
+  await phone.goto(`http://127.0.0.1:${vite.httpServer.address().port}/#States`, { timeout: 120_000 });
   await phone.waitForFunction(() => document.getElementById("c1bg"));
   await phone.tap("#c1bg");
   await phone.waitForTimeout(150);

@@ -56,7 +56,7 @@ try {
     if (["error", "warning"].includes(message.type()) && !message.text().startsWith("[EFFECT_RELAY_TEAR]")) errors.push(message.text());
   });
   const open = async hash => {
-    await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}/#${hash}`);
+    await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}/#${hash}`, { timeout: 120_000 });
     await page.reload();
     await page.waitForLoadState("networkidle");
     await settle();

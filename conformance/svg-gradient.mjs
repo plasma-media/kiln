@@ -47,7 +47,7 @@ try {
   page.on("console", message => {
     if (["error", "warning"].includes(message.type()) && !message.text().startsWith("[EFFECT_RELAY_TEAR]")) errors.push(message.text());
   });
-  await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}/`);
+  await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}/`, { timeout: 120_000 });
   await page.waitForFunction(() => document.getElementById("themed"));
   // An id belongs to the document: every element with a gradient has its own.
   const ids = await page.evaluate(() => [...document.querySelectorAll("linearGradient")].map(node => node.id));

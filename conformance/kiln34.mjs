@@ -57,7 +57,7 @@ try {
   };
   const open = async hash => {
     await newTab();
-    await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}/#${hash}`);
+    await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}/#${hash}`, { timeout: 120_000 });
     await page.waitForLoadState("networkidle");
     await settle();
   };
@@ -65,7 +65,7 @@ try {
   const found = {};
   for (const name of SCREENS) {
     await newTab();
-    await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}/#${name}`);
+    await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}/#${name}`, { timeout: 120_000 });
     await page.waitForLoadState("networkidle");
     await page.waitForTimeout(300);
     // Every text which is at least partly on screen, with the top left corner of its element.

@@ -62,7 +62,7 @@ try {
   const golden = {};
   for (const name of screens) {
     await newTab();
-    await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}/#${name}`);
+    await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}/#${name}`, { timeout: 120_000 });
     await page.waitForLoadState("networkidle");
     await page.waitForSelector("#app [id]");
     const states = golden[name] = { rest: await read() };

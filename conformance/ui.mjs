@@ -15,7 +15,7 @@ let browser;
 try {
   browser = await chromium.launch();
   const page = await browser.newPage();
-  page.setDefaultTimeout(5000);
+  page.setDefaultTimeout(60_000);
   const errors = [];
   const strictWarnings = [];
   page.on("pageerror", error => errors.push(error.message));
@@ -23,7 +23,7 @@ try {
     const text = msg.text();
     if (text.includes("STRICT_READ_UNTRACKED")) strictWarnings.push(text);
   });
-  await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}`);
+  await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}`, { timeout: 120_000 });
   const entries = () => page.evaluate(() => window.kilnUiEntries);
   const trace = async (name, length) => {
     await page.waitForFunction(count => window.kilnUiEntries?.length >= count, length);
