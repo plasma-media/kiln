@@ -182,10 +182,6 @@ try {
     assert.equal(shared.version, 2);
     assert.equal(differences.version, 1);
     for (const { screen, steps, web } of [...shared.scenarios, ...differences.scenarios]) {
-      // An error nothing takes may stop the reactive system of the page for good.
-      await page.reload();
-      await page.waitForLoadState("networkidle");
-      await page.waitForFunction(() => window.show);
       await show(screen, {});
       let start = 0;
       for (const [i, step] of (steps ?? web).entries()) {
