@@ -39,7 +39,8 @@ import kotlin.math.abs
 @Config(sdk = [35], qualifiers = "w960dp-h800dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CompiledPlacedRootTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule(order = 0) val drain = DrainMainLooper()
+    @get:Rule(order = 1) val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val golden by lazy {
         JSONObject(File(requireNotNull(System.getProperty("kiln.layout.fixtures")), "placed.golden.json").readText())
