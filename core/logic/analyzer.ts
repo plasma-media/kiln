@@ -193,7 +193,7 @@ export function reservedNames(source: ast.SourceFile, file: string): LogicDiagno
       const start = name.getStart(source);
       const { line, character } = source.getLineAndCharacterOfPosition(start);
       found.push({ code: "KLOG0029", level: "error", file, line: line + 1, column: character + 1,
-        message: `Name ${name.text} is reserved: names which start with __kiln belong to Kiln. Rename it.`,
+        message: `${name.text}: __kiln names belong to Kiln.`,
         span: { file, start, end: name.getEnd() } });
     }
     node.forEachChild(walk);

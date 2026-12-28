@@ -8,8 +8,8 @@ import test, { type TestContext } from "node:test";
 import { analyzeLogicSources } from "@plasma-media/kiln-core/logic";
 import { emitKotlinModule } from "@plasma-media/kiln-target-compose/emit/logic";
 import { emitJsModule } from "@plasma-media/kiln-target-web/emit/logic";
-import { build } from "../src/index.ts";
-import { POSITIVE_FIXTURES } from "../../conformance/logic/fixtures-positive.ts";
+import { build } from "../../cli/src/index.ts";
+import { POSITIVE_FIXTURES } from "./fixtures-positive.ts";
 
 const ALIASES = `import { int as a, intDiv as b, intMod as c, intNeg as d, intToNumber as e, delay as f, now as g,
   monotonicNow as h, errorMessage as i, logFrame as j, untrack as k, flush as l, withAbort as m, withScopeAbort as n }
@@ -91,7 +91,7 @@ test("KILN-81: имя с __kiln — диагностика с именем и м
   });
   for (const target of ["compose", "dom"] as const) {
     const found = build({ config, target, out: join(root, target) }).diagnostics.filter(item => item.code === "KLOG0029")
-      .map(item => [item.file, item.line, item.column, item.message.split(" ")[1]]);
+      .map(item => [item.file, item.line, item.column, item.message.split(":")[0]]);
     assert.deepEqual(found.sort(), [["A.tsx", 2, 29, "__kiln_timers"], ["m.ts", 1, 19, "__kiln_signal"], ["m.ts", 2, 14, "__kilnA"]], target);
   }
 });

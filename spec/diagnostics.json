@@ -1135,12 +1135,12 @@
       "level": "error",
       "message": {
         "ru": "Имя {name} занято: имена на __kiln принадлежат Kiln. Переименуйте.",
-        "en": "Name {name} is reserved: names which start with __kiln belong to Kiln. Rename it."
+        "en": "{name}: __kiln names belong to Kiln."
       },
       "example": {
         "args": { "name": "__kiln_signal" },
         "ru": "Имя __kiln_signal занято: имена на __kiln принадлежат Kiln. Переименуйте.",
-        "en": "Name __kiln_signal is reserved: names which start with __kiln belong to Kiln. Rename it."
+        "en": "__kiln_signal: __kiln names belong to Kiln."
       }
     },
     "KTGT0001": {

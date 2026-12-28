@@ -1,11 +1,11 @@
 // KILN-81: a name of the author never collides with one which Kiln prints itself.
-import type { Positive34Fixture } from "./fixtures-positive-34.ts";
+import type { PositiveFixture } from "./fixtures-positive.ts";
 
 const KILN = 'from "@plasma-media/kiln";\n';
-const one = (id: string, source: string, expected: string, rest: Partial<Positive34Fixture> = {}): Positive34Fixture =>
+const one = (id: string, source: string, expected: string, rest: Partial<PositiveFixture> = {}): PositiveFixture =>
   ({ id: `81_${id}`, source, expected, ...rest });
 
-export const POSITIVE_FIXTURES_81: Positive34Fixture[] = [
+export const POSITIVE_FIXTURES_81: PositiveFixture[] = [
   one("local_now", `let last = 0;
 function pressedSoon(): boolean { const now = Date.now(); const soon = now - last < 150; last = now; return soon; }
 export function run(): string { return String(pressedSoon()) + String(pressedSoon()); }`, "falsetrue"),
