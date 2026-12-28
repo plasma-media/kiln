@@ -2851,7 +2851,6 @@ export function emitComposeUi(
       line(indent, "}");
     }
 
-    /** `variants` holds only worlds where the element is absolute in a `Box` parent. */
     /**
      * How an absolute component root in motion differs from the slot, which holds the target: an offset,
      * and the size where it moves.
@@ -2891,6 +2890,7 @@ export function emitComposeUi(
       return `.kilnAbsoluteMotion(${args.join(", ")})`;
     }
 
+    /** `variants` holds only worlds where the element is absolute in a `Box` parent. */
     function emitAbsoluteWrapper(
       node: Tag,
       variants: StyleVariants,
