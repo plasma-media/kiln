@@ -255,13 +255,15 @@ export function analyzeLogicProject(
   lowered?: ReadonlyMap<string, LogicModule>,
   /** Типы Kiln, которые знает разбор интерфейса (`Setter`, результат запроса): они бывают и в обычном модуле. */
   overrideType?: KilnTypeOverride,
+  /** Предикат хуков проекта для реэкспортов из модулей, которые сами не содержат хуков. */
+  isHook?: (node: ast.Node) => boolean,
 ): LogicAnalysisResult {
   const diagnostics: LogicDiagnostic[] = [];
   const modules: LogicModule[] = [];
 
   for (const input of [...inputs].sort((a, b) => compareText(a.file, b.file))) {
     const mod = lowered?.get(input.file) ?? analyzeSingleModule(program, checker, input, fileNameForPath, diagnostics,
-      overrideType ? { overrideType } : undefined);
+      overrideType || isHook ? { ...(overrideType ? { overrideType } : {}), ...(isHook ? { isHook } : {}) } : undefined);
     modules.push(mod);
   }
 
@@ -392,6 +394,7 @@ function analyzeSingleModule(
     /** Без `lower` это обычный модуль логики: свои хуки и значения уровня модуля идут через `hooks`. */
     lower?: (context: LogicLowering) => void;
     hooks?: LogicHooks;
+    isHook?: (node: ast.Node) => boolean;
     overrideExpression?: (node: ast.Expression, context: LogicLowering) => LogicExpr | undefined;
     overrideType?: KilnTypeOverride;
     skipSymbols?: Set<number>;
@@ -3735,23 +3738,44 @@ function analyzeSingleModule(
             } else {
               const tsType = checker.getTypeOfSymbolAtLocation(targetSym, el);
               const sigs = tsType.getCallSignatures();
-              if (sigs.length > 0 && (targetSym.flags & SymbolFlags.Function || decl && ast.isFunctionDeclaration(decl) || genericFunction(targetSym))) {
+              const isHook = Boolean(decl && (() => {
+                const check = (node: ast.Node) => Boolean(fragments?.hooks?.is(node) || fragments?.isHook?.(node));
+                if (ast.isFunctionDeclaration(decl)) return check(decl);
+                if (ast.isVariableDeclaration(decl)) {
+                  let init = decl.initializer;
+                  while (init && ast.isParenthesizedExpression(init)) init = init.expression;
+                  return Boolean(init && (ast.isArrowFunction(init) || ast.isFunctionExpression(init)) && check(init));
+                }
+                return false;
+              })());
+              if (sigs.length > 0 && (targetSym.flags & SymbolFlags.Function || decl && ast.isFunctionDeclaration(decl) || genericFunction(targetSym) || isHook)) {
                 targetKind = "function";
                 const sig = sigs[0];
                 const retTs = checker.getReturnTypeOfSignature(sig);
                 const rawRet = resolveType(retTs, el);
                 const isAsync = rawRet.kind === "promise";
                 const sigTps = lowerTypeParams(genericFunction(targetSym)?.typeParams);
-                const sigParams = sig.getParameters().map(p => ({
-                  name: p.name,
-                  type: resolveType(checker.getTypeOfSymbolAtLocation(p, el), el),
-                  optional: Boolean(p.flags & SymbolFlags.Optional),
-                }));
+                const sigParams = sig.getParameters().map(p => {
+                  const declared = p.declarations[0]?.resolve();
+                  const paramDecl = declared && ast.isParameterDeclaration(declared) ? declared : undefined;
+                  const isRest = Boolean(paramDecl?.dotDotDotToken);
+                  const optional = !isRest && (
+                    Boolean(p.flags & SymbolFlags.Optional) ||
+                    Boolean(paramDecl && (paramDecl.questionToken || paramDecl.initializer))
+                  );
+                  return {
+                    name: p.name,
+                    type: resolveType(checker.getTypeOfSymbolAtLocation(p, el), el),
+                    optional,
+                    ...(isRest ? { rest: true as const } : {}),
+                  };
+                });
                 fnSignature = {
                   typeParams: sigTps,
                   params: sigParams,
                   returnType: isAsync ? rawRet.value : rawRet,
                   async: isAsync,
+                  ...(isHook ? { composable: true as const } : {}),
                 };
               } else {
                 targetKind = "var";

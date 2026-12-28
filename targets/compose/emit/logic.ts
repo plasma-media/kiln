@@ -213,7 +213,7 @@ export interface KotlinFragments {
     edit(at: number, change: (text: string) => string): void;
     /** Only with authored spans in the text itself (`fragments`): later line numbers move. */
     remove(at: number): void;
-    expression(expr: LogicExpr): string;
+    expression(expr: LogicExpr, expected?: LogicType): string;
     type(type: LogicType): string;
     /**
      * Значение-обработчик ровно под Kotlin-тип `(params) -> Unit`. `direct` — выражение стоит
@@ -1245,7 +1245,7 @@ export function emitKotlinModule(
   function needsAdapter(fn: LogicExpr, target: FunctionType): boolean {
     if (fn.kind === "conditional") return needsAdapter(fn.whenTrue, target) || needsAdapter(fn.whenFalse, target);
     if (unwrap(fn.type).kind !== "function") return false;
-    return fnArity(fn) < target.params.length;
+    return fnArity(fn) !== target.params.length;
   }
 
   /** Значение-функция ровно типа `target` (у TS функция с меньшим числом параметров подходит, у Kotlin — нет). */
@@ -2582,7 +2582,8 @@ export function emitKotlinModule(
   // KILN-32: свои хуки и значения уровня модуля пользуются рантаймом интерфейса.
   if (!options.fragments) {
     const uses = JSON.stringify(mod, (key, value) => key === "symbols" || key === "scopes" ? undefined : value as unknown);
-    if (mod.reactive || /"Kiln(Ui(QueryResult|InfiniteQueryResult|Navigator|RouteContext)|ElementRef|KeyEvent)"/.test(uses)) {
+    const reexportsComposable = mod.exports.some(exp => exp.names.some(n => n.fnSignature?.composable));
+    if (mod.reactive || reexportsComposable || /"Kiln(Ui(QueryResult|InfiniteQueryResult|Navigator|RouteContext)|ElementRef|KeyEvent)"/.test(uses)) {
       pushLine("import app.kiln.runtime.*");
       pushLine("import androidx.compose.runtime.*");
       if (uses.includes('"useTranslation"')) pushLine(`import ${options.contractsPackage ?? "kiln.generated.contracts"}.*`);
@@ -2651,23 +2652,36 @@ export function emitKotlinModule(
           pushLine(`typealias ${ktProgramType(n.exported)}${tps} = ${imported ?? `${targetPkg}${ktProgramType(n.local)}`}${tpNames}`, exp.span);
         }
       } else if (n.targetKind === "function" && n.fnSignature) {
-        if (!targetPkg && n.exported === n.local) continue;
+        const imported = targetPkg ? undefined : mod.imports.flatMap(imp => imp.kind === "local" && imp.resolvedFile
+          ? imp.names.filter(name => name.local === n.local).map(name => ({ pkg: `${importPackage(imp.resolvedFile!)}.`, name: name.imported })) : [])[0];
+        if (!targetPkg && !imported && n.exported === n.local) continue;
         const sig = n.fnSignature;
         const suspendKw = sig.async ? "suspend " : "";
         const tps = emitTypeParams(sig.typeParams);
         const tpSpace = tps ? `${tps} ` : "";
         const params = sig.params
-          .map(p => `${ktValueName(p.name)}: ${p.optional ? ktNullableType(emitType(p.type), p.type) : emitType(p.type)}${p.optional ? " = null" : ""}`)
+          .map(p => {
+            if (p.rest) {
+              const elemTy = p.type.kind === "array" ? emitType(p.type.element) : "Any?";
+              return `vararg ${ktValueName(p.name)}: ${elemTy}`;
+            }
+            return `${ktValueName(p.name)}: ${p.optional ? ktNullableType(emitType(p.type), p.type) : emitType(p.type)}${p.optional ? " = null" : ""}`;
+          })
           .join(", ");
-        const callArgs = sig.params.map(p => ktValueName(p.name)).join(", ");
+        const callArgs = sig.params.map(p => (p.rest ? `*${ktValueName(p.name)}` : ktValueName(p.name))).join(", ");
         const retTy = emitType(sig.returnType, true);
+        const target = imported ? `${imported.pkg}${ktValueName(imported.name)}` : `${targetPkg}${ktValueName(n.local)}`;
+        if (sig.composable) pushLine(sig.returnType.kind === "void" ? "@Composable\n@NonRestartableComposable" : "@Composable");
         pushLine(
-          `${suspendKw}fun ${tpSpace}${ktValueName(n.exported)}(${params}): ${retTy} = ${targetPkg}${ktValueName(n.local)}(${callArgs})`,
+          `${suspendKw}fun ${tpSpace}${ktValueName(n.exported)}(${params}): ${retTy} = ${target}(${callArgs})`,
           exp.span,
         );
       } else if (n.targetKind === "var" && n.varType) {
-        if (!targetPkg && n.exported === n.local) continue;
-        pushLine(`val ${ktValueName(n.exported)}: ${emitType(n.varType)} get() = ${targetPkg}${ktValueName(n.local)}`, exp.span);
+        const imported = targetPkg ? undefined : mod.imports.flatMap(imp => imp.kind === "local" && imp.resolvedFile
+          ? imp.names.filter(name => name.local === n.local).map(name => ({ pkg: `${importPackage(imp.resolvedFile!)}.`, name: name.imported })) : [])[0];
+        if (!targetPkg && !imported && n.exported === n.local) continue;
+        const target = imported ? `${imported.pkg}${ktValueName(imported.name)}` : `${targetPkg}${ktValueName(n.local)}`;
+        pushLine(`val ${ktValueName(n.exported)}: ${emitType(n.varType)} get() = ${target}`, exp.span);
       }
     }
     if (exp.names.length) pushLine("");
@@ -2776,7 +2790,7 @@ export function emitKotlinModule(
     mentions: (name, from) => { const word = new RegExp(`\\b${name}\\b`); return lines.slice(from).some(text => word.test(text)); },
     edit: (at, change) => { lines[at] = change(lines[at]); },
     remove: at => { lines.splice(at, 1); },
-    expression: expr => outsideComposition(expr, emitExpr(expr, fragmentContext)),
+    expression: (expr, expected) => outsideComposition(expr, coerce(expr, expected, emitExpr(expr, fragmentContext), fragmentContext)),
     type: emitType,
     handler: (expr, params, direct = false) => outsideComposition(expr, handlerValue(expr, params, direct, fragmentContext)),
     asyncBranches: expr => asyncBranches(expr, fragmentContext),

@@ -235,6 +235,7 @@ export interface LogicExportDecl {
       params: { name: string; type: LogicType; optional: boolean; rest?: boolean }[];
       returnType: LogicType;
       async: boolean;
+      composable?: true;
     };
     varType?: LogicType;
     typeParams?: TypeParam[];

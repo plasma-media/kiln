@@ -1056,7 +1056,8 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
           (result.ui ??= []).push(view);
           lowered.set(view.file, view.logic);
         }
-        const logicResult = analyzeLogicProject(program, checker, logicInputs, fileName, lowered, kilnTypes(typeFiles));
+        const logicResult = analyzeLogicProject(program, checker, logicInputs, fileName, lowered, kilnTypes(typeFiles),
+          node => hooks.hooks.has(node));
         diagnostics.push(...logicResult.diagnostics);
         result.logic = logicResult.ir;
         result.logicSources = Object.fromEntries(

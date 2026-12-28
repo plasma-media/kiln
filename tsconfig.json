@@ -11,5 +11,5 @@
     "types": ["node"]
   },
   "include": ["core/**/*.ts", "cli/**/*.ts", "conformance/**/*.ts", "targets/**/*.ts"],
-  "exclude": ["**/node_modules", "conformance/hooks-project", "conformance/search-project"]
+  "exclude": ["**/node_modules", "conformance/hooks-project", "conformance/search-project", "conformance/kiln83-project"]
 }

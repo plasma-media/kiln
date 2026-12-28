@@ -2844,7 +2844,7 @@ export function emitComposeUi(
         if (isFunctionProp(propType)) {
           const slotType = propType.kind === "nullable" ? propType.inner : propType;
           const unit = slotType.kind === "function" && slotType.returnType.kind === "void" && !slotType.async;
-          args.push(`${uName(name)} = ${unit ? writer.handler(attr.expression, slotType.params.map(p => p.type), true) : writer.expression(attr.expression)}`);
+          args.push(`${uName(name)} = ${unit ? writer.handler(attr.expression, slotType.params.map(p => p.type), true) : writer.expression(attr.expression, propType)}`);
         } else if (needsComposableEvaluation(attr.expression)) {
           args.push(`${uName(name)} = { ${evalExpr(attr.expression, indent)} }`);
         } else {
