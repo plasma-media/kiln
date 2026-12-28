@@ -74,8 +74,8 @@ class FocusScenarioTest {
         private val targets = records.mapValues { (id, record) ->
             val rect = record.getJSONArray("rect").numbers()
             FocusTarget(
-                id, record.getString("zone"), rect[0] + rect[2] / 2, record.optBoolean("disabled"),
-                centerY = rect[1] + rect[3] / 2, activatable = record.optBoolean("activatable", true),
+                id, record.getString("zone"), FocusRect(rect[0], rect[1], rect[2], rect[3]), record.optBoolean("disabled"),
+                activatable = record.optBoolean("activatable", true),
             )
         }
         private val mounted = mutableStateMapOf<String, Boolean>()

@@ -95,6 +95,24 @@
       {"press": "ArrowLeft", "focus": "n10"},
       {"press": "ArrowDown", "focus": "n22"}
     ]},
+    {"id": "neighbour-in-the-row", "screen": "Pair", "steps": [
+      {"press": "ArrowRight", "focus": "right"},
+      {"press": "ArrowLeft", "focus": "left"},
+      {"press": "ArrowDown", "focus": "below"},
+      {"press": "ArrowUp", "focus": "left"},
+      {"press": "ArrowRight", "focus": "right"},
+      {"press": "ArrowDown", "focus": "below"},
+      {"press": "ArrowRight", "focus": "right"}
+    ]},
+    {"id": "grown-on-focus", "screen": "Grown", "steps": [
+      {"press": "ArrowRight", "focus": "b"},
+      {"press": "ArrowLeft", "focus": "a"},
+      {"press": "ArrowRight", "focus": "b"}
+    ]},
+    {"id": "field-is-its-border-box", "screen": "Padded", "steps": [
+      {"press": "ArrowUp", "focus": "field"},
+      {"press": "ArrowDown", "focus": "low"}
+    ]},
     {"id": "overflow-hidden", "screen": "Clip", "hidden": true, "steps": [
       {"press": "ArrowDown", "focus": "c1"},
       {"press": "ArrowDown", "focus": "c2"},

@@ -52,6 +52,7 @@ tasks.withType<Test>().configureEach {
     inputs.dir(layout.projectDirectory.dir("../../../../spec/focus/scenarios"))
     inputs.file(layout.projectDirectory.file("../../../../spec/focus/key-scenarios.json"))
     inputs.files(layout.projectDirectory.file("../../../../spec/focus/reach-scenarios.json"), layout.projectDirectory.file("../../../../spec/focus/spatial-scenarios.json"))
+    inputs.file(layout.projectDirectory.file("../../../../spec/focus/spatial-geometry-scenarios.json"))
     inputs.file(layout.projectDirectory.file("../../../../spec/input/controlled-scenarios.json"))
     inputs.file(fixtureDir.file("focus/paint.json"))
     inputs.file(fixtureDir.file("ui-trace.json"))
