@@ -46,7 +46,20 @@ private class Identity(val value: Any?) {
 }
 fun kilnUiIdentity(value: Any?): Any = Identity(value)
 
-private val depCollector = ThreadLocal<MutableSet<Any>?>()
+/** What a `compute` of an effect or a memo read, directly or through memos. */
+private class Deps {
+    val all = linkedSetOf<Any>()
+    /** Signals read by itself, not through a memo. */
+    val direct = hashSetOf<Any>()
+    /** 0 without memos, else one more than the deepest memo read: the height of Solid. */
+    var height = 0
+
+    fun signal(dep: Any) {
+        all.add(dep)
+        direct.add(dep)
+    }
+}
+private val depCollector = ThreadLocal<Deps?>()
 /** The signals and memos an effect reads itself: each tells whether it still gives what it gave. */
 private val readCollector = ThreadLocal<MutableList<() -> Boolean>?>()
 
@@ -58,68 +71,100 @@ private fun <T> recordRead(value: T, read: () -> T): T {
 private val effectCleanup = ThreadLocal<MutableList<() -> Any?>?>()
 @PublishedApi internal val activeOwner = ThreadLocal<KilnUiOwner?>()
 
-internal interface KilnScheduledEffect {
-    val deps: Set<Any>
-    /** As in Solid: a memo which gives the same value does not run its readers again. */
-    fun stale(): Boolean
-    fun run()
-    fun dispose()
-}
-
 /**
  * Synchronous UI signal and effect scheduler per decision 2026-12-22 (F1, F2, F3):
  * - Queued writes commit in a Compose snapshot transaction on flush().
- * - Dependent createEffect compute/apply and their LIFO cleanups run synchronously inside flush().
+ * - KILN-69, as in Solid 2: a round runs `compute` of every woken effect, then the `onCleanup`s of
+ *   their previous runs, then cleanup and `apply` one effect after another. What an `apply` writes
+ *   wakes the next round.
+ * - What composition brings — first runs, changed props, rechecks — is collected and run as one
+ *   round by the first `SideEffect` of that composition: no later than the composition itself.
  * - Branch mount/unmount (Show/Switch/For) happens on the next Compose commit.
  */
 private class UiWrites {
     val queue = ArrayDeque<() -> Any?>()
-    val effects = linkedSetOf<KilnScheduledEffect>()
+    val effects = linkedSetOf<EffectNode<*>>()
+    /** Sources which changed, in the order of the changes. */
+    val changed = linkedSetOf<Any>()
+    /** Effects which appeared and have not run. */
+    val due = linkedSetOf<EffectNode<*>>()
+    /** Effects whose component composed again. */
+    val rechecks = linkedSetOf<EffectNode<*>>()
     var flushing = false
 
-    fun flush() {
+    fun flush() = run(commit = true)
+
+    /** Runs what composition or a notification brought; queued writes keep waiting for their flush. */
+    fun drain() = run(commit = false)
+
+    private fun run(commit: Boolean) {
         if (flushing) return
         flushing = true
         try {
-            while (queue.isNotEmpty()) {
-                val changed = linkedSetOf<Any>()
-                Snapshot.withMutableSnapshot {
-                    while (queue.isNotEmpty()) {
-                        queue.removeFirst().invoke()?.let(changed::add)
-                    }
-                }
-                if (changed.isNotEmpty()) {
-                    val snapshot = effects.toList()
-                    for (effect in snapshot) {
-                        if (effect in effects && effect.deps.any { it in changed } && effect.stale()) {
-                            effect.run()
+            var rounds = 0
+            while (true) {
+                if (commit && queue.isNotEmpty()) {
+                    Snapshot.withMutableSnapshot {
+                        while (queue.isNotEmpty()) {
+                            queue.removeFirst().invoke()?.let(changed::add)
                         }
                     }
                 }
+                if (changed.isEmpty() && due.isEmpty() && rechecks.isEmpty()) break
+                // The limit of Solid, so a cycle of writes does not hang the main thread.
+                check(++rounds < 100_000) { "Potential infinite loop detected." }
+                round()
             }
         } catch (error: Throwable) {
             queue.clear()
+            changed.clear()
+            due.clear()
+            rechecks.clear()
             throw error
         } finally {
             flushing = false
         }
+        // Nothing posted them: they were written while this ran.
+        if (!commit && queue.isNotEmpty()) mainThread.post { flush() }
+    }
+
+    private fun round() {
+        val woken = linkedSetOf<EffectNode<*>>()
+        due.filterTo(woken) { it in effects }
+        due.clear()
+        if (changed.isNotEmpty()) {
+            val order = changed.withIndex().associate { it.value to it.index }
+            // Solid runs by height, and within one height the readers of a signal before those of a memo.
+            effects.filter { effect -> effect.deps.any { it in order } && effect.stale() }
+                .sortedWith(compareBy<EffectNode<*>>({ it.height }, { effect ->
+                    effect.direct.minOfOrNull { order[it] ?: Int.MAX_VALUE } ?: Int.MAX_VALUE
+                }))
+                .forEach(woken::add)
+            changed.clear()
+        }
+        if (rechecks.isNotEmpty()) {
+            val again = rechecks.toList()
+            rechecks.clear()
+            for (effect in again) {
+                if (effect in effects && effect !in woken && effect.recheck()) woken.add(effect)
+            }
+        }
+        for (effect in woken) effect.compute()
+        for (effect in woken) effect.release()
+        for (effect in woken) effect.commit()
     }
 }
 private val writes = ThreadLocal.withInitial(::UiWrites)
 
 internal fun <T> kilnUiTrackDep(dep: Any, read: () -> T): T {
-    depCollector.get()?.add(dep)
+    depCollector.get()?.signal(dep)
     return recordRead(read(), read)
 }
 
 internal fun kilnUiNotifyDep(dep: Any) {
     val batch = writes.get() ?: return
-    val snapshot = batch.effects.toList()
-    for (effect in snapshot) {
-        if (effect in batch.effects && dep in effect.deps && effect.stale()) {
-            effect.run()
-        }
-    }
+    batch.changed.add(dep)
+    batch.drain()
 }
 
 /** A function given to a setter is an updater, as in Solid: `set(v => v + 1)` and `set(() => v)`. */
@@ -138,7 +183,7 @@ private fun <T> signalState(initial: T) = mutableStateOf(initial, object : Snaps
 
 private fun <T> signalOf(state: MutableState<T>): Pair<() -> T, (Any?) -> Unit> {
     val read: () -> T = {
-        depCollector.get()?.add(state)
+        depCollector.get()?.signal(state)
         recordRead(state.value) { state.value }
     }
     lateinit var write: (Any?) -> Unit
@@ -177,12 +222,13 @@ fun <T> kilnUiSource(value: T): () -> T {
     val state = remember { signalState(value) }
     val told = remember { arrayOf<Any?>(value) }
     state.value = value
+    val batch = requireNotNull(writes.get())
+    // Told here, run by the first `SideEffect`: all sources of one composition make one round.
     // Effects run after the composition: what it removed is disposed by then.
+    if (!same(told[0], value)) batch.changed.add(state)
     SideEffect {
-        if (!same(told[0], value)) {
-            told[0] = value
-            kilnUiNotifyDep(state)
-        }
+        told[0] = value
+        batch.drain()
     }
     return remember { signalOf(state).first }
 }
@@ -190,9 +236,9 @@ fun <T> kilnUiSource(value: T): () -> T {
 /** A memo and what it read the last time, which readers depend on. */
 private fun <T> memoOf(compute: () -> () -> T): () -> T {
     // A memo of a module may be read by a background thread while the main one computes it.
-    val deps = AtomicReference<Set<Any>>(emptySet())
+    val deps = AtomicReference(Deps())
     val memo = derivedStateOf {
-        val captured = linkedSetOf<Any>()
+        val captured = Deps()
         val saved = depCollector.get()
         val savedReads = readCollector.get()
         depCollector.set(captured)
@@ -206,8 +252,20 @@ private fun <T> memoOf(compute: () -> () -> T): () -> T {
         }
     }
     return {
-        val value = memo.value
-        depCollector.get()?.addAll(deps.get())
+        val value = try {
+            memo.value
+        } catch (error: Throwable) {
+            // A read which failed has nothing to compare with: it counts as changed.
+            readCollector.get()?.add { false }
+            throw error
+        } finally {
+            // Also of a failed read, so that a change which mends the memo wakes its reader.
+            depCollector.get()?.let { reader ->
+                val own = deps.get()
+                reader.all.addAll(own.all)
+                reader.height = maxOf(reader.height, own.height + 1)
+            }
+        }
         recordRead(value) { memo.value }
     }
 }
@@ -322,54 +380,110 @@ fun kilnUi_onCleanup(cleanup: () -> Unit) {
 }
 
 private class EffectNode<T>(
-    var compute: () -> T,
+    var source: () -> T,
     var apply: (T) -> Any?,
     var errorBoundary: KilnErrorBoundaryState? = null,
-) : KilnScheduledEffect {
-    override var deps: Set<Any> = emptySet()
-    /** `onCleanup` of the last `compute`, and what the last `apply` returned. */
+) {
+    var deps: Set<Any> = emptySet()
+        private set
+    var direct: Set<Any> = emptySet()
+        private set
+    var height = 0
+        private set
+    /** `onCleanup` of the last `compute`, of the one before it, and what the last `apply` returned. */
     private var callbacks = mutableListOf<() -> Any?>()
+    private var replaced = mutableListOf<() -> Any?>()
     private var applyCleanup: (() -> Any?)? = null
     private var disposed = false
     private var hasLastValue = false
     private var lastValue: Any? = null
     private var reads: List<() -> Boolean> = emptyList()
+    /** `compute` gave a value which `apply` has not had. */
+    private var pending = false
     var initialized = false
 
-    override fun stale() = reads.isEmpty() || reads.any { !it() }
+    /** As in Solid: a memo which gives the same value does not run its readers again. */
+    fun stale() = reads.isEmpty() || reads.any { unchanged ->
+        try {
+            !unchanged()
+        } catch (error: Throwable) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            // A memo which throws now: `compute` meets the same error and handles it.
+            true
+        }
+    }
 
-    override fun run() {
+    /** The first phase. An error leaves the other effects of the round running, as in Solid. */
+    fun compute() {
         if (disposed) return
-        disposeCallbacks()
-        val nextDeps = linkedSetOf<Any>()
+        pending = false
         val registered = mutableListOf<() -> Any?>()
+        track(registered) {
+            val value = source()
+            lastValue = value
+            hasLastValue = true
+            pending = true
+        }
+        replaced.addAll(callbacks)
+        callbacks = registered
+    }
+
+    /** `source` again, outside a change of a signal: true if its value is another. */
+    fun recheck(): Boolean {
+        if (disposed || !hasLastValue) return false
+        var other = false
+        track(null) { other = !equal(Snapshot.withoutReadObservation { source() }, lastValue) }
+        return other
+    }
+
+    private fun track(cleanups: MutableList<() -> Any?>?, block: () -> Unit) {
+        val next = Deps()
         val nextReads = mutableListOf<() -> Boolean>()
         val prevDeps = depCollector.get()
         val prevReads = readCollector.get()
         val prevCleanup = effectCleanup.get()
-        depCollector.set(nextDeps)
+        depCollector.set(next)
         readCollector.set(nextReads)
-        effectCleanup.set(registered)
-        val value = try {
-            compute()
+        effectCleanup.set(cleanups)
+        try {
+            block()
         } catch (error: Throwable) {
             if (error is kotlinx.coroutines.CancellationException) throw error
             val sink = errorBoundary
-            if (sink != null) {
-                sink.report(error.message ?: error.toString())
-                return
-            }
-            throw error
+            // Solid logs an error of `compute` which nothing takes, and goes on.
+            if (sink != null) sink.report(error.message ?: error.toString())
+            else android.util.Log.e("Kiln", "Error in createEffect", error)
         } finally {
             depCollector.set(prevDeps)
             readCollector.set(prevReads)
             effectCleanup.set(prevCleanup)
+            // Also after an error: what was read before it wakes the effect again.
+            deps = next.all
+            direct = next.direct
+            height = next.height
+            reads = nextReads
         }
-        deps = nextDeps
-        reads = nextReads
-        callbacks = registered
-        lastValue = value
-        hasLastValue = true
+    }
+
+    /** `onCleanup` of the previous `compute`, after every `compute` of the round. */
+    fun release() {
+        if (replaced.isEmpty()) return
+        val active = replaced.asReversed()
+        replaced = mutableListOf()
+        active.forEach { it() }
+    }
+
+    /** The second phase: the cleanup of the previous `apply`, then `apply`. */
+    fun commit() {
+        if (!pending) return
+        pending = false
+        val cleanup = applyCleanup
+        applyCleanup = null
+        cleanup?.invoke()
+        // Its own cleanup may have removed the component.
+        if (disposed) return
+        @Suppress("UNCHECKED_CAST")
+        val value = lastValue as T
         // Apply runs untracked and without an active onCleanup owner, matching Solid 2.0 (F1, F2).
         val prevApplyDeps = depCollector.get()
         val prevApplyCleanup = effectCleanup.get()
@@ -395,49 +509,21 @@ private class EffectNode<T>(
             readCollector.set(prevApplyReads)
         }
         applyCleanup = returned as? Function0<*>
-    }
-
-    fun recheckIfChanged() {
-        if (disposed || !hasLastValue) return
-        val nextDeps = linkedSetOf<Any>()
-        val nextReads = mutableListOf<() -> Boolean>()
-        val prevDeps = depCollector.get()
-        val prevReads = readCollector.get()
-        val prevCleanup = effectCleanup.get()
-        depCollector.set(nextDeps)
-        readCollector.set(nextReads)
-        effectCleanup.set(null)
-        val probe = try {
-            Snapshot.withoutReadObservation { compute() }
-        } catch (error: Throwable) {
-            if (error is kotlinx.coroutines.CancellationException) throw error
-            val sink = errorBoundary
-            if (sink != null) {
-                sink.report(error.message ?: error.toString())
-                return
-            }
-            throw error
-        } finally {
-            depCollector.set(prevDeps)
-            readCollector.set(prevReads)
-            effectCleanup.set(prevCleanup)
+        // Removed by its own `apply`: nothing else runs what it returned.
+        if (disposed) {
+            applyCleanup?.invoke()
+            applyCleanup = null
         }
-        deps = nextDeps
-        reads = nextReads
-        if (!equal(probe, lastValue)) run()
     }
 
-    private fun disposeCallbacks() {
+    fun dispose() {
+        disposed = true
         // As Solid 2.0 (F2): those of `compute` in LIFO order, then the one `apply` returned.
+        release()
         val active = callbacks.asReversed() + listOfNotNull(applyCleanup)
         callbacks = mutableListOf()
         applyCleanup = null
         active.forEach { it() }
-    }
-
-    override fun dispose() {
-        disposed = true
-        disposeCallbacks()
         deps = emptySet()
     }
 }
@@ -446,24 +532,25 @@ private class EffectNode<T>(
 fun <T> kilnUi_createEffect(compute: () -> T, apply: (T) -> Any?) {
     val errorBoundary = LocalKilnErrorBoundary.current
     val node = remember { EffectNode(compute, apply, errorBoundary) }
-    node.compute = compute
+    node.source = compute
     node.apply = apply
     node.errorBoundary = errorBoundary
     val batch = requireNotNull(writes.get())
+    // Skipped for an effect which appears: the same round runs it as due.
+    batch.rechecks.add(node)
     DisposableEffect(node) {
         batch.effects.add(node)
         if (!node.initialized) {
             node.initialized = true
-            node.run()
+            batch.due.add(node)
         }
         onDispose {
             batch.effects.remove(node)
             node.dispose()
         }
     }
-    SideEffect {
-        if (node.initialized) node.recheckIfChanged()
-    }
+    // After every `DisposableEffect` of this composition: all which appeared are in one round.
+    SideEffect { batch.drain() }
 }
 
 @Composable

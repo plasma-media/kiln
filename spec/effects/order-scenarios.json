@@ -1,9 +1,69 @@
-{ "version": 1, "screen": "Order",
-  "about": "KILN-68, an open difference (docs/dev/compose-differences.md): the order of the effects of one change, and what a `compute` reads of a plain value which the `apply` of another effect changed. Each target has its own expectation.",
-  "steps": [
-    { "web": { "seen": ["first apply a", "signal apply a/-", "plain apply a/-", "signal apply a/a"], "text": { "signal": "a/a", "plain": "a/-" } },
-      "compose": { "seen": ["first apply a", "signal apply a/-", "plain apply a/a", "signal apply a/a"], "text": { "signal": "a/a", "plain": "a/a" } } },
-    { "click": "b",
-      "web": { "seen": ["first off a", "first apply b", "signal apply b/a", "plain apply b/a", "signal apply b/b"], "text": { "signal": "b/b", "plain": "b/a" } },
-      "compose": { "seen": ["first off a", "first apply b", "signal apply b/a", "plain apply b/b", "signal apply b/b"], "text": { "signal": "b/b", "plain": "b/b" } } }
+{ "version": 2,
+  "about": "KILN-68/69: the order of the effects of one change, the same on both targets. Recorded in Chromium with Solid 2. A round runs every `compute`, then the `onCleanup`s of the previous ones, then cleanup and `apply` one effect after another.",
+  "scenarios": [
+    { "screen": "Order", "steps": [
+      {"seen": ["first apply a", "signal apply a/-", "plain apply a/-", "signal apply a/a"], "text": {"signal": "a/a", "plain": "a/-"}},
+      {"click": "b", "seen": ["first off a", "first apply b", "signal apply b/a", "plain apply b/a", "signal apply b/b"], "text": {"signal": "b/b", "plain": "b/a"}}
+    ] },
+    { "screen": "PhaseChain", "steps": [
+      {"seen": ["compute one", "compute two", "compute three", "compute four", "apply one a", "apply two -", "apply three -/-", "apply four a/-", "compute two", "onCleanup two", "off two -", "apply two a", "compute three", "onCleanup three", "off three -/-", "apply three a/a"]},
+      {"click": "go", "seen": ["compute one", "compute four", "onCleanup one", "onCleanup four", "off one a", "apply one b", "off four a/-", "apply four b/a", "compute two", "onCleanup two", "off two a", "apply two b", "compute three", "onCleanup three", "off three a/a", "apply three b/b"]}
+    ] },
+    { "screen": "PhaseCycle", "steps": [
+      {"seen": ["compute one", "compute two", "apply one 0", "apply two 0"]},
+      {"click": "go", "seen": ["compute one", "compute two", "onCleanup one", "onCleanup two", "off one 0", "apply one 1", "off two 0", "apply two 1", "compute one", "compute two", "onCleanup one", "onCleanup two", "off one 1", "apply one 2", "off two 1", "apply two 2", "compute one", "compute two", "onCleanup one", "onCleanup two", "off one 2", "apply one 3", "off two 2", "apply two 3"]}
+    ] },
+    { "screen": "PhaseFlushHandler", "steps": [
+      {"seen": ["compute one", "compute two", "apply one a", "apply two a"]},
+      {"click": "go", "seen": ["before flush", "compute one", "compute two", "onCleanup one", "onCleanup two", "off one a", "apply one b", "off two a", "apply two b", "after flush"]}
+    ] },
+    { "screen": "PhaseFlushApply", "steps": [
+      {"seen": ["compute one", "compute two", "compute three", "apply one a", "one flushed a", "apply two a", "apply three -", "compute three", "onCleanup three", "off three -", "apply three a"]},
+      {"click": "go", "seen": ["compute one", "compute two", "onCleanup one", "onCleanup two", "off one a", "apply one b", "one flushed b", "off two a", "apply two b", "compute three", "onCleanup three", "off three a", "apply three b"]}
+    ] },
+    { "screen": "PhaseFlushCompute", "steps": [
+      {"seen": ["compute one", "one flushed", "compute two", "apply one a", "apply two a"]},
+      {"click": "go", "seen": ["compute one", "one flushed", "compute two", "onCleanup one", "onCleanup two", "off one a", "apply one b", "off two a", "apply two b"]}
+    ] },
+    { "screen": "PhaseUntrack", "steps": [
+      {"seen": ["compute one", "compute two", "apply one ax", "apply two x"]},
+      {"click": "other", "seen": ["compute two", "onCleanup two", "off two x", "apply two y"]},
+      {"click": "go", "seen": ["compute one", "onCleanup one", "off one ax", "apply one by"]}
+    ] },
+    { "screen": "PhaseGone", "steps": [
+      {"seen": ["compute one", "compute child", "apply one a", "apply child a"]},
+      {"click": "go", "seen": ["compute one", "compute child", "onCleanup one", "onCleanup child", "off one a", "apply one b", "off child a", "apply child b", "onCleanup child", "off child b"]}
+    ] },
+    { "screen": "PhaseGoneFlush", "steps": [
+      {"seen": ["compute one", "compute child", "apply one a", "apply child a"]},
+      {"click": "go", "seen": ["compute one", "compute child", "onCleanup one", "onCleanup child", "off one a", "apply one b", "off child a", "apply child b", "onCleanup child", "off child b"]}
+    ] },
+    { "screen": "PhaseTree", "steps": [
+      {"seen": ["compute root", "compute parent", "compute child", "apply root a", "apply parent a", "apply child a"]},
+      {"click": "go", "seen": ["compute root", "compute parent", "compute child", "onCleanup root", "onCleanup parent", "onCleanup child", "off root a", "apply root b", "off parent a", "apply parent b", "off child a", "apply child b"]},
+      {"click": "hide", "seen": ["onCleanup child", "off child b", "onCleanup parent", "off parent b"]}
+    ] },
+    { "screen": "PhaseMemo", "steps": [
+      {"seen": ["compute memo", "compute direct", "compute kept", "compute length", "compute both", "apply memo aa", "apply direct a", "apply kept 1", "apply length 1", "apply both aa/a"]},
+      {"click": "go", "seen": ["compute direct", "compute length", "compute both", "compute memo", "onCleanup direct", "onCleanup length", "onCleanup both", "onCleanup memo", "off direct a", "apply direct b", "off length 1", "apply length 1", "off both aa/a", "apply both bb/b", "off memo aa", "apply memo bb"]},
+      {"click": "back", "seen": ["compute direct", "compute length", "compute both", "compute memo", "onCleanup direct", "onCleanup length", "onCleanup both", "onCleanup memo", "off direct b", "apply direct a", "off length 1", "apply length 1", "off both bb/b", "apply both aa/a", "off memo bb", "apply memo aa"]}
+    ] },
+    { "screen": "PhaseUncaughtCompute", "steps": [
+      {"seen": ["compute one", "compute two", "apply one a", "apply two a"]},
+      {"click": "go", "seen": ["compute one", "compute two", "onCleanup one", "onCleanup two", "off two a", "apply two b"]},
+      {"click": "again", "seen": ["compute one", "compute two", "onCleanup one", "onCleanup two", "off one a", "apply one c", "off two b", "apply two c"]}
+    ] },
+    { "screen": "PhaseTwoWrites", "steps": [
+      {"seen": ["compute deep", "compute memo", "compute first", "compute second", "apply deep a!?", "apply memo a!", "apply first a", "apply second x"]},
+      {"click": "go", "seen": ["compute second", "compute first", "compute memo", "compute deep", "onCleanup second", "onCleanup first", "onCleanup memo", "onCleanup deep", "off second x", "apply second y", "off first a", "apply first b", "off memo a!", "apply memo b!", "off deep a!?", "apply deep b!?"]}
+    ] },
+    { "screen": "PhaseItems", "steps": [
+      {"seen": ["first compute", "second compute", "first apply a1", "second apply a2"]},
+      {"click": "go", "seen": ["first compute", "second compute", "first onCleanup", "second onCleanup", "first off a1", "first apply b1", "second off a2", "second apply b2"]}
+    ] },
+    { "screen": "PhaseMemoFirst", "steps": [
+      {"seen": ["compute memo", "compute both", "compute direct", "apply direct 1"]},
+      {"click": "go", "seen": []},
+      {"click": "again", "seen": ["compute direct", "compute memo", "compute both", "onCleanup direct", "onCleanup memo", "onCleanup both", "off direct 1", "apply direct 2", "apply memo 2", "apply both small2"]}
+    ] }
   ] }
