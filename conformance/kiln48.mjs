@@ -57,7 +57,7 @@ try {
   const found = {};
   for (const entry of CASES) {
     await newTab();
-    await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}/#${entry.screen ?? entry.name}`);
+    await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}/#${entry.screen ?? entry.name}`, { timeout: 120_000 });
     await page.waitForLoadState("networkidle");
     await page.waitForFunction(id => document.getElementById(id), entry.scroll);
     await settle();

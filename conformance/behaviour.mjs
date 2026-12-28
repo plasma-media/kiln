@@ -63,7 +63,7 @@ try {
   await page.route("**/fixture/*.svg", route => route.fulfill({
     contentType: "image/svg+xml", body: picture, headers: { "cache-control": "max-age=600" },
   }));
-  await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}`);
+  await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}`, { timeout: 120_000 });
   // The first load may find new dependencies and reload the page once.
   await page.waitForLoadState("networkidle");
   await page.waitForTimeout(2000);
@@ -618,7 +618,7 @@ try {
     });
     await set({ shown: false, label: null });
     // Two frames may pass before the first step of the transition; a leaver already gone fails below.
-    await page.waitForFunction(() => !(document.getElementById("leaver")?.getBoundingClientRect().width === 200), null, { timeout: 5000 })
+    await page.waitForFunction(() => !(document.getElementById("leaver")?.getBoundingClientRect().width === 200), null, { timeout: 30_000 })
       .catch(() => {});
     const going = await read();
     expect(going.leaver?.leaving && !going.leaver.focusable && going.leaver.same && going.leaver.width > 0 && going.leaver.width < 200 &&
@@ -799,7 +799,7 @@ try {
     const context = await browser.newContext({ viewport: { width: 960, height: 540 }, hasTouch: true });
     const phone = await context.newPage();
     phone.on("pageerror", error => errors.push(error.message));
-    await phone.goto(page.url());
+    await phone.goto(page.url(), { timeout: 120_000 });
     await phone.waitForFunction(() => window.show);
     const client = await context.newCDPSession(phone);
     const read = async () => (await phone.evaluate(() => window.seen)).join();

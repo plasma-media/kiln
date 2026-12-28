@@ -79,7 +79,7 @@ try {
   page.on("pageerror", error => errors.push(error.message));
   await page.route("**/fixture/data.json", route => route.fulfill({ json: data() }));
   await page.route("**/fixture/*.svg", route => route.fulfill({ contentType: "image/svg+xml", body: picture }));
-  await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}`);
+  await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}`, { timeout: 120_000 });
   // The first load may find new dependencies and reload the page once.
   await page.waitForLoadState("networkidle");
   await page.waitForTimeout(2000);

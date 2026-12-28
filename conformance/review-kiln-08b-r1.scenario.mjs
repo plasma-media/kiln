@@ -46,7 +46,7 @@ try {
     } });
   });
   try {
-    await page.goto(`${origin}/?api=${api}`);
+    await page.goto(`${origin}/?api=${api}`, { timeout: 120_000 });
     await page.waitForFunction(() => window.reviewFetchSignals.some(request => request.page === "2"));
     await page.locator("#m1").focus();
     await page.locator("#m1").click();

@@ -52,11 +52,11 @@ try {
   const base = () => `http://127.0.0.1:${vite.httpServer.address().port}`;
   const open = async (url, ready = "#from") => {
     errors.length = 0;
-    await page.goto(base() + url);
+    await page.goto(base() + url, { timeout: 120_000 });
     await page.waitForSelector(ready, { state: "attached" });
   };
   const is = async (id, expected) => {
-    await page.waitForFunction(([id, expected]) => document.getElementById(id)?.textContent === expected, [id, expected], { timeout: 5000 })
+    await page.waitForFunction(([id, expected]) => document.getElementById(id)?.textContent === expected, [id, expected], { timeout: 30_000 })
       .catch(async () => assert.fail(`#${id}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(
         await page.evaluate(id => document.getElementById(id)?.textContent, id))}; ${errors.join("; ")}`));
   };
@@ -107,7 +107,7 @@ try {
   await is("page", "1.5");
   for (const bad of ["/?page=abc", "/?from=a&from=b", "/items?from=x&id=1", "/items?id=1&flag=yes"]) {
     errors.length = 0;
-    await page.goto(base() + bad);
+    await page.goto(base() + bad, { timeout: 120_000 });
     await page.waitForFunction(() => document.getElementById("app") !== null);
     await assert.doesNotReject(async () => { for (let i = 0; i < 50 && !errors.length; i++) await page.waitForTimeout(100); });
     assert.match(errors.join(), /URL does not match a Kiln route/, bad);

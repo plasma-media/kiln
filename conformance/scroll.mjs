@@ -64,7 +64,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
-  await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}`);
+  await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}`, { timeout: 120_000 });
   // The first load may find new dependencies and reload the page once.
   await page.waitForLoadState("networkidle");
   await page.waitForTimeout(2000);

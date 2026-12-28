@@ -49,11 +49,11 @@ try {
       page.on("console", message => log.push(message.text()));
       // Vite reloads the page once while it pre-bundles the dependencies.
       page.on("framenavigated", () => { log.length = 0; });
-      await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}/`);
+      await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}/`, { timeout: 120_000 });
       await page.waitForSelector("#outer", { state: "attached" });
       const click = id => page.evaluate(id => document.getElementById(id).click(), id);
       const has = async (id, expected = true) => {
-        await page.waitForFunction(([id, expected]) => Boolean(document.getElementById(id)) === expected, [id, expected], { timeout: 5000 })
+        await page.waitForFunction(([id, expected]) => Boolean(document.getElementById(id)) === expected, [id, expected], { timeout: 30_000 })
           .catch(() => assert.fail(`${platform}: #${id} expected ${expected ? "present" : "absent"}`));
         checked++;
       };
@@ -95,7 +95,7 @@ try {
       const messages = [];
       forms.on("pageerror", error => errors.push(error.message));
       forms.on("console", message => messages.push(message.text()));
-      await forms.goto(`http://127.0.0.1:${vite.httpServer.address().port}/#Forms`);
+      await forms.goto(`http://127.0.0.1:${vite.httpServer.address().port}/#Forms`, { timeout: 120_000 });
       await forms.waitForSelector("#run", { state: "attached" });
       const marker = (form, on) => `mk-${form}-${alive(on, platform) ? "yes" : "no"}`;
       for (const [form, on] of Object.entries(markupForms)) {

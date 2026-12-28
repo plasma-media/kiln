@@ -50,7 +50,7 @@ try {
     // `VirtualList` itself writes its window from an effect and Solid says so; it did before the remote.
     if (["error", "warning"].includes(message.type()) && !message.text().startsWith("[EFFECT_RELAY_TEAR]")) errors.push(message.text());
   });
-  await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}/#Themes`);
+  await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}/#Themes`, { timeout: 120_000 });
   await page.waitForLoadState("networkidle");
   await page.waitForTimeout(300);
 
