@@ -1,0 +1,9 @@
+.screen { display: flex; flex-direction: column; }
+.card { display: flex; flex-direction: column; width: 112px; }
+.art { display: flex; width: 112px; height: 168px; border-radius: 8px; overflow: hidden; background-color: #333333; }
+.img { width: 112px; height: 168px; }
+.icon { width: 16px; height: 16px; }
+.gone { display: none; }
+.unseen { visibility: hidden; }
+.list { display: flex; flex-direction: row; width: 300px; height: 40px; }
+.item { width: 100px; height: 40px; }

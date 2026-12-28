@@ -570,6 +570,7 @@ fun KilnInput(
     val interactive = !leaving && !disabled && !LocalKilnTextStyle.current.hidden
     val latestOnFocusChange by rememberUpdatedState(onFocusChange)
     var mod = if (id != null) modifier.testTag(id) else modifier
+    mod = mod.kilnControl()
     val latestOnFocus by rememberUpdatedState(onFocus)
     val latestOnBlur by rememberUpdatedState(onBlur)
     val wasFocused = remember { BooleanArray(1) }
@@ -1341,10 +1342,14 @@ fun Modifier.kilnButton(
     val menu = remember { { latestOnContextMenu.value?.invoke(); Unit } }
     var wasFocused by remember { mutableStateOf(false) }
 
+    // An `aria-label` of nothing but ASCII white space is no name, as in Chromium: the content names
+    // the button. A no-break or an ideographic space is a name there, so not `isBlank`.
+    val name = title?.takeUnless { label -> label.all { it in " \t\n\r\u000C" } }
     var mod = this
     if (id != null) mod = mod.testTag(id)
-    if (title != null) mod = mod.semantics { contentDescription = title }
-    if (leaving) return mod
+    if (name != null) mod = mod.semantics { contentDescription = name }
+    if (leaving) return if (name != null) mod.kilnButtonContent(named = true) else mod
+    mod = mod.kilnControl()
 
     if (interactiveNode) {
         mod = mod.hoverable(interaction, enabled = true)
@@ -1381,7 +1386,7 @@ fun Modifier.kilnButton(
         mod = mod.kilnMenuActions(disabled, menu) { controller?.cancelPress() }
     }
 
-    return if (focusHost != null && target != null) {
+    val button = if (focusHost != null && target != null) {
         SideEffect {
             focusHost.change(target.id) { it.copy(disabled = disabled, leaving = false) }
             val click = latestOnClick.value
@@ -1434,6 +1439,8 @@ fun Modifier.kilnButton(
                 latestOnClick.value?.invoke()
             }
     }
+    // Last, so that the semantics of the button itself are ahead of it.
+    return button.kilnButtonContent(named = name != null)
 }
 
 @Composable
