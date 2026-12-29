@@ -953,11 +953,11 @@
     "ready": "moving-width",
     "now": {
       "web": {"size.sides-target": 1},
-      "compose": {}
+      "compose": {"frame.1.compose.rememberKilnFloatTransition": 4, "frame.1.size.sides-target": 1}
     },
     "target": {
       "web": {"size.sides-target": 1},
-      "compose": {}
+      "compose": {"frame.1.compose.rememberKilnFloatTransition": 4, "frame.1.size.sides-target": 1}
     }
   }
 }
