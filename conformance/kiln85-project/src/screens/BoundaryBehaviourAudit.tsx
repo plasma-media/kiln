@@ -1,4 +1,4 @@
-import { For, Show, createContext, createEffect, createMemo, createSignal, onCleanup, useContext,
+import { For, Show, VirtualList, createContext, createEffect, createMemo, createSignal, onCleanup, useContext,
   type ElementRef } from "@plasma-media/kiln";
 import { mark } from "../state/audit85";
 import s from "./Boundary.module.css";
@@ -17,7 +17,21 @@ function Probe(props: { name: string }) {
   </span>;
 }
 
+/** An item of a list: its root is framed, so lifetime, baseline, growth and focus must not notice. */
+function Tile(props: { name: string; lit: boolean; count: number }) {
+  createEffect(() => props.lit, lit => { mark("effect.tile." + props.name + "." + String(lit)); });
+  onCleanup(() => { mark("cleanup.tile"); });
+  return <button id={"tile-" + props.name} class={[s.tile, { [s.grown]: mark("tile.class") === "" && props.lit }]}
+    ref={(_element: ElementRef) => { mark("ref.tile." + props.name); }}>
+    <span id={"tile-text-" + props.name} class={s.major}>{props.name + String(props.count)}</span>
+    <Show when={props.count > 1}>
+      <Probe name={"in-" + props.name} />
+    </Show>
+  </button>;
+}
+
 export function BoundaryBehaviourAudit() {
+  const [lit, setLit] = createSignal(false);
   const [shape, setShape] = createSignal(0);
   const [count, setCount] = createSignal(0);
   const [items, setItems] = createSignal(["a", "b", "c"]);
@@ -30,6 +44,7 @@ export function BoundaryBehaviourAudit() {
         <button id="next-shape" class={s.small} onClick={() => setShape(shape() + 1)} />
         <button id="next-count" class={s.small} onClick={() => setCount(count() + 1)} />
         <button id="reorder" class={s.small} onClick={() => setItems(["c", "a", "d"])} />
+        <button id="light" class={s.small} onClick={() => setLit(!lit())} />
       </div>
       <div class={[s.line, { [s.spread]: mark("line.class") === "" && big() }]}>
         <span id="small-text" class={s.minor}>{String("small")}</span>
@@ -43,6 +58,15 @@ export function BoundaryBehaviourAudit() {
         </button>
         <div id="under" class={[s.under, { [s.raised]: shape() === 2 }]} />
       </div>
+      <div class={s.line}>
+        <span id="beside" class={s.minor}>{String("beside")}</span>
+        <For each={items()} keyed={(item: string) => item}>
+          {item => <Tile name={"for-" + item()} lit={lit()} count={count()} />}
+        </For>
+      </div>
+      <VirtualList class={s.strip} direction="horizontal" items={items()} itemSize={96} keyed={(item: string) => item}>
+        {item => <Tile name={"virtual-" + item()} lit={lit()} count={count()} />}
+      </VirtualList>
       <div class={[s.stack, { [s.tinted]: shape() > 1 }]} ref={element("kept")}>
         <span id="kept-first">{String("first")}</span>
         {String("loose ") + String(count())}

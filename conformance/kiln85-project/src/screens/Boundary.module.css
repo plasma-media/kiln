@@ -9,6 +9,10 @@
 .grow { flex-grow: 1; height: 8px; }
 .stack { display: flex; flex-direction: column; align-items: flex-start; }
 .hidden { display: none; }
+.tile { display: flex; flex-direction: column; align-items: flex-start; width: 80px; height: 36px; }
+.grown { flex-grow: 1; background-color: #224488; }
+.tile:focus-visible { background-color: #888888; }
+.strip { display: flex; width: 300px; height: 40px; }
 .tinted { background-color: #224488; }
 .wide { display: flex; width: 160px; height: 30px; background-color: #444444; }
 .moved { position: relative; left: 20px; top: 4px; }

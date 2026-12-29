@@ -25,8 +25,9 @@ function places(file: string, component: string): (UpdateBoundary & { at: string
   return out;
 }
 
-const place = (at: string, reads: UpdateBoundary["reads"], siblings: boolean, children: boolean, repeated = false) =>
-  ({ at, reads, siblings, children, repeated });
+/** Outside of repeated items what is due follows from what would run. */
+const place = (at: string, reads: UpdateBoundary["reads"], siblings: boolean, children: boolean) =>
+  ({ at, reads, siblings, children, repeated: false, own: siblings, within: children });
 
 test("a place which reads names what would run with it", () => {
   assert.deepEqual(places("BoundaryAudit.tsx", "Held"), [
@@ -42,6 +43,14 @@ test("an item which holds no list is a repeated place", () => {
   // A row holds a list: only the items of that list are repeated.
   assert.deepEqual(places("BoundaryAudit.tsx", "Shelf").map(found => `${found.at}:${found.repeated}`),
     ["Box:false", "Text:false", "Text:true", "Text:false"].filter(Boolean));
+});
+
+test("an item pays for the frame of its root at most", () => {
+  const due = (component: string) => places("BoundaryAudit.tsx", component)
+    .map(found => `${found.at}:${found.repeated}:${found.own}:${found.within}`);
+  assert.deepEqual(due("Tile"), ["Box:true:false:true", "Text:true:false:false"]);
+  // The badge is a part of the card: neither its root nor what is in it asks for anything.
+  assert.deepEqual(due("Badge"), ["Box:true:false:false", "Text:true:false:false"]);
 });
 
 test("a component with one reading place and nothing else has nothing to spare", () => {

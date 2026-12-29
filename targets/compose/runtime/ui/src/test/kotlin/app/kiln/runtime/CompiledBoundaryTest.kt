@@ -92,6 +92,10 @@ class CompiledBoundaryTest {
         for (tag in listOf("next-count", "next-shape", "next-count", "next-shape", "reorder", "next-shape", "next-shape")) {
             act(tag, SemanticsActions.OnClick)
         }
+        act("tile-for-c", SemanticsActions.RequestFocus)
+        act("light", SemanticsActions.OnClick)
+        act("tile-virtual-a", SemanticsActions.RequestFocus)
+        act("light", SemanticsActions.OnClick)
         val expected = File(requireNotNull(javaClass.getResource("/kiln94-behaviour.txt")).toURI())
         val record = System.getenv("KILN_RECORD")
         if (record != null) File(record).writeText(log.toString())

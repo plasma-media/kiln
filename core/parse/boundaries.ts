@@ -21,6 +21,16 @@ export interface UpdateBoundary {
    * item, so whatever a boundary costs on creation is paid once per item.
    */
   repeated: boolean;
+  /**
+   * The place deserves a boundary around it: something beside it would be run by its read. Never inside
+   * a repeated item, where it would be paid for by every item and by every such place of it.
+   */
+  own: boolean;
+  /**
+   * What is inside deserves to run apart from the read of the place. Inside a repeated item only the
+   * element at the root of the item may ask for it, so that an item pays for one boundary at most.
+   */
+  within: boolean;
 }
 
 type Tag = Extract<UiNode, { kind: "tag" }>;
@@ -149,24 +159,32 @@ export function updateBoundaries(views: UiModule[]): Map<UiNode, UpdateBoundary>
     return found;
   };
 
-  /** Components which are created once per item and hold no list. */
-  const repeated = new Set<UiNode>();
-  const reach = (node: UiNode, item: boolean, seen: Set<string>): void => {
+  /** Components which are created once per item and hold no list, and those of them which are the item. */
+  const repeated = new Set<UiNode>(), items = new Set<UiNode>();
+  /** `direct`: nothing of the item is around the node, so that what it shows is the item itself. */
+  const reach = (node: UiNode, item: boolean, direct: boolean, seen: Set<string>): void => {
     if (node.kind === "tag") {
       const called = calledBy(node);
-      const key = `${node.componentFile}::${node.name}::${item}`;
+      const key = `${node.componentFile}::${node.name}::${item}::${direct}`;
       if (called && !seen.has(key)) {
         seen.add(key);
-        if (item && !holdsList(called.body)) repeated.add(called.body);
-        reach(called.body, item, seen);
+        if (item && !holdsList(called.body)) {
+          repeated.add(called.body);
+          if (direct) items.add(called.body);
+        }
+        reach(called.body, item, direct, seen);
       }
-      for (const child of inside(node)) reach(child, item || lists.has(node.name), seen);
+      const list = lists.has(node.name);
+      for (const child of inside(node)) {
+        // A condition around the item adds no element of its own.
+        reach(child, item || list, list || direct && node.category === "flow", seen);
+      }
       return;
     }
-    for (const child of inside(node)) reach(child, item, seen);
+    for (const child of inside(node)) reach(child, item, direct, seen);
   };
   const seen = new Set<string>();
-  for (const component of components.values()) reach(component.body, false, seen);
+  for (const component of components.values()) reach(component.body, false, false, seen);
 
   const result = new Map<UiNode, UpdateBoundary>();
   /** `value`: a value which is a place of its own, not the content of a text. */
@@ -174,7 +192,7 @@ export function updateBoundaries(views: UiModule[]): Map<UiNode, UpdateBoundary>
     : value && valueLive(node) ? ["content"] : [];
 
   /** A region is what one run of code evaluates: the body of a component, of a branch or of an item. */
-  const region = (root: UiNode, item: boolean): void => {
+  const region = (root: UiNode, item: boolean, top: boolean): void => {
     const places: { node: UiNode; reads: ReadKind[] }[] = [];
     const work: UiNode[][] = [];
     const walk = (node: UiNode, path: UiNode[], value: boolean): void => {
@@ -186,12 +204,14 @@ export function updateBoundaries(views: UiModule[]): Map<UiNode, UpdateBoundary>
       if (node.kind === "tag" && flow) {
         // A branch and an item run apart; what lists and conditions are given is read by the flow itself.
         for (const child of inside(node)) {
-          if (child.kind === "callback") region(child.body, item || lists.has(node.name) && !holdsList(child.body));
-          else region(child, item);
+          const list = lists.has(node.name);
+          if (child.kind === "callback") {
+            region(child.body, item || list && !holdsList(child.body), list);
+          } else region(child, item, false);
         }
         return;
       }
-      if (node.kind === "callback") return region(node.body, item || !holdsList(node.body));
+      if (node.kind === "callback") return region(node.body, item || !holdsList(node.body), false);
       const text = node.kind === "tag" && textual(node);
       // The content of a text and the arms of a choice between values are parts of their place.
       if (text || node.kind === "conditional" && plain(node)) return;
@@ -199,17 +219,18 @@ export function updateBoundaries(views: UiModule[]): Map<UiNode, UpdateBoundary>
     };
     walk(root, [], root.kind !== "tag");
     for (const place of places) {
+      // Whatever else the same run evaluates, what is above the place included.
+      const siblings = place.node !== root && work.some(path => !path.includes(place.node));
+      const children = work.some(path => path.includes(place.node) && path.at(-1) !== place.node);
       result.set(place.node, {
-        reads: place.reads,
-        // Whatever else the same run evaluates, what is above the place included.
-        siblings: place.node !== root && work.some(path => !path.includes(place.node)),
-        children: work.some(path => path.includes(place.node) && path.at(-1) !== place.node),
-        repeated: item,
+        reads: place.reads, siblings, children, repeated: item,
+        own: siblings && !item,
+        within: children && (!item || top && place.node === root),
       });
     }
   };
   for (const component of components.values()) {
-    if (!showsPlainState(component)) region(component.body, repeated.has(component.body));
+    if (!showsPlainState(component)) region(component.body, repeated.has(component.body), items.has(component.body));
   }
   return result;
 }

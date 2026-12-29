@@ -80,12 +80,29 @@ function Card(props: { name: string; value: number }) {
   </div>;
 }
 
+/** A part of a card: its root is not the item, so it takes no frame. */
+function Badge(props: { name: string; lit: boolean }) {
+  return <div class={[s.column, { [s.on]: mark(props.name + ".badge-class") === "" && props.lit }]}>
+    <span>{mark(props.name + ".badge-text") + String("badge")}</span>
+  </div>;
+}
+
+/** A card whose root reads what changes: the one place of an item which takes a frame. */
+function Tile(props: { name: string; lit: boolean }) {
+  return <div class={[s.column, { [s.on]: mark(props.name + ".class") === "" && props.lit }]}>
+    <span>{mark(props.name + ".title") + props.name}</span>
+    <Badge name={props.name} lit={props.lit} />
+  </div>;
+}
+
 export function BoundaryRows() {
+  const [lit, setLit] = createSignal(false);
   const [value, setValue] = createSignal(0);
   const [on, setOn] = createSignal(false);
   return <div id="rows-ready" class={s.column}>
     <button id="set-rows-value" class={s.small} onClick={() => setValue(1)} />
     <button id="set-rows-on" class={s.small} onClick={() => setOn(true)} />
+    <button id="set-rows-lit" class={s.small} onClick={() => setLit(true)} />
     <For each={["a"]}>{() => <Shelf name="for-row" value={value()} on={on()} />}</For>
     <VirtualList class={s.list} items={["a"]} itemSize={96} keyed={item => item}>
       {() => <Shelf name="virtual-row" value={value()} on={on()} />}
@@ -93,6 +110,10 @@ export function BoundaryRows() {
     <For each={["a"]}>{() => <Card name="for-card" value={value()} />}</For>
     <VirtualList class={s.strip} direction="horizontal" items={["a"]} itemSize={96} keyed={item => item}>
       {() => <Card name="virtual-card" value={value()} />}
+    </VirtualList>
+    <For each={["a"]}>{() => <Tile name="for-tile" lit={lit()} />}</For>
+    <VirtualList class={s.strip} direction="horizontal" items={["a"]} itemSize={96} keyed={item => item}>
+      {() => <Tile name="virtual-tile" lit={lit()} />}
     </VirtualList>
   </div>;
 }

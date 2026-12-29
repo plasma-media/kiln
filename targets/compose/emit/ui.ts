@@ -2461,7 +2461,7 @@ export function emitComposeUi(
       for (const group of cover.groups) if (group.anchor === node) declareCover(group, indent);
       // KILN-94: a value or a choice which stands in a container by itself.
       const boundary = node.kind === "tag" ? undefined : boundaries.get(node);
-      const scoped = Boolean(boundary?.siblings && !boundary.repeated) && !parentCtx.measured;
+      const scoped = Boolean(boundary?.own) && !parentCtx.measured;
       if (scoped) line(indent, "KilnScope {", node.span);
       const inner = scoped ? indent + "    " : indent;
       const memos = checks.parts.get(node);
@@ -3477,20 +3477,20 @@ export function emitComposeUi(
         node.name === "Input" && [s.text.colorKt, s.text.caretKt, s.text.declared & textBits.color ? null : "inherited",
           s.placeholderColor && s.placeholderColor !== "currentColor" ? s.placeholderColor.kt : null]
           .some(kt => kt === "inherited" || Boolean(kt && readsTheme(kt))));
-      // KILN-94: what the element reads stays with the element, when that spares anything. A boundary
-      // is paid for on creation, so an element created once per item of a list takes none of these.
+      // KILN-94: what the element reads stays with the element, when that spares anything. The core says
+      // what is due, and an item of a list without a list of its own gets at most a frame at its root.
       const boundary = boundaries.get(node);
       // A measuring container composes its content apart, and whole whenever it measures anew: a scope
       // around an element there is composed on every such pass and spares little.
-      const worth = boundary && !boundary.repeated && !opts.prepared ? boundary : undefined;
-      const apart = Boolean(worth?.siblings) && !parentCtx.measured;
+      const worth = opts.prepared ? undefined : boundary;
+      const apart = Boolean(worth?.own) && !parentCtx.measured;
       const scoped = (rules.classAxes.length > 0 || composes || rules.axes.some(axis => axis.kind === "ancestor")) &&
         !opts.isComponentRoot && !opts.prepared || Boolean(apart &&
         // A list reads what it is given in a scope of its own already.
         (node.name !== "VirtualList" || node.attributes.title));
       const start = writer.position();
       const outer = indent;
-      let framed = Boolean(worth?.children) && !childless.has(node.name) && !textButton(node) && !isDialog(node);
+      let framed = Boolean(worth?.within) && !childless.has(node.name) && !textButton(node) && !isDialog(node);
       const temps = tempId;
       const write = (): void => {
       let indent = outer;
