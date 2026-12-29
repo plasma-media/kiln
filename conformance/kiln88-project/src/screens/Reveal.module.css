@@ -1,0 +1,5 @@
+/* KILN-88: the list shows one row and the next one is outside it, as on a TV home with tall rows. */
+.screen { display: flex; flex-direction: column; }
+.rows { display: flex; flex-direction: column; height: 300px; scroll-snap-type: y mandatory; scroll-behavior: smooth; }
+.item { display: flex; flex-direction: column; height: 340px; scroll-snap-align: start; }
+.card { width: 200px; height: 300px; }
