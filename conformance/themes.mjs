@@ -28,6 +28,7 @@ writeFileSync(join(root, "index.html"), `<!doctype html><meta charset="utf-8">
 <div id="app"></div><script type="module" src="/main.tsx"></script>`);
 writeFileSync(join(root, "main.tsx"), `import { render } from "@solidjs/web";
 import { screens } from "virtual:kiln/screens";
+import { capture } from "./screenshot.mjs";
 
 const name = location.hash.slice(1);
 render(() => { const Screen = screens[name + ".tsx#" + name] as any; return <Screen />; }, document.getElementById("app")!);
@@ -56,7 +57,7 @@ try {
 
   /** Every element with an id: its box, the computed colours and the painted pixels at fixed places. */
   async function read() {
-    const shot = (await page.screenshot({ caret: "hide" })).toString("base64");
+    const shot = (await capture(page, { caret: "hide" })).toString("base64");
     return page.evaluate(async data => {
       const image = new Image();
       image.src = `data:image/png;base64,${data}`;

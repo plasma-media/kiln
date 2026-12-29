@@ -3,6 +3,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { cases } from "./variants.cases.mjs";
+import { capture } from "./screenshot.mjs";
 
 const golden = new URL("variants.golden.json", import.meta.url);
 const height = 400;
@@ -62,7 +63,7 @@ function document_(testCase, width) {
 
 /** Colours of pixels, and which of `inks` occur inside each rectangle. */
 async function readScreen(page, frame, points, regions) {
-  const screenshot = (await page.locator("iframe").screenshot({ animations: "allow" })).toString("base64");
+  const screenshot = (await capture(page.locator("iframe"), { animations: "allow" })).toString("base64");
   return frame.evaluate(async ({ screenshot, points, regions, scale }) => {
     const image = new Image();
     image.src = `data:image/png;base64,${screenshot}`;

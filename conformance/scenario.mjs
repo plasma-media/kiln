@@ -4,6 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { capture } from "./screenshot.mjs";
 
 const root = new URL("../fixtures/web-app/", import.meta.url);
 const require = createRequire(new URL("package.json", root));
@@ -105,7 +106,7 @@ try {
     }
     return out;
   });
-  await page.screenshot({ path: `${evidenceDir}/chromium-catalog.png` });
+  await capture(page, { path: `${evidenceDir}/chromium-catalog.png` });
 
   // Navigate to Details
   await page.locator("#m1").click();
@@ -123,7 +124,7 @@ try {
     }
     return out;
   });
-  await page.screenshot({ path: `${evidenceDir}/chromium-details.png` });
+  await capture(page, { path: `${evidenceDir}/chromium-details.png` });
 
   // Back restores Catalog, saved route context, AND physical DOM focus (R2)
   await page.locator("#details-back").click();
@@ -219,7 +220,7 @@ try {
       const r = el.getBoundingClientRect();
       return { poster: [r.x, r.y, r.width, r.height] };
     });
-    await homePage.screenshot({ path: `${evidenceDir}/chromium-home.png` });
+    await capture(homePage, { path: `${evidenceDir}/chromium-home.png` });
     await homePage.close();
   } finally {
     await homeVite.close();

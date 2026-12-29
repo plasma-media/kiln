@@ -28,6 +28,7 @@ writeFileSync(join(root, "index.html"), `<!doctype html><meta charset="utf-8">
 <div id="app"></div><script type="module" src="/main.tsx"></script>`);
 writeFileSync(join(root, "main.tsx"), `import { render } from "@solidjs/web";
 import { screens } from "virtual:kiln/screens";
+import { capture } from "./screenshot.mjs";
 
 const name = location.hash.slice(1);
 render(() => { const Screen = screens[name + ".tsx#" + name] as any; return <Screen />; }, document.getElementById("app")!);
@@ -58,7 +59,7 @@ try {
   // 1. Positions: sample pixels every 4 px inside each 80x80 box.
   const posPage = await openPage({ width: 960, height: 540 }, "Positions");
   await posPage.waitForTimeout(100);
-  const posImage = "data:image/png;base64," + (await posPage.screenshot()).toString("base64");
+  const posImage = "data:image/png;base64," + (await capture(posPage)).toString("base64");
   const positions = await posPage.evaluate(async source => {
     const picture = new Image();
     picture.src = source;

@@ -28,6 +28,7 @@ writeFileSync(join(root, "index.html"), `<!doctype html><meta charset="utf-8">
 <div id="app"></div><script type="module" src="/main.tsx"></script>`);
 writeFileSync(join(root, "main.tsx"), `import { render } from "@solidjs/web";
 import { screens } from "virtual:kiln/screens";
+import { capture } from "./screenshot.mjs";
 
 const name = location.hash.slice(1);
 render(() => { const Screen = screens[name + ".tsx#" + name] as any; return <Screen />; }, document.getElementById("app")!);
@@ -68,7 +69,7 @@ try {
         if (!rect || rect.right <= 0 || rect.bottom <= 0 || rect.left >= 960 || rect.top >= 540) return [];
         return [[id, [rect.left, rect.top, rect.width, rect.height].map(Math.round)]];
       })), entry.ids);
-      const image = "data:image/png;base64," + (await page.screenshot()).toString("base64");
+      const image = "data:image/png;base64," + (await capture(page)).toString("base64");
       // One line of text for one line of the grid: a letter for a colour.
       const grid = await page.evaluate(async source => {
         const picture = new Image();

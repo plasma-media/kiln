@@ -27,6 +27,7 @@ writeFileSync(join(root, "index.html"), `<!doctype html><meta charset="utf-8">
 <div id="app"></div><script type="module" src="/main.tsx"></script>`);
 writeFileSync(join(root, "main.tsx"), `import { render } from "@solidjs/web";
 import { screens } from "virtual:kiln/screens";
+import { capture } from "./screenshot.mjs";
 
 const Screen = screens["Gradients.tsx#Gradients"] as any;
 render(() => <Screen label="button" />, document.getElementById("app")!);
@@ -54,7 +55,7 @@ try {
   assert.equal(new Set(ids).size, ids.length, `duplicate gradient ids: ${ids}`);
   const read = async () => {
     await page.waitForTimeout(300);
-    const image = "data:image/png;base64," + (await page.screenshot()).toString("base64");
+    const image = "data:image/png;base64," + (await capture(page)).toString("base64");
     const state = await page.evaluate(async source => {
       const picture = new Image();
       picture.src = source;
