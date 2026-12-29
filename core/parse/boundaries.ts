@@ -5,7 +5,7 @@
  * worth its price where an element is created many times, is for the target to decide.
  */
 import type { LogicExpr } from "../logic/index.ts";
-import type { UiModule, UiNode } from "./ui.ts";
+import type { UiComponent, UiModule, UiNode } from "./ui.ts";
 
 export type ReadKind = "content" | "class" | "attribute";
 
@@ -54,6 +54,43 @@ export function readsLive(expression: LogicExpr): boolean {
 }
 
 const componentKey = (file: string, name: string) => `${file}::${name}`;
+
+/** Methods of collections which change the collection itself. */
+const mutating = new Set(["push", "pop", "shift", "unshift", "splice", "sort", "reverse", "fill", "copyWithin",
+  "set", "add", "delete", "clear"]);
+
+/** The variable at the bottom of `a.b[i].c`. */
+function rootName(expression: LogicExpr): string | undefined {
+  if (expression.kind === "ident") return expression.name;
+  if (expression.kind === "member" || expression.kind === "index") return rootName(expression.object);
+  return undefined;
+}
+
+/**
+ * Whether the markup of a component shows a variable which the component changes without a signal.
+ * Nothing says when such a value changed: it is read again when the code around runs for any other
+ * reason, so that code is left whole.
+ */
+function showsPlainState(component: UiComponent): boolean {
+  const changed = new Set<string>(), shown = new Set<string>();
+  const walk = (value: unknown, markup: boolean): void => {
+    if (!value || typeof value !== "object") return;
+    if (Array.isArray(value)) return value.forEach(item => walk(item, markup));
+    const node = value as { kind?: string; [key: string]: unknown };
+    const name = node.kind === "assign" ? rootName(node.target as LogicExpr)
+      : node.kind === "update" ? rootName(node.operand as LogicExpr)
+      : node.kind === "methodCall" && node.builtin && mutating.has(node.method as string)
+        ? rootName(node.object as LogicExpr) : undefined;
+    if (name) changed.add(name);
+    if (markup && node.kind === "ident") shown.add(node.name as string);
+    // What a function does when it is called later is not shown by the markup.
+    const shows = markup && node.kind !== "arrowFn";
+    for (const [key, child] of Object.entries(node)) if (key !== "type" && key !== "span") walk(child, shows);
+  };
+  walk(component.setup, false);
+  walk(component.body, true);
+  return [...changed].some(name => shown.has(name));
+}
 
 /** The nodes directly inside a node, whether children or given by an attribute. */
 function inside(node: UiNode): UiNode[] {
@@ -171,6 +208,8 @@ export function updateBoundaries(views: UiModule[]): Map<UiNode, UpdateBoundary>
       });
     }
   };
-  for (const component of components.values()) region(component.body, repeated.has(component.body));
+  for (const component of components.values()) {
+    if (!showsPlainState(component)) region(component.body, repeated.has(component.body));
+  }
   return result;
 }

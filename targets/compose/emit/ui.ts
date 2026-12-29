@@ -1317,6 +1317,8 @@ interface Ctx extends ParentLayoutContext {
   dyn?: { axes: VariantAxis[]; at(world: World): ParentLayoutContext };
   /** Kotlin modifier built by the parent for a child which moves between flow and absolute. */
   injected?: string;
+  /** A direct child of a container which measures itself for its children. */
+  measured?: boolean;
 }
 
 const ctxAt = (ctx: Ctx, world: World): ParentLayoutContext => ctx.dyn ? ctx.dyn.at(world) : ctx;
@@ -2459,7 +2461,7 @@ export function emitComposeUi(
       for (const group of cover.groups) if (group.anchor === node) declareCover(group, indent);
       // KILN-94: a value or a choice which stands in a container by itself.
       const boundary = node.kind === "tag" ? undefined : boundaries.get(node);
-      const scoped = Boolean(boundary?.siblings && !boundary.repeated);
+      const scoped = Boolean(boundary?.siblings && !boundary.repeated) && !parentCtx.measured;
       if (scoped) line(indent, "KilnScope {", node.span);
       const inner = scoped ? indent + "    " : indent;
       const memos = checks.parts.get(node);
@@ -3478,9 +3480,12 @@ export function emitComposeUi(
       // KILN-94: what the element reads stays with the element, when that spares anything. A boundary
       // is paid for on creation, so an element created once per item of a list takes none of these.
       const boundary = boundaries.get(node);
+      // A measuring container composes its content apart, and whole whenever it measures anew: a scope
+      // around an element there is composed on every such pass and spares little.
       const worth = boundary && !boundary.repeated && !opts.prepared ? boundary : undefined;
+      const apart = Boolean(worth?.siblings) && !parentCtx.measured;
       const scoped = (rules.classAxes.length > 0 || composes || rules.axes.some(axis => axis.kind === "ancestor")) &&
-        !opts.isComponentRoot && !opts.prepared || Boolean(worth?.siblings &&
+        !opts.isComponentRoot && !opts.prepared || Boolean(apart &&
         // A list reads what it is given in a scope of its own already.
         (node.name !== "VirtualList" || node.attributes.title));
       const start = writer.position();
@@ -4712,7 +4717,7 @@ export function emitComposeUi(
               flowIdx += count;
               const mover = movers.get(ch);
               if (mover) mover.flow(pad);
-              else emitNode(ch, pad, ctxOf(index));
+              else emitNode(ch, pad, needsBwc ? { ...ctxOf(index), measured: true } : ctxOf(index));
             }
           };
           // KILN-94: the content of a plain flow can be declared apart from the container. What measures
