@@ -968,11 +968,11 @@
     "ready": "moving-width",
     "now": {
       "web": {},
-      "compose": {}
+      "compose": {"compose.rememberKilnFloatTransition": 1, "size.focus-text": 1}
     },
     "target": {
       "web": {},
-      "compose": {}
+      "compose": {"compose.rememberKilnFloatTransition": 1, "size.focus-text": 1}
     }
   }
 }
