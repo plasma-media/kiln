@@ -74,12 +74,15 @@ writeFileSync(join(project, "kiln.config.json"), JSON.stringify({ sourceRoot: ".
 writeFileSync(join(root, "index.html"), `<!doctype html><meta charset="utf-8">
 <style>body { margin: 0; height: 3000px } #host { height: 500px; overflow: auto }</style>
 <div id="host"><div id="above"></div><div id="app"></div><div style="height: 2000px"></div></div><script type="module" src="/main.tsx"></script>`);
-writeFileSync(join(root, "main.tsx"), `import { render } from "@solidjs/web";
+writeFileSync(join(root, "main.tsx"), `import { createSignal } from "solid-js";
+import { render } from "@solidjs/web";
 import { screens } from "virtual:kiln/screens";
 const name = location.hash.slice(1);
-const rows = ["a", "b", "c", "d"], cards = Array.from({ length: 12 }, (_, i) => String(i));
+const [rows, setRows] = createSignal(["a", "b", "c", "d"]);
+const [cards, setCards] = createSignal(Array.from({ length: 12 }, (_, i) => String(i)));
+Object.assign(window, { setRows, setCards });
 const Screen = screens["screens/" + name + ".tsx#" + name] as any;
-render(() => <Screen rows={rows} cards={cards} />, document.getElementById("app")!);
+render(() => <Screen rows={rows()} cards={cards()} />, document.getElementById("app")!);
 `);
 
 const vite = await createServer({
@@ -151,6 +154,81 @@ try {
     near(last.y, 32, `${message} y`);
     assert.equal(last.snap, "", `${message}: scroll-snap-type is back`);
   };
+
+  // The same spring, with and without layout moving in front of its target. Comparing positions
+  // in the viewport at the same times catches a restart even when the motion is still monotonic.
+  for (const kind of ["Virtual", "Plain"]) {
+    for (const axis of ["x", "y"]) {
+      const horizontal = axis === "x";
+      const key = horizontal ? "ArrowRight" : "ArrowDown";
+      const prop = horizontal ? "width" : "height";
+      const focus = horizontal ? "a-2" : "c-0";
+      const end = horizontal ? 8 : 32;
+      const wide = horizontal ? "299px" : "459px";
+      const resize = (size, transition = false) => page.evaluate(({ prop, size, transition }) => {
+        const node = prop === "width" ? document.getElementById("a-0") : document.getElementById("a").parentElement;
+        if (transition) node.style.transition = `${prop} 96ms linear`;
+        node.style[prop] = size;
+        if (transition) {
+          // Playwright controls timers/rAF, while Chromium runs CSS transitions on its own clock.
+          const [animation] = node.getAnimations();
+          animation.pause();
+          animation.currentTime = 0;
+          window.sizeTransition = animation;
+        }
+      }, { prop, size, transition });
+      const replace = (insert, remove = false) => page.evaluate(({ horizontal, insert, remove }) => {
+        const keys = horizontal ? Array.from({ length: 12 }, (_, i) => String(i)) : ["a", "b", "c", "d"];
+        if (remove) keys.shift();
+        if (insert) keys.unshift("inserted");
+        (horizontal ? window.setCards : window.setRows)(keys);
+      }, { horizontal, insert, remove });
+      const prepare = async gap => {
+        await open(kind);
+        await resize(wide);
+        await rest(3);
+        await press(key);
+        await rest(Math.floor(gap / 16));
+        await page.clock.runFor(gap % 16);
+        await press(key);
+      };
+
+      const verify = (changed, control, name) => {
+        approach(changed.map(s => s[axis]), end, name);
+        assert.equal(changed.at(-1).id, focus, name);
+        arrived(changed, name);
+        changed.forEach((s, i) => near(s[axis], control[i], `${name}: same trajectory at frame ${i}`));
+      };
+      for (const [gap, shrinkAt] of [[350, 4], [500, 2], [700, 11]]) {
+        await prepare(gap);
+        const control = (await trace(29)).map(s => s[axis]);
+        await prepare(gap);
+        verify(await trace(29, { [shrinkAt]: () => resize("") }), control, `${kind} ${axis} two presses ${gap}ms, shrink at frame ${shrinkAt}`);
+        if (gap === 350) {
+          await prepare(gap);
+          verify(await trace(29, {
+            [shrinkAt]: () => resize(""),
+            [shrinkAt + 1]: () => resize(wide),
+            [shrinkAt + 3]: () => resize(""),
+          }), control, `${kind} ${axis} repeated resizing`);
+
+          await prepare(gap);
+          const transition = { 3: () => resize("", true) };
+          for (let i = 1; i <= 6; i++) {
+            transition[3 + i] = () => page.evaluate(time => { window.sizeTransition.currentTime = time; }, i * 16);
+          }
+          verify(await trace(29, transition), control, `${kind} ${axis} CSS transition`);
+
+          await prepare(gap);
+          verify(await trace(29, {
+            3: () => replace(true),
+            6: () => replace(false),
+            9: () => replace(false, true),
+          }), control, `${kind} ${axis} insertion and removal`);
+        }
+      }
+    }
+  }
 
   for (const kind of ["Plain", "Virtual"]) {
     await open(kind);

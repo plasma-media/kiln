@@ -463,7 +463,9 @@ import {
   getDomNestedFocus,
   getKilnActiveRouter,
   installKilnScroll,
+  kilnDefersScrollOffset,
   kilnInstantly,
+  kilnOwnsScrollOffset,
   recordDomNestedFocus,
   registerDomVirtualList,
   registerKilnBackHandler,
@@ -613,7 +615,7 @@ export function VirtualList(props) {
     const before = engine.snapshot().scrollOffset;
     change();
     const after = engine.snapshot().scrollOffset;
-    if (after !== before) scheduleScrollOffset(after);
+    if (after !== before && !(container && kilnOwnsScrollOffset(container))) scheduleScrollOffset(after);
   };
   let pendingShift = 0;
   // The position as the last scroll event had it: what it was before the layout changed.
@@ -693,7 +695,7 @@ export function VirtualList(props) {
           const shift = pendingShift;
           pendingShift = 0;
           queueMicrotask(() => {
-            if (!container) return;
+            if (!container || kilnOwnsScrollOffset(container)) return;
             const read = () => horizontal ? container.scrollLeft : container.scrollTop;
             // A snapping browser may already have moved with the element it is snapped to.
             const goal = read() !== seen && Math.abs(read() - seen - shift) < 1 ? read() : read() + shift;
@@ -770,14 +772,15 @@ export function VirtualList(props) {
           if (anchor !== undefined) engine.scrollToKey(String(anchor));
         });
         const at = engine.snapshot().scrollOffset;
-        if (at !== 0 && (horizontal ? el.scrollLeft : el.scrollTop) === 0) scheduleScrollOffset(at);
+        if (at !== 0 && (horizontal ? el.scrollLeft : el.scrollTop) === 0 && !kilnOwnsScrollOffset(el)) scheduleScrollOffset(at);
         bump();
         tryRestoreFocus();
       }
     };
     const onScroll = () => {
       seen = horizontal ? el.scrollLeft : el.scrollTop;
-      engine.setScrollOffset(horizontal ? el.scrollLeft : el.scrollTop);
+      if (kilnDefersScrollOffset(el)) return;
+      engine.setScrollOffset(seen);
       bump();
     };
     const onFocusIn = event => {
@@ -862,7 +865,11 @@ export function VirtualList(props) {
               const rect = node.getBoundingClientRect();
               const measured = horizontal ? rect.width : rect.height;
               if (engine.measure(key, measured)) {
-                pendingShift += engine.anchorShift();
+                if (container && kilnOwnsScrollOffset(container)) {
+                  engine.setScrollOffset(horizontal ? container.scrollLeft : container.scrollTop);
+                } else {
+                  pendingShift += engine.anchorShift();
+                }
                 bump();
               }
             }) : null;
