@@ -3472,7 +3472,9 @@ export function emitComposeUi(
       const boundary = boundaries.get(node);
       const worth = boundary && !boundary.repeated && !opts.prepared ? boundary : undefined;
       const scoped = (rules.classAxes.length > 0 || composes || rules.axes.some(axis => axis.kind === "ancestor")) &&
-        !opts.isComponentRoot && !opts.prepared;
+        !opts.isComponentRoot && !opts.prepared || Boolean(worth?.siblings &&
+        // A list reads what it is given in a scope of its own already.
+        (node.name !== "VirtualList" || node.attributes.title));
       const start = writer.position();
       const outer = indent;
       let framed = Boolean(worth?.children) && !childless.has(node.name) && !textButton(node) && !isDialog(node);
