@@ -78,9 +78,14 @@ class KilnVirtualListRegistry {
      */
     internal suspend fun revealKey(listId: String, itemKey: String): Boolean {
         val entry = lists[listId] ?: return false
-        val index = entry.keys().indexOf(itemKey)
+        var index = entry.keys().indexOf(itemKey)
         if (index < 0) return false
-        return entry.state.kilnReveal(index, entry.scroller())
+        // By key, so that a list which changes on the way keeps the goal or ends the move.
+        return entry.state.kilnReveal({
+            val keys = entry.keys()
+            if (keys.getOrNull(index) != itemKey) index = keys.indexOf(itemKey)
+            index
+        }, entry.scroller())
     }
 
     /**
