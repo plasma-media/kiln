@@ -2457,11 +2457,19 @@ export function emitComposeUi(
     function emitNode(node: UiNode, indent: string, parentCtx: Ctx, opts: PrimitiveOpts = {}) {
       // Outside the check of the memos: the nodes after this one paint with the same group.
       for (const group of cover.groups) if (group.anchor === node) declareCover(group, indent);
+      // KILN-94: a value or a choice which stands in a container by itself.
+      const boundary = node.kind === "tag" ? undefined : boundaries.get(node);
+      const scoped = Boolean(boundary?.siblings && !boundary.repeated);
+      if (scoped) line(indent, "KilnScope {", node.span);
+      const inner = scoped ? indent + "    " : indent;
       const memos = checks.parts.get(node);
-      if (!memos) return emitProbed(node, indent, parentCtx, opts);
-      line(indent, `if (${memosReady(memos)}) {`, node.span);
-      emitProbed(node, indent + "    ", parentCtx, opts);
-      line(indent, "}");
+      if (!memos) emitProbed(node, inner, parentCtx, opts);
+      else {
+        line(inner, `if (${memosReady(memos)}) {`, node.span);
+        emitProbed(node, inner + "    ", parentCtx, opts);
+        line(inner, "}");
+      }
+      if (scoped) line(indent, "}");
     }
 
     /** The memos a node reads on some condition: once they all had a value, nothing is evaluated ahead. */
