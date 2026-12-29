@@ -8,7 +8,7 @@
 
 1. Ядро: вид изменения для каждого свойства и `conditionChanges` — [core/style/change.ts](../../core/style/change.ts), тесты [change.test.ts](../../core/test/style/change.test.ts), описание в [targets.md](../dev/targets.md). К видам из задания добавлен `motion` (`transition*`, `animation*`).
 2. Лишние биты: `callerAxes` и `conditionFates` в [late.ts](../../targets/compose/emit/late.ts); ось, от которой ничего не зависит, не объявляется и не читается. Биты, которые читает модификатор родителя или `__kilnForced*`, остались.
-3. Рисование и слой: `latePaint` в [late.ts](../../targets/compose/emit/late.ts), подключение в [ui.ts](../../targets/compose/emit/ui.ts). Позднее читаются заливка, рамка, тени, opacity, transform, цвет текста (в том числе у потомков) и `z-index` в потоке. Рамка повторяет `Modifier.border` Compose пиксель в пиксель.
+3. Рисование и слой: `latePaint` в [late.ts](../../targets/compose/emit/late.ts), подключение в [ui.ts](../../targets/compose/emit/ui.ts). Позднее читаются заливка, рамка, тени, opacity, transform, цвет текста (в том числе у потомков) и `z-index` в потоке (единственное свойство вида `place`, читаемое поздно; `position`, смещения и выравнивания отнесены к `size`, `scroll-*` — к `motion`). Рамка, прямоугольная и скруглённая, повторяет `Modifier.border` Compose пиксель в пиксель.
 4. Цена создания не выросла (ниже).
 5. `KilnSnapAreaNode` наблюдает смену контейнера ([KilnSnapHostTest.kt](../../targets/compose/runtime/ui/src/test/kotlin/app/kiln/runtime/KilnSnapHostTest.kt)); `remember` в `CompiledVariantsStateTest.kt` типизирован. `lintDebug` рантайма: 0 ошибок, 21 предупреждение.
 
@@ -25,6 +25,9 @@
 | `:hover` на корне / на потомке | 1, 2 / выражения 2, 2 | 0 |
 | `:active` на корне / на потомке | 1, 1 | 0 |
 | Заливка от фокуса и отступ от наведения; та же заливка и отступ от наведения | 1, 2 | 0 |
+| Прямоугольная рамка; прозрачная рамка с тенью | не измерялось на `main`; до доработки 1, 2 тела | 0 |
+| `z-index`; рамка + `scale(1.1)` + `z-index` | не измерялось на `main`; до доработки 1, 2 тела | 0 |
+| Контроль: `left` при `position: relative`; `align-items: stretch` | 1, 2 тела | 1, 2 тела (размер или место коробки: читает тело) |
 
 До изменения тест на эмиттере из `main` падает на этих строках.
 
@@ -52,8 +55,8 @@
 
 ## Проверки
 
-- Пиксели: [CompiledStatePaintTest.kt](../../targets/compose/runtime/ui/src/test/kotlin/app/kiln/runtime/CompiledStatePaintTest.kt) сравнивает живой элемент в обоих состояниях со статическими двойниками пиксель в пиксель: заливка, рамки, скругления, тени, opacity, transform, цвет текста (свой, унаследованный, тематический), маска, потомок от предка, `:focus-within`, `:hover`, `:active`, `:disabled`. Там же быстрая смена туда-обратно, фокус с первого кадра, смена темы при фокусе, удаление элемента в фокусе. Эталоны Chromium не менялись.
-- Мутации, все пойманы: бит нужной оси убран (пиксели расходятся на 384); лишний бит возвращён (`pseudo-Mixed`: тела 1, 2); чтение `:focus-visible` возвращено в тело (`pseudo-FvRoot`, `pseudo-Mixed`); ширина названа рисованием (тест ядра).
+- Пиксели: [CompiledStatePaintTest.kt](../../targets/compose/runtime/ui/src/test/kotlin/app/kiln/runtime/CompiledStatePaintTest.kt) сравнивает живой элемент в обоих состояниях со статическими двойниками пиксель в пиксель: заливка, рамки, скругления, тени, opacity, transform, цвет текста (свой, унаследованный, тематический), маска, потомок от предка, `:focus-within`, `:hover`, `:active`, `:disabled`, прямоугольная рамка, `z-index` поверх соседа (у кнопки, с `scale`, у потомка). Там же быстрая смена туда-обратно, фокус с первого кадра, смена темы при фокусе, удаление элемента в фокусе. Эталоны Chromium не менялись.
+- Мутации, все пойманы: бит нужной оси убран (пиксели расходятся на 384); лишний бит возвращён (`pseudo-Mixed`: тела 1, 2); чтение `:focus-visible` возвращено в тело (`pseudo-FvRoot`, `pseudo-Mixed`); ширина названа рисованием (тест ядра); прямоугольник снова не считается стандартной рамкой (`pseudo-Border`, `-ClearBorder`, `-Tv`); `z-index` снова не читается поздно (`pseudo-Depth`, `-Tv`); глубина в `kilnZIndex` обнулена (пиксели `depth`, `tv`, `deep`); `left` снова назван `place` (тест ядра).
 - Два прежних теста обновлены под новое поведение: golden `cli/test/golden/ui/Screen_Home.kt` (из `__kiln_pv` ушли два бита, слой читается в блоке) и [CompiledKiln52Test.kt](../../targets/compose/runtime/ui/src/test/kotlin/app/kiln/runtime/CompiledKiln52Test.kt): ребёнок, перекрашиваемый по `:focus-within` карточки, больше не компонуется; тест проверяет это и цвета.
 - Снимок против базового: 478 записей, ошибок сборки 0, отличия только в Compose, веб без отличий.
 - Копия `ui` приложения Plasma без `node_modules`: `kiln check` обоих конфигов выдаёт одинаковый вывод на `main` и на ветке. Ошибки в нём есть и до изменения.
@@ -64,7 +67,7 @@
 | Семейство | До | После |
 | --- | --- | --- |
 | Заливка (Settings, Catalog, Details) | `then(if (foc) Modifier.background(A) else Modifier.background(B))` | `drawBehind { drawOutline(…, if (foc) A else B) }` |
-| Рамка (Plasma Home, Catalog) | `then(if (fv) Modifier.border(…) else …)` | `kilnLateStockBorder(…) { if (…) … }` |
+| Рамка (Plasma Home, Catalog; прямоугольная — `fixtures/basic` Home) | `then(if (fv) Modifier.border(…) else …)` | `kilnLateStockBorder(…) { if (…) … }` |
 | Слой и тени (Home, Catalog) | `then(if (hov) Modifier.graphicsLayer { alpha = 0.9f } else Modifier)` | `graphicsLayer { alpha = if (hov) 0.9f else 1f }` |
 | Чтение видимости фокуса | `val fv = kilnIsFocusVisible(foc, id)` в теле | `val fh = kilnFocusHost()`, `kilnFocusVisible(…)` в блоке |
 | Биты (Home, PriceAudit) | `pv = fv→1, hov→2, open→4` | `pv = open→4` |
@@ -81,7 +84,7 @@
 
 ## Где состояние по-прежнему читается в теле
 
-Меняются фон-градиент или картинка, `border-radius`, `clip-path`, `filter`, `mask-image`; тематические цвета рамки; рамки разных рисовальщиков; свойство с `transition` или `animation`; `z-index` у абсолютных; цвет текста `Input` и `Svg`; элементы `VirtualList` и группы картинки с `object-fit: cover`; больше 12 осей на элементе; `disabled` и уход.
+Меняются фон-градиент или картинка, `border-radius`, `clip-path`, `filter`, `mask-image`; тематические цвета рамки; рамки разных рисовальщиков (в том числе скругления, для которых у Compose нет `RoundedCornerShape`); `position`, `top`/`right`/`bottom`/`left`, выравнивания и прочие свойства вне `paint`, `layer` и `z-index`; свойство с `transition` или `animation`; `z-index` у абсолютных; цвет текста `Input` и `Svg`; элементы `VirtualList` и группы картинки с `object-fit: cover`; больше 12 осей на элементе; `disabled` и уход.
 
 ## Найдено вне задачи
 
