@@ -43,76 +43,226 @@ export function kilnInstantly<T>(run: () => T): T {
   }
 }
 
-/** Where a smooth scroll of a container is going; asking for the same place again leaves it alone. */
-const going = new WeakMap<HTMLElement, number>();
-
-function smoothTo(box: HTMLElement, horizontal: boolean, goal: number, arrived: (stalled: boolean) => void): void {
-  const at = () => horizontal ? box.scrollLeft : box.scrollTop;
-  going.set(box, goal);
-  box.scrollTo(horizontal ? { left: goal, behavior: "smooth" } : { top: goal, behavior: "smooth" });
-  // `scrollend` is not everywhere: the position is watched until it stops changing.
-  let last = at();
-  let still = 0;
-  const watch = () => {
-    if (going.get(box) !== goal) return;
-    const now = at();
-    still = now === last ? still + 1 : 0;
-    last = now;
-    const there = Math.abs(now - goal) <= 1;
-    if (!there && still < 8) requestAnimationFrame(watch);
-    else {
-      going.delete(box);
-      arrived(!there);
-    }
-  };
-  requestAnimationFrame(watch);
+/**
+ * A smooth scroll is moved frame by frame, not by `scrollTo({ behavior: "smooth" })`: a new smooth
+ * `scrollTo` starts again from rest (Chromium 145: 84px a frame, then 0), and a goal which moves every
+ * frame makes it crawl. Here the goal is read again in each frame and the speed goes over to it.
+ */
+interface Motion {
+  horizontal: boolean;
+  /** The element which carries the alignment, and the focused one. */
+  area: Element | null;
+  focused: Element;
+  align: KilnSnapAlign;
+  start: number;
+  end: number;
+  /** `scroll-snap-type` is off while moving, or the browser would snap every frame. */
+  snap: { value: string; priority: string; mandatory: boolean };
+  goal: number;
+  /** The position with its fraction, and what the browser reports for it. */
+  at: number;
+  read: number;
+  /** Pixels a millisecond. */
+  speed: number;
+  time: number | null;
 }
 
-function scrollContainer(box: HTMLElement, horizontal: boolean, area: Element | null, focused: Element, stalled: () => void): void {
-  const style = getComputedStyle(box);
-  const snapType = style.scrollSnapType;
-  const snapping = snapType.startsWith(horizontal ? "x" : "y") && snapType.includes("mandatory");
-  const align = snapping && area ? alignOf(area) : "none";
-  const rect = (align === "none" ? focused : area!).getBoundingClientRect();
+/** A critically damped spring: within half a pixel of a 300px step in about 350ms. */
+const stiffness = 0.025;
+const motions = new Map<HTMLElement, Motion>();
+let frame = 0;
+
+const position = (box: HTMLElement, horizontal: boolean) => horizontal ? box.scrollLeft : box.scrollTop;
+
+function write(box: HTMLElement, horizontal: boolean, at: number): void {
+  box.scrollTo(horizontal ? { left: at, behavior: "instant" } : { top: at, behavior: "instant" });
+}
+
+/** The position which puts `motion.focused` in its place, from the layout as it is now. */
+function goalOf(box: HTMLElement, motion: Omit<Motion, "goal" | "at" | "read" | "speed" | "time">): number {
+  const { horizontal, align } = motion;
+  const rect = (align === "none" ? motion.focused : motion.area!).getBoundingClientRect();
   const frame = box.getBoundingClientRect();
-  const padding = (value: string) => Number.parseFloat(value) || 0;
   const distance = horizontal
-    ? kilnScrollDistance(rect.left - frame.left - box.clientLeft, rect.width, box.clientWidth,
-      padding(style.scrollPaddingLeft), padding(style.scrollPaddingRight), align)
-    : kilnScrollDistance(rect.top - frame.top - box.clientTop, rect.height, box.clientHeight,
-      padding(style.scrollPaddingTop), padding(style.scrollPaddingBottom), align);
-  const before = horizontal ? box.scrollLeft : box.scrollTop;
+    ? kilnScrollDistance(rect.left - frame.left - box.clientLeft, rect.width, box.clientWidth, motion.start, motion.end, align)
+    : kilnScrollDistance(rect.top - frame.top - box.clientTop, rect.height, box.clientHeight, motion.start, motion.end, align);
+  const max = horizontal ? box.scrollWidth - box.clientWidth : box.scrollHeight - box.clientHeight;
+  return Math.max(0, Math.min(max, position(box, horizontal) + distance));
+}
+
+/** Ends the motion of a container where it is; the caller says where to go after that. */
+function release(box: HTMLElement): void {
+  const motion = motions.get(box);
+  if (!motion) return;
+  motions.delete(box);
+  if (motion.snap.value) box.style.setProperty("scroll-snap-type", motion.snap.value, motion.snap.priority);
+  else box.style.removeProperty("scroll-snap-type");
+}
+
+/** A finger, a wheel or the mouse takes over. */
+function releaseAll(): void {
+  for (const box of [...motions.keys()]) release(box);
+}
+
+/**
+ * The last step, with `scroll-snap-type` back on. It has to move: only a scroll which moves tells the
+ * browser which element the container is snapped to now, and after the next change of layout it goes
+ * back to the one it knows.
+ */
+function arrive(box: HTMLElement, horizontal: boolean, goal: number): void {
+  write(box, horizontal, goal >= 1 ? goal - 1 : goal + 1);
+  release(box);
+  write(box, horizontal, goal);
+}
+
+function step(now: number): void {
+  frame = 0;
+  // The layout is read for all containers first and written after that: once a frame.
+  for (const [box, motion] of motions) {
+    if (!box.isConnected) {
+      release(box);
+      continue;
+    }
+    const read = position(box, motion.horizontal);
+    // Somebody else moved it (a virtual list which keeps its anchor): go on from there.
+    if (read !== motion.read) motion.at = motion.read = read;
+    // A removed element leaves the last goal.
+    if (motion.focused.isConnected && box.contains(motion.focused)) motion.goal = goalOf(box, motion);
+  }
+  for (const [box, motion] of motions) {
+    const { horizontal, goal } = motion;
+    const elapsed = motion.time === null ? 16 : Math.max(0, Math.min(50, now - motion.time));
+    motion.time = now;
+    const left = motion.at - goal;
+    // No speed away from the goal, and never so much that it would run past it.
+    const speed = motion.speed * left < 0 ? Math.sign(motion.speed) * Math.min(Math.abs(motion.speed), stiffness * Math.abs(left)) : 0;
+    const pull = speed + stiffness * left;
+    const fade = Math.exp(-stiffness * elapsed);
+    const next = (left + pull * elapsed) * fade;
+    motion.speed = (speed - stiffness * pull * elapsed) * fade;
+    const before = motion.read;
+    if (Math.abs(next) < 0.5) {
+      arrive(box, horizontal, goal);
+    } else {
+      motion.at = goal + next;
+      write(box, horizontal, motion.at);
+      motion.read = position(box, horizontal);
+    }
+    // A virtual list must know the position now, before its next measurement.
+    if (position(box, horizontal) !== before) box.dispatchEvent(new Event("scroll"));
+  }
+  if (motions.size && !frame) frame = requestAnimationFrame(step);
+}
+
+function scrollContainer(box: HTMLElement, horizontal: boolean, area: Element | null, focused: Element): void {
+  const style = getComputedStyle(box);
+  const moving = motions.get(box);
+  const snapType = style.scrollSnapType;
+  const mandatory = moving ? moving.snap.mandatory
+    : snapType.startsWith(horizontal ? "x" : "y") && snapType.includes("mandatory");
+  const align = mandatory && area ? alignOf(area) : "none";
+  const padding = (value: string) => Number.parseFloat(value) || 0;
+  const target = {
+    horizontal, area, focused, align,
+    start: padding(horizontal ? style.scrollPaddingLeft : style.scrollPaddingTop),
+    end: padding(horizontal ? style.scrollPaddingRight : style.scrollPaddingBottom),
+    snap: moving?.snap ?? {
+      value: box.style.getPropertyValue("scroll-snap-type"),
+      priority: box.style.getPropertyPriority("scroll-snap-type"),
+      mandatory,
+    },
+  };
   const smooth = style.scrollBehavior === "smooth";
+  const before = position(box, horizontal);
+  const goal = goalOf(box, target);
   if (smooth && !instant) {
-    const max = horizontal ? box.scrollWidth - box.clientWidth : box.scrollHeight - box.clientHeight;
-    const goal = Math.max(0, Math.min(max, before + distance));
-    const current = going.get(box);
-    if (current !== undefined ? Math.abs(current - goal) <= 1 : Math.abs(goal - before) <= 0.5) return;
-    smoothTo(box, horizontal, goal, short => { if (short) stalled(); });
+    // The next frame takes the new target, with the speed it has.
+    if (moving) Object.assign(moving, target, { goal });
+    else if (Math.abs(goal - before) > 0.5) {
+      motions.set(box, { ...target, goal, at: before, read: before, speed: 0, time: null });
+      box.style.setProperty("scroll-snap-type", "none", "important");
+      if (!frame) frame = requestAnimationFrame(step);
+    }
     return;
   }
   // An instant move ends a smooth one.
-  const moving = going.delete(box);
-  if (!distance && !moving) return;
-  if (smooth) box.scrollTo(horizontal ? { left: before + distance, behavior: "instant" } : { top: before + distance, behavior: "instant" });
-  else if (horizontal) box.scrollLeft += distance;
-  else box.scrollTop += distance;
+  release(box);
+  if (!moving && Math.abs(goal - before) <= 0.5) return;
+  write(box, horizontal, goal);
   // A virtual list must know the position now, before it applies its own on the next measurement.
-  if ((horizontal ? box.scrollLeft : box.scrollTop) !== before) box.dispatchEvent(new Event("scroll"));
+  if (position(box, horizontal) !== before) box.dispatchEvent(new Event("scroll"));
 }
 
 /** Scrolls every Kiln container around `focused`, inner first; nothing else moves. */
-export function revealKilnFocus(focused: Element, stalled: () => void = () => {}): void {
+export function revealKilnFocus(focused: Element): void {
   let area: Element | null = alignOf(focused) === "none" ? null : focused;
   for (let node = focused.parentElement; node; node = node.parentElement) {
     const axis = node.getAttribute("data-kiln-scroll");
     if (axis) {
-      scrollContainer(node, axis === "x", area, focused, stalled);
+      scrollContainer(node, axis === "x", area, focused);
       area = null;
     }
     // The alignment of an element belongs to its nearest container.
     if (!area && alignOf(node) !== "none") area = node;
   }
+}
+
+/**
+ * Keeps a focused element in sight where Kiln does not own the scrolling: a plain container with
+ * `overflow`, the page. Without a Kiln container around it this is `scrollIntoView`. With one it is not:
+ * that would replace the smooth scroll of the focus, so the rest is moved by where the element will be.
+ */
+export function revealKilnOutside(focused: Element): void {
+  if (!focused.parentElement?.closest("[data-kiln-scroll]")) {
+    focused.scrollIntoView({ block: "nearest", inline: "nearest" });
+    return;
+  }
+  const document = focused.ownerDocument;
+  const page = document.scrollingElement ?? document.documentElement;
+  const rect = focused.getBoundingClientRect();
+  const margin = getComputedStyle(focused);
+  const size = (value: string) => Number.parseFloat(value) || 0;
+  let left = rect.left - size(margin.scrollMarginLeft);
+  let top = rect.top - size(margin.scrollMarginTop);
+  const width = rect.right + size(margin.scrollMarginRight) - left;
+  const height = rect.bottom + size(margin.scrollMarginBottom) - top;
+  /** How far the box has to go along one axis; the element moves back by what the box can give. */
+  const along = (offset: number, length: number, area: number, from: number, to: number, at: number, max: number) => {
+    // An element which covers the whole area stays.
+    if (offset <= from && offset + length >= area - to) return 0;
+    return Math.max(0, Math.min(max, at + kilnScrollDistance(offset, length, area, from, to))) - at;
+  };
+  let fixed = margin.position === "fixed";
+  for (let node: HTMLElement | null = focused.parentElement; node && !fixed; node = node.parentElement) {
+    if (node === page || node === document.body) break;
+    const style = getComputedStyle(node);
+    fixed = style.position === "fixed";
+    const box = node as HTMLElement;
+    if (node.hasAttribute("data-kiln-scroll")) {
+      const motion = motions.get(box);
+      if (!motion) continue;
+      const rest = motion.goal - position(box, motion.horizontal);
+      if (motion.horizontal) left -= rest;
+      else top -= rest;
+      continue;
+    }
+    if (style.overflowX === "visible" && style.overflowY === "visible") continue;
+    const frame = box.getBoundingClientRect();
+    const x = along(left - frame.left - box.clientLeft, width, box.clientWidth,
+      size(style.scrollPaddingLeft), size(style.scrollPaddingRight), box.scrollLeft, box.scrollWidth - box.clientWidth);
+    const y = along(top - frame.top - box.clientTop, height, box.clientHeight,
+      size(style.scrollPaddingTop), size(style.scrollPaddingBottom), box.scrollTop, box.scrollHeight - box.clientHeight);
+    if (x || y) box.scrollBy({ left: x, top: y });
+    left -= x;
+    top -= y;
+  }
+  if (fixed) return;
+  const style = getComputedStyle(page);
+  const x = along(left, width, page.clientWidth,
+    size(style.scrollPaddingLeft), size(style.scrollPaddingRight), page.scrollLeft, page.scrollWidth - page.clientWidth);
+  const y = along(top, height, page.clientHeight,
+    size(style.scrollPaddingTop), size(style.scrollPaddingBottom), page.scrollTop, page.scrollHeight - page.clientHeight);
+  if (x || y) page.scrollBy({ left: x, top: y });
 }
 
 const installed = new WeakSet<Document>();
@@ -127,12 +277,8 @@ export function installKilnScroll(document: Document): void {
   let pointer = false;
   let mouse = "";
   let tracked: Element | null = null;
-  // A smooth scroll which the browser cut short is asked for once more.
-  const reveal = (element: Element) => revealKilnFocus(element, () => {
-    if (tracked === element && document.activeElement === element) revealKilnFocus(element);
-  });
   const again = () => {
-    if (tracked && document.activeElement === tracked) reveal(tracked);
+    if (tracked && document.activeElement === tracked) revealKilnFocus(tracked);
   };
   const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(again);
   const track = (element: Element | null) => {
@@ -143,7 +289,7 @@ export function installKilnScroll(document: Document): void {
   const on = (type: string, listener: (event: any) => void) =>
     document.addEventListener(type, listener, { capture: true, passive: true });
   on("keydown", () => { pointer = false; });
-  on("pointerdown", () => { pointer = true; track(null); });
+  on("pointerdown", () => { pointer = true; track(null); releaseAll(); });
   on("pointermove", (event: PointerEvent) => {
     // Content which scrolls under a resting mouse is not pointer input.
     const at = `${event.clientX},${event.clientY}`;
@@ -152,12 +298,12 @@ export function installKilnScroll(document: Document): void {
       mouse = at;
     }
   });
-  on("wheel", () => track(null));
-  on("touchstart", () => track(null));
+  on("wheel", () => { track(null); releaseAll(); });
+  on("touchstart", () => { track(null); releaseAll(); });
   on("focusin", (event: FocusEvent) => {
     const element = event.target as Element;
     track(pointer ? null : element);
-    if (!pointer) reveal(element);
+    if (!pointer) revealKilnFocus(element);
   });
   on("focusout", () => track(null));
   for (const type of ["transitionend", "transitioncancel", "animationend"]) on(type, again);

@@ -521,7 +521,7 @@ try {
 
   const table = JSON.parse(readFileSync(new URL("scroll.cases.json", import.meta.url), "utf8")).behavior;
   const items = Array.from({ length: table.count }, (_, i) => "i" + i);
-  // Every programmatic scroll of the page, to see that a smooth one is asked for once.
+  // Every programmatic scroll of the page: a smooth one is moved by the runtime itself (KILN-89).
   await page.evaluate(() => {
     const own = Element.prototype.scrollTo;
     window.scrolls = [];
@@ -556,7 +556,9 @@ try {
     expect(monotonic(seen), `${label}: ${seen}`);
     if (smooth) {
       expect(seen[0] < goal / 2 && seen[2] < goal, `${label}: does not animate ${seen.slice(0, 6)}`);
-      expect(scrolls.join() === "smooth", `${label}: scrolls ${scrolls}`);
+      // One movement: the browser is asked for none of its own, and the list never stands on the way.
+      const way = seen.slice(1, seen.findIndex(x => goal - x <= 5));
+      expect(!scrolls.includes("smooth") && way.every((x, i) => x > seen[i]), `${label}: stops on the way ${seen}`);
     } else {
       expect(Math.abs(seen[0] - goal) <= 1, `${label}: not at once ${seen.slice(0, 6)}`);
       expect(!scrolls.includes("smooth"), `${label}: scrolls ${scrolls}`);
