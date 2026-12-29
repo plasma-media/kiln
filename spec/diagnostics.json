@@ -37,6 +37,22 @@
         "en": "Construct crosses the UI dialect boundary."
       }
     },
+    "K129": {
+      "level": "error",
+      "message": {
+        "ru": "<{inner}> внутри <button>: HTML это запрещает. Внешняя <button> — {outer}{through}. Подсказка: поставьте элементы рядом в <div>.",
+        "en": "<{inner}> inside a <button>: HTML does not allow it. The outer <button> is at {outer}{through}. Hint: put the two side by side in a <div>."
+      },
+      "example": {
+        "args": {
+          "inner": "input",
+          "outer": "screens/Home.tsx:4",
+          "through": " (<Card>)"
+        },
+        "ru": "<input> внутри <button>: HTML это запрещает. Внешняя <button> — screens/Home.tsx:4 (<Card>). Подсказка: поставьте элементы рядом в <div>.",
+        "en": "<input> inside a <button>: HTML does not allow it. The outer <button> is at screens/Home.tsx:4 (<Card>). Hint: put the two side by side in a <div>."
+      }
+    },
     "K201": {
       "level": "error",
       "message": {
