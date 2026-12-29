@@ -1,9 +1,9 @@
 // Chromium reference of the conditional CSS cases: `node variants.mjs` writes it, `--check` compares.
 // Every case runs in an iframe, whose width `@media` sees and which may be fractional.
+import { capture } from "./screenshot.mjs";
 import { readFile, writeFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { cases } from "./variants.cases.mjs";
-import { capture } from "./screenshot.mjs";
 
 const golden = new URL("variants.golden.json", import.meta.url);
 const height = 400;

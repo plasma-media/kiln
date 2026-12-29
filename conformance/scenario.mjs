@@ -1,10 +1,10 @@
+import { capture } from "./screenshot.mjs";
 import assert from "node:assert/strict";
 import { createServer as createHttpServer } from "node:http";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { capture } from "./screenshot.mjs";
 
 const root = new URL("../fixtures/web-app/", import.meta.url);
 const require = createRequire(new URL("package.json", root));

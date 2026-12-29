@@ -1,6 +1,7 @@
 // KILN-62: `<linearGradient>` in Chromium through Vite. `node svg-gradient.mjs` writes the colour of every
 // drawing of fixtures/svg-gradient every four pixels, in its three states; `--check` compares.
 // CompiledSvgGradientTest holds Android to the same file.
+import { capture } from "./screenshot.mjs";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -27,7 +28,6 @@ writeFileSync(join(root, "index.html"), `<!doctype html><meta charset="utf-8">
 <div id="app"></div><script type="module" src="/main.tsx"></script>`);
 writeFileSync(join(root, "main.tsx"), `import { render } from "@solidjs/web";
 import { screens } from "virtual:kiln/screens";
-import { capture } from "./screenshot.mjs";
 
 const Screen = screens["Gradients.tsx#Gradients"] as any;
 render(() => <Screen label="button" />, document.getElementById("app")!);
