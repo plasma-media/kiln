@@ -54,3 +54,8 @@
 .firstOn { background-color: #448822; box-shadow: 0 0 0 2px #ffffff; }
 :root, [data-theme="dark"] { --t-audit-fill: #224488; }
 [data-theme="light"] { --t-audit-fill: #ffeecc; }
+/* A component root: its caller places it by the margin of the state, and paints nothing of it. */
+.shift:focus-visible { background-color: #448822; }
+.shift:focus { margin-left: 6px; }
+.shiftOn { background-color: #448822; margin-left: 6px; }
+.narrow { width: 40px; }

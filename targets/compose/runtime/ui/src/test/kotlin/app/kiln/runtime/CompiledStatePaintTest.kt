@@ -37,7 +37,7 @@ class CompiledStatePaintTest {
     private val failures = mutableListOf<String>()
 
     private val focused = listOf("fill", "square", "ring", "inset", "swap", "border", "round", "fade", "grow",
-        "turn", "ink", "span", "inherited", "themed", "layered", "masked", "within", "below", "mixed")
+        "turn", "ink", "span", "inherited", "themed", "layered", "masked", "within", "below", "mixed", "shift")
 
     private fun settle() = repeat(3) {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(32))

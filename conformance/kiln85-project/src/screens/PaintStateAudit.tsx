@@ -1,6 +1,10 @@
 import { Show, createSignal } from "@plasma-media/kiln";
 import s from "./PaintState.module.css";
 
+function Shift(props: { id: string; on: boolean }) {
+  return <button id={props.id} class={[s.box, s.narrow, s.shift, { [s.shiftOn]: props.on }]} />;
+}
+
 export function PaintStates(props: { disabled: boolean }) {
   const [theme, setTheme] = createSignal<"light" | "dark">("dark");
   const [tint, setTint] = createSignal(false);
@@ -76,6 +80,9 @@ export function PaintStates(props: { disabled: boolean }) {
       <Show when={shown()}><button id="first" class={[s.box, s.first]} ref={element => element.focus()} /></Show>
     </div>
     <div id="cell-first-on" class={s.cell}><button id="first-on" class={[s.box, s.firstOn]} /></div>
+    <div id="cell-shift-live" class={s.cell}><Shift id="shift" on={false} /></div>
+    <div id="cell-shift-on" class={s.cell}><button id="shift-on" class={[s.box, s.narrow, s.shiftOn]} /></div>
+    <div id="cell-shift-off" class={s.cell}><button id="shift-off" class={[s.box, s.narrow]} /></div>
     <button id="theme" class={s.face} onClick={() => setTheme(theme() === "dark" ? "light" : "dark")} />
     <button id="tint" class={s.face} onClick={() => setTint(!tint())} />
     <button id="show" class={s.face} onClick={() => setShown(!shown())} />

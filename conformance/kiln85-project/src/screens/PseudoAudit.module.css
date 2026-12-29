@@ -12,6 +12,6 @@
 .activeRoot:active { background-color: #448822; }
 .activeChild:active .face { background-color: #448822; }
 .mixed:focus-visible { background-color: #448822; }
-.mixed:hover { padding-left: 4px; }
+.mixed:hover { margin-left: 4px; }
 .same:focus-visible { background-color: #224488; }
-.same:hover { padding-left: 4px; }
+.same:hover { margin-left: 4px; }
