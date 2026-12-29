@@ -168,7 +168,7 @@ export interface MotionInput {
   name(prefix: string): string;
   line(code: string): void;
   /** Told each longhand channel which now reads a running value, with its largest constant. */
-  patched?(channel: Channel, peak: number): void;
+  patched?(channel: Channel, peak: number, running: string): void;
 }
 
 /**
@@ -283,7 +283,7 @@ export function applyMotion(input: MotionInput): StyleVariants {
     }
     moving.forEach((part, i) => {
       const running = pair ? `${state}.value.${i ? "y" : "x"}` : `${state}.value`;
-      input.patched?.(part.channel, part.peak);
+      input.patched?.(part.channel, part.peak, running);
       patches.push(style => part.channel.set(style, running, part.peak));
     });
   }
@@ -321,9 +321,9 @@ export function applyMotion(input: MotionInput): StyleVariants {
       if (stops.every(stop => stop.value === underlying[0]) && underlying.every(value => value === underlying[0])) continue;
       const list = stops.map(stop => `${ktFloat(stop.offset)} to ${local(stop.value!)}`).join(", ");
       const peak = peakOf([...underlying, ...stops.map(stop => stop.value)]);
-      input.patched?.(channel, peak);
-      tracks.push(style => channel.set(style,
-        `${clock}.${channel.color ? "color" : "float"}(${local(channel.get(style)!)}, ${list})`, peak));
+      const sample = (underlying: string) => `${clock}.${channel.color ? "color" : "float"}(${underlying}, ${list})`;
+      input.patched?.(channel, peak, sample(""));
+      tracks.push(style => channel.set(style, sample(local(channel.get(style)!)), peak));
     }
     if (!tracks.length) return;
     const args = [

@@ -90,7 +90,7 @@ try {
           await settle();
           count(await take(), `frame.${frame}.`);
         }
-        assert.equal(await page.locator("#moving-width").evaluate(element => Math.round(element.getBoundingClientRect().width)), 84, name);
+        assert.equal(await page.locator("#moving-width").evaluate(element => Math.round(element.getBoundingClientRect().width)), test.still ? 60 : 84, name);
         break;
       // KILN-91: two steps, counted apart, as the pseudo-class table of the KILN-85 audit does.
       case "focus":

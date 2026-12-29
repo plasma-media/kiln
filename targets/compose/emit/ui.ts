@@ -184,6 +184,19 @@ type InMotion = ResolvedElementStyle & { atRest: ResolvedElementStyle };
 interface CallerChannel {
   channel: Channel;
   peak: number;
+  /** The component hands over the state of the transition, not its number: the caller reads it late. */
+  state: boolean;
+}
+
+const RUNNING_STATE = "androidx.compose.runtime.State<Float>";
+
+/** Sizes of an item which the runtime reads from a state while measuring (KILN-93). */
+const LATE_SIZES: ReadonlySet<string> = new Set(["width", "height", "flex-basis"]);
+
+/** The state behind a length which is exactly the running value of one transition. */
+function runningState(length: ParsedLength | null): string | null {
+  if (!length?.dyn?.dp || length.dyn.pct || length.percent != null) return null;
+  return /^(__kiln_(?:an_|mv)\d*)\.value\.toDouble\(\)$/.exec(length.dyn.dp)?.[1] ?? null;
 }
 
 /**
@@ -191,7 +204,7 @@ interface CallerChannel {
  * applies. The same selection as the component makes, without keeping the code.
  */
 function callerMotion(rules: ElementRules, where: string, tag: string, keyframes: Keyframes[]): CallerChannel[] {
-  const found = new Map<Channel, number>();
+  const found = new Map<Channel, Omit<CallerChannel, "channel">>();
   let variants = rules.variants(where);
   if (variants.every(s => s.isHidden)) return [];
   variants = variants.restrict(s => !s.isHidden);
@@ -203,11 +216,15 @@ function callerMotion(rules: ElementRules, where: string, tag: string, keyframes
     tag,
     name: prefix => prefix,
     line: () => {},
-    patched: (channel, peak) => {
-      if (CALLER_PROPERTIES.has(channel.property)) found.set(channel, Math.max(peak, found.get(channel) ?? 0));
+    patched: (channel, peak, running) => {
+      // The last patch is what the style reads: an animation goes over a transition.
+      if (CALLER_PROPERTIES.has(channel.property)) found.set(channel, {
+        peak: Math.max(peak, found.get(channel)?.peak ?? 0),
+        state: channel.half === "dp" && LATE_SIZES.has(channel.property) && /^__kiln_an_\.value$/.test(running),
+      });
     },
   });
-  return [...found].map(([channel, peak]) => ({ channel, peak }));
+  return [...found].map(([channel, rest]) => ({ channel, ...rest }));
 }
 
 interface ModuleStyles {
@@ -1820,6 +1837,8 @@ export function emitComposeUi(
         inlineStyle?: InlineKt;
         edgeHExpr?: string;
         edgeVExpr?: string;
+        /** Sizes of the item which the container reads from a transition while measuring. */
+        running?: Record<"width" | "height" | "rawWidth" | "rawHeight" | "basis", string | null>;
       },
     ): {
       outerMod: string;
@@ -1986,7 +2005,9 @@ export function emitComposeUi(
       number("grow", "flex-grow", s.grow, 0);
       number("shrink", "flex-shrink", s.shrink, 1);
       // The side which `aspect-ratio` derives has no declaration of its own.
-      let basis = s.basis !== null ? opts.rawBasisExpr
+      const running = opts.running;
+      const runningBasis = s.basis !== null ? running?.basis : parentIsRow ? running?.rawWidth : running?.rawHeight;
+      let basis = runningBasis ? null : s.basis !== null ? opts.rawBasisExpr
         : parentIsRow ? opts.rawWExpr ?? opts.resolvedWExpr : opts.rawHExpr ?? opts.resolvedHExpr;
       const percent = s.basis?.percent != null || (parentIsRow ? s.width : s.height)?.percent != null;
       if (basis !== null && wraps && percent && opts.densityExpr && !(opts.zeroBasis && basis === "0.0")) {
@@ -2000,8 +2021,9 @@ export function emitComposeUi(
         zeroBases.add(opts.zeroBasis);
       }
       if (s.alignSelf !== "auto") args.push(`alignSelf = ${ktAlignEnum(s.alignSelf)}`);
-      optional("width", opts.resolvedWExpr);
-      optional("height", opts.resolvedHExpr);
+      optional("runningBasis", runningBasis ?? null);
+      optional(running?.width ? "runningWidth" : "width", running?.width ?? opts.resolvedWExpr);
+      optional(running?.height ? "runningHeight" : "height", running?.height ?? opts.resolvedHExpr);
       optional("minWidth", s.minWidth && opts.effMinWExpr);
       optional("maxWidth", opts.effMaxWExpr);
       optional("minHeight", s.minHeight && opts.effMinHExpr);
@@ -2249,7 +2271,36 @@ export function emitComposeUi(
         }
       }
 
+      /** A length in one transition, with its constants; null where anything else of it is not one. */
+      const late = (length: ParsedLength | null, edge: number | null, min: [string | null, number | null],
+        max: [string | null, number | null]) => {
+        const state = runningState(length);
+        if (!state || edge === null || min[0] !== null && min[1] === null || max[0] !== null && max[1] === null) return null;
+        const contentBox = s.boxSizing === "content-box";
+        const build = (args: [string, number | null][]) => `KilnRunningLength(${[state,
+          ...(contentBox ? ["contentBox = true"] : []),
+          ...args.flatMap(([name, value]) => value === null ? [] : [`${name} = ${ktDouble(value)}`])].join(", ")})`;
+        return {
+          /** Before `min-` and `max-`, as a flex basis which comes from `width`. */
+          raw: build([["edge", edge]]),
+          clamped: build([["edge", edge], ["min", min[1] ?? edge], ["max", max[1]]]),
+          basis: build([["edge", contentBox ? edge : 0], ["min", min[0] !== null || max[0] !== null ? min[1] ?? 0 : null],
+            ["max", max[1]]]),
+        };
+      };
+      const lateW = late(s.width, edgeHNum, [effMinWExpr, effMinWNum], [effMaxWExpr, effMaxWNum]);
+      const lateH = late(s.height, edgeVNum, [effMinHExpr, effMinHNum], [effMaxHExpr, effMaxHNum]);
+      const lateBasis = parentCtx.isRow
+        ? late(s.basis, edgeHNum, [effMinWExpr, effMinWNum], [effMaxWExpr, effMaxWNum])
+        : late(s.basis, edgeVNum, [effMinHExpr, effMinHNum], [effMaxHExpr, effMaxHNum]);
+      const running = {
+        width: lateW?.clamped ?? null, height: lateH?.clamped ?? null,
+        rawWidth: lateW?.raw ?? null, rawHeight: lateH?.raw ?? null,
+        basis: lateBasis?.basis ?? null,
+      };
+
       return {
+        running,
         pTopExpr, pRightExpr, pBottomExpr, pLeftExpr,
         edgeHExpr, edgeVExpr, edgeHNum, edgeVNum,
         effMinWExpr, effMaxWExpr, effMinHExpr, effMaxHExpr,
@@ -2698,7 +2749,8 @@ export function emitComposeUi(
         : base;
       const running = meta.motion.length
         ? withZ.override((style): InMotion => ({ ...meta.motion.reduce(
-          (s, { channel, peak }, i) => channel.set(s, `__kiln_mv${i}`, peak), style), atRest: style }))
+          (s, { channel, peak, state }, i) => channel.set(s, `__kiln_mv${i}${state ? ".value" : ""}`, peak), style),
+          atRest: style }))
         : withZ;
       const variants = running.extend(parentCtx.dyn?.axes ?? [], undefined, where);
       const atRest = withZ.extend(parentCtx.dyn?.axes ?? [], undefined, where);
@@ -2707,7 +2759,7 @@ export function emitComposeUi(
         const name = next("__kiln_pm_");
         const params = ["__kiln_v: Int", ...(meta.inline?.width ? ["__kiln_w: () -> Double"] : []),
           ...(meta.inline?.height ? ["__kiln_h: () -> Double"] : []),
-          ...meta.motion.map((_, i) => `__kiln_mv${i}: Double`)];
+          ...meta.motion.map(({ state }, i) => `__kiln_mv${i}: ${state ? RUNNING_STATE : "Double"}`)];
         line(indent, `val ${name} = { ${params.join(", ")} -> ${modifier} }`);
         return [`__kilnParent = ${name}`];
       };
@@ -2759,6 +2811,7 @@ export function emitComposeUi(
             zeroBasis: dims.zeroBasis,
             rawWExpr: dims.rawWExpr,
             rawHExpr: dims.rawHExpr,
+            running: dims.running,
             signedMargins: dims.signedMargins,
             inlineStyle,
             edgeHExpr: dims.edgeHExpr,
@@ -3608,6 +3661,7 @@ export function emitComposeUi(
               zeroBasis: dims.zeroBasis,
               rawWExpr: dims.rawWExpr,
               rawHExpr: dims.rawHExpr,
+              running: dims.running,
               signedMargins: dims.signedMargins,
               inlineStyle,
               edgeHExpr: dims.edgeHExpr,
@@ -3661,8 +3715,14 @@ export function emitComposeUi(
         line(indent, `val ${index} = ${bits.join(" or ") || "0"}`);
         variantIndex = index;
         const sizes = [inlineStyle?.width, inlineStyle?.height].flatMap(size => size ? [`, { (${size.kt}).toDouble() }`] : []);
-        for (const { channel } of opts.callerMotion ?? []) {
-          sizes.push(`, ${variants.expr(s => `(${channel.get(s)!}).toDouble()`)}`);
+        for (const { channel, state } of opts.callerMotion ?? []) {
+          sizes.push(`, ${variants.expr(s => {
+            const kt = channel.get(s)!;
+            if (!state) return `(${kt}).toDouble()`;
+            const held = /^(__kiln_an_\d+)\.value\.toDouble\(\)$/.exec(kt)?.[1];
+            if (!held) throw new Error(`Kiln internal error: ${channel.property} of a root is not one state: ${kt}`);
+            return held;
+          })}`);
         }
         base += `.then(__kilnParent?.invoke(${index}${sizes.join("")}) ?: Modifier)`;
       }
@@ -3930,6 +3990,11 @@ export function emitComposeUi(
         // Remembered: the texts below take the producer itself, which must not change with this composition.
         inheritedArgs = [...inheritedArgs.filter(arg => !/^(color|themed) = /.test(arg)), `themed = ${inkProducer("")}`];
       }
+      // KILN-93: texts below ask a running colour where they draw it, when they take producers at all.
+      if (inkProject) inheritedArgs = inheritedArgs.map(arg => {
+        const state = /^color = (__kiln_an_\d+)\.value$/.exec(arg)?.[1];
+        return state ? `themed = KilnRunningInk(${state})` : arg;
+      });
       // An animated value is read in a scope of its own: a frame of a transition composes the
       // provider and the texts which take the value, not this component.
       const inheritedScope = inheritedArgs.some(arg => /\.value\b/.test(arg));
@@ -4727,6 +4792,8 @@ export function emitComposeUi(
       if (fromBasis && dims.zeroBasis) return "";
       const wForMain = fromBasis ? dims.resolvedBasisExpr : dims.resolvedWExpr;
       if (wForMain !== null && (role !== "caller" || fromBasis || s.width?.percent != null)) {
+        const running = fromBasis ? dims.running.basis : dims.running.width;
+        if (running) return `.kilnRunningWidth(${running})`;
         const useFloor = densityExpr && parentIsRow && ((s.basis?.percent != null) || (s.width?.percent != null));
         if (wForMain.includes(".kiln")) {
           return useFloor
@@ -4801,6 +4868,8 @@ export function emitComposeUi(
       if (fromBasis && dims.zeroBasis) return "";
       const hForMain = fromBasis ? dims.resolvedBasisExpr : dims.resolvedHExpr;
       if (hForMain !== null && (role !== "caller" || fromBasis || s.height?.percent != null)) {
+        const running = fromBasis ? dims.running.basis : dims.running.height;
+        if (running) return `.kilnRunningHeight(${running})`;
         const useFloor = densityExpr && !parentIsRow && ((s.basis?.percent != null) || (s.height?.percent != null));
         if (hForMain.includes(".kiln")) {
           return useFloor
@@ -5029,7 +5098,7 @@ export function emitComposeUi(
         if (includeModifier) ps.push("modifier: Modifier = Modifier");
         if (includeModifier && meta.needsParent) {
           const sizes = [meta.inline?.width, meta.inline?.height].flatMap(size => size ? [", () -> Double"] : [])
-            .concat(meta.motion.map(() => ", Double"));
+            .concat(meta.motion.map(({ state }) => `, ${state ? RUNNING_STATE : "Double"}`));
           ps.push(`__kilnParent: ((Int${sizes.join("")}) -> Modifier)? = null`);
         }
         if (includeModifier) {

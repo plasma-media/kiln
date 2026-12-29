@@ -1,0 +1,24 @@
+/* KILN-93: a size in a transition, in each place it can be read. */
+.screen { display: flex; flex-direction: column; align-items: flex-start; width: 320px; }
+.small { width: 36px; height: 20px; }
+.row { display: flex; flex-direction: row; align-items: flex-start; width: 200px; }
+.strip { display: flex; width: 240px; height: 36px; }
+.box { display: flex; width: 60px; height: 20px; background-color: #224488; transition: width 160ms linear; }
+.wide { width: 100px; }
+.ink { display: flex; width: 60px; height: 20px; color: #ffffff; border: 2px solid #335599; border-radius: 6px; transition: color 160ms linear, border-color 160ms linear; }
+.inkOn { color: #000000; border-color: #ffcc00; }
+
+.tall { width: 40px; height: 16px; background-color: #448822; transition: height 160ms linear; }
+.tallOn { height: 48px; }
+.later { width: 40px; height: 12px; background-color: #884422; transition: width 160ms linear 48ms; }
+.padded { display: flex; box-sizing: content-box; width: 40px; height: 16px; padding: 4px; border: 2px solid #ffffff; min-width: 50px; max-width: 80px; background-color: #444444; transition: width 160ms linear; }
+.paddedOn { width: 120px; }
+.grow { display: flex; height: 12px; flex-grow: 1; background-color: #222288; }
+.shrink { display: flex; width: 90px; height: 12px; flex-shrink: 1; min-width: 0; background-color: #882222; }
+.basis { display: flex; flex-basis: 30px; flex-shrink: 0; height: 12px; background-color: #228888; transition: flex-basis 160ms linear; }
+.basisOn { flex-basis: 70px; }
+.ratio { width: 40px; aspect-ratio: 2; background-color: #888822; transition: width 160ms linear; }
+.share { width: 50%; height: 8px; background-color: #ffffff; }
+.base { display: flex; flex-direction: row; align-items: baseline; }
+.born { width: 60px; height: 10px; background-color: #555599; transition: width 160ms linear; }
+@starting-style { .born { width: 20px; } }

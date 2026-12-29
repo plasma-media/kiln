@@ -724,6 +724,11 @@ export function ktBorderModifier(s: ResolvedElementStyle): string {
   const same = (values: string[]) => values.every(value => value === values[0]);
   const themed = colors.some(readsTheme);
   if (isStockBorder(s)) {
+    // A colour in motion is read where the border is drawn; the drawing is that of `border`.
+    const running = /^(__kiln_an_\d+)\.value$/.exec(colors[0])?.[1];
+    if (!widthDyn[0] && running && (isAllZeroEdges(s.radii) || ktComposeShape(s.radii) !== null)) {
+      return `.kilnLateStockBorder(${ktDp(s.borderWidths[0])}, ${shape}, ${running})`;
+    }
     if (!widthDyn[0]) return `.border(${ktDp(s.borderWidths[0])}, ${colors[0]}, ${shape})`;
     return `.then(if (${widths[0]} > 0f) Modifier.border((${widths[0]}).dp, ${colors[0]}, ${shape}) else Modifier)`;
   }

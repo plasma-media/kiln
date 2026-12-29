@@ -61,6 +61,10 @@ import kiln.generated.m_screens.m_ReadAudit_2e_tsx.Screen_DerivedAudit
 import kiln.generated.m_screens.m_ReadAudit_2e_tsx.Screen_MotionAudit
 import kiln.generated.m_screens.m_ReadAudit_2e_tsx.Screen_ReadAudit
 import kiln.generated.m_screens.m_ReadAudit_2e_tsx.Ui_EnvironmentAudit
+import kiln.generated.m_screens.m_SizeAudit_2e_tsx.Screen_SizeChildAudit
+import kiln.generated.m_screens.m_SizeAudit_2e_tsx.Screen_SizeInkAudit
+import kiln.generated.m_screens.m_SizeAudit_2e_tsx.Screen_SizeListAudit
+import kiln.generated.m_screens.m_SizeAudit_2e_tsx.Screen_SizeParentAudit
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -109,6 +113,10 @@ class CompiledGranularityTest {
             "ReadAudit" -> { { Screen_ReadAudit() } }
             "MotionAudit" -> { { Screen_MotionAudit() } }
             "DerivedAudit" -> { { Screen_DerivedAudit() } }
+            "SizeChildAudit" -> { { Screen_SizeChildAudit() } }
+            "SizeParentAudit" -> { { Screen_SizeParentAudit() } }
+            "SizeListAudit" -> { { Screen_SizeListAudit() } }
+            "SizeInkAudit" -> { { Screen_SizeInkAudit() } }
             "ListAudit" -> { { Screen_ListAudit() } }
             "ShelfAudit" -> { { Screen_ShelfAudit() } }
             "ScrollAudit" -> { { Screen_ScrollAudit() } }
@@ -238,7 +246,8 @@ class CompiledGranularityTest {
                                 collect("frame.$frame.")
                             }
                             val moving = node("moving-width").fetchSemanticsNode().size.width
-                            assertTrue("width in the transition: $moving", moving in 61..99)
+                            if (test.optBoolean("still")) assertEquals(name, 60, moving)
+                            else assertTrue("$name: width in the transition: $moving", moving in 61..99)
                         } finally {
                             // Finish the transition after the last measured frame.
                             compose.mainClock.autoAdvance = true

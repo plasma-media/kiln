@@ -81,6 +81,10 @@ data class KilnFlexItem(
      * and the item has its content size where it is not.
      */
     val basisIfDefinite: Boolean = false,
+    /** [basis], [width] and [height] in a transition, read by the measurement of the container. */
+    val runningBasis: KilnRunningLength? = null,
+    val runningWidth: KilnRunningLength? = null,
+    val runningHeight: KilnRunningLength? = null,
 )
 
 fun Modifier.kilnFlexItem(item: KilnFlexItem): Modifier = then(KilnFlexItemModifier(item))
@@ -125,11 +129,11 @@ private class Item(
         }
         return fallback
     }
-    private val effW = resolveDynamic(data.dynamicWidth, data.dynamicWidthPercent, data.dynamicBasisW, data.dynamicEdgeW, data.width)
-    private val effH = resolveDynamic(data.dynamicHeight, data.dynamicHeightPercent, data.dynamicBasisH, data.dynamicEdgeH, data.height)
+    private val effW = resolveDynamic(data.dynamicWidth, data.dynamicWidthPercent, data.dynamicBasisW, data.dynamicEdgeW, data.runningWidth?.value ?: data.width)
+    private val effH = resolveDynamic(data.dynamicHeight, data.dynamicHeightPercent, data.dynamicBasisH, data.dynamicEdgeH, data.runningHeight?.value ?: data.height)
     val size = optional(if (row) effW else effH)
     val crossSize = optional(if (row) effH else effW)
-    private val declaredBasis = data.basis?.takeIf { definiteMain || !data.basisIfDefinite }
+    private val declaredBasis = (data.runningBasis?.value ?: data.basis)?.takeIf { definiteMain || !data.basisIfDefinite }
     val effectiveBasis = declaredBasis ?: if (row) (if (data.dynamicWidth != null) effW else null) else (if (data.dynamicHeight != null) effH else null)
     val explicitMin = optional(if (row) data.minWidth else data.minHeight)
     val max = optional(if (row) data.maxWidth else data.maxHeight) ?: Float.POSITIVE_INFINITY
