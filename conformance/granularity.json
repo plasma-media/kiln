@@ -638,5 +638,159 @@
       "web": {},
       "compose": {}
     }
+  },
+  "pseudo-None": {
+    "screen": "PseudoNone",
+    "action": "focus",
+    "root": false,
+    "ready": "pseudo-ready",
+    "now": {
+      "web": {},
+      "compose": {}
+    },
+    "target": {
+      "web": {},
+      "compose": {}
+    }
+  },
+  "pseudo-FvRoot": {
+    "screen": "PseudoFvRoot",
+    "action": "focus",
+    "root": false,
+    "ready": "pseudo-ready",
+    "now": {
+      "web": {},
+      "compose": {}
+    },
+    "target": {
+      "web": {},
+      "compose": {}
+    }
+  },
+  "pseudo-FvChild": {
+    "screen": "PseudoFvChild",
+    "action": "focus",
+    "root": false,
+    "ready": "pseudo-ready",
+    "now": {
+      "web": {},
+      "compose": {}
+    },
+    "target": {
+      "web": {},
+      "compose": {}
+    }
+  },
+  "pseudo-FocusRoot": {
+    "screen": "PseudoFocusRoot",
+    "action": "focus",
+    "root": false,
+    "ready": "pseudo-ready",
+    "now": {
+      "web": {},
+      "compose": {}
+    },
+    "target": {
+      "web": {},
+      "compose": {}
+    }
+  },
+  "pseudo-FocusChild": {
+    "screen": "PseudoFocusChild",
+    "action": "focus",
+    "root": false,
+    "ready": "pseudo-ready",
+    "now": {
+      "web": {},
+      "compose": {}
+    },
+    "target": {
+      "web": {},
+      "compose": {}
+    }
+  },
+  "pseudo-HoverRoot": {
+    "screen": "PseudoHoverRoot",
+    "action": "hover",
+    "root": false,
+    "ready": "pseudo-ready",
+    "now": {
+      "web": {},
+      "compose": {}
+    },
+    "target": {
+      "web": {},
+      "compose": {}
+    }
+  },
+  "pseudo-HoverChild": {
+    "screen": "PseudoHoverChild",
+    "action": "hover",
+    "root": false,
+    "ready": "pseudo-ready",
+    "now": {
+      "web": {},
+      "compose": {}
+    },
+    "target": {
+      "web": {},
+      "compose": {}
+    }
+  },
+  "pseudo-ActiveRoot": {
+    "screen": "PseudoActiveRoot",
+    "action": "press",
+    "root": false,
+    "ready": "pseudo-ready",
+    "now": {
+      "web": {},
+      "compose": {}
+    },
+    "target": {
+      "web": {},
+      "compose": {}
+    }
+  },
+  "pseudo-ActiveChild": {
+    "screen": "PseudoActiveChild",
+    "action": "press",
+    "root": false,
+    "ready": "pseudo-ready",
+    "now": {
+      "web": {},
+      "compose": {}
+    },
+    "target": {
+      "web": {},
+      "compose": {}
+    }
+  },
+  "pseudo-Mixed": {
+    "screen": "PseudoMixed",
+    "action": "focus",
+    "root": false,
+    "ready": "pseudo-ready",
+    "now": {
+      "web": {},
+      "compose": {}
+    },
+    "target": {
+      "web": {},
+      "compose": {}
+    }
+  },
+  "pseudo-Same": {
+    "screen": "PseudoSame",
+    "action": "focus",
+    "root": false,
+    "ready": "pseudo-ready",
+    "now": {
+      "web": {},
+      "compose": {}
+    },
+    "target": {
+      "web": {},
+      "compose": {}
+    }
   }
 }

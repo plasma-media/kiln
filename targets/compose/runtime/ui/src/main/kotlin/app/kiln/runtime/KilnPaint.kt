@@ -1,5 +1,11 @@
 package app.kiln.runtime
 
+import kotlin.math.max
+import kotlin.math.ceil
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
@@ -83,6 +89,58 @@ fun Modifier.kilnThemedBorder(
     corners: KilnCorners,
     borders: (KilnTheme) -> LayoutEdges<KilnBorder>,
 ): Modifier = kilnBorderOf(widths, corners) { borders(theme) }
+
+/**
+ * `Modifier.border` of one colour which a state changes: the drawing of the `border` of Compose 1.12 for a
+ * rectangle and a rounded rectangle, with [color] asked for where it is drawn.
+ */
+fun Modifier.kilnLateStockBorder(width: Dp, shape: Shape, color: () -> Color): Modifier = drawWithCache {
+    val stroke = min(if (width == Dp.Hairline) 1f else ceil(width.toPx()), ceil(size.minDimension / 2))
+    val half = stroke / 2
+    val inset = Offset(half, half)
+    val inner = Size(size.width - stroke, size.height - stroke)
+    val fill = stroke * 2 > size.minDimension
+    val outline = shape.createOutline(size, layoutDirection, this)
+    if (stroke <= 0f || size.minDimension <= 0f) return@drawWithCache onDrawWithContent { drawContent() }
+    val rounded = (outline as? Outline.Rounded)?.roundRect
+    val path = if (rounded != null && !rounded.kilnSimple()) Path().apply {
+        addRoundRect(rounded)
+        if (!fill) op(this, Path().apply { addRoundRect(rounded.kilnInset(stroke)) }, PathOperation.Difference)
+    } else null
+    onDrawWithContent {
+        drawContent()
+        val ink = color()
+        when {
+            path != null -> drawPath(path, ink)
+            rounded == null ->
+                if (fill) drawRect(ink) else drawRect(ink, inset, inner, style = Stroke(stroke))
+            fill -> drawRoundRect(ink, cornerRadius = rounded.topLeftCornerRadius)
+            rounded.topLeftCornerRadius.x < half -> clipRect(stroke, stroke, size.width - stroke,
+                size.height - stroke, ClipOp.Difference) {
+                drawRoundRect(ink, cornerRadius = rounded.topLeftCornerRadius)
+            }
+            else -> drawRoundRect(ink, inset, inner, rounded.topLeftCornerRadius.kilnShrink(half), Stroke(stroke))
+        }
+    }
+}
+
+/** `RoundRect.isSimple`, which is not public: four equal circular corners. */
+private fun RoundRect.kilnSimple() = topLeftCornerRadius.x == topLeftCornerRadius.y &&
+    topLeftCornerRadius == topRightCornerRadius && topLeftCornerRadius == bottomRightCornerRadius &&
+    topLeftCornerRadius == bottomLeftCornerRadius
+
+private fun CornerRadius.kilnShrink(by: Float) = CornerRadius(max(0f, x - by), max(0f, y - by))
+
+private fun RoundRect.kilnInset(by: Float) = RoundRect(by, by, width - by, height - by,
+    topLeftCornerRadius.kilnShrink(by), topRightCornerRadius.kilnShrink(by),
+    bottomRightCornerRadius.kilnShrink(by), bottomLeftCornerRadius.kilnShrink(by))
+
+/** A border whose colours or styles a state changes: [borders] is read where it is drawn. */
+fun Modifier.kilnLateBorder(
+    widths: LayoutEdges<Double>,
+    corners: KilnCorners,
+    borders: () -> LayoutEdges<KilnBorder>,
+): Modifier = kilnBorderOf(widths, corners, borders)
 
 private fun Modifier.kilnBorderOf(
     widths: LayoutEdges<Double>,

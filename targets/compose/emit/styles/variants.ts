@@ -672,6 +672,8 @@ const withLines = new WeakMap<CssIr, CssIr>();
 export interface ElementState {
   style: ResolvedElementStyle;
   declarations: Record<string, CssValue>;
+  /** The cascade of `::placeholder`, when a rule of the element has it. */
+  placeholder?: Record<string, CssValue>;
 }
 
 /** `ElementRules.at` of a whole project, by its CSS (one build), theme table and what tells elements apart. */
@@ -810,8 +812,9 @@ export class ElementRules {
         style = { ...style, shrink: 0, ...(shrinks && style.width === null && style.alignSelf === "auto" &&
           style.position !== "absolute" ? { alignSelf: "flex-start" } : {}) };
       }
+      let placeholder: Record<string, CssValue> | undefined;
       if (this.hasPlaceholder && this.css && classes.length) {
-        const ph = cascade(this.css, { ...context, pseudoElement: "placeholder" });
+        const ph = placeholder = cascade(this.css, { ...context, pseudoElement: "placeholder" });
         const phColorRaw = ph.color?.css?.trim();
         const placeholderColor = !phColorRaw || phColorRaw === "initial" || phColorRaw === "unset"
           ? null
@@ -826,7 +829,7 @@ export class ElementRules {
         }
       }
       if (this.raised && !style.zIndex && paintsAbove(style)) style = { ...style, zIndex: raisedZIndex };
-      found = { declarations, style };
+      found = { declarations, style, ...(placeholder ? { placeholder } : {}) };
       cache.set(key, found);
     }
     return found;
