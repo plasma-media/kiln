@@ -79,9 +79,9 @@
 - Прежнее поведение: [CompiledRunningSizeTest.kt](../../targets/compose/runtime/ui/src/test/kotlin/app/kiln/runtime/CompiledRunningSizeTest.kt) сверяет положение и размер элементов на 17 кадрах с [эталоном](../../targets/compose/runtime/ui/src/test/resources/kiln93-boxes.txt), записанным на коде до изменения: переход, разворот, `prefers-reduced-motion`, задержка, `@starting-style`, соседи с `flex-grow`/`flex-shrink`, `aspect-ratio`, проценты потомка, базовая линия, `VirtualList`. Пиксели всех кадров на коде до и после совпали (сравнение разовое, в тест не входит). `:leaving`, `kilnRevealResized` и поправка якоря списка покрыты прежними тестами.
 - Новые кейсы гранулярности на коде до изменения падают.
 - Мутации, все пойманы: чтение возвращено в тело (гранулярность); мера не подписывается на состояние (гранулярность и эталон кадров); разворот начинается с начального значения (эталон кадров).
-- Эталоны Chromium не менялись. В прежних ожиданиях `motion-inner` и `motion-root` убраны кадры 4–6; сами прежние тесты не ослаблялись.
+- Эталоны Chromium не менялись. В прежних ожиданиях `motion-inner` и `motion-root` убраны кадры 4–6; сами прежние тесты не ослаблялись. Golden `cli/test/golden/ui/Screen_Home.kt` обновлён: тип `__kilnParent` и `kilnRunningWidth`.
 - Снимок против базового: 478 записей, ошибок сборки 0, 30 отличий, все в Compose, веб без отличий.
-- `checks.sh` и `check-privacy.py` — результат в сообщении о сдаче.
+- `checks.sh` — 21 из 21 с кодом 0 (Node 26). `check-privacy.py` — последним шагом.
 
 ### Семейства отличий снимка
 
