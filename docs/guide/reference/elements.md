@@ -91,7 +91,7 @@ export function Example(props: { poster: string }) {
 - `span`, `p`, `h1`…`h6` are one string of text each. No element, `Show`, `For`, `{props.children}` or inline styles inside (`KCSS0027`). Put parts side by side in a flex `div`.
 - By the JSX rules, spaces between expressions (`{a} {b}`) are text.
 - `p` and `h1`…`h6` have no browser margins or font size; CSS sets them.
-- `button` is a flex container: children in a row, stretched, packed at the start. Center with `justify-content` and `align-items`. A long label wraps; keep one line with `white-space: nowrap`. With a non-blank `aria-label` it is one screen-reader node, its `id`s inside hidden from UI Automator (label long cards). No `button` or `input` inside.
+- `button` is a flex container: children in a row, stretched, packed at the start. Center with `justify-content`, `align-items`. Long labels wrap unless `white-space: nowrap`. With a non-blank `aria-label` it is one screen-reader node, its `id`s inside hidden from UI Automator (label long cards). No nested `button` or `input` (`K129`).
 - `input` is controlled: it shows `value`; `onInput` gets the new string. With both, the field shows `value` again right after the handler: slice to limit, skip the setter to reject, `toUpperCase` to rewrite. Set the signal in the handler; delay the request, never the text, or typed characters are lost. A rejected text ends the keyboard's composed word, so filtering fields break Japanese, Chinese, Korean input.
 - An `input` has no default border; declare one if needed. Style placeholders with `.field::placeholder { color; opacity; }`.
 - `svg` draws a static vector icon (`g`, `path`, `circle`, `ellipse`, `rect`, `line`, `polyline`, `polygon`). It requires `viewBox`, CSS `width`/`height`, and either `aria-hidden="true"` or `role="img"` with `aria-label`. All attributes inside `<svg>` are static literals; switch icons with `<Show>`. Use `fill="currentColor"` / `stroke="currentColor"` to inherit CSS `color`.
@@ -148,7 +148,7 @@ export function Example(props: { title: string; hide: string; openLabel: string 
 
 ## Your own components
 
-A component is a capitalised function with one `props` parameter. Markup reaches it only as `children`; other props take values and functions (`KLOG0025` for markup).
+A component is a capitalised function with one `props` parameter. Markup reaches it only as `children`; other props take values and functions (`KLOG0025` for markup). Never read `props.children` (`KLOG0012`).
 
 ```tsx
 import type { Children } from "@plasma-media/kiln";
@@ -165,8 +165,8 @@ export function Example(props: { name: string }) {
 }
 ```
 
-- Keep components small. On Android one component is one JVM method: in a probe 200 nodes compiled and about 600 failed with `MethodTooLargeException`. Split big screens.
-- Slot rules are checked at the call, through any number of components.
+- Keep components small. On Android one component is one JVM method: 200 nodes compiled, about 600 gave `MethodTooLargeException`. Split big screens.
+- Slot rules are checked at the call, through any depth.
 - Limit: children of a slot take flex settings from the element around `{props.children}`. If that element changes direction by condition, or the slot is placed in two different containers, `flex-basis` and `align-self` may differ between targets.
 - `omit`, `merge` and spread on component calls work with fixed key lists.
 

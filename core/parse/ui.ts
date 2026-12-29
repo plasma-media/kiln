@@ -35,7 +35,7 @@ const attributes: Record<string, readonly string[]> = {
   Loading: ["when", "keepPrevious", "fallback"], Errored: ["error", "onReset", "fallback"],
 };
 
-export type UiDiagnosticCode = "K126" | "K127" | "K128" | "K201" | "KCSS0032";
+export type UiDiagnosticCode = "K126" | "K127" | "K128" | "K129" | "K201" | "KCSS0032";
 export type ComponentDecl = ast.FunctionDeclaration | ast.ArrowFunction | ast.FunctionExpression;
 export interface UiProp { name: string; type: LogicType; optional: boolean }
 export interface UiClass { module: string; name: string; test?: LogicExpr;
@@ -73,6 +73,8 @@ export type UiNode = { provided?: UiProvided[] } & (
       tag?: string;
       /** Every variant of the parent is a block container: the element does not shrink, a button is as wide as its content. */
       inBlock?: boolean;
+      /** A component call: a spread of the props carries `children` to it in a browser build. */
+      spreadsChildren?: true;
       children: UiNode[]; attributes: Record<string, UiValue>; span: Span });
 export interface UiComponent {
   /** Контексты без значения по умолчанию, нужные компоненту и его хукам: имя и файл объявления. */
@@ -255,6 +257,8 @@ export function lowerUi(
     return type.isStringLiteralType() ? [type.value] : undefined;
   };
   const projections = new Map<number, Map<string, LogicExpr>>();
+  /** Copies of the props which `omit` left without `children`. */
+  const withoutChildren = new WeakSet<Map<string, LogicExpr>>();
   const translationBindings = new Map<number, { varName: string; namespace: string }>();
   const navigateBindings = new Set<number>();
   const primitiveDeclaration = (path?: string) => path !== undefined && isKilnTypeFile(path, typeFiles);
@@ -434,11 +438,13 @@ export function lowerUi(
     }
     const props: Record<string, UiValue> = Object.create(null);
     const keyNames = new Set<string>();
+    let spreadsChildren = false;
     for (const attr of tag.attributes.properties) {
       if (!ast.isJsxAttribute(attr)) {
         const binding = checker.getSymbolAtLocation(attr.expression);
         const fields = binding && projections.get(binding.id);
         if (category === "component" && fields) {
+          spreadsChildren ||= !withoutChildren.has(fields);
           for (const [name, expression] of fields) props[name] = { kind: "value", expression };
           continue;
         }
@@ -460,6 +466,8 @@ export function lowerUi(
           init && ast.isJsxExpression(init) && init.expression) {
         for (const name of registeredKeysOf(init.expression)) keyNames.add(name);
       }
+      // As JSX reads them, the later one wins: a `children` attribute after a spread replaces what it carried.
+      if (key === "children") spreadsChildren = false;
       // `children={…}` is the same as children between the tags, which win over it.
       if (key === "children" && category === "component" && init && ast.isJsxExpression(init) && init.expression) {
         if (ast.isJsxSelfClosingElement(node) || !node.children.some(child => !ast.isJsxText(child))) {
@@ -507,6 +515,7 @@ export function lowerUi(
       const use = themeUses.at(-1);
       if (written?.kind === "value") written.themes = use && init && use.span.start === init.getStart(source) ? use.names : [];
     }
+    const between = !ast.isJsxSelfClosingElement(node) && node.children.some(child => !ast.isJsxText(child));
     if (intrinsic === "button" && (props.onKeyDown || props.onKeyUp)) {
       keyButtons.push({ at: node.getStart(source), names: [...keyNames].sort() });
     }
@@ -537,7 +546,7 @@ export function lowerUi(
         checkStaticKeys(tag, each.expression, selector);
       }
     }
-    return { kind: "tag", name, category, componentFile, ...(intrinsic ? { tag: intrinsic } : {}), children, attributes: props, span: range };
+    return { kind: "tag", name, category, componentFile, ...(intrinsic ? { tag: intrinsic } : {}), ...(spreadsChildren && !between ? { spreadsChildren } : {}), children, attributes: props, span: range };
   }
 
   /** `<Ctx value={…}>`: дети остаются на своих местах и помечаются значением контекста. */
@@ -726,7 +735,11 @@ export function lowerUi(
   function propsFields(binding: number | undefined, where: Span): Map<string, LogicExpr> | undefined {
     if (binding === undefined) return;
     const inherited = projections.get(binding);
-    if (inherited) return new Map(inherited);
+    if (inherited) {
+      const copy = new Map(inherited);
+      if (withoutChildren.has(inherited)) withoutChildren.add(copy);
+      return copy;
+    }
     if (binding !== propBinding) return;
     return new Map(currentProps.filter(prop => prop.name !== "children").map(prop =>
       [prop.name, call(`__kiln_prop_${prop.name}`, [], prop.type, where)]));
@@ -757,7 +770,10 @@ export function lowerUi(
     if (mode === "omit") {
       for (const key of init.arguments.slice(1)) {
         if (!ast.isStringLiteral(key)) report("K128", key, "omit requires literal keys.");
-        else fields.delete(key.text);
+        else {
+          fields.delete(key.text);
+          if (key.text === "children") withoutChildren.add(fields);
+        }
       }
     } else if (first && ast.isObjectLiteralExpression(first)) {
       for (const entry of first.properties) {
@@ -1000,6 +1016,14 @@ export function lowerUi(
     }
     if (ast.isPropertyAccessExpression(node) && propBinding !== undefined &&
         checker.getSymbolAtLocation(node.expression)?.id === propBinding) {
+      // Markup is read by `tree` as a slot and never gets here. As a value, `children` of the type `Children`
+      // does not lower; another type (`JSX.Element`) must not get around that: on Android there is no value,
+      // and in a browser it could put a button into a button unseen (K129).
+      if (node.name.text === "children") {
+        report("KLOG0012", node, "props.children is markup, not a value. Hint: write {props.children} where it " +
+          "is shown (also as a branch of ?: or the child of <Show>).");
+        return call("__kiln_prop_children", [], unknown, range);
+      }
       const prop = currentProps.find(item => item.name === node.name.text);
       if (prop) return call(`__kiln_prop_${prop.name}`, [], lowering.type(node), range);
     }

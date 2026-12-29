@@ -570,7 +570,6 @@ fun KilnInput(
     val interactive = !leaving && !disabled && !LocalKilnTextStyle.current.hidden
     val latestOnFocusChange by rememberUpdatedState(onFocusChange)
     var mod = if (id != null) modifier.testTag(id) else modifier
-    mod = mod.kilnControl()
     val latestOnFocus by rememberUpdatedState(onFocus)
     val latestOnBlur by rememberUpdatedState(onBlur)
     val wasFocused = remember { BooleanArray(1) }
@@ -1349,7 +1348,6 @@ fun Modifier.kilnButton(
     if (id != null) mod = mod.testTag(id)
     if (name != null) mod = mod.semantics { contentDescription = name }
     if (leaving) return if (name != null) mod.kilnButtonContent(named = true) else mod
-    mod = mod.kilnControl()
 
     if (interactiveNode) {
         mod = mod.hoverable(interaction, enabled = true)

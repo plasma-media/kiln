@@ -23,6 +23,7 @@ import { readTranslations, type TranslationCatalog, type TranslationCode } from 
 import { findHooks } from "./hooks.ts";
 import { checkSearch } from "./search.ts";
 import { findAncestors } from "./ancestors.ts";
+import { findNestedControls } from "./nested-controls.ts";
 import { findUntrackedReads } from "./reactivity.ts";
 import { findUnreachable, reachDiagnostics, type ReachCandidate, type ReachComponent } from "./reach.ts";
 import { findEarlyCalls } from "./initialization.ts";
@@ -1141,6 +1142,16 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
     for (const problem of findAncestors(result.ui ?? [], compiled.ir, jsxNodes).problems) {
       diagnostics.push(cssDiagnostic("KCSS0035", { selector: problem.selector, reason: problem.reason },
         problem.file, cssInputs.get(problem.file)!.source, problem.span));
+    }
+    for (const problem of findNestedControls(result.ui ?? [])) {
+      const line = (view: UiModule, at: number) => view.source.slice(0, at).split("\n");
+      const before = line(problem.view, problem.span.start);
+      const through = problem.through.length ? ` (${problem.through.map(name => `<${name}>`).join(" → ")})` : "";
+      diagnostics.push({ code: "K129", level: "error", file: problem.view.file, line: before.length,
+        column: before.at(-1)!.length + 1, span: problem.span,
+        message: `<${problem.inner}> inside a <button>: HTML does not allow it. The outer <button> is at ` +
+          `${problem.outer.view.file}:${line(problem.outer.view, problem.outer.span.start).length}${through}. ` +
+          "Hint: put the two side by side in a <div>." });
     }
     const isBlock = (css: string | undefined) => css === "block" || css === "inline-block";
     function hasInFlowChild(node: JsxNode): boolean {

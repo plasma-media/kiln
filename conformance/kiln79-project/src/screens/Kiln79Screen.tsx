@@ -7,11 +7,9 @@ function Line(props: { text: string }) {
 
 export function Kiln79Screen() {
   const [name, setName] = createSignal<string | null>(null);
-  const [inner, setInner] = createSignal<boolean>(false);
   const items = ["a", "b"];
   return <div class={styles.screen}>
     <button id="rename" onClick={() => setName(name() === null ? String("Renamed") : null)}><span>{String("rename")}</span></button>
-    <button id="reveal" onClick={() => setInner(!inner())}><span>{String("reveal")}</span></button>
     <button id="live" aria-label={name()}><span id="liveText">{String("live text")}</span></button>
     <button id="empty" aria-label={String("")}><span>{String("empty text")}</span></button>
     <button id="spaces" aria-label={String("  \t\n ")}><span>{String("spaces text")}</span></button>
@@ -25,14 +23,6 @@ export function Kiln79Screen() {
       <VirtualList id="nested" class={styles.list} direction="horizontal" items={items} keyed={(item: string) => item}>
         {item => <div class={styles.item}><span>{item()}</span></div>}
       </VirtualList>
-    </button>
-    <button id="withControls" aria-label={String("With controls")}>
-      <button id="innerButton"><span>{String("inner")}</span></button>
-      <input id="innerInput" value={String("typed")} />
-    </button>
-    <button id="late" aria-label={String("Late")}>
-      <span>{String("late text")}</span>
-      <Show when={inner()}><button id="lateButton"><span>{String("late inner")}</span></button></Show>
     </button>
     <button id="gone" class={styles.gone} aria-label={String("Gone")}><span>{String("gone text")}</span></button>
     <button id="unseen" class={styles.unseen} aria-label={String("Unseen")}><span>{String("unseen text")}</span></button>
