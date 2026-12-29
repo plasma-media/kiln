@@ -7,7 +7,7 @@ import { alwaysReadProps, memoChecks, type MemoChecks, type Probe } from "./memo
 import { emitKotlinModule, kotlinFileNameForModule, kotlinPackageForModule, ktIdent, ktNullableType, ktUserIdent, ktValueName, type KotlinFragments } from "./logic.ts";
 import type { LogicExpr, LogicModule, LogicStmt, LogicType } from "@plasma-media/kiln-core/logic";
 import { safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
-import { findAncestors, showExitDurationMs, svgPaintRef, type AncestorCondition, type UiComponent, type UiInlineSize, type UiInlineStyle, type UiModule,
+import { findAncestors, forKeyMode, showExitDurationMs, svgPaintRef, type AncestorCondition, type UiComponent, type UiInlineSize, type UiInlineStyle, type UiModule,
   type UiNode, type UiValue } from "@plasma-media/kiln-core/parse";
 import {
   analyzeElementStyles,
@@ -1734,10 +1734,23 @@ export function emitComposeUi(
       if (owner && prevOwner) line(indent, `${owner}.leave(${prevOwner})`);
     }
 
-    const evalExpr = (expr: LogicExpr, indent: string): string => {
+    const evalExpr = (expr: LogicExpr, indent: string, expected?: LogicType): string => {
       const name = next("__kiln_e_");
-      line(indent, `val ${name} = ${writer.expression(expr)}`, expr.span);
+      line(indent, `val ${name} = ${writer.expression(expr, expected)}`, expr.span);
       return name;
+    };
+
+    const listSelectorType = (itemsAttr: UiValue | undefined): LogicType => {
+      const raw = itemsAttr?.kind === "value" ? itemsAttr.expression.type : undefined;
+      const arr = raw?.kind === "nullable" ? raw.inner : raw;
+      const elem: LogicType = arr?.kind === "array" ? arr.element : { kind: "unknown" };
+      return {
+        kind: "function",
+        typeParams: [],
+        params: [{ name: "item", type: elem, optional: false }],
+        returnType: { kind: "unknown" },
+        async: false,
+      };
     };
 
     const isNullableAttrType = (t: LogicType): boolean =>
@@ -2986,10 +2999,9 @@ export function emitComposeUi(
       } else {
         // For
         const each = readAttr(node, "each", "emptyList<Nothing>()", pad);
-        const keyAttr = node.attributes.keyed;
-        const mode = keyAttr?.kind === "value" ? keyAttr.expression : undefined;
-        const positional = mode?.kind === "booleanLiteral" && mode.value === false;
-        const selector = mode?.kind === "arrowFn" ? evalExpr(mode, pad) : undefined;
+        const mode = forKeyMode(node.attributes.keyed);
+        const positional = mode.kind === "positional";
+        const selector = mode.kind === "selector" ? evalExpr(mode.expression, pad, listSelectorType(node.attributes.each)) : undefined;
         const keyExpr = positional ? "__index" : selector ? `${selector}(__item)` : "kilnUiIdentity(__item)";
         line(pad, `KilnFor(items = ${each}, selector = { __item, __index -> ${keyExpr} }, fallback = {`);
         emitFallback(node.attributes.fallback, pad + "    ");
@@ -4852,7 +4864,10 @@ export function emitComposeUi(
       line(indent, "KilnScope {", node.span);
       const pad = indent + "    ";
       const itemsExpr = readAttr(node, "items", "emptyList<Nothing>()", pad);
-      const keyedExpr = readAttr(node, "keyed", "{ __item: Any? -> kilnUiIdentity(__item) }", pad);
+      const keyMode = forKeyMode(node.attributes.keyed);
+      const keyedExpr = keyMode.kind === "selector"
+        ? evalExpr(keyMode.expression, pad, listSelectorType(node.attributes.items))
+        : "{ __item: Any? -> kilnUiIdentity(__item) }";
       const args: string[] = [
         `items = ${itemsExpr}`,
         `keyed = ${keyedExpr}`,

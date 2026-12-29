@@ -1,0 +1,3 @@
+.root { display: flex; flex-direction: column; width: 960px; }
+.list { height: 120px; width: 320px; }
+.row { height: 24px; }
