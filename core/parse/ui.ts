@@ -143,6 +143,30 @@ export function usedThemeNames(views: UiModule[]): Set<string> {
   return names;
 }
 
+export type ForKeyMode =
+  | { kind: "identity" }
+  | { kind: "positional" }
+  | { kind: "selector"; expression: LogicExpr }
+  | { kind: "unsupported"; expression: LogicExpr };
+
+/**
+ * How `<For>` (or `<VirtualList>`) keys its items, decided from the value/type of `keyed`
+ * rather than its syntactic form. Shared by the frontend and the emitters.
+ */
+export function forKeyMode(attr: UiValue | undefined): ForKeyMode {
+  if (!attr || attr.kind !== "value") return { kind: "identity" };
+  const expr = attr.expression;
+  if (expr.kind === "booleanLiteral") return expr.value ? { kind: "identity" } : { kind: "positional" };
+  if (expr.type.kind === "literal" && typeof expr.type.value === "boolean") {
+    return expr.type.value ? { kind: "identity" } : { kind: "positional" };
+  }
+  if (expr.kind === "nullLiteral" || expr.type.kind === "null" || expr.type.kind === "void") {
+    return { kind: "identity" };
+  }
+  if (expr.type.kind === "function") return { kind: "selector", expression: expr };
+  return { kind: "unsupported", expression: expr };
+}
+
 /**
  * KILN-24: how long the content of `<Show>` stays to leave: the longest of its direct primitive
  * children; 0 — it is removed at once. `css` holds the sheets of the module. Both targets use it.
@@ -546,11 +570,14 @@ export function lowerUi(
     }
     if ((category === "flow" && name === "For") || (category === "primitive" && name === "VirtualList")) {
       const each = name === "VirtualList" ? props.items : props.each;
-      const keyed = props.keyed;
-      const isPositional = keyed?.kind === "value" && keyed.expression.kind === "booleanLiteral" && keyed.expression.value === false;
-      if (each?.kind === "value" && each.expression.kind === "arrayLiteral" && !isPositional) {
-        const selector = keyed?.kind === "value" && keyed.expression.kind === "arrowFn" ? keyed.expression : undefined;
-        checkStaticKeys(tag, each.expression, selector);
+      const mode = forKeyMode(props.keyed);
+      if (mode.kind === "unsupported") {
+        report("K127", tag, `${name} keyed must be a key function${name === "For" ? ", true, or false" : ""}.`);
+      } else if (name === "VirtualList" && mode.kind !== "selector") {
+        report("K127", tag, "VirtualList keyed must be a key function.");
+      } else if (each?.kind === "value" && each.expression.kind === "arrayLiteral" && mode.kind !== "positional") {
+        if (mode.kind === "identity") checkStaticKeys(tag, each.expression, undefined);
+        else if (mode.expression.kind === "arrowFn") checkStaticKeys(tag, each.expression, mode.expression);
       }
     }
     return { kind: "tag", name, category, componentFile, ...(intrinsic ? { tag: intrinsic } : {}), ...(spreadsChildren && !between ? { spreadsChildren } : {}),
