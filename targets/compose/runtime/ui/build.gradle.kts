@@ -197,6 +197,17 @@ val generateKiln86TestSources = tasks.register<GenerateContracts>("generateKiln8
         "--config", kiln86Fixture.file("kiln.config.json").asFile, "--target", "compose", "--out", kiln86Output.get().asFile)
 }
 
+// KILN-88: one press on a vertical smooth list whose next item is outside the viewport.
+val kiln88Fixture = layout.projectDirectory.dir("../../../../conformance/kiln88-project")
+val kiln88Output = layout.buildDirectory.dir("generated/kiln88-tests")
+val generateKiln88TestSources = tasks.register<GenerateContracts>("generateKiln88TestSources") {
+    inputs.files(fileTree(kiln88Fixture) { exclude("node_modules/**") })
+    inputs.files(compilerSources)
+    destination.set(kiln88Output)
+    commandLine("node", contractCompiler.file("bin/kiln.mjs").asFile, "build",
+        "--config", kiln88Fixture.file("kiln.config.json").asFile, "--target", "compose", "--out", kiln88Output.get().asFile)
+}
+
 val propLazyFixture = layout.projectDirectory.dir("../../../../fixtures/prop-lazy")
 val propLazyOutput = layout.buildDirectory.dir("generated/prop-lazy-tests")
 val generatePropLazyTestSources = tasks.register<GenerateContracts>("generatePropLazyTestSources") {
@@ -515,6 +526,7 @@ androidComponents.onVariants { variant ->
         kt.addGeneratedSourceDirectory(generateEffectReturnTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateScenarioTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generatePropLazyTestSources, GenerateContracts::destination)
+        kt.addGeneratedSourceDirectory(generateKiln88TestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateHooksTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateSearchTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledParityTestSources, GenerateContracts::destination)
