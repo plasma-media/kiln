@@ -856,11 +856,17 @@
     "ready": "pseudo-ready",
     "now": {
       "web": {},
-      "compose": {}
+      "compose": {
+        "1.compose.OffsetButton": 1,
+        "2.compose.OffsetButton": 2
+      }
     },
     "target": {
       "web": {},
-      "compose": {}
+      "compose": {
+        "1.compose.OffsetButton": 1,
+        "2.compose.OffsetButton": 2
+      }
     }
   },
   "pseudo-Stretch": {
@@ -870,11 +876,17 @@
     "ready": "pseudo-ready",
     "now": {
       "web": {},
-      "compose": {}
+      "compose": {
+        "1.compose.StretchButton": 1,
+        "2.compose.StretchButton": 2
+      }
     },
     "target": {
       "web": {},
-      "compose": {}
+      "compose": {
+        "1.compose.StretchButton": 1,
+        "2.compose.StretchButton": 2
+      }
     }
   }
 }
