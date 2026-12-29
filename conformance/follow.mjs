@@ -1,0 +1,303 @@
+// KILN-89 in Chromium through Vite: the smooth scroll which follows the focus, frame by frame. The clock of
+// the page is the test's: a frame is one `runFor(16)`, so the positions do not depend on the machine.
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+import { chromium } from "playwright";
+
+const app = new URL("../fixtures/web-app/", import.meta.url);
+const require = createRequire(new URL("package.json", app));
+const load = async name => import(require.resolve(name));
+const { createServer, searchForWorkspaceRoot } = await load("vite");
+const { kiln } = await load("@plasma-media/kiln-vite-plugin");
+const solid = (await load("@solidjs/vite-plugin")).default;
+
+const root = fileURLToPath(new URL(".follow-generated/", app));
+const project = fileURLToPath(new URL(".follow-generated/", import.meta.url));
+for (const directory of [root, project]) rmSync(directory, { recursive: true, force: true });
+mkdirSync(root, { recursive: true });
+mkdirSync(join(project, "screens"), { recursive: true });
+
+// Rows of 272px in a box of 244px, cards of 112px with an 18px gap: a card to the right is 130px,
+// a row down is 272px. The card ends below the box, as on the home screen of the defect.
+const screen = (name, outer, inner) => `import { For, FocusGroup, VirtualList } from "@plasma-media/kiln";
+import s from "./Feed.module.css";
+export function ${name}(props: { rows: string[]; cards: string[] }) {
+  return <main class={s.screen}>
+    <For each={props.rows} keyed={(r: string) => r}>{(r, i) => <FocusGroup id={"g" + r()} kind="shelf"
+      targets={props.cards.map((c: string) => r() + "-" + c)} initialFocus={i() === 0 ? r() + "-0" : undefined}
+      up={i() > 0 ? "g" + props.rows[i() - 1] : undefined} down={i() < props.rows.length - 1 ? "g" + props.rows[i() + 1] : undefined}
+      listId={r()} outerListId="rows" outerKey={r()} />}</For>
+    ${outer}
+  </main>;
+}
+`;
+const card = `<button id={r() + "-" + c()} class={s.card} />`;
+const item = row => `<div class={s.item}><div class={s.header} />${row}</div>`;
+writeFileSync(join(project, "screens/Virtual.tsx"), screen("Virtual",
+  `<VirtualList id="rows" class={s.vrows} items={props.rows} keyed={(r: string) => r} estimatedItemSize={272}>{(r) =>
+      ${item(`<VirtualList id={r()} direction="horizontal" class={s.vlist} items={props.cards} keyed={(c: string) => c} estimatedItemSize={112}>{(c) => ${card}}</VirtualList>`)}
+    }</VirtualList>`));
+writeFileSync(join(project, "screens/Plain.tsx"), screen("Plain",
+  `<div id="rows" class={s.rows}><For each={props.rows} keyed={(r: string) => r}>{(r) =>
+      ${item(`<div id={r()} class={s.list}><For each={props.cards} keyed={(c: string) => c}>{(c) => ${card}}</For></div>`)}
+    }</For></div>`));
+writeFileSync(join(project, "screens/Bare.tsx"), `import { FocusGroup } from "@plasma-media/kiln";
+import s from "./Feed.module.css";
+export function Bare() {
+  return <main class={s.bare}>
+    <FocusGroup id="g" kind="shelf" targets={["b0", "b1", "b2", "b3"]} initialFocus="b0" />
+    <button id="b0" class={s.tall} /><button id="b1" class={s.tall} /><button id="b2" class={s.tall} /><button id="b3" class={s.tall} />
+  </main>;
+}
+`);
+writeFileSync(join(project, "screens/Feed.module.css"), `.screen { display: flex; flex-direction: column; width: 800px; }
+.vrows { height: 244px; scroll-snap-type: y mandatory; scroll-behavior: smooth; }
+.rows { display: flex; flex-direction: column; height: 244px; overflow-y: auto; scroll-snap-type: y mandatory; scroll-behavior: smooth; }
+.item { display: flex; flex-direction: column; height: 272px; flex-shrink: 0; scroll-snap-align: start; }
+.header { height: 24px; flex-shrink: 0; }
+.vlist { column-gap: 18px; padding: 8px 740px 4px 8px; scroll-snap-type: x mandatory; scroll-padding-left: 8px; scroll-behavior: smooth; }
+.list { display: flex; column-gap: 18px; padding: 8px 740px 4px 8px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding-left: 8px; scroll-behavior: smooth; }
+.card { width: 112px; height: 226px; flex-shrink: 0; padding: 0; border-width: 0; scroll-snap-align: start; }
+.bare { display: flex; flex-direction: column; width: 300px; }
+.tall { height: 200px; flex-shrink: 0; }
+`);
+writeFileSync(join(project, "tsconfig.json"), JSON.stringify({
+  compilerOptions: { jsx: "preserve", jsxImportSource: "@plasma-media/kiln", strict: true, noEmit: true,
+    target: "ES2022", module: "ESNext", moduleResolution: "Bundler", types: ["@plasma-media/kiln/prelude"] },
+  include: ["screens/*.tsx"],
+}));
+writeFileSync(join(project, "kiln.config.json"), JSON.stringify({ sourceRoot: ".", tsconfig: "tsconfig.json", contractsPackage: "kiln.generated.follow.contracts" }));
+// `#host` and the page scroll too, and are not Kiln's.
+writeFileSync(join(root, "index.html"), `<!doctype html><meta charset="utf-8">
+<style>body { margin: 0; height: 3000px } #host { height: 500px; overflow: auto }</style>
+<div id="host"><div id="above"></div><div id="app"></div><div style="height: 2000px"></div></div><script type="module" src="/main.tsx"></script>`);
+writeFileSync(join(root, "main.tsx"), `import { render } from "@solidjs/web";
+import { screens } from "virtual:kiln/screens";
+const name = location.hash.slice(1);
+const rows = ["a", "b", "c", "d"], cards = Array.from({ length: 12 }, (_, i) => String(i));
+const Screen = screens["screens/" + name + ".tsx#" + name] as any;
+render(() => <Screen rows={rows} cards={cards} />, document.getElementById("app")!);
+`);
+
+const vite = await createServer({
+  root, configFile: false, logLevel: "error", cacheDir: join(root, ".vite"),
+  plugins: [kiln({ config: join(project, "kiln.config.json"), out: "kiln-web", platform: "web" }), solid()],
+  server: { host: "127.0.0.1", port: 0, fs: { allow: [searchForWorkspaceRoot(root), project] } },
+});
+let browser;
+try {
+  await vite.listen();
+  // Headless hides the scroll bars, and one of the cases drags one.
+  browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+  const errors = [];
+  let page;
+
+  const real = () => page.waitForTimeout(25);
+  const tick = async () => {
+    await page.clock.runFor(16);
+    await real();
+  };
+  const rest = async (frames = 45) => {
+    for (let i = 0; i < frames; i++) await tick();
+  };
+  const open = async name => {
+    await page?.close();
+    page = await browser.newPage({ viewport: { width: 960, height: 540 }, hasTouch: true });
+    page.on("pageerror", error => errors.push(error.message));
+    await page.clock.install();
+    await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}/#${name}`, { timeout: 120_000 });
+    await page.waitForLoadState("networkidle");
+    await page.waitForSelector("button");
+    await page.clock.pauseAt(Date.now() + 60_000);
+    await rest(10);
+  };
+  /** Where the focused card is in the box of the rows, and everything which could have scrolled. */
+  const look = () => page.evaluate(() => {
+    const card = document.activeElement;
+    const rows = document.getElementById("rows");
+    const list = card.closest('[data-kiln-scroll="x"]');
+    const a = card.getBoundingClientRect(), b = rows?.getBoundingClientRect();
+    return { id: card.id, x: b ? a.left - b.left : a.left, y: b ? a.top - b.top : a.top, left: list?.scrollLeft ?? 0, top: rows?.scrollTop ?? 0,
+      snap: [rows, list].map(box => box?.style.scrollSnapType ?? "").join(""), host: document.getElementById("host").scrollTop, page: window.scrollY };
+  });
+  const trace = async (frames, at = {}) => {
+    const seen = [await look()];
+    for (let i = 1; i <= frames; i++) {
+      await at[i]?.();
+      await tick();
+      seen.push(await look());
+    }
+    return seen;
+  };
+  const press = key => page.keyboard.press(key);
+  const near = (actual, expected, message) => assert.ok(Math.abs(actual - expected) <= 1, `${message}: expected ${expected}, was ${actual}`);
+  /** The values go to `end` and never back, never past it. */
+  const approach = (values, end, message) => {
+    const sign = Math.sign(end - values[0]) || 1;
+    for (let i = 1; i < values.length; i++) {
+      assert.ok((values[i] - values[i - 1]) * sign >= -0.75, `${message}: back at frame ${i}: ${values.map(Math.round)}`);
+      assert.ok((values[i] - end) * sign <= 0.75, `${message}: past ${end} at frame ${i}: ${values.map(Math.round)}`);
+    }
+    near(values.at(-1), end, `${message} ${values.map(Math.round)}`);
+  };
+  const steps = values => values.slice(1).map((value, i) => Math.abs(value - values[i]));
+  const widen = (id, width) => page.evaluate(([id, width]) => { document.getElementById(id).style.width = width; }, [id, width]);
+  const arrived = (seen, message) => {
+    const last = seen.at(-1);
+    near(last.x, 8, `${message} x`);
+    near(last.y, 32, `${message} y`);
+    assert.equal(last.snap, "", `${message}: scroll-snap-type is back`);
+  };
+
+  for (const kind of ["Plain", "Virtual"]) {
+    await open(kind);
+    let seen = [];
+    const move = async (key, frames = 45, at) => {
+      await press(key);
+      seen = await trace(frames, at);
+    };
+    // One press each way.
+    for (const [key, id] of [["ArrowRight", "a-1"], ["ArrowDown", "b-0"], ["ArrowDown", "c-0"], ["ArrowUp", "b-0"], ["ArrowUp", "a-1"], ["ArrowLeft", "a-0"]]) {
+      await move(key);
+      assert.equal(seen.at(-1).id, id, `${kind} ${key}`);
+      const name = `${kind} ${key} ${id}`;
+      approach(seen.map(s => s.x), 8, name);
+      approach(seen.map(s => s.y), 32, name);
+      arrived(seen, name);
+      assert.ok(seen.every(s => s.host === 0 && s.page === 0), `${name}: the page stays`);
+      // It is a movement, not a jump.
+      if (key === "ArrowRight" || key === "ArrowDown") assert.ok(steps(seen.map(s => key === "ArrowRight" ? s.left : s.top)).filter(step => step > 1).length > 5, `${name} is smooth`);
+    }
+
+    // A second press on the way: the speed goes over to the new goal.
+    await move("ArrowRight", 3);
+    const first = seen.map(s => s.left);
+    await move("ArrowRight");
+    const second = seen.map(s => s.left);
+    approach(second, 260, `${kind} again`);
+    assert.ok(steps(second)[0] >= steps(first).at(-1), `${kind} again: no new start, ${steps(first)} then ${steps(second)}`);
+    arrived(seen, `${kind} again`);
+
+    // A held key: repeats faster than a move takes, and no stop between them.
+    const held = [];
+    await page.keyboard.down("ArrowRight");
+    for (let repeat = 0; repeat < 5; repeat++) {
+      if (repeat) await page.keyboard.down("ArrowRight");
+      held.push(...(await trace(5)).slice(1));
+    }
+    await page.keyboard.up("ArrowRight");
+    const tail = await trace(45);
+    const left = [260, ...held.map(s => s.left), ...tail.slice(1).map(s => s.left)];
+    approach(left, 910, `${kind} held`);
+    assert.ok(steps(left).slice(1, 25).every(step => step >= 8), `${kind} held: never stops, ${steps(left).map(Math.round)}`);
+    arrived(tail, `${kind} held`);
+
+    // Back and forth on the way.
+    await move("ArrowLeft", 6);
+    const at = seen.at(-1).left;
+    await move("ArrowRight");
+    assert.ok(seen.every((s, i) => !i || s.left >= seen[i - 1].left - 0.75), `${kind} reversal from ${at}: ${seen.map(s => Math.round(s.left))}`);
+    arrived(seen, `${kind} reversal`);
+
+    // The card which was left shrinks while the list moves (before the focused one, then after it).
+    await open(kind);
+    for (const [key, left, end] of [["ArrowRight", "a-0", 130], ["ArrowRight", "a-1", 260], ["ArrowLeft", "a-2", 130]]) {
+      await widen(left, "299px");
+      await rest();
+      await move(key, 45, { 3: () => widen(left, "") });
+      const name = `${kind} ${left} shrinks on the way`;
+      approach(seen.map(s => s.x), 8, name);
+      near(seen.at(-1).left, end, `${name} left`);
+      arrived(seen, name);
+    }
+
+    // The same after it arrived: the card stays where it is (a virtual list does not move it twice).
+    await open(kind);
+    await widen("a-0", "299px");
+    await rest();
+    await move("ArrowRight");
+    near(seen.at(-1).left, 317, `${kind} wide neighbour`);
+    await widen("a-0", "");
+    seen = await trace(30);
+    near(seen.at(-1).left, 130, `${kind} shrinks after`);
+    assert.ok(seen.slice(2).every(s => Math.abs(s.x - 8) <= 1), `${kind} shrinks after: ${seen.map(s => Math.round(s.x))}`);
+
+    // The focused card grows on the way.
+    await move("ArrowRight", 45, { 4: () => widen("a-2", "299px") });
+    approach(seen.map(s => s.x), 8, `${kind} grows`);
+    arrived(seen, `${kind} grows`);
+    await widen("a-2", "");
+    await rest();
+
+    // The focused card leaves the document on the way: no error, the box ends and snaps again.
+    await move("ArrowRight", 30, { 4: () => page.evaluate(() => document.getElementById("a-3").remove()) });
+    assert.equal(await page.evaluate(() => [...document.querySelectorAll("[data-kiln-scroll]")].map(box => box.style.scrollSnapType).join("")), "", `${kind} removed`);
+
+    // A finger, the wheel and the scroll bar take over at once and keep what they did.
+    for (const [hand, take] of [
+      ["finger", () => page.locator("#host").dispatchEvent("touchstart")],
+      ["wheel", () => page.locator("#host").dispatchEvent("wheel")],
+      ["scroll bar", () => page.evaluate(() => document.getElementById("a").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })))],
+    ]) {
+      await open(kind);
+      await press("ArrowRight");
+      await press("ArrowRight");
+      const before = (await trace(6)).at(-1).left;
+      await take();
+      seen = await trace(30);
+      // Where the browser snaps to from there is its business; it does not go on to 260 and not back to the start.
+      assert.ok(seen.every(s => Math.abs(s.left - seen.at(-1).left) <= 1), `${kind} ${hand}: still moving, ${seen.map(s => Math.round(s.left))}`);
+      assert.ok(before > 20 && before < 240 && seen.at(-1).left >= 129 && seen.at(-1).left <= 261, `${kind} ${hand}: from ${before} to ${seen.at(-1).left}`);
+      assert.equal(seen.at(-1).snap, "", `${kind} ${hand}: scroll-snap-type is back`);
+    }
+
+    // A real drag of the scroll bar of the rows while they move.
+    await open(kind);
+    await press("ArrowDown");
+    await trace(5);
+    const bar = await page.evaluate(() => { const r = document.getElementById("rows").getBoundingClientRect(); return { x: r.right - 5, y: r.top + 40 }; });
+    await page.mouse.move(bar.x, bar.y);
+    await page.mouse.down();
+    await page.mouse.move(bar.x, bar.y + 90, { steps: 5 });
+    await page.mouse.up();
+    // The browser animates the bar on its own clock.
+    await page.waitForTimeout(700);
+    await rest(5);
+    seen = await trace(30);
+    assert.ok(seen.every(s => Math.abs(s.top - seen.at(-1).top) <= 1), `${kind} drag: ${seen.map(s => Math.round(s.top))}`);
+    assert.ok(Math.abs(seen.at(-1).top - 272) > 40, `${kind} drag: the hand wins over the focus, ${seen.at(-1).top}`);
+  }
+
+  // Scrolling which is not Kiln's, around a Kiln screen: the rest of the way is made and nothing is replaced.
+  await open("Plain");
+  await page.evaluate(() => { document.getElementById("above").style.height = "600px"; });
+  await press("ArrowDown");
+  let seen = await trace(45);
+  approach(seen.map(s => s.top), 272, "inside a host");
+  near(seen.at(-1).y, 32, "inside a host y");
+  const inside = await page.evaluate(() => {
+    const card = document.activeElement.getBoundingClientRect(), host = document.getElementById("host").getBoundingClientRect();
+    return { top: card.top - host.top, bottom: host.bottom - card.bottom, host: document.getElementById("host").scrollTop };
+  });
+  assert.ok(inside.host > 0 && inside.top >= -1 && inside.bottom >= -1, `the host shows the card: ${JSON.stringify(inside)}`);
+
+  // A screen without a Kiln container: `scrollIntoView`, as before (KILN-33/4).
+  await open("Bare");
+  for (const id of ["b1", "b2", "b3"]) {
+    await press("ArrowRight");
+    await rest(3);
+    const at = await look();
+    assert.equal(at.id, id);
+    assert.ok(at.y >= -1 && at.y + 200 <= 501, `${id} is in sight: ${at.y}, host ${at.host}`);
+  }
+  assert.ok((await look()).host > 0, "the host scrolled");
+  assert.deepEqual(errors, []);
+  console.log("follow: ok");
+} finally {
+  await browser?.close();
+  await vite.close();
+  for (const directory of [root, project]) rmSync(directory, { recursive: true, force: true });
+}

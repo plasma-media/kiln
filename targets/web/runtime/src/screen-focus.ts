@@ -10,6 +10,7 @@ import { getDomVirtualList } from "./virtual-list.ts";
 import type { DomVirtualListHandle } from "./virtual-list.ts";
 import { getKilnActiveRouter } from "./ui-hooks.ts";
 import { isKilnBackKey } from "./back.ts";
+import { revealKilnFocus, revealKilnOutside } from "./scroll-snap.ts";
 
 export interface KilnFocusGroupProps {
   id?: string;
@@ -78,8 +79,10 @@ class ScreenFocus {
         const element = this.elements.get(id);
         if (!element) return;
         element.focus({ preventScroll: true });
-        // Where it is scrolled to, and how, is declared by the screen's CSS.
-        element.scrollIntoView({ block: "nearest", inline: "nearest" });
+        // Where it is scrolled to, and how, is declared by the screen's CSS. A focus after a click
+        // has not scrolled the Kiln containers yet.
+        revealKilnFocus(element);
+        revealKilnOutside(element);
         if (document.activeElement === element) this.controller.confirm(id);
       },
       clear: () => {

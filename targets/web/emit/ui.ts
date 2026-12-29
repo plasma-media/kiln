@@ -616,6 +616,8 @@ export function VirtualList(props) {
     if (after !== before) scheduleScrollOffset(after);
   };
   let pendingShift = 0;
+  // The position as the last scroll event had it: what it was before the layout changed.
+  let seen = 0;
   const tryFocusElement = el => {
     if (!el || typeof el.focus !== "function") return false;
     // The page must not scroll: the Kiln containers place the element (scroll-snap.ts).
@@ -693,8 +695,10 @@ export function VirtualList(props) {
           queueMicrotask(() => {
             if (!container) return;
             const read = () => horizontal ? container.scrollLeft : container.scrollTop;
-            const goal = read() + shift;
+            // A snapping browser may already have moved with the element it is snapped to.
+            const goal = read() !== seen && Math.abs(read() - seen - shift) < 1 ? read() : read() + shift;
             applyScrollOffset(goal);
+            seen = read();
             // The browser rounds the position: what it dropped goes with the next shift. More than
             // a pixel means the end of the content, which is not a debt.
             const rest = goal - read();
@@ -772,6 +776,7 @@ export function VirtualList(props) {
       }
     };
     const onScroll = () => {
+      seen = horizontal ? el.scrollLeft : el.scrollTop;
       engine.setScrollOffset(horizontal ? el.scrollLeft : el.scrollTop);
       bump();
     };
