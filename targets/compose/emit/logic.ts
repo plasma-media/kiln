@@ -210,6 +210,10 @@ export interface KotlinFragments {
     position(): number;
     /** Whether a line from `from` on names `name`. */
     mentions(name: string, from: number): boolean;
+    /** The lines from `from` on. */
+    text(from: number): readonly string[];
+    /** Takes back every line from `at` on, to write it in another way. */
+    truncate(at: number): void;
     edit(at: number, change: (text: string) => string): void;
     /** Only with authored spans in the text itself (`fragments`): later line numbers move. */
     remove(at: number): void;
@@ -2790,6 +2794,11 @@ export function emitKotlinModule(
     mentions: (name, from) => { const word = new RegExp(`\\b${name}\\b`); return lines.slice(from).some(text => word.test(text)); },
     edit: (at, change) => { lines[at] = change(lines[at]); },
     remove: at => { lines.splice(at, 1); },
+    text: from => lines.slice(from),
+    truncate: at => {
+      lines.length = at;
+      while (mappings.length && mappings[mappings.length - 1].kotlinLine > at) mappings.pop();
+    },
     expression: (expr, expected) => outsideComposition(expr, coerce(expr, expected, emitExpr(expr, fragmentContext), fragmentContext)),
     type: emitType,
     handler: (expr, params, direct = false) => outsideComposition(expr, handlerValue(expr, params, direct, fragmentContext)),
