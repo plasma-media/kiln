@@ -2,7 +2,7 @@
   "K126": "use a listed tag, or a component with a capital name",
   "K127": "see the attribute table; styles are classes",
   "K128": "the message names the construct; simplify the markup",
-  "K129": "put the two elements side by side in a `div`",
+  "K129": "put them side by side in a `div`; a branch closed by a literal prop does not count",
   "K201": "give every item its own key",
   "K401": "read the TSX position in the Gradle output; if the TSX looks right, report a compiler bug",
   "KCSS0001": "remove it, or use a property of the catalog",

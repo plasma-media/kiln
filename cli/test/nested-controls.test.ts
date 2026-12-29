@@ -251,3 +251,181 @@ test("K129 stops a build of both targets", context => {
     assert.equal(result.manifest, undefined);
   }
 });
+
+// A call which decides a condition of the component closes the branch.
+const props = "a?: boolean; b?: boolean; t?: string; n?: number; x?: string | null; o?: boolean";
+
+/** `<C attributes />` in a button, where `C` draws a button when `condition` holds. */
+function call(context: TestContext, condition: string, attributes: string, errors: boolean, body?: string, setup = "") {
+  expect(context, { "S.tsx": [
+    `function C(props: { ${props} }) { ${setup} return <div class={s.row}>${body ?? `<Show when={${condition}}><button /></Show>`}</div>; }`,
+    "export function S(outer: { q?: boolean }) { const [sig] = createSignal(false);",
+    `  return <div class={s.row}><button>${errors ? "§" : ""}<C ${attributes} /></button></div>; }`,
+  ].join("\n") });
+}
+
+type Case = [condition: string, attributes: string, errors: boolean];
+const groups: Record<string, Case[]> = {
+  "a literal prop": [
+    ["props.a", "a={false}", false], ["props.a", "a={true}", true], ["props.a", "a", true],
+    ["props.t", 't=""', false], ["props.t", 't="x"', true], ["props.t", 't={""}', false],
+    ["props.n", "n={0}", false], ["props.n", "n={2}", true], ["props.n === -1", "n={-1}", true], ["props.n === -1", "n={1}", false],
+    ["props.x", "x={null}", false], ["props.x === null", "x={null}", true], ["props.x === undefined", "x={null}", false],
+    ["props.x === undefined", "x={undefined}", true], ["props.x === null", "x={undefined}", false],
+  ],
+  "a prop which is not passed is undefined": [
+    ["props.a", "", false], ["props.a === true", "", false], ["props.a !== false", "", true],
+    ["props.a === undefined", "", true], ["props.x === null", "", false], ["props.x === undefined", "", true],
+  ],
+  "an unknown prop": [
+    ["props.a", "a={sig()}", true], ["props.a === true", "a={sig()}", true], ["props.a === false", "a={sig()}", true],
+    ["props.a", "a={outer.q}", true], ["props.a", "a={!sig()}", true], ["props.a", 'a={usePlatform() === "web"}', true],
+  ],
+  "operators": [
+    ["props.a !== true", "a={true}", false], ["!(props.a === true)", "a={true}", false], ["!(props.a === true)", "a={false}", true],
+    ["props.a === true && props.o === true", "a={false} o={sig()}", false],
+    ["props.o === true && props.a === true", "a={false} o={sig()}", true],
+    ["props.a === true && props.b === true", "a b={false}", false], ["props.a === true && props.b === true", "a b", true],
+    ["props.a === true || props.o === true", "a o={sig()}", true],
+    ["props.a === true || props.b === true", "a={false} b={false}", false],
+    ["props.a === true || props.o === true", "a={false} o={sig()}", true],
+    ["props.a ?? true", "", true], ["props.a ?? true", "a={false}", false], ["props.a ?? false", "", false],
+    ['(props.x ?? "d") === "d"', "x={null}", true], ['(props.t ?? "d") === "d"', 't=""', false],
+    ["props.a === true ? props.b === true : true", "a b={false}", false],
+    ["props.a === true ? false : props.o === true", "a={true} o={sig()}", false],
+    ["(props.a === true)", "a={false}", false], ["props.a === props.b", "a b={false}", false],
+    ["props.n === 1", "n={1}", true], ["props.n === 2", "n={1}", false],
+    ["false && props.o === true", "o={sig()}", false],
+    // Arithmetic is not evaluated: both branches.
+    ["(props.n ?? 1) + 1 === 0", "", true],
+  ],
+  "a condition without props of the call": [
+    ["false", "", true], ['usePlatform() === "web"', "", true], ['usePlatform() !== "web"', "", true], ["sig()", "", true], ["false", "a={false}", true],
+  ],
+};
+for (const [group, cases] of Object.entries(groups)) {
+  for (const [condition, attributes, errors] of cases) {
+    test(`K129, ${group}: when={${condition}} with <C ${attributes}/> ${errors ? "errs" : "is closed"}`, context => {
+      call(context, condition, attributes, errors, undefined,
+        condition.includes("sig()") ? "const [sig] = createSignal(false);" : "");
+    });
+  }
+}
+
+for (const [name, setup, condition] of [
+  ["an arrow", "const on = () => props.a !== false;", "on()"],
+  ["a block arrow", "const on = () => { return props.a !== false; };", "on()"],
+  ["a memo", "const on = createMemo(() => props.a !== false);", "on()"],
+  ["an arrow through an arrow", "const first = () => props.a; const on = () => first() !== false;", "on()"],
+]) {
+  test(`K129: ${name} of the component is followed`, context => { call(context, condition, "a={false}", false, undefined, setup); });
+  test(`K129: ${name} of the component keeps a reachable branch`, context => { call(context, condition, "", true, undefined, setup); });
+}
+
+const branches: [name: string, body: string, attributes: string, errors: boolean][] = [
+  ["the fallback of a closed Show", "<Show when={props.a} fallback={<button />}><span /></Show>", "a={false}", true],
+  ["the fallback of an open Show", "<Show when={props.a} fallback={<button />}><span /></Show>", "a", false],
+  ["the true branch of ?:", "{props.a ? <button /> : <span />}", "a", true],
+  ["the false branch left out", "{props.a ? <button /> : <span />}", "a={false}", false],
+  ["the false branch of ?:", "{props.a ? <span /> : <button />}", "a={false}", true],
+  ["the true branch left out", "{props.a ? <span /> : <button />}", "a", false],
+  ["a Match which does not hold", "<Switch><Match when={props.a}><button /></Match></Switch>", "", false],
+  ["a Match which holds", "<Switch><Match when={props.a}><button /></Match></Switch>", "a", true],
+  ["a Match after one which holds", "<Switch fallback={<button />}><Match when={props.a}><span /></Match><Match when={props.o}><button /></Match></Switch>",
+    "a o={sig()}", false],
+  ["a Match after an unknown one", "<Switch><Match when={props.o}><span /></Match><Match when={props.a}><button /></Match></Switch>",
+    "a o={sig()}", true],
+  ["a Match before one which holds", "<Switch><Match when={props.o}><button /></Match><Match when={props.a}><span /></Match></Switch>",
+    "a o={sig()}", true],
+  ["the fallback of a Switch with every Match closed", "<Switch fallback={<button />}><Match when={props.a}><span /></Match></Switch>",
+    "a={false}", true],
+  ["the fallback after an unknown Match", "<Switch fallback={<button />}><Match when={props.o}><span /></Match></Switch>",
+    "o={sig()}", true],
+];
+for (const [name, body, attributes, errors] of branches) {
+  test(`K129: ${name}`, context => { call(context, "", attributes, errors, body); });
+}
+
+test("K129: a passed prop stays known through components, each call by its own props", context => {
+  expect(context, { "S.tsx": [
+    "function Inner(props: { on?: boolean }) { return <Show when={props.on !== false}><button /></Show>; }",
+    "function Middle(props: { on?: boolean }) { return <Inner on={props.on} />; }",
+    "export function S() { return <div class={s.row}>",
+    "  <button><Middle on={false} /></button>",
+    "  <button>§<Middle on={true} /></button>",
+    "  <button><Inner on={false} /></button>",
+    // Passed on although absent: `Inner` gets `undefined`.
+    "  <button>§<Middle /></button>",
+    "</div>; }",
+  ].join("\n") });
+});
+
+test("K129: a prop from a spread is unknown, a later attribute is not", context => {
+  expect(context, { "S.tsx": [
+    "function Inner(props: { on?: boolean }) { return <Show when={props.on === true}><button /></Show>; }",
+    "function Spread(props: { on?: boolean }) { const rest = omit(props); return <Inner {...rest} />; }",
+    "function Over(props: { on?: boolean }) { const rest = omit(props); return <Inner {...rest} on={false} />; }",
+    "export function S() { return <div class={s.row}>",
+    "  <button>§<Spread on={false} /></button>",
+    "  <button><Over on={true} /></button>",
+    "</div>; }",
+  ].join("\n") });
+});
+
+test("K129: a default of merge applies to a prop which is not passed, and not for sure to a passed undefined", context => {
+  const inner = 'function Inner(props: { on?: boolean }) { const all = merge({ on: false }, props); ' +
+    "return <Show when={all.on !== false}><button /></Show>; }";
+  expect(context, { "S.tsx": [
+    'import { merge } from "@plasma-media/kiln";',
+    inner,
+    "function Pass(props: { on?: boolean }) { return <Inner on={props.on} />; }",
+    "export function S() { return <div class={s.row}>",
+    "  <button><Inner /></button>",
+    "  <button>§<Inner on={undefined} /></button>",
+    // Passed on, an absent prop is a passed `undefined`.
+    "  <button>§<Pass /></button>",
+    "</div>; }",
+  ].join("\n") });
+});
+
+test("K129: children of a call are judged by the props where they are written", context => {
+  expect(context, { "S.tsx": [
+    "function Box(props: { on?: boolean; children?: Children }) { return <Show when={props.on}>{props.children}</Show>; }",
+    "function Card(props: { inner?: boolean }) { return <Box on={true}><Show when={props.inner}><button /></Show></Box>; }",
+    "export function S() { return <div class={s.row}>",
+    "  <button><Box><button /></Box></button>",
+    "  <button><Box on={true}>§<button /></Box></button>",
+    "  <button><Card /></button>",
+    "  <button>§<Card inner /></button>",
+    "</div>; }",
+  ].join("\n") });
+});
+
+test("K129: a component which nothing calls, and a screen of a route, have unknown props", context => {
+  const row = "export function Row(props: { on?: boolean }) { return <button><Show when={props.on}>§<button /></Show></button>; }";
+  expect(context, { "S.tsx": row });
+  // Called with `false` everywhere, `Row` is judged by its calls.
+  expect(context, { "S.tsx": [row.replace("§", ""), "export function S() { return <div class={s.row}><Row on={false} /></div>; }"].join("\n") });
+});
+
+test("K129: a route screen is judged by itself too", context => {
+  const { root, config } = project(context, {
+    "routes/index.tsx": 'import { createFileRoute, Show } from "@plasma-media/kiln";\n' +
+      "export const Route = createFileRoute(\"/\")({ component: Home });\n" +
+      "export function Home(props: { on?: boolean }) { return <button><Show when={props.on}><button /></Show></button>; }\n" +
+      "export function Other() { return <div><Home on={false} /></div>; }\n",
+  });
+  writeFileSync(config, JSON.stringify({ sourceRoot: "src", tsconfig: "tsconfig.json", routeRoot: "src/routes" }));
+  assert.ok(root);
+  assert.deepEqual(check({ config }).diagnostics.filter(d => d.code === "K129").map(d => d.line), [3]);
+});
+
+test("K129: a recursion whose props change is followed until they repeat", context => {
+  expect(context, { "S.tsx": [
+    "export function Turn(props: { at?: string }): JSX.Element {",
+    '  return <div class={s.row}><Show when={props.at === "c"}><button /></Show>',
+    '    <Show when={props.at !== "c"}><Turn at={props.at === undefined ? "a" : props.at === "a" ? "b" : "c"} /></Show></div>;',
+    "}",
+    "export function S() { return <div class={s.row}><button>§<Turn /></button></div>; }",
+  ].join("\n") });
+});

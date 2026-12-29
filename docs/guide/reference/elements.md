@@ -88,7 +88,7 @@ export function Example(props: { poster: string }) {
 ## Differences from HTML
 
 - A block (`div`, `section`, `nav`, `header`, `main`, `dialog` without `display`) stacks children in a column; `display: flex` makes a row. What a browser would lay out differently is error `KCSS0027`: see [layout](layout.md).
-- `span`, `p`, `h1`…`h6` are one string of text each. No element, `Show`, `For`, `{props.children}` or inline styles inside (`KCSS0027`). Put parts side by side in a flex `div`.
+- `span`, `p`, `h1`…`h6` are one string of text each. No element, `Show`, `For`, `{props.children}` or inline styles inside (`KCSS0027`). Put parts in a flex `div`.
 - By the JSX rules, spaces between expressions (`{a} {b}`) are text.
 - `p` and `h1`…`h6` have no browser margins or font size; CSS sets them.
 - `button` is a flex container: children in a row, stretched, packed at the start. Center with `justify-content`, `align-items`. Long labels wrap unless `white-space: nowrap`. With a non-blank `aria-label` it is one screen-reader node, its `id`s inside hidden from UI Automator (label long cards). No nested `button` or `input` (`K129`).
@@ -96,9 +96,9 @@ export function Example(props: { poster: string }) {
 - An `input` has no default border; declare one if needed. Style placeholders with `.field::placeholder { color; opacity; }`.
 - `svg` draws a static vector icon (`g`, `path`, `circle`, `ellipse`, `rect`, `line`, `polyline`, `polygon`). It requires `viewBox`, CSS `width`/`height`, and either `aria-hidden="true"` or `role="img"` with `aria-label`. All attributes inside `<svg>` are static literals; switch icons with `<Show>`. Use `fill="currentColor"` / `stroke="currentColor"` to inherit CSS `color`.
 - `fill="url(#g)"` takes a linear gradient of the same `<svg>`: [gradients](styling.md#gradients).
-- `style` accepts only an object literal with `width` and/or `height` as `` `${number}%` ``, `` `${number}px` ``, or a string literal. Negative or non-finite values are ignored: the CSS class applies. Do not combine with `transition: width` or `transition: height`.
+- `style` accepts only an object literal with `width` and/or `height` as `` `${number}%` ``, `` `${number}px` ``, or a string literal. Negative or non-finite values are ignored: CSS applies. Do not combine with `transition: width` or `transition: height`.
 - `dialog` is visible while rendered (use `Show`, no `showModal()`). Focus stays inside; Back closes by your handler. With no positioned ancestor its box is the screen. On Android a dialog in a scrolling or clipping element, or below a direct child of a positioned one, is error `KCSS0027`.
-- On Android `img` loads network URLs with Coil. A host may map other `src` strings (icons) to drawables through `LocalKilnImage`.
+- On Android `img` loads network URLs with Coil. A host may map other `src` strings (icons) to drawables with `LocalKilnImage`.
 - **No literal text in markup**, even in a project without translations (`KI18N0008`): text children, `aria-label`, `alt`, `placeholder`, and strings in `{a ? "x" : "y"}`, `{"a" + b}`, `` {`n: ${x}`} ``. Use data or `t("key")` ([translations](routes.md#translations)). `alt=""` is allowed.
 
 ## Context menu
@@ -148,7 +148,7 @@ export function Example(props: { title: string; hide: string; openLabel: string 
 
 ## Your own components
 
-A component is a capitalised function with one `props` parameter. Markup reaches it only as `children`; other props take values and functions (`KLOG0025` for markup). Never read `props.children` (`KLOG0012`).
+A component is a capitalised function with one `props` parameter. Markup reaches it only as `children`; other props take values and functions (`KLOG0025` for markup). `{props.children}` is markup, not a value (`KLOG0012`).
 
 ```tsx
 import type { Children } from "@plasma-media/kiln";

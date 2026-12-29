@@ -75,6 +75,8 @@ export type UiNode = { provided?: UiProvided[] } & (
       inBlock?: boolean;
       /** A component call: a spread of the props carries `children` to it in a browser build. */
       spreadsChildren?: true;
+      /** A component call: the props whose value comes from a spread. */
+      spreadProps?: string[];
       children: UiNode[]; attributes: Record<string, UiValue>; span: Span });
 export interface UiComponent {
   /** Контексты без значения по умолчанию, нужные компоненту и его хукам: имя и файл объявления. */
@@ -439,13 +441,17 @@ export function lowerUi(
     const props: Record<string, UiValue> = Object.create(null);
     const keyNames = new Set<string>();
     let spreadsChildren = false;
+    const spreadProps = new Set<string>();
     for (const attr of tag.attributes.properties) {
       if (!ast.isJsxAttribute(attr)) {
         const binding = checker.getSymbolAtLocation(attr.expression);
         const fields = binding && projections.get(binding.id);
         if (category === "component" && fields) {
           spreadsChildren ||= !withoutChildren.has(fields);
-          for (const [name, expression] of fields) props[name] = { kind: "value", expression };
+          for (const [name, expression] of fields) {
+            props[name] = { kind: "value", expression };
+            spreadProps.add(name);
+          }
           continue;
         }
         report("K127", attr, "JSX spread needs a statically projected props object.");
@@ -468,6 +474,7 @@ export function lowerUi(
       }
       // As JSX reads them, the later one wins: a `children` attribute after a spread replaces what it carried.
       if (key === "children") spreadsChildren = false;
+      spreadProps.delete(key);
       // `children={…}` is the same as children between the tags, which win over it.
       if (key === "children" && category === "component" && init && ast.isJsxExpression(init) && init.expression) {
         if (ast.isJsxSelfClosingElement(node) || !node.children.some(child => !ast.isJsxText(child))) {
@@ -546,7 +553,8 @@ export function lowerUi(
         checkStaticKeys(tag, each.expression, selector);
       }
     }
-    return { kind: "tag", name, category, componentFile, ...(intrinsic ? { tag: intrinsic } : {}), ...(spreadsChildren && !between ? { spreadsChildren } : {}), children, attributes: props, span: range };
+    return { kind: "tag", name, category, componentFile, ...(intrinsic ? { tag: intrinsic } : {}), ...(spreadsChildren && !between ? { spreadsChildren } : {}),
+      ...(spreadProps.size ? { spreadProps: [...spreadProps] } : {}), children, attributes: props, span: range };
   }
 
   /** `<Ctx value={…}>`: дети остаются на своих местах и помечаются значением контекста. */

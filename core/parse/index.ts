@@ -1143,7 +1143,7 @@ export function analyze(configPath: string, typeUrls: readonly URL[] = apiTypeUr
       diagnostics.push(cssDiagnostic("KCSS0035", { selector: problem.selector, reason: problem.reason },
         problem.file, cssInputs.get(problem.file)!.source, problem.span));
     }
-    for (const problem of findNestedControls(result.ui ?? [])) {
+    for (const problem of findNestedControls(result.ui ?? [], (result.routes ?? []).map(route => route.component))) {
       const line = (view: UiModule, at: number) => view.source.slice(0, at).split("\n");
       const before = line(problem.view, problem.span.start);
       const through = problem.through.length ? ` (${problem.through.map(name => `<${name}>`).join(" → ")})` : "";
