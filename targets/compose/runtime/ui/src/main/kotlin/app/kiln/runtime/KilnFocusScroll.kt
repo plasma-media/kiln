@@ -30,6 +30,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusEventModifierNode
 import androidx.compose.ui.focus.FocusState
+import androidx.compose.ui.node.ObserverModifierNode
+import androidx.compose.ui.node.observeReads
 import androidx.compose.ui.node.LayoutAwareModifierNode
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.geometry.Rect
@@ -239,11 +241,16 @@ private data class KilnSnapAreaElement(val align: KilnSnapAlign) : ModifierNodeE
 }
 
 private class KilnSnapAreaNode(var align: KilnSnapAlign) :
-    Modifier.Node(), BringIntoViewModifierNode, CompositionLocalConsumerModifierNode {
+    Modifier.Node(), BringIntoViewModifierNode, CompositionLocalConsumerModifierNode, ObserverModifierNode {
     private var host: KilnSnapHost? = null
 
-    override fun onAttach() {
-        host = currentValueOf(LocalKilnSnapHost)
+    override fun onAttach() = readHost()
+
+    override fun onObservedReadsChanged() = readHost()
+
+    /** The container around can be another one while the element stays: its value is observed. */
+    private fun readHost() {
+        observeReads { host = currentValueOf(LocalKilnSnapHost) }
         publish()
     }
 
