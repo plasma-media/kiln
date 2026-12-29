@@ -1,0 +1,6 @@
+{
+  "hint": "Search {{kind}}",
+  "items_zero": "no items",
+  "items_one": "{{count}} item",
+  "items_other": "{{count}} items"
+}

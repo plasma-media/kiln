@@ -189,15 +189,29 @@ private class UiWrites {
 }
 private val writes = ThreadLocal.withInitial(::UiWrites)
 
-internal fun <T> kilnUiTrackDep(dep: Any, read: () -> T): T {
+fun <T> kilnUiTrackDep(dep: Any, read: () -> T): T {
     depCollector.get()?.signal(dep)
     return recordRead(read(), read)
 }
 
-internal fun kilnUiNotifyDep(dep: Any) {
+fun kilnUiNotifyDep(dep: Any) {
+    val main = Looper.getMainLooper()
+    if (main != null && Looper.myLooper() != main) {
+        mainThread.post { kilnUiNotifyDep(dep) }
+        return
+    }
     val batch = writes.get() ?: return
     batch.changed.add(dep)
     batch.drain()
+}
+
+internal fun kilnUiMarkDepChanged(dep: Any) {
+    val batch = writes.get() ?: return
+    batch.changed.add(dep)
+}
+
+internal fun kilnUiDrainDeps() {
+    writes.get()?.drain()
 }
 
 /** A function given to a setter is an updater, as in Solid: `set(v => v + 1)` and `set(() => v)`. */
