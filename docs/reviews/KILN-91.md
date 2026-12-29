@@ -54,6 +54,7 @@
 
 - Пиксели: [CompiledStatePaintTest.kt](../../targets/compose/runtime/ui/src/test/kotlin/app/kiln/runtime/CompiledStatePaintTest.kt) сравнивает живой элемент в обоих состояниях со статическими двойниками пиксель в пиксель: заливка, рамки, скругления, тени, opacity, transform, цвет текста (свой, унаследованный, тематический), маска, потомок от предка, `:focus-within`, `:hover`, `:active`, `:disabled`. Там же быстрая смена туда-обратно, фокус с первого кадра, смена темы при фокусе, удаление элемента в фокусе. Эталоны Chromium не менялись.
 - Мутации, все пойманы: бит нужной оси убран (пиксели расходятся на 384); лишний бит возвращён (`pseudo-Mixed`: тела 1, 2); чтение `:focus-visible` возвращено в тело (`pseudo-FvRoot`, `pseudo-Mixed`); ширина названа рисованием (тест ядра).
+- Два прежних теста обновлены под новое поведение: golden `cli/test/golden/ui/Screen_Home.kt` (из `__kiln_pv` ушли два бита, слой читается в блоке) и [CompiledKiln52Test.kt](../../targets/compose/runtime/ui/src/test/kotlin/app/kiln/runtime/CompiledKiln52Test.kt): ребёнок, перекрашиваемый по `:focus-within` карточки, больше не компонуется; тест проверяет это и цвета.
 - Снимок против базового: 478 записей, ошибок сборки 0, отличия только в Compose, веб без отличий.
 - Копия `ui` приложения Plasma без `node_modules`: `kiln check` обоих конфигов выдаёт одинаковый вывод на `main` и на ветке. Ошибки в нём есть и до изменения.
 - `lintDebug` — `BUILD SUCCESSFUL`, 47 с. `checks.sh` и `check-privacy.py` — после этого отчёта, результат в сообщении о сдаче.
