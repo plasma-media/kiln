@@ -59,3 +59,16 @@
 .shift:focus { margin-left: 6px; }
 .shiftOn { background-color: #448822; margin-left: 6px; }
 .narrow { width: 40px; }
+.sqborder, .sqborderOff { border: 2px solid #111111; }
+.sqborder:focus-visible, .sqborderOn { border-color: #ffffff; }
+.sqring, .sqringOff { border: 2px solid transparent; }
+.sqring:focus-visible, .sqringOn { border-color: #ffffff; box-shadow: 0 0 0 2px #0a0a0f; }
+/* A neighbour which CSS draws over the button unless its depth says otherwise. */
+.over { position: relative; left: -16px; width: 28px; height: 32px; background-color: #aa3355; }
+.depth, .depthOff { width: 28px; }
+.depth:focus-visible, .depthOn { z-index: 2; }
+.tv, .tvOff { width: 28px; border: 2px solid transparent; }
+.tv:focus-visible, .tvOn { border-color: #ffffff; transform: scale(1.1); z-index: 2; }
+.deep, .deepOff {}
+.under { width: 28px; height: 32px; background-color: #448822; }
+.deep:focus-visible .under, .deepOn { z-index: 2; }

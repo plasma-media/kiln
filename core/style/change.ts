@@ -2,9 +2,10 @@ import type { CssValue } from "./model.ts";
 
 /**
  * What a change of one CSS property asks a renderer to do again. `paint` draws again, `layer` moves or
- * fades what is already drawn, `place` moves the box without measuring it, `size` measures, `text`
- * shapes the text anew, `tree` changes which nodes exist or take input, `motion` changes how other
- * values move.
+ * fades what is already drawn, `place` moves or reorders boxes without measuring one, `size` measures,
+ * `text` shapes the text anew, `tree` changes which nodes exist or take input, `motion` changes how
+ * values or the scroll move and nothing on the screen at once. A property which only sometimes keeps the
+ * sizes is `size`: `position` takes a box out of the flow, `left` with `right` give a width.
  */
 export type ChangeKind = "paint" | "layer" | "place" | "size" | "text" | "tree" | "motion";
 
@@ -18,10 +19,8 @@ export const changeKinds: Readonly<Record<string, ChangeKind>> = Object.fromEntr
     "box-shadow caret-color clip-path color filter mask-image object-fit outline stop-color stop-opacity " +
     "text-decoration text-overflow"),
   ...of("layer", "opacity transform transform-origin"),
-  ...of("place", "align-content align-items bottom justify-content left position right scroll-behavior " +
-    "scroll-padding scroll-padding-top scroll-padding-right scroll-padding-bottom scroll-padding-left " +
-    "scroll-snap-align scroll-snap-type top z-index"),
-  ...of("size", "align-self aspect-ratio border border-top border-bottom border-left border-style " +
+  ...of("place", "justify-content z-index"),
+  ...of("size", "align-content align-items align-self aspect-ratio bottom left position right top border border-top border-bottom border-left border-style " +
     "border-top-style border-right-style border-bottom-style border-left-style border-width border-top-width " +
     "border-right-width border-bottom-width border-left-width box-sizing column-gap flex flex-basis flex-direction " +
     "flex-grow flex-shrink flex-wrap gap height inset margin margin-block margin-bottom margin-left margin-right " +
@@ -32,7 +31,9 @@ export const changeKinds: Readonly<Record<string, ChangeKind>> = Object.fromEntr
   ...of("tree", "display pointer-events visibility"),
   ...of("motion", "animation animation-delay animation-direction animation-duration animation-fill-mode " +
     "animation-iteration-count animation-name animation-play-state animation-timing-function transition " +
-    "transition-delay transition-duration transition-property transition-timing-function"),
+    "transition-delay transition-duration transition-property transition-timing-function " +
+    "scroll-behavior scroll-padding scroll-padding-top scroll-padding-right scroll-padding-bottom " +
+    "scroll-padding-left scroll-snap-align scroll-snap-type"),
 ]);
 
 /** A world is one assignment of the conditions of an element: the ids of those which hold. */

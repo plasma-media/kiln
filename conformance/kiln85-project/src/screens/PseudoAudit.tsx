@@ -121,3 +121,69 @@ function SameButton(props: { id: string }) {
 export function PseudoSame() {
   return <div id="pseudo-ready" class={s.column}><SameButton id="first" /><SameButton id="second" /></div>;
 }
+
+function BorderButton(props: { id: string }) {
+  return <button id={props.id} class={[s.button, s.border]}>
+    <span class={s.face}>{mark("pseudo.text") + String("a")}</span>
+    <div><span>{mark("pseudo.nested") + String("b")}</span></div>
+  </button>;
+}
+
+export function PseudoBorder() {
+  return <div id="pseudo-ready" class={s.column}><BorderButton id="first" /><BorderButton id="second" /></div>;
+}
+
+function ClearBorderButton(props: { id: string }) {
+  return <button id={props.id} class={[s.button, s.clearBorder]}>
+    <span class={s.face}>{mark("pseudo.text") + String("a")}</span>
+    <div><span>{mark("pseudo.nested") + String("b")}</span></div>
+  </button>;
+}
+
+export function PseudoClearBorder() {
+  return <div id="pseudo-ready" class={s.column}><ClearBorderButton id="first" /><ClearBorderButton id="second" /></div>;
+}
+
+function DepthButton(props: { id: string }) {
+  return <button id={props.id} class={[s.button, s.depth]}>
+    <span class={s.face}>{mark("pseudo.text") + String("a")}</span>
+    <div><span>{mark("pseudo.nested") + String("b")}</span></div>
+  </button>;
+}
+
+export function PseudoDepth() {
+  return <div id="pseudo-ready" class={s.column}><DepthButton id="first" /><DepthButton id="second" /></div>;
+}
+
+function TvButton(props: { id: string }) {
+  return <button id={props.id} class={[s.button, s.tv]}>
+    <span class={s.face}>{mark("pseudo.text") + String("a")}</span>
+    <div><span>{mark("pseudo.nested") + String("b")}</span></div>
+  </button>;
+}
+
+export function PseudoTv() {
+  return <div id="pseudo-ready" class={s.column}><TvButton id="first" /><TvButton id="second" /></div>;
+}
+
+function OffsetButton(props: { id: string }) {
+  return <button id={props.id} class={[s.button, s.offset]}>
+    <span class={s.face}>{mark("pseudo.text") + String("a")}</span>
+    <div><span>{mark("pseudo.nested") + String("b")}</span></div>
+  </button>;
+}
+
+export function PseudoOffset() {
+  return <div id="pseudo-ready" class={s.column}><OffsetButton id="first" /><OffsetButton id="second" /></div>;
+}
+
+function StretchButton(props: { id: string }) {
+  return <button id={props.id} class={[s.button, s.stretch]}>
+    <span class={s.face}>{mark("pseudo.text") + String("a")}</span>
+    <div><span>{mark("pseudo.nested") + String("b")}</span></div>
+  </button>;
+}
+
+export function PseudoStretch() {
+  return <div id="pseudo-ready" class={s.column}><StretchButton id="first" /><StretchButton id="second" /></div>;
+}

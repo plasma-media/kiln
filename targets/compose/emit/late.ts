@@ -2,7 +2,7 @@
  * KILN-91: which conditions of an element a composition need not read. A state which changes only what is
  * painted or how it is layered is read by the draw and layer blocks; what the change is comes from the core.
  */
-import { conditionChanges, type Keyframes } from "@plasma-media/kiln-core/style";
+import { changeKinds, conditionChanges, type Keyframes } from "@plasma-media/kiln-core/style";
 import { reachableWorlds } from "@plasma-media/kiln-core/parse";
 import { decisionAxes, maxVariantAxes, type ElementRules, type StyleVariants, type VariantAxis, type World }
   from "./styles/variants.ts";
@@ -14,6 +14,10 @@ import type { ResolvedElementStyle } from "./styles/styles.ts";
 
 /** States which the runtime changes on its own. `disabled` and `leaving` are inputs of the composition. */
 const interactive = new Set(["hover", "active", "focus", "focus-visible", "focus-within"]);
+
+/** Whether a property can change without a composition: it is drawn, layered, or it is a depth given at placement. */
+const readLate = (property: string) =>
+  property === "z-index" || changeKinds[property] === "paint" || changeKinds[property] === "layer";
 
 /** What a caller of a component never takes from the style of its root: the root paints it itself. */
 const callerBlind = new Set(["backgroundColor", "backgrounds", "shadows", "opacity", "transform", "transformOrigin",
@@ -94,14 +98,14 @@ export function conditionFates(rules: ElementRules, keyframes: Keyframes[], colo
   }));
   for (const axis of rules.axes) {
     if (axis.kind !== "ancestor" && !(axis.kind === "state" && interactive.has(axis.state!))) continue;
-    const { kinds, properties } = conditionChanges(worlds, axis.id,
+    const { properties } = conditionChanges(worlds, axis.id,
       world => rules.at(world).declarations, world => rules.at(world).placeholder ?? {});
     const fields = fieldsOf(rules, worlds, axis.id, colorBit);
     if (!properties.size && !fields.size) {
       dead.add(axis.id);
       continue;
     }
-    if (![...kinds].every(kind => kind === "paint" || kind === "layer")) continue;
+    if (![...properties].every(readLate)) continue;
     // A value in motion is read by the composition which starts its transition.
     if (moved.has("all") || [...properties].some(property => moved.has(property))) continue;
     const supported = (field: string) => lateFields.has(field) && (ink || !field.startsWith("text.")) &&
@@ -118,7 +122,8 @@ export function conditionFates(rules: ElementRules, keyframes: Keyframes[], colo
     });
     // Two painters of a border do not rasterise alike: one element keeps to one.
     const stock = new Set(worlds.map(world => rules.at(world).style).filter(style => !isAllZeroDouble(style.borderWidths))
-      .map(style => isStockBorder(style) && ktComposeShape(style.radii) !== null));
+      // `kilnLateStockBorder` draws a rectangle and a rounded one.
+      .map(style => isStockBorder(style) && (isAllZeroEdges(style.radii) || ktComposeShape(style.radii) !== null)));
     const mixed = fields.has("borderColors") && (stock.size > 1 ||
       stock.has(false) && worlds.some(world => isStockBorder(rules.at(world).style)));
     if (!themed && !mixed) late.add(axis.id);

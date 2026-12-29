@@ -76,6 +76,21 @@ export function PaintStates(props: { disabled: boolean }) {
     <div id="cell-mixed-live" class={s.cell}><button id="mixed" class={[s.box, s.mixed, { [s.tinted]: tint() }]} /></div>
     <div id="cell-mixed-on" class={s.cell}><button id="mixed-on" class={[s.box, s.mixedOn, { [s.tinted]: tint() }]} /></div>
     <div id="cell-mixed-off" class={s.cell}><button id="mixed-off" class={[s.box, { [s.tinted]: tint() }]} /></div>
+    <div id="cell-sqborder-live" class={s.cell}><button id="sqborder" class={[s.box, s.sqborder]} /></div>
+    <div id="cell-sqborder-on" class={s.cell}><button id="sqborder-on" class={[s.box, s.sqborderOff, s.sqborderOn]} /></div>
+    <div id="cell-sqborder-off" class={s.cell}><button id="sqborder-off" class={[s.box, s.sqborderOff]} /></div>
+    <div id="cell-sqring-live" class={s.cell}><button id="sqring" class={[s.box, s.sqring]} /></div>
+    <div id="cell-sqring-on" class={s.cell}><button id="sqring-on" class={[s.box, s.sqringOff, s.sqringOn]} /></div>
+    <div id="cell-sqring-off" class={s.cell}><button id="sqring-off" class={[s.box, s.sqringOff]} /></div>
+    <div id="cell-depth-live" class={s.cell}><button id="depth" class={[s.box, s.depth]} /><div class={s.over} /></div>
+    <div id="cell-depth-on" class={s.cell}><button id="depth-on" class={[s.box, s.depthOff, s.depthOn]} /><div class={s.over} /></div>
+    <div id="cell-depth-off" class={s.cell}><button id="depth-off" class={[s.box, s.depthOff]} /><div class={s.over} /></div>
+    <div id="cell-tv-live" class={s.cell}><button id="tv" class={[s.box, s.tv]} /><div class={s.over} /></div>
+    <div id="cell-tv-on" class={s.cell}><button id="tv-on" class={[s.box, s.tvOff, s.tvOn]} /><div class={s.over} /></div>
+    <div id="cell-tv-off" class={s.cell}><button id="tv-off" class={[s.box, s.tvOff]} /><div class={s.over} /></div>
+    <div id="cell-deep-live" class={s.cell}><button id="deep" class={[s.box, s.deep]}><div class={[s.under]} /><div class={s.over} /></button></div>
+    <div id="cell-deep-on" class={s.cell}><button id="deep-on" class={[s.box, s.deepOff]}><div class={[s.under, s.deepOn]} /><div class={s.over} /></button></div>
+    <div id="cell-deep-off" class={s.cell}><button id="deep-off" class={[s.box, s.deepOff]}><div class={[s.under]} /><div class={s.over} /></button></div>
     <div id="cell-first-live" class={s.cell}>
       <Show when={shown()}><button id="first" class={[s.box, s.first]} ref={element => element.focus()} /></Show>
     </div>

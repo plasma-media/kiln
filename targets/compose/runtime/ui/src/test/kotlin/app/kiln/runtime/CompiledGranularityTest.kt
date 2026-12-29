@@ -41,6 +41,12 @@ import kiln.generated.m_screens.m_ListAudit_2e_tsx.Screen_ScrollAudit
 import kiln.generated.m_screens.m_ListAudit_2e_tsx.Screen_ShelfAudit
 import kiln.generated.m_screens.m_PriceAudit_2e_tsx.Screen_PriceAudit
 import kiln.generated.m_screens.m_PseudoAudit_2e_tsx.Screen_PseudoActiveChild
+import kiln.generated.m_screens.m_PseudoAudit_2e_tsx.Screen_PseudoStretch
+import kiln.generated.m_screens.m_PseudoAudit_2e_tsx.Screen_PseudoOffset
+import kiln.generated.m_screens.m_PseudoAudit_2e_tsx.Screen_PseudoTv
+import kiln.generated.m_screens.m_PseudoAudit_2e_tsx.Screen_PseudoDepth
+import kiln.generated.m_screens.m_PseudoAudit_2e_tsx.Screen_PseudoClearBorder
+import kiln.generated.m_screens.m_PseudoAudit_2e_tsx.Screen_PseudoBorder
 import kiln.generated.m_screens.m_PseudoAudit_2e_tsx.Screen_PseudoActiveRoot
 import kiln.generated.m_screens.m_PseudoAudit_2e_tsx.Screen_PseudoFocusChild
 import kiln.generated.m_screens.m_PseudoAudit_2e_tsx.Screen_PseudoFocusRoot
@@ -121,6 +127,12 @@ class CompiledGranularityTest {
             "PseudoActiveChild" -> { { Screen_PseudoActiveChild() } }
             "PseudoMixed" -> { { Screen_PseudoMixed() } }
             "PseudoSame" -> { { Screen_PseudoSame() } }
+            "PseudoBorder" -> { { Screen_PseudoBorder() } }
+            "PseudoClearBorder" -> { { Screen_PseudoClearBorder() } }
+            "PseudoDepth" -> { { Screen_PseudoDepth() } }
+            "PseudoTv" -> { { Screen_PseudoTv() } }
+            "PseudoOffset" -> { { Screen_PseudoOffset() } }
+            "PseudoStretch" -> { { Screen_PseudoStretch() } }
             else -> error("Unknown screen $name")
         }
     }

@@ -21,6 +21,16 @@ test("only what keeps the boxes is paint or layer", () => {
     "stop-opacity", "text-decoration", "text-overflow", "transform", "transform-origin"]);
 });
 
+// `place` is what keeps every size: an offset or an alignment which can stretch is a size.
+test("only the order and the distribution of boxes are a place", () => {
+  assert.deepEqual(Object.keys(changeKinds).filter(name => changeKinds[name] === "place").sort(),
+    ["justify-content", "z-index"]);
+  for (const name of ["position", "top", "right", "bottom", "left", "align-items", "align-content"]) {
+    assert.equal(changeKinds[name], "size", name);
+  }
+  assert.equal(changeKinds["scroll-behavior"], "motion");
+});
+
 const value = (css: string) => ({ css }) as CssValue;
 const worlds = [[], ["f"], ["h"], ["f", "h"]].map(bits => ({ bits: new Set(bits) }));
 const sheet = (world: { bits: Set<string> }) => ({
