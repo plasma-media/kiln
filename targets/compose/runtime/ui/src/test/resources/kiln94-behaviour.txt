@@ -1,0 +1,27 @@
+mount marks: ref.moved ref.kept ref.probe.a ref.probe.b ref.probe.c effect.shape.0 effect.a effect.b effect.c
+mount nodes: /=0,0,400x199 behaviour-ready/=0,0,400x199 next-shape/=0,0,36x20 next-count/=36,0,36x20 reorder/=72,0,36x20 small-text/small=0,33,24x12 big-text/Big 0=24,20,59x29 grow/=83,28,217x8 /x=83,28,217x19 moved/=0,49,160x30 moved-text/Moved 0=0,49,67x30 under/=0,73,80x12 kept-first/first=0,85,29x19 /loose 0=0,104,56x19 probe-a/a context=0,123,70x19 probe-b/b context=0,142,71x19 probe-c/c context=0,161,70x19 kept-last/last=0,180,26x19
+mount pixels: 983a2014
+moved.RequestFocus marks: 
+moved.RequestFocus nodes: /=0,0,400x199 behaviour-ready/=0,0,400x199 next-shape/=0,0,36x20 next-count/=36,0,36x20 reorder/=72,0,36x20 small-text/small=0,33,24x12 big-text/Big 0=24,20,59x29 grow/=83,28,217x8 /x=83,28,217x19 moved/=0,49,160x30* moved-text/Moved 0=0,49,67x30 under/=0,73,80x12 kept-first/first=0,85,29x19 /loose 0=0,104,56x19 probe-a/a context=0,123,70x19 probe-b/b context=0,142,71x19 probe-c/c context=0,161,70x19 kept-last/last=0,180,26x19
+moved.RequestFocus pixels: 3672b8b9
+next-count.OnClick marks: ref.probe.shown effect.shown
+next-count.OnClick nodes: /=0,0,400x218 behaviour-ready/=0,0,400x218 next-shape/=0,0,36x20 next-count/=36,0,36x20 reorder/=72,0,36x20 small-text/small=0,33,24x12 big-text/Big 1=24,20,54x29 grow/=78,28,222x8 /x=78,28,222x19 moved/=0,49,160x30* moved-text/Moved 1=0,49,64x30 under/=0,73,80x12 kept-first/first=0,85,29x19 /loose 1=0,104,53x19 probe-shown/shown context=0,123,110x19 probe-a/a context=0,142,70x19 probe-b/b context=0,161,71x19 probe-c/c context=0,180,70x19 kept-last/last=0,199,26x19
+next-count.OnClick pixels: 466b5519
+next-shape.OnClick marks: effect.shape.1
+next-shape.OnClick nodes: /=0,0,400x218 behaviour-ready/=0,0,400x218 next-shape/=12,0,36x20 next-count/=48,0,36x20 reorder/=84,0,36x20 small-text/small=12,33,24x12 big-text/Big 1=44,20,54x29 grow/=106,28,206x8 /x=106,28,206x19 under/=12,73,80x12 moved/=32,53,160x30* moved-text/Moved 1=32,53,64x30 kept-first/first=12,85,29x19 /loose 1=12,104,53x19 probe-shown/shown context=12,123,110x19 probe-a/a context=12,142,70x19 probe-b/b context=12,161,71x19 probe-c/c context=12,180,70x19 kept-last/last=12,199,26x19
+next-shape.OnClick pixels: f105a9f3
+next-count.OnClick marks: 
+next-count.OnClick nodes: /=0,0,400x218 behaviour-ready/=0,0,400x218 next-shape/=12,0,36x20 next-count/=48,0,36x20 reorder/=84,0,36x20 small-text/small=12,33,24x12 big-text/Big 2=44,20,59x29 grow/=111,28,201x8 /x=111,28,201x19 under/=12,73,80x12 moved/=32,53,160x30* moved-text/Moved 2=32,53,67x30 kept-first/first=12,85,29x19 /loose 2=12,104,56x19 probe-shown/shown context=12,123,110x19 probe-a/a context=12,142,70x19 probe-b/b context=12,161,71x19 probe-c/c context=12,180,70x19 kept-last/last=12,199,26x19
+next-count.OnClick pixels: 97c5ed84
+next-shape.OnClick marks: effect.shape.2
+next-shape.OnClick nodes: /=0,0,400x218 behaviour-ready/=0,0,400x218 next-shape/=0,0,36x20 next-count/=36,0,36x20 reorder/=72,0,36x20 small-text/small=0,33,24x12 big-text/Big 2=32,20,59x29 grow/=99,28,201x8 /x=99,28,201x19 moved/=0,49,160x30* moved-text/Moved 2=113,53,67x30 under/=0,73,80x12 /=0,85,110x133 kept-first/first=0,85,29x19 /loose 2=0,104,56x19 probe-shown/shown context=0,123,110x19 probe-a/a context=0,142,70x19 probe-b/b context=0,161,71x19 probe-c/c context=0,180,70x19 kept-last/last=0,199,26x19
+next-shape.OnClick pixels: 35f275cf
+reorder.OnClick marks: cleanup.probe ref.probe.d effect.d
+reorder.OnClick nodes: /=0,0,400x218 behaviour-ready/=0,0,400x218 next-shape/=0,0,36x20 next-count/=36,0,36x20 reorder/=72,0,36x20 small-text/small=0,33,24x12 big-text/Big 2=32,20,59x29 grow/=99,28,201x8 /x=99,28,201x19 moved/=0,49,160x30* moved-text/Moved 2=113,53,67x30 under/=0,73,80x12 /=0,85,110x133 kept-first/first=0,85,29x19 /loose 2=0,104,56x19 probe-shown/shown context=0,123,110x19 probe-c/c context=0,142,70x19 probe-a/a context=0,161,70x19 probe-d/d context=0,180,71x19 kept-last/last=0,199,26x19
+reorder.OnClick pixels: 59539404
+next-shape.OnClick marks: effect.shape.3
+next-shape.OnClick nodes: /=0,0,400x182 behaviour-ready/=0,0,400x182 next-shape/=0,0,36x20 next-count/=36,0,36x20 reorder/=72,0,36x20 small-text/small=0,33,24x12 big-text/Big 2=32,20,59x29 grow/=99,28,201x8 /x=99,28,201x19 /=0,49,110x133 kept-first/first=0,49,29x19 /loose 2=0,68,56x19 probe-shown/shown context=0,87,110x19 probe-c/c context=0,106,70x19 probe-a/a context=0,125,70x19 probe-d/d context=0,144,71x19 kept-last/last=0,163,26x19
+next-shape.OnClick pixels: 827f4834
+next-shape.OnClick marks: effect.shape.4 ref.moved
+next-shape.OnClick nodes: /=0,0,400x218 behaviour-ready/=0,0,400x218 next-shape/=0,0,36x20 next-count/=36,0,36x20 reorder/=72,0,36x20 small-text/small=0,33,24x12 big-text/Big 2=32,20,59x29 grow/=99,28,201x8 /x=99,28,201x19 moved/=0,49,160x30 moved-text/Moved 2=0,49,67x30 under/=0,73,80x12 /=0,85,110x133 kept-first/first=0,85,29x19 /loose 2=0,104,56x19 probe-shown/shown context=0,123,110x19 probe-c/c context=0,142,70x19 probe-a/a context=0,161,70x19 probe-d/d context=0,180,71x19 kept-last/last=0,199,26x19
+next-shape.OnClick pixels: 5f79cf3a
