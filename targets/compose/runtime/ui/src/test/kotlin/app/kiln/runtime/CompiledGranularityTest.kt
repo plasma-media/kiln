@@ -61,6 +61,12 @@ import kiln.generated.m_screens.m_ReadAudit_2e_tsx.Screen_DerivedAudit
 import kiln.generated.m_screens.m_ReadAudit_2e_tsx.Screen_MotionAudit
 import kiln.generated.m_screens.m_ReadAudit_2e_tsx.Screen_ReadAudit
 import kiln.generated.m_screens.m_ReadAudit_2e_tsx.Ui_EnvironmentAudit
+import kiln.generated.m_screens.m_SizeAudit_2e_tsx.Screen_SizeChildAudit
+import kiln.generated.m_screens.m_SizeAudit_2e_tsx.Screen_SizeFocusAudit
+import kiln.generated.m_screens.m_SizeAudit_2e_tsx.Screen_SizeInkAudit
+import kiln.generated.m_screens.m_SizeAudit_2e_tsx.Screen_SizeListAudit
+import kiln.generated.m_screens.m_SizeAudit_2e_tsx.Screen_SizeParentAudit
+import kiln.generated.m_screens.m_SizeAudit_2e_tsx.Screen_SizeSidesAudit
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -109,6 +115,12 @@ class CompiledGranularityTest {
             "ReadAudit" -> { { Screen_ReadAudit() } }
             "MotionAudit" -> { { Screen_MotionAudit() } }
             "DerivedAudit" -> { { Screen_DerivedAudit() } }
+            "SizeChildAudit" -> { { Screen_SizeChildAudit() } }
+            "SizeParentAudit" -> { { Screen_SizeParentAudit() } }
+            "SizeSidesAudit" -> { { Screen_SizeSidesAudit() } }
+            "SizeListAudit" -> { { Screen_SizeListAudit() } }
+            "SizeInkAudit" -> { { Screen_SizeInkAudit() } }
+            "SizeFocusAudit" -> { { Screen_SizeFocusAudit() } }
             "ListAudit" -> { { Screen_ListAudit() } }
             "ShelfAudit" -> { { Screen_ShelfAudit() } }
             "ScrollAudit" -> { { Screen_ScrollAudit() } }
@@ -228,7 +240,8 @@ class CompiledGranularityTest {
                     "frames" -> {
                         compose.mainClock.autoAdvance = false
                         try {
-                            click("motion")
+                            if (test.optBoolean("focus")) node("motion").performSemanticsAction(SemanticsActions.RequestFocus)
+                            else click("motion")
                             compose.mainClock.advanceTimeByFrame()
                             compose.waitForIdle()
                             collect()
@@ -238,7 +251,8 @@ class CompiledGranularityTest {
                                 collect("frame.$frame.")
                             }
                             val moving = node("moving-width").fetchSemanticsNode().size.width
-                            assertTrue("width in the transition: $moving", moving in 61..99)
+                            if (test.optBoolean("still")) assertEquals(name, 60, moving)
+                            else assertTrue("$name: width in the transition: $moving", moving in 61..99)
                         } finally {
                             // Finish the transition after the last measured frame.
                             compose.mainClock.autoAdvance = true

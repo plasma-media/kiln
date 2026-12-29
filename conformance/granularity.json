@@ -95,7 +95,7 @@
     "ready": "moving-width",
     "now": {
       "web": {"motion.paint-target": 1, "motion.width-target": 1},
-      "compose": {"frame.1.compose.PaintAudit": 1, "frame.1.compose.WidthAudit": 1, "frame.1.compose.rememberKilnFloatTransition": 3, "frame.1.motion.paint-child": 1, "frame.1.motion.paint-target": 1, "frame.1.motion.width-child": 1, "frame.1.motion.width-target": 1, "frame.4.compose.WidthAudit": 1, "frame.4.compose.rememberKilnFloatTransition": 1, "frame.4.motion.width-child": 1, "frame.4.motion.width-target": 1, "frame.5.compose.WidthAudit": 1, "frame.5.compose.rememberKilnFloatTransition": 1, "frame.5.motion.width-child": 1, "frame.5.motion.width-target": 1, "frame.6.compose.WidthAudit": 1, "frame.6.compose.rememberKilnFloatTransition": 1, "frame.6.motion.width-child": 1, "frame.6.motion.width-target": 1}
+      "compose": {"frame.1.compose.PaintAudit": 1, "frame.1.compose.WidthAudit": 1, "frame.1.compose.rememberKilnFloatTransition": 3, "frame.1.motion.paint-child": 1, "frame.1.motion.paint-target": 1, "frame.1.motion.width-child": 1, "frame.1.motion.width-target": 1}
     },
     "target": {
       "web": {"motion.paint-target": 1, "motion.width-target": 1},
@@ -340,7 +340,7 @@
     "ready": "moving-width",
     "now": {
       "web": {"motion.paint-target": 1, "motion.width-target": 1},
-      "compose": {"frame.1.compose.MotionAudit": 1, "frame.1.compose.PaintAudit": 1, "frame.1.compose.WidthAudit": 1, "frame.1.compose.rememberKilnFloatTransition": 3, "frame.1.motion.paint-child": 1, "frame.1.motion.paint-target": 1, "frame.1.motion.width-child": 1, "frame.1.motion.width-target": 1, "frame.4.compose.WidthAudit": 1, "frame.4.compose.rememberKilnFloatTransition": 1, "frame.4.motion.width-child": 1, "frame.4.motion.width-target": 1, "frame.5.compose.WidthAudit": 1, "frame.5.compose.rememberKilnFloatTransition": 1, "frame.5.motion.width-child": 1, "frame.5.motion.width-target": 1, "frame.6.compose.WidthAudit": 1, "frame.6.compose.rememberKilnFloatTransition": 1, "frame.6.motion.width-child": 1, "frame.6.motion.width-target": 1}
+      "compose": {"frame.1.compose.MotionAudit": 1, "frame.1.compose.PaintAudit": 1, "frame.1.compose.WidthAudit": 1, "frame.1.compose.rememberKilnFloatTransition": 3, "frame.1.motion.paint-child": 1, "frame.1.motion.paint-target": 1, "frame.1.motion.width-child": 1, "frame.1.motion.width-target": 1}
     },
     "target": {
       "web": {"motion.paint-target": 1, "motion.width-target": 1},
@@ -887,6 +887,92 @@
         "1.compose.StretchButton": 1,
         "2.compose.StretchButton": 2
       }
+    }
+  },
+  "size-child": {
+    "screen": "SizeChildAudit",
+    "action": "frames",
+    "root": false,
+    "ready": "moving-width",
+    "now": {
+      "web": {"size.child-target": 1},
+      "compose": {"frame.1.compose.rememberKilnFloatTransition": 1, "frame.1.size.child-target": 1}
+    },
+    "target": {
+      "web": {"size.child-target": 1},
+      "compose": {"frame.1.compose.rememberKilnFloatTransition": 1, "frame.1.size.child-target": 1}
+    }
+  },
+  "size-parent": {
+    "screen": "SizeParentAudit",
+    "action": "frames",
+    "root": false,
+    "ready": "moving-width",
+    "now": {
+      "web": {"size.root-target": 1},
+      "compose": {"frame.1.compose.SizedRoot": 1, "frame.1.compose.rememberKilnFloatTransition": 1, "frame.1.size.root-target": 1}
+    },
+    "target": {
+      "web": {"size.root-target": 1},
+      "compose": {"frame.1.compose.SizedRoot": 1, "frame.1.compose.rememberKilnFloatTransition": 1, "frame.1.size.root-target": 1}
+    }
+  },
+  "size-list": {
+    "screen": "SizeListAudit",
+    "action": "frames",
+    "root": false,
+    "ready": "moving-width",
+    "now": {
+      "web": {"size.root-target": 2},
+      "compose": {"frame.1.compose.SizedRoot": 2, "frame.1.compose.rememberKilnFloatTransition": 2, "frame.1.size.root-target": 2}
+    },
+    "target": {
+      "web": {"size.root-target": 2},
+      "compose": {"frame.1.compose.SizedRoot": 2, "frame.1.compose.rememberKilnFloatTransition": 2, "frame.1.size.root-target": 2}
+    }
+  },
+  "size-ink": {
+    "screen": "SizeInkAudit",
+    "action": "frames",
+    "root": false,
+    "ready": "moving-width",
+    "still": true,
+    "now": {
+      "web": {"size.ink-target": 1},
+      "compose": {"frame.1.size.ink-target": 1}
+    },
+    "target": {
+      "web": {"size.ink-target": 1},
+      "compose": {"frame.1.size.ink-target": 1}
+    }
+  },
+  "size-sides": {
+    "screen": "SizeSidesAudit",
+    "action": "frames",
+    "root": false,
+    "ready": "moving-width",
+    "now": {
+      "web": {"size.sides-target": 1},
+      "compose": {"frame.1.compose.rememberKilnFloatTransition": 4, "frame.1.size.sides-target": 1}
+    },
+    "target": {
+      "web": {"size.sides-target": 1},
+      "compose": {"frame.1.compose.rememberKilnFloatTransition": 4, "frame.1.size.sides-target": 1}
+    }
+  },
+  "size-focus": {
+    "screen": "SizeFocusAudit",
+    "action": "frames",
+    "focus": true,
+    "root": false,
+    "ready": "moving-width",
+    "now": {
+      "web": {},
+      "compose": {"compose.rememberKilnFloatTransition": 1, "size.focus-text": 1}
+    },
+    "target": {
+      "web": {},
+      "compose": {"compose.rememberKilnFloatTransition": 1, "size.focus-text": 1}
     }
   }
 }
