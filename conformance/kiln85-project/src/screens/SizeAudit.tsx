@@ -55,6 +55,27 @@ export function SizeInkAudit() {
   </div>;
 }
 
+function Sides(props: { active: boolean }) {
+  return <div class={s.screen}>
+    <div id="moving-width" class={[s.box, { [s.wide]: mark("size.sides-target") === "" && props.active }]} />
+    <div class={[s.tall, { [s.tallOn]: props.active }]} />
+    <div class={[s.padded, { [s.paddedOn]: props.active }]} />
+    <div class={s.row}>
+      <div class={[s.basis, { [s.basisOn]: props.active }]} />
+      <div class={s.shrink} />
+    </div>
+    <span>{mark("size.sides-text") + String("sides")}</span>
+  </div>;
+}
+
+export function SizeSidesAudit() {
+  const [active, setActive] = createSignal(false);
+  return <div class={s.screen}>
+    <button class={s.small} id="motion" onClick={() => setActive(!active())} />
+    <Sides active={active()} />
+  </div>;
+}
+
 export function SizeFramesAudit() {
   const [active, setActive] = createSignal(false);
   return <div class={s.screen}>

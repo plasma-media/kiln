@@ -945,5 +945,19 @@
       "web": {"size.ink-target": 1},
       "compose": {"frame.1.size.ink-target": 1}
     }
+  },
+  "size-sides": {
+    "screen": "SizeSidesAudit",
+    "action": "frames",
+    "root": false,
+    "ready": "moving-width",
+    "now": {
+      "web": {"size.sides-target": 1},
+      "compose": {}
+    },
+    "target": {
+      "web": {"size.sides-target": 1},
+      "compose": {}
+    }
   }
 }

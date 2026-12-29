@@ -65,6 +65,7 @@ import kiln.generated.m_screens.m_SizeAudit_2e_tsx.Screen_SizeChildAudit
 import kiln.generated.m_screens.m_SizeAudit_2e_tsx.Screen_SizeInkAudit
 import kiln.generated.m_screens.m_SizeAudit_2e_tsx.Screen_SizeListAudit
 import kiln.generated.m_screens.m_SizeAudit_2e_tsx.Screen_SizeParentAudit
+import kiln.generated.m_screens.m_SizeAudit_2e_tsx.Screen_SizeSidesAudit
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -115,6 +116,7 @@ class CompiledGranularityTest {
             "DerivedAudit" -> { { Screen_DerivedAudit() } }
             "SizeChildAudit" -> { { Screen_SizeChildAudit() } }
             "SizeParentAudit" -> { { Screen_SizeParentAudit() } }
+            "SizeSidesAudit" -> { { Screen_SizeSidesAudit() } }
             "SizeListAudit" -> { { Screen_SizeListAudit() } }
             "SizeInkAudit" -> { { Screen_SizeInkAudit() } }
             "ListAudit" -> { { Screen_ListAudit() } }

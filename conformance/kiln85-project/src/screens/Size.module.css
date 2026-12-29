@@ -14,7 +14,7 @@
 .padded { display: flex; box-sizing: content-box; width: 40px; height: 16px; padding: 4px; border: 2px solid #ffffff; min-width: 50px; max-width: 80px; background-color: #444444; transition: width 160ms linear; }
 .paddedOn { width: 120px; }
 .grow { display: flex; height: 12px; flex-grow: 1; background-color: #222288; }
-.shrink { display: flex; width: 90px; height: 12px; flex-shrink: 1; min-width: 0; background-color: #882222; }
+.shrink { display: flex; width: 130px; height: 12px; flex-shrink: 1; min-width: 0; background-color: #882222; }
 .basis { display: flex; flex-basis: 30px; flex-shrink: 0; height: 12px; background-color: #228888; transition: flex-basis 160ms linear; }
 .basisOn { flex-basis: 70px; }
 .ratio { width: 40px; aspect-ratio: 2; background-color: #888822; transition: width 160ms linear; }
