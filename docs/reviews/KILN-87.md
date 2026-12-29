@@ -145,6 +145,7 @@ const query = useQuery(() => ({
 3. `PLAYWRIGHT_BROWSERS_PATH=<playwright-cache> fnm exec --using=26.15.0 node conformance/granularity.mjs` — exit `0` (`1m 00s`).
 4. `fnm exec --using=26.15.0 ./gradlew -p targets/compose/runtime/ui testDebugUnitTest --tests '*CompiledGranularityTest*' --tests '*Kiln87HooksTest*' --no-daemon` — exit `0` (`54s`, 12/12 тестов, включая 44/44 кейса гранулярности и 10/10 тестов `Kiln87HooksTest`).
 5. `python3 tools/check-spec.py` — exit `0`; `python3 tools/check-privacy.py` — exit `0` (0 совпадений, прогон после финализации отчёта и коммита).
+6. Правка по замечанию приёмки: в `rememberQuery` и `rememberInfiniteQuery` (`KilnQueries.kt`) в `client.observe`/`observeInfinite` возвращена передача исходного `options.queryKey.toList()` (нормализованный ключ оставлен только для `syncSource` и `QuerySubscriptionKey`), добавлен тест `Kiln87HooksTest.rememberQueryAndInfiniteQueryPreserveOriginalQueryKeyTypesInContext` (падал до правки, после правки `./gradlew -p targets/compose/runtime/ui testDebugUnitTest --tests '*KilnQueriesTest*' --tests '*Kiln87HooksTest*' --no-daemon` — exit `0`, `3m 48s`).
 
 ## 9. Что НЕ проверено
 

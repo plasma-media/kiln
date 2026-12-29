@@ -498,6 +498,59 @@ class Kiln87HooksTest {
         }
     }
 
+    @Test
+    fun rememberQueryAndInfiniteQueryPreserveOriginalQueryKeyTypesInContext() = runBlocking {
+        KilnQueryClient().use { client ->
+            val queryCalls = AtomicInteger(0)
+            val infCalls = AtomicInteger(0)
+            var useDouble by mutableStateOf(false)
+            compose.setContent {
+                val key: List<Any?> = if (useDouble) listOf("a", 7.0) else listOf("a", 7)
+                val infKey: List<Any?> = if (useDouble) listOf("b", 7.0) else listOf("b", 7)
+                val qs = rememberQuery(
+                    client,
+                    KilnQueryOptions(
+                        queryKey = key,
+                        staleTime = 60_000.0,
+                        retry = 0.0,
+                        queryFn = { ctx ->
+                            queryCalls.incrementAndGet()
+                            val n: Int = ctx.queryKey[1] as Int
+                            "q:$n"
+                        },
+                    ),
+                )
+                val infState = rememberInfiniteQuery(
+                    client,
+                    KilnInfiniteOptions<String, Int>(
+                        queryKey = infKey,
+                        initialPageParam = 1,
+                        staleTime = 60_000.0,
+                        retry = 0.0,
+                        queryFn = { ctx ->
+                            infCalls.incrementAndGet()
+                            val n: Int = ctx.queryKey[1] as Int
+                            "inf:$n:${ctx.pageParam}"
+                        },
+                        getNextPageParam = { _, _, _, _ -> null },
+                    ),
+                )
+                BasicText("${qs.value.data ?: "wait"}|${infState.value.data?.pages?.joinToString(",") ?: "wait"}", Modifier.testTag("orig-key"))
+            }
+            settle()
+            awaitText("orig-key", "q:7|inf:7:1")
+            assertEquals(1, queryCalls.get())
+            assertEquals(1, infCalls.get())
+
+            // Key equal after normalization (Int 7 -> Double 7.0) keeps the same subscription without refetch.
+            compose.runOnIdle { useDouble = true }
+            settle()
+            assertEquals("q:7|inf:7:1", text("orig-key"))
+            assertEquals(1, queryCalls.get())
+            assertEquals(1, infCalls.get())
+        }
+    }
+
     // --- useRouteContext, useRouteParams, useSearch, useNavigate, useGoBack, useTvMode, useWindowClass ---
 
     @Test

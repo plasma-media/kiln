@@ -158,7 +158,8 @@ private class RawQueryHolder<T>(scope: CoroutineScope) {
 fun <T> rememberQuery(client: KilnQueryClient, options: KilnQueryOptions<T>): State<KilnQueryState<T>> {
     val scope = rememberCoroutineScope()
     val holder = remember { RawQueryHolder<T>(scope) }
-    val normalizedKey = kilnNormalizeQueryKey(options.queryKey)
+    val rawKey = options.queryKey.toList()
+    val normalizedKey = kilnNormalizeQueryKey(rawKey)
     holder.latestFn = options.queryFn
     holder.subscription.syncSource(client, normalizedKey)
     val config = QuerySubscriptionKey(
@@ -173,7 +174,7 @@ fun <T> rememberQuery(client: KilnQueryClient, options: KilnQueryOptions<T>): St
     holder.subscription.Bind(config) {
         client.observe(
             KilnQueryOptions(
-                queryKey = normalizedKey,
+                queryKey = rawKey,
                 queryFn = { ctx ->
                     @Suppress("UNCHECKED_CAST")
                     (holder.latestFn as suspend (app.kiln.logic.KilnQueryContext) -> T)(ctx)
@@ -196,7 +197,8 @@ fun <T, P> rememberInfiniteQuery(
 ): State<KilnQueryState<KilnInfiniteData<T, P>>> {
     val scope = rememberCoroutineScope()
     val holder = remember { RawQueryHolder<KilnInfiniteData<T, P>>(scope) }
-    val normalizedKey = kilnNormalizeQueryKey(options.queryKey)
+    val rawKey = options.queryKey.toList()
+    val normalizedKey = kilnNormalizeQueryKey(rawKey)
     holder.latestFn = options.queryFn
     holder.latestNextPage = options.getNextPageParam
     holder.subscription.syncSource(client, normalizedKey)
@@ -213,7 +215,7 @@ fun <T, P> rememberInfiniteQuery(
     holder.subscription.Bind(config) {
         client.observeInfinite(
             KilnInfiniteOptions(
-                queryKey = normalizedKey,
+                queryKey = rawKey,
                 queryFn = { ctx ->
                     @Suppress("UNCHECKED_CAST")
                     (holder.latestFn as suspend (app.kiln.logic.KilnPageContext<P>) -> T)(ctx)
