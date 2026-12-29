@@ -25,7 +25,7 @@
     "calc": "node calc.mjs",
     "position-scale": "node position-scale.mjs",
     "contracts": "node contracts.mjs",
-    "ui": "node ui.mjs && node scroll.mjs && node platform.mjs && node plasma-row.mjs && node behaviour.mjs && node hooks.mjs && node search.mjs && node remote.mjs && node kiln34.mjs --check && node kiln48.mjs --check && node kiln52.mjs --check && node roots.mjs --check && node width.mjs --check && node placed.mjs --check && node percent.mjs --check && node calc.mjs --check && node position-scale.mjs --check && node themes.mjs --check && node svg-gradient.mjs --check",
+    "ui": "node ui.mjs && node scroll.mjs && node platform.mjs && node plasma-row.mjs && node behaviour.mjs && node hooks.mjs && node search.mjs && node granularity.mjs && node remote.mjs && node kiln34.mjs --check && node kiln48.mjs --check && node kiln52.mjs --check && node roots.mjs --check && node width.mjs --check && node placed.mjs --check && node percent.mjs --check && node calc.mjs --check && node position-scale.mjs --check && node themes.mjs --check && node svg-gradient.mjs --check",
     "plasma-row": "node plasma-row.mjs",
     "platform": "node platform.mjs",
     "behaviour": "node behaviour.mjs && node hooks.mjs && node search.mjs",

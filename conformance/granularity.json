@@ -1,0 +1,562 @@
+{
+  "identity-inner-mount": {
+    "screen": "IdentityAudit",
+    "action": "mount",
+    "root": false,
+    "ready": "row-count",
+    "now": {
+      "web": {"identity.array": 3, "identity.chain": 3, "identity.context-literal": 3, "identity.context-memo": 3, "identity.control": 3, "identity.count": 1, "identity.custom-function": 3, "identity.custom-object": 3, "identity.go-back": 3, "identity.infinite-query": 3, "identity.keyed": 6, "identity.let": 3, "identity.module-signal": 3, "identity.navigate": 3, "identity.object": 3, "identity.pass": 3, "identity.platform": 3, "identity.query": 3, "identity.query-client": 3, "identity.query-refetch": 3, "identity.ref": 3, "identity.route-context": 3, "identity.route-params": 3, "identity.search": 3, "identity.setup": 1, "identity.slot": 3, "identity.translation": 3, "identity.tv-mode": 3, "identity.virtual-translation": 9, "identity.visible.a-b-c": 3, "identity.window-class": 3},
+      "compose": {"compose.ContextWitness": 6, "compose.IdentityAudit": 2, "compose.KilnScope": 2, "compose.KilnVirtualList": 1, "compose.PassFirst": 3, "compose.PassLast": 3, "compose.RowCount": 1, "compose.Witness": 66, "identity.array": 3, "identity.chain": 3, "identity.context-literal": 3, "identity.context-memo": 3, "identity.control": 3, "identity.count": 1, "identity.custom-function": 3, "identity.custom-object": 3, "identity.go-back": 3, "identity.infinite-query": 3, "identity.keyed": 3, "identity.let": 3, "identity.module-signal": 3, "identity.navigate": 3, "identity.object": 3, "identity.pass": 3, "identity.platform": 3, "identity.query": 3, "identity.query-client": 3, "identity.query-refetch": 3, "identity.ref": 3, "identity.route-context": 3, "identity.route-params": 3, "identity.search": 3, "identity.setup": 1, "identity.slot": 3, "identity.translation": 3, "identity.tv-mode": 3, "identity.virtual-translation": 3, "identity.visible.a-b-c": 1, "identity.window-class": 3}
+    },
+    "target": {
+      "web": {"identity.array": 3, "identity.chain": 3, "identity.context-literal": 3, "identity.context-memo": 3, "identity.control": 3, "identity.count": 1, "identity.custom-function": 3, "identity.custom-object": 3, "identity.go-back": 3, "identity.infinite-query": 3, "identity.keyed": 6, "identity.let": 3, "identity.module-signal": 3, "identity.navigate": 3, "identity.object": 3, "identity.pass": 3, "identity.platform": 3, "identity.query": 3, "identity.query-client": 3, "identity.query-refetch": 3, "identity.ref": 3, "identity.route-context": 3, "identity.route-params": 3, "identity.search": 3, "identity.setup": 1, "identity.slot": 3, "identity.translation": 3, "identity.tv-mode": 3, "identity.virtual-translation": 9, "identity.visible.a-b-c": 3, "identity.window-class": 3},
+      "compose": {"compose.ContextWitness": 6, "compose.IdentityAudit": 2, "compose.KilnScope": 2, "compose.KilnVirtualList": 1, "compose.PassFirst": 3, "compose.PassLast": 3, "compose.RowCount": 1, "compose.Witness": 66, "identity.array": 3, "identity.chain": 3, "identity.context-literal": 3, "identity.context-memo": 3, "identity.control": 3, "identity.count": 1, "identity.custom-function": 3, "identity.custom-object": 3, "identity.go-back": 3, "identity.infinite-query": 3, "identity.keyed": 3, "identity.let": 3, "identity.module-signal": 3, "identity.navigate": 3, "identity.object": 3, "identity.pass": 3, "identity.platform": 3, "identity.query": 3, "identity.query-client": 3, "identity.query-refetch": 3, "identity.ref": 3, "identity.route-context": 3, "identity.route-params": 3, "identity.search": 3, "identity.setup": 1, "identity.slot": 3, "identity.translation": 3, "identity.tv-mode": 3, "identity.virtual-translation": 3, "identity.visible.a-b-c": 1, "identity.window-class": 3}
+    }
+  },
+  "identity-inner-append": {
+    "screen": "IdentityAudit",
+    "action": "append",
+    "root": false,
+    "ready": "row-count",
+    "text": "4",
+    "now": {
+      "web": {"identity.array": 1, "identity.chain": 1, "identity.context-literal": 1, "identity.context-memo": 1, "identity.control": 1, "identity.count": 1, "identity.custom-function": 1, "identity.custom-object": 1, "identity.go-back": 1, "identity.infinite-query": 1, "identity.keyed": 4, "identity.let": 1, "identity.module-signal": 1, "identity.navigate": 1, "identity.object": 1, "identity.pass": 1, "identity.platform": 1, "identity.query": 1, "identity.query-client": 1, "identity.query-refetch": 1, "identity.ref": 1, "identity.route-context": 1, "identity.route-params": 1, "identity.search": 1, "identity.slot": 1, "identity.translation": 1, "identity.tv-mode": 1, "identity.virtual-translation": 4, "identity.visible.a-b-c": 1, "identity.visible.a-b-c-d": 1, "identity.window-class": 1},
+      "compose": {"compose.ContextWitness": 2, "compose.KilnVirtualList": 1, "compose.PassFirst": 1, "compose.PassLast": 1, "compose.RowCount": 1, "compose.Witness": 21, "identity.array": 1, "identity.chain": 1, "identity.context-literal": 1, "identity.context-memo": 1, "identity.control": 1, "identity.count": 1, "identity.custom-function": 1, "identity.custom-object": 1, "identity.go-back": 1, "identity.infinite-query": 1, "identity.keyed": 4, "identity.let": 1, "identity.module-signal": 1, "identity.navigate": 1, "identity.object": 1, "identity.pass": 1, "identity.platform": 1, "identity.query": 1, "identity.query-client": 1, "identity.query-refetch": 1, "identity.ref": 1, "identity.route-context": 1, "identity.route-params": 1, "identity.search": 1, "identity.slot": 4, "identity.translation": 1, "identity.tv-mode": 1, "identity.visible.a-b-c": 1, "identity.window-class": 1}
+    },
+    "target": {
+      "web": {"identity.array": 1, "identity.chain": 1, "identity.context-literal": 1, "identity.context-memo": 1, "identity.control": 1, "identity.count": 1, "identity.custom-function": 1, "identity.custom-object": 1, "identity.go-back": 1, "identity.infinite-query": 1, "identity.keyed": 4, "identity.let": 1, "identity.module-signal": 1, "identity.navigate": 1, "identity.object": 1, "identity.pass": 1, "identity.platform": 1, "identity.query": 1, "identity.query-client": 1, "identity.query-refetch": 1, "identity.ref": 1, "identity.route-context": 1, "identity.route-params": 1, "identity.search": 1, "identity.slot": 1, "identity.translation": 1, "identity.tv-mode": 1, "identity.virtual-translation": 1, "identity.visible.a-b-c": 1, "identity.visible.a-b-c-d": 1, "identity.window-class": 1},
+      "compose": {"compose.ContextWitness": 2, "compose.KilnVirtualList": 1, "compose.PassFirst": 1, "compose.PassLast": 1, "compose.RowCount": 1, "compose.Witness": 21, "identity.array": 1, "identity.chain": 1, "identity.context-literal": 1, "identity.context-memo": 1, "identity.control": 1, "identity.count": 1, "identity.custom-function": 1, "identity.custom-object": 1, "identity.go-back": 1, "identity.infinite-query": 1, "identity.keyed": 4, "identity.let": 1, "identity.module-signal": 1, "identity.navigate": 1, "identity.object": 1, "identity.pass": 1, "identity.platform": 1, "identity.query": 1, "identity.query-client": 1, "identity.query-refetch": 1, "identity.ref": 1, "identity.route-context": 1, "identity.route-params": 1, "identity.search": 1, "identity.slot": 1, "identity.translation": 1, "identity.tv-mode": 1, "identity.visible.a-b-c": 1, "identity.window-class": 1}
+    }
+  },
+  "identity-inner-routed": {
+    "screen": "IdentityAudit",
+    "action": "append",
+    "root": false,
+    "ready": "row-count",
+    "text": "4",
+    "routed": true,
+    "now": {
+      "web": {"identity.array": 1, "identity.chain": 1, "identity.context-literal": 1, "identity.context-memo": 1, "identity.control": 1, "identity.count": 1, "identity.custom-function": 1, "identity.custom-object": 1, "identity.go-back": 1, "identity.infinite-query": 1, "identity.keyed": 4, "identity.let": 1, "identity.module-signal": 1, "identity.navigate": 1, "identity.object": 1, "identity.pass": 1, "identity.platform": 1, "identity.query": 1, "identity.query-client": 1, "identity.query-refetch": 1, "identity.ref": 1, "identity.route-context": 1, "identity.route-params": 1, "identity.search": 1, "identity.slot": 1, "identity.translation": 1, "identity.tv-mode": 1, "identity.virtual-translation": 4, "identity.visible.a-b-c": 1, "identity.visible.a-b-c-d": 1, "identity.window-class": 1},
+      "compose": {"compose.ContextWitness": 2, "compose.KilnVirtualList": 1, "compose.PassFirst": 1, "compose.PassLast": 1, "compose.RowCount": 1, "compose.Witness": 21, "identity.array": 1, "identity.chain": 1, "identity.context-literal": 1, "identity.context-memo": 1, "identity.control": 1, "identity.count": 1, "identity.custom-function": 1, "identity.custom-object": 1, "identity.go-back": 1, "identity.infinite-query": 1, "identity.keyed": 4, "identity.let": 1, "identity.module-signal": 1, "identity.navigate": 1, "identity.object": 1, "identity.pass": 1, "identity.platform": 1, "identity.query": 1, "identity.query-client": 1, "identity.query-refetch": 1, "identity.ref": 1, "identity.route-context": 1, "identity.route-params": 1, "identity.search": 1, "identity.slot": 4, "identity.translation": 1, "identity.tv-mode": 1, "identity.visible.a-b-c": 1, "identity.window-class": 1}
+    },
+    "target": {
+      "web": {"identity.array": 1, "identity.chain": 1, "identity.context-literal": 1, "identity.context-memo": 1, "identity.control": 1, "identity.count": 1, "identity.custom-function": 1, "identity.custom-object": 1, "identity.go-back": 1, "identity.infinite-query": 1, "identity.keyed": 4, "identity.let": 1, "identity.module-signal": 1, "identity.navigate": 1, "identity.object": 1, "identity.pass": 1, "identity.platform": 1, "identity.query": 1, "identity.query-client": 1, "identity.query-refetch": 1, "identity.ref": 1, "identity.route-context": 1, "identity.route-params": 1, "identity.search": 1, "identity.slot": 1, "identity.translation": 1, "identity.tv-mode": 1, "identity.virtual-translation": 1, "identity.visible.a-b-c": 1, "identity.visible.a-b-c-d": 1, "identity.window-class": 1},
+      "compose": {"compose.ContextWitness": 2, "compose.KilnVirtualList": 1, "compose.PassFirst": 1, "compose.PassLast": 1, "compose.RowCount": 1, "compose.Witness": 21, "identity.array": 1, "identity.chain": 1, "identity.context-literal": 1, "identity.context-memo": 1, "identity.control": 1, "identity.count": 1, "identity.custom-function": 1, "identity.custom-object": 1, "identity.go-back": 1, "identity.infinite-query": 1, "identity.keyed": 4, "identity.let": 1, "identity.module-signal": 1, "identity.navigate": 1, "identity.object": 1, "identity.pass": 1, "identity.platform": 1, "identity.query": 1, "identity.query-client": 1, "identity.query-refetch": 1, "identity.ref": 1, "identity.route-context": 1, "identity.route-params": 1, "identity.search": 1, "identity.slot": 1, "identity.translation": 1, "identity.tv-mode": 1, "identity.visible.a-b-c": 1, "identity.window-class": 1}
+    }
+  },
+  "identity-inner-provider": {
+    "screen": "IdentityAudit",
+    "action": "label",
+    "root": false,
+    "ready": "row-count",
+    "now": {
+      "web": {},
+      "compose": {}
+    },
+    "target": {
+      "web": {},
+      "compose": {}
+    }
+  },
+  "identity-inner-results": {
+    "screen": "IdentityAudit",
+    "action": "results",
+    "root": false,
+    "ready": "row-count",
+    "routed": true,
+    "now": {
+      "web": {"identity.result.fetch-next.true": 1, "identity.result.infinite.true": 1, "identity.result.params.true": 1, "identity.result.query.true": 1, "identity.result.refetch.true": 1, "identity.result.search.true": 1},
+      "compose": {"identity.result.fetch-next.false": 1, "identity.result.infinite.false": 1, "identity.result.params.true": 1, "identity.result.query.false": 1, "identity.result.refetch.false": 1, "identity.result.search.true": 1}
+    },
+    "target": {
+      "web": {"identity.result.fetch-next.true": 1, "identity.result.infinite.true": 1, "identity.result.params.true": 1, "identity.result.query.true": 1, "identity.result.refetch.true": 1, "identity.result.search.true": 1},
+      "compose": {"identity.result.fetch-next.true": 1, "identity.result.infinite.true": 1, "identity.result.params.true": 1, "identity.result.query.true": 1, "identity.result.refetch.true": 1, "identity.result.search.true": 1}
+    }
+  },
+  "reads-inner": {
+    "screen": "ReadAudit",
+    "action": "read",
+    "root": false,
+    "ready": "read-value",
+    "text": "1",
+    "now": {
+      "web": {"reads.aria": 1, "reads.branch": 1, "reads.id": 1, "reads.inline": 1, "reads.nested-class": 1, "reads.prop": 1, "reads.prop-read": 1, "reads.root-class": 1, "reads.targets": 2, "reads.text": 1, "reads.when": 1},
+      "compose": {"compose.Branches": 1, "compose.Payload": 2, "compose.ReadAudit": 1, "compose.RootClass": 1, "reads.aria": 1, "reads.branch": 1, "reads.id": 1, "reads.inline": 1, "reads.nested-child": 1, "reads.nested-class": 1, "reads.prop": 1, "reads.prop-read": 1, "reads.root-child": 1, "reads.root-class": 1, "reads.targets": 1, "reads.text": 1, "reads.when": 1}
+    },
+    "target": {
+      "web": {"reads.aria": 1, "reads.branch": 1, "reads.id": 1, "reads.inline": 1, "reads.nested-class": 1, "reads.prop": 1, "reads.prop-read": 1, "reads.root-class": 1, "reads.targets": 1, "reads.text": 1, "reads.when": 1},
+      "compose": {"reads.aria": 1, "reads.branch": 1, "reads.id": 1, "reads.inline": 1, "reads.nested-class": 1, "reads.prop": 1, "reads.prop-read": 1, "reads.root-class": 1, "reads.targets": 1, "reads.text": 1, "reads.when": 1}
+    }
+  },
+  "motion-inner": {
+    "screen": "MotionAudit",
+    "action": "frames",
+    "root": false,
+    "ready": "moving-width",
+    "now": {
+      "web": {"motion.paint-target": 1, "motion.width-target": 1},
+      "compose": {"frame.1.compose.PaintAudit": 1, "frame.1.compose.WidthAudit": 1, "frame.1.compose.rememberKilnFloatTransition": 3, "frame.1.motion.paint-child": 1, "frame.1.motion.paint-target": 1, "frame.1.motion.width-child": 1, "frame.1.motion.width-target": 1, "frame.4.compose.WidthAudit": 1, "frame.4.compose.rememberKilnFloatTransition": 1, "frame.4.motion.width-child": 1, "frame.4.motion.width-target": 1, "frame.5.compose.WidthAudit": 1, "frame.5.compose.rememberKilnFloatTransition": 1, "frame.5.motion.width-child": 1, "frame.5.motion.width-target": 1, "frame.6.compose.WidthAudit": 1, "frame.6.compose.rememberKilnFloatTransition": 1, "frame.6.motion.width-child": 1, "frame.6.motion.width-target": 1}
+    },
+    "target": {
+      "web": {"motion.paint-target": 1, "motion.width-target": 1},
+      "compose": {"motion.paint-target": 1, "motion.width-target": 1}
+    }
+  },
+  "derived-inner-equal": {
+    "screen": "DerivedAudit",
+    "action": "equal",
+    "root": false,
+    "ready": "derived-value",
+    "text": "3",
+    "now": {
+      "web": {"derived.compute.array": 2, "derived.compute.number": 2, "derived.compute.object": 2, "derived.compute.string": 2, "derived.memo.array": 1, "derived.memo.object": 1, "derived.plain.array": 1, "derived.plain.number": 1, "derived.plain.object": 1, "derived.plain.string": 1},
+      "compose": {"compose.DerivedValue": 1, "compose.Payload": 4, "derived.compute.array": 2, "derived.compute.number": 2, "derived.compute.object": 2, "derived.compute.string": 2, "derived.plain.array": 1, "derived.plain.number": 1, "derived.plain.object": 1, "derived.plain.string": 1}
+    },
+    "target": {
+      "web": {"derived.compute.array": 2, "derived.compute.number": 2, "derived.compute.object": 2, "derived.compute.string": 2, "derived.memo.array": 1, "derived.memo.object": 1, "derived.plain.array": 1, "derived.plain.number": 1, "derived.plain.object": 1, "derived.plain.string": 1},
+      "compose": {"compose.DerivedValue": 1, "compose.Payload": 4, "derived.compute.array": 2, "derived.compute.number": 2, "derived.compute.object": 2, "derived.compute.string": 2, "derived.plain.array": 1, "derived.plain.number": 1, "derived.plain.object": 1, "derived.plain.string": 1}
+    }
+  },
+  "derived-inner-different": {
+    "screen": "DerivedAudit",
+    "action": "different",
+    "root": false,
+    "ready": "derived-value",
+    "text": "4",
+    "now": {
+      "web": {"derived.compute.array": 2, "derived.compute.number": 2, "derived.compute.object": 2, "derived.compute.string": 2, "derived.memo.array": 1, "derived.memo.number": 1, "derived.memo.object": 1, "derived.memo.string": 1, "derived.plain.array": 1, "derived.plain.number": 1, "derived.plain.object": 1, "derived.plain.string": 1},
+      "compose": {"compose.DerivedValue": 1, "compose.Payload": 8, "derived.compute.array": 2, "derived.compute.number": 2, "derived.compute.object": 2, "derived.compute.string": 2, "derived.memo.array": 1, "derived.memo.number": 1, "derived.memo.object": 1, "derived.memo.string": 1, "derived.plain.array": 1, "derived.plain.number": 1, "derived.plain.object": 1, "derived.plain.string": 1}
+    },
+    "target": {
+      "web": {"derived.compute.array": 2, "derived.compute.number": 2, "derived.compute.object": 2, "derived.compute.string": 2, "derived.memo.array": 1, "derived.memo.number": 1, "derived.memo.object": 1, "derived.memo.string": 1, "derived.plain.array": 1, "derived.plain.number": 1, "derived.plain.object": 1, "derived.plain.string": 1},
+      "compose": {"compose.DerivedValue": 1, "compose.Payload": 8, "derived.compute.array": 2, "derived.compute.number": 2, "derived.compute.object": 2, "derived.compute.string": 2, "derived.memo.array": 1, "derived.memo.number": 1, "derived.memo.object": 1, "derived.memo.string": 1, "derived.plain.array": 1, "derived.plain.number": 1, "derived.plain.object": 1, "derived.plain.string": 1}
+    }
+  },
+  "list-inner-replace": {
+    "screen": "ListAudit",
+    "action": "replace",
+    "root": false,
+    "ready": "list",
+    "now": {
+      "web": {"list.for.index.b": 1, "list.for.title.b": 1, "list.keyed": 3, "list.virtual.index.a": 1, "list.virtual.index.b": 1, "list.virtual.index.c": 1, "list.virtual.title.a": 1, "list.virtual.title.b": 1, "list.virtual.title.c": 1, "list.visible.a-b-c": 2},
+      "compose": {"compose.AuditCard": 2, "compose.KilnVirtualList": 1, "list.for.index.b": 1, "list.for.signal": 1, "list.for.title.b": 1, "list.keyed": 3, "list.virtual.index.b": 1, "list.virtual.signal": 1, "list.virtual.title.b": 1}
+    },
+    "target": {
+      "web": {"list.for.title.b": 1, "list.keyed": 3, "list.virtual.title.b": 1},
+      "compose": {"compose.AuditCard": 2, "compose.KilnVirtualList": 1, "list.for.signal": 1, "list.for.title.b": 1, "list.keyed": 3, "list.virtual.signal": 1, "list.virtual.title.b": 1}
+    }
+  },
+  "list-inner-end": {
+    "screen": "ListAudit",
+    "action": "end",
+    "root": false,
+    "ready": "list",
+    "now": {
+      "web": {"list.for.index.d": 1, "list.for.title.d": 1, "list.keyed": 4, "list.virtual.index.a": 1, "list.virtual.index.b": 1, "list.virtual.index.c": 1, "list.virtual.index.d": 1, "list.virtual.title.a": 1, "list.virtual.title.b": 1, "list.virtual.title.c": 1, "list.virtual.title.d": 1, "list.visible.a-b-c": 1, "list.visible.a-b-c-d": 1},
+      "compose": {"compose.AuditCard": 2, "compose.KilnVirtualList": 1, "list.for.index.d": 1, "list.for.title.d": 1, "list.keyed": 4, "list.virtual.index.d": 1, "list.virtual.title.d": 1, "list.visible.a-b-c-d": 1}
+    },
+    "target": {
+      "web": {"list.for.index.d": 1, "list.for.title.d": 1, "list.keyed": 4, "list.virtual.index.d": 1, "list.virtual.title.d": 1, "list.visible.a-b-c-d": 1},
+      "compose": {"compose.AuditCard": 2, "compose.KilnVirtualList": 1, "list.for.index.d": 1, "list.for.title.d": 1, "list.keyed": 4, "list.virtual.index.d": 1, "list.virtual.title.d": 1, "list.visible.a-b-c-d": 1}
+    }
+  },
+  "list-inner-start": {
+    "screen": "ListAudit",
+    "action": "start",
+    "root": false,
+    "ready": "list",
+    "now": {
+      "web": {"list.for.index.a": 1, "list.for.index.b": 1, "list.for.index.c": 1, "list.for.index.d": 1, "list.for.title.d": 1, "list.keyed": 4, "list.virtual.index.a": 1, "list.virtual.index.b": 1, "list.virtual.index.c": 1, "list.virtual.index.d": 1, "list.virtual.title.a": 1, "list.virtual.title.b": 1, "list.virtual.title.c": 1, "list.virtual.title.d": 1, "list.visible.a-b-c": 1, "list.visible.d-a-b-c": 1},
+      "compose": {"compose.AuditCard": 2, "compose.KilnVirtualList": 1, "list.for.index.a": 1, "list.for.index.b": 1, "list.for.index.c": 1, "list.for.index.d": 1, "list.for.signal": 1, "list.for.title.a": 1, "list.for.title.b": 1, "list.for.title.c": 1, "list.for.title.d": 1, "list.keyed": 4, "list.virtual.index.a": 1, "list.virtual.index.b": 1, "list.virtual.index.c": 1, "list.virtual.index.d": 1, "list.virtual.signal": 1, "list.virtual.title.a": 1, "list.virtual.title.b": 1, "list.virtual.title.c": 1, "list.virtual.title.d": 1, "list.visible.d-a-b-c": 1}
+    },
+    "target": {
+      "web": {"list.for.index.a": 1, "list.for.index.b": 1, "list.for.index.c": 1, "list.for.index.d": 1, "list.for.title.d": 1, "list.keyed": 4, "list.virtual.index.a": 1, "list.virtual.index.b": 1, "list.virtual.index.c": 1, "list.virtual.index.d": 1, "list.virtual.title.d": 1, "list.visible.d-a-b-c": 1},
+      "compose": {"compose.AuditCard": 2, "compose.KilnVirtualList": 1, "list.for.index.a": 1, "list.for.index.b": 1, "list.for.index.c": 1, "list.for.index.d": 1, "list.for.signal": 1, "list.for.title.d": 1, "list.keyed": 4, "list.virtual.index.a": 1, "list.virtual.index.b": 1, "list.virtual.index.c": 1, "list.virtual.index.d": 1, "list.virtual.signal": 1, "list.virtual.title.d": 1, "list.visible.d-a-b-c": 1}
+    }
+  },
+  "list-inner-remove": {
+    "screen": "ListAudit",
+    "action": "remove",
+    "root": false,
+    "ready": "list",
+    "now": {
+      "web": {"list.for.index.c": 1, "list.keyed": 2, "list.virtual.index.a": 1, "list.virtual.index.c": 1, "list.virtual.title.a": 1, "list.virtual.title.c": 1, "list.visible.a-b-c": 1, "list.visible.a-c": 1},
+      "compose": {"compose.KilnVirtualList": 1, "list.for.index.c": 1, "list.for.title.c": 1, "list.keyed": 2, "list.virtual.index.c": 1, "list.virtual.title.c": 1, "list.visible.a-c": 1}
+    },
+    "target": {
+      "web": {"list.for.index.c": 1, "list.keyed": 2, "list.virtual.index.c": 1, "list.visible.a-c": 1},
+      "compose": {"compose.KilnVirtualList": 1, "list.for.index.c": 1, "list.keyed": 2, "list.virtual.index.c": 1, "list.visible.a-c": 1}
+    }
+  },
+  "list-inner-same": {
+    "screen": "ListAudit",
+    "action": "same",
+    "root": false,
+    "ready": "list",
+    "now": {
+      "web": {"list.keyed": 3, "list.virtual.index.a": 1, "list.virtual.index.b": 1, "list.virtual.index.c": 1, "list.virtual.title.a": 1, "list.virtual.title.b": 1, "list.virtual.title.c": 1, "list.visible.a-b-c": 2},
+      "compose": {}
+    },
+    "target": {
+      "web": {"list.keyed": 3},
+      "compose": {}
+    }
+  },
+  "list-inner-copies": {
+    "screen": "ListAudit",
+    "action": "copies",
+    "root": false,
+    "ready": "list",
+    "now": {
+      "web": {"list.for.index.a": 1, "list.for.index.b": 1, "list.for.index.c": 1, "list.for.title.a": 1, "list.for.title.b": 1, "list.for.title.c": 1, "list.keyed": 3, "list.virtual.index.a": 1, "list.virtual.index.b": 1, "list.virtual.index.c": 1, "list.virtual.title.a": 1, "list.virtual.title.b": 1, "list.virtual.title.c": 1, "list.visible.a-b-c": 2},
+      "compose": {}
+    },
+    "target": {
+      "web": {"list.for.index.a": 1, "list.for.index.b": 1, "list.for.index.c": 1, "list.for.title.a": 1, "list.for.title.b": 1, "list.for.title.c": 1, "list.keyed": 3, "list.virtual.index.a": 1, "list.virtual.index.b": 1, "list.virtual.index.c": 1, "list.virtual.title.a": 1, "list.virtual.title.b": 1, "list.virtual.title.c": 1},
+      "compose": {}
+    }
+  },
+  "list-inner-module": {
+    "screen": "ListAudit",
+    "action": "module",
+    "root": false,
+    "ready": "list",
+    "now": {
+      "web": {"list.for.signal": 1, "list.virtual.signal": 1},
+      "compose": {"list.for.index.b": 1, "list.for.signal": 1, "list.for.title.b": 1, "list.virtual.index.b": 1, "list.virtual.signal": 1, "list.virtual.title.b": 1}
+    },
+    "target": {
+      "web": {"list.for.signal": 1, "list.virtual.signal": 1},
+      "compose": {"list.for.signal": 1, "list.virtual.signal": 1}
+    }
+  },
+  "shelves-inner": {
+    "screen": "ShelfAudit",
+    "action": "arrive",
+    "root": false,
+    "ready": "shelves",
+    "now": {
+      "web": {"list.shelf.shelves-for.x": 1, "list.shelf.shelves-virtual.x": 1, "list.shelf.shelves-virtual.y": 1, "list.shelves-forx.index.a": 1, "list.shelves-forx.index.d": 1, "list.shelves-forx.title.a": 1, "list.shelves-forx.title.d": 1, "list.shelves-virtualx.index.a": 2, "list.shelves-virtualx.index.b": 1, "list.shelves-virtualx.index.d": 1, "list.shelves-virtualx.signal": 1, "list.shelves-virtualx.title.a": 2, "list.shelves-virtualx.title.b": 1, "list.shelves-virtualx.title.d": 1, "list.shelves-virtualy.index.c": 2, "list.shelves-virtualy.index.d": 2, "list.shelves-virtualy.title.c": 2, "list.shelves-virtualy.title.d": 2},
+      "compose": {"compose.AuditCard": 6, "compose.AuditShelf": 2, "compose.KilnVirtualList": 2, "list.shelf.shelves-for.x": 1, "list.shelf.shelves-virtual.x": 1, "list.shelves-forx.index.a": 1, "list.shelves-forx.index.d": 2, "list.shelves-forx.title.a": 1, "list.shelves-forx.title.d": 2, "list.shelves-virtualx.index.a": 1, "list.shelves-virtualx.index.d": 2, "list.shelves-virtualx.title.a": 1, "list.shelves-virtualx.title.d": 2}
+    },
+    "target": {
+      "web": {"list.shelf.shelves-for.x": 1, "list.shelf.shelves-virtual.x": 1, "list.shelf.shelves-virtual.y": 1, "list.shelves-forx.index.a": 1, "list.shelves-forx.index.d": 1, "list.shelves-forx.title.a": 1, "list.shelves-forx.title.d": 1, "list.shelves-virtualx.index.a": 2, "list.shelves-virtualx.index.b": 1, "list.shelves-virtualx.index.d": 1, "list.shelves-virtualx.signal": 1, "list.shelves-virtualx.title.a": 2, "list.shelves-virtualx.title.b": 1, "list.shelves-virtualx.title.d": 1, "list.shelves-virtualy.index.c": 2, "list.shelves-virtualy.index.d": 2, "list.shelves-virtualy.title.c": 2, "list.shelves-virtualy.title.d": 2},
+      "compose": {"compose.AuditCard": 6, "compose.AuditShelf": 2, "compose.KilnVirtualList": 2, "list.shelf.shelves-for.x": 1, "list.shelf.shelves-virtual.x": 1, "list.shelves-forx.index.a": 1, "list.shelves-forx.index.d": 2, "list.shelves-forx.title.a": 1, "list.shelves-forx.title.d": 2, "list.shelves-virtualx.index.a": 1, "list.shelves-virtualx.index.d": 2, "list.shelves-virtualx.title.a": 1, "list.shelves-virtualx.title.d": 2}
+    }
+  },
+  "identity-root-mount": {
+    "screen": "IdentityAudit",
+    "action": "mount",
+    "root": true,
+    "ready": "row-count",
+    "now": {
+      "web": {"identity.array": 3, "identity.chain": 3, "identity.context-literal": 3, "identity.context-memo": 3, "identity.control": 3, "identity.count": 1, "identity.custom-function": 3, "identity.custom-object": 3, "identity.go-back": 3, "identity.infinite-query": 3, "identity.keyed": 6, "identity.let": 3, "identity.module-signal": 3, "identity.navigate": 3, "identity.object": 3, "identity.pass": 3, "identity.platform": 3, "identity.query": 3, "identity.query-client": 3, "identity.query-refetch": 3, "identity.ref": 3, "identity.root-class": 1, "identity.route-context": 3, "identity.route-params": 3, "identity.search": 3, "identity.setup": 1, "identity.slot": 3, "identity.translation": 3, "identity.tv-mode": 3, "identity.virtual-translation": 9, "identity.visible.a-b-c": 3, "identity.window-class": 3},
+      "compose": {"compose.ContextWitness": 6, "compose.IdentityAudit": 2, "compose.KilnScope": 2, "compose.KilnVirtualList": 1, "compose.PassFirst": 3, "compose.PassLast": 3, "compose.RowCount": 1, "compose.Witness": 66, "identity.array": 3, "identity.chain": 3, "identity.context-literal": 3, "identity.context-memo": 3, "identity.control": 3, "identity.count": 1, "identity.custom-function": 3, "identity.custom-object": 3, "identity.go-back": 3, "identity.infinite-query": 3, "identity.keyed": 3, "identity.let": 3, "identity.module-signal": 3, "identity.navigate": 3, "identity.object": 3, "identity.pass": 3, "identity.platform": 3, "identity.query": 3, "identity.query-client": 3, "identity.query-refetch": 3, "identity.ref": 3, "identity.root-class": 1, "identity.route-context": 3, "identity.route-params": 3, "identity.search": 3, "identity.setup": 1, "identity.slot": 3, "identity.translation": 3, "identity.tv-mode": 3, "identity.virtual-translation": 3, "identity.visible.a-b-c": 1, "identity.window-class": 3}
+    },
+    "target": {
+      "web": {"identity.array": 3, "identity.chain": 3, "identity.context-literal": 3, "identity.context-memo": 3, "identity.control": 3, "identity.count": 1, "identity.custom-function": 3, "identity.custom-object": 3, "identity.go-back": 3, "identity.infinite-query": 3, "identity.keyed": 6, "identity.let": 3, "identity.module-signal": 3, "identity.navigate": 3, "identity.object": 3, "identity.pass": 3, "identity.platform": 3, "identity.query": 3, "identity.query-client": 3, "identity.query-refetch": 3, "identity.ref": 3, "identity.root-class": 1, "identity.route-context": 3, "identity.route-params": 3, "identity.search": 3, "identity.setup": 1, "identity.slot": 3, "identity.translation": 3, "identity.tv-mode": 3, "identity.virtual-translation": 9, "identity.visible.a-b-c": 3, "identity.window-class": 3},
+      "compose": {"compose.ContextWitness": 6, "compose.IdentityAudit": 2, "compose.KilnScope": 2, "compose.KilnVirtualList": 1, "compose.PassFirst": 3, "compose.PassLast": 3, "compose.RowCount": 1, "compose.Witness": 66, "identity.array": 3, "identity.chain": 3, "identity.context-literal": 3, "identity.context-memo": 3, "identity.control": 3, "identity.count": 1, "identity.custom-function": 3, "identity.custom-object": 3, "identity.go-back": 3, "identity.infinite-query": 3, "identity.keyed": 3, "identity.let": 3, "identity.module-signal": 3, "identity.navigate": 3, "identity.object": 3, "identity.pass": 3, "identity.platform": 3, "identity.query": 3, "identity.query-client": 3, "identity.query-refetch": 3, "identity.ref": 3, "identity.root-class": 1, "identity.route-context": 3, "identity.route-params": 3, "identity.search": 3, "identity.setup": 1, "identity.slot": 3, "identity.translation": 3, "identity.tv-mode": 3, "identity.virtual-translation": 3, "identity.visible.a-b-c": 1, "identity.window-class": 3}
+    }
+  },
+  "identity-root-append": {
+    "screen": "IdentityAudit",
+    "action": "append",
+    "root": true,
+    "ready": "row-count",
+    "text": "4",
+    "now": {
+      "web": {"identity.array": 1, "identity.chain": 1, "identity.context-literal": 1, "identity.context-memo": 1, "identity.control": 1, "identity.count": 1, "identity.custom-function": 1, "identity.custom-object": 1, "identity.go-back": 1, "identity.infinite-query": 1, "identity.keyed": 4, "identity.let": 1, "identity.module-signal": 1, "identity.navigate": 1, "identity.object": 1, "identity.pass": 1, "identity.platform": 1, "identity.query": 1, "identity.query-client": 1, "identity.query-refetch": 1, "identity.ref": 1, "identity.root-class": 1, "identity.route-context": 1, "identity.route-params": 1, "identity.search": 1, "identity.slot": 1, "identity.translation": 1, "identity.tv-mode": 1, "identity.virtual-translation": 4, "identity.visible.a-b-c": 1, "identity.visible.a-b-c-d": 1, "identity.window-class": 1},
+      "compose": {"compose.ContextWitness": 2, "compose.IdentityAudit": 1, "compose.KilnVirtualList": 1, "compose.PassFirst": 1, "compose.PassLast": 1, "compose.RowCount": 1, "compose.Witness": 75, "identity.array": 1, "identity.chain": 7, "identity.context-literal": 1, "identity.context-memo": 1, "identity.control": 1, "identity.count": 1, "identity.custom-function": 1, "identity.custom-object": 7, "identity.go-back": 1, "identity.infinite-query": 7, "identity.keyed": 4, "identity.let": 1, "identity.module-signal": 1, "identity.navigate": 1, "identity.object": 7, "identity.pass": 1, "identity.platform": 1, "identity.query": 7, "identity.query-client": 1, "identity.query-refetch": 4, "identity.ref": 1, "identity.root-class": 1, "identity.route-context": 7, "identity.route-params": 1, "identity.search": 1, "identity.slot": 4, "identity.translation": 7, "identity.tv-mode": 1, "identity.virtual-translation": 9, "identity.visible.a-b-c": 1, "identity.window-class": 1}
+    },
+    "target": {
+      "web": {"identity.array": 1, "identity.chain": 1, "identity.context-literal": 1, "identity.context-memo": 1, "identity.control": 1, "identity.count": 1, "identity.custom-function": 1, "identity.custom-object": 1, "identity.go-back": 1, "identity.infinite-query": 1, "identity.keyed": 4, "identity.let": 1, "identity.module-signal": 1, "identity.navigate": 1, "identity.object": 1, "identity.pass": 1, "identity.platform": 1, "identity.query": 1, "identity.query-client": 1, "identity.query-refetch": 1, "identity.ref": 1, "identity.root-class": 1, "identity.route-context": 1, "identity.route-params": 1, "identity.search": 1, "identity.slot": 1, "identity.translation": 1, "identity.tv-mode": 1, "identity.virtual-translation": 1, "identity.visible.a-b-c": 1, "identity.visible.a-b-c-d": 1, "identity.window-class": 1},
+      "compose": {"compose.ContextWitness": 2, "compose.KilnVirtualList": 1, "compose.PassFirst": 1, "compose.PassLast": 1, "compose.RowCount": 1, "compose.Witness": 21, "identity.array": 1, "identity.chain": 1, "identity.context-literal": 1, "identity.context-memo": 1, "identity.control": 1, "identity.count": 1, "identity.custom-function": 1, "identity.custom-object": 1, "identity.go-back": 1, "identity.infinite-query": 1, "identity.keyed": 4, "identity.let": 1, "identity.module-signal": 1, "identity.navigate": 1, "identity.object": 1, "identity.pass": 1, "identity.platform": 1, "identity.query": 1, "identity.query-client": 1, "identity.query-refetch": 1, "identity.ref": 1, "identity.root-class": 1, "identity.route-context": 1, "identity.route-params": 1, "identity.search": 1, "identity.slot": 1, "identity.translation": 1, "identity.tv-mode": 1, "identity.visible.a-b-c": 1, "identity.window-class": 1}
+    }
+  },
+  "identity-root-routed": {
+    "screen": "IdentityAudit",
+    "action": "append",
+    "root": true,
+    "ready": "row-count",
+    "text": "4",
+    "routed": true,
+    "now": {
+      "web": {"identity.array": 1, "identity.chain": 1, "identity.context-literal": 1, "identity.context-memo": 1, "identity.control": 1, "identity.count": 1, "identity.custom-function": 1, "identity.custom-object": 1, "identity.go-back": 1, "identity.infinite-query": 1, "identity.keyed": 4, "identity.let": 1, "identity.module-signal": 1, "identity.navigate": 1, "identity.object": 1, "identity.pass": 1, "identity.platform": 1, "identity.query": 1, "identity.query-client": 1, "identity.query-refetch": 1, "identity.ref": 1, "identity.root-class": 1, "identity.route-context": 1, "identity.route-params": 1, "identity.search": 1, "identity.slot": 1, "identity.translation": 1, "identity.tv-mode": 1, "identity.virtual-translation": 4, "identity.visible.a-b-c": 1, "identity.visible.a-b-c-d": 1, "identity.window-class": 1},
+      "compose": {"compose.ContextWitness": 2, "compose.IdentityAudit": 1, "compose.KilnVirtualList": 1, "compose.PassFirst": 1, "compose.PassLast": 1, "compose.RowCount": 1, "compose.Witness": 75, "identity.array": 1, "identity.chain": 7, "identity.context-literal": 1, "identity.context-memo": 1, "identity.control": 1, "identity.count": 1, "identity.custom-function": 1, "identity.custom-object": 7, "identity.go-back": 1, "identity.infinite-query": 7, "identity.keyed": 4, "identity.let": 1, "identity.module-signal": 1, "identity.navigate": 1, "identity.object": 7, "identity.pass": 1, "identity.platform": 1, "identity.query": 7, "identity.query-client": 1, "identity.query-refetch": 4, "identity.ref": 1, "identity.root-class": 1, "identity.route-context": 7, "identity.route-params": 1, "identity.search": 1, "identity.slot": 4, "identity.translation": 7, "identity.tv-mode": 1, "identity.virtual-translation": 9, "identity.visible.a-b-c": 1, "identity.window-class": 1}
+    },
+    "target": {
+      "web": {"identity.array": 1, "identity.chain": 1, "identity.context-literal": 1, "identity.context-memo": 1, "identity.control": 1, "identity.count": 1, "identity.custom-function": 1, "identity.custom-object": 1, "identity.go-back": 1, "identity.infinite-query": 1, "identity.keyed": 4, "identity.let": 1, "identity.module-signal": 1, "identity.navigate": 1, "identity.object": 1, "identity.pass": 1, "identity.platform": 1, "identity.query": 1, "identity.query-client": 1, "identity.query-refetch": 1, "identity.ref": 1, "identity.root-class": 1, "identity.route-context": 1, "identity.route-params": 1, "identity.search": 1, "identity.slot": 1, "identity.translation": 1, "identity.tv-mode": 1, "identity.virtual-translation": 1, "identity.visible.a-b-c": 1, "identity.visible.a-b-c-d": 1, "identity.window-class": 1},
+      "compose": {"compose.ContextWitness": 2, "compose.KilnVirtualList": 1, "compose.PassFirst": 1, "compose.PassLast": 1, "compose.RowCount": 1, "compose.Witness": 21, "identity.array": 1, "identity.chain": 1, "identity.context-literal": 1, "identity.context-memo": 1, "identity.control": 1, "identity.count": 1, "identity.custom-function": 1, "identity.custom-object": 1, "identity.go-back": 1, "identity.infinite-query": 1, "identity.keyed": 4, "identity.let": 1, "identity.module-signal": 1, "identity.navigate": 1, "identity.object": 1, "identity.pass": 1, "identity.platform": 1, "identity.query": 1, "identity.query-client": 1, "identity.query-refetch": 1, "identity.ref": 1, "identity.root-class": 1, "identity.route-context": 1, "identity.route-params": 1, "identity.search": 1, "identity.slot": 1, "identity.translation": 1, "identity.tv-mode": 1, "identity.visible.a-b-c": 1, "identity.window-class": 1}
+    }
+  },
+  "identity-root-provider": {
+    "screen": "IdentityAudit",
+    "action": "label",
+    "root": true,
+    "ready": "row-count",
+    "now": {
+      "web": {"identity.root-class": 1},
+      "compose": {"compose.IdentityAudit": 1, "compose.Witness": 54, "identity.chain": 6, "identity.custom-object": 6, "identity.infinite-query": 6, "identity.object": 6, "identity.query": 6, "identity.query-refetch": 3, "identity.root-class": 1, "identity.route-context": 6, "identity.slot": 3, "identity.translation": 6, "identity.virtual-translation": 9}
+    },
+    "target": {
+      "web": {"identity.root-class": 1},
+      "compose": {"identity.root-class": 1}
+    }
+  },
+  "identity-root-results": {
+    "screen": "IdentityAudit",
+    "action": "results",
+    "root": true,
+    "ready": "row-count",
+    "routed": true,
+    "now": {
+      "web": {"identity.result.fetch-next.true": 1, "identity.result.infinite.true": 1, "identity.result.params.true": 1, "identity.result.query.true": 1, "identity.result.refetch.true": 1, "identity.result.search.true": 1},
+      "compose": {"identity.result.fetch-next.false": 1, "identity.result.infinite.false": 1, "identity.result.params.true": 1, "identity.result.query.false": 1, "identity.result.refetch.false": 1, "identity.result.search.true": 1}
+    },
+    "target": {
+      "web": {"identity.result.fetch-next.true": 1, "identity.result.infinite.true": 1, "identity.result.params.true": 1, "identity.result.query.true": 1, "identity.result.refetch.true": 1, "identity.result.search.true": 1},
+      "compose": {"identity.result.fetch-next.true": 1, "identity.result.infinite.true": 1, "identity.result.params.true": 1, "identity.result.query.true": 1, "identity.result.refetch.true": 1, "identity.result.search.true": 1}
+    }
+  },
+  "reads-root": {
+    "screen": "ReadAudit",
+    "action": "read",
+    "root": true,
+    "ready": "read-value",
+    "text": "1",
+    "now": {
+      "web": {"reads.aria": 1, "reads.branch": 1, "reads.id": 1, "reads.inline": 1, "reads.nested-class": 1, "reads.prop": 1, "reads.prop-read": 1, "reads.root-class": 1, "reads.screen-root": 1, "reads.targets": 2, "reads.text": 1, "reads.when": 1},
+      "compose": {"compose.Branches": 1, "compose.Payload": 2, "compose.ReadAudit": 1, "compose.RootClass": 1, "reads.aria": 1, "reads.branch": 1, "reads.id": 1, "reads.inline": 2, "reads.nested-child": 1, "reads.nested-class": 1, "reads.prop": 1, "reads.prop-read": 1, "reads.root-child": 1, "reads.root-class": 1, "reads.screen-root": 1, "reads.targets": 1, "reads.text": 1, "reads.when": 1}
+    },
+    "target": {
+      "web": {"reads.aria": 1, "reads.branch": 1, "reads.id": 1, "reads.inline": 1, "reads.nested-class": 1, "reads.prop": 1, "reads.prop-read": 1, "reads.root-class": 1, "reads.screen-root": 1, "reads.targets": 1, "reads.text": 1, "reads.when": 1},
+      "compose": {"reads.aria": 1, "reads.branch": 1, "reads.id": 1, "reads.inline": 1, "reads.nested-class": 1, "reads.prop": 1, "reads.prop-read": 1, "reads.root-class": 1, "reads.screen-root": 1, "reads.targets": 1, "reads.text": 1, "reads.when": 1}
+    }
+  },
+  "motion-root": {
+    "screen": "MotionAudit",
+    "action": "frames",
+    "root": true,
+    "ready": "moving-width",
+    "now": {
+      "web": {"motion.paint-target": 1, "motion.width-target": 1},
+      "compose": {"frame.1.compose.MotionAudit": 1, "frame.1.compose.PaintAudit": 1, "frame.1.compose.WidthAudit": 1, "frame.1.compose.rememberKilnFloatTransition": 3, "frame.1.motion.paint-child": 1, "frame.1.motion.paint-target": 1, "frame.1.motion.width-child": 1, "frame.1.motion.width-target": 1, "frame.4.compose.WidthAudit": 1, "frame.4.compose.rememberKilnFloatTransition": 1, "frame.4.motion.width-child": 1, "frame.4.motion.width-target": 1, "frame.5.compose.WidthAudit": 1, "frame.5.compose.rememberKilnFloatTransition": 1, "frame.5.motion.width-child": 1, "frame.5.motion.width-target": 1, "frame.6.compose.WidthAudit": 1, "frame.6.compose.rememberKilnFloatTransition": 1, "frame.6.motion.width-child": 1, "frame.6.motion.width-target": 1}
+    },
+    "target": {
+      "web": {"motion.paint-target": 1, "motion.width-target": 1},
+      "compose": {"motion.paint-target": 1, "motion.width-target": 1}
+    }
+  },
+  "derived-root-equal": {
+    "screen": "DerivedAudit",
+    "action": "equal",
+    "root": true,
+    "ready": "derived-value",
+    "text": "3",
+    "now": {
+      "web": {"derived.compute.array": 2, "derived.compute.number": 2, "derived.compute.object": 2, "derived.compute.string": 2, "derived.memo.array": 1, "derived.memo.object": 1, "derived.plain.array": 1, "derived.plain.number": 1, "derived.plain.object": 1, "derived.plain.string": 1},
+      "compose": {"compose.DerivedAudit": 1, "compose.DerivedValue": 1, "compose.Payload": 8, "derived.compute.array": 2, "derived.compute.number": 2, "derived.compute.object": 2, "derived.compute.string": 2, "derived.memo.array": 1, "derived.memo.number": 1, "derived.memo.object": 1, "derived.memo.string": 1, "derived.plain.array": 1, "derived.plain.number": 1, "derived.plain.object": 1, "derived.plain.string": 1}
+    },
+    "target": {
+      "web": {"derived.compute.array": 2, "derived.compute.number": 2, "derived.compute.object": 2, "derived.compute.string": 2, "derived.memo.array": 1, "derived.memo.object": 1, "derived.plain.array": 1, "derived.plain.number": 1, "derived.plain.object": 1, "derived.plain.string": 1},
+      "compose": {"compose.DerivedValue": 1, "compose.Payload": 4, "derived.compute.array": 2, "derived.compute.number": 2, "derived.compute.object": 2, "derived.compute.string": 2, "derived.plain.array": 1, "derived.plain.number": 1, "derived.plain.object": 1, "derived.plain.string": 1}
+    }
+  },
+  "derived-root-different": {
+    "screen": "DerivedAudit",
+    "action": "different",
+    "root": true,
+    "ready": "derived-value",
+    "text": "4",
+    "now": {
+      "web": {"derived.compute.array": 2, "derived.compute.number": 2, "derived.compute.object": 2, "derived.compute.string": 2, "derived.memo.array": 1, "derived.memo.number": 1, "derived.memo.object": 1, "derived.memo.string": 1, "derived.plain.array": 1, "derived.plain.number": 1, "derived.plain.object": 1, "derived.plain.string": 1},
+      "compose": {"compose.DerivedAudit": 1, "compose.DerivedValue": 1, "compose.Payload": 8, "derived.compute.array": 2, "derived.compute.number": 2, "derived.compute.object": 2, "derived.compute.string": 2, "derived.memo.array": 1, "derived.memo.number": 1, "derived.memo.object": 1, "derived.memo.string": 1, "derived.plain.array": 1, "derived.plain.number": 1, "derived.plain.object": 1, "derived.plain.string": 1}
+    },
+    "target": {
+      "web": {"derived.compute.array": 2, "derived.compute.number": 2, "derived.compute.object": 2, "derived.compute.string": 2, "derived.memo.array": 1, "derived.memo.number": 1, "derived.memo.object": 1, "derived.memo.string": 1, "derived.plain.array": 1, "derived.plain.number": 1, "derived.plain.object": 1, "derived.plain.string": 1},
+      "compose": {"compose.DerivedValue": 1, "compose.Payload": 8, "derived.compute.array": 2, "derived.compute.number": 2, "derived.compute.object": 2, "derived.compute.string": 2, "derived.memo.array": 1, "derived.memo.number": 1, "derived.memo.object": 1, "derived.memo.string": 1, "derived.plain.array": 1, "derived.plain.number": 1, "derived.plain.object": 1, "derived.plain.string": 1}
+    }
+  },
+  "list-root-replace": {
+    "screen": "ListAudit",
+    "action": "replace",
+    "root": true,
+    "ready": "list",
+    "now": {
+      "web": {"list.for.index.b": 1, "list.for.title.b": 1, "list.keyed": 3, "list.root-class": 1, "list.virtual.index.a": 1, "list.virtual.index.b": 1, "list.virtual.index.c": 1, "list.virtual.title.a": 1, "list.virtual.title.b": 1, "list.virtual.title.c": 1, "list.visible.a-b-c": 2},
+      "compose": {"compose.AuditCard": 2, "compose.KilnVirtualList": 1, "compose.ListAudit": 1, "list.for.index.b": 1, "list.for.signal": 1, "list.for.title.b": 1, "list.keyed": 3, "list.root-class": 1, "list.virtual.index.b": 1, "list.virtual.signal": 1, "list.virtual.title.b": 1}
+    },
+    "target": {
+      "web": {"list.for.title.b": 1, "list.keyed": 3, "list.root-class": 1, "list.virtual.title.b": 1},
+      "compose": {"compose.AuditCard": 2, "compose.KilnVirtualList": 1, "list.for.signal": 1, "list.for.title.b": 1, "list.keyed": 3, "list.root-class": 1, "list.virtual.signal": 1, "list.virtual.title.b": 1}
+    }
+  },
+  "list-root-end": {
+    "screen": "ListAudit",
+    "action": "end",
+    "root": true,
+    "ready": "list",
+    "now": {
+      "web": {"list.for.index.d": 1, "list.for.title.d": 1, "list.keyed": 4, "list.root-class": 1, "list.virtual.index.a": 1, "list.virtual.index.b": 1, "list.virtual.index.c": 1, "list.virtual.index.d": 1, "list.virtual.title.a": 1, "list.virtual.title.b": 1, "list.virtual.title.c": 1, "list.virtual.title.d": 1, "list.visible.a-b-c": 1, "list.visible.a-b-c-d": 1},
+      "compose": {"compose.AuditCard": 2, "compose.KilnVirtualList": 1, "compose.ListAudit": 1, "list.for.index.d": 1, "list.for.title.d": 1, "list.keyed": 4, "list.root-class": 1, "list.virtual.index.d": 1, "list.virtual.title.d": 1, "list.visible.a-b-c-d": 1}
+    },
+    "target": {
+      "web": {"list.for.index.d": 1, "list.for.title.d": 1, "list.keyed": 4, "list.root-class": 1, "list.virtual.index.d": 1, "list.virtual.title.d": 1, "list.visible.a-b-c-d": 1},
+      "compose": {"compose.AuditCard": 2, "compose.KilnVirtualList": 1, "list.for.index.d": 1, "list.for.title.d": 1, "list.keyed": 4, "list.root-class": 1, "list.virtual.index.d": 1, "list.virtual.title.d": 1, "list.visible.a-b-c-d": 1}
+    }
+  },
+  "list-root-start": {
+    "screen": "ListAudit",
+    "action": "start",
+    "root": true,
+    "ready": "list",
+    "now": {
+      "web": {"list.for.index.a": 1, "list.for.index.b": 1, "list.for.index.c": 1, "list.for.index.d": 1, "list.for.title.d": 1, "list.keyed": 4, "list.root-class": 1, "list.virtual.index.a": 1, "list.virtual.index.b": 1, "list.virtual.index.c": 1, "list.virtual.index.d": 1, "list.virtual.title.a": 1, "list.virtual.title.b": 1, "list.virtual.title.c": 1, "list.virtual.title.d": 1, "list.visible.a-b-c": 1, "list.visible.d-a-b-c": 1},
+      "compose": {"compose.AuditCard": 2, "compose.KilnVirtualList": 1, "compose.ListAudit": 1, "list.for.index.a": 1, "list.for.index.b": 1, "list.for.index.c": 1, "list.for.index.d": 1, "list.for.signal": 1, "list.for.title.a": 1, "list.for.title.b": 1, "list.for.title.c": 1, "list.for.title.d": 1, "list.keyed": 4, "list.root-class": 1, "list.virtual.index.a": 1, "list.virtual.index.b": 1, "list.virtual.index.c": 1, "list.virtual.index.d": 1, "list.virtual.signal": 1, "list.virtual.title.a": 1, "list.virtual.title.b": 1, "list.virtual.title.c": 1, "list.virtual.title.d": 1, "list.visible.d-a-b-c": 1}
+    },
+    "target": {
+      "web": {"list.for.index.a": 1, "list.for.index.b": 1, "list.for.index.c": 1, "list.for.index.d": 1, "list.for.title.d": 1, "list.keyed": 4, "list.root-class": 1, "list.virtual.index.a": 1, "list.virtual.index.b": 1, "list.virtual.index.c": 1, "list.virtual.index.d": 1, "list.virtual.title.d": 1, "list.visible.d-a-b-c": 1},
+      "compose": {"compose.AuditCard": 2, "compose.KilnVirtualList": 1, "list.for.index.a": 1, "list.for.index.b": 1, "list.for.index.c": 1, "list.for.index.d": 1, "list.for.signal": 1, "list.for.title.d": 1, "list.keyed": 4, "list.root-class": 1, "list.virtual.index.a": 1, "list.virtual.index.b": 1, "list.virtual.index.c": 1, "list.virtual.index.d": 1, "list.virtual.signal": 1, "list.virtual.title.d": 1, "list.visible.d-a-b-c": 1}
+    }
+  },
+  "list-root-remove": {
+    "screen": "ListAudit",
+    "action": "remove",
+    "root": true,
+    "ready": "list",
+    "now": {
+      "web": {"list.for.index.c": 1, "list.keyed": 2, "list.root-class": 1, "list.virtual.index.a": 1, "list.virtual.index.c": 1, "list.virtual.title.a": 1, "list.virtual.title.c": 1, "list.visible.a-b-c": 1, "list.visible.a-c": 1},
+      "compose": {"compose.KilnVirtualList": 1, "compose.ListAudit": 1, "list.for.index.c": 1, "list.for.title.c": 1, "list.keyed": 2, "list.root-class": 1, "list.virtual.index.c": 1, "list.virtual.title.c": 1, "list.visible.a-c": 1}
+    },
+    "target": {
+      "web": {"list.for.index.c": 1, "list.keyed": 2, "list.root-class": 1, "list.virtual.index.c": 1, "list.visible.a-c": 1},
+      "compose": {"compose.KilnVirtualList": 1, "list.for.index.c": 1, "list.keyed": 2, "list.root-class": 1, "list.virtual.index.c": 1, "list.visible.a-c": 1}
+    }
+  },
+  "list-root-same": {
+    "screen": "ListAudit",
+    "action": "same",
+    "root": true,
+    "ready": "list",
+    "now": {
+      "web": {"list.keyed": 3, "list.root-class": 1, "list.virtual.index.a": 1, "list.virtual.index.b": 1, "list.virtual.index.c": 1, "list.virtual.title.a": 1, "list.virtual.title.b": 1, "list.virtual.title.c": 1, "list.visible.a-b-c": 2},
+      "compose": {"compose.ListAudit": 1, "list.root-class": 1}
+    },
+    "target": {
+      "web": {"list.keyed": 3, "list.root-class": 1},
+      "compose": {"list.root-class": 1}
+    }
+  },
+  "list-root-copies": {
+    "screen": "ListAudit",
+    "action": "copies",
+    "root": true,
+    "ready": "list",
+    "now": {
+      "web": {"list.for.index.a": 1, "list.for.index.b": 1, "list.for.index.c": 1, "list.for.title.a": 1, "list.for.title.b": 1, "list.for.title.c": 1, "list.keyed": 3, "list.root-class": 1, "list.virtual.index.a": 1, "list.virtual.index.b": 1, "list.virtual.index.c": 1, "list.virtual.title.a": 1, "list.virtual.title.b": 1, "list.virtual.title.c": 1, "list.visible.a-b-c": 2},
+      "compose": {"compose.ListAudit": 1, "list.root-class": 1}
+    },
+    "target": {
+      "web": {"list.for.index.a": 1, "list.for.index.b": 1, "list.for.index.c": 1, "list.for.title.a": 1, "list.for.title.b": 1, "list.for.title.c": 1, "list.keyed": 3, "list.root-class": 1, "list.virtual.index.a": 1, "list.virtual.index.b": 1, "list.virtual.index.c": 1, "list.virtual.title.a": 1, "list.virtual.title.b": 1, "list.virtual.title.c": 1},
+      "compose": {"list.root-class": 1}
+    }
+  },
+  "list-root-module": {
+    "screen": "ListAudit",
+    "action": "module",
+    "root": true,
+    "ready": "list",
+    "now": {
+      "web": {"list.for.signal": 1, "list.root-class": 1, "list.virtual.signal": 1},
+      "compose": {"compose.ListAudit": 1, "list.for.index.b": 1, "list.for.signal": 1, "list.for.title.b": 1, "list.root-class": 1, "list.virtual.index.b": 1, "list.virtual.signal": 1, "list.virtual.title.b": 1}
+    },
+    "target": {
+      "web": {"list.for.signal": 1, "list.root-class": 1, "list.virtual.signal": 1},
+      "compose": {"list.for.signal": 1, "list.root-class": 1, "list.virtual.signal": 1}
+    }
+  },
+  "shelves-root": {
+    "screen": "ShelfAudit",
+    "action": "arrive",
+    "root": true,
+    "ready": "shelves",
+    "now": {
+      "web": {"list.shelf-root": 1, "list.shelf.shelves-for.x": 1, "list.shelf.shelves-virtual.x": 1, "list.shelf.shelves-virtual.y": 1, "list.shelves-forx.index.a": 1, "list.shelves-forx.index.d": 1, "list.shelves-forx.title.a": 1, "list.shelves-forx.title.d": 1, "list.shelves-virtualx.index.a": 2, "list.shelves-virtualx.index.b": 1, "list.shelves-virtualx.index.d": 1, "list.shelves-virtualx.signal": 1, "list.shelves-virtualx.title.a": 2, "list.shelves-virtualx.title.b": 1, "list.shelves-virtualx.title.d": 1, "list.shelves-virtualy.index.c": 2, "list.shelves-virtualy.index.d": 2, "list.shelves-virtualy.title.c": 2, "list.shelves-virtualy.title.d": 2},
+      "compose": {"compose.AuditCard": 6, "compose.AuditShelf": 2, "compose.KilnVirtualList": 2, "compose.ShelfAudit": 1, "list.shelf-root": 1, "list.shelf.shelves-for.x": 1, "list.shelf.shelves-virtual.x": 1, "list.shelves-forx.index.a": 1, "list.shelves-forx.index.d": 2, "list.shelves-forx.title.a": 1, "list.shelves-forx.title.d": 2, "list.shelves-virtualx.index.a": 1, "list.shelves-virtualx.index.d": 2, "list.shelves-virtualx.title.a": 1, "list.shelves-virtualx.title.d": 2}
+    },
+    "target": {
+      "web": {"list.shelf-root": 1, "list.shelf.shelves-for.x": 1, "list.shelf.shelves-virtual.x": 1, "list.shelf.shelves-virtual.y": 1, "list.shelves-forx.index.a": 1, "list.shelves-forx.index.d": 1, "list.shelves-forx.title.a": 1, "list.shelves-forx.title.d": 1, "list.shelves-virtualx.index.a": 2, "list.shelves-virtualx.index.b": 1, "list.shelves-virtualx.index.d": 1, "list.shelves-virtualx.signal": 1, "list.shelves-virtualx.title.a": 2, "list.shelves-virtualx.title.b": 1, "list.shelves-virtualx.title.d": 1, "list.shelves-virtualy.index.c": 2, "list.shelves-virtualy.index.d": 2, "list.shelves-virtualy.title.c": 2, "list.shelves-virtualy.title.d": 2},
+      "compose": {"compose.AuditCard": 6, "compose.AuditShelf": 2, "compose.KilnVirtualList": 2, "compose.ShelfAudit": 1, "list.shelf-root": 1, "list.shelf.shelves-for.x": 1, "list.shelf.shelves-virtual.x": 1, "list.shelves-forx.index.a": 1, "list.shelves-forx.index.d": 2, "list.shelves-forx.title.a": 1, "list.shelves-forx.title.d": 2, "list.shelves-virtualx.index.a": 1, "list.shelves-virtualx.index.d": 2, "list.shelves-virtualx.title.a": 1, "list.shelves-virtualx.title.d": 2}
+    }
+  },
+  "list-scroll": {
+    "screen": "ScrollAudit",
+    "action": "scroll",
+    "root": false,
+    "ready": "scroll",
+    "now": {
+      "web": {"list.scroll.index.b": 1, "list.scroll.index.c": 1, "list.scroll.title.b": 1, "list.scroll.title.c": 1, "list.scroll.visible.b-c": 1},
+      "compose": {"compose.AuditCard": 1, "list.scroll.index.c": 1, "list.scroll.title.c": 1, "list.scroll.visible.a-b-c": 8, "list.scroll.visible.b-c": 1}
+    },
+    "target": {
+      "web": {"list.scroll.index.b": 1, "list.scroll.index.c": 1, "list.scroll.title.b": 1, "list.scroll.title.c": 1, "list.scroll.visible.b-c": 1},
+      "compose": {"compose.AuditCard": 1, "list.scroll.index.c": 1, "list.scroll.title.c": 1, "list.scroll.visible.a-b-c": 8, "list.scroll.visible.b-c": 1}
+    }
+  },
+  "env-language": {
+    "screen": "EnvironmentAudit",
+    "action": "language",
+    "root": false,
+    "ready": "window-class",
+    "now": {
+      "web": {"env.language": 1},
+      "compose": {"compose.TranslatedAudit": 1, "env.language": 1}
+    },
+    "target": {
+      "web": {"env.language": 1},
+      "compose": {"compose.TranslatedAudit": 1, "env.language": 1}
+    }
+  },
+  "env-width": {
+    "screen": "EnvironmentAudit",
+    "action": "width",
+    "root": false,
+    "ready": "window-class",
+    "now": {
+      "web": {"env.window": 1},
+      "compose": {"compose.ResponsiveAudit": 1, "env.media-child": 1, "env.window": 1}
+    },
+    "target": {
+      "web": {"env.window": 1},
+      "compose": {"compose.ResponsiveAudit": 1, "env.media-child": 1, "env.window": 1}
+    }
+  },
+  "env-reduced": {
+    "screen": "EnvironmentAudit",
+    "action": "reduced",
+    "root": false,
+    "ready": "window-class",
+    "now": {
+      "web": {},
+      "compose": {"compose.EnvironmentAudit": 1, "compose.ResponsiveAudit": 1, "env.media-child": 1}
+    },
+    "target": {
+      "web": {},
+      "compose": {"compose.EnvironmentAudit": 1, "compose.ResponsiveAudit": 1, "env.media-child": 1}
+    }
+  },
+  "env-theme": {
+    "screen": "EnvironmentAudit",
+    "action": "theme",
+    "root": false,
+    "ready": "window-class",
+    "now": {
+      "web": {},
+      "compose": {}
+    },
+    "target": {
+      "web": {},
+      "compose": {}
+    }
+  }
+}
