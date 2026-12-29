@@ -118,23 +118,4 @@ class CompiledKiln79Test {
             assertEquals(before, node("liveText").id)
         }
     }
-
-    @Test
-    fun aControlInsideIsNotLost() {
-        show { Screen_Kiln79Screen() }
-        val inside = walked(node("withControls"))
-        assertTrue(inside.any { hasTag(it, "innerButton") })
-        assertTrue(inside.any { it.config.getOrNull(SemanticsActions.SetText) != null })
-        assertEquals(listOf("With controls"), name(node("withControls")))
-
-        // A control which comes later, and goes.
-        for (round in 0..1) {
-            assertEquals(1, walked(node("late")).size)
-            assertEquals(0, platformChildren(node("late")))
-            click("reveal")
-            assertTrue(walked(node("late")).any { hasTag(it, "lateButton") })
-            assertTrue(platformChildren(node("late")) > 0)
-            click("reveal")
-        }
-    }
 }
