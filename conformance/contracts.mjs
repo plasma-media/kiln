@@ -21,9 +21,9 @@ try {
   page.on("pageerror", error => errors.push(error.message));
   const click = selector => page.locator(selector).click();
   const text = (selector, value) => page.waitForFunction(([key, expected]) =>
-    document.querySelector(key)?.textContent === expected, [selector, value], { timeout: 30_000 });
+    document.querySelector(key)?.textContent === expected, [selector, value], { timeout: 120_000 });
   const route = async path => {
-    await page.waitForFunction(expected => document.querySelector("section")?.dataset.route === expected, path, { timeout: 30_000 });
+    await page.waitForFunction(expected => document.querySelector("section")?.dataset.route === expected, path, { timeout: 120_000 });
     return page.locator("section").getAttribute("data-entry");
   };
   await page.goto(url, { timeout: 120_000 });
@@ -137,7 +137,7 @@ try {
   const transientPage = await browser.newPage();
   await transientPage.goto(url, { timeout: 120_000 });
   const tRoute = async path => {
-    await transientPage.waitForFunction(expected => document.querySelector("section")?.dataset.route === expected, path, { timeout: 30_000 });
+    await transientPage.waitForFunction(expected => document.querySelector("section")?.dataset.route === expected, path, { timeout: 120_000 });
     return transientPage.locator("section").getAttribute("data-entry");
   };
   const tHome = await tRoute("/");

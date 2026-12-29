@@ -270,6 +270,7 @@ class KilnRouter(
             displayStack.clear()
             displayStack.addAll(visibleStack(next))
         }
+        kilnUiNotifyDep(this)
     }
 
     fun navigate(destination: Destination, replace: Boolean = false) {

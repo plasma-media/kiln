@@ -30,6 +30,10 @@ import kiln.generated.granularity.contracts.setLocale
 import kiln.generated.logic.m_state.m_audit85.events
 import kiln.generated.logic.m_state.m_audit85.setModuleValue
 import kiln.generated.logic.m_state.m_audit85.setRootMode
+import kiln.generated.logic.m_state.m_hookAudit.resetHookAuditState
+import kiln.generated.m_screens.m_HookAudit_2e_tsx.Screen_LanguageListAudit
+import kiln.generated.m_screens.m_HookAudit_2e_tsx.Screen_PropQueryAudit
+import kiln.generated.m_screens.m_HookAudit_2e_tsx.Screen_QueryAudit
 import kiln.generated.m_screens.m_IdentityAudit_2e_tsx.Screen_IdentityAudit
 import kiln.generated.m_screens.m_ListAudit_2e_tsx.Screen_ListAudit
 import kiln.generated.m_screens.m_ListAudit_2e_tsx.Screen_ScrollAudit
@@ -91,6 +95,9 @@ class CompiledGranularityTest {
             "ShelfAudit" -> { { Screen_ShelfAudit() } }
             "ScrollAudit" -> { { Screen_ScrollAudit() } }
             "EnvironmentAudit" -> { { Ui_EnvironmentAudit() } }
+            "QueryAudit" -> { { Screen_QueryAudit() } }
+            "LanguageListAudit" -> { { Screen_LanguageListAudit() } }
+            "PropQueryAudit" -> { { Screen_PropQueryAudit() } }
             else -> error("Unknown screen $name")
         }
     }
@@ -127,6 +134,8 @@ class CompiledGranularityTest {
                 compose.runOnIdle {
                     compositions.clear()
                     events.clear()
+                    kilnResetApplicationQueryClient()
+                    resetHookAuditState()
                     setRootMode(test.getBoolean("root"))
                     setModuleValue(0.0)
                     setLocale("ru")
@@ -137,6 +146,14 @@ class CompiledGranularityTest {
                 settle()
                 val ready = test.getString("ready")
                 node(ready).assertExists()
+                if (test.has("initialText")) {
+                    val expectedInit = test.getJSONObject("initialText")
+                    for (tag in expectedInit.keys()) {
+                        val expectedVal = expectedInit.getString(tag)
+                        compose.waitUntil(5_000) { settle(); runCatching { text(tag) == expectedVal }.getOrDefault(false) }
+                    }
+                    settle()
+                }
                 val found = sortedMapOf<String, Int>()
                 fun collect(prefix: String = "", keep: Boolean = true) {
                     compose.runOnIdle {
@@ -177,9 +194,17 @@ class CompiledGranularityTest {
                     else -> click(action)
                 }
                 settle()
+                if (test.has("waitText")) {
+                    val expectedWait = test.getJSONObject("waitText")
+                    for (tag in expectedWait.keys()) {
+                        val expectedVal = expectedWait.getString(tag)
+                        compose.waitUntil(5_000) { settle(); runCatching { text(tag) == expectedVal }.getOrDefault(false) }
+                    }
+                    settle()
+                }
                 collect(keep = action != "frames")
                 if (test.has("text")) assertEquals(name, test.getString("text"), text(ready))
-                if (action == "language") assertEquals(name, "Row 1", text("language"))
+                if (action == "language" && test.getString("screen") == "EnvironmentAudit") assertEquals(name, "Row 1", text("language"))
                 if (action == "width") assertEquals(name, "compact", text("window-class"))
                 if (action == "scroll") node("scroll-c").assertExists()
                 println("KILN-85 compose $name ${JSONObject(found as Map<*, *>)}")

@@ -348,6 +348,9 @@ try {
       await page.waitForTimeout(300);
       await page.evaluate(() => {
         window.frames_ = [];
+        window.framesDone_ = false;
+        const until = performance.now() + 15000;
+        let still = 0;
         const read = () => {
           const list = document.getElementById("list");
           const shown = [...list.querySelectorAll("button")].some(b => {
@@ -355,12 +358,15 @@ try {
             return r.right > 0 && r.left < 500;
           });
           window.frames_.push([Math.round(list.scrollLeft), shown]);
-          if (window.frames_.length < 120) requestAnimationFrame(read);
+          // Until it stands at the place: a busy machine may need more frames than an idle one.
+          still = list.scrollLeft >= 3219.5 ? still + 1 : 0;
+          if (still < 30 && performance.now() < until) requestAnimationFrame(read);
+          else window.framesDone_ = true;
         };
         requestAnimationFrame(read);
       });
       await page.keyboard.press("ArrowDown");
-      await page.waitForTimeout(2500);
+      await page.waitForFunction(() => window.framesDone_, null, { timeout: 30000 });
       const trace = await page.evaluate(() => window.frames_);
       const places = [...new Set(trace.map(([at]) => at))];
       expect(trace.every(([, shown]) => shown), `reach frames ${mode}: a frame with a blank list`);
