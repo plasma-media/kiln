@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntSize
@@ -39,6 +40,23 @@ import kiln.generated.m_screens.m_ListAudit_2e_tsx.Screen_ListAudit
 import kiln.generated.m_screens.m_ListAudit_2e_tsx.Screen_ScrollAudit
 import kiln.generated.m_screens.m_ListAudit_2e_tsx.Screen_ShelfAudit
 import kiln.generated.m_screens.m_PriceAudit_2e_tsx.Screen_PriceAudit
+import kiln.generated.m_screens.m_PseudoAudit_2e_tsx.Screen_PseudoActiveChild
+import kiln.generated.m_screens.m_PseudoAudit_2e_tsx.Screen_PseudoStretch
+import kiln.generated.m_screens.m_PseudoAudit_2e_tsx.Screen_PseudoOffset
+import kiln.generated.m_screens.m_PseudoAudit_2e_tsx.Screen_PseudoTv
+import kiln.generated.m_screens.m_PseudoAudit_2e_tsx.Screen_PseudoDepth
+import kiln.generated.m_screens.m_PseudoAudit_2e_tsx.Screen_PseudoClearBorder
+import kiln.generated.m_screens.m_PseudoAudit_2e_tsx.Screen_PseudoBorder
+import kiln.generated.m_screens.m_PseudoAudit_2e_tsx.Screen_PseudoActiveRoot
+import kiln.generated.m_screens.m_PseudoAudit_2e_tsx.Screen_PseudoFocusChild
+import kiln.generated.m_screens.m_PseudoAudit_2e_tsx.Screen_PseudoFocusRoot
+import kiln.generated.m_screens.m_PseudoAudit_2e_tsx.Screen_PseudoFvChild
+import kiln.generated.m_screens.m_PseudoAudit_2e_tsx.Screen_PseudoFvRoot
+import kiln.generated.m_screens.m_PseudoAudit_2e_tsx.Screen_PseudoHoverChild
+import kiln.generated.m_screens.m_PseudoAudit_2e_tsx.Screen_PseudoHoverRoot
+import kiln.generated.m_screens.m_PseudoAudit_2e_tsx.Screen_PseudoMixed
+import kiln.generated.m_screens.m_PseudoAudit_2e_tsx.Screen_PseudoNone
+import kiln.generated.m_screens.m_PseudoAudit_2e_tsx.Screen_PseudoSame
 import kiln.generated.m_screens.m_ReadAudit_2e_tsx.Screen_DerivedAudit
 import kiln.generated.m_screens.m_ReadAudit_2e_tsx.Screen_MotionAudit
 import kiln.generated.m_screens.m_ReadAudit_2e_tsx.Screen_ReadAudit
@@ -98,6 +116,23 @@ class CompiledGranularityTest {
             "QueryAudit" -> { { Screen_QueryAudit() } }
             "LanguageListAudit" -> { { Screen_LanguageListAudit() } }
             "PropQueryAudit" -> { { Screen_PropQueryAudit() } }
+            "PseudoNone" -> { { Screen_PseudoNone() } }
+            "PseudoFvRoot" -> { { Screen_PseudoFvRoot() } }
+            "PseudoFvChild" -> { { Screen_PseudoFvChild() } }
+            "PseudoFocusRoot" -> { { Screen_PseudoFocusRoot() } }
+            "PseudoFocusChild" -> { { Screen_PseudoFocusChild() } }
+            "PseudoHoverRoot" -> { { Screen_PseudoHoverRoot() } }
+            "PseudoHoverChild" -> { { Screen_PseudoHoverChild() } }
+            "PseudoActiveRoot" -> { { Screen_PseudoActiveRoot() } }
+            "PseudoActiveChild" -> { { Screen_PseudoActiveChild() } }
+            "PseudoMixed" -> { { Screen_PseudoMixed() } }
+            "PseudoSame" -> { { Screen_PseudoSame() } }
+            "PseudoBorder" -> { { Screen_PseudoBorder() } }
+            "PseudoClearBorder" -> { { Screen_PseudoClearBorder() } }
+            "PseudoDepth" -> { { Screen_PseudoDepth() } }
+            "PseudoTv" -> { { Screen_PseudoTv() } }
+            "PseudoOffset" -> { { Screen_PseudoOffset() } }
+            "PseudoStretch" -> { { Screen_PseudoStretch() } }
             else -> error("Unknown screen $name")
         }
     }
@@ -171,6 +206,24 @@ class CompiledGranularityTest {
                     "language" -> compose.runOnIdle { setLocale("en") }
                     "width" -> compose.runOnIdle { width = 540 }
                     "reduced" -> compose.runOnIdle { reduced = true }
+                    // KILN-91: two steps, counted apart, as the pseudo-class table of the KILN-85 audit does.
+                    "focus", "hover" -> listOf("1." to "first", "2." to "second").forEach { (step, tag) ->
+                        if (action == "focus") node(tag).performSemanticsAction(SemanticsActions.RequestFocus)
+                        else node(tag).performMouseInput { moveTo(center) }
+                        settle()
+                        collect(step)
+                    }
+                    "press" -> {
+                        node("first").performMouseInput { moveTo(center) }
+                        settle()
+                        collect(keep = false)
+                        node("first").performMouseInput { press() }
+                        settle()
+                        collect("1.")
+                        node("first").performMouseInput { release() }
+                        settle()
+                        collect("2.")
+                    }
                     "scroll" -> node("scroll").performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 32f) }
                     "frames" -> {
                         compose.mainClock.autoAdvance = false

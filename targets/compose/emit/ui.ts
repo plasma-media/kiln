@@ -1,3 +1,4 @@
+import { callerAxes, conditionFates, latePaint, readsLate, type Fates, type LateWriter } from "./late.ts";
 import { composableReads, plainKt } from "./composable-reads.ts";
 import { readsTheme, themeRef, THEME_SET } from "./styles/theme-colors.ts";
 import { isKilnConstant } from "./constant.ts";
@@ -1514,6 +1515,9 @@ export function emitComposeUi(
 ) {
   const keyProject = modules.some(view => view.keyCalls?.length || view.keyButtons?.length);
   const themedProject = themePackage !== undefined;
+  /** A colour of a state can reach the texts late, through the same producer as a colour of a theme. */
+  const inkProject = themedProject || Boolean(authoredCss?.modules.some(sheet => sheet.rules.some(rule =>
+    rule.declarations.color && rule.selectors.some(selector => selector.state !== "base" || selector.ancestor))));
   /** An element which leaves is in no state: in a project which has leaving elements it has to be asked. */
   const leavingProject = Boolean(authoredCss?.modules.some(sheet =>
     sheet.rules.some(rule => rule.selectors.some(selector => selector.state === "leaving"))));
@@ -1582,7 +1586,8 @@ export function emitComposeUi(
   const uName = (name: string) => ktUserIdent(name, "u_");
   const importedUserNames = new Set<string>();
   const logicByFile = new Map(logicModules.map(item => [item.file, item]));
-  if (themePackage) imports.push(`${themePackage}.${THEME_SET}`, "androidx.compose.ui.graphics.ColorProducer");
+  if (themePackage) imports.push(`${themePackage}.${THEME_SET}`);
+  if (inkProject) imports.push("androidx.compose.ui.graphics.ColorProducer");
   const usesTranslation = module.imports.some(entry => entry.specifier === "@plasma-media/kiln" &&
     entry.names.some(name => !name.typeOnly && name.imported === "useTranslation"));
   if (usesTranslation) imports.push(`${contractsPackage}.*`);
@@ -2290,7 +2295,7 @@ export function emitComposeUi(
         `modifier = Modifier${fills ? ".fillMaxWidth()" : ""}${wholeWords(breaksWords(null))}`];
       if (inheritsWhiteSpace) args.push("softWrap = !LocalKilnTextStyle.current.nowrap",
         "maxLines = if (LocalKilnTextStyle.current.nowrap) 1 else Int.MAX_VALUE");
-      if (themedProject) args.push("color = LocalKilnTextStyle.current.themed");
+      if (inkProject) args.push("color = LocalKilnTextStyle.current.themed");
       return `BasicText(${args.join(", ")})`;
     }
 
@@ -3186,6 +3191,7 @@ export function emitComposeUi(
       pressAbove?: boolean;
       interaction?: string;
       disabled?: string;
+      fates: Fates;
     }
 
     /** Declares the Kotlin variables of every condition of the element. */
@@ -3203,11 +3209,15 @@ export function emitComposeUi(
         const motion = rules.motionAt(world, keyframes);
         return motion.transitions.length > 0 || motion.animations.length > 0;
       });
-      const prepared: Prepared = { rules, moving };
+      let fates = conditionFates(rules, keyframes, textBits.color, node.name !== "Input" && node.name !== "Svg");
+      // A list and the pictures of a covering group paint in their own ways.
+      if (node.name === "VirtualList" || cover.roles.has(node)) fates = { late: new Set(), dead: fates.dead };
+      const live = (axis: VariantAxis | undefined) => axis && !fates.dead.has(axis.id) ? axis : undefined;
+      const prepared: Prepared = { rules, moving, fates };
       const idAttr = node.attributes.id;
       const idExpr = idAttr?.kind === "value" ? writer.expression(idAttr.expression) : "null";
-      const focusAxis = rules.axis("focus");
-      const visibleAxis = rules.axis("focus-visible");
+      const focusAxis = live(rules.axis("focus"));
+      const visibleAxis = live(rules.axis("focus-visible"));
       if (focusAxis || visibleAxis) {
         prepared.focused = next("__kiln_foc_");
         line(indent, `var ${prepared.focused} by remember { mutableStateOf(false) }`);
@@ -3215,14 +3225,18 @@ export function emitComposeUi(
         if (visibleAxis) {
           // A text field shows its focus however it got it, as `:focus-visible` of the browser does.
           if (node.name === "Input") visibleAxis.kt = prepared.focused;
-          else {
+          else if (fates.late.has(visibleAxis.id)) {
+            const host = next("__kiln_fh_");
+            line(indent, `val ${host} = kilnFocusHost()`);
+            visibleAxis.kt = `kilnFocusVisible(${prepared.focused}, ${host}, ${idExpr})`;
+          } else {
             visibleAxis.kt = next("__kiln_fv_");
             line(indent, `val ${visibleAxis.kt} = kilnIsFocusVisible(${prepared.focused}, ${idExpr})`);
           }
         }
       }
-      const hoverAxis = rules.axis("hover");
-      const activeAxis = rules.axis("active");
+      const hoverAxis = live(rules.axis("hover"));
+      const activeAxis = live(rules.axis("active"));
       if (hoverAxis || activeAxis) {
         prepared.interaction = next("__kiln_int_");
         line(indent, `val ${prepared.interaction} = remember { MutableInteractionSource() }`);
@@ -3247,7 +3261,7 @@ export function emitComposeUi(
         leavingAxis.kt = next("__kiln_lv_");
         line(indent, `val ${leavingAxis.kt} = LocalKilnLeaving.current`);
       }
-      const withinAxis = rules.axis("focus-within");
+      const withinAxis = live(rules.axis("focus-within"));
       if (withinAxis) withinAxis.kt = declareWithin(prepared, indent);
       declareAbove(node, rules, prepared, indent, idExpr);
       return prepared;
@@ -3273,7 +3287,7 @@ export function emitComposeUi(
       const state = (name: string): string => {
         let found = states.get(name);
         if (found !== undefined) return found;
-        const own = rules.axis(name)?.kt;
+        const own = rules.axis(name)?.kt || undefined;
         const interaction = () => {
           if (!prepared.interaction) {
             prepared.interaction = next("__kiln_int_");
@@ -3504,6 +3518,17 @@ export function emitComposeUi(
       const isVirtualList = node.name === "VirtualList";
       let variants = rules.variants(where).extend(parentCtx.dyn?.axes ?? [], undefined, where);
 
+      // A raised element changes its place in the paint order with its state: that is read at placement.
+      const late = prepared.fates.late;
+      let zIndex: string | null = null;
+      const depth = (s: ResolvedElementStyle) => s.zIndex === null ? "0f" : ktFloat(s.zIndex);
+      if (readsLate(variants, late, depth)) {
+        zIndex = variants.expr(depth);
+        variants = variants.override(style => new Proxy(style, {
+          get: (target, key, receiver) => key === "zIndex" ? null : Reflect.get(target, key, receiver),
+        }));
+      }
+
       // `display: none` in some variants: the element takes no space, no gap and no focus there.
       const shown = booleanExpression(variants.decide(s => String(!s.isHidden)));
       if (shown !== "true") {
@@ -3628,9 +3653,12 @@ export function emitComposeUi(
 
       let base = isComponentRoot ? "modifier" : injected ?? "Modifier";
       if (opts.needsParent) {
-        const own = rules.axes.filter(axis => axis.kind !== "media");
+        // Only what a caller can tell apart: a bit of paint would compose the root for nobody.
+        const read = callerAxes(rules, textBits.color);
+        const bits = rules.axes.filter(axis => axis.kind !== "media")
+          .flatMap((axis, i) => read(axis) ? [`(if (${axis.kt}) ${1 << i} else 0)`] : []);
         const index = next("__kiln_pv_");
-        line(indent, `val ${index} = ${own.map((axis, i) => `(if (${axis.kt}) ${1 << i} else 0)`).join(" or ") || "0"}`);
+        line(indent, `val ${index} = ${bits.join(" or ") || "0"}`);
         variantIndex = index;
         const sizes = [inlineStyle?.width, inlineStyle?.height].flatMap(size => size ? [`, { (${size.kt}).toDouble() }`] : []);
         for (const { channel } of opts.callerMotion ?? []) {
@@ -3642,6 +3670,7 @@ export function emitComposeUi(
       // Build border-box size + paint + interaction modifier chain
       let boxMod = base + scopePart;
       if (opts.ownsZIndex) boxMod += part(s => s.zIndex !== null ? `.zIndex(${ktFloat(s.zIndex)})` : "");
+      if (zIndex !== null) boxMod += `.kilnZIndex @androidx.compose.runtime.DontMemoize { ${zIndex} }`;
       boxMod += chainPart(variants, (s, world) => wrapsOf(s, world).outer);
       // A focused element which grows has to be brought into view again.
       if ((node.name === "Button" || node.name === "Input") &&
@@ -3682,12 +3711,25 @@ export function emitComposeUi(
       const paintOpts = { isImage: node.name === "Image", includeClip: !isVirtualList };
       const coverRole = cover.roles.get(node);
       if (coverRole?.kind === "scrim") boxMod += `.kilnBakedScrim(${coverNames.get(coverRole.group)})`;
+      const refs = new Map<string, string>();
+      const lateWriter: LateWriter = {
+        variants,
+        part,
+        ref: themed => {
+          let name = refs.get(themed);
+          if (!name) {
+            refs.set(themed, name = next("__kiln_ink_"));
+            line(indent, `val ${name} = ${themed}`);
+          }
+          return name;
+        },
+      };
       for (let group = 0; group < 6; group++) {
         // A plain fill under a picture which covers it is not drawn.
         boxMod += group === 2 && coverRole?.kind === "wrapper"
           ? part(s => !s.backgrounds.length && !s.dyn?.["background-color"] && s.backgroundColor?.alpha
             ? `.kilnCoveredFill(${coverNames.get(coverRole.group)}, ${s.backgroundColor.kt})` : ktPaintGroup(s, group, paintOpts))
-          : part(s => ktPaintGroup(s, group, paintOpts));
+          : latePaint(lateWriter, late, group, paintOpts);
       }
 
       // Interaction and semantics keep state: they never depend on the variant.
@@ -3861,7 +3903,33 @@ export function emitComposeUi(
       // Inherited properties reach the texts inside through a composition local, also across
       // components, slots and lists; a new value recomposes only those which read it.
       let bodyIndent = indent;
-      const inheritedArgs = node.name === "Text" || node.name === "Input" ? [] : inheritArgs(variants, node.name);
+      /** Whether a late axis changes the `color` of this element. */
+      const lateInk = readsLate(variants, late, s => JSON.stringify([s.text.colorKt, s.text.declared & textBits.color]));
+      /** The colour as a producer: what the element declares, else what it inherits. */
+      let parentStyle: string | undefined;
+      const inkProducer = (memo: string) => {
+        const own = (s: ResolvedElementStyle) => s.text.declared & textBits.color && s.text.colorKt ? s.text.colorKt : null;
+        let inherited = "";
+        if (!variants.every(s => own(s) !== null)) {
+          if (!parentStyle) {
+            parentStyle = next("__kiln_ts_");
+            line(indent, `val ${parentStyle} = LocalKilnTextStyle.current`);
+          }
+          inherited = `${parentStyle}.paint`;
+        }
+        const color = variants.expr(s => {
+          const kt = own(s);
+          if (kt === null) return inherited;
+          const themed = themeRef(kt);
+          return themed ? `${lateWriter.ref(themed)}()` : kt;
+        });
+        return `ColorProducer ${memo}{ ${color} }`;
+      };
+      let inheritedArgs = node.name === "Text" || node.name === "Input" ? [] : inheritArgs(variants, node.name);
+      if (lateInk && inheritedArgs.some(arg => /^(color|themed) = /.test(arg))) {
+        // Remembered: the texts below take the producer itself, which must not change with this composition.
+        inheritedArgs = [...inheritedArgs.filter(arg => !/^(color|themed) = /.test(arg)), `themed = ${inkProducer("")}`];
+      }
       // An animated value is read in a scope of its own: a frame of a transition composes the
       // provider and the texts which take the value, not this component.
       const inheritedScope = inheritedArgs.some(arg => /\.value\b/.test(arg));
@@ -3886,12 +3954,13 @@ export function emitComposeUi(
       const arg = (project: (s: ResolvedElementStyle) => string) => variants.expr(project);
       /** Arguments of one text style: constants are hoisted, animated values are copied over them. */
       const textArgs = () => {
-        const constant = arg(s => hoist("text", ktTextStyle(s.text)));
+        const constant = arg(s => hoist("text", ktTextStyle(lateInk ? { ...s.text, colorKt: null } : s.text)));
         const relative = [["sizeEm", "fontSizeEm"], ["lineHeightEm", "lineHeightEm"], ["letterSpacingEm", "letterSpacingEm"]] as const;
         const ffArg = hasCustomFonts && variants.any(s => s.text.fontFamilyName !== null)
           ? [`fontFamilyName = ${arg(s => s.text.fontFamilyName === null ? "null" : JSON.stringify(s.text.fontFamilyName))}`]
           : [];
-        let style = `kilnMergeTextStyle(${[constant, `declared = ${arg(s => String(s.text.declared))}`,
+        let style = `kilnMergeTextStyle(${[constant,
+          `declared = ${arg(s => String(lateInk ? s.text.declared & ~textBits.color : s.text.declared))}`,
           ...relative.flatMap(([name, field]) => variants.every(s => s.text[field] === null) ? []
             : [`${name} = ${arg(s => s.text[field] === null ? "null" : ktFloat(s.text[field]!))}`]),
           ...ffArg].join(", ")})`;
@@ -3900,11 +3969,12 @@ export function emitComposeUi(
             ? [`${field} = (${variants.styleAt(0).dyn![property]}).sp`] : []);
         if (overrides.length) style += `.copy(${overrides.join(", ")})`;
         const color = variants.styleAt(0).dyn?.color;
+        if (lateInk) return [`style = ${style}`, `color = ${inkProducer("@androidx.compose.runtime.DontMemoize ")}`];
         return [`style = ${style}`, ...(color ? [`color = { ${color} }`] : themeArg(variants))];
       };
       /** The producer of the colour a text has from a theme, its own or an ancestor's. */
       function themeArg(of: StyleVariants): string[] {
-        if (!themedProject) return [];
+        if (!inkProject) return [];
         const value = of.expr(s => themeRef(s.text.colorKt) ??
           (s.text.declared & textBits.color ? "null" : "LocalKilnTextStyle.current.themed"));
         return value === "null" ? [] : [`color = ${value}`];
@@ -4034,7 +4104,8 @@ export function emitComposeUi(
               : s.text.colorKt ? `{ ${s.text.colorKt} }` : "LocalKilnTextStyle.current.let { style -> { style.paint } }")}`);
             args.push(`color = ${paint}`);
           } else if (hasOwnColor) {
-            const colorExpr = arg(s => s.dyn?.color ?? s.text.colorKt ?? "LocalKilnTextStyle.current.color");
+            const colorExpr = arg(s => s.dyn?.color ?? s.text.colorKt ??
+              `LocalKilnTextStyle.current.${inkProject ? "paint" : "color"}`);
             args.push(`color = { ${colorExpr} }`);
           }
           if (titleExprVal) args.push(`contentDescription = ${titleExprVal}`);
@@ -4053,7 +4124,7 @@ export function emitComposeUi(
         const [constant, color] = textArgs();
         const textStyle = constant.replace("style =", "textStyle =") + (color?.startsWith("color = { ")
           ? `.copy(color = ${color.slice("color = { ".length, -" }".length)})`
-          : themedProject ? `.kilnPainted(${arg(s => themeRef(s.text.colorKt) ?? "null")}, ${
+          : inkProject ? `.kilnPainted(${arg(s => themeRef(s.text.colorKt) ?? "null")}, ${
             arg(s => String(Boolean(s.text.declared & textBits.color)))})` : "");
         const args = [
           `value = ${valExpr}`,

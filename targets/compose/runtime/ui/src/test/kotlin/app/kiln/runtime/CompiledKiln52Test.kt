@@ -128,8 +128,8 @@ class CompiledKiln52Test {
 
     private fun red(id: String) = (colour(id) shr 16) and 255
 
-    /** A card is asked by its own children only, and composes nothing when the focus comes or goes. */
-    @Test fun onlyTheChildrenWhichAskTheCardComposeAgain() {
+    /** A child which only repaints by the card reads it where it paints: the focus composes nothing. */
+    @Test fun aChildWhichRepaintsByTheCardIsNotComposedAgain() {
         val composed = mutableListOf<String>()
         compose.setContent {
             CompositionLocalProvider(LocalKilnRecompositionObserver provides { composed.add(it) }) { Screen_Shelf() }
@@ -139,7 +139,9 @@ class CompiledKiln52Test {
         for (next in 1 until 20) {
             composed.clear()
             focus("pick$next")
-            assertEquals("to card $next", listOf("btn:mark${next - 1}", "btn:mark$next").sorted(), composed.sorted())
+            assertEquals("to card $next", emptyList<String>(), composed)
+            assertEquals("the mark of card $next", 0, red("mark$next"))
+            assertEquals("the mark of card ${next - 1}", 255, red("mark${next - 1}"))
         }
     }
 

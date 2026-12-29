@@ -1,0 +1,74 @@
+/* KILN-91: what a state paints, beside the same declarations on an element which has no states. */
+.screen { display: flex; flex-direction: row; flex-wrap: wrap; width: 960px; background-color: #30303a; }
+.cell { display: flex; width: 80px; height: 56px; padding: 12px; }
+.box { display: flex; width: 56px; height: 32px; padding: 0; border: 0; outline: 0; background-color: #224488; color: #ffffff; }
+.face { width: 24px; height: 16px; background-color: #112233; }
+.label { font-size: 14px; }
+.more {}
+.fill, .fillOff { border-radius: 8px; }
+.fill:focus-visible, .fillOn { background-color: #448822; }
+.square, .squareOff {}
+.square:focus, .squareOn { background-color: #448822; }
+.ring, .ringOff { border-radius: 8px; }
+.ring:focus-visible, .ringOn { box-shadow: 0 0 0 2px #0a0a0f, 0 0 0 4px #f4f3f8; }
+.inset, .insetOff { border-radius: 8px; }
+.inset:focus-visible, .insetOn { background-color: #64647a; box-shadow: inset 0 0 0 2px #f4f3f8; }
+.swap, .swapOff { box-shadow: 0 2px 6px #000000; }
+.swap:focus-visible, .swapOn { box-shadow: inset 0 0 0 2px #ffffff, 0 0 0 3px #ff0000, 0 3px 8px #000000; }
+.border, .borderOff { border: 2px solid transparent; }
+.border:focus-visible, .borderOn { border-color: #ffffff; }
+.round, .roundOff { border: 2px solid #335599; border-radius: 12px; }
+.round:focus-visible, .roundOn { border-color: #ffcc00; }
+.fade, .fadeOff {}
+.fade:focus-visible, .fadeOn { opacity: 0.5; }
+.grow, .growOff {}
+.grow:focus-visible, .growOn { transform: translateX(3px) scale(1.12); transform-origin: left top; }
+.turn, .turnOff { transform: scale(1.1); }
+.turn:focus-visible, .turnOn { transform: rotate(6deg) translateY(2px); }
+.ink, .inkOff { color: #ffffff; }
+.ink:focus-visible, .inkOn { color: #ffcc00; }
+.span, .spanOff { color: #ffffff; }
+.span:focus-visible .label, .spanOn { color: #ffcc00; }
+.inherited, .inheritedOff {}
+.inherited:focus-visible, .inheritedOn { color: #ffcc00; }
+.themed, .themedOff { background-color: #101010; }
+.themed:focus-visible, .themedOn { background-color: var(--t-audit-fill); }
+.layered, .layeredOff { background-image: linear-gradient(to right, #00000000, #000000); border-radius: 6px; }
+.layered:focus-visible, .layeredOn { background-color: #aa3355; }
+.masked, .maskedOff { mask-image: linear-gradient(to bottom, #000000, #00000000); }
+.masked:focus-visible, .maskedOn { background-color: #448822; }
+.hover, .hoverOff { border-radius: 8px; }
+.hover:hover, .hoverOn { background-color: #448822; box-shadow: 0 0 0 2px #ffffff; }
+.active, .activeOff {}
+.active:active, .activeOn { background-color: #448822; opacity: 0.8; }
+.within, .withinOff {}
+.within:focus-within, .withinOn { background-color: #448822; }
+.disabled, .disabledOff {}
+.disabled:disabled, .disabledOn { opacity: 0.45; }
+.below, .belowOff {}
+.below:focus-visible .face, .belowOn { background-color: #448822; box-shadow: inset 0 0 0 2px #ffffff; }
+.mixed:focus-visible { box-shadow: 0 0 0 2px #ffffff; }
+.tinted { background-color: #aa3355; }
+.mixedOn { box-shadow: 0 0 0 2px #ffffff; }
+.first:focus-visible { background-color: #448822; box-shadow: 0 0 0 2px #ffffff; }
+.firstOn { background-color: #448822; box-shadow: 0 0 0 2px #ffffff; }
+:root, [data-theme="dark"] { --t-audit-fill: #224488; }
+[data-theme="light"] { --t-audit-fill: #ffeecc; }
+/* A component root: its caller places it by the margin of the state, and paints nothing of it. */
+.shift:focus-visible { background-color: #448822; }
+.shift:focus { margin-left: 6px; }
+.shiftOn { background-color: #448822; margin-left: 6px; }
+.narrow { width: 40px; }
+.sqborder, .sqborderOff { border: 2px solid #111111; }
+.sqborder:focus-visible, .sqborderOn { border-color: #ffffff; }
+.sqring, .sqringOff { border: 2px solid transparent; }
+.sqring:focus-visible, .sqringOn { border-color: #ffffff; box-shadow: 0 0 0 2px #0a0a0f; }
+/* A neighbour which CSS draws over the button unless its depth says otherwise. */
+.over { position: relative; left: -16px; width: 28px; height: 32px; background-color: #aa3355; }
+.depth, .depthOff { width: 28px; }
+.depth:focus-visible, .depthOn { z-index: 2; }
+.tv, .tvOff { width: 28px; border: 2px solid transparent; }
+.tv:focus-visible, .tvOn { border-color: #ffffff; transform: scale(1.1); z-index: 2; }
+.deep, .deepOff {}
+.under { width: 28px; height: 32px; background-color: #448822; }
+.deep:focus-visible .under, .deepOn { z-index: 2; }

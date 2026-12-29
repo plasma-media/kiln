@@ -52,6 +52,7 @@ try {
     await page.goto(base + (test.routed ? "?from=a" : "") + "#" + test.screen + "/" +
       (test.root ? "root" : "inner") + (test.routed ? "/routed" : ""), { timeout: 120_000 });
     // Changing only a hash does not mount the project a second time.
+    await page.mouse.move(900, 500);
     await page.reload({ timeout: 120_000 });
     await page.locator("#" + test.ready).waitFor({ state: "attached" }).catch(error => {
       throw new Error(name + ": " + errors.join(", "), { cause: error });
@@ -90,6 +91,26 @@ try {
           count(await take(), `frame.${frame}.`);
         }
         assert.equal(await page.locator("#moving-width").evaluate(element => Math.round(element.getBoundingClientRect().width)), 84, name);
+        break;
+      // KILN-91: two steps, counted apart, as the pseudo-class table of the KILN-85 audit does.
+      case "focus":
+      case "hover": {
+        for (const [step, id] of [["1.", "#first"], ["2.", "#second"]]) {
+          await (test.action === "focus" ? page.locator(id).focus() : page.hover(id));
+          await settle();
+          count(await take(), step);
+        }
+        break;
+      }
+      case "press":
+        await page.hover("#first");
+        await take();
+        await page.mouse.down();
+        await settle();
+        count(await take(), "1.");
+        await page.mouse.up();
+        await settle();
+        count(await take(), "2.");
         break;
       default: await click(test.action);
     }
