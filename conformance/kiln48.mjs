@@ -2,6 +2,7 @@
 // `node kiln48.mjs` writes, for every screen at three scroll positions (or after every focus), the
 // rectangles of the elements and the colour of the screen every ten pixels; `--check` compares.
 // CompiledKiln48Test holds Android to the same file.
+import { capture } from "./screenshot.mjs";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -68,7 +69,7 @@ try {
         if (!rect || rect.right <= 0 || rect.bottom <= 0 || rect.left >= 960 || rect.top >= 540) return [];
         return [[id, [rect.left, rect.top, rect.width, rect.height].map(Math.round)]];
       })), entry.ids);
-      const image = "data:image/png;base64," + (await page.screenshot()).toString("base64");
+      const image = "data:image/png;base64," + (await capture(page)).toString("base64");
       // One line of text for one line of the grid: a letter for a colour.
       const grid = await page.evaluate(async source => {
         const picture = new Image();

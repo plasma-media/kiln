@@ -1,6 +1,7 @@
 // KILN-62: `<linearGradient>` in Chromium through Vite. `node svg-gradient.mjs` writes the colour of every
 // drawing of fixtures/svg-gradient every four pixels, in its three states; `--check` compares.
 // CompiledSvgGradientTest holds Android to the same file.
+import { capture } from "./screenshot.mjs";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -54,7 +55,7 @@ try {
   assert.equal(new Set(ids).size, ids.length, `duplicate gradient ids: ${ids}`);
   const read = async () => {
     await page.waitForTimeout(300);
-    const image = "data:image/png;base64," + (await page.screenshot()).toString("base64");
+    const image = "data:image/png;base64," + (await capture(page)).toString("base64");
     const state = await page.evaluate(async source => {
       const picture = new Image();
       picture.src = source;

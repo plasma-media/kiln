@@ -1,0 +1,13 @@
+{
+  "sourceRoot": "src",
+  "routeRoot": "src/routes",
+  "tsconfig": "tsconfig.json",
+  "translations": {
+    "root": "locale",
+    "locales": [
+      "ru",
+      "en"
+    ]
+  },
+  "contractsPackage": "kiln.generated.granularity.contracts"
+}

@@ -1,5 +1,6 @@
 // Chromium reference of the conditional CSS cases: `node variants.mjs` writes it, `--check` compares.
 // Every case runs in an iframe, whose width `@media` sees and which may be fractional.
+import { capture } from "./screenshot.mjs";
 import { readFile, writeFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { cases } from "./variants.cases.mjs";
@@ -62,7 +63,7 @@ function document_(testCase, width) {
 
 /** Colours of pixels, and which of `inks` occur inside each rectangle. */
 async function readScreen(page, frame, points, regions) {
-  const screenshot = (await page.locator("iframe").screenshot({ animations: "allow" })).toString("base64");
+  const screenshot = (await capture(page.locator("iframe"), { animations: "allow" })).toString("base64");
   return frame.evaluate(async ({ screenshot, points, regions, scale }) => {
     const image = new Image();
     image.src = `data:image/png;base64,${screenshot}`;

@@ -1,6 +1,7 @@
 // KILN-80: single-value positions (pixels) and `transform-origin` / `scale(0)` (bounds) in Chromium.
 // `node position-scale.mjs` writes `position-scale.golden.json`, `--check` compares.
 // CompiledPositionScaleTest holds Android to the same file.
+import { capture } from "./screenshot.mjs";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -58,7 +59,7 @@ try {
   // 1. Positions: sample pixels every 4 px inside each 80x80 box.
   const posPage = await openPage({ width: 960, height: 540 }, "Positions");
   await posPage.waitForTimeout(100);
-  const posImage = "data:image/png;base64," + (await posPage.screenshot()).toString("base64");
+  const posImage = "data:image/png;base64," + (await capture(posPage)).toString("base64");
   const positions = await posPage.evaluate(async source => {
     const picture = new Image();
     picture.src = source;
