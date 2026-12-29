@@ -1,3 +1,5 @@
+import { capture } from "./screenshot.mjs";
+
 // Translate fixture values into browser declarations. Compose maps the same inputs to typed styles.
 export function paint(element, fixture) {
   const { color, radius, border, opacity, transform, origin, filter, polygon, shadow, gradient } = fixture;
@@ -30,7 +32,7 @@ export function paint(element, fixture) {
 }
 
 export async function readPixels(page, points) {
-  const screenshot = await page.screenshot();
+  const screenshot = await capture(page);
   return page.evaluate(async ({ screenshot, points }) => {
     const image = new Image();
     image.src = `data:image/png;base64,${screenshot}`;

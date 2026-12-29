@@ -217,7 +217,21 @@ class CompiledKiln34Test {
         assertTrue("flexBar after (80% of flex:1 240dp): expected ${seams.getDouble(6)}, got $flexAfter", abs(flexAfter - seams.getDouble(6).toFloat()) <= 2f)
     }
 
+    /** An answer of a query comes from another thread, in real time: a screen which differs is read again for 10 s. */
     private fun compare(name: String, expected: JSONArray, failures: MutableList<String>) {
+        val end = System.nanoTime() + 10_000_000_000
+        while (true) {
+            val found = differences(name, expected)
+            if (found.isEmpty() || System.nanoTime() > end) {
+                failures += found
+                return
+            }
+            Thread.sleep(20)
+            settle()
+        }
+    }
+
+    private fun differences(name: String, expected: JSONArray): List<String> = buildList {
             val shown = texts()
             for (index in 0 until expected.length()) {
                 val item = expected.getJSONArray(index)
@@ -226,8 +240,8 @@ class CompiledKiln34Test {
                 val y = item.getDouble(2).toFloat()
                 // A dialog is a window of its own on Android: its texts have coordinates of that window.
                 val found = shown.any { it.text == text && (it.dialog || abs(it.x - x) <= TOLERANCE && abs(it.y - y) <= TOLERANCE) }
-                if (!found) failures += "$name: \"$text\" at ($x, $y), Android has " +
-                    shown.filter { it.text == text }.map { "(${it.x}, ${it.y})" }
+                if (!found) add("$name: \"$text\" at ($x, $y), Android has " +
+                    shown.filter { it.text == text }.map { "(${it.x}, ${it.y})" })
             }
     }
 

@@ -1,0 +1,106 @@
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+import { chromium } from "playwright";
+
+const cases = JSON.parse(readFileSync(new URL("granularity.json", import.meta.url), "utf8"));
+const app = new URL("../fixtures/web-app/", import.meta.url);
+const require = createRequire(new URL("package.json", app));
+const load = name => import(require.resolve(name));
+const { createServer, searchForWorkspaceRoot } = await load("vite");
+const { kiln } = await load("@plasma-media/kiln-vite-plugin");
+const { default: solid } = await load("@solidjs/vite-plugin");
+const project = fileURLToPath(new URL("kiln85-project/", import.meta.url));
+const build = fileURLToPath(new URL("build/", app));
+mkdirSync(build, { recursive: true });
+const root = mkdtempSync(join(build, "granularity-"));
+writeFileSync(join(root, "index.html"), `<!doctype html><meta charset="utf-8">
+<style>body { margin: 0 }</style><div id="app"></div><script type="module" src="/main.tsx"></script>`);
+writeFileSync(join(root, "main.tsx"), `
+import { render } from "@solidjs/web";
+import { screens, setLocale, createRouter, RouteOutlet } from "virtual:kiln/screens";
+import { events, setRootMode } from "./kiln-web/dom/ui/state/audit85.ts";
+const [name, root, routed] = location.hash.slice(1).split("/");
+const Screen = Object.entries(screens).find(([key]) => key.endsWith("#" + name))![1] as any;
+setRootMode(root === "root");
+Object.assign(window, { events, setLocale });
+render(() => routed ? <RouteOutlet router={createRouter()} /> : <Screen />, document.getElementById("app")!);
+`);
+
+const vite = await createServer({
+  root, configFile: false, logLevel: "error", cacheDir: join(root, ".vite"),
+  plugins: [kiln({ config: join(project, "kiln.config.json"), out: "kiln-web", platform: "web" }), solid()],
+  server: { host: "127.0.0.1", port: 0, fs: { allow: [searchForWorkspaceRoot(root), project] } },
+});
+let browser;
+try {
+  await vite.listen();
+  browser = await chromium.launch();
+  const page = await browser.newPage();
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  const base = `http://127.0.0.1:${vite.httpServer.address().port}/`;
+  const settle = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const take = () => page.evaluate(() => window.events.splice(0));
+  const click = id => page.locator("#" + id).evaluate(element => element.click());
+  const found = {};
+  for (const [name, test] of Object.entries(cases)) {
+    await page.setViewportSize({ width: 960, height: 540 });
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto(base + (test.routed ? "?from=a" : "") + "#" + test.screen + "/" +
+      (test.root ? "root" : "inner") + (test.routed ? "/routed" : ""), { timeout: 120_000 });
+    // Changing only a hash does not mount the project a second time.
+    await page.reload({ timeout: 120_000 });
+    await page.locator("#" + test.ready).waitFor({ state: "attached" }).catch(error => {
+      throw new Error(name + ": " + errors.join(", "), { cause: error });
+    });
+    await settle();
+    if (test.action !== "mount") await take();
+    const counts = {};
+    const count = (events, prefix = "") => {
+      for (const event of events) counts[prefix + event] = (counts[prefix + event] ?? 0) + 1;
+    };
+    switch (test.action) {
+      case "mount": break;
+      case "language": await page.evaluate(() => window.setLocale("en")); break;
+      case "width": await page.setViewportSize({ width: 540, height: 540 }); break;
+      case "reduced": await page.emulateMedia({ reducedMotion: "reduce" }); break;
+      case "scroll":
+        await page.locator("#scroll").evaluate(element => { element.scrollTop = 32; });
+        break;
+      case "frames":
+        await click("motion");
+        await page.evaluate(() => document.getAnimations().forEach(animation => animation.pause()));
+        await settle();
+        count(await take());
+        for (let frame = 1; frame <= 6; frame++) {
+          await page.evaluate(frame => document.getAnimations().forEach(animation => { animation.currentTime = frame * 16; }), frame);
+          await settle();
+          count(await take(), `frame.${frame}.`);
+        }
+        assert.equal(await page.locator("#moving-width").evaluate(element => Math.round(element.getBoundingClientRect().width)), 84, name);
+        break;
+      default: await click(test.action);
+    }
+    await settle();
+    count(await take());
+    if (test.text !== undefined) assert.equal(await page.locator("#" + test.ready).textContent(), test.text, name);
+    if (test.action === "scroll") assert.equal(await page.locator("#scroll").evaluate(element => element.scrollTop), 32);
+    if (test.action === "language") assert.equal(await page.locator("#language").textContent(), "Row 1");
+    if (test.action === "width") assert.equal(await page.locator("#window-class").textContent(), "compact");
+    if (test.action === "theme") {
+      assert.equal(await page.locator("[data-theme]").evaluate(element =>
+        getComputedStyle(element).getPropertyValue("--t-audit-fill").trim()), "#ffeecc");
+    }
+    found[name] = counts;
+    console.log("KILN-85 web", name, JSON.stringify(counts));
+  }
+  assert.deepEqual(errors, [], "browser errors");
+  assert.deepEqual(found, Object.fromEntries(Object.entries(cases).map(([name, test]) => [name, test.now.web])));
+} finally {
+  await browser?.close();
+  await vite.close();
+  rmSync(root, { recursive: true, force: true });
+}

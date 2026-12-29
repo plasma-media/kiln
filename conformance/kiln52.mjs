@@ -1,6 +1,7 @@
 // KILN-52: `.a:state .b` in Chromium through Vite. `node kiln52.mjs` writes, after every step of
 // kiln52.cases.json, the rectangles of the elements and the colour of the screen every ten pixels;
 // `--check` compares. CompiledKiln52Test holds Android to the same file.
+import { capture } from "./screenshot.mjs";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -60,7 +61,7 @@ try {
       if (!rect || !rect.width) return [];
       return [[id, [rect.left, rect.top, rect.width, rect.height].map(Math.round)]];
     })), ids);
-      const image = "data:image/png;base64," + (await page.screenshot()).toString("base64");
+      const image = "data:image/png;base64," + (await capture(page)).toString("base64");
       // One line of text for one line of the grid: a letter for a colour.
       const grid = await page.evaluate(async source => {
         const picture = new Image();

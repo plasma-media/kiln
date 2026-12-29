@@ -68,6 +68,7 @@ tasks.withType<Test>().configureEach {
     inputs.files(fixtureDir.file("kiln48.cases.json"), fixtureDir.file("kiln48.golden.json"))
     inputs.files(fixtureDir.file("kiln52.cases.json"), fixtureDir.file("kiln52.golden.json"))
     inputs.file(fixtureDir.file("platform.cases.json"))
+    inputs.file(fixtureDir.file("granularity.json"))
     providers.systemProperty("kiln.variants.case").orNull?.let { systemProperty("kiln.variants.case", it) }
     inputs.dir(layout.projectDirectory.dir("../../../../docs/evidence/kiln-08b"))
     systemProperty("kiln.layout.fixtures", fixtureDir.asFile.absolutePath)
@@ -151,6 +152,16 @@ val generateSearchTestSources = tasks.register<GenerateContracts>("generateSearc
     destination.set(searchOutput)
     commandLine("node", contractCompiler.file("bin/kiln.mjs").asFile, "build",
         "--config", searchFixture.file("kiln.config.json").asFile, "--target", "compose", "--out", searchOutput.get().asFile)
+}
+
+val granularityFixture = layout.projectDirectory.dir("../../../../conformance/kiln85-project")
+val granularityOutput = layout.buildDirectory.dir("generated/granularity-tests")
+val generateGranularityTestSources = tasks.register<GenerateContracts>("generateGranularityTestSources") {
+    inputs.dir(granularityFixture)
+    inputs.files(compilerSources)
+    destination.set(granularityOutput)
+    commandLine("node", contractCompiler.file("bin/kiln.mjs").asFile, "build",
+        "--config", granularityFixture.file("kiln.config.json").asFile, "--target", "compose", "--out", granularityOutput.get().asFile)
 }
 
 // KILN-79: a button with a name of its own is one node for accessibility.
@@ -529,6 +540,7 @@ androidComponents.onVariants { variant ->
         kt.addGeneratedSourceDirectory(generateKiln88TestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateHooksTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateSearchTestSources, GenerateContracts::destination)
+        kt.addGeneratedSourceDirectory(generateGranularityTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateCompiledParityTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateHomeTestSources, GenerateContracts::destination)
         kt.addGeneratedSourceDirectory(generateKiln79TestSources, GenerateContracts::destination)

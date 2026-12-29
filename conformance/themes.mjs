@@ -1,5 +1,6 @@
 // KILN-40: `fixtures/kiln34/src/Themes.tsx` in Chromium. `node themes.mjs` writes the colours of every
 // element with an id, computed and painted, in each state; `--check` compares. CompiledThemesTest reads it.
+import { capture } from "./screenshot.mjs";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -56,7 +57,7 @@ try {
 
   /** Every element with an id: its box, the computed colours and the painted pixels at fixed places. */
   async function read() {
-    const shot = (await page.screenshot({ caret: "hide" })).toString("base64");
+    const shot = (await capture(page, { caret: "hide" })).toString("base64");
     return page.evaluate(async data => {
       const image = new Image();
       image.src = `data:image/png;base64,${data}`;
