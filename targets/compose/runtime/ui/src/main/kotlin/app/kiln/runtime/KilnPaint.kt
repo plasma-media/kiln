@@ -92,7 +92,8 @@ fun Modifier.kilnThemedBorder(
 
 /**
  * `Modifier.border` of one colour which a state changes: the drawing of the `border` of Compose 1.12 for a
- * rectangle and a rounded rectangle, with [color] asked for where it is drawn.
+ * rectangle and a rounded rectangle, with [color] asked for where it is drawn. Follows `Border.kt` of
+ * AndroidX Compose Foundation, Copyright 2019 The Android Open Source Project, Apache License 2.0.
  */
 fun Modifier.kilnLateStockBorder(width: Dp, shape: Shape, color: () -> Color): Modifier = drawWithCache {
     val stroke = min(if (width == Dp.Hairline) 1f else ceil(width.toPx()), ceil(size.minDimension / 2))
