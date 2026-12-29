@@ -76,6 +76,16 @@ export function SizeSidesAudit() {
   </div>;
 }
 
+export function SizeFocusAudit() {
+  return <div class={s.screen}>
+    <button class={s.card} id="motion">
+      <div id="moving-width" class={s.face}>
+        <span>{mark("size.focus-text") + String("w")}</span>
+      </div>
+    </button>
+  </div>;
+}
+
 export function SizeFramesAudit() {
   const [active, setActive] = createSignal(false);
   return <div class={s.screen}>

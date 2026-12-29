@@ -62,6 +62,7 @@ import kiln.generated.m_screens.m_ReadAudit_2e_tsx.Screen_MotionAudit
 import kiln.generated.m_screens.m_ReadAudit_2e_tsx.Screen_ReadAudit
 import kiln.generated.m_screens.m_ReadAudit_2e_tsx.Ui_EnvironmentAudit
 import kiln.generated.m_screens.m_SizeAudit_2e_tsx.Screen_SizeChildAudit
+import kiln.generated.m_screens.m_SizeAudit_2e_tsx.Screen_SizeFocusAudit
 import kiln.generated.m_screens.m_SizeAudit_2e_tsx.Screen_SizeInkAudit
 import kiln.generated.m_screens.m_SizeAudit_2e_tsx.Screen_SizeListAudit
 import kiln.generated.m_screens.m_SizeAudit_2e_tsx.Screen_SizeParentAudit
@@ -119,6 +120,7 @@ class CompiledGranularityTest {
             "SizeSidesAudit" -> { { Screen_SizeSidesAudit() } }
             "SizeListAudit" -> { { Screen_SizeListAudit() } }
             "SizeInkAudit" -> { { Screen_SizeInkAudit() } }
+            "SizeFocusAudit" -> { { Screen_SizeFocusAudit() } }
             "ListAudit" -> { { Screen_ListAudit() } }
             "ShelfAudit" -> { { Screen_ShelfAudit() } }
             "ScrollAudit" -> { { Screen_ScrollAudit() } }
@@ -238,7 +240,8 @@ class CompiledGranularityTest {
                     "frames" -> {
                         compose.mainClock.autoAdvance = false
                         try {
-                            click("motion")
+                            if (test.optBoolean("focus")) node("motion").performSemanticsAction(SemanticsActions.RequestFocus)
+                            else click("motion")
                             compose.mainClock.advanceTimeByFrame()
                             compose.waitForIdle()
                             collect()

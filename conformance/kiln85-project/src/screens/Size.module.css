@@ -21,4 +21,7 @@
 .share { width: 50%; height: 8px; background-color: #ffffff; }
 .base { display: flex; flex-direction: row; align-items: baseline; }
 .born { width: 60px; height: 10px; background-color: #555599; transition: width 160ms linear; }
+.card { display: flex; width: 120px; height: 24px; padding: 0; border: 0; }
+.face { width: 60px; height: 20px; background-color: #224488; transition: width 160ms linear; }
+.card:focus-visible .face { width: 100px; }
 @starting-style { .born { width: 20px; } }

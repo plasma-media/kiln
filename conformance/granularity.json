@@ -959,5 +959,20 @@
       "web": {"size.sides-target": 1},
       "compose": {"frame.1.compose.rememberKilnFloatTransition": 4, "frame.1.size.sides-target": 1}
     }
+  },
+  "size-focus": {
+    "screen": "SizeFocusAudit",
+    "action": "frames",
+    "focus": true,
+    "root": false,
+    "ready": "moving-width",
+    "now": {
+      "web": {},
+      "compose": {}
+    },
+    "target": {
+      "web": {},
+      "compose": {}
+    }
   }
 }

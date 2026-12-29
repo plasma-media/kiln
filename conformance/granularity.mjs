@@ -81,7 +81,7 @@ try {
         await page.locator("#scroll").evaluate(element => { element.scrollTop = 32; });
         break;
       case "frames":
-        await click("motion");
+        await (test.focus ? page.locator("#motion").focus() : click("motion"));
         await page.evaluate(() => document.getAnimations().forEach(animation => animation.pause()));
         await settle();
         count(await take());
