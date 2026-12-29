@@ -9,6 +9,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.flow.drop
@@ -31,9 +32,10 @@ internal fun kilnIsTvDevice(context: Context): Boolean =
 fun kilnUi_useTvMode(): () -> Boolean {
     val context = LocalContext.current
     val detected = remember(context) { kilnIsTvDevice(context) }
-    return remember(detected) {
+    val latestDetected = rememberUpdatedState(detected)
+    return remember {
         {
-            kilnUiTrackDep(tvOverride) { tvOverride.value } ?: detected
+            kilnUiTrackDep(tvOverride) { tvOverride.value } ?: latestDetected.value
         }
     }
 }
@@ -42,9 +44,11 @@ fun kilnUi_useTvMode(): () -> Boolean {
 @Composable
 fun kilnUi_useWindowClass(): () -> String {
     val viewport = rememberKilnViewport()
-    val windowClass = remember(viewport) {
+    val viewportState = remember { mutableStateOf(viewport) }
+    viewportState.value = viewport
+    val windowClass = remember {
         derivedStateOf {
-            val width = viewport.width
+            val width = viewportState.value.width
             if (width >= 840) "expanded" else if (width >= 600) "medium" else "compact"
         }
     }
@@ -52,7 +56,7 @@ fun kilnUi_useWindowClass(): () -> String {
     LaunchedEffect(windowClass) {
         snapshotFlow { windowClass.value }.drop(1).collect { kilnUiNotifyDep(windowClass) }
     }
-    return remember(windowClass) {
+    return remember {
         {
             kilnUiTrackDep(windowClass) { windowClass.value }
         }

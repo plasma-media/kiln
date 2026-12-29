@@ -236,7 +236,9 @@ try {
   await home();
   await walk(2);
   await focus("r1i0");
-  await page.waitForTimeout(700);
+  // Until the old card has collapsed: on a busy machine its transition ends later.
+  await page.waitForFunction(() => (document.getElementById("r0i2")?.getBoundingClientRect().width ?? 122) === 122, null, { timeout: 10_000 })
+    .catch(() => {});
   expect(await focusedId() === "r1i0", `down: focus is on ${await focusedId()}`);
   expect((await width("r0i2") ?? 122) === 122, `down: the row above keeps ${await width("r0i2")}`);
 

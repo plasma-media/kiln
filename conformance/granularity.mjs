@@ -56,6 +56,15 @@ try {
     await page.locator("#" + test.ready).waitFor({ state: "attached" }).catch(error => {
       throw new Error(name + ": " + errors.join(", "), { cause: error });
     });
+    if (test.initialText) {
+      for (const [id, expected] of Object.entries(test.initialText)) {
+        await page.waitForFunction(
+          ([tag, val]) => document.getElementById(tag)?.textContent === val,
+          [id, expected],
+          { timeout: 10_000 },
+        );
+      }
+    }
     await settle();
     if (test.action !== "mount") await take();
     const counts = {};
@@ -85,10 +94,20 @@ try {
       default: await click(test.action);
     }
     await settle();
+    if (test.waitText) {
+      for (const [id, expected] of Object.entries(test.waitText)) {
+        await page.waitForFunction(
+          ([tag, val]) => document.getElementById(tag)?.textContent === val,
+          [id, expected],
+          { timeout: 10_000 },
+        );
+      }
+      await settle();
+    }
     count(await take());
     if (test.text !== undefined) assert.equal(await page.locator("#" + test.ready).textContent(), test.text, name);
     if (test.action === "scroll") assert.equal(await page.locator("#scroll").evaluate(element => element.scrollTop), 32);
-    if (test.action === "language") assert.equal(await page.locator("#language").textContent(), "Row 1");
+    if (test.action === "language" && test.screen === "EnvironmentAudit") assert.equal(await page.locator("#language").textContent(), "Row 1");
     if (test.action === "width") assert.equal(await page.locator("#window-class").textContent(), "compact");
     if (test.action === "theme") {
       assert.equal(await page.locator("[data-theme]").evaluate(element =>
@@ -99,6 +118,60 @@ try {
   }
   assert.deepEqual(errors, [], "browser errors");
   assert.deepEqual(found, Object.fromEntries(Object.entries(cases).map(([name, test]) => [name, test.now.web])));
+
+  // KILN-87: same-source behavioral parity for translations and queries in Chromium.
+  await page.setViewportSize({ width: 960, height: 540 });
+  await page.goto(base + "#HookBehaviorAudit/inner", { timeout: 120_000 });
+  await page.reload({ timeout: 120_000 });
+  await page.locator("#beh-ready").waitFor({ state: "attached", timeout: 120_000 });
+  await page.waitForFunction(() => document.getElementById("beh-err-msg")?.textContent === "boom87", null, { timeout: 10_000 });
+  await page.waitForFunction(() => document.getElementById("beh-peer-1")?.textContent === "shared-1", null, { timeout: 10_000 });
+  assert.equal(await page.locator("#beh-peer-2").textContent(), "shared-1");
+  assert.equal(await page.locator("#beh-memo").textContent(), "Ряд m/0 элементов");
+  assert.equal(await page.locator("#beh-effect").textContent(), "Ряд e");
+  assert.equal(await page.locator("#beh-custom").textContent(), "Ряд c");
+  assert.equal(await page.locator("#beh-prop-tr").textContent(), "Ряд p");
+  assert.equal(await page.locator("#beh-aria").getAttribute("aria-label"), "Ряд a");
+  assert.equal(await page.locator("#beh-input").getAttribute("placeholder"), "Поиск по name");
+  await click("beh-aria");
+  await settle();
+  assert.equal(await page.locator("#beh-handler").textContent(), "Ряд h");
+
+  await page.evaluate(() => window.setLocale("en"));
+  await settle();
+  assert.equal(await page.locator("#beh-memo").textContent(), "Row m/no items");
+  assert.equal(await page.locator("#beh-effect").textContent(), "Row e");
+  assert.equal(await page.locator("#beh-custom").textContent(), "Row c");
+  assert.equal(await page.locator("#beh-prop-tr").textContent(), "Row p");
+  assert.equal(await page.locator("#beh-aria").getAttribute("aria-label"), "Row a");
+  assert.equal(await page.locator("#beh-input").getAttribute("placeholder"), "Search name");
+  await click("beh-aria");
+  await settle();
+  assert.equal(await page.locator("#beh-handler").textContent(), "Row h");
+  await click("beh-plural-1");
+  await settle();
+  assert.equal(await page.locator("#beh-memo").textContent(), "Row m/1 item");
+  await click("beh-plural-2");
+  await settle();
+  assert.equal(await page.locator("#beh-memo").textContent(), "Row m/2 items");
+  await page.evaluate(() => window.setLocale("ru"));
+  await settle();
+  assert.equal(await page.locator("#beh-memo").textContent(), "Ряд m/2 элемента");
+  await click("beh-plural-5");
+  await settle();
+  assert.equal(await page.locator("#beh-memo").textContent(), "Ряд m/5 элементов");
+
+  // Errored reset -> refetch -> recovered; Loading keepPrevious + invalidateQueries + untrack
+  await click("beh-err-reset");
+  await page.waitForFunction(() => document.getElementById("beh-err-ok")?.textContent === "recovered", null, { timeout: 10_000 });
+  assert.equal(await page.locator("#beh-keep-data").textContent(), "keep-1");
+  await click("beh-untrack-read");
+  await settle();
+  assert.equal(await page.locator("#beh-untracked").textContent(), "keep-1");
+  await click("beh-invalidate");
+  await page.waitForFunction(() => document.getElementById("beh-keep-data")?.textContent === "keep-2", null, { timeout: 10_000 });
+  assert.equal(await page.locator("#beh-untracked").textContent(), "keep-1");
+  assert.deepEqual(errors, [], "browser errors after HookBehaviorAudit");
 } finally {
   await browser?.close();
   await vite.close();

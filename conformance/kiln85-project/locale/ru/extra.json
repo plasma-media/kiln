@@ -1,0 +1,7 @@
+{
+  "hint": "Поиск по {{kind}}",
+  "items_one": "{{count}} элемент",
+  "items_few": "{{count}} элемента",
+  "items_many": "{{count}} элементов",
+  "items_other": "{{count}} элемента"
+}
