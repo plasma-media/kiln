@@ -20,7 +20,7 @@ export interface Scope {
 const locals = new Map<UiComponent, Map<number, LogicExpr>>();
 
 /** `const f = () => e` and `const m = createMemo(() => e)` of the setup, by symbol. */
-function accessors(component: UiComponent): Map<number, LogicExpr> {
+export function accessors(component: UiComponent): Map<number, LogicExpr> {
   let found = locals.get(component);
   if (found) return found;
   locals.set(component, found = new Map());

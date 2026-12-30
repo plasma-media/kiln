@@ -49,10 +49,8 @@ fun Screen_Trace(label: String? = null, record: (String, Double) -> Unit) {
 }
 @Composable
 internal fun Ui_Trace(u_label: () -> String? = { null }, u_record: (String, Double) -> Unit, modifier: Modifier = Modifier) {
-    val __kiln_state_label = rememberUpdatedState(u_label)
-    val __kiln_prop_label = remember(__kiln_state_label) { { __kiln_state_label.value() } }
-    val __kiln_state_record = rememberUpdatedState(u_record)
-    val __kiln_prop_record = remember(__kiln_state_record) { { __kiln_state_record.value } }
+    val __kiln_prop_label = kilnProp(u_label)
+    val __kiln_prop_record = kilnHandlerProp(u_record)
     val __kiln_owner_1 = kilnUiOwner()
     val __kiln_prev_2 = __kiln_owner_1.enter()
     val u_log: (String, Double) -> Unit = remember { kilnUi_untrack { kilnUi_untrack({  __kiln_prop_record() }) } }
@@ -187,10 +185,8 @@ fun Screen_TraceBranch(record: (String, Double) -> Unit, value: Double) {
 }
 @Composable
 internal fun Ui_TraceBranch(u_record: (String, Double) -> Unit, u_value: () -> Double, modifier: Modifier = Modifier) {
-    val __kiln_state_record = rememberUpdatedState(u_record)
-    val __kiln_prop_record = remember(__kiln_state_record) { { __kiln_state_record.value } }
-    val __kiln_state_value = rememberUpdatedState(u_value)
-    val __kiln_prop_value = remember(__kiln_state_value) { { __kiln_state_value.value() } }
+    val __kiln_prop_record = kilnHandlerProp(u_record)
+    val __kiln_prop_value = kilnProp(u_value)
     val __kiln_owner_18 = kilnUiOwner()
     val __kiln_prev_19 = __kiln_owner_18.enter()
     val u_log: (String, Double) -> Unit = remember { kilnUi_untrack { kilnUi_untrack({  __kiln_prop_record() }) } }
@@ -201,10 +197,8 @@ internal fun Ui_TraceBranch(u_record: (String, Double) -> Unit, u_value: () -> D
 }
 @Composable
 internal fun Ui_TraceRow(u_keyValue: () -> Double, u_record: (String, Double) -> Unit, modifier: Modifier = Modifier) {
-    val __kiln_state_keyValue = rememberUpdatedState(u_keyValue)
-    val __kiln_prop_keyValue = remember(__kiln_state_keyValue) { { __kiln_state_keyValue.value() } }
-    val __kiln_state_record = rememberUpdatedState(u_record)
-    val __kiln_prop_record = remember(__kiln_state_record) { { __kiln_state_record.value } }
+    val __kiln_prop_keyValue = kilnProp(u_keyValue)
+    val __kiln_prop_record = kilnHandlerProp(u_record)
     val u_log: (String, Double) -> Unit = remember { kilnUi_untrack { kilnUi_untrack({  __kiln_prop_record() }) } }
     val __kiln_destr_5: Pair<() -> Double, (Any?) -> Unit> = kilnUi_createSignal(0.0)
     val u_clicks: () -> Double = __kiln_destr_5.first

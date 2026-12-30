@@ -969,6 +969,132 @@
       "compose": {"compose.rememberKilnFloatTransition": 1, "size.focus-text": 1}
     }
   },
+  "condition-live": {
+    "screen": "ConditionAudit",
+    "action": "set-shown",
+    "root": false,
+    "ready": "boundary-ready",
+    "now": {
+      "web": {"condition.live": 1},
+      "compose": {"condition.live": 1}
+    },
+    "target": {
+      "web": {"condition.live": 1},
+      "compose": {"condition.live": 1}
+    }
+  },
+  "steady-show": {
+    "screen": "SteadyAudit",
+    "action": "set-show",
+    "root": false,
+    "ready": "boundary-ready",
+    "now": {
+      "web": {"steady.show": 1},
+      "compose": {"steady.show": 1}
+    },
+    "target": {
+      "web": {"steady.show": 1},
+      "compose": {"steady.show": 1}
+    }
+  },
+  "steady-match": {
+    "screen": "SteadyAudit",
+    "action": "set-match",
+    "root": false,
+    "ready": "boundary-ready",
+    "now": {
+      "web": {"steady.match": 1},
+      "compose": {"steady.match": 1}
+    },
+    "target": {
+      "web": {"steady.match": 1},
+      "compose": {"steady.match": 1}
+    }
+  },
+  "steady-choice": {
+    "screen": "SteadyAudit",
+    "action": "set-choice",
+    "root": false,
+    "ready": "boundary-ready",
+    "now": {
+      "web": {"steady.choice": 1},
+      "compose": {"steady.choice": 1}
+    },
+    "target": {
+      "web": {"steady.choice": 1},
+      "compose": {"steady.choice": 1}
+    }
+  },
+  "steady-nested": {
+    "screen": "SteadyAudit",
+    "action": "set-nested",
+    "root": false,
+    "ready": "boundary-ready",
+    "now": {
+      "web": {"steady.nested": 1},
+      "compose": {"steady.nested": 1}
+    },
+    "target": {
+      "web": {"steady.nested": 1},
+      "compose": {"steady.nested": 1}
+    }
+  },
+  "steady-item-show": {
+    "screen": "SteadyRows",
+    "action": "set-show",
+    "root": false,
+    "ready": "boundary-ready",
+    "now": {
+      "web": {"listed.show": 1},
+      "compose": {"listed.show": 1}
+    },
+    "target": {
+      "web": {"listed.show": 1},
+      "compose": {"listed.show": 1}
+    }
+  },
+  "steady-item-match": {
+    "screen": "SteadyRows",
+    "action": "set-match",
+    "root": false,
+    "ready": "boundary-ready",
+    "now": {
+      "web": {"listed.match": 1},
+      "compose": {"listed.match": 1}
+    },
+    "target": {
+      "web": {"listed.match": 1},
+      "compose": {"listed.match": 1}
+    }
+  },
+  "steady-item-choice": {
+    "screen": "SteadyRows",
+    "action": "set-choice",
+    "root": false,
+    "ready": "boundary-ready",
+    "now": {
+      "web": {"listed.choice": 1},
+      "compose": {"listed.choice": 1}
+    },
+    "target": {
+      "web": {"listed.choice": 1},
+      "compose": {"listed.choice": 1}
+    }
+  },
+  "steady-item-nested": {
+    "screen": "SteadyRows",
+    "action": "set-nested",
+    "root": false,
+    "ready": "boundary-ready",
+    "now": {
+      "web": {"listed.nested": 1},
+      "compose": {"listed.nested": 1}
+    },
+    "target": {
+      "web": {"listed.nested": 1},
+      "compose": {"listed.nested": 1}
+    }
+  },
   "boundary-root": {
     "screen": "BoundaryAudit",
     "action": "set-root",

@@ -13,6 +13,7 @@ import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.rememberUpdatedState
@@ -191,21 +192,48 @@ class KilnReversingTrack<T, V : AnimationVector>(
 }
 
 /**
- * Composable helper backed by stock Compose [Animatable] with CSS reversing shortening
- * and negative delay support. Callers read `state.value` inside `graphicsLayer {}` / `drawBehind {}`
- * for zero recompositions per animation frame.
+ * The value of one transition. Until its target first changes the value is a constant and there is no
+ * animation behind it (KILN-99). [running] is state, so that whoever read the constant in layout or in
+ * drawing hears that an animation appeared.
  */
+private class KilnTransitionState<T>(val initial: T) : State<T> {
+    var running by mutableStateOf<State<T>?>(null)
+
+    /** Not state: the composition which decides this is the one which acts on it. */
+    var moves = false
+
+    override val value: T get() = running?.value ?: initial
+}
+
 @Composable
-fun rememberKilnFloatTransition(
-    targetValue: Float,
+private fun <T, V : AnimationVector> rememberKilnTransition(
+    targetValue: T,
+    converter: TwoWayConverter<T, V>,
     durationMs: Int,
-    delayMs: Int = 0,
-    easing: Easing = KilnEase,
-    startingValue: Float? = null,
-): State<Float> {
-    val initial = startingValue ?: targetValue
-    val animatable = remember { Animatable(initial) }
-    val track = remember { KilnReversingTrack(initial, Float.VectorConverter) }
+    delayMs: Int,
+    easing: Easing,
+    startingValue: T?,
+): State<T> {
+    val state = remember { KilnTransitionState(startingValue ?: targetValue) }
+    // A `@starting-style` which differs from the target is a change at once.
+    if (!state.moves && targetValue != state.initial) state.moves = true
+    if (state.moves) KilnRunTransition(state, targetValue, converter, durationMs, delayMs, easing)
+    return state
+}
+
+/** The animation of a transition which has had a change of its target. */
+@Composable
+@NonRestartableComposable
+private fun <T, V : AnimationVector> KilnRunTransition(
+    state: KilnTransitionState<T>,
+    targetValue: T,
+    converter: TwoWayConverter<T, V>,
+    durationMs: Int,
+    delayMs: Int,
+    easing: Easing,
+) {
+    val animatable = remember { Animatable(state.initial, converter).also { state.running = it.asState() } }
+    val track = remember { KilnReversingTrack(state.initial, converter) }
 
     // As in CSS, a change of timing alone does not restart a running transition.
     val duration by rememberUpdatedState(durationMs)
@@ -248,8 +276,21 @@ fun rememberKilnFloatTransition(
             }
         }
     }
-    return animatable.asState()
 }
+
+/**
+ * Composable helper backed by stock Compose [Animatable] with CSS reversing shortening
+ * and negative delay support. Callers read `state.value` inside `graphicsLayer {}` / `drawBehind {}`
+ * for zero recompositions per animation frame.
+ */
+@Composable
+fun rememberKilnFloatTransition(
+    targetValue: Float,
+    durationMs: Int,
+    delayMs: Int = 0,
+    easing: Easing = KilnEase,
+    startingValue: Float? = null,
+): State<Float> = rememberKilnTransition(targetValue, Float.VectorConverter, durationMs, delayMs, easing, startingValue)
 
 /**
  * A length in motion between lengths and percentages: `calc(x dp + y * 100%)`. One property in CSS, so a
@@ -262,54 +303,7 @@ fun rememberKilnCalcTransition(
     delayMs: Int = 0,
     easing: Easing = KilnEase,
     startingValue: Offset? = null,
-): State<Offset> {
-    val initial = startingValue ?: targetValue
-    val animatable = remember { Animatable(initial, Offset.VectorConverter) }
-    val track = remember { KilnReversingTrack(initial, Offset.VectorConverter) }
-
-    // As in CSS, a change of timing alone does not restart a running transition.
-    val duration by rememberUpdatedState(durationMs)
-    val delayed by rememberUpdatedState(delayMs)
-    val curve by rememberUpdatedState(easing)
-    LaunchedEffect(targetValue) {
-        val durationMs = duration
-        val delayMs = delayed
-        val easing = curve
-        val nowMs = withFrameNanos { it / 1_000_000.0 }
-        val timing = track.update(
-            nextTarget = targetValue,
-            durationMs = if (durationMs > 0) durationMs.toDouble() else null,
-            delayMs = delayMs.toDouble(),
-            easing = easing,
-            nowMs = nowMs,
-        )
-        if (timing == null) {
-            animatable.snapTo(targetValue)
-        } else {
-            val (adjDur, adjDelay) = timing
-            if (adjDelay >= 0.0) {
-                kilnAtFullMotion {
-                    animatable.animateTo(
-                        targetValue = targetValue,
-                        animationSpec = tween(
-                            durationMillis = adjDur.roundToInt().coerceAtLeast(1),
-                            delayMillis = adjDelay.roundToInt(),
-                            easing = easing,
-                        ),
-                    )
-                }
-            } else {
-                // Negative CSS delay: start mid-curve at -adjDelay using Compose TargetBasedAnimation
-                while (true) {
-                    val t = withFrameNanos { it / 1_000_000.0 }
-                    animatable.snapTo(track.sample(t))
-                    if (!track.isRunning(t)) break
-                }
-            }
-        }
-    }
-    return animatable.asState()
-}
+): State<Offset> = rememberKilnTransition(targetValue, Offset.VectorConverter, durationMs, delayMs, easing, startingValue)
 
 @Composable
 fun rememberKilnDpTransition(
@@ -340,53 +334,7 @@ fun rememberKilnColorTransition(
     delayMs: Int = 0,
     easing: Easing = KilnEase,
     startingValue: Color? = null,
-): State<Color> {
-    val initial = startingValue ?: targetValue
-    val animatable = remember { Animatable(initial, KilnPremultipliedColorConverter) }
-    val track = remember { KilnReversingTrack(initial, KilnPremultipliedColorConverter) }
-
-    // As in CSS, a change of timing alone does not restart a running transition.
-    val duration by rememberUpdatedState(durationMs)
-    val delayed by rememberUpdatedState(delayMs)
-    val curve by rememberUpdatedState(easing)
-    LaunchedEffect(targetValue) {
-        val durationMs = duration
-        val delayMs = delayed
-        val easing = curve
-        val nowMs = withFrameNanos { it / 1_000_000.0 }
-        val timing = track.update(
-            nextTarget = targetValue,
-            durationMs = if (durationMs > 0) durationMs.toDouble() else null,
-            delayMs = delayMs.toDouble(),
-            easing = easing,
-            nowMs = nowMs,
-        )
-        if (timing == null) {
-            animatable.snapTo(targetValue)
-        } else {
-            val (adjDur, adjDelay) = timing
-            if (adjDelay >= 0.0) {
-                kilnAtFullMotion {
-                    animatable.animateTo(
-                        targetValue = targetValue,
-                        animationSpec = tween(
-                            durationMillis = adjDur.roundToInt().coerceAtLeast(1),
-                            delayMillis = adjDelay.roundToInt(),
-                            easing = easing,
-                        ),
-                    )
-                }
-            } else {
-                while (true) {
-                    val t = withFrameNanos { it / 1_000_000.0 }
-                    animatable.snapTo(track.sample(t))
-                    if (!track.isRunning(t)) break
-                }
-            }
-        }
-    }
-    return animatable.asState()
-}
+): State<Color> = rememberKilnTransition(targetValue, KilnPremultipliedColorConverter, durationMs, delayMs, easing, startingValue)
 
 /**
  * CSS `@keyframes` track built on Compose [Easing] and [TwoWayConverter], preserving

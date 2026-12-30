@@ -10,7 +10,7 @@ import type { LogicExpr, LogicModule, LogicStmt, LogicType } from "@plasma-media
 import { safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
 import { findAncestors, forKeyMode, showExitDurationMs, svgPaintRef, type AncestorCondition, type UiComponent, type UiInlineSize, type UiInlineStyle, type UiModule,
   type UiNode, type UiValue,
-  updateBoundaries } from "@plasma-media/kiln-core/parse";
+  updateBoundaries, constantProps, unchanging } from "@plasma-media/kiln-core/parse";
 import {
   analyzeElementStyles,
   isAllZeroEdges,
@@ -1682,6 +1682,8 @@ export function emitComposeUi(
     modules.find(m => m.file === tag.componentFile)?.components.find(c => c.name === tag.name);
   const readProps = alwaysReadProps(componentOf);
   const boundaries = updateBoundaries(modules);
+  /** KILN-99: props no call can change need nothing which follows a change. */
+  const constants = constantProps(modules);
   /** KILN-94: elements of the component being emitted whose frame did not come out: not tried again. */
   let unframed = new Set<Tag>();
   /** KILN-22: covered and baked elements of the component being emitted, and their Kotlin groups. */
@@ -2525,6 +2527,57 @@ export function emitComposeUi(
       line(indent, "}");
     }
 
+    function still(expression: LogicExpr): boolean {
+      return unchanging(expression, emitting, constants.get(emitting) ?? new Set());
+    }
+
+    /**
+     * Whether the code of a branch reads nothing which can change, so that running it with the code around
+     * costs no write anything. The core counts a branch as a region of its own, so without the scope of the
+     * condition a read in it would reach whatever is around. Anything not understood reads.
+     */
+    function inert(node: UiNode): boolean {
+      if (node.provided || checks.parts.has(node) || checks.probes.has(node)) return false;
+      switch (node.kind) {
+        case "value": return still(node.expression);
+        case "conditional": return still(node.test) && inert(node.yes) && inert(node.no);
+        case "fragment": return node.children.every(inert);
+        case "callback": return !node.setup.length && inert(node.body);
+        case "slot": return false;
+      }
+      // These have scopes of their own, or had them left out after this same check.
+      if (node.category === "flow") return node.name === "Show" || node.name === "Switch" || node.name === "For";
+      if (node.category !== "primitive" || node.name !== "Box" && node.name !== "Text") return false;
+      const rules = rulesOf(styles, node);
+      const moves = rules.variants(whereOf(styles, node)).any((_, world) => {
+        const { transitions, animations } = rules.motionAt(world, keyframes);
+        return transitions.length > 0 || animations.length > 0;
+      });
+      return !moves && node.children.every(inert) && Object.entries(node.attributes).every(([name, attribute]) => {
+        switch (attribute.kind) {
+          case "value": return name !== "data-theme" && still(attribute.expression);
+          case "classes": return attribute.entries.every(entry => !entry.test || still(entry.test));
+          case "style": return Object.values(attribute.style).every(size => still(size.expression));
+          default: return false;
+        }
+      });
+    }
+
+    /**
+     * `Show` and `Switch` which need no scope: every condition always gives the same, there is no exit to wait
+     * for, and no branch reads anything which changes.
+     */
+    function stillBranches(node: Extract<UiNode, { kind: "tag" }>, exitDurationMs: number): boolean {
+      const always = (tag: Extract<UiNode, { kind: "tag" }>) => tag.attributes.when?.kind === "value" &&
+        still(tag.attributes.when.expression) && tag.children.every(inert);
+      const fallback = node.attributes.fallback;
+      if (fallback && !(fallback.kind === "node" ? inert(fallback.node)
+        : fallback.kind === "value" && still(fallback.expression))) return false;
+      if (node.name === "Show") return exitDurationMs === 0 && always(node);
+      return node.name === "Switch" && node.children.length > 0 &&
+        node.children.every(child => child.kind === "tag" && child.name === "Match" && always(child));
+    }
+
     function composable(probe: Probe): boolean {
       return "expr" in probe ? needsComposableEvaluation(probe.expr) : needsComposableEvaluation(probe.when) || probe.then.some(composable);
     }
@@ -2592,15 +2645,16 @@ export function emitComposeUi(
         return;
       }
       if (node.kind === "conditional") {
-        line(indent, "KilnScope {", node.span);
-        const pad = indent + "    ";
+        const scoped = !(still(node.test) && inert(node.yes) && inert(node.no));
+        if (scoped) line(indent, "KilnScope {", node.span);
+        const pad = scoped ? indent + "    " : indent;
         const test = evalExpr(node.test, pad);
         line(pad, `if (kilnUiTruthy(${test})) {`);
         emitNode(node.yes, pad + "    ", parentCtx, opts);
         line(pad, "} else {");
         emitNode(node.no, pad + "    ", parentCtx, opts);
         line(pad, "}");
-        line(indent, "}");
+        if (scoped) line(indent, "}");
         return;
       }
 
@@ -3035,8 +3089,10 @@ export function emitComposeUi(
         line(indent, "}");
       }
 
-      line(indent, "KilnScope {", node.span);
-      const pad = indent + "    ";
+      // KILN-99: a condition which cannot change has nothing to hear of, so no scope of its own.
+      const scoped = !stillBranches(node, exitDurationMs);
+      if (scoped) line(indent, "KilnScope {", node.span);
+      const pad = scoped ? indent + "    " : indent;
 
       if (node.name === "Show" || node.name === "Match") {
         const when = readAttr(node, "when", "false", pad);
@@ -3122,7 +3178,7 @@ export function emitComposeUi(
         line(pad, `}, content = ${row})`);
       }
 
-      line(indent, "}");
+      if (scoped) line(indent, "}");
     }
 
     /**
@@ -5295,12 +5351,16 @@ export function emitComposeUi(
       for (const prop of component.props) {
         if (prop.name === "children") continue;
         const pId = uName(prop.name);
-        const stId = `__kiln_state_${safeIdentifier(prop.name)}`;
-        line("    ", `val ${stId} = rememberUpdatedState(${pId})`);
-        // KILN-17: `rememberUpdatedState` keeps the latest read function, so memo and effect
-        // never see a stale one; the getter calls it where the component needs the value.
-        const read = isFunctionProp(prop.type) ? `${stId}.value` : `${stId}.value()`;
-        line("    ", `val ${propGetter(prop.name)} = remember(${stId}) { { ${read} } }`);
+        if (constants.get(component)?.has(prop.name)) {
+          // A handler which no call passes is nothing; a value prop is already its getter.
+          line("    ", isFunctionProp(prop.type)
+            ? `val ${propGetter(prop.name)}: () -> ${ktNullableType(writer.type(prop.type), prop.type)} = { null }`
+            : `val ${propGetter(prop.name)} = ${pId}`);
+          continue;
+        }
+        // KILN-17: the latest read function of the caller is kept, so memo and effect never see a
+        // stale one; the getter calls it where the component needs the value.
+        line("    ", `val ${propGetter(prop.name)} = ${isFunctionProp(prop.type) ? "kilnHandlerProp" : "kilnProp"}(${pId})`);
       }
       if (component.requires) {
         const contexts = component.requires.map(item => {

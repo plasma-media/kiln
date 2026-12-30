@@ -9,7 +9,9 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.SnapshotMutationPolicy
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.key
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -279,6 +281,29 @@ fun <T> kilnUiSource(value: T): () -> T {
     }
     return remember { signalOf(state).first }
 }
+
+/**
+ * KILN-99: a prop of a component as its setup reads it. One slot holds both the latest read function of
+ * the caller, which is state so that whoever read through the old one hears of the new one, and the
+ * getter which memos and effects keep.
+ */
+class KilnProp<T> @PublishedApi internal constructor(read: () -> T) : () -> T {
+    @PublishedApi internal var read: () -> T by mutableStateOf(read)
+    override fun invoke(): T = read()
+}
+
+@Composable
+inline fun <T> kilnProp(noinline read: () -> T): () -> T = remember { KilnProp(read) }.also { it.read = read }
+
+/** A function property: the getter gives the latest handler, it does not call it. */
+class KilnHandlerProp<T> @PublishedApi internal constructor(handler: T) : () -> T {
+    @PublishedApi internal var handler: T by mutableStateOf(handler)
+    override fun invoke(): T = handler
+}
+
+@Composable
+inline fun <T> kilnHandlerProp(handler: T): () -> T =
+    remember { KilnHandlerProp(handler) }.also { it.handler = handler }
 
 /** What a memo gave the last time: a failure is kept like a value until what was read changes. */
 private sealed interface Computed<out T>
