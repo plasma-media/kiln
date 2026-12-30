@@ -152,6 +152,18 @@ try {
   const writes = await page.evaluate(() => window.__writes);
   if (writes.length) failures.push("writes to cards which stayed: " + JSON.stringify(writes));
 
+  // KILN-98: the end is near when the last item in view, not one of `overscan`, is `prefetch` from
+  // the last one. 20 cards of 32 in a box of 96: the 17th comes into view past 416.
+  await open();
+  await click("reach");
+  await take();
+  const ended = async top => {
+    await scroll("ending", top);
+    return (await take()).filter(event => event === "ending.end");
+  };
+  const early = await ended(400), near = await ended(420), again = await ended(440);
+  if (early.length || near.length !== 1 || again.length) failures.push("end: " + JSON.stringify({ early, near, again }));
+
   // 1000 items pass through: what lives in the list is what its window needs.
   await open();
   const alive = () => page.evaluate(() => ({ ...window.__memos }));

@@ -1,4 +1,4 @@
-import { VirtualList, createEffect, createSignal, onCleanup } from "@plasma-media/kiln";
+import { Show, VirtualList, createEffect, createSignal, onCleanup } from "@plasma-media/kiln";
 import { mark } from "../state/log";
 import s from "./Window.module.css";
 
@@ -18,6 +18,7 @@ function Card(props: { list: string; entry: Entry; index: number; tall: boolean 
 export function WindowAudit() {
   const [items, setItems] = createSignal(many);
   const [grown, setGrown] = createSignal("");
+  const [reach, setReach] = createSignal(false);
   const renamed = (id: string) => items().map(item => item.id === id ? { id, title: item.title + "!" } : item);
   return <div class={s.column}>
     <div class={s.bar}>
@@ -27,6 +28,7 @@ export function WindowAudit() {
       <button id="rename" class={s.button} onClick={() => setItems(renamed("n1"))} />
       <button id="same" class={s.button} onClick={() => setItems([...items()])} />
       <button id="grow" class={s.button} onClick={() => setGrown("n0")} />
+      <button id="reach" class={s.button} onClick={() => setReach(true)} />
     </div>
     <VirtualList id="window" class={s.list} items={items()} itemSize={32} overscan={0} keyed={entryKey}
       onVisibleKeys={keys => { mark("visible." + keys.join("-")); }}
@@ -38,5 +40,11 @@ export function WindowAudit() {
       onVisibleKeys={keys => { mark("measured.visible." + keys.join("-")); }}>
       {(item, index) => <Card list="measured" entry={item()} index={index()} tall={grown() === item().id} />}
     </VirtualList>
+    <Show when={reach()}>
+      <VirtualList id="ending" class={s.list} items={many.slice(0, 20)} itemSize={32} overscan={3} prefetch={3} keyed={entryKey}
+        onReachEnd={() => { mark("ending.end"); }}>
+        {(item) => <div class={s.card}>{item().title}</div>}
+      </VirtualList>
+    </Show>
   </div>;
 }

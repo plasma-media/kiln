@@ -27,6 +27,8 @@ export interface VirtualWindowSnapshot<T> {
   readonly duplicateValue?: string;
   readonly startIndex: number;
   readonly endIndex: number;
+  /** The last item in the viewport, without `overscan`; -1 when there is none. */
+  readonly lastVisible: number;
   readonly totalSize: number;
   readonly beforeSpacer: number;
   readonly afterSpacer: number;
@@ -316,6 +318,7 @@ export class VirtualListEngine<T> {
         duplicateValue: this.duplicateValue,
         startIndex: 0,
         endIndex: -1,
+        lastVisible: -1,
         totalSize: 0,
         beforeSpacer: 0,
         afterSpacer: 0,
@@ -332,6 +335,7 @@ export class VirtualListEngine<T> {
         duplicateKey: false,
         startIndex: 0,
         endIndex: -1,
+        lastVisible: -1,
         totalSize: 0,
         beforeSpacer: 0,
         afterSpacer: 0,
@@ -388,6 +392,7 @@ export class VirtualListEngine<T> {
       duplicateKey: false,
       startIndex,
       endIndex,
+      lastVisible,
       totalSize: total,
       beforeSpacer,
       afterSpacer,

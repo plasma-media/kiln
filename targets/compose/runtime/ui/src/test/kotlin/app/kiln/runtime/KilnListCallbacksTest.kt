@@ -58,6 +58,27 @@ class KilnListCallbacksTest {
 
     private fun scroll(pixels: Float) = after { MainScope().launch { registry.lists.getValue("l").state.scrollBy(pixels) } }
 
+    /** `onReachEnd` fires by the last item in view, not one kept beyond it (`overscan`). */
+    @Test fun theEndIsNearByWhatIsInView() {
+        var ends = 0
+        compose.setContent {
+            CompositionLocalProvider(LocalKilnVirtualListRegistry provides registry) {
+                KilnVirtualList(
+                    items = items.take(20), keyed = { it }, itemSize = 32.0, overscan = 3.0, prefetch = 3.0, id = "l",
+                    onReachEnd = { ends++ }, modifier = Modifier.width(100.dp).height(96.dp),
+                ) { _, _ -> Box(Modifier.size(50.dp, 32.dp)) }
+            }
+        }
+        compose.waitForIdle()
+        // The 17th of 20 comes into view past 416.
+        scroll(400f)
+        assertEquals(0, ends)
+        scroll(20f)
+        assertEquals(1, ends)
+        scroll(20f)
+        assertEquals(1, ends)
+    }
+
     @Test fun onlyNewsIsTold() {
         show()
         assertEquals(listOf("anchor.n0.0", "visible.n0-n1-n2-n3"), told)
