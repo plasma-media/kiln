@@ -109,9 +109,11 @@ export function runSetupOnce(statements: LogicStmt[], hooks: ReadonlySet<string>
       case "varDecl": {
         // `let` живёт в ссылке: присваивание из обработчика должно пережить перерисовку.
         const early = forward(stmt.symbolId);
-        result = stmt.mutable || early
+        // Присваивается один раз, поэтому composable-вызов выносится: внутрь запоминания его не поместить.
+        result = stmt.mutable
           ? { ...stmt, once: true, init: isComposable(stmt.init as unknown as Node)
             ? argumentsOnce(stmt.init as LogicExpr & { kind: "call" }, before) : lift(stmt.init, before) as LogicExpr }
+          : early ? { ...stmt, once: true, init: lift(stmt.init, before) as LogicExpr }
           : { ...stmt, init: value(stmt.init, before, changes) };
         // Результат хука цель держит сама: хук отдаёт то, что запомнил.
         if (!stmt.mutable) kept.add(stmt.symbolId);

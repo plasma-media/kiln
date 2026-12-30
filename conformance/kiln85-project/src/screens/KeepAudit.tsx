@@ -65,6 +65,8 @@ function Keeper(props: { id: string; tick: number; label: string; act: () => str
   const recursed = () => recurse(2);
   const reader = useReader(one);
   const memo = createMemo(() => one());
+  const ahead = () => total();
+  const total = createMemo(() => one());
   let writes = 0;
   const snapshot = writes;
   const taken = untrack(() => props.label);
@@ -102,6 +104,7 @@ function Keeper(props: { id: string; tick: number; label: string; act: () => str
       keep(props.id + ".recursed", recursed);
       keep(props.id + ".reader", reader);
       keep(props.id + ".memo", memo);
+      keep(props.id + ".ahead", ahead);
       keep(props.id + ".act", props.act);
       keep(props.id + ".generic", generic);
       keep(props.id + ".viewed", viewed);
