@@ -111,7 +111,10 @@ try {
     await page.keyboard.press("Shift");
     await focus("r0i0");
     await page.waitForTimeout(2200);
-    assert.equal(await width("r0i0"), 309, "r0i0 opens");
+    // The card opens by a timer and a transition: a loaded machine takes longer. One which lost its focus never opens.
+    await page.waitForFunction(() => document.getElementById("r0i0")?.getBoundingClientRect().width === 309,
+      undefined, { timeout: 10_000 }).catch(() => {});
+    assert.equal(await width("r0i0"), 309, `r0i0 opens; focused: ${await focusedId()}`);
     assert.equal(await layerOpacity("r0i0"), "1", "the layer of the open card is seen");
   };
   const walk = async steps => {
