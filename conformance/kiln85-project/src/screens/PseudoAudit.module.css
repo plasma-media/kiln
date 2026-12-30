@@ -1,0 +1,30 @@
+/* KILN-91: one row of the pseudo-class table of the KILN-85 audit per class. */
+.column { display: flex; flex-direction: column; align-items: flex-start; }
+.button { display: flex; flex-direction: column; width: 80px; height: 48px; padding: 0; border: 0; outline: 0; background-color: #224488; }
+.face { width: 24px; height: 16px; }
+.none {}
+.fvRoot:focus-visible { background-color: #448822; }
+.fvChild:focus-visible .face { background-color: #448822; }
+.focusRoot:focus { background-color: #448822; }
+.focusChild:focus .face { background-color: #448822; }
+.hoverRoot:hover { background-color: #448822; }
+.hoverChild:hover .face { background-color: #448822; }
+.activeRoot:active { background-color: #448822; }
+.activeChild:active .face { background-color: #448822; }
+.mixed:focus-visible { background-color: #448822; }
+.mixed:hover { margin-left: 4px; }
+.same:focus-visible { background-color: #224488; }
+.same:hover { margin-left: 4px; }
+
+.border { border: 2px solid #111111; }
+.border:focus-visible { border-color: #ffffff; }
+.clearBorder { border: 2px solid transparent; }
+.clearBorder:focus-visible { border-color: #ffffff; box-shadow: 0 0 0 2px #0a0a0f; }
+.depth:focus-visible { z-index: 2; }
+.tv { border: 2px solid transparent; }
+.tv:focus-visible { border-color: #ffffff; transform: scale(1.1); z-index: 2; }
+/* Controls: these change sizes or places, and the composition reads them. */
+.offset { position: relative; }
+.offset:focus-visible { left: 4px; }
+.stretch { align-items: flex-start; }
+.stretch:focus-visible { align-items: stretch; }

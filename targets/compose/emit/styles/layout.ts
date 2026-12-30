@@ -636,15 +636,16 @@ function transformLayers(ops: ParsedTransformOp[]): TransformLayer[] {
   return layers;
 }
 
-function ktGraphicsLayers(s: ResolvedElementStyle): string {
+/** The properties of every `graphicsLayer` of a style, outermost first, in the order they are written. */
+export function ktLayerProps(s: ResolvedElementStyle): Map<string, string>[] {
   const alpha = s.visibilityHidden ? "0f" : s.dyn?.opacity ?? (s.opacity !== 1 ? ktFloat(s.opacity) : null);
   const layers = transformLayers(s.transform);
-  if (!layers.length) return alpha === null ? "" : `.graphicsLayer { this.alpha = ${alpha} }`;
+  if (!layers.length) return alpha === null ? [] : [new Map([["alpha", alpha]])];
   const origin = s.transformOrigin;
-  const chain: string[] = [];
+  const chain: Map<string, string>[] = [];
   layers.forEach((layer, position) => {
-    const ops: string[] = [];
-    if (position === 0 && alpha !== null) ops.push(`this.alpha = ${alpha}`);
+    const ops = new Map<string, string>();
+    if (position === 0 && alpha !== null) ops.set("alpha", alpha);
     const factors: [string[], string[]] = [[], []];
     const shifts: [string[], string[]] = [[], []];
     const turns: string[] = [];
@@ -670,30 +671,47 @@ function ktGraphicsLayers(s: ResolvedElementStyle): string {
         });
       }
     }
-    if (factors[0].length) ops.push(`this.scaleX = ${factors[0].join(" * ")}`);
-    if (factors[1].length) ops.push(`this.scaleY = ${factors[1].join(" * ")}`);
-    if (shifts[0].length) ops.push(`this.translationX = ${shifts[0].join(" + ")}`);
-    if (shifts[1].length) ops.push(`this.translationY = ${shifts[1].join(" + ")}`);
-    if (turns.length) ops.push(`this.rotationZ = ${turns.join(" + ")}`);
+    if (factors[0].length) ops.set("scaleX", factors[0].join(" * "));
+    if (factors[1].length) ops.set("scaleY", factors[1].join(" * "));
+    if (shifts[0].length) ops.set("translationX", shifts[0].join(" + "));
+    if (shifts[1].length) ops.set("translationY", shifts[1].join(" + "));
+    if (turns.length) ops.set("rotationZ", turns.join(" + "));
     const centred = (l: ParsedLength) => l.percent === 50 && l.dp === 0;
     if (!centred(origin.x) || !centred(origin.y)) {
       if (origin.x.percent !== null && origin.y.percent !== null && origin.x.dp === 0 && origin.y.dp === 0) {
-        ops.push(`this.transformOrigin = TransformOrigin(${ktFloat(origin.x.percent / 100)}, ${ktFloat(origin.y.percent / 100)})`);
+        ops.set("transformOrigin", `TransformOrigin(${ktFloat(origin.x.percent / 100)}, ${ktFloat(origin.y.percent / 100)})`);
       } else {
         const fraction = (l: ParsedLength, extent: string) => {
           const parts = [`${ktFloat(l.dp)} * this.density`];
           if (l.percent !== null) parts.push(`${extent} * ${ktFloat(l.percent / 100)}`);
           return `(${parts.join(" + ")}) / ${extent}.coerceAtLeast(1f)`;
         };
-        ops.push(`this.transformOrigin = TransformOrigin(${fraction(origin.x, "this.size.width")}, ${fraction(origin.y, "this.size.height")})`);
+        ops.set("transformOrigin", `TransformOrigin(${fraction(origin.x, "this.size.width")}, ${fraction(origin.y, "this.size.height")})`);
       }
     }
-    if (ops.length > 0) chain.push(`.graphicsLayer { ${ops.join("; ")} }`);
+    if (ops.size > 0) chain.push(ops);
   });
-  return chain.join("");
+  return chain;
 }
 
-function ktBorderModifier(s: ResolvedElementStyle): string {
+export const ktLayerBlock = (ops: Map<string, string>) =>
+  [...ops].map(([name, value]) => `this.${name} = ${value}`).join("; ");
+
+function ktGraphicsLayers(s: ResolvedElementStyle): string {
+  return ktLayerProps(s).map(ops => `.graphicsLayer { ${ktLayerBlock(ops)} }`).join("");
+}
+
+/** Whether `ktBorderModifier` draws this border with the `border` of Compose: one width, colour and solid line. */
+export function isStockBorder(s: ResolvedElementStyle): boolean {
+  const sides = ["top", "right", "bottom", "left"];
+  const same = <T>(values: T[]) => values.every(value => value === values[0]);
+  const colors = sides.map((side, i) => s.dyn?.[`border-${side}-color`] ?? s.borderColors[i]);
+  const animated = sides.some(side => s.dyn?.[`border-${side}-width`]) && s.borderStyles.some(style => style !== "none");
+  return !colors.some(readsTheme) && same(sides.map((side, i) => s.dyn?.[`border-${side}-width`] ?? ktDouble(s.borderWidths[i]))) &&
+    same(colors) && s.borderStyles.every(style => style === "solid" || animated && style === "none");
+}
+
+export function ktBorderModifier(s: ResolvedElementStyle): string {
   const sides = ["top", "right", "bottom", "left"];
   const widthDyn = sides.map(side => s.dyn?.[`border-${side}-width`]);
   // `border-style: none` computes the width to zero at once, even while the width is animated.
@@ -705,7 +723,12 @@ function ktBorderModifier(s: ResolvedElementStyle): string {
   const styles = s.borderStyles.map(style => animated && style === "none" ? "solid" : style);
   const same = (values: string[]) => values.every(value => value === values[0]);
   const themed = colors.some(readsTheme);
-  if (!themed && same(widths) && same(colors) && styles.every(style => style === "solid")) {
+  if (isStockBorder(s)) {
+    // A colour in motion is read where the border is drawn; the drawing is that of `border`.
+    const running = /^(__kiln_an_\d+)\.value$/.exec(colors[0])?.[1];
+    if (!widthDyn[0] && running && (isAllZeroEdges(s.radii) || ktComposeShape(s.radii) !== null)) {
+      return `.kilnLateStockBorder(${ktDp(s.borderWidths[0])}, ${shape}, ${running})`;
+    }
     if (!widthDyn[0]) return `.border(${ktDp(s.borderWidths[0])}, ${colors[0]}, ${shape})`;
     return `.then(if (${widths[0]} > 0f) Modifier.border((${widths[0]}).dp, ${colors[0]}, ${shape}) else Modifier)`;
   }

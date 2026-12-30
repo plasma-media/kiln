@@ -19,6 +19,7 @@ export type { CssThemes, ThemeValue } from "./theme.ts";
 export type { CssIr, CssModule, CssValue, FontFaceRule, Keyframes, MediaCondition, Selector } from "./model.ts";
 export { emitCss, emitCssWithMap } from "./emit.ts";
 export { inheritedProperties, isInherited } from "./inherit.ts";
+export { changeKinds, conditionChanges, type ChangeKind, type ChangeWorld } from "./change.ts";
 export { catalog, catalogFile, dialect } from "./spec.ts";
 
 type CssCode = Extract<keyof typeof diagnostics, `KCSS${string}`>;

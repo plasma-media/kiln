@@ -83,7 +83,7 @@ class CompiledVariantsStateTest {
         var place by mutableStateOf(0)
         var created = 0
         compose.setContent {
-            val content = remember { movableContentOf { remember { ++created } } }
+            val content = remember { movableContentOf { remember<Int> { ++created } } }
             when (place) {
                 0 -> Box { content() }
                 1 -> Box { Box { content() } }

@@ -454,6 +454,20 @@ fun kilnIsFocusVisible(focused: Boolean, id: String? = null): Boolean {
     return !isTarget || host.controller.focusVisible
 }
 
+/** The focus of the screen for [kilnFocusVisible], taken by a composition which does not ask it anything. */
+@Composable
+fun kilnFocusHost(): KilnUiFocus? = LocalKilnUiFocus.current
+
+/** [kilnIsFocusVisible] for a draw or layer block: whatever it reads is read where it is painted. */
+fun kilnFocusVisible(focused: Boolean, host: KilnUiFocus?, id: String? = null): Boolean =
+    focused && (host == null || id == null || !host.targets.containsKey(id) || host.controller.focusVisible)
+
+/** `z-index` which a state changes: read at placement, the composition stays. */
+fun Modifier.kilnZIndex(z: () -> Float): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    layout(placeable.width, placeable.height) { placeable.place(0, 0, z()) }
+}
+
 /**
  * [kilnIsFocusVisible] for a reader below (`.a:focus-visible .b`): [focused] is read by that reader, so
  * the element itself composes nothing when its focus moves.
