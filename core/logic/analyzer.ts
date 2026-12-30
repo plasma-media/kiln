@@ -366,6 +366,8 @@ export interface LogicLowering {
   scope<T>(run: () => T): T;
   /** KILN-19a/5: true при понижении функции верхнего уровня .tsx (не тела компонента). */
   inTopLevelFunction?: () => boolean;
+  /** KILN-96: a name which is called above its declaration, as recursion does. */
+  forward?: (symbolId: number) => boolean;
 }
 
 export function lowerLogicFragments(
@@ -5618,6 +5620,7 @@ function analyzeSingleModule(
       try { return run(); } finally { popScope(); }
     },
     inTopLevelFunction: () => topLevelFnDepth > 0,
+    forward: (symbolId: number) => forwardSymbols.includes(symbolId),
   };
 
   /**
