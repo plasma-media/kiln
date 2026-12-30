@@ -61,8 +61,7 @@ interface ScrollTarget {
  * frame makes it crawl. Here the goal is read again in each frame and the speed goes over to it.
  */
 interface Motion extends ScrollTarget {
-  /** The leading edge of the target in the unscrolled content. */
-  offset: number;
+  geometry: ReturnType<typeof readMotionTarget>;
   goal: number;
   /** The position with its fraction, and what the browser reports for it. */
   at: number;
@@ -70,12 +69,15 @@ interface Motion extends ScrollTarget {
   /** Pixels a millisecond. */
   speed: number;
   time: number | null;
-  shifted: boolean;
+  started: number | null;
+  shiftFrames: number;
   needsSync: boolean;
 }
 
 /** A critically damped spring: within half a pixel of a 300px step in about 350ms. */
 const stiffness = 0.025;
+const maxMotionTime = 1200;
+const shiftSyncFrames = 3;
 const motions = new Map<HTMLElement, Motion>();
 let frame = 0;
 
@@ -85,9 +87,11 @@ function write(box: HTMLElement, horizontal: boolean, at: number): void {
   box.scrollTo(horizontal ? { left: at, behavior: "instant" } : { top: at, behavior: "instant" });
 }
 
-const alignmentElement = (target: ScrollTarget) => target.align === "none" ? target.focused : target.area!;
+type Alignment = Pick<ScrollTarget, "horizontal" | "area" | "focused" | "align">;
 
-function readTarget(box: HTMLElement, target: ScrollTarget) {
+const alignmentElement = (target: Alignment) => target.align === "none" ? target.focused : target.area!;
+
+function readTarget(box: HTMLElement, target: Alignment) {
   const { horizontal } = target;
   const rect = alignmentElement(target).getBoundingClientRect();
   const frame = box.getBoundingClientRect();
@@ -98,7 +102,31 @@ function readTarget(box: HTMLElement, target: ScrollTarget) {
   return { offset: edge + read, size: horizontal ? rect.width : rect.height, viewport, max, read };
 }
 
-function goalOf(target: ScrollTarget, layout: ReturnType<typeof readTarget>, at: number): number {
+function readMotionTarget(box: HTMLElement, target: Alignment, visual = readTarget(box, target)) {
+  const element = alignmentElement(target);
+  let transformed = false;
+  for (let node: Element | null = element; node && node !== box; node = node.parentElement) {
+    const style = getComputedStyle(node);
+    if ([style.transform, style.translate, style.rotate, style.scale].some(value => value && value !== "none")) {
+      transformed = true;
+      break;
+    }
+  }
+  // Offset-parent coordinates ignore transforms, even when a transformed ancestor is itself an
+  // offset parent. Keep this sample across the start and end of a transform.
+  const layoutEdge = (element: Element) => {
+    let edge = 0;
+    for (let node: Element | null = element; node instanceof HTMLElement;) {
+      const parent: Element | null = node.offsetParent;
+      edge += target.horizontal ? node.offsetLeft + (parent?.clientLeft ?? 0) : node.offsetTop + (parent?.clientTop ?? 0);
+      node = parent;
+    }
+    return edge;
+  };
+  return { ...visual, layoutOffset: layoutEdge(element) - layoutEdge(box), transformed };
+}
+
+function goalOf(target: Alignment & Pick<ScrollTarget, "start" | "end">, layout: ReturnType<typeof readTarget>, at: number): number {
   const distance = kilnScrollDistance(layout.offset - at, layout.size, layout.viewport, target.start, target.end, target.align);
   return Math.max(0, Math.min(layout.max, at + distance));
 }
@@ -111,7 +139,26 @@ export function kilnOwnsScrollOffset(box: HTMLElement): boolean {
 
 /** The list still needs to measure the new layout before using its shifted scroll offset. */
 export function kilnDefersScrollOffset(box: HTMLElement): boolean {
-  return motions.get(box)?.shifted === true;
+  return defersScrollOffset(motions.get(box)?.shiftFrames ?? 0);
+}
+
+const defersScrollOffset = (shiftFrames: number) => shiftFrames % shiftSyncFrames !== 0;
+
+/** The browser has already brought the focused snap area to its new position. */
+export function kilnAtFocusedSnap(box: HTMLElement, horizontal: boolean): boolean {
+  const style = getComputedStyle(box);
+  if (!isMandatory(style.scrollSnapType, horizontal)) return false;
+  const focused = box.ownerDocument.activeElement;
+  if (!focused || !box.contains(focused)) return false;
+  let area: Element | null = null;
+  for (let node: Element | null = focused; node && node !== box; node = node.parentElement) {
+    if (node.hasAttribute("data-kiln-scroll")) area = null;
+    if (!area && alignOf(node) !== "none") area = node;
+  }
+  if (!area) return false;
+  const target = { horizontal, area, focused, align: alignOf(area), ...scrollPadding(style, horizontal) };
+  const layout = readTarget(box, target);
+  return Math.abs(goalOf(target, layout, layout.read) - layout.read) <= 1;
 }
 
 /** Ends the motion of a container where it is; the caller says where to go after that. */
@@ -155,25 +202,30 @@ function step(now: number): void {
       // A removed element leaves the last goal.
       const read = position(box, motion.horizontal);
       if (read !== motion.read) motion.at = motion.read = read;
-      motion.shifted = false;
+      motion.shiftFrames = 0;
       continue;
     }
-    const layout = readTarget(box, motion);
-    const shift = layout.offset - motion.offset;
-    motion.shifted = Math.abs(shift) > 0.001;
-    if (motion.shifted) {
+    const layout = readMotionTarget(box, motion);
+    const previous = motion.geometry;
+    const shift = layout.transformed || previous.transformed
+      ? layout.layoutOffset - previous.layoutOffset
+      : layout.offset - previous.offset;
+    const shifted = Math.abs(shift) > 0.001;
+    motion.shiftFrames = shifted ? motion.shiftFrames + 1 : 0;
+    if (shifted) {
       // The browser may have already anchored the scroll in this layout. In either case use
       // the previous fractional position plus the full content displacement, once.
       motion.at = Math.max(0, Math.min(layout.max, motion.at + shift));
     } else if (layout.read !== motion.read) {
       motion.at = layout.read;
     }
-    motion.offset = layout.offset;
+    motion.geometry = layout;
     motion.read = layout.read;
-    motion.goal = goalOf(motion, layout, motion.shifted ? motion.at : layout.read);
+    motion.goal = goalOf(motion, layout, shifted ? motion.at : layout.read);
   }
   for (const [box, motion] of motions) {
     const { horizontal, goal } = motion;
+    motion.started ??= now;
     const elapsed = motion.time === null ? 16 : Math.max(0, Math.min(50, now - motion.time));
     motion.time = now;
     const left = motion.at - goal;
@@ -184,9 +236,10 @@ function step(now: number): void {
     const next = (left + pull * elapsed) * fade;
     motion.speed = (speed - stiffness * pull * elapsed) * fade;
     const before = motion.read;
-    // A list can still deliver size measurements for this layout after the animation frame.
-    // Keep ownership through that delivery before letting it write anchor offsets again.
-    if (Math.abs(next) < 0.5 && !motion.shifted) {
+    // Give late item measurements time to arrive, but publish the position periodically and
+    // release snap even when the destination keeps moving.
+    const arrived = Math.abs(next) < 0.5 && !defersScrollOffset(motion.shiftFrames);
+    if (arrived || now - motion.started >= maxMotionTime) {
       arrive(box, horizontal, goal);
     } else {
       motion.at = goal + next;
@@ -195,7 +248,7 @@ function step(now: number): void {
     motion.read = position(box, horizontal);
     // A shifted position refers to new sizes. Publishing it against old measurements can
     // remove the very item which is about to report its new size.
-    if (motion.shifted) {
+    if (motions.has(box) && defersScrollOffset(motion.shiftFrames)) {
       motion.needsSync = true;
     } else if (motion.needsSync || motion.read !== before) {
       motion.needsSync = false;
@@ -205,18 +258,26 @@ function step(now: number): void {
   if (motions.size && !frame) frame = requestAnimationFrame(step);
 }
 
+const isMandatory = (value: string, horizontal: boolean) =>
+  value.startsWith(horizontal ? "x" : "y") && value.includes("mandatory");
+
+function scrollPadding(style: CSSStyleDeclaration, horizontal: boolean) {
+  const padding = (value: string) => Number.parseFloat(value) || 0;
+  return {
+    start: padding(horizontal ? style.scrollPaddingLeft : style.scrollPaddingTop),
+    end: padding(horizontal ? style.scrollPaddingRight : style.scrollPaddingBottom),
+  };
+}
+
 function scrollContainer(box: HTMLElement, horizontal: boolean, area: Element | null, focused: Element): void {
   const style = getComputedStyle(box);
   const moving = motions.get(box);
   const snapType = style.scrollSnapType;
-  const mandatory = moving ? moving.snap.mandatory
-    : snapType.startsWith(horizontal ? "x" : "y") && snapType.includes("mandatory");
+  const mandatory = moving ? moving.snap.mandatory : isMandatory(snapType, horizontal);
   const align = mandatory && area ? alignOf(area) : "none";
-  const padding = (value: string) => Number.parseFloat(value) || 0;
   const target = {
     horizontal, area, focused, align,
-    start: padding(horizontal ? style.scrollPaddingLeft : style.scrollPaddingTop),
-    end: padding(horizontal ? style.scrollPaddingRight : style.scrollPaddingBottom),
+    ...scrollPadding(style, horizontal),
     snap: moving?.snap ?? {
       value: box.style.getPropertyValue("scroll-snap-type"),
       priority: box.style.getPropertyPriority("scroll-snap-type"),
@@ -232,10 +293,11 @@ function scrollContainer(box: HTMLElement, horizontal: boolean, area: Element | 
   const before = layout.read;
   const goal = goalOf(target, layout, before);
   if (smooth) {
+    const geometry = readMotionTarget(box, target, layout);
     // The next frame takes the new target, with the speed it has.
-    if (moving) Object.assign(moving, target, { goal, offset: layout.offset });
+    if (moving) Object.assign(moving, target, { goal, geometry, started: null });
     else if (Math.abs(goal - before) > 0.5) {
-      motions.set(box, { ...target, goal, offset: layout.offset, at: before, read: before, speed: 0, time: null, shifted: false, needsSync: false });
+      motions.set(box, { ...target, goal, geometry, at: before, read: before, speed: 0, time: null, started: null, shiftFrames: 0, needsSync: false });
       box.style.setProperty("scroll-snap-type", "none", "important");
       if (!frame) frame = requestAnimationFrame(step);
     }

@@ -463,6 +463,7 @@ import {
   getDomNestedFocus,
   getKilnActiveRouter,
   installKilnScroll,
+  kilnAtFocusedSnap,
   kilnDefersScrollOffset,
   kilnInstantly,
   kilnOwnsScrollOffset,
@@ -697,6 +698,12 @@ export function VirtualList(props) {
           queueMicrotask(() => {
             if (!container || kilnOwnsScrollOffset(container)) return;
             const read = () => horizontal ? container.scrollLeft : container.scrollTop;
+            if (kilnAtFocusedSnap(container, horizontal)) {
+              seen = read();
+              engine.setScrollOffset(seen);
+              bump();
+              return;
+            }
             // A snapping browser may already have moved with the element it is snapped to.
             const goal = read() !== seen && Math.abs(read() - seen - shift) < 1 ? read() : read() + shift;
             applyScrollOffset(goal);

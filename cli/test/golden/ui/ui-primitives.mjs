@@ -22,7 +22,7 @@ import "./ui-defaults.css";
 import { Errored as SolidErrored, For as SolidFor, Show, createEffect, createMemo, createSignal, omit, onCleanup, untrack, useContext as usePageContext } from "solid-js";
 import { KilnPage } from "./ui-page.mjs";
 import { Dynamic } from "@solidjs/web";
-import { VirtualListEngine, createKilnInfiniteQuerySubscription, createKilnQuerySubscription, getDomNestedFocus, getKilnActiveRouter, installKilnScroll, kilnDefersScrollOffset, kilnInstantly, kilnOwnsScrollOffset, recordDomNestedFocus, registerDomVirtualList, registerKilnBackHandler } from "@plasma-media/kiln-runtime-web";
+import { VirtualListEngine, createKilnInfiniteQuerySubscription, createKilnQuerySubscription, getDomNestedFocus, getKilnActiveRouter, installKilnScroll, kilnAtFocusedSnap, kilnDefersScrollOffset, kilnInstantly, kilnOwnsScrollOffset, recordDomNestedFocus, registerDomVirtualList, registerKilnBackHandler } from "@plasma-media/kiln-runtime-web";
 export function Button(props) {
 	const active = new Set();
 	onCleanup(() => {
@@ -368,6 +368,12 @@ export function VirtualList(props) {
 				queueMicrotask(() => {
 					if (!container || kilnOwnsScrollOffset(container)) return;
 					const read = () => horizontal ? container.scrollLeft : container.scrollTop;
+					if (kilnAtFocusedSnap(container, horizontal)) {
+						seen = read();
+						engine.setScrollOffset(seen);
+						bump();
+						return;
+					}
 					// A snapping browser may already have moved with the element it is snapped to.
 					const goal = read() !== seen && Math.abs(read() - seen - shift) < 1 ? read() : read() + shift;
 					applyScrollOffset(goal);
