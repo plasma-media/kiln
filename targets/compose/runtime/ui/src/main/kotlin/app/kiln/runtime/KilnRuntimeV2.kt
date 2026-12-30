@@ -1665,27 +1665,43 @@ fun <T> KilnVirtualList(
     }
 
     LaunchedEffect(listState) {
+        // What the screen was told last: a scroll which changes neither is not news (as on the web).
+        var toldKeys: List<String>? = null
+        var toldAnchor: Pair<String, Int>? = null
         snapshotFlow {
             val info = listState.layoutInfo
             val visibleIndices = info.visibleItemsInfo.map { it.index }
+            // The keys as laid out: a change of the data may leave every index where it was.
             Triple(
                 listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset,
-                visibleIndices,
+                info.visibleItemsInfo.map { it.index to it.key },
                 info.totalItemsCount,
             )
-        }.distinctUntilChanged().collect { (first, visibleIndices, total) ->
+        }.distinctUntilChanged().collect { (first, shown, total) ->
+            val visibleIndices = shown.map { it.first }
             val currentKeys = latestKeys
             if (currentKeys.isNotEmpty()) {
                 tracker.recordPosition(currentKeys, first.first, first.second)
-                tracker.anchorKey?.let { ak ->
-                    latestOnAnchorChange?.invoke(ak, first.second.toDouble())
+                val anchorChange = latestOnAnchorChange
+                val anchor = tracker.anchorKey?.let { it to first.second }
+                if (anchorChange != null && anchor != null && anchor != toldAnchor) {
+                    toldAnchor = anchor
+                    anchorChange(anchor.first, anchor.second.toDouble())
                 }
                 val visibleKeyList = visibleIndices.mapNotNull { currentKeys.getOrNull(it) }
                 val activeFocusKey = activeFocusKeyRef[0]
-                val mounted = if (activeFocusKey != null && activeFocusKey in currentKeys && activeFocusKey !in visibleKeyList) {
-                    visibleKeyList + activeFocusKey
-                } else visibleKeyList
-                latestOnVisibleKeys?.invoke(mounted.toMutableList())
+                // The kept item stands by its index, as in the window of the web list.
+                val kept = activeFocusKey?.takeIf { it !in visibleKeyList }?.let { it to currentKeys.indexOf(it) }
+                val mounted = when {
+                    kept == null || kept.second < 0 -> visibleKeyList
+                    kept.second < (visibleIndices.firstOrNull() ?: 0) -> listOf(kept.first) + visibleKeyList
+                    else -> visibleKeyList + kept.first
+                }
+                val visibleChange = latestOnVisibleKeys
+                if (visibleChange != null && mounted != toldKeys) {
+                    toldKeys = mounted
+                    visibleChange(mounted.toMutableList())
+                }
 
                 val lastVisible = visibleIndices.maxOrNull() ?: -1
                 val threshold = (total - 1 - prefetchCount.coerceAtLeast(1)).coerceAtLeast(0)
