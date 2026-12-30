@@ -12,8 +12,8 @@
 | `contentType` | `(item: T) => string` | — | items of one type reuse each other's views |
 | `direction` | `"horizontal" \| "vertical"` | `"vertical"` | write it as a string literal |
 | `itemSize` | `number` | — | fixed size along the list, dp / CSS px; fastest |
-| `estimatedItemSize` | `number` | web 100, Android 150 | guess for measured items |
-| `overscan` | `number` | web 2; Android 2 ahead, 1 behind | items kept composed outside the viewport |
+| `estimatedItemSize` | `number` | 100 | guess for measured items |
+| `overscan` | `number` | 2 | items kept composed outside the viewport |
 | `prefetch` | `number` | `overscan`, else 2 | items prepared ahead; also how early `onReachEnd` fires |
 | `anchorKey` | `string \| number` | — | key to keep in view, to restore a position |
 | `onAnchorChange` | `(key: string, offset: number) => void` | — | first visible key and its offset |

@@ -58,6 +58,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.currentCoroutineContext
@@ -286,6 +288,11 @@ private class KilnSnapAreaNode(var align: KilnSnapAlign) :
  */
 fun Modifier.kilnRevealResized(): Modifier = this.then(KilnRevealResizedElement)
 
+/** In the context of a request made because the focused element changed its size: no new goal. */
+private object KilnGrown : AbstractCoroutineContextElement(Key) {
+    object Key : CoroutineContext.Key<KilnGrown>
+}
+
 private data object KilnRevealResizedElement : ModifierNodeElement<KilnRevealResizedNode>() {
     override fun create() = KilnRevealResizedNode()
     override fun update(node: KilnRevealResizedNode) = Unit
@@ -305,7 +312,7 @@ private class KilnRevealResizedNode : Modifier.Node(), FocusEventModifierNode, L
     override fun onRemeasured(size: IntSize) {
         measured?.let { grown = IntSize(grown.width + size.width - it.width, grown.height + size.height - it.height) }
         measured = size
-        if (focused && !leaving()) coroutineScope.launch { bringIntoView() }
+        if (focused && !leaving()) coroutineScope.launch(KilnGrown) { bringIntoView() }
     }
 
     /** A container around is on its way to the element focus goes to next. */
@@ -501,6 +508,8 @@ internal class KilnScroller(
     private class Drive {
         var open = true
         var job: Job? = null
+        /** The frame from which the limit of the move counts; null until the next frame. */
+        var began: Long? = null
         val running: Boolean get() = open && job?.isCancelled != true
     }
 
@@ -521,13 +530,16 @@ internal class KilnScroller(
     /**
      * Scrolls until [remaining] is nothing. There is one animation: while it runs, a call only gives
      * it another goal, and it keeps its position and speed. A touch or a `scrollToItem` ends it.
+     * The limit of a move counts again from another goal; [sameGoal] is the element of the goal
+     * asking again because it grew.
      *
      * With [ahead] the goal is an item which was not shown. Focus is still on an older one until its
      * request comes, so a card which is being left does not ask to be seen for its growth
      * ([revealing]).
      */
-    fun follow(ahead: Boolean = false, target: Any? = null, remaining: () -> Float?) {
+    fun follow(ahead: Boolean = false, target: Any? = null, sameGoal: Boolean = false, remaining: () -> Float?) {
         val current = drive?.takeIf { it.running }
+        if (!sameGoal) current?.began = null
         this.ahead = ahead
         goal = remaining
         val another = this.target != target
@@ -563,14 +575,13 @@ internal class KilnScroller(
         val scale = currentCoroutineContext()[MotionDurationScale]?.scaleFactor ?: 1f
         val spring = KilnScrollSpring(framePeriod(), scale)
         var go = true
-        var began: Long? = null
         var rest = goal() ?: 0f
         while (go) {
             withFrameNanos { time ->
                 watchAgain()
                 // Asked in the frame: a press or a layout may have moved the goal.
                 rest = goal() ?: rest
-                val late = time - (began ?: time.also { began = it }) >= MAX_MOTION_NANOS
+                val late = time - (own.began ?: time.also { own.began = it }) >= MAX_MOTION_NANOS
                 // Arrived, and nothing moved the layout in the frame before: a shrinking neighbour is
                 // followed to its end.
                 if (abs(rest) <= 0.5f && !shifted) {
@@ -664,7 +675,8 @@ private class KilnInstantRevealNode(var scroller: KilnScroller, var key: Any?) :
             scroller.stop()
             remaining()?.let { scroller.scrollBy(it) }
         } else {
-            scroller.follow(target = key, remaining = remaining)
+            val grown = currentCoroutineContext()[KilnGrown.Key] != null
+            scroller.follow(target = key, sameGoal = grown, remaining = remaining)
         }
         // Containers around this one. They, and the animation of Compose for this one, are given the
         // place the element is going to, so they all start in this frame.

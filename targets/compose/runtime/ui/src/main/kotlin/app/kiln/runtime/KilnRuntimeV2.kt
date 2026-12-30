@@ -1579,6 +1579,17 @@ fun KilnShowPresence(
     }
 }
 
+/**
+ * How far before and after the viewport a `VirtualList` keeps items composed, in dp: ahead and behind.
+ * The defaults are those of the web: 2 items on each side, an item without a size guessed as 100.
+ */
+internal fun kilnKeptExtent(itemSize: Double?, estimatedItemSize: Double?, overscan: Double?, prefetch: Double?): Pair<Double, Double> {
+    val unit = (itemSize ?: estimatedItemSize ?: 100.0).coerceAtLeast(1.0)
+    val ahead = (prefetch?.toInt() ?: overscan?.toInt() ?: 2).coerceAtLeast(0)
+    val behind = (overscan?.toInt() ?: 2).coerceAtLeast(0)
+    return ahead * unit to behind * unit
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun <T> KilnVirtualList(
@@ -1619,14 +1630,8 @@ fun <T> KilnVirtualList(
     }
 
     val prefetchCount = (prefetch?.toInt() ?: overscan?.toInt() ?: 2).coerceAtLeast(0)
-    val behindCount = (overscan?.toInt() ?: 1).coerceAtLeast(0)
-    val unitSizeDp = (itemSize ?: estimatedItemSize ?: 150.0).coerceAtLeast(1.0)
-    val cacheWindow = remember(prefetchCount, behindCount, unitSizeDp) {
-        LazyLayoutCacheWindow(
-            ahead = (prefetchCount * unitSizeDp).dp,
-            behind = (behindCount * unitSizeDp).dp,
-        )
-    }
+    val (ahead, behind) = kilnKeptExtent(itemSize, estimatedItemSize, overscan, prefetch)
+    val cacheWindow = remember(ahead, behind) { LazyLayoutCacheWindow(ahead = ahead.dp, behind = behind.dp) }
     val initialIndex = remember(anchorKey) {
         val wanted = anchorKey?.toString()
         if (wanted != null) keys.indexOf(wanted).coerceAtLeast(0) else 0
@@ -1665,30 +1670,47 @@ fun <T> KilnVirtualList(
     }
 
     LaunchedEffect(listState) {
+        // What the screen was told last: a scroll which changes neither is not news (as on the web).
+        var toldKeys: List<String>? = null
+        var toldAnchor: Pair<String, Int>? = null
         snapshotFlow {
             val info = listState.layoutInfo
             val visibleIndices = info.visibleItemsInfo.map { it.index }
+            // The keys as laid out: a change of the data may leave every index where it was.
             Triple(
                 listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset,
-                visibleIndices,
+                info.visibleItemsInfo.map { it.index to it.key },
                 info.totalItemsCount,
             )
-        }.distinctUntilChanged().collect { (first, visibleIndices, total) ->
+        }.distinctUntilChanged().collect { (first, shown, total) ->
+            val visibleIndices = shown.map { it.first }
             val currentKeys = latestKeys
             if (currentKeys.isNotEmpty()) {
                 tracker.recordPosition(currentKeys, first.first, first.second)
-                tracker.anchorKey?.let { ak ->
-                    latestOnAnchorChange?.invoke(ak, first.second.toDouble())
+                val anchorChange = latestOnAnchorChange
+                val anchor = tracker.anchorKey?.let { it to first.second }
+                if (anchorChange != null && anchor != null && anchor != toldAnchor) {
+                    toldAnchor = anchor
+                    anchorChange(anchor.first, anchor.second.toDouble())
                 }
                 val visibleKeyList = visibleIndices.mapNotNull { currentKeys.getOrNull(it) }
                 val activeFocusKey = activeFocusKeyRef[0]
-                val mounted = if (activeFocusKey != null && activeFocusKey in currentKeys && activeFocusKey !in visibleKeyList) {
-                    visibleKeyList + activeFocusKey
-                } else visibleKeyList
-                latestOnVisibleKeys?.invoke(mounted.toMutableList())
+                // The kept item stands by its index, as in the window of the web list.
+                val kept = activeFocusKey?.takeIf { it !in visibleKeyList }?.let { it to currentKeys.indexOf(it) }
+                val mounted = when {
+                    kept == null || kept.second < 0 -> visibleKeyList
+                    kept.second < (visibleIndices.firstOrNull() ?: 0) -> listOf(kept.first) + visibleKeyList
+                    else -> visibleKeyList + kept.first
+                }
+                val visibleChange = latestOnVisibleKeys
+                if (visibleChange != null && mounted != toldKeys) {
+                    toldKeys = mounted
+                    visibleChange(mounted.toMutableList())
+                }
 
                 val lastVisible = visibleIndices.maxOrNull() ?: -1
-                val threshold = (total - 1 - prefetchCount.coerceAtLeast(1)).coerceAtLeast(0)
+                val prefetchCount = (prefetch?.toInt() ?: overscan?.toInt() ?: 2).coerceAtLeast(1)
+                val threshold = (total - 1 - prefetchCount).coerceAtLeast(0)
                 if (total > 0 && lastVisible >= threshold && reachEndTriggeredForSize != total) {
                     reachEndTriggeredForSize = total
                     latestOnReachEnd?.invoke()
