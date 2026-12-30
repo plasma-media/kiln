@@ -1,8 +1,11 @@
 /**
- * KILN-32: установка компонента, слота и своего хука в Solid выполняется один раз. Нативная цель
- * выполняет это тело на каждой перерисовке, поэтому то, что читает реактивное, что-то меняет или
- * создаёт изменяемое значение, помечается `once` и запоминается на экземпляр. Функции и постоянные
- * не помечаются: они и так дают то же самое и читают живое, когда их вызывают.
+ * KILN-32, KILN-96: установка компонента, слота и своего хука в Solid выполняется один раз. Нативная
+ * цель может выполнить это тело снова, поэтому всё, что тогда стало бы другим значением или прочитало
+ * бы другое, помечается `once` и живёт, пока жив экземпляр. Не помечаются только значения, которые при
+ * повторе остаются теми же самыми (`constant` ниже): литерал, выражение из постоянных, поле записи
+ * (записи неизменяемы), другое имя постоянной и функция на месте. Функция на месте захватывает только
+ * то, что живёт, поэтому цель, которая запоминает функции по захватам, держит её сама; такая функция
+ * читает живое, когда её вызывают.
  */
 import type { LogicExpr, LogicStmt } from "../logic/index.ts";
 
@@ -19,8 +22,29 @@ const isObject = (value: unknown): value is Node => typeof value === "object" &&
 
 export function runSetupOnce(statements: LogicStmt[], hooks: ReadonlySet<string>,
   /** Цикл или `switch` с `return` в своём хуке запомнить нельзя. */
-  refuse: (statement: LogicStmt) => void): LogicStmt[] {
+  refuse: (statement: LogicStmt) => void,
+  /**
+   * Имена, которые называют выше объявления (рекурсия): цель объявляет для них ячейку, и без `once`
+   * ячейка и всё, что её захватывает, были бы новыми при повторе.
+   */
+  forward: (symbolId: number) => boolean = () => false): LogicStmt[] {
   let temps = 0;
+  /** Символы, значение которых при повторе то же самое. */
+  const kept = new Set<number>();
+  const constant = (expr: LogicExpr): boolean => {
+    switch (expr.kind) {
+      case "numberLiteral": case "stringLiteral": case "booleanLiteral": case "nullLiteral": case "arrowFn": return true;
+      case "ident": return expr.symbolId !== undefined && kept.has(expr.symbolId) || !!expr.topFunction;
+      case "unary": return constant(expr.operand);
+      case "binary": case "logical": case "nullish": return constant(expr.left) && constant(expr.right);
+      case "conditional": return constant(expr.condition) && constant(expr.whenTrue) && constant(expr.whenFalse);
+      case "template": return expr.expressions.every(constant);
+      // Записи и кортежи неизменяемы: поле постоянной — постоянно.
+      case "member": return ["record", "union", "error"].includes(expr.receiverKind) && constant(expr.object);
+      case "index": return expr.object.type.kind === "tuple" && constant(expr.object);
+      default: return false;
+    }
+  };
   const isComposable = (node: Node) => {
     if (node.kind !== "call") return false;
     const callee = node.callee as Node;
@@ -34,9 +58,6 @@ export function runSetupOnce(statements: LogicStmt[], hooks: ReadonlySet<string>
   };
   /** Чтение или действие. */
   const reads = (value: unknown) => has(value, node => node.kind === "call" || node.kind === "methodCall");
-  /** То же и новое изменяемое значение. */
-  const creates = (value: unknown) => has(value, node => ["call", "methodCall", "newMap", "newSet", "newError",
-    "newAbortController", "arrayLiteral"].includes(node.kind!) || node.kind === "objectLiteral" && node.recordId === "__dict__");
   const containsComposable = (value: unknown): boolean => {
     if (Array.isArray(value)) return value.some(containsComposable);
     if (!isObject(value) || value.kind === "arrowFn") return false;
@@ -70,6 +91,8 @@ export function runSetupOnce(statements: LogicStmt[], hooks: ReadonlySet<string>
     if (need) return { ...(lift(expr, before) as LogicExpr), once: true };
     return containsComposable(expr) ? lift(expr, before) as LogicExpr : expr;
   }
+  /** Постоянное берётся как есть, остальное один раз. */
+  const changes = (expr: unknown) => !constant(expr as LogicExpr);
   const returns = (node: unknown): boolean => {
     if (Array.isArray(node)) return node.some(returns);
     if (!isObject(node) || node.kind === "arrowFn") return false;
@@ -83,13 +106,19 @@ export function runSetupOnce(statements: LogicStmt[], hooks: ReadonlySet<string>
       case "block":
         result = { ...stmt, statements: stmt.statements.flatMap(statement) };
         break;
-      case "varDecl":
+      case "varDecl": {
         // `let` живёт в ссылке: присваивание из обработчика должно пережить перерисовку.
+        const early = forward(stmt.symbolId);
+        // Присваивается один раз, поэтому composable-вызов выносится: внутрь запоминания его не поместить.
         result = stmt.mutable
           ? { ...stmt, once: true, init: isComposable(stmt.init as unknown as Node)
             ? argumentsOnce(stmt.init as LogicExpr & { kind: "call" }, before) : lift(stmt.init, before) as LogicExpr }
-          : { ...stmt, init: value(stmt.init, before, creates) };
+          : early ? { ...stmt, once: true, init: lift(stmt.init, before) as LogicExpr }
+          : { ...stmt, init: value(stmt.init, before, changes) };
+        // Результат хука цель держит сама: хук отдаёт то, что запомнил.
+        if (!stmt.mutable) kept.add(stmt.symbolId);
         break;
+      }
       case "expr":
         // `onCleanup` различает регистрации по месту сам: повтор на перерисовке ничего не добавляет.
         result = isComposable(stmt.expr as unknown as Node) || isCleanup(stmt.expr)
@@ -97,7 +126,7 @@ export function runSetupOnce(statements: LogicStmt[], hooks: ReadonlySet<string>
           : { ...stmt, expr: lift(stmt.expr, before) as LogicExpr, once: true };
         break;
       case "return":
-        if (stmt.value) result = { ...stmt, value: value(stmt.value, before, creates) };
+        if (stmt.value) result = { ...stmt, value: value(stmt.value, before, changes) };
         break;
       case "if":
         if (!returns(stmt)) return once(stmt);
