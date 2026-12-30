@@ -5320,12 +5320,9 @@ export function emitComposeUi(
             : `val ${propGetter(prop.name)} = ${pId}`);
           continue;
         }
-        const stId = `__kiln_state_${safeIdentifier(prop.name)}`;
-        line("    ", `val ${stId} = rememberUpdatedState(${pId})`);
-        // KILN-17: `rememberUpdatedState` keeps the latest read function, so memo and effect
-        // never see a stale one; the getter calls it where the component needs the value.
-        const read = isFunctionProp(prop.type) ? `${stId}.value` : `${stId}.value()`;
-        line("    ", `val ${propGetter(prop.name)} = remember(${stId}) { { ${read} } }`);
+        // KILN-17: the latest read function of the caller is kept, so memo and effect never see a
+        // stale one; the getter calls it where the component needs the value.
+        line("    ", `val ${propGetter(prop.name)} = ${isFunctionProp(prop.type) ? "kilnHandlerProp" : "kilnProp"}(${pId})`);
       }
       if (component.requires) {
         const contexts = component.requires.map(item => {

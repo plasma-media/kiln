@@ -50,10 +50,8 @@ fun Screen_Controls(label: String, image: String) {
 }
 @Composable
 internal fun Ui_Controls(u_label: () -> String, u_image: () -> String, modifier: Modifier = Modifier) {
-    val __kiln_state_label = rememberUpdatedState(u_label)
-    val __kiln_prop_label = remember(__kiln_state_label) { { __kiln_state_label.value() } }
-    val __kiln_state_image = rememberUpdatedState(u_image)
-    val __kiln_prop_image = remember(__kiln_state_image) { { __kiln_state_image.value() } }
+    val __kiln_prop_label = kilnProp(u_label)
+    val __kiln_prop_image = kilnProp(u_image)
     val __kiln_owner_1 = kilnUiOwner()
     val __kiln_prev_2 = __kiln_owner_1.enter()
     val __kiln_destr_1: Pair<() -> Double, (Any?) -> Unit> = kilnUi_createSignal(0.0)
