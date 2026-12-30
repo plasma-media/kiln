@@ -158,6 +158,8 @@ export function mountUi(root: HTMLElement) {
       const item = live.list.querySelector<HTMLElement>("[data-kiln-item-key]")!;
       const btn = item.querySelector("button")!;
       btn.focus();
+      // The runtime watches the focused card from its next frame on: a scroll in the same task would be undone.
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
       const layout = {
         width: live.list.clientWidth,
         scrollWidth: live.list.scrollWidth,

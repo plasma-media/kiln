@@ -1,0 +1,6 @@
+{
+  "sourceRoot": "src",
+  "routeRoot": "src/routes",
+  "tsconfig": "tsconfig.json",
+  "contractsPackage": "kiln.generated.window.contracts"
+}
