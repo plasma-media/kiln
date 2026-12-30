@@ -10,7 +10,7 @@ import type { LogicExpr, LogicModule, LogicStmt, LogicType } from "@plasma-media
 import { safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
 import { findAncestors, forKeyMode, showExitDurationMs, svgPaintRef, type AncestorCondition, type UiComponent, type UiInlineSize, type UiInlineStyle, type UiModule,
   type UiNode, type UiValue,
-  updateBoundaries } from "@plasma-media/kiln-core/parse";
+  updateBoundaries, constantProps } from "@plasma-media/kiln-core/parse";
 import {
   analyzeElementStyles,
   isAllZeroEdges,
@@ -1682,6 +1682,8 @@ export function emitComposeUi(
     modules.find(m => m.file === tag.componentFile)?.components.find(c => c.name === tag.name);
   const readProps = alwaysReadProps(componentOf);
   const boundaries = updateBoundaries(modules);
+  /** KILN-99: props no call can change need nothing which follows a change. */
+  const constants = constantProps(modules);
   /** KILN-94: elements of the component being emitted whose frame did not come out: not tried again. */
   let unframed = new Set<Tag>();
   /** KILN-22: covered and baked elements of the component being emitted, and their Kotlin groups. */
@@ -5295,6 +5297,13 @@ export function emitComposeUi(
       for (const prop of component.props) {
         if (prop.name === "children") continue;
         const pId = uName(prop.name);
+        if (constants.get(component)?.has(prop.name)) {
+          // A handler which no call passes is nothing; a value prop is already its getter.
+          line("    ", isFunctionProp(prop.type)
+            ? `val ${propGetter(prop.name)}: () -> ${ktNullableType(writer.type(prop.type), prop.type)} = { null }`
+            : `val ${propGetter(prop.name)} = ${pId}`);
+          continue;
+        }
         const stId = `__kiln_state_${safeIdentifier(prop.name)}`;
         line("    ", `val ${stId} = rememberUpdatedState(${pId})`);
         // KILN-17: `rememberUpdatedState` keeps the latest read function, so memo and effect
