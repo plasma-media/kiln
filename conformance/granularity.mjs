@@ -112,7 +112,8 @@ try {
         await settle();
         count(await take(), "2.");
         break;
-      default: await click(test.action);
+      // Several clicks in one action run one after another.
+      default: for (const id of test.action.split(" ")) { await click(id); await settle(); }
     }
     await settle();
     if (test.waitText) {

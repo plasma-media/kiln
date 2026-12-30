@@ -1794,10 +1794,14 @@ export function emitComposeUi(
       return name;
     };
 
-    const listSelectorType = (itemsAttr: UiValue | undefined): LogicType => {
+    const listElement = (itemsAttr: UiValue | undefined): LogicType => {
       const raw = itemsAttr?.kind === "value" ? itemsAttr.expression.type : undefined;
       const arr = raw?.kind === "nullable" ? raw.inner : raw;
-      const elem: LogicType = arr?.kind === "array" ? arr.element : { kind: "unknown" };
+      return arr?.kind === "array" ? arr.element : { kind: "unknown" };
+    };
+
+    const listSelectorType = (itemsAttr: UiValue | undefined): LogicType => {
+      const elem = listElement(itemsAttr);
       return {
         kind: "function",
         typeParams: [],
@@ -2999,6 +3003,8 @@ export function emitComposeUi(
       indent: string,
       parentCtx: Ctx,
     ) {
+      const exitDurationMs = showExitDurationMs(node, css && { ...css, modules: ownSheets });
+
       const emitFallback = (attr: UiValue | undefined, pad: string) => {
         if (attr?.kind === "node") emitNode(attr.node, pad, parentCtx);
         else if (attr?.kind === "value") {
@@ -3017,7 +3023,17 @@ export function emitComposeUi(
         emitNode(cb.body, pad, parentCtx);
       };
 
-      const exitDurationMs = showExitDurationMs(node, css && { ...css, modules: ownSheets });
+      // KILN-96: the content of a row is made above the scope of the list. Made inside it, it would be a new
+      // function on every change of the items, and Compose would run again every row and its slots.
+      let row = "";
+      if (node.name === "For") {
+        row = next("__kiln_row_");
+        const item = writer.type(listElement(node.attributes.each));
+        const kind = forKeyMode(node.attributes.keyed).kind;
+        line(indent, `val ${row}: @Composable (() -> ${item}, () -> Double) -> Unit = { __item, __index ->`, node.span);
+        emitBody(node.children, [kind === "identity" ? "__item()" : "__item", kind === "positional" ? "__index()" : "__index"], indent + "    ");
+        line(indent, "}");
+      }
 
       line(indent, "KilnScope {", node.span);
       const pad = indent + "    ";
@@ -3103,9 +3119,7 @@ export function emitComposeUi(
         const keyExpr = positional ? "__index" : selector ? `${selector}(__item)` : "kilnUiIdentity(__item)";
         line(pad, `KilnFor(items = ${each}, selector = { __item, __index -> ${keyExpr} }, fallback = {`);
         emitFallback(node.attributes.fallback, pad + "    ");
-        line(pad, "}) { __item, __index ->");
-        emitBody(node.children, [positional || selector ? "__item" : "__item()", positional ? "__index()" : "__index"], pad + "    ");
-        line(pad, "}");
+        line(pad, `}, content = ${row})`);
       }
 
       line(indent, "}");

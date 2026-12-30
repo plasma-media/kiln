@@ -633,7 +633,7 @@ export function lowerUi(
       return { setup: [], body: { kind: "fragment", children: [], span: span(block) } satisfies UiNode };
     }
     const setup = once(block.statements.slice(0, -1).flatMap(stmt => setupStatement(stmt, lowering) ??
-      [lowering.statement(stmt)].filter((item): item is LogicStmt => item !== null)));
+      [lowering.statement(stmt)].filter((item): item is LogicStmt => item !== null)), lowering.forward);
     return { setup, body: returnedOnce(tree(last.expression, lowering), setup) };
   }
 
@@ -675,10 +675,10 @@ export function lowerUi(
       }
     }
   }
-  const once = (statements: LogicStmt[]) => runSetupOnce(statements, hookNames, refused => {
+  const once = (statements: LogicStmt[], forward?: (symbolId: number) => boolean) => runSetupOnce(statements, hookNames, refused => {
     logicDiagnostics.push(diagnosticAt("KLOG0026", refused.span, "A loop or switch with `return` in the setup of a hook " +
       "can not be run once: move it into a function and call that."));
-  });
+  }, forward);
   function diagnosticAt(code: LogicDiagnostic["code"], where: Span, message: string): LogicDiagnostic {
     const { line, character } = source.getLineAndCharacterOfPosition(where.start);
     return { code, level: "error", file, line: line + 1, column: character + 1, span: where, message };

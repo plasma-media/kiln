@@ -128,44 +128,47 @@ internal fun Ui_Controls(u_label: () -> String, u_image: () -> String, modifier:
             }
             KilnScrollViewport(horizontal = false) {
                 KilnFlex(modifier = Modifier.kilnFlexItem(__kilnK_item_3).clipToBounds().kilnScroll(horizontal = false), style = __kilnK_flexStyle_1) {
-                    KilnScope {
-                        val __kiln_e_6 = mutableListOf<Double>(1.0, 2.0)
-                        val __kiln_e_7 = { u_item: Double -> u_item }
-                        KilnFor(items = __kiln_e_6, selector = { __item, __index -> __kiln_e_7(__item) }, fallback = {
-                        }) { __item, __index ->
-                            val u_item = __item
-                            BasicText(text = kilnCollapseWhitespace(kilnTextValue(u_item()), preLine = false, uppercase = false), modifier = Modifier.kilnWholeWords(), style = kilnMergeTextStyle(__kilnK_text_2, declared = 0))
-                        }
+                    val __kiln_row_6: @Composable (() -> Double, () -> Double) -> Unit = { __item, __index ->
+                        val u_item = __item
+                        BasicText(text = kilnCollapseWhitespace(kilnTextValue(u_item()), preLine = false, uppercase = false), modifier = Modifier.kilnWholeWords(), style = kilnMergeTextStyle(__kilnK_text_2, declared = 0))
                     }
                     KilnScope {
-                        val __kiln_e_8 = mutableListOf<Double>(5.0, 6.0)
-                        KilnFor(items = __kiln_e_8, selector = { __item, __index -> kilnUiIdentity(__item) }, fallback = {
-                        }) { __item, __index ->
-                            val u_item = __item()
-                            BasicText(text = kilnCollapseWhitespace(kilnTextValue(u_item), preLine = false, uppercase = false), modifier = Modifier.kilnWholeWords(), style = kilnMergeTextStyle(__kilnK_text_2, declared = 0))
-                        }
+                        val __kiln_e_7 = mutableListOf<Double>(1.0, 2.0)
+                        val __kiln_e_8 = { u_item: Double -> u_item }
+                        KilnFor(items = __kiln_e_7, selector = { __item, __index -> __kiln_e_8(__item) }, fallback = {
+                        }, content = __kiln_row_6)
+                    }
+                    val __kiln_row_9: @Composable (() -> Double, () -> Double) -> Unit = { __item, __index ->
+                        val u_item = __item()
+                        BasicText(text = kilnCollapseWhitespace(kilnTextValue(u_item), preLine = false, uppercase = false), modifier = Modifier.kilnWholeWords(), style = kilnMergeTextStyle(__kilnK_text_2, declared = 0))
                     }
                     KilnScope {
-                        val __kiln_e_9 = mutableListOf<Double>(3.0, 4.0)
-                        KilnFor(items = __kiln_e_9, selector = { __item, __index -> __index }, fallback = {
-                        }) { __item, __index ->
-                            val u_item = __item
-                            val u_index = __index()
-                            BasicText(text = kilnCollapseWhitespace(kilnTextValue((u_item() + u_index)), preLine = false, uppercase = false), modifier = Modifier.kilnWholeWords(), style = kilnMergeTextStyle(__kilnK_text_2, declared = 0))
-                        }
+                        val __kiln_e_10 = mutableListOf<Double>(5.0, 6.0)
+                        KilnFor(items = __kiln_e_10, selector = { __item, __index -> kilnUiIdentity(__item) }, fallback = {
+                        }, content = __kiln_row_9)
+                    }
+                    val __kiln_row_11: @Composable (() -> Double, () -> Double) -> Unit = { __item, __index ->
+                        val u_item = __item
+                        val u_index = __index()
+                        BasicText(text = kilnCollapseWhitespace(kilnTextValue((u_item() + u_index)), preLine = false, uppercase = false), modifier = Modifier.kilnWholeWords(), style = kilnMergeTextStyle(__kilnK_text_2, declared = 0))
+                    }
+                    KilnScope {
+                        val __kiln_e_12 = mutableListOf<Double>(3.0, 4.0)
+                        KilnFor(items = __kiln_e_12, selector = { __item, __index -> __index }, fallback = {
+                        }, content = __kiln_row_11)
                     }
                 }
             }
         }
         Box(modifier = Modifier.matchParentSize()) {
             KilnScope {
-                val __kiln_e_10 = u_count()
-                if (kilnUiTruthy(__kiln_e_10)) {
-                    key(kilnUiIdentity(__kiln_e_10)) {
+                val __kiln_e_13 = u_count()
+                if (kilnUiTruthy(__kiln_e_13)) {
+                    key(kilnUiIdentity(__kiln_e_13)) {
                         KilnFlex(modifier = Modifier.matchParentSize().zIndex(0.001f), style = __kilnK_flexStyle_1) {
-                            val __kiln_e_11 = __kiln_prop_image()
-                            val __kiln_e_12 = __kiln_prop_label()
-                            KilnImageContent(src = __kiln_e_11, alt = __kiln_e_12, contentScale = ContentScale.Fit, modifier = Modifier)
+                            val __kiln_e_14 = __kiln_prop_image()
+                            val __kiln_e_15 = __kiln_prop_label()
+                            KilnImageContent(src = __kiln_e_14, alt = __kiln_e_15, contentScale = ContentScale.Fit, modifier = Modifier)
                         }
                     }
                 }

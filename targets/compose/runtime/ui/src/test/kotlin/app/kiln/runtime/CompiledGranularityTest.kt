@@ -32,12 +32,16 @@ import kiln.generated.logic.m_state.m_audit85.events
 import kiln.generated.logic.m_state.m_audit85.setModuleValue
 import kiln.generated.logic.m_state.m_audit85.setRootMode
 import kiln.generated.logic.m_state.m_hookAudit.resetHookAuditState
+import kiln.generated.logic.m_state.m_keepAudit.resetKeepAudit
+import kiln.generated.logic.m_state.m_keepAudit.resetLifeAudit
 import kiln.generated.m_screens.m_BoundaryAudit_2e_tsx.Screen_BoundaryAudit
 import kiln.generated.m_screens.m_BoundaryAudit_2e_tsx.Screen_BoundaryRows
 import kiln.generated.m_screens.m_HookAudit_2e_tsx.Screen_LanguageListAudit
 import kiln.generated.m_screens.m_HookAudit_2e_tsx.Screen_PropQueryAudit
 import kiln.generated.m_screens.m_HookAudit_2e_tsx.Screen_QueryAudit
 import kiln.generated.m_screens.m_IdentityAudit_2e_tsx.Screen_IdentityAudit
+import kiln.generated.m_screens.m_KeepAudit_2e_tsx.Screen_KeepAudit
+import kiln.generated.m_screens.m_LifeAudit_2e_tsx.Screen_LifeAudit
 import kiln.generated.m_screens.m_ListAudit_2e_tsx.Screen_ListAudit
 import kiln.generated.m_screens.m_ListAudit_2e_tsx.Screen_ScrollAudit
 import kiln.generated.m_screens.m_ListAudit_2e_tsx.Screen_ShelfAudit
@@ -115,6 +119,8 @@ class CompiledGranularityTest {
         return when (name) {
             "IdentityAudit" -> { { Screen_IdentityAudit() } }
             "ReadAudit" -> { { Screen_ReadAudit() } }
+            "KeepAudit" -> { { Screen_KeepAudit() } }
+            "LifeAudit" -> { { Screen_LifeAudit() } }
             "MotionAudit" -> { { Screen_MotionAudit() } }
             "DerivedAudit" -> { { Screen_DerivedAudit() } }
             "BoundaryAudit" -> { { Screen_BoundaryAudit() } }
@@ -187,6 +193,8 @@ class CompiledGranularityTest {
                     events.clear()
                     kilnResetApplicationQueryClient()
                     resetHookAuditState()
+                    resetKeepAudit()
+                    resetLifeAudit()
                     setRootMode(test.getBoolean("root"))
                     setModuleValue(0.0)
                     setLocale("ru")
@@ -262,7 +270,8 @@ class CompiledGranularityTest {
                             compose.mainClock.autoAdvance = true
                         }
                     }
-                    else -> click(action)
+                    // Several clicks in one action run one after another.
+                    else -> action.split(" ").forEach { click(it); settle() }
                 }
                 settle()
                 if (test.has("waitText")) {
