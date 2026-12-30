@@ -524,6 +524,46 @@ try {
     assert.ok(Math.abs(seen.at(-1).top - 272) > 40, `${kind} drag: the hand wins over the focus, ${seen.at(-1).top}`);
   }
 
+  // KILN-98: a key held for 4 s, with repeats every 3 and every 6 frames, towards items which were
+  // not there when it began. The limit of a move counts from the last goal, so no frame makes the rest
+  // of the way at once and the move does not end between the repeats.
+  for (const kind of ["Plain", "Virtual"]) {
+    for (const [key, pitch] of [["ArrowRight", 130], ["ArrowDown", 272]]) {
+      for (const every of [3, 6]) {
+        await open(kind);
+        const keys = Array.from({ length: 90 }, (_, i) => String(i));
+        await page.evaluate(({ horizontal, keys }) => (horizontal ? window.setCards : window.setRows)(keys),
+          { horizontal: key === "ArrowRight", keys: key === "ArrowRight" ? keys : keys.map(k => "r" + k) });
+        if (key === "ArrowDown") await page.evaluate(() => document.querySelector("button").focus());
+        await rest(10);
+        const at = () => page.evaluate(horizontal => horizontal
+          ? document.activeElement.closest('[data-kiln-scroll="x"]').scrollLeft
+          : document.getElementById("rows").scrollTop, key === "ArrowRight");
+        const seen = [await at()];
+        let repeats = 0;
+        for (let i = 0; i < 250; i++) {
+          if (i % every === 0) {
+            await page.keyboard.down(key);
+            repeats++;
+          }
+          await tick();
+          seen.push(await at());
+        }
+        await page.keyboard.up(key);
+        for (let i = 0; i < 60; i++) {
+          await tick();
+          seen.push(await at());
+        }
+        const name = `${kind} ${key} held, every ${every} frames`;
+        approach(seen, repeats * pitch, name);
+        // Once up to speed, a repeat brings `pitch` px in `every` frames.
+        const speed = pitch / every;
+        const moving = steps(seen).slice(30, 250);
+        assert.ok(moving.every(step => step >= speed * 0.3 && step <= speed * 2), `${name}: ${moving.map(Math.round)}`);
+      }
+    }
+  }
+
   // Scrolling which is not Kiln's, around a Kiln screen: the rest of the way is made and nothing is replaced.
   await open("Plain");
   await page.evaluate(() => { document.getElementById("above").style.height = "600px"; });
