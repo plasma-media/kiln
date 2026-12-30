@@ -9,7 +9,8 @@ import { emitKotlinModule, kotlinFileNameForModule, kotlinPackageForModule, ktId
 import type { LogicExpr, LogicModule, LogicStmt, LogicType } from "@plasma-media/kiln-core/logic";
 import { safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
 import { findAncestors, forKeyMode, showExitDurationMs, svgPaintRef, type AncestorCondition, type UiComponent, type UiInlineSize, type UiInlineStyle, type UiModule,
-  type UiNode, type UiValue } from "@plasma-media/kiln-core/parse";
+  type UiNode, type UiValue,
+  updateBoundaries } from "@plasma-media/kiln-core/parse";
 import {
   analyzeElementStyles,
   isAllZeroEdges,
@@ -489,6 +490,12 @@ const raisedTags = new WeakSet<Tag>();
 
 /** `.a:state .b` (KILN-52): what each element asks of the elements above it, and what they are asked for. */
 const conditionsAbove = new WeakMap<Tag, AncestorCondition[]>();
+/**
+ * KILN-94: for tests. How many frames have been tried; with `disabled` none is, which is what the
+ * output of elements whose frames all fail has to be equal to.
+ */
+export const framing = { attempts: 0, disabled: false };
+
 const askedOf = new WeakMap<Tag, Map<string, { scoped: string; state: string }>>();
 /** The Kotlin of every condition which an element above has declared, by `ancestorKey`. */
 const ancestorStates = new WeakMap<Tag, Map<string, string>>();
@@ -1316,6 +1323,8 @@ interface Ctx extends ParentLayoutContext {
   dyn?: { axes: VariantAxis[]; at(world: World): ParentLayoutContext };
   /** Kotlin modifier built by the parent for a child which moves between flow and absolute. */
   injected?: string;
+  /** A direct child of a container which measures itself for its children. */
+  measured?: boolean;
 }
 
 const ctxAt = (ctx: Ctx, world: World): ParentLayoutContext => ctx.dyn ? ctx.dyn.at(world) : ctx;
@@ -1672,6 +1681,9 @@ export function emitComposeUi(
   const componentOf = (tag: Extract<UiNode, { kind: "tag" }>) =>
     modules.find(m => m.file === tag.componentFile)?.components.find(c => c.name === tag.name);
   const readProps = alwaysReadProps(componentOf);
+  const boundaries = updateBoundaries(modules);
+  /** KILN-94: elements of the component being emitted whose frame did not come out: not tried again. */
+  let unframed = new Set<Tag>();
   /** KILN-22: covered and baked elements of the component being emitted, and their Kotlin groups. */
   let cover: CoverPlan = { groups: [], roles: new Map(), rejected: [] };
   let coverNames = new Map<CoverGroup, string>();
@@ -1716,6 +1728,26 @@ export function emitComposeUi(
      * KILN-76: a `BoxWithConstraints` whose sizes nothing reads is a composition paid for nothing: it
      * becomes the `Box` it wraps, with a scope of its own so that no more is recomposed than before.
      */
+    /** Remembers everything printing changes; the function returned takes back all that was done since. */
+    function markPrinted(): () => void {
+      const text = writer.mark(), vals = reads.mark();
+      const temps = tempId, onScreen = onScreenBlock;
+      const sizes = [hoistedDecls.length, hoistedExprToName.size, zeroBases.size, coverNames.size];
+      const trim = <K>(collection: { size: number; keys(): Iterable<K>; delete(key: K): boolean }, size: number) => {
+        for (const key of [...collection.keys()].slice(size)) collection.delete(key);
+      };
+      return () => {
+        text();
+        vals();
+        tempId = temps;
+        onScreenBlock = onScreen;
+        hoistedDecls.length = sizes[0];
+        trim(hoistedExprToName, sizes[1]);
+        trim(zeroBases, sizes[2]);
+        trim(coverNames, sizes[3]);
+      };
+    }
+
     function openMeasured(indent: string, header: string, span?: UiNode["span"]) {
       line(indent, header, span);
       const at = writer.position() - 1;
@@ -2455,11 +2487,19 @@ export function emitComposeUi(
     function emitNode(node: UiNode, indent: string, parentCtx: Ctx, opts: PrimitiveOpts = {}) {
       // Outside the check of the memos: the nodes after this one paint with the same group.
       for (const group of cover.groups) if (group.anchor === node) declareCover(group, indent);
+      // KILN-94: a value or a choice which stands in a container by itself.
+      const boundary = node.kind === "tag" ? undefined : boundaries.get(node);
+      const scoped = Boolean(boundary?.own) && !parentCtx.measured;
+      if (scoped) line(indent, "KilnScope {", node.span);
+      const inner = scoped ? indent + "    " : indent;
       const memos = checks.parts.get(node);
-      if (!memos) return emitProbed(node, indent, parentCtx, opts);
-      line(indent, `if (${memosReady(memos)}) {`, node.span);
-      emitProbed(node, indent + "    ", parentCtx, opts);
-      line(indent, "}");
+      if (!memos) emitProbed(node, inner, parentCtx, opts);
+      else {
+        line(inner, `if (${memosReady(memos)}) {`, node.span);
+        emitProbed(node, inner + "    ", parentCtx, opts);
+        line(inner, "}");
+      }
+      if (scoped) line(indent, "}");
     }
 
     /** The memos a node reads on some condition: once they all had a value, nothing is evaluated ahead. */
@@ -3413,7 +3453,26 @@ export function emitComposeUi(
       absStretchH?: string;
       absRatioWExpr?: string;
       absRatioHExpr?: string;
+      frame?: Frame;
     }
+
+    /**
+     * KILN-94: the children of a container are declared apart from what the container itself reads, so
+     * that a change of that runs neither them nor anything beside the container.
+     */
+    interface Frame {
+      /** The line of the call, which only the container can name. */
+      at: number;
+      /** The name of the content inside the frame. */
+      content: string;
+      /** Set by the container which took the content: writes it once the frame is closed. */
+      children?: (indent: string) => void;
+      /** Set when it is clear before the content is printed that there can be no frame. */
+      refused?: boolean;
+    }
+
+    /** Elements which have no container of their own for children. */
+    const childless = new Set(["Text", "Image", "Input", "Svg", "VirtualList"]);
 
     function emitPrimitiveNode(node: Tag, indent: string, parentCtx: Ctx, opts: PrimitiveOpts = {}) {
       const rules = opts.prepared?.rules ?? rulesOf(styles, node);
@@ -3448,9 +3507,31 @@ export function emitComposeUi(
         node.name === "Input" && [s.text.colorKt, s.text.caretKt, s.text.declared & textBits.color ? null : "inherited",
           s.placeholderColor && s.placeholderColor !== "currentColor" ? s.placeholderColor.kt : null]
           .some(kt => kt === "inherited" || Boolean(kt && readsTheme(kt))));
-      const wrapDynamicScope = (rules.classAxes.length > 0 || composes ||
-        rules.axes.some(axis => axis.kind === "ancestor")) && !opts.isComponentRoot && !opts.prepared;
-      if (wrapDynamicScope) {
+      // KILN-94: what the element reads stays with the element, when that spares anything. The core says
+      // what is due, and an item of a list without a list of its own gets at most a frame at its root.
+      const boundary = boundaries.get(node);
+      // A measuring container composes its content apart, and whole whenever it measures anew: a scope
+      // around an element there is composed on every such pass and spares little.
+      const worth = opts.prepared ? undefined : boundary;
+      const apart = Boolean(worth?.own) && !parentCtx.measured;
+      const scoped = (rules.classAxes.length > 0 || composes || rules.axes.some(axis => axis.kind === "ancestor")) &&
+        !opts.isComponentRoot && !opts.prepared || Boolean(apart &&
+        // A list reads what it is given in a scope of its own already.
+        (node.name !== "VirtualList" || node.attributes.title));
+      const start = writer.position();
+      const outer = indent;
+      let framed = Boolean(worth?.within) && !unframed.has(node) && !framing.disabled &&
+        !childless.has(node.name) && !textButton(node) && !isDialog(node);
+      const restore = framed ? markPrinted() : undefined;
+      const write = (): void => {
+      let indent = outer;
+      if (framed) framing.attempts++;
+      const frame: Frame | undefined = framed ? { at: start, content: next("__kiln_content_") } : undefined;
+      const wrapDynamicScope = !frame && scoped;
+      if (frame) {
+        line(indent, `__KILN_FRAME__({ ${frame.content} ->`, node.span);
+        indent += "    ";
+      } else if (wrapDynamicScope) {
         line(indent, "KilnScope {");
         indent += "    ";
       }
@@ -3459,45 +3540,50 @@ export function emitComposeUi(
       // A dialog is `position: absolute; inset: 0`: with no positioned ancestor its block is the screen,
       // and nothing of the parent's layout places it.
       const onScreen = isDialog(node) && onScreenBlock;
+      let own: PrimitiveOpts = frame ? { ...opts, frame } : opts;
+      let around = parentCtx;
       if (onScreen) {
         const width = next("__kiln_scrW_");
         const height = next("__kiln_scrH_");
         line(indent, `KilnScreenLayer { ${width}, ${height} ->`, node.span);
         indent += "    ";
         const screen: ParentLayoutContext = { ...defaultRootContext(), kind: "box", basisWExpr: width, basisHExpr: height };
-        parentCtx = { ...screen, dyn: parentCtx.dyn && { axes: parentCtx.dyn.axes, at: () => screen } };
-        opts = { ...opts, isComponentRoot: false };
+        around = { ...screen, dyn: parentCtx.dyn && { axes: parentCtx.dyn.axes, at: () => screen } };
+        own = { ...own, isComponentRoot: false };
       }
 
       let slot: StyleVariants | null = null;
-      if (parentCtx.kind === "box" && !opts.isComponentRoot && !parentCtx.injected) {
+      let placed = around;
+      if (placed.kind === "box" && !own.isComponentRoot && !placed.injected) {
         const absolute = all.restrict(s => s.position === "absolute" && !s.isHidden);
         if (absolute.any((s, world) =>
           s.position === "absolute" && !s.isHidden &&
-          !trySimpleAbsoluteModifier(s, ctxAt(parentCtx, world), borderVaries(all, parentCtx)))) {
+          !trySimpleAbsoluteModifier(s, ctxAt(around, world), borderVaries(all, around)))) {
           slot = absolute;
         }
       }
       if (slot) {
         const slotCtx: Ctx = {
           ...defaultRootContext(),
-          basisWExpr: parentCtx.basisWExpr,
-          basisHExpr: parentCtx.basisHExpr,
-          staticW: parentCtx.staticW,
-          staticH: parentCtx.staticH,
-          dyn: parentCtx.dyn && {
-            axes: parentCtx.dyn.axes,
+          basisWExpr: around.basisWExpr,
+          basisHExpr: around.basisHExpr,
+          staticW: around.staticW,
+          staticH: around.staticH,
+          dyn: around.dyn && {
+            axes: around.dyn.axes,
             at: world => {
-              const ctx = ctxAt(parentCtx, world);
+              const ctx = ctxAt(around, world);
               return { ...defaultRootContext(), basisWExpr: ctx.basisWExpr, basisHExpr: ctx.basisHExpr,
                 staticW: ctx.staticW, staticH: ctx.staticH };
             },
           },
         };
         const ratio = rules.variants(where).any(s => s.aspectRatio !== null);
-        emitAbsoluteWrapper(node, slot, indent, parentCtx, (swExpr, shExpr, rwExpr, rhExpr) => {
+        // What the wrapper gives the element is named inside it, where a content cannot be declared.
+        if (frame) frame.refused = true;
+        emitAbsoluteWrapper(node, slot, indent, around, (swExpr, shExpr, rwExpr, rhExpr) => {
           emitElement(node, prepared, indent + "    ", slotCtx, {
-            ...opts,
+            ...own,
             absStretchW: swExpr,
             absStretchH: shExpr,
             absRatioWExpr: ratio ? rwExpr : undefined,
@@ -3505,7 +3591,7 @@ export function emitComposeUi(
           });
         });
       } else {
-        emitElement(node, prepared, indent, parentCtx, opts);
+        emitElement(node, prepared, indent, around, own);
       }
 
       if (onScreen) {
@@ -3516,7 +3602,25 @@ export function emitComposeUi(
         indent = indent.slice(0, -4);
         line(indent, "}");
       }
-      if (themeScope) line(indent.slice(0, -4), "}");
+      if (!restore || !framed) return;
+      // Without a frame after all: everything is taken back, and the element is written anew.
+      const head = writer.position();
+      if (frame?.children && !frame.refused) {
+        // The content is declared outside the frame, so it can name nothing the frame declares.
+        const declared = writer.text(start).flatMap(text => [...text.matchAll(/\bva[lr] (\w+)/g)].map(found => found[1]));
+        indent = indent.slice(0, -4);
+        line(indent, "}) {");
+        frame.children(indent + "    ");
+        line(indent, "}");
+        if (!declared.some(name => writer.mentions(name, head + 1))) return;
+      }
+      restore();
+      unframed.add(node);
+      framed = false;
+      write();
+      };
+      write();
+      if (themeScope) line(outer.slice(0, -4), "}");
     }
 
     interface Layout {
@@ -4631,33 +4735,61 @@ export function emitComposeUi(
             rootTags(meta.component.body).some(tag => tag.category === "primitive" && below(tag, meta.styles));
         };
 
+        // KILN-94: the content of a plain flow can be declared apart from the container. What measures
+        // itself for the children or lays out absolute ones keeps them; then nothing more of this
+        // element is printed, for all of it is written anew.
+        const wanted = injectedOpts.frame;
+        if (wanted && (wanted.refused || needsBwc || moving.length || absNodes.length || hasAbsolute ||
+            !flowNodes.length)) {
+          wanted.refused = true;
+          return;
+        }
+
         const movers = new Map<UiNode, NonNullable<ReturnType<typeof declareMoving>>>();
         const emitFlowContainer = (fIndent: string, fMod: string) => {
           // With an auto margin in every variant `justify-content` has no free space to distribute.
           const hasMainAuto = flowSummaries.some(fs => variants.any(v => fs.variants.every(c =>
             v.direction === "row" ? (c.margin[3] === null || c.margin[1] === null) : (c.margin[0] === null || c.margin[2] === null),
           )));
-          const children = (ctxOf: (index: number) => Ctx) => {
+          const items = (ctxOf: (index: number) => Ctx, pad: string) => {
             let flowIdx = 0;
             for (const ch of flowNodes) {
               // A transparent component is as many items as its body has.
-              const items = positions.get(ch)!.hidden ? 0 : inlined(ch, styles, compMeta).length;
+              const count = positions.get(ch)!.hidden ? 0 : inlined(ch, styles, compMeta).length;
               const single = decision.singleFlexMaxIndex;
-              const index = !items ? -1 : single !== null && single >= flowIdx && single < flowIdx + items ? single : flowIdx;
-              flowIdx += items;
+              const index = !count ? -1 : single !== null && single >= flowIdx && single < flowIdx + count ? single : flowIdx;
+              flowIdx += count;
               const mover = movers.get(ch);
-              if (mover) mover.flow(fIndent + "    ");
-              else emitNode(ch, fIndent + "    ", ctxOf(index));
+              if (mover) mover.flow(pad);
+              else emitNode(ch, pad, needsBwc ? { ...ctxOf(index), measured: true } : ctxOf(index));
             }
+          };
+          // KILN-94: a container whose state the children name keeps them too: that shows only once they
+          // are written.
+          const frame = injectedOpts.frame;
+          const open = (composable: string, args: string, ctxOf: (index: number) => Ctx) => {
+            if (frame) {
+              writer.edit(frame.at, text => text.replace("__KILN_FRAME__", `Kiln${composable.replace("Kiln", "")}Frame`));
+              line(fIndent, `${composable}(${args}, content = ${frame.content})`, node.span);
+              const screen = onScreenBlock;
+              frame.children = pad => {
+                const before = onScreenBlock;
+                onScreenBlock = screen;
+                items(ctxOf, pad);
+                onScreenBlock = before;
+              };
+              return;
+            }
+            line(fIndent, `${composable}(${args}) {`, node.span);
+            items(ctxOf, fIndent + "    ");
+            line(fIndent, "}");
           };
           if (decision.kind === "box") {
             if (flowNodes.length === 0) {
               line(fIndent, `Box(modifier = ${fMod})`, node.span);
             } else {
-              line(fIndent, `Box(modifier = ${fMod}) {`, node.span);
               const ctx = childCtx("box", false);
-              children(() => ctx);
-              line(fIndent, "}");
+              open("Box", `modifier = ${fMod}`, () => ctx);
             }
           } else if (decision.kind === "row" || decision.kind === "column") {
             const kind = decision.kind;
@@ -4665,22 +4797,19 @@ export function emitComposeUi(
               ? ktRowArrangement(hasMainAuto ? "start" : s.justifyContent, s.dyn?.["column-gap"] ?? s.columnGap)
               : ktColumnArrangement(hasMainAuto ? "start" : s.justifyContent, s.dyn?.["row-gap"] ?? s.rowGap));
             const [composable, argument] = kind === "row" ? ["Row", "horizontalArrangement"] : ["Column", "verticalArrangement"];
-            line(fIndent, `${composable}(modifier = ${fMod}, ${argument} = ${arrangement}) {`, node.span);
             const shared = childCtx(kind, false);
             const single = decision.singleFlexMaxIndex === null ? null : childCtx(kind, true);
-            children(index => single && index === decision.singleFlexMaxIndex ? single : shared);
-            line(fIndent, "}");
+            open(composable, `modifier = ${fMod}, ${argument} = ${arrangement}`,
+              index => single && index === decision.singleFlexMaxIndex ? single : shared);
           } else {
             const style = variants.expr(s => {
               const expr = ktKilnFlexStyleExpr(s, plan.reportsBaseline);
               // Constants are hoisted; a style reading animated state stays inline.
               return hoist("flexStyle", expr);
             });
-            line(fIndent, `KilnFlex(modifier = ${fMod}, style = ${style}) {`, node.span);
             const ctx = childCtx("flex", false);
             const first = plan.reportsBaseline ? childCtx("flex", false, true) : ctx;
-            children(index => index === 0 ? first : ctx);
-            line(fIndent, "}");
+            open("KilnFlex", `modifier = ${fMod}, style = ${style}`, index => index === 0 ? first : ctx);
           }
         };
 
@@ -5184,6 +5313,7 @@ export function emitComposeUi(
       windowReaders = windowAccessors(component.setup, windowNames);
       cover = planPaintCover(component.body, { rules: node => rulesOf(styles, node), keyframes });
       coverNames = new Map();
+      unframed = new Set();
       // A screen's root is in the page, which is as large as the host gives it, as `html` and `body` of
       // Kiln's styles are as large as the window.
       const pageContext: Ctx = placement ? placedContext(placement, mediaKt) : defaultRootContext();

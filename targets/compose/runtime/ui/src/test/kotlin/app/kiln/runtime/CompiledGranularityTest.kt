@@ -32,6 +32,8 @@ import kiln.generated.logic.m_state.m_audit85.events
 import kiln.generated.logic.m_state.m_audit85.setModuleValue
 import kiln.generated.logic.m_state.m_audit85.setRootMode
 import kiln.generated.logic.m_state.m_hookAudit.resetHookAuditState
+import kiln.generated.m_screens.m_BoundaryAudit_2e_tsx.Screen_BoundaryAudit
+import kiln.generated.m_screens.m_BoundaryAudit_2e_tsx.Screen_BoundaryRows
 import kiln.generated.m_screens.m_HookAudit_2e_tsx.Screen_LanguageListAudit
 import kiln.generated.m_screens.m_HookAudit_2e_tsx.Screen_PropQueryAudit
 import kiln.generated.m_screens.m_HookAudit_2e_tsx.Screen_QueryAudit
@@ -115,6 +117,8 @@ class CompiledGranularityTest {
             "ReadAudit" -> { { Screen_ReadAudit() } }
             "MotionAudit" -> { { Screen_MotionAudit() } }
             "DerivedAudit" -> { { Screen_DerivedAudit() } }
+            "BoundaryAudit" -> { { Screen_BoundaryAudit() } }
+            "BoundaryRows" -> { { Screen_BoundaryRows() } }
             "SizeChildAudit" -> { { Screen_SizeChildAudit() } }
             "SizeParentAudit" -> { { Screen_SizeParentAudit() } }
             "SizeSidesAudit" -> { { Screen_SizeSidesAudit() } }
