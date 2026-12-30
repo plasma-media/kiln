@@ -198,7 +198,7 @@ class KilnQueryClient(
             entry.updatedAt != Double.NEGATIVE_INFINITY && !entry.invalidated &&
             now() - entry.updatedAt < (request.staleTime ?: 0.0)
 
-    private fun start(entry: Entry, request: Request, force: Boolean, defaultRetry: Int): FetchTask? {
+    private fun start(entry: Entry, request: Request, force: Boolean): FetchTask? {
         entry.task?.let { return it }
         val previous = entry.state.value
         if (!force && isFresh(entry, request)) return null
@@ -211,7 +211,7 @@ class KilnQueryClient(
         lateinit var task: FetchTask
         val deferred = scope.async(start = CoroutineStart.LAZY) {
             try {
-                val data = attempt(request, previous.data, defaultRetry)
+                val data = attempt(request, previous.data)
                 currentCoroutineContext().ensureActive()
                 synchronized(monitor) {
                     if (entry.task === task) {
@@ -245,8 +245,8 @@ class KilnQueryClient(
         return task
     }
 
-    private suspend fun attempt(request: Request, previous: Any?, defaultRetry: Int): Any? {
-        var remaining = request.retry?.toInt()?.coerceAtLeast(0) ?: defaultRetry
+    private suspend fun attempt(request: Request, previous: Any?): Any? {
+        var remaining = request.retry?.toInt()?.coerceAtLeast(0) ?: 0
         var backoff = 1000L
         while (true) {
             try {
@@ -273,7 +273,7 @@ class KilnQueryClient(
             val entry = activate(request.key)
             entry.visitors++
             retain(entry, request)
-            Triple(entry, start(entry, request, force, defaultRetry = 0), entry.state.value.data)
+            Triple(entry, start(entry, request, force), entry.state.value.data)
         }
         try {
             var currentTask = task
@@ -361,7 +361,7 @@ class KilnQueryClient(
                 entry.invalidated = true
                 val observed = entry.observers.values.lastOrNull { it.enabled != false } ?: return@mapNotNull null
                 val superseded = if (entry.updatedAt != Double.NEGATIVE_INFINITY) cancelFetch(entry) else null
-                val started = start(entry, observed, force = true, defaultRetry = 3)
+                val started = start(entry, observed, force = true)
                 if (superseded != null && started != null) superseded.supersededBy = started
                 started
             }
@@ -414,7 +414,7 @@ class KilnQueryClient(
             activate(request.key).also {
                 it.observers[owner] = request
                 retain(it, request)
-                if (request.enabled != false) start(it, request, force = false, defaultRetry = 3)
+                if (request.enabled != false) start(it, request, force = false)
             }
         }
         try {

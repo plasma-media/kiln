@@ -261,6 +261,8 @@ export function VirtualList(props) {
 	const [version, setVersion] = createSignal(0);
 	let container;
 	let reachEndForSize = -1;
+	// Until the box is measured the window is guessed: what is in view in it is not known.
+	let boxMeasured = false;
 	let detachContainer;
 	let unregisterList;
 	let restoredRouteId = null;
@@ -405,7 +407,7 @@ export function VirtualList(props) {
 				toldKeys = current.mountedKeys;
 				props.onVisibleKeys(current.mountedKeys);
 			}
-			if (total > 0 && current.endIndex >= total - 1 - prefetch && reachEndForSize !== total) {
+			if (boxMeasured && total > 0 && current.lastVisible >= total - 1 - prefetch && reachEndForSize !== total) {
 				reachEndForSize = total;
 				props.onReachEnd?.();
 			}
@@ -457,6 +459,7 @@ export function VirtualList(props) {
 		const updateViewport = () => {
 			const size = horizontal ? el.clientWidth : el.clientHeight;
 			if (size > 0) {
+				boxMeasured = true;
 				const font = getComputedStyle(el).fontSize || "16px";
 				keepingPlace(() => {
 					engine.setGap(readGap());

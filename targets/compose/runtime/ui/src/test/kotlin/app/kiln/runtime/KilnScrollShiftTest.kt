@@ -2,6 +2,7 @@ package app.kiln.runtime
 
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -43,7 +44,7 @@ class KilnScrollShiftTest {
 
     private fun size(id: String) = sizes[id] ?: 300
 
-    private fun show(horizontal: Boolean) {
+    private fun show(horizontal: Boolean, padding: Int = 0) {
         compose.setContent {
             CompositionLocalProvider(LocalKilnVirtualListRegistry provides registry) {
                 KilnScreenHost {
@@ -53,6 +54,7 @@ class KilnScrollShiftTest {
                         items = items, keyed = { it }, direction = if (horizontal) "horizontal" else "vertical",
                         overscan = 0.0, prefetch = 0.0, id = "l", smoothScroll = true,
                         scrollSnapType = if (horizontal) "x mandatory" else "y mandatory",
+                        scrollPadding = PaddingValues(start = padding.dp),
                         // A transform around the list, as of a card which holds a row.
                         modifier = Modifier.width(500.dp).height(500.dp).graphicsLayer {
                             translationX = (scale - 1f) * 40f
@@ -75,6 +77,7 @@ class KilnScrollShiftTest {
                                             translationY = (scale - 1f) * 80f
                                         }
                                     }
+                                    .kilnRevealResized()
                                     .kilnButton(id = item(), title = item()),
                             )
                         }
@@ -145,14 +148,31 @@ class KilnScrollShiftTest {
 
     @Test fun aColumnKeepsTheWayOfItsTarget() = same(false)
 
-    /** A neighbour which never stops changing does not keep the move going past its limit. */
-    @Test fun aMoveEnds() {
-        show(true)
+    /**
+     * A neighbour which never stops changing does not keep the move going past its limit of 1200 ms
+     * from the press: neither does the target which grows and asks to be seen again (KILN-98).
+     */
+    private fun ends(grows: Boolean) {
+        // The neighbour stays in sight before the target, so each of its changes moves the target.
+        show(true, padding = 200)
+        val scroller = registry.lists.getValue("l").scroller()!!
+        val before = runs
         compose.runOnUiThread { host!!.controller.request("i2") }
-        repeat(120) {
-            compose.runOnUiThread { sizes = mapOf("i1" to 200 + it % 2 * 60) }
+        // Frames of 16 ms: the 76th after the first of the move is the limit.
+        repeat(80) {
+            compose.runOnUiThread {
+                sizes = mapOf("i1" to 200 + it % 2 * 60) + if (grows) mapOf("i2" to 300 + minOf(it, 70)) else emptyMap()
+            }
             compose.mainClock.advanceTimeByFrame()
+            if (it == 60) compose.runOnIdle { assertTrue("kept moving by the layout", scroller.moving) }
         }
-        compose.runOnIdle { assertTrue(!registry.lists.getValue("l").scroller()!!.moving) }
+        compose.runOnIdle {
+            assertTrue(!scroller.moving)
+            assertEquals(before + 1, runs)
+        }
     }
+
+    @Test fun aMoveEnds() = ends(grows = false)
+
+    @Test fun aMoveWithAGrowingTargetEnds() = ends(grows = true)
 }
