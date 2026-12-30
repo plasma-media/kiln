@@ -10,7 +10,7 @@ import type { LogicExpr, LogicModule, LogicStmt, LogicType } from "@plasma-media
 import { safeIdentifier, serialize } from "@plasma-media/kiln-core/ir";
 import { findAncestors, forKeyMode, showExitDurationMs, svgPaintRef, type AncestorCondition, type UiComponent, type UiInlineSize, type UiInlineStyle, type UiModule,
   type UiNode, type UiValue,
-  updateBoundaries, constantProps } from "@plasma-media/kiln-core/parse";
+  updateBoundaries, constantProps, unchanging } from "@plasma-media/kiln-core/parse";
 import {
   analyzeElementStyles,
   isAllZeroEdges,
@@ -2527,6 +2527,19 @@ export function emitComposeUi(
       line(indent, "}");
     }
 
+    function still(expression: LogicExpr): boolean {
+      return unchanging(expression, emitting, constants.get(emitting) ?? new Set());
+    }
+
+    /** `Show` and `Switch` whose every condition always gives the same, with no exit to wait for. */
+    function stillBranches(node: Extract<UiNode, { kind: "tag" }>, exitDurationMs: number): boolean {
+      const always = (tag: Extract<UiNode, { kind: "tag" }>) => tag.attributes.when?.kind === "value" &&
+        still(tag.attributes.when.expression);
+      if (node.name === "Show") return exitDurationMs === 0 && always(node);
+      return node.name === "Switch" && node.children.length > 0 &&
+        node.children.every(child => child.kind === "tag" && child.name === "Match" && always(child));
+    }
+
     function composable(probe: Probe): boolean {
       return "expr" in probe ? needsComposableEvaluation(probe.expr) : needsComposableEvaluation(probe.when) || probe.then.some(composable);
     }
@@ -2594,15 +2607,16 @@ export function emitComposeUi(
         return;
       }
       if (node.kind === "conditional") {
-        line(indent, "KilnScope {", node.span);
-        const pad = indent + "    ";
+        const scoped = !still(node.test);
+        if (scoped) line(indent, "KilnScope {", node.span);
+        const pad = scoped ? indent + "    " : indent;
         const test = evalExpr(node.test, pad);
         line(pad, `if (kilnUiTruthy(${test})) {`);
         emitNode(node.yes, pad + "    ", parentCtx, opts);
         line(pad, "} else {");
         emitNode(node.no, pad + "    ", parentCtx, opts);
         line(pad, "}");
-        line(indent, "}");
+        if (scoped) line(indent, "}");
         return;
       }
 
@@ -3037,8 +3051,10 @@ export function emitComposeUi(
         line(indent, "}");
       }
 
-      line(indent, "KilnScope {", node.span);
-      const pad = indent + "    ";
+      // KILN-99: a condition which cannot change has nothing to hear of, so no scope of its own.
+      const scoped = !stillBranches(node, exitDurationMs);
+      if (scoped) line(indent, "KilnScope {", node.span);
+      const pad = scoped ? indent + "    " : indent;
 
       if (node.name === "Show" || node.name === "Match") {
         const when = readAttr(node, "when", "false", pad);
@@ -3124,7 +3140,7 @@ export function emitComposeUi(
         line(pad, `}, content = ${row})`);
       }
 
-      line(indent, "}");
+      if (scoped) line(indent, "}");
     }
 
     /**

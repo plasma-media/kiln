@@ -4,7 +4,7 @@
  * value an instance reads is the one it was made with. What a target saves on such a prop is its own.
  */
 import type { LogicExpr } from "../logic/index.ts";
-import { evaluate, type Known, type Scope } from "./call-conditions.ts";
+import { accessors, evaluate, type Known, type Scope } from "./call-conditions.ts";
 import type { UiComponent, UiModule, UiNode } from "./ui.ts";
 
 const conversions: Record<string, (value: unknown) => string | number | boolean> = {
@@ -61,4 +61,37 @@ export function constantProps(views: UiModule[]): Map<UiComponent, Set<string>> 
 
   return new Map([...found].map(([component, values]) =>
     [component, new Set([...values].filter(([, value]) => value !== null).map(([name]) => name))]));
+}
+
+/**
+ * KILN-99: whether an expression of the component can never give another value: it is made of literals
+ * and of reads of the props named by `constantProps`, also through the accessors of the setup. Whatever
+ * else it reads, a signal or anything not understood, counts as something which changes.
+ */
+export function unchanging(expression: LogicExpr, component: UiComponent, constants: ReadonlySet<string>): boolean {
+  const open = new Set<number>();
+  const run = (node: LogicExpr): boolean => {
+    switch (node.kind) {
+      case "booleanLiteral": case "numberLiteral": case "stringLiteral": case "nullLiteral": return true;
+      case "unary": return run(node.operand);
+      case "binary": case "logical": case "nullish": return run(node.left) && run(node.right);
+      case "conditional": return run(node.condition) && run(node.whenTrue) && run(node.whenFalse);
+      case "template": return node.expressions.every(run);
+      case "call": {
+        if (node.builtin === "nonNull" || conversions[node.builtin ?? ""]) return node.args.every(run);
+        if (node.builtin || node.callee.kind !== "ident" || node.args.length) return false;
+        const name = node.callee.name;
+        if (name.startsWith("__kiln_prop_")) return constants.has(name.slice("__kiln_prop_".length));
+        const symbol = node.callee.symbolId;
+        const body = symbol === undefined ? undefined : accessors(component).get(symbol);
+        if (!body || open.has(symbol!)) return false;
+        open.add(symbol!);
+        const still = run(body);
+        open.delete(symbol!);
+        return still;
+      }
+      default: return false;
+    }
+  };
+  return run(expression);
 }

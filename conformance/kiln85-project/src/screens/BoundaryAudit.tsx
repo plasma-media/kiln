@@ -1,4 +1,4 @@
-import { For, VirtualList, createMemo, createSignal, useTranslation } from "@plasma-media/kiln";
+import { For, Show, VirtualList, createMemo, createSignal, useTranslation } from "@plasma-media/kiln";
 import { mark } from "../state/audit85";
 import s from "./Audit.module.css";
 
@@ -115,5 +115,23 @@ export function BoundaryRows() {
     <VirtualList class={s.strip} direction="horizontal" items={["a"]} itemSize={96} keyed={item => item}>
       {() => <Tile name="virtual-tile" lit={lit()} />}
     </VirtualList>
+  </div>;
+}
+
+/** KILN-99: the condition of a card which no call changes needs no scope. */
+function Fixed(props: { shown: boolean; name: string }) {
+  return <div class={s.column}>
+    <Show when={props.shown}><span>{mark("condition.fixed") + String(props.name)}</span></Show>
+  </div>;
+}
+
+/** A signal which only the condition reads: without a scope of its own the whole component would run. */
+export function ConditionAudit() {
+  const [shown, setShown] = createSignal(false);
+  return <div id="boundary-ready" class={s.column}>
+    <button id="set-shown" class={s.small} onClick={() => setShown(true)} />
+    <span>{mark("condition.still") + String("still")}</span>
+    <Show when={shown()}><span>{mark("condition.live") + String("live")}</span></Show>
+    <Fixed shown={true} name="card" />
   </div>;
 }

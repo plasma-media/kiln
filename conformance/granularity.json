@@ -969,6 +969,20 @@
       "compose": {"compose.rememberKilnFloatTransition": 1, "size.focus-text": 1}
     }
   },
+  "condition-live": {
+    "screen": "ConditionAudit",
+    "action": "set-shown",
+    "root": false,
+    "ready": "boundary-ready",
+    "now": {
+      "web": {"condition.live": 1},
+      "compose": {"condition.live": 1}
+    },
+    "target": {
+      "web": {"condition.live": 1},
+      "compose": {"condition.live": 1}
+    }
+  },
   "boundary-root": {
     "screen": "BoundaryAudit",
     "action": "set-root",
