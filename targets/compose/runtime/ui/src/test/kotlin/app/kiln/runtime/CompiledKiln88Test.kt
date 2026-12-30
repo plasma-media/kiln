@@ -13,7 +13,6 @@ import java.time.Duration
 import kiln.generated.m_screens.m_Reveal_2e_tsx.Screen_Reveal
 import kotlin.math.abs
 import kotlin.math.exp
-import kotlin.math.sqrt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -62,9 +61,10 @@ class CompiledKiln88Test {
         assertEquals("$path", 0, path.last())
         // A row above is composed only once the list has moved by a pixel towards it.
         val start = path.indexOfFirst { abs(it - from) > 2 }
-        val w = sqrt(1500.0)
-        for (i in start - 1 until path.size) {
-            val t = (i - start + 1) * 0.016
+        val w = 6.638 / 0.275
+        // The first frame after the press only starts the clock of the spring.
+        for (i in start until path.size) {
+            val t = (i - 1) * 0.016
             val expected = from - from * (1 - (1 + w * t) * exp(-w * t))
             assertTrue("frame $i: $path, expected $expected", abs(path[i] - expected) <= 5)
         }

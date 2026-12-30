@@ -249,7 +249,7 @@ try {
         movement.push(await page.evaluate(() => {
           const list = document.getElementById("a");
           const moving = list.style.scrollSnapType === "none";
-          return { moving, left: list.scrollLeft, middle: !!document.getElementById("a-16") };
+          return { moving, left: list.scrollLeft, middle: !!document.getElementById("a-24") };
         }));
       }
       if (effect === "control") {
@@ -274,7 +274,7 @@ try {
             `${name}: translation should not be added to the scroll step (${control[1].left} -> ${movement[1].left})`);
         }
         if (kind === "Virtual") {
-          assert.ok(movement.some(({ moving, left, middle }) => moving && left > 900 && left < 2250 && middle),
+          assert.ok(movement.some(({ moving, left, middle }) => moving && left > 2000 && left < 4000 && middle),
             `${name}: mounts a middle card along the way`);
         }
       } catch (error) { failures.push(error.message); }
@@ -448,7 +448,11 @@ try {
     await move("ArrowLeft", 6);
     const at = seen.at(-1).left;
     await move("ArrowRight");
-    assert.ok(seen.every((s, i) => !i || s.left >= seen[i - 1].left - 0.75), `${kind} reversal from ${at}: ${seen.map(s => Math.round(s.left))}`);
+    // The speed goes on (KILN-92): the list slows down, turns once and goes to the new goal.
+    const turned = seen.map(s => s.left);
+    const turn = turned.indexOf(Math.min(...turned));
+    assert.ok(turn <= 4 && turned.every((left, i) => !i || (i <= turn ? left <= turned[i - 1] + 0.75 : left >= turned[i - 1] - 0.75)),
+      `${kind} reversal from ${at}: ${turned.map(Math.round)}`);
     arrived(seen, `${kind} reversal`);
 
     // The card which was left shrinks while the list moves (before the focused one, then after it).

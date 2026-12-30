@@ -48,7 +48,7 @@ dependencies {
 
 tasks.withType<Test>().configureEach {
     val fixtureDir = layout.projectDirectory.dir("../../../../conformance")
-    inputs.files(fixtureDir.file("fixtures.json"), fixtureDir.file("chromium.golden.json"), fixtureDir.file("motion.fixtures.json"))
+    inputs.files(fixtureDir.file("fixtures.json"), fixtureDir.file("chromium.golden.json"), fixtureDir.file("motion.fixtures.json"), fixtureDir.file("scroll-motion.json"))
     inputs.dir(layout.projectDirectory.dir("../../../../spec/focus/scenarios"))
     inputs.file(layout.projectDirectory.file("../../../../spec/focus/key-scenarios.json"))
     inputs.files(layout.projectDirectory.file("../../../../spec/focus/reach-scenarios.json"), layout.projectDirectory.file("../../../../spec/focus/spatial-scenarios.json"))

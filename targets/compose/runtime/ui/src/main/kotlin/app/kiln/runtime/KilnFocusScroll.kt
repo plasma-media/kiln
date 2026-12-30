@@ -588,7 +588,8 @@ internal class KilnScroller(
 }
 
 /**
- * The spring of one move, stepped frame by frame: that of `ContentInViewNode`, with its update
+ * The spring of one move, stepped frame by frame: critically damped, 99 % of its way from rest in
+ * [KILN_SCROLL_DURATION_MS], as on the web (conformance/scroll-motion.json). Its update is
  * adapted from `UpdatableAnimationState` of AndroidX Compose Foundation 1.13.1,
  * Copyright 2022 The Android Open Source Project, Apache License 2.0. Its speed is kept when the
  * distance left is changed.
@@ -600,7 +601,7 @@ internal class KilnScroller(
  * in its own time.
  */
 internal class KilnScrollSpring(private val period: Long, private val scale: Float = 1f) {
-    private val spec = spring<Float>().vectorize(Float.VectorConverter)
+    private val spec = spring<Float>(stiffness = stiffness).vectorize(Float.VectorConverter)
     private var velocity = AnimationVector1D(0f)
     private var last: Long? = null
     /** How long the frame before took; null until the first step. */
@@ -624,6 +625,12 @@ internal class KilnScrollSpring(private val period: Long, private val scale: Flo
         return if (next * distance < 0f) 0f else next
     }
 }
+
+/** How long a smooth scroll takes to make 99 % of its way, whatever the distance. */
+internal const val KILN_SCROLL_DURATION_MS = 275
+
+/** ω² per second²: (1 + ωt)·e^(−ωt) of the way is left, 0.01 of it at ωt = 6.638. */
+private val stiffness = (6638f / KILN_SCROLL_DURATION_MS).let { it * it }
 
 internal val LocalKilnScroller = compositionLocalOf<KilnScroller?> { null }
 

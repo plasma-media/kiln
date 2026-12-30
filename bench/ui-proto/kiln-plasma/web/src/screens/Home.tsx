@@ -39,7 +39,7 @@ function PosterCard(props: PosterCardProps) {
   const [open, setOpen] = createSignal(false);
   // Сколько раскрытая карточка ждёт после ПОСЛЕДНЕЙ смены фокуса, прежде чем сузиться: прокрутка
   // к новой карточке должна закончиться раньше, иначе сужение сдвигает цель на ходу. Прокрутка —
-  // `scroll-behavior: smooth`: в Compose 224 мс, в Chromium около 350 мс (скорость задаёт браузер),
+  // `scroll-behavior: smooth`: 275 мс до 99 % пути на обеих целях, до последнего пикселя дольше;
   // отсюда две задержки.
   const collapseDelay = usePlatform() === "android" ? 300 : 450;
 
