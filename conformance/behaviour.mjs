@@ -557,8 +557,9 @@ try {
     if (smooth) {
       expect(seen[0] < goal / 2 && seen[2] < goal, `${label}: does not animate ${seen.slice(0, 6)}`);
       // One movement: the browser is asked for none of its own, and the list never stands on the way.
-      const way = seen.slice(1, seen.findIndex(x => goal - x <= 5));
-      expect(!scrolls.includes("smooth") && way.every((x, i) => x > seen[i]), `${label}: stops on the way ${seen}`);
+      // The first frame only starts the clock of the move (KILN-92).
+      const way = seen.slice(2, seen.findIndex(x => goal - x <= 5));
+      expect(!scrolls.includes("smooth") && way.every((x, i) => x > seen[i + 1]), `${label}: stops on the way ${seen}`);
     } else {
       expect(Math.abs(seen[0] - goal) <= 1, `${label}: not at once ${seen.slice(0, 6)}`);
       expect(!scrolls.includes("smooth"), `${label}: scrolls ${scrolls}`);
