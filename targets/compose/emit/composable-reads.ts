@@ -40,7 +40,7 @@ const conditional = (code: string) => /\bif \(|&&|\|\||\?:/.test(code.replace(/^
  */
 export function composableReads(next: (prefix: string) => string) {
   const blocks = new Map<number, Map<string, string>>();
-  return (depth: number, code: string): { declarations: string[]; code: string } => {
+  const rewrite = (depth: number, code: string): { declarations: string[]; code: string } => {
     for (const at of blocks.keys()) if (at > depth) blocks.delete(at);
     const declarations: string[] = [];
     // A theme is always read in a `val`; a composition local only where a condition would hold it.
@@ -59,4 +59,13 @@ export function composableReads(next: (prefix: string) => string) {
     }
     return { declarations, code };
   };
+  /** Remembers which `val`s serve which block; the function returned brings that back. */
+  const mark = (): (() => void) => {
+    const saved = [...blocks].map(([depth, block]) => [depth, new Map(block)] as const);
+    return () => {
+      blocks.clear();
+      for (const [depth, block] of saved) blocks.set(depth, block);
+    };
+  };
+  return Object.assign(rewrite, { mark });
 }

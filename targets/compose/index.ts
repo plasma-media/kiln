@@ -37,6 +37,8 @@ function screenStubs(input: TargetInput, outputs: Map<string, string>) {
   }
 }
 
+export { framing } from "./emit/ui.ts";
+
 export const compose: KilnTarget = {
   id: "compose",
   platforms: ["android"],

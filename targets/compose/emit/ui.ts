@@ -490,6 +490,12 @@ const raisedTags = new WeakSet<Tag>();
 
 /** `.a:state .b` (KILN-52): what each element asks of the elements above it, and what they are asked for. */
 const conditionsAbove = new WeakMap<Tag, AncestorCondition[]>();
+/**
+ * KILN-94: for tests. How many frames have been tried; with `disabled` none is, which is what the
+ * output of elements whose frames all fail has to be equal to.
+ */
+export const framing = { attempts: 0, disabled: false };
+
 const askedOf = new WeakMap<Tag, Map<string, { scoped: string; state: string }>>();
 /** The Kotlin of every condition which an element above has declared, by `ancestorKey`. */
 const ancestorStates = new WeakMap<Tag, Map<string, string>>();
@@ -1676,6 +1682,8 @@ export function emitComposeUi(
     modules.find(m => m.file === tag.componentFile)?.components.find(c => c.name === tag.name);
   const readProps = alwaysReadProps(componentOf);
   const boundaries = updateBoundaries(modules);
+  /** KILN-94: elements of the component being emitted whose frame did not come out: not tried again. */
+  let unframed = new Set<Tag>();
   /** KILN-22: covered and baked elements of the component being emitted, and their Kotlin groups. */
   let cover: CoverPlan = { groups: [], roles: new Map(), rejected: [] };
   let coverNames = new Map<CoverGroup, string>();
@@ -1720,6 +1728,26 @@ export function emitComposeUi(
      * KILN-76: a `BoxWithConstraints` whose sizes nothing reads is a composition paid for nothing: it
      * becomes the `Box` it wraps, with a scope of its own so that no more is recomposed than before.
      */
+    /** Remembers everything printing changes; the function returned takes back all that was done since. */
+    function markPrinted(): () => void {
+      const text = writer.mark(), vals = reads.mark();
+      const temps = tempId, onScreen = onScreenBlock;
+      const sizes = [hoistedDecls.length, hoistedExprToName.size, zeroBases.size, coverNames.size];
+      const trim = <K>(collection: { size: number; keys(): Iterable<K>; delete(key: K): boolean }, size: number) => {
+        for (const key of [...collection.keys()].slice(size)) collection.delete(key);
+      };
+      return () => {
+        text();
+        vals();
+        tempId = temps;
+        onScreenBlock = onScreen;
+        hoistedDecls.length = sizes[0];
+        trim(hoistedExprToName, sizes[1]);
+        trim(zeroBases, sizes[2]);
+        trim(coverNames, sizes[3]);
+      };
+    }
+
     function openMeasured(indent: string, header: string, span?: UiNode["span"]) {
       line(indent, header, span);
       const at = writer.position() - 1;
@@ -3439,6 +3467,8 @@ export function emitComposeUi(
       content: string;
       /** Set by the container which took the content: writes it once the frame is closed. */
       children?: (indent: string) => void;
+      /** Set when it is clear before the content is printed that there can be no frame. */
+      refused?: boolean;
     }
 
     /** Elements which have no container of their own for children. */
@@ -3490,10 +3520,12 @@ export function emitComposeUi(
         (node.name !== "VirtualList" || node.attributes.title));
       const start = writer.position();
       const outer = indent;
-      let framed = Boolean(worth?.within) && !childless.has(node.name) && !textButton(node) && !isDialog(node);
-      const temps = tempId;
+      let framed = Boolean(worth?.within) && !unframed.has(node) && !framing.disabled &&
+        !childless.has(node.name) && !textButton(node) && !isDialog(node);
+      const restore = framed ? markPrinted() : undefined;
       const write = (): void => {
       let indent = outer;
+      if (framed) framing.attempts++;
       const frame: Frame | undefined = framed ? { at: start, content: next("__kiln_content_") } : undefined;
       const wrapDynamicScope = !frame && scoped;
       if (frame) {
@@ -3547,10 +3579,11 @@ export function emitComposeUi(
           },
         };
         const ratio = rules.variants(where).any(s => s.aspectRatio !== null);
+        // What the wrapper gives the element is named inside it, where a content cannot be declared.
+        if (frame) frame.refused = true;
         emitAbsoluteWrapper(node, slot, indent, around, (swExpr, shExpr, rwExpr, rhExpr) => {
           emitElement(node, prepared, indent + "    ", slotCtx, {
             ...own,
-            frame: undefined,
             absStretchW: swExpr,
             absStretchH: shExpr,
             absRatioWExpr: ratio ? rwExpr : undefined,
@@ -3569,10 +3602,11 @@ export function emitComposeUi(
         indent = indent.slice(0, -4);
         line(indent, "}");
       }
-      if (!frame) return;
-      // The content is declared outside the frame, so it can name nothing the frame declares.
+      if (!restore || !framed) return;
+      // Without a frame after all: everything is taken back, and the element is written anew.
       const head = writer.position();
-      if (frame.children) {
+      if (frame?.children && !frame.refused) {
+        // The content is declared outside the frame, so it can name nothing the frame declares.
         const declared = writer.text(start).flatMap(text => [...text.matchAll(/\bva[lr] (\w+)/g)].map(found => found[1]));
         indent = indent.slice(0, -4);
         line(indent, "}) {");
@@ -3580,8 +3614,8 @@ export function emitComposeUi(
         line(indent, "}");
         if (!declared.some(name => writer.mentions(name, head + 1))) return;
       }
-      writer.truncate(start);
-      tempId = temps;
+      restore();
+      unframed.add(node);
       framed = false;
       write();
       };
@@ -4701,6 +4735,16 @@ export function emitComposeUi(
             rootTags(meta.component.body).some(tag => tag.category === "primitive" && below(tag, meta.styles));
         };
 
+        // KILN-94: the content of a plain flow can be declared apart from the container. What measures
+        // itself for the children or lays out absolute ones keeps them; then nothing more of this
+        // element is printed, for all of it is written anew.
+        const wanted = injectedOpts.frame;
+        if (wanted && (wanted.refused || needsBwc || moving.length || absNodes.length || hasAbsolute ||
+            !flowNodes.length)) {
+          wanted.refused = true;
+          return;
+        }
+
         const movers = new Map<UiNode, NonNullable<ReturnType<typeof declareMoving>>>();
         const emitFlowContainer = (fIndent: string, fMod: string) => {
           // With an auto margin in every variant `justify-content` has no free space to distribute.
@@ -4720,11 +4764,9 @@ export function emitComposeUi(
               else emitNode(ch, pad, needsBwc ? { ...ctxOf(index), measured: true } : ctxOf(index));
             }
           };
-          // KILN-94: the content of a plain flow can be declared apart from the container. What measures
-          // itself for the children or lays out absolute ones keeps them. So does one whose state the
-          // children name: that shows only once they are written, and the element is written anew.
-          const frame = injectedOpts.frame && !needsBwc && !moving.length && !absNodes.length && !hasAbsolute &&
-            flowNodes.length ? injectedOpts.frame : undefined;
+          // KILN-94: a container whose state the children name keeps them too: that shows only once they
+          // are written.
+          const frame = injectedOpts.frame;
           const open = (composable: string, args: string, ctxOf: (index: number) => Ctx) => {
             if (frame) {
               writer.edit(frame.at, text => text.replace("__KILN_FRAME__", `Kiln${composable.replace("Kiln", "")}Frame`));
@@ -5271,6 +5313,7 @@ export function emitComposeUi(
       windowReaders = windowAccessors(component.setup, windowNames);
       cover = planPaintCover(component.body, { rules: node => rulesOf(styles, node), keyframes });
       coverNames = new Map();
+      unframed = new Set();
       // A screen's root is in the page, which is as large as the host gives it, as `html` and `body` of
       // Kiln's styles are as large as the window.
       const pageContext: Ctx = placement ? placedContext(placement, mediaKt) : defaultRootContext();

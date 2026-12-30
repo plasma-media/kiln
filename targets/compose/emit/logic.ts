@@ -212,8 +212,11 @@ export interface KotlinFragments {
     mentions(name: string, from: number): boolean;
     /** The lines from `from` on. */
     text(from: number): readonly string[];
-    /** Takes back every line from `at` on, to write it in another way. */
-    truncate(at: number): void;
+    /**
+     * Remembers what has been written; the function returned takes back everything since, with its
+     * source maps and the numbers of its names, to write it in another way.
+     */
+    mark(): () => void;
     edit(at: number, change: (text: string) => string): void;
     /** Only with authored spans in the text itself (`fragments`): later line numbers move. */
     remove(at: number): void;
@@ -2795,9 +2798,14 @@ export function emitKotlinModule(
     edit: (at, change) => { lines[at] = change(lines[at]); },
     remove: at => { lines.splice(at, 1); },
     text: from => lines.slice(from),
-    truncate: at => {
-      lines.length = at;
-      while (mappings.length && mappings[mappings.length - 1].kotlinLine > at) mappings.pop();
+    mark: () => {
+      const written = lines.length, mapped = mappings.length, spans = authoredSpans.length, temps = tempCounter;
+      return () => {
+        lines.length = written;
+        mappings.length = mapped;
+        authoredSpans.length = spans;
+        tempCounter = temps;
+      };
     },
     expression: (expr, expected) => outsideComposition(expr, coerce(expr, expected, emitExpr(expr, fragmentContext), fragmentContext)),
     type: emitType,
