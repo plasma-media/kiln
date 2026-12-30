@@ -1,4 +1,4 @@
-import { For, Show, VirtualList, createMemo, createSignal, useTranslation } from "@plasma-media/kiln";
+import { For, Match, Show, Switch, VirtualList, createMemo, createSignal, useTranslation } from "@plasma-media/kiln";
 import { mark } from "../state/audit85";
 import s from "./Audit.module.css";
 
@@ -133,5 +133,64 @@ export function ConditionAudit() {
     <span>{mark("condition.still") + String("still")}</span>
     <Show when={shown()}><span>{mark("condition.live") + String("live")}</span></Show>
     <Fixed shown={true} name="card" />
+  </div>;
+}
+
+/** KILN-99: a branch without a scope of its own must not carry a read of its own to the body around. */
+function Steady(props: { shown: boolean; mode: string }) {
+  const [show, setShow] = createSignal(0);
+  const [match, setMatch] = createSignal(0);
+  const [choice, setChoice] = createSignal(0);
+  const [nested, setNested] = createSignal(0);
+  return <div id="boundary-ready" class={s.column}>
+    <button id="set-show" class={s.small} onClick={() => setShow(1)} />
+    <button id="set-match" class={s.small} onClick={() => setMatch(1)} />
+    <button id="set-choice" class={s.small} onClick={() => setChoice(1)} />
+    <button id="set-nested" class={s.small} onClick={() => setNested(1)} />
+    <Show when={props.shown}><span>{mark("steady.show") + String(show())}</span></Show>
+    <Switch><Match when={props.mode === "a"}><span>{mark("steady.match") + String(match())}</span></Match></Switch>
+    <Show when={props.shown}>
+      {1 > 0 ? <span>{mark("steady.choice") + String(choice())}</span> : <div />}
+    </Show>
+    <Show when={props.shown}>
+      <div class={s.column}>
+        <Show when={props.mode === "a"}><span>{mark("steady.nested") + String(nested())}</span></Show>
+      </div>
+    </Show>
+  </div>;
+}
+
+export function SteadyAudit() {
+  return <Steady shown={true} mode="a" />;
+}
+
+function ListedSteady(props: { shown: boolean; mode: string }) {
+  const [show, setShow] = createSignal(0);
+  const [match, setMatch] = createSignal(0);
+  const [choice, setChoice] = createSignal(0);
+  const [nested, setNested] = createSignal(0);
+  return <div id="boundary-ready" class={s.column}>
+    <button id="set-show" class={s.small} onClick={() => setShow(1)} />
+    <button id="set-match" class={s.small} onClick={() => setMatch(1)} />
+    <button id="set-choice" class={s.small} onClick={() => setChoice(1)} />
+    <button id="set-nested" class={s.small} onClick={() => setNested(1)} />
+    <Show when={props.shown}><span>{mark("listed.show") + String(show())}</span></Show>
+    <Switch><Match when={props.mode === "a"}><span>{mark("listed.match") + String(match())}</span></Match></Switch>
+    <Show when={props.shown}>
+      {props.mode === "a" ? <span>{mark("listed.choice") + String(choice())}</span> : <div />}
+    </Show>
+    <Show when={props.shown}>
+      <div class={s.column}>
+        <Show when={props.mode === "a"}><span>{mark("listed.nested") + String(nested())}</span></Show>
+      </div>
+    </Show>
+  </div>;
+}
+
+const one = [1];
+
+export function SteadyRows() {
+  return <div class={s.column}>
+    <For each={one}>{() => <ListedSteady shown={true} mode="a" />}</For>
   </div>;
 }
