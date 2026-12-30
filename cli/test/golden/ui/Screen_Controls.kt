@@ -81,20 +81,26 @@ internal fun Ui_Controls(u_label: () -> String, u_image: () -> String, modifier:
                 u_label = { __kiln_prop_label() },
                 u_children = {
                     if (kilnUiMemosReady(u_next)) {
-                        BasicText(text = kilnCollapseWhitespace(kilnTextValue(u_next()), preLine = false, uppercase = false), modifier = Modifier.kilnWholeWords(), style = kilnMergeTextStyle(__kilnK_text_2, declared = 0))
+                        KilnScope {
+                            BasicText(text = kilnCollapseWhitespace(kilnTextValue(u_next()), preLine = false, uppercase = false), modifier = Modifier.kilnWholeWords(), style = kilnMergeTextStyle(__kilnK_text_2, declared = 0))
+                        }
                     }
                 },
             )
-            Box(modifier = Modifier.kilnButton(onClick = u_change), contentAlignment = Alignment.TopStart) {
-                BasicText(text = kilnCollapseWhitespace(kilnTextValue(__kiln_prop_label()), preLine = false, uppercase = false), style = kilnMergeTextStyle(__kilnK_text_2, declared = 0), modifier = Modifier.kilnWholeWords())
+            KilnScope {
+                Box(modifier = Modifier.kilnButton(onClick = u_change), contentAlignment = Alignment.TopStart) {
+                    BasicText(text = kilnCollapseWhitespace(kilnTextValue(__kiln_prop_label()), preLine = false, uppercase = false), style = kilnMergeTextStyle(__kilnK_text_2, declared = 0), modifier = Modifier.kilnWholeWords())
+                }
             }
-            val __kiln_e_3 = u_text()
-            val __kiln_e_4 = kilnFn_4@{ u_value: String ->
+            KilnScope {
+                val __kiln_e_3 = u_text()
+                val __kiln_e_4 = kilnFn_4@{ u_value: String ->
     u_setText(u_value)
     kilnUi_flush()
     Unit
 }
-            KilnInput(value = __kiln_e_3, onInput = __kiln_e_4, onSubmit = null, placeholder = null, disabled = kilnUiTruthy(false), modifier = Modifier, textStyle = kilnMergeTextStyle(__kilnK_text_2, declared = 0))
+                KilnInput(value = __kiln_e_3, onInput = __kiln_e_4, onSubmit = null, placeholder = null, disabled = kilnUiTruthy(false), modifier = Modifier, textStyle = kilnMergeTextStyle(__kilnK_text_2, declared = 0))
+            }
             KilnScope {
                 if (kilnUiTruthy((u_count() == 1.0))) {
                     key(0) {

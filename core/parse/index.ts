@@ -31,6 +31,7 @@ import { kilnTypes, lowerUi, type ComponentDecl, type UiDiagnosticCode, type UiM
 export { contains, readConfig, relativePath };
 export * from "./ui.ts";
 export * from "./ancestors.ts";
+export * from "./boundaries.ts";
 export type { GraphFile, GraphImport, GraphRef, GraphUnit, ProjectGraph } from "./graph.ts";
 export type { RouteCode, RouteDefinition, SearchKind } from "./routes.ts";
 export type { TranslationCatalog, TranslationCode } from "./translations.ts";
