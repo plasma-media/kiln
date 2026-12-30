@@ -24,7 +24,7 @@ mkdirSync(join(project, "screens"), { recursive: true });
 // a row down is 272px. The card ends below the box, as on the home screen of the defect.
 const screen = (name, outer, inner) => `import { For, FocusGroup, VirtualList } from "@plasma-media/kiln";
 import s from "./Feed.module.css";
-export function ${name}(props: { rows: string[]; cards: string[] }) {
+export function ${name}(props: { rows: string[]; cards: string[]; overscan?: number }) {
   return <main class={s.screen}>
     <For each={props.rows} keyed={(r: string) => r}>{(r, i) => <FocusGroup id={"g" + r()} kind="shelf"
       targets={props.cards.map((c: string) => r() + "-" + c)} initialFocus={i() === 0 ? r() + "-0" : undefined}
@@ -38,7 +38,7 @@ const card = `<button id={r() + "-" + c()} class={s.card} />`;
 const item = row => `<div class={s.item}><div class={s.header} />${row}</div>`;
 writeFileSync(join(project, "screens/Virtual.tsx"), screen("Virtual",
   `<VirtualList id="rows" class={s.vrows} items={props.rows} keyed={(r: string) => r} estimatedItemSize={272}>{(r) =>
-      ${item(`<VirtualList id={r()} direction="horizontal" class={s.vlist} items={props.cards} keyed={(c: string) => c} estimatedItemSize={112}>{(c) => ${card}}</VirtualList>`)}
+      ${item(`<VirtualList id={r()} direction="horizontal" class={s.vlist} items={props.cards} keyed={(c: string) => c} estimatedItemSize={112} overscan={props.overscan}>{(c) => ${card}}</VirtualList>`)}
     }</VirtualList>`));
 writeFileSync(join(project, "screens/Plain.tsx"), screen("Plain",
   `<div id="rows" class={s.rows}><For each={props.rows} keyed={(r: string) => r}>{(r) =>
@@ -74,12 +74,17 @@ writeFileSync(join(project, "kiln.config.json"), JSON.stringify({ sourceRoot: ".
 writeFileSync(join(root, "index.html"), `<!doctype html><meta charset="utf-8">
 <style>body { margin: 0; height: 3000px } #host { height: 500px; overflow: auto }</style>
 <div id="host"><div id="above"></div><div id="app"></div><div style="height: 2000px"></div></div><script type="module" src="/main.tsx"></script>`);
-writeFileSync(join(root, "main.tsx"), `import { render } from "@solidjs/web";
+writeFileSync(join(root, "main.tsx"), `import { createSignal } from "solid-js";
+import { render } from "@solidjs/web";
+import { getDomVirtualList } from "@plasma-media/kiln-runtime-web";
 import { screens } from "virtual:kiln/screens";
 const name = location.hash.slice(1);
-const rows = ["a", "b", "c", "d"], cards = Array.from({ length: 12 }, (_, i) => String(i));
+const overscan = new URLSearchParams(location.search).has("idle") ? 4 : undefined;
+const [rows, setRows] = createSignal(["a", "b", "c", "d"]);
+const [cards, setCards] = createSignal(Array.from({ length: 12 }, (_, i) => String(i)));
+Object.assign(window, { setRows, setCards, getDomVirtualList });
 const Screen = screens["screens/" + name + ".tsx#" + name] as any;
-render(() => <Screen rows={rows} cards={cards} />, document.getElementById("app")!);
+render(() => <Screen rows={rows()} cards={cards()} overscan={overscan} />, document.getElementById("app")!);
 `);
 
 const vite = await createServer({
@@ -103,12 +108,26 @@ try {
   const rest = async (frames = 45) => {
     for (let i = 0; i < frames; i++) await tick();
   };
-  const open = async name => {
+  const open = async (name, search = "") => {
     await page?.close();
     page = await browser.newPage({ viewport: { width: 960, height: 540 }, hasTouch: true });
     page.on("pageerror", error => errors.push(error.message));
+    if (search === "?idle") await page.addInitScript(() => {
+      const NativeObserver = ResizeObserver;
+      window.ResizeObserver = class extends NativeObserver {
+        constructor(callback) {
+          super((entries, observer) => {
+            if (window.delayFirstCard && entries.some(({ target }) => target.dataset.kilnItemKey === "0" && target.parentElement?.id === "a")) {
+              window.deliverFirstCard = () => callback(entries, observer);
+            } else {
+              callback(entries, observer);
+            }
+          });
+        }
+      };
+    });
     await page.clock.install();
-    await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}/#${name}`, { timeout: 120_000 });
+    await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}/${search}#${name}`, { timeout: 120_000 });
     await page.waitForLoadState("networkidle");
     await page.waitForSelector("button");
     await page.clock.pauseAt(Date.now() + 60_000);
@@ -151,6 +170,236 @@ try {
     near(last.y, 32, `${message} y`);
     assert.equal(last.snap, "", `${message}: scroll-snap-type is back`);
   };
+
+  const failures = [];
+  for (const kind of ["Plain", "Virtual"]) {
+    let control;
+    for (const effect of ["control", "transition", "infinite", "ancestor", "snap-area", "layout"]) {
+      await open(kind);
+      await page.evaluate(() => window.setCards(Array.from({ length: 70 }, (_, i) => String(i))));
+      await rest(3);
+      await page.evaluate(virtual => {
+        if (virtual) {
+          const list = window.getDomVirtualList("a");
+          list.revealKey("35");
+          list.settle();
+        }
+      }, kind === "Virtual");
+      await page.waitForSelector("#a-35", { state: "attached" });
+      await page.evaluate(({ effect, kind }) => {
+        const target = document.getElementById("a-35");
+        if (effect === "transition") {
+          const style = document.createElement("style");
+          style.textContent = "#a-35 { transition: transform 200ms linear } #a-35:focus { transform: scale(1.25) }";
+          document.head.append(style);
+          getComputedStyle(target).transform;
+        }
+        if (effect === "infinite") {
+          const style = document.createElement("style");
+          style.textContent = "@keyframes follow-transform { 0%, 100% { transform: scale(1) translateX(-35px) } 50% { transform: scale(1.25) translateX(35px) } } #a-35:focus { animation: follow-transform 32ms steps(1, end) infinite }";
+          document.head.append(style);
+        }
+        let animated = target;
+        // Move the layout position without changing the item's size, so a resize observer
+        // cannot refresh the list window on behalf of the scroll animation.
+        if (effect === "layout") target.style.position = "relative";
+        if (effect === "ancestor" || effect === "snap-area") {
+          if (kind === "Virtual") {
+            animated = target.parentElement;
+          } else {
+            animated = document.createElement("div");
+            target.before(animated);
+            animated.append(target);
+            animated.style.flexShrink = "0";
+          }
+          animated.id = "transformed-snap-area";
+          if (effect === "snap-area") {
+            animated.style.scrollSnapAlign = "start";
+            target.style.scrollSnapAlign = "none";
+          }
+          const style = document.createElement("style");
+          style.textContent = "#transformed-snap-area { transition: transform 200ms linear } #transformed-snap-area:focus-within { transform: translateX(40px) }";
+          document.head.append(style);
+          getComputedStyle(animated).transform;
+        }
+        target.focus({ preventScroll: true });
+        const [animation] = animated.getAnimations();
+        if (animation) {
+          animation.pause();
+          window.focusTransform = animation;
+        }
+        const request = requestAnimationFrame;
+        window.scrollFrameRequests = 0;
+        window.requestAnimationFrame = callback => {
+          window.scrollFrameRequests++;
+          return request(callback);
+        };
+      }, { effect, kind });
+      const movement = [];
+      for (let frame = 1; frame <= (effect === "control" ? 2 : 80); frame++) {
+        await page.evaluate(({ frame, effect }) => {
+          if (effect === "layout") {
+            document.getElementById("a-35").style.left = (frame * 2) + "px";
+          } else if (window.focusTransform) {
+            const jump = effect === "ancestor" || effect === "snap-area";
+            window.focusTransform.currentTime = jump ? (frame === 1 ? 0 : 200) : frame * 16;
+          }
+        }, { frame, effect });
+        await tick();
+        movement.push(await page.evaluate(() => {
+          const list = document.getElementById("a");
+          const moving = list.style.scrollSnapType === "none";
+          return { moving, left: list.scrollLeft, middle: !!document.getElementById("a-16") };
+        }));
+      }
+      if (effect === "control") {
+        control = movement;
+        continue;
+      }
+      const frameRequests = await page.evaluate(() => window.scrollFrameRequests);
+      for (let i = 0; i < 4; i++) {
+        await page.evaluate(() => {
+          if (window.focusTransform) window.focusTransform.currentTime += 16;
+        });
+        await tick();
+      }
+      const name = `${kind} ${effect} on long travel`;
+      try {
+        assert.ok(movement[0].moving && movement[0].left < 1500, `${name}: starts near the first page`);
+        assert.ok(movement.at(-1).left > 4400, `${name}: travels several pages`);
+        assert.ok(!movement.at(-1).moving, `${name}: restores snap within the recorded time`);
+        assert.equal(await page.evaluate(() => window.scrollFrameRequests), frameRequests, `${name}: animation frames stop`);
+        if (effect === "ancestor" || effect === "snap-area") {
+          assert.ok(Math.abs(movement[1].left - control[1].left) < 12,
+            `${name}: translation should not be added to the scroll step (${control[1].left} -> ${movement[1].left})`);
+        }
+        if (kind === "Virtual") {
+          assert.ok(movement.some(({ moving, left, middle }) => moving && left > 900 && left < 2250 && middle),
+            `${name}: mounts a middle card along the way`);
+        }
+      } catch (error) { failures.push(error.message); }
+    }
+  }
+
+  await open("Virtual", "?idle");
+  await widen("a-0", "299px");
+  await rest(3);
+  for (let i = 0; i < 3; i++) {
+    await press("ArrowRight");
+    await rest(i === 2 ? 40 : 6);
+  }
+  near((await look()).x, 8, "idle mandatory: before collapse");
+  await page.evaluate(() => {
+    const card = document.getElementById("a-0");
+    window.delayFirstCard = true;
+    card.style.transition = "width 200ms linear";
+    card.style.width = "112px";
+    const [animation] = card.getAnimations();
+    animation.pause();
+    animation.currentTime = 140;
+    window.collapse = animation;
+  });
+  await page.clock.fastForward(96);
+  await page.evaluate(() => new Promise(resolve => {
+    const observer = new ResizeObserver(() => {
+      observer.disconnect();
+      resolve();
+    });
+    observer.observe(document.getElementById("a"));
+  }));
+  const beforeMeasurement = await look();
+  near(beforeMeasurement.x, 8, "idle mandatory: Chromium has resnapped");
+  await page.evaluate(() => {
+    // A native scroll event can reach the engine before delayed item measurements.
+    document.getElementById("a").dispatchEvent(new Event("scroll"));
+    window.delayFirstCard = false;
+    window.deliverFirstCard();
+  });
+  await rest(3);
+  const afterMeasurement = await look();
+  assert.equal(afterMeasurement.id, "a-3", "idle mandatory: focus remains on the third destination");
+  await page.evaluate(() => window.collapse.finish());
+  await rest(45);
+  const afterTransition = await look();
+  console.log(`idle mandatory: ${beforeMeasurement.x} -> ${afterMeasurement.x} -> ${afterTransition.x}`);
+  if (Math.abs(afterMeasurement.x - 8) > 1) failures.push(`idle mandatory: measurement moved focused card to ${afterMeasurement.x}`);
+  near(afterTransition.x, 8, "idle mandatory: after transition");
+  assert.deepEqual(failures, []);
+
+  // The same spring, with and without layout moving in front of its target. Comparing positions
+  // in the viewport at the same times catches a restart even when the motion is still monotonic.
+  for (const kind of ["Virtual", "Plain"]) {
+    for (const axis of ["x", "y"]) {
+      const horizontal = axis === "x";
+      const key = horizontal ? "ArrowRight" : "ArrowDown";
+      const prop = horizontal ? "width" : "height";
+      const focus = horizontal ? "a-2" : "c-0";
+      const end = horizontal ? 8 : 32;
+      const wide = horizontal ? "299px" : "459px";
+      const resize = (size, transition = false) => page.evaluate(({ prop, size, transition }) => {
+        const node = prop === "width" ? document.getElementById("a-0") : document.getElementById("a").parentElement;
+        if (transition) node.style.transition = `${prop} 96ms linear`;
+        node.style[prop] = size;
+        if (transition) {
+          // Playwright controls timers/rAF, while Chromium runs CSS transitions on its own clock.
+          const [animation] = node.getAnimations();
+          animation.pause();
+          animation.currentTime = 0;
+          window.sizeTransition = animation;
+        }
+      }, { prop, size, transition });
+      const replace = (insert, remove = false) => page.evaluate(({ horizontal, insert, remove }) => {
+        const keys = horizontal ? Array.from({ length: 12 }, (_, i) => String(i)) : ["a", "b", "c", "d"];
+        if (remove) keys.shift();
+        if (insert) keys.unshift("inserted");
+        (horizontal ? window.setCards : window.setRows)(keys);
+      }, { horizontal, insert, remove });
+      const prepare = async gap => {
+        await open(kind);
+        await resize(wide);
+        await rest(3);
+        await press(key);
+        await rest(Math.floor(gap / 16));
+        await page.clock.runFor(gap % 16);
+        await press(key);
+      };
+
+      const verify = (changed, control, name) => {
+        approach(changed.map(s => s[axis]), end, name);
+        assert.equal(changed.at(-1).id, focus, name);
+        arrived(changed, name);
+        changed.forEach((s, i) => near(s[axis], control[i], `${name}: same trajectory at frame ${i}`));
+      };
+      for (const [gap, shrinkAt] of [[350, 4], [500, 2], [700, 11]]) {
+        await prepare(gap);
+        const control = (await trace(29)).map(s => s[axis]);
+        await prepare(gap);
+        verify(await trace(29, { [shrinkAt]: () => resize("") }), control, `${kind} ${axis} two presses ${gap}ms, shrink at frame ${shrinkAt}`);
+        if (gap === 350) {
+          await prepare(gap);
+          verify(await trace(29, {
+            [shrinkAt]: () => resize(""),
+            [shrinkAt + 1]: () => resize(wide),
+            [shrinkAt + 3]: () => resize(""),
+          }), control, `${kind} ${axis} repeated resizing`);
+
+          await prepare(gap);
+          const transition = { 3: () => resize("", true) };
+          for (let i = 1; i <= 6; i++) {
+            transition[3 + i] = () => page.evaluate(time => { window.sizeTransition.currentTime = time; }, i * 16);
+          }
+          verify(await trace(29, transition), control, `${kind} ${axis} CSS transition`);
+
+          await prepare(gap);
+          verify(await trace(29, {
+            3: () => replace(true),
+            6: () => replace(false),
+            9: () => replace(false, true),
+          }), control, `${kind} ${axis} insertion and removal`);
+        }
+      }
+    }
+  }
 
   for (const kind of ["Plain", "Virtual"]) {
     await open(kind);

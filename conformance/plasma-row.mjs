@@ -74,12 +74,17 @@ const expect = (ok, message) => { if (!ok) failures.push(message); };
 try {
   await vite.listen();
   browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
   const errors = [];
-  page.on("pageerror", error => errors.push(error.message));
-  await page.route("**/fixture/data.json", route => route.fulfill({ json: data() }));
-  await page.route("**/fixture/*.svg", route => route.fulfill({ contentType: "image/svg+xml", body: picture }));
-  await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}`, { timeout: 120_000 });
+  let page;
+  const openPage = async () => {
+    await page?.close();
+    page = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    page.on("pageerror", error => errors.push(error.message));
+    await page.route("**/fixture/data.json", route => route.fulfill({ json: data() }));
+    await page.route("**/fixture/*.svg", route => route.fulfill({ contentType: "image/svg+xml", body: picture }));
+    await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}`, { timeout: 120_000 });
+  };
+  await openPage();
   // The first load may find new dependencies and reload the page once.
   await page.waitForLoadState("networkidle");
   await page.waitForTimeout(2000);
@@ -97,8 +102,8 @@ try {
   }, id);
   const home = async (items = 14) => {
     count = items;
-    // A new document: nothing of the previous case remains, also not its query cache.
-    await page.reload();
+    // A new page for each case, with a fresh query cache and clock.
+    await openPage();
     await page.waitForFunction(() => window.show);
     await page.evaluate(() => window.show());
     await page.waitForSelector("#r0i0");
@@ -120,30 +125,63 @@ try {
   /** Focuses the cards 100 ms apart and reads the two cards on every frame for 1.5 s. */
   const record = async (ids, oldId, newId) => {
     await page.evaluate(([oldId, newId]) => {
-      const seen = window.seen = [];
-      const read = () => {
+      const renderFrame = requestAnimationFrame;
+      const started = new WeakMap();
+      // JS time is controlled by Playwright. Step Chromium's CSS transitions on that timeline too.
+      window.advanceTransitions = (ahead = 0) => {
+        const now = performance.now();
+        for (const animation of document.getAnimations()) {
+          if (animation.playState === "finished") continue;
+          if (!started.has(animation)) {
+            animation.pause();
+            started.set(animation, now);
+          }
+          const time = now + ahead - started.get(animation);
+          if (time >= animation.effect.getComputedTiming().endTime) animation.finish();
+          else animation.currentTime = time;
+        }
+      };
+      window.afterRender = () => new Promise(resolve => {
+        const channel = new MessageChannel();
+        channel.port1.onmessage = () => {
+          channel.port1.close();
+          channel.port2.close();
+          resolve();
+        };
+        renderFrame(() => channel.port2.postMessage(null));
+      });
+      window.readCards = () => {
         const old = document.getElementById(oldId);
         const next = document.getElementById(newId);
-        seen.push({
+        return {
           t: performance.now(),
           x: next?.getBoundingClientRect().left,
           w: old?.getBoundingClientRect().width,
           poster: old?.firstElementChild?.getBoundingClientRect().width,
           // The poster and, while the card is open or focused, the layer over it.
           layer: old?.firstElementChild?.children.length > 1,
-        });
-        if (seen.length < 2 || seen.at(-1).t - seen[0].t < 1500) requestAnimationFrame(read);
-        else window.done = true;
+        };
       };
-      window.done = false;
-      read();
     }, [oldId, newId]);
-    for (const [at, id] of ids.entries()) {
-      if (at) await page.waitForTimeout(100);
-      await focus(id);
+    await page.clock.install();
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 30_000));
+    const seen = [await page.evaluate(() => window.readCards())];
+    await page.evaluate(ids => {
+      ids.forEach((id, i) => setTimeout(() => {
+        document.getElementById(id).focus({ preventScroll: true });
+      }, i * 100));
+    }, ids);
+    while (seen.at(-1).t - seen[0].t < 1500) {
+      await page.evaluate(() => window.advanceTransitions(16));
+      await page.clock.runFor(16);
+      seen.push(await page.evaluate(async () => {
+        window.advanceTransitions();
+        await window.afterRender();
+        return window.readCards();
+      }));
     }
-    await page.waitForFunction(() => window.done);
-    return page.evaluate(() => window.seen);
+    await page.clock.resume();
+    return seen;
   };
 
   /**
