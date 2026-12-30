@@ -34,6 +34,7 @@ import androidx.compose.ui.node.ObserverModifierNode
 import androidx.compose.ui.node.observeReads
 import androidx.compose.ui.node.LayoutAwareModifierNode
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -61,6 +62,8 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
+import androidx.compose.ui.util.fastAny
+import androidx.compose.ui.util.fastFirstOrNull
 
 /** Materializes the logical index. The owner acknowledges its tagged placement separately. */
 @Composable
@@ -89,7 +92,7 @@ fun rememberKilnFocusMaterializer(listFor: (String) -> LazyListState?): (FocusRe
  * The list is scrolled from where it is, never jumped: rows which a jump disposed and the way back
  * composed again still had the targets of their nested lists mounted (KFOC0001 on a device).
  */
-internal suspend fun LazyListState.kilnReveal(indexOf: () -> Int, scroller: KilnScroller?): Boolean {
+internal suspend fun LazyListState.kilnReveal(indexOf: () -> Int, scroller: KilnScroller?, key: Any? = null): Boolean {
     val index = indexOf()
     var shown = layoutInfo.visibleItemsInfo
     // Not measured yet: there is no place to move from.
@@ -121,7 +124,7 @@ internal suspend fun LazyListState.kilnReveal(indexOf: () -> Int, scroller: Kiln
         // The items of a very long way are not composed one by one.
         if (forward && index - shown.last().index > TELEPORT) scrollToItem(index - TELEPORT)
         if (!forward && shown.first().index - index > TELEPORT) scrollToItem(index + TELEPORT)
-        scroller.follow(ahead = true) { distanceToItem(indexOf(), scroller) }
+        scroller.follow(ahead = true, target = key) { distanceToItem(indexOf(), scroller) }
     }
     return true
 }
@@ -146,6 +149,8 @@ private fun LazyListState.distanceToItem(index: Int, scroller: KilnScroller): Fl
 }
 
 private const val FAR = 20
+/** As `maxMotionTime` of the web runtime: far longer than the spring, so that every move ends. */
+private const val MAX_MOTION_NANOS = 1_200_000_000L
 /** Items a `smooth` move passes at most, as many as `animateScrollToItem` does. */
 private const val TELEPORT = 100
 
@@ -427,7 +432,69 @@ internal class KilnScroller(
     }
 
     fun scrollBy(distance: Float) {
-        if (distance != 0f) state?.dispatchRawDelta(distance)
+        if (distance != 0f) own { state?.dispatchRawDelta(distance) ?: 0f }
+    }
+
+    /** The key of the list item the move goes to. */
+    private var target: Any? = null
+    /** The list item whose layout is watched during a move, and where it has to be in the viewport. */
+    private var watched: Any? = null
+    private var expected = 0f
+    /** A scroll of this class is under way: what it moves is not a change of the layout. */
+    private var scrolling = false
+    /** The layout was moved since the last frame. */
+    private var shifted = false
+
+    /** A scroll of this class: the watched item moves by what is consumed. */
+    private inline fun own(scroll: () -> Float): Float {
+        val outer = scrolling
+        scrolling = true
+        val consumed = try {
+            scroll()
+        } finally {
+            scrolling = outer
+        }
+        expected -= consumed
+        return consumed
+    }
+
+    /**
+     * Called when the list item [key] is placed, before it is drawn. Content before the target which
+     * changed its size, came or went during a move would move the target on the screen; the list is
+     * scrolled by the same amount, so the move goes on as in a list which did not change, with its
+     * distance and speed (KILN-90 on the web). [item] is the box of the list item: a `transform` of
+     * its content or around the list is not in its place in the list. A `Scroll` has no items.
+     */
+    fun placed(key: Any, item: LayoutCoordinates) {
+        if (scrolling || key != watched || drive?.running != true) return
+        val view = viewport?.takeIf { it.isAttached } ?: return
+        val at = view.localPositionOf(item, Offset.Zero).let { if (horizontal) it.x else it.y }
+        val shift = at - expected
+        // Less than a pixel is how a list rounds its offsets.
+        if (abs(shift) < 1f) return
+        shifted = true
+        val consumed = own { state?.dispatchRawDelta(shift) ?: 0f }
+        expected = at - consumed
+    }
+
+    /**
+     * The target, or while it is not composed the item nearest to it: what is before that is before
+     * both. A target which was pushed out of the viewport stays composed (it has focus) and watched.
+     */
+    private fun watch() {
+        val info = (state as? LazyListState)?.layoutInfo ?: return
+        val items = info.visibleItemsInfo
+        val item = items.fastFirstOrNull { it.key == target }
+            ?: (if ((goal() ?: 0f) > 0f) items.lastOrNull() else items.firstOrNull())
+        watched = item?.key
+        expected = if (item == null) 0f else (item.offset + info.beforeContentPadding).toFloat()
+    }
+
+    /** Before a frame: the target has been composed, or the item watched instead of it is gone. */
+    private fun watchAgain() {
+        val items = (state as? LazyListState)?.layoutInfo?.visibleItemsInfo ?: return
+        val targetShown = items.fastAny { it.key == target }
+        if (watched != target && (targetShown || !items.fastAny { it.key == watched })) watch()
     }
 
     /** One run of the animation; [open] until it has decided to end. */
@@ -445,6 +512,8 @@ internal class KilnScroller(
     /** The animation goes to an item whose focus request has not come yet; see [follow]. */
     val revealing: Boolean get() = ahead && drive?.running == true
 
+    val moving: Boolean get() = drive?.running == true
+
     /** How many animations were started, for tests: a move which goes on does not start one. */
     internal var runs = 0
         private set
@@ -457,15 +526,22 @@ internal class KilnScroller(
      * request comes, so a card which is being left does not ask to be seen for its growth
      * ([revealing]).
      */
-    fun follow(ahead: Boolean = false, remaining: () -> Float?) {
+    fun follow(ahead: Boolean = false, target: Any? = null, remaining: () -> Float?) {
         val current = drive?.takeIf { it.running }
         this.ahead = ahead
         goal = remaining
-        if (current != null) return
+        val another = this.target != target
+        this.target = target
+        if (current != null) {
+            if (another) watch()
+            return
+        }
         val state = state ?: return
         if (abs(remaining() ?: 0f) <= 0.5f) return
         val started = Drive()
         drive = started
+        shifted = false
+        watch()
         runs++
         // Undispatched: the first frame of the move is the next one.
         started.job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -487,14 +563,24 @@ internal class KilnScroller(
         val scale = currentCoroutineContext()[MotionDurationScale]?.scaleFactor ?: 1f
         val spring = KilnScrollSpring(framePeriod(), scale)
         var go = true
+        var began: Long? = null
+        var rest = goal() ?: 0f
         while (go) {
-            val rest = goal()?.takeIf { abs(it) > 0.5f } ?: break
             withFrameNanos { time ->
-                // Asked again in the frame: a press or a layout may have moved the goal.
-                val from = goal() ?: rest
-                val delta = from - spring.step(time, from)
-                // An end of the list: what is left cannot be scrolled.
-                if (abs(scrollBy(delta)) < abs(delta)) go = false
+                watchAgain()
+                // Asked in the frame: a press or a layout may have moved the goal.
+                rest = goal() ?: rest
+                val late = time - (began ?: time.also { began = it }) >= MAX_MOTION_NANOS
+                // Arrived, and nothing moved the layout in the frame before: a shrinking neighbour is
+                // followed to its end.
+                if (abs(rest) <= 0.5f && !shifted) {
+                    go = false
+                } else {
+                    shifted = false
+                    val delta = if (late) rest else rest - spring.step(time, rest)
+                    // An end of the list: what is left cannot be scrolled. No move is longer than the limit.
+                    if (abs(own { scrollBy(delta) }) < abs(delta) || late) go = false
+                }
             }
         }
         own.open = false
@@ -542,16 +628,25 @@ internal class KilnScrollSpring(private val period: Long, private val scale: Flo
 internal val LocalKilnScroller = compositionLocalOf<KilnScroller?> { null }
 
 /** Stands between the content of a container and the container itself. */
-internal fun Modifier.kilnInstantReveal(scroller: KilnScroller): Modifier = this.then(KilnInstantRevealElement(scroller))
+internal fun Modifier.kilnInstantReveal(scroller: KilnScroller, key: Any? = null): Modifier =
+    this.then(KilnInstantRevealElement(scroller, key))
 
-private data class KilnInstantRevealElement(val scroller: KilnScroller) : ModifierNodeElement<KilnInstantRevealNode>() {
-    override fun create() = KilnInstantRevealNode(scroller)
+private data class KilnInstantRevealElement(val scroller: KilnScroller, val key: Any?) :
+    ModifierNodeElement<KilnInstantRevealNode>() {
+    override fun create() = KilnInstantRevealNode(scroller, key)
     override fun update(node: KilnInstantRevealNode) {
         node.scroller = scroller
+        node.key = key
     }
 }
 
-private class KilnInstantRevealNode(var scroller: KilnScroller) : Modifier.Node(), BringIntoViewModifierNode {
+/** [key]: that of the list item this stands on; null on a `Scroll`. */
+private class KilnInstantRevealNode(var scroller: KilnScroller, var key: Any?) :
+    Modifier.Node(), BringIntoViewModifierNode, GlobalPositionAwareModifierNode {
+    override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
+        key?.let { scroller.placed(it, coordinates) }
+    }
+
     override suspend fun bringIntoView(childCoordinates: LayoutCoordinates, boundsProvider: () -> Rect?) {
         val remaining = {
             childCoordinates.takeIf { it.isAttached }?.let { child ->
@@ -562,7 +657,7 @@ private class KilnInstantRevealNode(var scroller: KilnScroller) : Modifier.Node(
             scroller.stop()
             remaining()?.let { scroller.scrollBy(it) }
         } else {
-            scroller.follow(remaining = remaining)
+            scroller.follow(target = key, remaining = remaining)
         }
         // Containers around this one. They, and the animation of Compose for this one, are given the
         // place the element is going to, so they all start in this frame.

@@ -85,7 +85,7 @@ class KilnVirtualListRegistry {
             val keys = entry.keys()
             if (keys.getOrNull(index) != itemKey) index = keys.indexOf(itemKey)
             index
-        }, entry.scroller())
+        }, entry.scroller(), itemKey)
     }
 
     /**
