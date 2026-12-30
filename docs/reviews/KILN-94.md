@@ -87,7 +87,7 @@
 - [CompiledBoundaryTest](../../targets/compose/runtime/ui/src/test/kotlin/app/kiln/runtime/CompiledBoundaryTest.kt): после каждого шага узлы, порядок обхода, фокус, пиксели и порядок `ref`, эффектов и `onCleanup`; эталон записан эмиттером без границ. Есть карточки с рамкой в `For` и `VirtualList`: базовая линия, `flex-grow` от родителя, фокус.
 - [core/test/parse/boundaries.test.ts](../../core/test/parse/boundaries.test.ts): правило ядра на настоящих TSX.
 - Мутации, каждая поймана: граница убрана; граница захватила лишнее место; текст перестал подписываться на сигнал; ветвь `Show` пересоздаётся; рамка у любого узла карточки.
-- `checks.sh`: CHECKS_RESULT.
+- `checks.sh`: 21/21 на коммите `6e9a4ba`; `check-privacy.py` 0. Два прогона перед ним падали под нагрузкой машины в web-проверках, которых задача не касается (запуск Chromium по времени, `width.mjs`, перетаскивание в `follow.mjs`): отдельно они зелёные. Эталон `Screen_Trace` обновлён после первого прогона.
 
 ### Семейства отличий снимка
 
