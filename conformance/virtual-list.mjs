@@ -164,6 +164,14 @@ try {
   const early = await ended(400), near = await ended(420), again = await ended(440);
   if (early.length || near.length !== 1 || again.length) failures.push("end: " + JSON.stringify({ early, near, again }));
 
+  // KILN-98: the defaults are those of Compose. Three cards are in view, two more are kept after
+  // them, and each of the 15 others is guessed to be 100 long.
+  const plain = await page.locator("#plain").evaluate(list => ({
+    cards: list.querySelectorAll("[data-kiln-item-key]").length,
+    after: parseFloat(list.querySelector('[data-kiln-spacer="after"]').style.minHeight),
+  }));
+  if (plain.cards !== 5 || plain.after !== 1500) failures.push("defaults: " + JSON.stringify(plain));
+
   // 1000 items pass through: what lives in the list is what its window needs.
   await open();
   const alive = () => page.evaluate(() => ({ ...window.__memos }));

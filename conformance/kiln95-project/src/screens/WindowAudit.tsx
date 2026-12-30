@@ -45,6 +45,9 @@ export function WindowAudit() {
         onReachEnd={() => { mark("ending.end"); }}>
         {(item) => <div class={s.card}>{item().title}</div>}
       </VirtualList>
+      <VirtualList id="plain" class={s.list} items={many.slice(0, 20)} keyed={entryKey}>
+        {(item) => <div class={s.card}>{item().title}</div>}
+      </VirtualList>
     </Show>
   </div>;
 }

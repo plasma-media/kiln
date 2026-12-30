@@ -79,6 +79,14 @@ class KilnListCallbacksTest {
         assertEquals(1, ends)
     }
 
+    /** The defaults are those of the web (conformance/virtual-list.mjs): 2 items of 100 on each side. */
+    @Test fun theDefaultsKeepTwoItemsOnEachSide() {
+        assertEquals(200.0 to 200.0, kilnKeptExtent(null, null, null, null))
+        assertEquals(312.0 to 312.0, kilnKeptExtent(null, 156.0, null, null))
+        assertEquals(64.0 to 64.0, kilnKeptExtent(32.0, 156.0, null, null))
+        assertEquals(400.0 to 100.0, kilnKeptExtent(null, null, 1.0, 4.0))
+    }
+
     @Test fun onlyNewsIsTold() {
         show()
         assertEquals(listOf("anchor.n0.0", "visible.n0-n1-n2-n3"), told)

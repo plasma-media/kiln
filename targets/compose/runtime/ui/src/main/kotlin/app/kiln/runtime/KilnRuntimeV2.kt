@@ -1579,6 +1579,17 @@ fun KilnShowPresence(
     }
 }
 
+/**
+ * How far before and after the viewport a `VirtualList` keeps items composed, in dp: ahead and behind.
+ * The defaults are those of the web: 2 items on each side, an item without a size guessed as 100.
+ */
+internal fun kilnKeptExtent(itemSize: Double?, estimatedItemSize: Double?, overscan: Double?, prefetch: Double?): Pair<Double, Double> {
+    val unit = (itemSize ?: estimatedItemSize ?: 100.0).coerceAtLeast(1.0)
+    val ahead = (prefetch?.toInt() ?: overscan?.toInt() ?: 2).coerceAtLeast(0)
+    val behind = (overscan?.toInt() ?: 2).coerceAtLeast(0)
+    return ahead * unit to behind * unit
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun <T> KilnVirtualList(
@@ -1619,14 +1630,8 @@ fun <T> KilnVirtualList(
     }
 
     val prefetchCount = (prefetch?.toInt() ?: overscan?.toInt() ?: 2).coerceAtLeast(0)
-    val behindCount = (overscan?.toInt() ?: 1).coerceAtLeast(0)
-    val unitSizeDp = (itemSize ?: estimatedItemSize ?: 150.0).coerceAtLeast(1.0)
-    val cacheWindow = remember(prefetchCount, behindCount, unitSizeDp) {
-        LazyLayoutCacheWindow(
-            ahead = (prefetchCount * unitSizeDp).dp,
-            behind = (behindCount * unitSizeDp).dp,
-        )
-    }
+    val (ahead, behind) = kilnKeptExtent(itemSize, estimatedItemSize, overscan, prefetch)
+    val cacheWindow = remember(ahead, behind) { LazyLayoutCacheWindow(ahead = ahead.dp, behind = behind.dp) }
     val initialIndex = remember(anchorKey) {
         val wanted = anchorKey?.toString()
         if (wanted != null) keys.indexOf(wanted).coerceAtLeast(0) else 0
@@ -1704,7 +1709,8 @@ fun <T> KilnVirtualList(
                 }
 
                 val lastVisible = visibleIndices.maxOrNull() ?: -1
-                val threshold = (total - 1 - prefetchCount.coerceAtLeast(1)).coerceAtLeast(0)
+                val prefetchCount = (prefetch?.toInt() ?: overscan?.toInt() ?: 2).coerceAtLeast(1)
+                val threshold = (total - 1 - prefetchCount).coerceAtLeast(0)
                 if (total > 0 && lastVisible >= threshold && reachEndTriggeredForSize != total) {
                     reachEndTriggeredForSize = total
                     latestOnReachEnd?.invoke()
