@@ -1,0 +1,17 @@
+{
+  "comment": "KILN-92: the smooth scroll of both targets on a controlled clock. Critically damped spring, 99 % of the way from rest in durationMs: (1 + wt)e^(-wt) is left, w = 6.638 / durationMs. The first frame (time 0) only starts the clock. presses: [time in ms, goal in px], the goal holds from the next frame; positions: px at times. Frames of each length of frames give the same positions; tolerance 1 px.",
+  "durationMs": 275,
+  "frames": [16, 8],
+  "times": [16, 48, 96, 144, 192, 288, 384, 480],
+  "cases": [
+    {"name": "112 px from rest", "presses": [[0, 112]], "positions": [6.5, 36.1, 75.4, 96.5, 105.9, 111.1, 111.9, 112.0]},
+    {"name": "112 px pressed again", "presses": [[0, 112], [96, 224]], "positions": [6.5, 36.1, 75.4, 132.6, 181.3, 217.0, 223.0, 223.9]},
+    {"name": "112 px turned back", "presses": [[0, 112], [96, 0]], "positions": [6.5, 36.1, 75.4, 60.4, 30.5, 5.3, 0.7, 0.1]},
+    {"name": "340 px from rest", "presses": [[0, 340]], "positions": [19.7, 109.6, 228.9, 292.9, 321.4, 337.4, 339.7, 340.0]},
+    {"name": "340 px pressed again", "presses": [[0, 340], [96, 680]], "positions": [19.7, 109.6, 228.9, 402.5, 550.3, 658.8, 677.1, 679.6]},
+    {"name": "340 px turned back", "presses": [[0, 340], [96, 0]], "positions": [19.7, 109.6, 228.9, 183.3, 92.5, 16.0, 2.3, 0.3]},
+    {"name": "544 px from rest", "presses": [[0, 544]], "positions": [31.5, 175.4, 366.2, 468.7, 514.2, 539.9, 543.5, 543.9]},
+    {"name": "544 px pressed again", "presses": [[0, 544], [96, 1088]], "positions": [31.5, 175.4, 366.2, 644.0, 880.4, 1054.1, 1083.3, 1087.4]},
+    {"name": "544 px turned back", "presses": [[0, 544], [96, 0]], "positions": [31.5, 175.4, 366.2, 293.3, 148.1, 25.6, 3.6, 0.5]}
+  ]
+}

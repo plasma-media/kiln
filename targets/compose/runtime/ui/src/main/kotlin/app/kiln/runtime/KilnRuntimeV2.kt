@@ -1657,7 +1657,9 @@ fun <T> KilnVirtualList(
 
     LaunchedEffect(keys) {
         val target = tracker.relocate(keys)
-        if (target != null) {
+        // A move is under way: `scrollToItem` would end it. The list keeps its first item by its key,
+        // and the move keeps its target in place ([KilnScroller.placed]).
+        if (target != null && scrollerRef[0]?.moving != true) {
             listState.scrollToItem(target.first, target.second)
         }
     }
@@ -1786,7 +1788,7 @@ private fun KilnVirtualListItemWrapper(
         if (listId != null) VirtualListItemScope(listId, itemKey, parentScope) else parentScope
     }
     val scroller = LocalKilnScroller.current
-    Box(extent.then(if (scroller != null) Modifier.kilnInstantReveal(scroller) else Modifier).onFocusChanged { state ->
+    Box(extent.then(if (scroller != null) Modifier.kilnInstantReveal(scroller, itemKey) else Modifier).onFocusChanged { state ->
         itemFocused = state.hasFocus
         if (state.hasFocus) onActiveKey(itemKey)
     }) {

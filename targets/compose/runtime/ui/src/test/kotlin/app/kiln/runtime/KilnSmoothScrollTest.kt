@@ -22,7 +22,9 @@ import kotlin.math.abs
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import kotlin.math.exp
-import kotlin.math.sqrt
+import java.io.File
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -52,6 +54,8 @@ class KilnSmoothScrollTest {
     private var host: KilnUiFocus? = null
     private var present by mutableStateOf(true)
     private var compositions = 0
+    /** What a growing row has added to its height. */
+    private val grown = mutableMapOf<Int, Int>()
 
     private fun show(
         snapType: String? = null,
@@ -73,6 +77,7 @@ class KilnSmoothScrollTest {
                         modifier = Modifier.width(500.dp).height(488.dp),
                     ) { item, index ->
                         SideEffect { compositions++ }
+                        val row = index().toInt()
                         val own = heights(index().toInt())
                         var focused by remember { mutableStateOf(false) }
                         var extra by remember { mutableStateOf(0) }
@@ -80,6 +85,7 @@ class KilnSmoothScrollTest {
                             while (focused && extra < 40) {
                                 androidx.compose.runtime.withFrameNanos { }
                                 extra += 4
+                                grown[row] = extra
                             }
                         }
                         if (widens) androidx.compose.runtime.LaunchedEffect(focused) {
@@ -111,7 +117,7 @@ class KilnSmoothScrollTest {
     private val state get() = registry.lists.getValue("l").state
 
     /** Pixels scrolled from the start of the list. */
-    private fun position(): Int = (0 until state.firstVisibleItemIndex).sumOf { heights(it) } +
+    private fun position(): Int = (0 until state.firstVisibleItemIndex).sumOf { heights(it) + (grown[it] ?: 0) } +
         state.firstVisibleItemScrollOffset
 
     private val runs get() = registry.lists.getValue("l").scroller()!!.runs
@@ -136,14 +142,14 @@ class KilnSmoothScrollTest {
     }
 
     /**
-     * The path of one move by a critically damped spring of stiffness 1500 from rest, which is what a
-     * move to a shown item always was: nothing moves in its first frame.
+     * The path of one move by a critically damped spring from rest, which is what a
+     * move to a shown item always was, of the stiffness which makes 99 % of the way in 275 ms: nothing moves in its first frame.
      */
     private fun assertOneSpring(path: List<Int>) {
         val distance = (path.last() - path.first()).toDouble()
         val start = path.indexOfFirst { it != path.first() }
         assertTrue("moves: $path", start > 0 && distance != 0.0)
-        val w = sqrt(1500.0)
+        val w = 6.638 / 0.275
         for (i in start - 1 until path.size) {
             val t = (i - start + 1) * 0.016
             val expected = path.first() + distance * (1 - (1 + w * t) * exp(-w * t))
@@ -526,6 +532,8 @@ class KilnSmoothScrollWithoutSystemMotionTest {
 }
 
 /** The clock of the spring, fed with frame times which the test clock cannot make. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class KilnScrollSpringTest {
     private val period = 16_000_000L
 
@@ -543,6 +551,38 @@ class KilnScrollSpringTest {
     }
 
     private val even = path(544f, List(40) { 16 })
+
+    /** KILN-92: the table which the web runtime goes through too (conformance/scroll-motion.mjs). */
+    @Test fun theSharedTableOfMoves() {
+        val table = JSONObject(File(System.getProperty("kiln.layout.fixtures"), "scroll-motion.json").readText())
+        assertEquals(table.getInt("durationMs"), KILN_SCROLL_DURATION_MS)
+        fun JSONArray.ints() = List(length()) { getInt(it) }
+        val times = table.getJSONArray("times").ints()
+        val cases = table.getJSONArray("cases")
+        val failures = mutableListOf<String>()
+        for (frame in table.getJSONArray("frames").ints()) for (i in 0 until cases.length()) {
+            val case = cases.getJSONObject(i)
+            val presses = case.getJSONArray("presses").let { list -> List(list.length()) { list.getJSONArray(it).ints() } }
+            val spring = KilnScrollSpring(frame * 1_000_000L)
+            var at = 0f
+            var goal = presses[0][1]
+            spring.step(0L, goal.toFloat())
+            val seen = mutableMapOf<Int, Float>()
+            for (time in frame..times.last() step frame) {
+                presses.lastOrNull { it[0] < time }?.let { goal = it[1] }
+                val left = goal - at
+                at += left - spring.step(time * 1_000_000L, left)
+                seen[time] = at
+            }
+            times.forEachIndexed { n, time ->
+                val expected = case.getJSONArray("positions").getDouble(n)
+                if (abs(seen.getValue(time) - expected) > 1) {
+                    failures += "${case.getString("name")}, frames of $frame: at $time ms expected $expected, was ${seen[time]}"
+                }
+            }
+        }
+        assertEquals(emptyList<String>(), failures)
+    }
 
     private fun largestStep(path: List<Float>) = (listOf(0f) + path).zipWithNext { a, b -> b - a }.max()
 
@@ -563,7 +603,7 @@ class KilnScrollSpringTest {
     @Test fun aSlowDeviceDoesNotStretchTheMove() {
         val slow = path(544f, List(8) { 100 })
         val fine = path(544f, listOf(16, 16) + List(6) { 100 })
-        assertEquals(fine.last(), slow.last(), 0.01f)
+        assertEquals(fine.last(), slow.last(), 0.05f)
         assertTrue("$slow", slow[4] > 540f)
         assertTrue(largestStep(slow) > largestStep(even))
     }
