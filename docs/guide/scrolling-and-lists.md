@@ -7,7 +7,7 @@ Two tools:
 | a few items, fixed set | `overflow-x: auto` or `overflow-y: auto` on a `div` |
 | data of any length, rows of posters | `VirtualList` |
 
-One element scrolls along one axis. Focus scrolls the container to the focused element; control where it lands with `scroll-snap-align` and `scroll-padding`. Scrolling is instant unless you write `scroll-behavior: smooth`.
+One element scrolls along one axis. Focus scrolls the container to the focused element; control where it lands with `scroll-snap-align` and `scroll-padding`. Scrolling is instant unless you write `scroll-behavior: smooth`. A smooth scroll is the same on every target: a spring which makes 99 % of its way in 275 ms, whatever the distance, and keeps its speed when focus moves again on the way.
 
 ```css
 .list { height: 400px; row-gap: 8px; scroll-padding: 16px; }

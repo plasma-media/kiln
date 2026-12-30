@@ -74,8 +74,13 @@ interface Motion extends ScrollTarget {
   needsSync: boolean;
 }
 
-/** A critically damped spring: within half a pixel of a 300px step in about 350ms. */
-const stiffness = 0.025;
+/**
+ * A critically damped spring which makes 99 % of its way from rest in `duration` milliseconds, whatever
+ * the distance: (1 + ωt)·e^(−ωt) of it is left, 0.01 at ωt = 6.638. The same as `KilnScrollSpring` of
+ * the Compose runtime; conformance/scroll-motion.json holds both to it.
+ */
+const duration = 275;
+const stiffness = 6.638 / duration;
 const maxMotionTime = 1200;
 const shiftSyncFrames = 3;
 const motions = new Map<HTMLElement, Motion>();
@@ -226,15 +231,17 @@ function step(now: number): void {
   for (const [box, motion] of motions) {
     const { horizontal, goal } = motion;
     motion.started ??= now;
-    const elapsed = motion.time === null ? 16 : Math.max(0, Math.min(50, now - motion.time));
+    // The first frame of a move only starts its clock, as on Compose.
+    const elapsed = motion.time === null ? 0 : Math.max(0, Math.min(50, now - motion.time));
     motion.time = now;
     const left = motion.at - goal;
-    // No speed away from the goal, and never so much that it would run past it.
-    const speed = motion.speed * left < 0 ? Math.sign(motion.speed) * Math.min(Math.abs(motion.speed), stiffness * Math.abs(left)) : 0;
-    const pull = speed + stiffness * left;
+    // The speed goes on to whatever goal there is now: a move which turns back slows down first.
+    const pull = motion.speed + stiffness * left;
     const fade = Math.exp(-stiffness * elapsed);
-    const next = (left + pull * elapsed) * fade;
-    motion.speed = (speed - stiffness * pull * elapsed) * fade;
+    let next = (left + pull * elapsed) * fade;
+    motion.speed = (motion.speed - stiffness * pull * elapsed) * fade;
+    // A goal which came nearer than the speed allows for is not passed.
+    if (elapsed && next * left <= 0) next = motion.speed = 0;
     const before = motion.read;
     // Give late item measurements time to arrive, but publish the position periodically and
     // release snap even when the destination keeps moving.
