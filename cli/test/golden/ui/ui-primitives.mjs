@@ -241,6 +241,10 @@ export function Errored(props) {
 		}
 	});
 }
+// The same keys in the same order.
+const sameKeys = (a, b) => a.length === b.length && a.every((key, i) => key === b[i]);
+// What places a card in the list, apart from what it shows.
+const sameBox = (a, b) => a.type === b.type && a.retained === b.retained && a.offset === b.offset;
 export function VirtualList(props) {
 	const horizontal = untrack(() => props.direction === "horizontal");
 	const fixedItemSize = untrack(() => props.itemSize && props.itemSize > 0 ? props.itemSize : undefined);
@@ -351,6 +355,14 @@ export function VirtualList(props) {
 		version();
 		return engine.snapshot();
 	});
+	// Every event of the list makes a new snapshot; each part of the page follows only its piece of it.
+	const byKey = createMemo(() => new Map(snap().items.map((entry) => [entry.key, entry])));
+	const keys = createMemo(() => snap().mountedKeys, { equals: sameKeys });
+	const filled = createMemo(() => !snap().duplicateKey && snap().items.length > 0);
+	const beforeSpacer = createMemo(() => snap().beforeSpacer);
+	const afterSpacer = createMemo(() => snap().afterSpacer);
+	// What the screen was told last: a scroll which changes neither is not news.
+	let toldKeys, toldAnchor, toldOffset;
 	createEffect(() => ({
 		current: snap(),
 		total: (props.items ?? []).length,
@@ -384,8 +396,15 @@ export function VirtualList(props) {
 					if (Math.abs(rest) < 1) pendingShift += rest;
 				});
 			}
-			if (current.anchorKey !== null) props.onAnchorChange?.(current.anchorKey, current.anchorOffset);
-			props.onVisibleKeys?.(current.mountedKeys);
+			if (current.anchorKey !== null && props.onAnchorChange && (current.anchorKey !== toldAnchor || current.anchorOffset !== toldOffset)) {
+				toldAnchor = current.anchorKey;
+				toldOffset = current.anchorOffset;
+				props.onAnchorChange(current.anchorKey, current.anchorOffset);
+			}
+			if (props.onVisibleKeys && !(toldKeys && sameKeys(toldKeys, current.mountedKeys))) {
+				toldKeys = current.mountedKeys;
+				props.onVisibleKeys(current.mountedKeys);
+			}
 			if (total > 0 && current.endIndex >= total - 1 - prefetch && reachEndForSize !== total) {
 				reachEndForSize = total;
 				props.onReachEnd?.();
@@ -507,19 +526,19 @@ export function VirtualList(props) {
 	}, _el$3);
 	_$insert(_el$3, (() => {
 		var _c$ = _$memo(() => {
-			return !!(!snap().duplicateKey && snap().items.length > 0);
+			return !!filled();
 		});
 		return () => {
 			return _c$() ? [
 				(() => {
 					var _el$4 = _tmpl$4();
 					_$effect(() => _$readShallow(horizontal ? {
-						"display": snap().beforeSpacer > 0 ? "block" : "none",
-						"min-width": snap().beforeSpacer + "px",
+						"display": beforeSpacer() > 0 ? "block" : "none",
+						"min-width": beforeSpacer() + "px",
 						"flex-shrink": "0"
 					} : {
-						"display": snap().beforeSpacer > 0 ? "block" : "none",
-						"min-height": snap().beforeSpacer + "px",
+						"display": beforeSpacer() > 0 ? "block" : "none",
+						"min-height": beforeSpacer() + "px",
 						"flex-shrink": "0"
 					}), (_v$, _$p) => {
 						_$style(_el$4, _v$, _$p);
@@ -528,12 +547,29 @@ export function VirtualList(props) {
 				})(),
 				_$createComponent(SolidFor, {
 					get each() {
-						return snap().mountedKeys;
+						return keys();
 					},
 					children: (key) => {
-						const entry = createMemo(() => snap().items.find((e) => e.key === key));
-						const item = () => entry()?.item;
-						const index = () => entry()?.index ?? 0;
+						// The card's own sources: its readers run when its value changes, not when the window does.
+						// A card on its way out may still be asked and keeps what it had.
+						const item = createMemo((previous) => {
+							const entry = byKey().get(key);
+							return entry ? entry.item : previous;
+						});
+						const index = createMemo((previous) => byKey().get(key)?.index ?? previous ?? 0);
+						const box = createMemo((previous) => {
+							const entry = byKey().get(key);
+							if (!entry) return previous ?? {
+								type: "default",
+								retained: false,
+								offset: 0
+							};
+							return {
+								type: entry.contentType,
+								retained: entry.retained,
+								offset: entry.retained ? entry.offset : 0
+							};
+						}, { equals: sameBox });
 						let itemRo;
 						onCleanup(() => {
 							if (itemRo) {
@@ -542,7 +578,7 @@ export function VirtualList(props) {
 							}
 						});
 						const itemStyle = () => {
-							const current = entry();
+							const current = box();
 							const base = fixedItemSize !== undefined ? horizontal ? {
 								"width": fixedItemSize + "px",
 								"min-width": fixedItemSize + "px",
@@ -552,7 +588,7 @@ export function VirtualList(props) {
 								"min-height": fixedItemSize + "px",
 								"flex-shrink": "0"
 							} : { "flex-shrink": "0" };
-							if (!current?.retained) return base;
+							if (!current.retained) return base;
 							return horizontal ? {
 								...base,
 								"position": "absolute",
@@ -594,8 +630,8 @@ export function VirtualList(props) {
 						});
 						_$effect(() => {
 							return {
-								e: entry()?.contentType ?? "default",
-								t: entry()?.retained ? "true" : undefined,
+								e: box().type,
+								t: box().retained ? "true" : undefined,
 								a: _$readShallow(itemStyle())
 							};
 						}, ({ e, t, a }, _p$) => {
@@ -609,12 +645,12 @@ export function VirtualList(props) {
 				(() => {
 					var _el$5 = _tmpl$5();
 					_$effect(() => _$readShallow(horizontal ? {
-						"display": snap().afterSpacer > 0 ? "block" : "none",
-						"min-width": snap().afterSpacer + "px",
+						"display": afterSpacer() > 0 ? "block" : "none",
+						"min-width": afterSpacer() + "px",
 						"flex-shrink": "0"
 					} : {
-						"display": snap().afterSpacer > 0 ? "block" : "none",
-						"min-height": snap().afterSpacer + "px",
+						"display": afterSpacer() > 0 ? "block" : "none",
+						"min-height": afterSpacer() + "px",
 						"flex-shrink": "0"
 					}), (_v$, _$p) => {
 						_$style(_el$5, _v$, _$p);

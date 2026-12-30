@@ -5,7 +5,7 @@
     "root": false,
     "ready": "row-count",
     "now": {
-      "web": {"identity.array": 3, "identity.chain": 3, "identity.context-literal": 3, "identity.context-memo": 3, "identity.control": 3, "identity.count": 1, "identity.custom-function": 3, "identity.custom-object": 3, "identity.go-back": 3, "identity.infinite-query": 3, "identity.keyed": 6, "identity.let": 3, "identity.module-signal": 3, "identity.navigate": 3, "identity.object": 3, "identity.pass": 3, "identity.platform": 3, "identity.query": 3, "identity.query-client": 3, "identity.query-refetch": 3, "identity.ref": 3, "identity.route-context": 3, "identity.route-params": 3, "identity.search": 3, "identity.setup": 1, "identity.slot": 3, "identity.translation": 3, "identity.tv-mode": 3, "identity.virtual-translation": 9, "identity.visible.a-b-c": 3, "identity.window-class": 3},
+      "web": {"identity.setup": 1, "identity.count": 1, "identity.control": 3, "identity.translation": 3, "identity.query": 3, "identity.query-refetch": 3, "identity.infinite-query": 3, "identity.route-context": 3, "identity.route-params": 3, "identity.search": 3, "identity.navigate": 3, "identity.go-back": 3, "identity.query-client": 3, "identity.platform": 3, "identity.tv-mode": 3, "identity.window-class": 3, "identity.custom-function": 3, "identity.custom-object": 3, "identity.object": 3, "identity.array": 3, "identity.chain": 3, "identity.module-signal": 3, "identity.let": 3, "identity.context-literal": 3, "identity.context-memo": 3, "identity.pass": 3, "identity.slot": 3, "identity.ref": 3, "identity.keyed": 6, "identity.virtual-translation": 3, "identity.visible.a-b-c": 1},
       "compose": {"compose.ContextWitness": 6, "compose.IdentityAudit": 2, "compose.KilnScope": 2, "compose.KilnVirtualList": 1, "compose.PassFirst": 3, "compose.PassLast": 3, "compose.RowCount": 1, "compose.Witness": 66, "identity.array": 3, "identity.chain": 3, "identity.context-literal": 3, "identity.context-memo": 3, "identity.control": 3, "identity.count": 1, "identity.custom-function": 3, "identity.custom-object": 3, "identity.go-back": 3, "identity.infinite-query": 3, "identity.keyed": 3, "identity.let": 3, "identity.module-signal": 3, "identity.navigate": 3, "identity.object": 3, "identity.pass": 3, "identity.platform": 3, "identity.query": 3, "identity.query-client": 3, "identity.query-refetch": 3, "identity.ref": 3, "identity.route-context": 3, "identity.route-params": 3, "identity.search": 3, "identity.setup": 1, "identity.slot": 3, "identity.translation": 3, "identity.tv-mode": 3, "identity.virtual-translation": 3, "identity.visible.a-b-c": 1, "identity.window-class": 3}
     },
     "target": {
@@ -20,7 +20,7 @@
     "ready": "row-count",
     "text": "4",
     "now": {
-      "web": {"identity.array": 1, "identity.chain": 1, "identity.context-literal": 1, "identity.context-memo": 1, "identity.control": 1, "identity.count": 1, "identity.custom-function": 1, "identity.custom-object": 1, "identity.go-back": 1, "identity.infinite-query": 1, "identity.keyed": 4, "identity.let": 1, "identity.module-signal": 1, "identity.navigate": 1, "identity.object": 1, "identity.pass": 1, "identity.platform": 1, "identity.query": 1, "identity.query-client": 1, "identity.query-refetch": 1, "identity.ref": 1, "identity.route-context": 1, "identity.route-params": 1, "identity.search": 1, "identity.slot": 1, "identity.translation": 1, "identity.tv-mode": 1, "identity.virtual-translation": 4, "identity.visible.a-b-c": 1, "identity.visible.a-b-c-d": 1, "identity.window-class": 1},
+      "web": {"identity.count": 1, "identity.control": 1, "identity.translation": 1, "identity.query": 1, "identity.query-refetch": 1, "identity.infinite-query": 1, "identity.route-context": 1, "identity.route-params": 1, "identity.search": 1, "identity.navigate": 1, "identity.go-back": 1, "identity.query-client": 1, "identity.platform": 1, "identity.tv-mode": 1, "identity.window-class": 1, "identity.custom-function": 1, "identity.custom-object": 1, "identity.object": 1, "identity.array": 1, "identity.chain": 1, "identity.module-signal": 1, "identity.let": 1, "identity.context-literal": 1, "identity.context-memo": 1, "identity.pass": 1, "identity.slot": 1, "identity.ref": 1, "identity.keyed": 4, "identity.virtual-translation": 1, "identity.visible.a-b-c-d": 1},
       "compose": {"compose.ContextWitness": 2, "compose.KilnVirtualList": 1, "compose.PassFirst": 1, "compose.PassLast": 1, "compose.RowCount": 1, "compose.Witness": 21, "identity.array": 1, "identity.chain": 1, "identity.context-literal": 1, "identity.context-memo": 1, "identity.control": 1, "identity.count": 1, "identity.custom-function": 1, "identity.custom-object": 1, "identity.go-back": 1, "identity.infinite-query": 1, "identity.keyed": 4, "identity.let": 1, "identity.module-signal": 1, "identity.navigate": 1, "identity.object": 1, "identity.pass": 1, "identity.platform": 1, "identity.query": 1, "identity.query-client": 1, "identity.query-refetch": 1, "identity.ref": 1, "identity.route-context": 1, "identity.route-params": 1, "identity.search": 1, "identity.slot": 4, "identity.translation": 1, "identity.tv-mode": 1, "identity.visible.a-b-c": 1, "identity.window-class": 1}
     },
     "target": {
@@ -36,7 +36,7 @@
     "text": "4",
     "routed": true,
     "now": {
-      "web": {"identity.array": 1, "identity.chain": 1, "identity.context-literal": 1, "identity.context-memo": 1, "identity.control": 1, "identity.count": 1, "identity.custom-function": 1, "identity.custom-object": 1, "identity.go-back": 1, "identity.infinite-query": 1, "identity.keyed": 4, "identity.let": 1, "identity.module-signal": 1, "identity.navigate": 1, "identity.object": 1, "identity.pass": 1, "identity.platform": 1, "identity.query": 1, "identity.query-client": 1, "identity.query-refetch": 1, "identity.ref": 1, "identity.route-context": 1, "identity.route-params": 1, "identity.search": 1, "identity.slot": 1, "identity.translation": 1, "identity.tv-mode": 1, "identity.virtual-translation": 4, "identity.visible.a-b-c": 1, "identity.visible.a-b-c-d": 1, "identity.window-class": 1},
+      "web": {"identity.count": 1, "identity.control": 1, "identity.translation": 1, "identity.query": 1, "identity.query-refetch": 1, "identity.infinite-query": 1, "identity.route-context": 1, "identity.route-params": 1, "identity.search": 1, "identity.navigate": 1, "identity.go-back": 1, "identity.query-client": 1, "identity.platform": 1, "identity.tv-mode": 1, "identity.window-class": 1, "identity.custom-function": 1, "identity.custom-object": 1, "identity.object": 1, "identity.array": 1, "identity.chain": 1, "identity.module-signal": 1, "identity.let": 1, "identity.context-literal": 1, "identity.context-memo": 1, "identity.pass": 1, "identity.slot": 1, "identity.ref": 1, "identity.keyed": 4, "identity.virtual-translation": 1, "identity.visible.a-b-c-d": 1},
       "compose": {"compose.ContextWitness": 2, "compose.KilnVirtualList": 1, "compose.PassFirst": 1, "compose.PassLast": 1, "compose.RowCount": 1, "compose.Witness": 21, "identity.array": 1, "identity.chain": 1, "identity.context-literal": 1, "identity.context-memo": 1, "identity.control": 1, "identity.count": 1, "identity.custom-function": 1, "identity.custom-object": 1, "identity.go-back": 1, "identity.infinite-query": 1, "identity.keyed": 4, "identity.let": 1, "identity.module-signal": 1, "identity.navigate": 1, "identity.object": 1, "identity.pass": 1, "identity.platform": 1, "identity.query": 1, "identity.query-client": 1, "identity.query-refetch": 1, "identity.ref": 1, "identity.route-context": 1, "identity.route-params": 1, "identity.search": 1, "identity.slot": 4, "identity.translation": 1, "identity.tv-mode": 1, "identity.visible.a-b-c": 1, "identity.window-class": 1}
     },
     "target": {
@@ -138,7 +138,7 @@
     "root": false,
     "ready": "list",
     "now": {
-      "web": {"list.for.index.b": 1, "list.for.title.b": 1, "list.keyed": 3, "list.virtual.index.a": 1, "list.virtual.index.b": 1, "list.virtual.index.c": 1, "list.virtual.title.a": 1, "list.virtual.title.b": 1, "list.virtual.title.c": 1, "list.visible.a-b-c": 2},
+      "web": {"list.for.title.b": 1, "list.for.index.b": 1, "list.keyed": 3, "list.virtual.title.b": 1, "list.virtual.index.b": 1},
       "compose": {"compose.KilnVirtualList": 1, "list.for.index.b": 1, "list.for.signal": 1, "list.for.title.b": 1, "list.keyed": 3, "list.virtual.index.b": 1, "list.virtual.signal": 1, "list.virtual.title.b": 1}
     },
     "target": {
@@ -152,7 +152,7 @@
     "root": false,
     "ready": "list",
     "now": {
-      "web": {"list.for.index.d": 1, "list.for.title.d": 1, "list.keyed": 4, "list.virtual.index.a": 1, "list.virtual.index.b": 1, "list.virtual.index.c": 1, "list.virtual.index.d": 1, "list.virtual.title.a": 1, "list.virtual.title.b": 1, "list.virtual.title.c": 1, "list.virtual.title.d": 1, "list.visible.a-b-c": 1, "list.visible.a-b-c-d": 1},
+      "web": {"list.for.index.d": 1, "list.for.title.d": 1, "list.keyed": 4, "list.virtual.index.d": 1, "list.virtual.title.d": 1, "list.visible.a-b-c-d": 1},
       "compose": {"compose.AuditCard": 2, "compose.KilnVirtualList": 1, "list.for.index.d": 1, "list.for.title.d": 1, "list.keyed": 4, "list.virtual.index.d": 1, "list.virtual.title.d": 1, "list.visible.a-b-c-d": 1}
     },
     "target": {
@@ -166,7 +166,7 @@
     "root": false,
     "ready": "list",
     "now": {
-      "web": {"list.for.index.a": 1, "list.for.index.b": 1, "list.for.index.c": 1, "list.for.index.d": 1, "list.for.title.d": 1, "list.keyed": 4, "list.virtual.index.a": 1, "list.virtual.index.b": 1, "list.virtual.index.c": 1, "list.virtual.index.d": 1, "list.virtual.title.a": 1, "list.virtual.title.b": 1, "list.virtual.title.c": 1, "list.virtual.title.d": 1, "list.visible.a-b-c": 1, "list.visible.d-a-b-c": 1},
+      "web": {"list.for.index.a": 1, "list.for.index.b": 1, "list.for.index.c": 1, "list.for.index.d": 1, "list.for.title.d": 1, "list.keyed": 4, "list.virtual.index.a": 1, "list.virtual.index.b": 1, "list.virtual.index.c": 1, "list.virtual.index.d": 1, "list.virtual.title.d": 1, "list.visible.d-a-b-c": 1},
       "compose": {"compose.AuditCard": 2, "compose.KilnVirtualList": 1, "list.for.index.a": 1, "list.for.index.b": 1, "list.for.index.c": 1, "list.for.index.d": 1, "list.for.signal": 1, "list.for.title.a": 1, "list.for.title.b": 1, "list.for.title.c": 1, "list.for.title.d": 1, "list.keyed": 4, "list.virtual.index.a": 1, "list.virtual.index.b": 1, "list.virtual.index.c": 1, "list.virtual.index.d": 1, "list.virtual.signal": 1, "list.virtual.title.a": 1, "list.virtual.title.b": 1, "list.virtual.title.c": 1, "list.virtual.title.d": 1, "list.visible.d-a-b-c": 1}
     },
     "target": {
@@ -180,7 +180,7 @@
     "root": false,
     "ready": "list",
     "now": {
-      "web": {"list.for.index.c": 1, "list.keyed": 2, "list.virtual.index.a": 1, "list.virtual.index.c": 1, "list.virtual.title.a": 1, "list.virtual.title.c": 1, "list.visible.a-b-c": 1, "list.visible.a-c": 1},
+      "web": {"list.for.index.c": 1, "list.keyed": 2, "list.virtual.index.c": 1, "list.visible.a-c": 1},
       "compose": {"compose.KilnVirtualList": 1, "list.for.index.c": 1, "list.for.title.c": 1, "list.keyed": 2, "list.virtual.index.c": 1, "list.virtual.title.c": 1, "list.visible.a-c": 1}
     },
     "target": {
@@ -194,7 +194,7 @@
     "root": false,
     "ready": "list",
     "now": {
-      "web": {"list.keyed": 3, "list.virtual.index.a": 1, "list.virtual.index.b": 1, "list.virtual.index.c": 1, "list.virtual.title.a": 1, "list.virtual.title.b": 1, "list.virtual.title.c": 1, "list.visible.a-b-c": 2},
+      "web": {"list.keyed": 3},
       "compose": {}
     },
     "target": {
@@ -208,7 +208,7 @@
     "root": false,
     "ready": "list",
     "now": {
-      "web": {"list.for.index.a": 1, "list.for.index.b": 1, "list.for.index.c": 1, "list.for.title.a": 1, "list.for.title.b": 1, "list.for.title.c": 1, "list.keyed": 3, "list.virtual.index.a": 1, "list.virtual.index.b": 1, "list.virtual.index.c": 1, "list.virtual.title.a": 1, "list.virtual.title.b": 1, "list.virtual.title.c": 1, "list.visible.a-b-c": 2},
+      "web": {"list.for.index.a": 1, "list.for.index.b": 1, "list.for.index.c": 1, "list.for.title.a": 1, "list.for.title.b": 1, "list.for.title.c": 1, "list.keyed": 3, "list.virtual.index.a": 1, "list.virtual.index.b": 1, "list.virtual.index.c": 1, "list.virtual.title.a": 1, "list.virtual.title.b": 1, "list.virtual.title.c": 1},
       "compose": {}
     },
     "target": {
@@ -236,11 +236,11 @@
     "root": false,
     "ready": "shelves",
     "now": {
-      "web": {"list.shelf.shelves-for.x": 1, "list.shelf.shelves-virtual.x": 1, "list.shelf.shelves-virtual.y": 1, "list.shelves-forx.index.a": 1, "list.shelves-forx.index.d": 1, "list.shelves-forx.title.a": 1, "list.shelves-forx.title.d": 1, "list.shelves-virtualx.index.a": 2, "list.shelves-virtualx.index.b": 1, "list.shelves-virtualx.index.d": 1, "list.shelves-virtualx.signal": 1, "list.shelves-virtualx.title.a": 2, "list.shelves-virtualx.title.b": 1, "list.shelves-virtualx.title.d": 1, "list.shelves-virtualy.index.c": 2, "list.shelves-virtualy.index.d": 2, "list.shelves-virtualy.title.c": 2, "list.shelves-virtualy.title.d": 2},
+      "web": {"list.shelf.shelves-for.x": 1, "list.shelves-forx.title.d": 1, "list.shelves-forx.index.d": 1, "list.shelves-forx.title.a": 1, "list.shelves-forx.index.a": 1, "list.shelf.shelves-virtual.x": 1, "list.shelves-virtualx.title.a": 1, "list.shelves-virtualx.index.a": 1, "list.shelves-virtualx.title.b": 1, "list.shelves-virtualx.index.b": 1, "list.shelves-virtualx.signal": 1, "list.shelves-virtualx.title.d": 1, "list.shelves-virtualx.index.d": 1},
       "compose": {"compose.AuditCard": 2, "compose.KilnVirtualList": 2, "list.shelf.shelves-for.x": 1, "list.shelf.shelves-virtual.x": 1, "list.shelves-forx.index.a": 1, "list.shelves-forx.index.d": 2, "list.shelves-forx.title.a": 1, "list.shelves-forx.title.d": 2, "list.shelves-virtualx.index.a": 1, "list.shelves-virtualx.index.d": 2, "list.shelves-virtualx.title.a": 1, "list.shelves-virtualx.title.d": 2}
     },
     "target": {
-      "web": {"list.shelf.shelves-for.x": 1, "list.shelf.shelves-virtual.x": 1, "list.shelf.shelves-virtual.y": 1, "list.shelves-forx.index.a": 1, "list.shelves-forx.index.d": 1, "list.shelves-forx.title.a": 1, "list.shelves-forx.title.d": 1, "list.shelves-virtualx.index.a": 2, "list.shelves-virtualx.index.b": 1, "list.shelves-virtualx.index.d": 1, "list.shelves-virtualx.signal": 1, "list.shelves-virtualx.title.a": 2, "list.shelves-virtualx.title.b": 1, "list.shelves-virtualx.title.d": 1, "list.shelves-virtualy.index.c": 2, "list.shelves-virtualy.index.d": 2, "list.shelves-virtualy.title.c": 2, "list.shelves-virtualy.title.d": 2},
+      "web": {"list.shelf.shelves-for.x": 1, "list.shelves-forx.title.d": 1, "list.shelves-forx.index.d": 1, "list.shelves-forx.title.a": 1, "list.shelves-forx.index.a": 1, "list.shelf.shelves-virtual.x": 1, "list.shelves-virtualx.title.a": 1, "list.shelves-virtualx.index.a": 1, "list.shelves-virtualx.title.b": 1, "list.shelves-virtualx.index.b": 1, "list.shelves-virtualx.signal": 1, "list.shelves-virtualx.title.d": 1, "list.shelves-virtualx.index.d": 1},
       "compose": {"compose.AuditCard": 2, "compose.AuditShelf": 2, "compose.KilnVirtualList": 2, "list.shelf.shelves-for.x": 1, "list.shelf.shelves-virtual.x": 1, "list.shelves-forx.index.a": 1, "list.shelves-forx.index.d": 2, "list.shelves-forx.title.a": 1, "list.shelves-forx.title.d": 2, "list.shelves-virtualx.index.a": 1, "list.shelves-virtualx.index.d": 2, "list.shelves-virtualx.title.a": 1, "list.shelves-virtualx.title.d": 2}
     }
   },
@@ -250,7 +250,7 @@
     "root": true,
     "ready": "row-count",
     "now": {
-      "web": {"identity.array": 3, "identity.chain": 3, "identity.context-literal": 3, "identity.context-memo": 3, "identity.control": 3, "identity.count": 1, "identity.custom-function": 3, "identity.custom-object": 3, "identity.go-back": 3, "identity.infinite-query": 3, "identity.keyed": 6, "identity.let": 3, "identity.module-signal": 3, "identity.navigate": 3, "identity.object": 3, "identity.pass": 3, "identity.platform": 3, "identity.query": 3, "identity.query-client": 3, "identity.query-refetch": 3, "identity.ref": 3, "identity.root-class": 1, "identity.route-context": 3, "identity.route-params": 3, "identity.search": 3, "identity.setup": 1, "identity.slot": 3, "identity.translation": 3, "identity.tv-mode": 3, "identity.virtual-translation": 9, "identity.visible.a-b-c": 3, "identity.window-class": 3},
+      "web": {"identity.setup": 1, "identity.count": 1, "identity.control": 3, "identity.translation": 3, "identity.query": 3, "identity.query-refetch": 3, "identity.infinite-query": 3, "identity.route-context": 3, "identity.route-params": 3, "identity.search": 3, "identity.navigate": 3, "identity.go-back": 3, "identity.query-client": 3, "identity.platform": 3, "identity.tv-mode": 3, "identity.window-class": 3, "identity.custom-function": 3, "identity.custom-object": 3, "identity.object": 3, "identity.array": 3, "identity.chain": 3, "identity.module-signal": 3, "identity.let": 3, "identity.context-literal": 3, "identity.context-memo": 3, "identity.pass": 3, "identity.slot": 3, "identity.ref": 3, "identity.keyed": 6, "identity.virtual-translation": 3, "identity.root-class": 1, "identity.visible.a-b-c": 1},
       "compose": {"compose.ContextWitness": 6, "compose.IdentityAudit": 2, "compose.KilnScope": 2, "compose.KilnVirtualList": 1, "compose.PassFirst": 3, "compose.PassLast": 3, "compose.RowCount": 1, "compose.Witness": 66, "identity.array": 3, "identity.chain": 3, "identity.context-literal": 3, "identity.context-memo": 3, "identity.control": 3, "identity.count": 1, "identity.custom-function": 3, "identity.custom-object": 3, "identity.go-back": 3, "identity.infinite-query": 3, "identity.keyed": 3, "identity.let": 3, "identity.module-signal": 3, "identity.navigate": 3, "identity.object": 3, "identity.pass": 3, "identity.platform": 3, "identity.query": 3, "identity.query-client": 3, "identity.query-refetch": 3, "identity.ref": 3, "identity.root-class": 1, "identity.route-context": 3, "identity.route-params": 3, "identity.search": 3, "identity.setup": 1, "identity.slot": 3, "identity.translation": 3, "identity.tv-mode": 3, "identity.virtual-translation": 3, "identity.visible.a-b-c": 1, "identity.window-class": 3}
     },
     "target": {
@@ -265,7 +265,7 @@
     "ready": "row-count",
     "text": "4",
     "now": {
-      "web": {"identity.array": 1, "identity.chain": 1, "identity.context-literal": 1, "identity.context-memo": 1, "identity.control": 1, "identity.count": 1, "identity.custom-function": 1, "identity.custom-object": 1, "identity.go-back": 1, "identity.infinite-query": 1, "identity.keyed": 4, "identity.let": 1, "identity.module-signal": 1, "identity.navigate": 1, "identity.object": 1, "identity.pass": 1, "identity.platform": 1, "identity.query": 1, "identity.query-client": 1, "identity.query-refetch": 1, "identity.ref": 1, "identity.root-class": 1, "identity.route-context": 1, "identity.route-params": 1, "identity.search": 1, "identity.slot": 1, "identity.translation": 1, "identity.tv-mode": 1, "identity.virtual-translation": 4, "identity.visible.a-b-c": 1, "identity.visible.a-b-c-d": 1, "identity.window-class": 1},
+      "web": {"identity.root-class": 1, "identity.count": 1, "identity.control": 1, "identity.translation": 1, "identity.query": 1, "identity.query-refetch": 1, "identity.infinite-query": 1, "identity.route-context": 1, "identity.route-params": 1, "identity.search": 1, "identity.navigate": 1, "identity.go-back": 1, "identity.query-client": 1, "identity.platform": 1, "identity.tv-mode": 1, "identity.window-class": 1, "identity.custom-function": 1, "identity.custom-object": 1, "identity.object": 1, "identity.array": 1, "identity.chain": 1, "identity.module-signal": 1, "identity.let": 1, "identity.context-literal": 1, "identity.context-memo": 1, "identity.pass": 1, "identity.slot": 1, "identity.ref": 1, "identity.keyed": 4, "identity.virtual-translation": 1, "identity.visible.a-b-c-d": 1},
       "compose": {"compose.ContextWitness": 2, "compose.KilnVirtualList": 1, "compose.PassFirst": 1, "compose.PassLast": 1, "compose.RowCount": 1, "compose.Witness": 21, "identity.array": 1, "identity.chain": 1, "identity.context-literal": 1, "identity.context-memo": 1, "identity.control": 1, "identity.count": 1, "identity.custom-function": 1, "identity.custom-object": 1, "identity.go-back": 1, "identity.infinite-query": 1, "identity.keyed": 4, "identity.let": 1, "identity.module-signal": 1, "identity.navigate": 1, "identity.object": 1, "identity.pass": 1, "identity.platform": 1, "identity.query": 1, "identity.query-client": 1, "identity.query-refetch": 1, "identity.ref": 1, "identity.root-class": 1, "identity.route-context": 1, "identity.route-params": 1, "identity.search": 1, "identity.slot": 4, "identity.translation": 1, "identity.tv-mode": 1, "identity.visible.a-b-c": 1, "identity.window-class": 1}
     },
     "target": {
@@ -281,7 +281,7 @@
     "text": "4",
     "routed": true,
     "now": {
-      "web": {"identity.array": 1, "identity.chain": 1, "identity.context-literal": 1, "identity.context-memo": 1, "identity.control": 1, "identity.count": 1, "identity.custom-function": 1, "identity.custom-object": 1, "identity.go-back": 1, "identity.infinite-query": 1, "identity.keyed": 4, "identity.let": 1, "identity.module-signal": 1, "identity.navigate": 1, "identity.object": 1, "identity.pass": 1, "identity.platform": 1, "identity.query": 1, "identity.query-client": 1, "identity.query-refetch": 1, "identity.ref": 1, "identity.root-class": 1, "identity.route-context": 1, "identity.route-params": 1, "identity.search": 1, "identity.slot": 1, "identity.translation": 1, "identity.tv-mode": 1, "identity.virtual-translation": 4, "identity.visible.a-b-c": 1, "identity.visible.a-b-c-d": 1, "identity.window-class": 1},
+      "web": {"identity.root-class": 1, "identity.count": 1, "identity.control": 1, "identity.translation": 1, "identity.query": 1, "identity.query-refetch": 1, "identity.infinite-query": 1, "identity.route-context": 1, "identity.route-params": 1, "identity.search": 1, "identity.navigate": 1, "identity.go-back": 1, "identity.query-client": 1, "identity.platform": 1, "identity.tv-mode": 1, "identity.window-class": 1, "identity.custom-function": 1, "identity.custom-object": 1, "identity.object": 1, "identity.array": 1, "identity.chain": 1, "identity.module-signal": 1, "identity.let": 1, "identity.context-literal": 1, "identity.context-memo": 1, "identity.pass": 1, "identity.slot": 1, "identity.ref": 1, "identity.keyed": 4, "identity.virtual-translation": 1, "identity.visible.a-b-c-d": 1},
       "compose": {"compose.ContextWitness": 2, "compose.KilnVirtualList": 1, "compose.PassFirst": 1, "compose.PassLast": 1, "compose.RowCount": 1, "compose.Witness": 21, "identity.array": 1, "identity.chain": 1, "identity.context-literal": 1, "identity.context-memo": 1, "identity.control": 1, "identity.count": 1, "identity.custom-function": 1, "identity.custom-object": 1, "identity.go-back": 1, "identity.infinite-query": 1, "identity.keyed": 4, "identity.let": 1, "identity.module-signal": 1, "identity.navigate": 1, "identity.object": 1, "identity.pass": 1, "identity.platform": 1, "identity.query": 1, "identity.query-client": 1, "identity.query-refetch": 1, "identity.ref": 1, "identity.root-class": 1, "identity.route-context": 1, "identity.route-params": 1, "identity.search": 1, "identity.slot": 4, "identity.translation": 1, "identity.tv-mode": 1, "identity.visible.a-b-c": 1, "identity.window-class": 1}
     },
     "target": {
@@ -383,7 +383,7 @@
     "root": true,
     "ready": "list",
     "now": {
-      "web": {"list.for.index.b": 1, "list.for.title.b": 1, "list.keyed": 3, "list.root-class": 1, "list.virtual.index.a": 1, "list.virtual.index.b": 1, "list.virtual.index.c": 1, "list.virtual.title.a": 1, "list.virtual.title.b": 1, "list.virtual.title.c": 1, "list.visible.a-b-c": 2},
+      "web": {"list.root-class": 1, "list.for.title.b": 1, "list.for.index.b": 1, "list.keyed": 3, "list.virtual.title.b": 1, "list.virtual.index.b": 1},
       "compose": {"compose.KilnVirtualList": 1, "list.for.index.b": 1, "list.for.signal": 1, "list.for.title.b": 1, "list.keyed": 3, "list.root-class": 1, "list.virtual.index.b": 1, "list.virtual.signal": 1, "list.virtual.title.b": 1}
     },
     "target": {
@@ -397,7 +397,7 @@
     "root": true,
     "ready": "list",
     "now": {
-      "web": {"list.for.index.d": 1, "list.for.title.d": 1, "list.keyed": 4, "list.root-class": 1, "list.virtual.index.a": 1, "list.virtual.index.b": 1, "list.virtual.index.c": 1, "list.virtual.index.d": 1, "list.virtual.title.a": 1, "list.virtual.title.b": 1, "list.virtual.title.c": 1, "list.virtual.title.d": 1, "list.visible.a-b-c": 1, "list.visible.a-b-c-d": 1},
+      "web": {"list.for.index.d": 1, "list.for.title.d": 1, "list.keyed": 4, "list.root-class": 1, "list.virtual.index.d": 1, "list.virtual.title.d": 1, "list.visible.a-b-c-d": 1},
       "compose": {"compose.AuditCard": 2, "compose.KilnVirtualList": 1, "list.for.index.d": 1, "list.for.title.d": 1, "list.keyed": 4, "list.root-class": 1, "list.virtual.index.d": 1, "list.virtual.title.d": 1, "list.visible.a-b-c-d": 1}
     },
     "target": {
@@ -411,7 +411,7 @@
     "root": true,
     "ready": "list",
     "now": {
-      "web": {"list.for.index.a": 1, "list.for.index.b": 1, "list.for.index.c": 1, "list.for.index.d": 1, "list.for.title.d": 1, "list.keyed": 4, "list.root-class": 1, "list.virtual.index.a": 1, "list.virtual.index.b": 1, "list.virtual.index.c": 1, "list.virtual.index.d": 1, "list.virtual.title.a": 1, "list.virtual.title.b": 1, "list.virtual.title.c": 1, "list.virtual.title.d": 1, "list.visible.a-b-c": 1, "list.visible.d-a-b-c": 1},
+      "web": {"list.for.index.a": 1, "list.for.index.b": 1, "list.for.index.c": 1, "list.for.index.d": 1, "list.for.title.d": 1, "list.keyed": 4, "list.root-class": 1, "list.virtual.index.a": 1, "list.virtual.index.b": 1, "list.virtual.index.c": 1, "list.virtual.index.d": 1, "list.virtual.title.d": 1, "list.visible.d-a-b-c": 1},
       "compose": {"compose.AuditCard": 2, "compose.KilnVirtualList": 1, "list.for.index.a": 1, "list.for.index.b": 1, "list.for.index.c": 1, "list.for.index.d": 1, "list.for.signal": 1, "list.for.title.a": 1, "list.for.title.b": 1, "list.for.title.c": 1, "list.for.title.d": 1, "list.keyed": 4, "list.root-class": 1, "list.virtual.index.a": 1, "list.virtual.index.b": 1, "list.virtual.index.c": 1, "list.virtual.index.d": 1, "list.virtual.signal": 1, "list.virtual.title.a": 1, "list.virtual.title.b": 1, "list.virtual.title.c": 1, "list.virtual.title.d": 1, "list.visible.d-a-b-c": 1}
     },
     "target": {
@@ -425,7 +425,7 @@
     "root": true,
     "ready": "list",
     "now": {
-      "web": {"list.for.index.c": 1, "list.keyed": 2, "list.root-class": 1, "list.virtual.index.a": 1, "list.virtual.index.c": 1, "list.virtual.title.a": 1, "list.virtual.title.c": 1, "list.visible.a-b-c": 1, "list.visible.a-c": 1},
+      "web": {"list.for.index.c": 1, "list.keyed": 2, "list.root-class": 1, "list.virtual.index.c": 1, "list.visible.a-c": 1},
       "compose": {"compose.KilnVirtualList": 1, "list.for.index.c": 1, "list.for.title.c": 1, "list.keyed": 2, "list.root-class": 1, "list.virtual.index.c": 1, "list.virtual.title.c": 1, "list.visible.a-c": 1}
     },
     "target": {
@@ -439,7 +439,7 @@
     "root": true,
     "ready": "list",
     "now": {
-      "web": {"list.keyed": 3, "list.root-class": 1, "list.virtual.index.a": 1, "list.virtual.index.b": 1, "list.virtual.index.c": 1, "list.virtual.title.a": 1, "list.virtual.title.b": 1, "list.virtual.title.c": 1, "list.visible.a-b-c": 2},
+      "web": {"list.keyed": 3, "list.root-class": 1},
       "compose": {"list.root-class": 1}
     },
     "target": {
@@ -453,7 +453,7 @@
     "root": true,
     "ready": "list",
     "now": {
-      "web": {"list.for.index.a": 1, "list.for.index.b": 1, "list.for.index.c": 1, "list.for.title.a": 1, "list.for.title.b": 1, "list.for.title.c": 1, "list.keyed": 3, "list.root-class": 1, "list.virtual.index.a": 1, "list.virtual.index.b": 1, "list.virtual.index.c": 1, "list.virtual.title.a": 1, "list.virtual.title.b": 1, "list.virtual.title.c": 1, "list.visible.a-b-c": 2},
+      "web": {"list.for.index.a": 1, "list.for.index.b": 1, "list.for.index.c": 1, "list.for.title.a": 1, "list.for.title.b": 1, "list.for.title.c": 1, "list.keyed": 3, "list.root-class": 1, "list.virtual.index.a": 1, "list.virtual.index.b": 1, "list.virtual.index.c": 1, "list.virtual.title.a": 1, "list.virtual.title.b": 1, "list.virtual.title.c": 1},
       "compose": {"list.root-class": 1}
     },
     "target": {
@@ -481,11 +481,11 @@
     "root": true,
     "ready": "shelves",
     "now": {
-      "web": {"list.shelf-root": 1, "list.shelf.shelves-for.x": 1, "list.shelf.shelves-virtual.x": 1, "list.shelf.shelves-virtual.y": 1, "list.shelves-forx.index.a": 1, "list.shelves-forx.index.d": 1, "list.shelves-forx.title.a": 1, "list.shelves-forx.title.d": 1, "list.shelves-virtualx.index.a": 2, "list.shelves-virtualx.index.b": 1, "list.shelves-virtualx.index.d": 1, "list.shelves-virtualx.signal": 1, "list.shelves-virtualx.title.a": 2, "list.shelves-virtualx.title.b": 1, "list.shelves-virtualx.title.d": 1, "list.shelves-virtualy.index.c": 2, "list.shelves-virtualy.index.d": 2, "list.shelves-virtualy.title.c": 2, "list.shelves-virtualy.title.d": 2},
+      "web": {"list.shelf-root": 1, "list.shelf.shelves-for.x": 1, "list.shelves-forx.title.d": 1, "list.shelves-forx.index.d": 1, "list.shelves-forx.title.a": 1, "list.shelves-forx.index.a": 1, "list.shelf.shelves-virtual.x": 1, "list.shelves-virtualx.title.a": 1, "list.shelves-virtualx.index.a": 1, "list.shelves-virtualx.title.b": 1, "list.shelves-virtualx.index.b": 1, "list.shelves-virtualx.signal": 1, "list.shelves-virtualx.title.d": 1, "list.shelves-virtualx.index.d": 1},
       "compose": {"compose.AuditCard": 2, "compose.KilnVirtualList": 2, "list.shelf-root": 1, "list.shelf.shelves-for.x": 1, "list.shelf.shelves-virtual.x": 1, "list.shelves-forx.index.a": 1, "list.shelves-forx.index.d": 2, "list.shelves-forx.title.a": 1, "list.shelves-forx.title.d": 2, "list.shelves-virtualx.index.a": 1, "list.shelves-virtualx.index.d": 2, "list.shelves-virtualx.title.a": 1, "list.shelves-virtualx.title.d": 2}
     },
     "target": {
-      "web": {"list.shelf-root": 1, "list.shelf.shelves-for.x": 1, "list.shelf.shelves-virtual.x": 1, "list.shelf.shelves-virtual.y": 1, "list.shelves-forx.index.a": 1, "list.shelves-forx.index.d": 1, "list.shelves-forx.title.a": 1, "list.shelves-forx.title.d": 1, "list.shelves-virtualx.index.a": 2, "list.shelves-virtualx.index.b": 1, "list.shelves-virtualx.index.d": 1, "list.shelves-virtualx.signal": 1, "list.shelves-virtualx.title.a": 2, "list.shelves-virtualx.title.b": 1, "list.shelves-virtualx.title.d": 1, "list.shelves-virtualy.index.c": 2, "list.shelves-virtualy.index.d": 2, "list.shelves-virtualy.title.c": 2, "list.shelves-virtualy.title.d": 2},
+      "web": {"list.shelf-root": 1, "list.shelf.shelves-for.x": 1, "list.shelves-forx.title.d": 1, "list.shelves-forx.index.d": 1, "list.shelves-forx.title.a": 1, "list.shelves-forx.index.a": 1, "list.shelf.shelves-virtual.x": 1, "list.shelves-virtualx.title.a": 1, "list.shelves-virtualx.index.a": 1, "list.shelves-virtualx.title.b": 1, "list.shelves-virtualx.index.b": 1, "list.shelves-virtualx.signal": 1, "list.shelves-virtualx.title.d": 1, "list.shelves-virtualx.index.d": 1},
       "compose": {"compose.AuditCard": 2, "compose.AuditShelf": 2, "compose.KilnVirtualList": 2, "compose.ShelfAudit": 1, "list.shelf-root": 1, "list.shelf.shelves-for.x": 1, "list.shelf.shelves-virtual.x": 1, "list.shelves-forx.index.a": 1, "list.shelves-forx.index.d": 2, "list.shelves-forx.title.a": 1, "list.shelves-forx.title.d": 2, "list.shelves-virtualx.index.a": 1, "list.shelves-virtualx.index.d": 2, "list.shelves-virtualx.title.a": 1, "list.shelves-virtualx.title.d": 2}
     }
   },
@@ -495,11 +495,11 @@
     "root": false,
     "ready": "scroll",
     "now": {
-      "web": {"list.scroll.index.b": 1, "list.scroll.index.c": 1, "list.scroll.title.b": 1, "list.scroll.title.c": 1, "list.scroll.visible.b-c": 1},
+      "web": {"list.scroll.index.c": 1, "list.scroll.title.c": 1, "list.scroll.visible.b-c": 1},
       "compose": {"compose.AuditCard": 1, "list.scroll.index.c": 1, "list.scroll.title.c": 1, "list.scroll.visible.a-b-c": 8, "list.scroll.visible.b-c": 1}
     },
     "target": {
-      "web": {"list.scroll.index.b": 1, "list.scroll.index.c": 1, "list.scroll.title.b": 1, "list.scroll.title.c": 1, "list.scroll.visible.b-c": 1},
+      "web": {"list.scroll.index.c": 1, "list.scroll.title.c": 1, "list.scroll.visible.b-c": 1},
       "compose": {"compose.AuditCard": 1, "list.scroll.index.c": 1, "list.scroll.title.c": 1, "list.scroll.visible.a-b-c": 8, "list.scroll.visible.b-c": 1}
     }
   },

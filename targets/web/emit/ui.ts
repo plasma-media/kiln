@@ -575,6 +575,10 @@ export function Errored(props) {
     });
   }}</Show>;
 }
+// The same keys in the same order.
+const sameKeys = (a, b) => a.length === b.length && a.every((key, i) => key === b[i]);
+// What places a card in the list, apart from what it shows.
+const sameBox = (a, b) => a.type === b.type && a.retained === b.retained && a.offset === b.offset;
 export function VirtualList(props) {
   const horizontal = untrack(() => props.direction === "horizontal");
   const fixedItemSize = untrack(() => props.itemSize && props.itemSize > 0 ? props.itemSize : undefined);
@@ -679,6 +683,14 @@ export function VirtualList(props) {
     tryRestoreFocus();
   });
   const snap = createMemo(() => { version(); return engine.snapshot(); });
+  // Every event of the list makes a new snapshot; each part of the page follows only its piece of it.
+  const byKey = createMemo(() => new Map(snap().items.map(entry => [entry.key, entry])));
+  const keys = createMemo(() => snap().mountedKeys, { equals: sameKeys });
+  const filled = createMemo(() => !snap().duplicateKey && snap().items.length > 0);
+  const beforeSpacer = createMemo(() => snap().beforeSpacer);
+  const afterSpacer = createMemo(() => snap().afterSpacer);
+  // What the screen was told last: a scroll which changes neither is not news.
+  let toldKeys, toldAnchor, toldOffset;
   createEffect(
     () => ({
       current: snap(),
@@ -714,8 +726,16 @@ export function VirtualList(props) {
             if (Math.abs(rest) < 1) pendingShift += rest;
           });
         }
-        if (current.anchorKey !== null) props.onAnchorChange?.(current.anchorKey, current.anchorOffset);
-        props.onVisibleKeys?.(current.mountedKeys);
+        if (current.anchorKey !== null && props.onAnchorChange &&
+            (current.anchorKey !== toldAnchor || current.anchorOffset !== toldOffset)) {
+          toldAnchor = current.anchorKey;
+          toldOffset = current.anchorOffset;
+          props.onAnchorChange(current.anchorKey, current.anchorOffset);
+        }
+        if (props.onVisibleKeys && !(toldKeys && sameKeys(toldKeys, current.mountedKeys))) {
+          toldKeys = current.mountedKeys;
+          props.onVisibleKeys(current.mountedKeys);
+        }
         if (total > 0 && current.endIndex >= total - 1 - prefetch && reachEndForSize !== total) {
           reachEndForSize = total;
           props.onReachEnd?.();
@@ -840,30 +860,36 @@ export function VirtualList(props) {
       // The list itself keeps the place of its anchor.
       "overflow-anchor": "none",
     }}>
-    <Show when={!snap().duplicateKey && snap().items.length > 0} fallback={props.fallback}>
+    <Show when={filled()} fallback={props.fallback}>
       <div data-kiln-spacer="before" style={horizontal
-        ? { "display": snap().beforeSpacer > 0 ? "block" : "none", "min-width": snap().beforeSpacer + "px", "flex-shrink": "0" }
-        : { "display": snap().beforeSpacer > 0 ? "block" : "none", "min-height": snap().beforeSpacer + "px", "flex-shrink": "0" }} />
-      <SolidFor each={snap().mountedKeys}>{key => {
-        const entry = createMemo(() => snap().items.find(e => e.key === key));
-        const item = () => entry()?.item;
-        const index = () => entry()?.index ?? 0;
+        ? { "display": beforeSpacer() > 0 ? "block" : "none", "min-width": beforeSpacer() + "px", "flex-shrink": "0" }
+        : { "display": beforeSpacer() > 0 ? "block" : "none", "min-height": beforeSpacer() + "px", "flex-shrink": "0" }} />
+      <SolidFor each={keys()}>{key => {
+        // The card's own sources: its readers run when its value changes, not when the window does.
+        // A card on its way out may still be asked and keeps what it had.
+        const item = createMemo(previous => { const entry = byKey().get(key); return entry ? entry.item : previous; });
+        const index = createMemo(previous => byKey().get(key)?.index ?? previous ?? 0);
+        const box = createMemo(previous => {
+          const entry = byKey().get(key);
+          if (!entry) return previous ?? { type: "default", retained: false, offset: 0 };
+          return { type: entry.contentType, retained: entry.retained, offset: entry.retained ? entry.offset : 0 };
+        }, { equals: sameBox });
         let itemRo;
         onCleanup(() => { if (itemRo) { itemRo.disconnect(); itemObservers.delete(itemRo); } });
         const itemStyle = () => {
-          const current = entry();
+          const current = box();
           const base = fixedItemSize !== undefined
             ? (horizontal
               ? { "width": fixedItemSize + "px", "min-width": fixedItemSize + "px", "flex-shrink": "0" }
               : { "height": fixedItemSize + "px", "min-height": fixedItemSize + "px", "flex-shrink": "0" })
             : { "flex-shrink": "0" };
-          if (!current?.retained) return base;
+          if (!current.retained) return base;
           return horizontal
             ? { ...base, "position": "absolute", "left": current.offset + "px", "top": "0px" }
             : { ...base, "position": "absolute", "top": current.offset + "px", "left": "0px" };
         };
-        return <div data-kiln-item-key={key} data-kiln-content-type={entry()?.contentType ?? "default"}
-          data-kiln-retained={entry()?.retained ? "true" : undefined}
+        return <div data-kiln-item-key={key} data-kiln-content-type={box().type}
+          data-kiln-retained={box().retained ? "true" : undefined}
           style={itemStyle()}
           onFocusIn={() => engine.setFocusRetention(key)}
           ref={node => {
@@ -884,8 +910,8 @@ export function VirtualList(props) {
           }}>{slot(item, index)}</div>;
       }}</SolidFor>
       <div data-kiln-spacer="after" style={horizontal
-        ? { "display": snap().afterSpacer > 0 ? "block" : "none", "min-width": snap().afterSpacer + "px", "flex-shrink": "0" }
-        : { "display": snap().afterSpacer > 0 ? "block" : "none", "min-height": snap().afterSpacer + "px", "flex-shrink": "0" }} />
+        ? { "display": afterSpacer() > 0 ? "block" : "none", "min-width": afterSpacer() + "px", "flex-shrink": "0" }
+        : { "display": afterSpacer() > 0 ? "block" : "none", "min-height": afterSpacer() + "px", "flex-shrink": "0" }} />
     </Show>
   </div>;
 }
