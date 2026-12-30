@@ -208,13 +208,15 @@ internal fun Ui_TraceRow(u_keyValue: () -> Double, u_record: (String, Double) ->
     val __kiln_destr_5: Pair<() -> Double, (Any?) -> Unit> = kilnUi_createSignal(0.0)
     val u_clicks: () -> Double = __kiln_destr_5.first
     val u_setClicks: (Any?) -> Unit = __kiln_destr_5.second
-    val __kiln_e_19 = kilnToString(__kiln_prop_keyValue())
-    KilnFlex(modifier = modifier.width((80.0).dp).height((40.0).dp).kilnButton(id = __kiln_e_19, onClick = kilnFn_9@{
+    KilnFlexFrame({ __kiln_content_19 ->
+        val __kiln_e_20 = kilnToString(__kiln_prop_keyValue())
+        KilnFlex(modifier = modifier.width((80.0).dp).height((40.0).dp).kilnButton(id = __kiln_e_20, onClick = kilnFn_9@{
     u_setClicks({ u_value: Double -> (u_value + 1.0) })
     kilnUi_flush()
     u_log("row", u_clicks())
     Unit
-}), style = __kilnK_flexStyle_1) {
+}), style = __kilnK_flexStyle_1, content = __kiln_content_19)
+    }) {
         BasicText(text = kilnCollapseWhitespace(kilnTextValue(__kiln_prop_keyValue()), preLine = false, uppercase = false), modifier = Modifier.kilnWholeWords(), style = kilnMergeTextStyle(__kilnK_text_2, declared = 0))
     }
 }
