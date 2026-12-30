@@ -52,7 +52,13 @@
 
 ## Цена создания
 
-Сгенерированный Kotlin `Ui_PriceCard` и `Ui_PosterCard` (Plasma и kiln-home) на `main` и в ветке совпадает дословно с точностью до номеров временных имён, поэтому `rememberedValue`, `invokedynamic` и группы не изменились. В `Screen_Home` Plasma число `remember` прежнее (25 → 25).
+Сгенерированный Kotlin `Ui_PriceCard` и `Ui_PosterCard` (Plasma и kiln-home) на `main` и в ветке совпадает дословно с точностью до номеров временных имён, поэтому `rememberedValue`, `invokedynamic` и группы не изменились. В `Screen_Home` Plasma число `remember` прежнее (25 → 25). `javap -c -p` тела на ветке — те же числа, что в таблице [KILN-94](KILN-94.md#цена-создания):
+
+| | `Ui_PriceCard` | `Ui_PosterCard` |
+| --- | --- | --- |
+| `rememberedValue` | 29 | 13 |
+| `invokedynamic` | 30 | 17 |
+| restart / replace-группы | 1 / 2 | 1 / 0 |
 
 Трасса 12 `PriceCard` (`priceOfCreatingCards`, 8 раундов), нс на карточку:
 
@@ -102,4 +108,7 @@
 
 ## Проверки
 
-__CHECKS__
+- `K=$PWD bash .orchestration/checks.sh` (Node 26.15.0) на коммите `742af48`, последнем коммите кода: 21 этап из 21 с exit 0; `nodetest` 238 с, `rt-compose` 201 с, `h-ui` 742 с, `androidapp` 107 с, `testdiff` 55 с.
+- Первый прогон (19 из 21) нашёл две вещи. `createMemo` у имени, названного выше объявления, попадал внутрь `remember` (`fixtures/android-app` не собирался) — исправлено, случай добавлен в `KeepAudit`. Эталоны `cli/test/golden/ui` Kotlin отличались переносом функции строки — обновлены, другие изменения в них только номера временных имён.
+- `python3 tools/check-privacy.py` — 0.
+- Объём кода без тестов и эталонов — меньше 100 строк.
